@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 PREISE = {  # Eingabe, Ausgabe, Cache lesen, Cache schreiben (5 Minuten)
+    "claude-fable-5-2": (8.00, 40.00, 0.20, 10.00),  # experimentell; Stand der Doku: 21.12.2026
     "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
     "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
     "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),

@@ -7,6 +7,9 @@
  *   theme      dark | light            size  px (default 128)
  *   level      0..1 audio level        motion  auto | on | off (off = reduced)     timescale  0.05..2
  *
+ * Method
+ *   flow(vx, vy)   px per second while something moves the element: the drop stretches, trails and lands softly
+ *
  * Look: the r2 shapes, highlights, gradients and colours (24 cubic segments per contour, clockwise,
  * start at 12 o'clock). Motion: dt based springs (maxDt 0.05 s), velocity kept on retarget, so every
  * change is interruptible. Virtual clock for filming: window.__dg.pause(), .step(ms), .resume().
@@ -78,6 +81,13 @@ const K_X = [300, 34.6];                // light cross-fade inside a colour fami
 const K_LOUT = [1400, 75];              // light of another family goes out first
 const K_OUT = [1400, 75], K_IN = [240, 31];   // inner signals: leave fast, arrive calm
 const K_AMB = [120, 22];                // ambient loop weights
+const K_FLOW = spring(0.38, 0.34);      // flight: follows the speed, sloshes forward once or twice on landing
+const K_SQ = spring(0.55, 0.26);        // anticipation: a short crouch before growing, a short rise before flattening
+const TALL = {};                        // height of each state's contour, decides the direction of the anticipation
+const P_BREATH = 4.8, BREATH = [0.011, 0.017], DONE_S = 0.9;
+const BASE = 94;                        // the drop stands on this line
+// liquid: the base answers first, the top lags behind (overlapping action), one side a touch later than the other
+const lag = (x, y) => clamp(1.32 - 0.62 * clamp((BASE - y) / 61, 0, 1) + 0.05 * (x - 64) / 38, 0.6, 1.4);
 const GATE = 0.12;
 
 /* ------------------------------------------------------------------ shared clock */
@@ -138,7 +148,7 @@ export function makeVoice(seed = 7, { gain = 1, span = 240, start = 0.1, phrase 
 }
 
 /* ------------------------------------------------------------------ markup (r2 layers) */
-const TOKENS = ':host{display:inline-block;line-height:0;--dg-ink:#0D1015;--dg-ink-2:#161B22;--dg-ink-3:#232A34;--dg-line:#E6EDF5;--dg-rim:#C9D4E0;--dg-shade:#04060A;--dg-accent:#3FE3CC;--dg-accent-hi:#CFFFF7;--dg-accent-lo:#168A7C;--dg-amber:#FFB23F;--dg-amber-hi:#FFE6BF;--dg-red:#FF4B5C;--dg-red-hi:#FFD0D5;--dg-grey:#8B95A3;--dg-grey-lo:#4A5361}svg{display:block;overflow:hidden}';
+const TOKENS = ':host{display:inline-block;line-height:0;--dg-ink:#0D1015;--dg-ink-2:#161B22;--dg-ink-3:#232A34;--dg-line:#E6EDF5;--dg-rim:#C9D4E0;--dg-shade:#04060A;--dg-accent:#3FE3CC;--dg-accent-hi:#CFFFF7;--dg-accent-lo:#168A7C;--dg-amber:#FFB23F;--dg-amber-hi:#FFE6BF;--dg-red:#FF4B5C;--dg-red-hi:#FFD0D5;--dg-grey:#8B95A3;--dg-grey-lo:#4A5361}svg{display:block;overflow:visible;transform-origin:50% 73.4%}';
 const OCT = 'points="80.72,63.13 70.93,72.92 57.07,72.92 47.28,63.13 47.28,49.27 57.07,39.48 70.93,39.48 80.72,49.27"';
 const OCT2 = 'points="79.89,62.78 70.58,72.09 57.42,72.09 48.11,62.78 48.11,49.62 57.42,40.31 70.58,40.31 79.89,49.62"';
 function markup(u) {
@@ -155,7 +165,7 @@ function markup(u) {
 <use ${S} fill="${U('glass')}"/>
 <use class="rim" ${S} fill="none" stroke="${U('rim')}" stroke-width="1.05"/>
 <g ${C}><use href="#${u}-hl" fill="${U('spec')}"/></g>
-<g class="L" data-s="idle" opacity="0">${tintEdge('t-idle', 'e-mint')}<g ${C}><g class="M"><g class="drift" opacity=".8"><ellipse cx="64" cy="83" rx="25" ry="9.5" fill="${U('lamp')}"/></g></g></g></g>
+<g class="L" data-s="idle" opacity="0">${tintEdge('t-idle', 'e-mint')}<g ${C}><g class="M"><g class="drift" opacity=".8"><ellipse cx="64" cy="83" rx="25" ry="9.5" fill="${U('lamp')}"/></g><ellipse class="donerip" cx="64" cy="82" rx="40" ry="8.5" fill="none" stroke="${U('ripple')}" stroke-width="1.3" vector-effect="non-scaling-stroke" opacity="0"/></g></g><use class="done" ${S} fill="none" stroke="var(--dg-accent-hi)" stroke-width="1.7" opacity="0"/></g>
 <g class="L" data-s="listening" opacity="0">${tintEdge('t-listen', 'e-mint')}<g ${C}><g class="M"><g class="sig rings" opacity="0"><g class="pull"><ellipse class="ring" cx="64" cy="77" rx="36" ry="7.2" fill="none" stroke="var(--dg-accent-hi)" stroke-opacity="0.8" stroke-width="1.2" vector-effect="non-scaling-stroke"/><ellipse class="ring" cx="64" cy="77" rx="36" ry="7.2" fill="none" stroke="var(--dg-accent-hi)" stroke-opacity="0.8" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g></g><ellipse class="lcore" cx="64" cy="78.5" rx="17" ry="4.2" fill="${U('lamp')}"/></g></g></g>
 <g class="L" data-s="thinking" opacity="0">${tintEdge('t-think', 'e-mint')}<g ${C}><g class="M"><g class="orbit"><ellipse cx="64" cy="63" rx="20" ry="14.5" fill="${U('lamp-soft')}"/></g></g></g></g>
 <g class="L" data-s="speaking" opacity="0">${tintEdge('t-speak', 'e-mint')}<g ${C}><g class="M"><ellipse class="score" cx="64" cy="84" rx="34" ry="7.5" fill="${U('lamp')}"/><g class="sig speak" opacity="0"><g class="wake"><ellipse class="rip" cx="64" cy="82" rx="40" ry="8.5" fill="none" stroke="${U('ripple')}" stroke-width="1.3" vector-effect="non-scaling-stroke"/><ellipse class="rip" cx="64" cy="82" rx="40" ry="8.5" fill="none" stroke="${U('ripple')}" stroke-width="1.3" vector-effect="non-scaling-stroke"/></g></g></g>
@@ -171,6 +181,11 @@ let UID = 0;
 const TARGET = {}, HL = {}, SHADOW = R2.shadow;
 for (const s of STATES) { TARGET[s] = Float64Array.from(R2.shape[s]); HL[s] = Float64Array.from(R2.hl[s]); }
 const HLN = R2.hl.idle.length;
+for (const s of STATES) { let a = 1e9, b = -1e9; for (let j = 1; j < F; j += 6) { a = Math.min(a, TARGET[s][j]); b = Math.max(b, TARGET[s][j]); } TALL[s] = b - a; }
+const LAG = new Float64Array(F), LAGH = new Float64Array(HLN);      // stiffness factor per coordinate, from the idle contour
+for (let j = 0; j < F; j += 2) LAG[j] = LAG[j + 1] = lag(TARGET.idle[j], TARGET.idle[j + 1]);
+for (let j = 0; j < HLN; j += 2) LAGH[j] = LAGH[j + 1] = lag(HL.idle[j], HL.idle[j + 1]);
+const LAGC = LAG.map(Math.sqrt), LAGHC = LAGH.map(Math.sqrt);       // damping ratio stays the same
 
 export class DirigentBlob extends HTMLElement {
   static get observedAttributes() { return ['state', 'theme', 'size', 'level', 'motion', 'timescale']; }
@@ -190,7 +205,7 @@ export class DirigentBlob extends HTMLElement {
     this._M = qa('.M'); this._drift = q('.drift'); this._rings = q('.rings'); this._ringEls = qa('.ring'); this._pull = q('.pull'); this._lcore = q('.lcore');
     this._orbit = q('.orbit'); this._score = q('.score'); this._speak = q('.speak'); this._speak2 = q('.speak2'); this._wake = q('.wake'); this._rips = qa('.rip');
     this._wline = q('.wline'); this._wglow = q('.wglow'); this._wv = root.getElementById(this._uid + '-wv'); this._wg = root.getElementById(this._uid + '-wg');
-    this._held = q('.held'); this._flash = q('.flash');
+    this._held = q('.held'); this._flash = q('.flash'); this._done = q('.done'); this._donerip = q('.donerip'); this._doneAt = -10;
     this._P = new Float64Array(F); this._H = new Float64Array(HLN);
     this._init();
   }
@@ -208,6 +223,14 @@ export class DirigentBlob extends HTMLElement {
   set size(v) { const n = clamp(parseFloat(v) || 128, 16, 1024); this._size = n; this.style.width = this.style.height = n + 'px'; this._svg.setAttribute('width', n); this._svg.setAttribute('height', n); this._wakeUp(); }
   get level() { return this._lvl; }
   set level(v) { const n = clamp(parseFloat(v) || 0, 0, 1); if (n === this._lvl) return; this._lvl = n; if (!this._rest || this._state === 'listening' || this._state === 'speaking') this._wakeUp(); }
+  flow(vx, vy) {
+    if (this.reduced) return;
+    // a drop of this size at 21 body lengths per second is fully stretched
+    const v = Math.hypot(vx, vy), m = v > 1 ? Math.tanh(v / (this._size * 21)) / v : 0, s = this._s;
+    const mx = m * v > 0.02 ? vx * m : 0, my = m * v > 0.02 ? vy * m : 0;
+    if (mx === s.mx.t && my === s.my.t) return;
+    s.mx.to(mx); s.my.to(my); this._wakeUp();
+  }
   get motion() { return this._motion; }
   set motion(v) { this.setAttribute('motion', v); }
   get timescale() { return this._ts; }
@@ -228,7 +251,7 @@ export class DirigentBlob extends HTMLElement {
     const S = (x, k = K_SHAPE) => new Spring(x, k[0], k[1]);
     this._s = {
       shY: S(SHADOW.idle[0]), shX: S(SHADOW.idle[1]), shO: S(SHADOW.idle[2]),
-      rot: S(0, K_ROT), jolt: S(0, K_JOLT),
+      rot: S(0, K_ROT), jolt: S(0, K_JOLT), mx: S(0, K_FLOW), my: S(0, K_FLOW), sq: S(0, K_SQ),
       rings: S(0, K_OUT), speak: S(0, K_OUT), sign: S(0, K_OUT), sY: S(6, K_SHAPE), sS: S(0.8, K_SHAPE),
       aIdle: S(1, K_AMB), aListen: S(0, K_AMB), aThink: S(0, K_AMB), aSpeak: S(0, K_AMB), aConfirm: S(0, K_AMB),
     };
@@ -253,6 +276,8 @@ export class DirigentBlob extends HTMLElement {
     if (!instant && !red && prev !== next) {
       s.rot.v += (STATES.indexOf(next) > STATES.indexOf(prev) ? 1 : -1) * 1.0;
       if (next === 'error') s.jolt.v += -165;
+      s.sq.v += clamp((TALL[next] - TALL[prev]) / 40, -1, 1) * 2.6;
+      if (next === 'idle' && (prev === 'thinking' || prev === 'speaking')) this._doneAt = this._t;   // finished: the light blooms once
     }
     if (instant) {
       this._x.set(TARGET[next]); this._v.fill(0); this._hx.set(HL[next]); this._hv.fill(0); this._shapeActive = false;
@@ -266,7 +291,7 @@ export class DirigentBlob extends HTMLElement {
 
   _frame(dt) {
     if (this._rest) return false;
-    const st = this._state, settled = !this._shapeActive && this._restAll();
+    const st = this._state, settled = !this._shapeActive && this._restAll() && this._t - this._doneAt > DONE_S;
     if (settled && (st === 'stopped' || st === 'error' || (this.reduced && (st === 'idle' || st === 'confirm')))) return false;
     if (settled && (st === 'idle' || st === 'confirm') && typeof this._svg.animate === 'function') { this._enterRest(); return false; }
     this._advance(Math.min(dt, MAX_DT) * this._ts); this._render();
@@ -283,6 +308,9 @@ export class DirigentBlob extends HTMLElement {
     const opts = { duration: P * 1000, iterations: Infinity, iterationStart: start };
     if (idle) {
       this._anims = [this._drift.animate([{ transform: 'translate(-4px,0px)', opacity: 0.66, easing: 'ease-in-out' }, { transform: 'translate(4px,-1.2px)', opacity: 0.92, easing: 'ease-in-out' }, { transform: 'translate(-4px,0px)', opacity: 0.66 }], opts)];
+      const lo = `scale(${1 + BREATH[0]},${1 - BREATH[1]})`, hi = `scale(${1 - BREATH[0]},${1 + BREATH[1]})`;
+      this._anims.push(this._svg.animate([{ transform: lo, easing: 'ease-in-out' }, { transform: hi, easing: 'ease-in-out' }, { transform: lo }],
+        { duration: P_BREATH * 1000, iterations: Infinity, iterationStart: ((t0 / P_BREATH) % 1 + 1) % 1 }));
     } else {
       this._held.style.transformBox = 'fill-box'; this._held.style.transformOrigin = 'center';
       this._anims = [this._held.animate([{ transform: 'scale(.94,1)', opacity: 0.72, easing: 'ease-in-out' }, { transform: 'scale(1.04,1)', opacity: 1, easing: 'ease-in-out' }, { transform: 'scale(.94,1)', opacity: 0.72 }], opts)];
@@ -331,8 +359,8 @@ export class DirigentBlob extends HTMLElement {
     for (let i = 0; i < n; i++) {
       if (this._shapeActive) {
         const x = this._x, v = this._v, t = this._t1, hx = this._hx, hv = this._hv, ht = this._ht;
-        for (let j = 0; j < F; j++) { v[j] += (-k * (x[j] - t[j]) - c * v[j]) * h; x[j] += v[j] * h; }
-        for (let j = 0; j < HLN; j++) { hv[j] += (-k * (hx[j] - ht[j]) - c * hv[j]) * h; hx[j] += hv[j] * h; }
+        for (let j = 0; j < F; j++) { const q = red ? 1 : LAG[j]; v[j] += (-k * q * (x[j] - t[j]) - c * LAGC[j] * v[j]) * h; x[j] += v[j] * h; }
+        for (let j = 0; j < HLN; j++) { const q = red ? 1 : LAGH[j]; hv[j] += (-k * q * (hx[j] - ht[j]) - c * LAGHC[j] * hv[j]) * h; hx[j] += hv[j] * h; }
       }
       for (const q of this._sl) if (!q.rest) q.step(h);
     }
@@ -356,33 +384,42 @@ export class DirigentBlob extends HTMLElement {
     const turn = mat.mul(mat.about(64, 63, mat.mul(mat.rot(beat[0] * aT * DEG), mat.scale(lerp(1, beat[1], aT), lerp(1, beat[2], aT)))), mat.about(cx, cy, mat.rot(red ? 0 : s.rot.x)));
     const L = this._lvlS, E = this._env, aL = s.aListen.x, aS = s.aSpeak.x;
     const lsx = 1 + aL * (0.02 - 0.07 * L) + aS * (-0.015 + 0.03 * E), lsy = 1 + aL * (0.06 - 0.2 * L) + aS * (-0.05 + 0.09 * E);
-    const lvl = mat.about(64, 86, mat.scale(lsx, lsy));
+    // breathing (idle, 4.8 s) and anticipation stand on the base line; in rest mode the breathing runs as an animation of the svg
+    const br = this._rest || red ? 0 : s.aIdle.x * (2 * E_INOUT(1 - Math.abs(1 - 2 * ((t / P_BREATH) % 1))) - 1), sq = red ? 0 : s.sq.x;
+    const lvl = mat.mul(mat.about(64, BASE, mat.scale((1 - BREATH[0] * br) * (1 + 0.7 * sq), (1 + BREATH[1] * br) * (1 - sq))), mat.about(64, 86, mat.scale(lsx, lsy)));
+    const fx = red ? 0 : s.mx.x, fy = red ? 0 : s.my.x, fm = Math.min(Math.hypot(fx, fy), 1.15);
     const j = red ? 0 : s.jolt.x, jk = clamp(-j / 3.6, -1, 1);
     const rig = mat.about(64, 94, mat.mul([1, 0, 0, 1, j, 0], mat.scale(1 + 0.03 * Math.max(0, jk) - 0.02 * Math.max(0, -jk), 1 - 0.04 * Math.max(0, jk) + 0.02 * Math.max(0, -jk))));
     const M = mat.mul(rig, mat.mul(lvl, turn)), Mh = mat.mul(rig, lvl);
     for (let i = 0; i < F; i += 2) { const x = X[i], y = X[i + 1]; P[i] = M[0] * x + M[2] * y + M[4]; P[i + 1] = M[1] * x + M[3] * y + M[5]; }
+    if (fm > 0.004) this._stretch(P, F, fx, fy, fm);
     let d = 'M' + f2(P[0]) + ' ' + f2(P[1]);
     for (let i = 0; i < N; i++) { const a = i * 6, b = ((i + 1) % N) * 6; d += 'C' + f2(P[a + 2]) + ' ' + f2(P[a + 3]) + ' ' + f2(P[a + 4]) + ' ' + f2(P[a + 5]) + ' ' + f2(P[b]) + ' ' + f2(P[b + 1]); }
     this._attr(this._shapeEl, 'd', d + 'Z');
     // highlight: r2's per-state crescent, fixed to the light (no turn), clipped to the live silhouette
     const HX = this._hx, H = this._H;
     for (let i = 0; i < HLN; i += 2) { const x = HX[i], y = HX[i + 1]; H[i] = Mh[0] * x + Mh[2] * y + Mh[4]; H[i + 1] = Mh[1] * x + Mh[3] * y + Mh[5]; }
+    if (fm > 0.004) this._stretch(H, HLN, fx, fy, fm);
     const hn = HLN / 6; let hd = 'M' + f2(H[0]) + ' ' + f2(H[1]);
     for (let i = 0; i < hn; i++) { const a = i * 6, b = ((i + 1) % hn) * 6; hd += 'C' + f2(H[a + 2]) + ' ' + f2(H[a + 3]) + ' ' + f2(H[a + 4]) + ' ' + f2(H[a + 5]) + ' ' + f2(H[b]) + ' ' + f2(H[b + 1]); }
     this._attr(this._hlEl, 'd', hd + 'Z');
     // contact shadow: r2 per-state values, follows the voice squash and the turn of the base
-    const shx = s.shX.x * lsx, shc = 64 - (94 - cy) * Math.sin(red ? 0 : s.rot.x) + j;
+    const shx = s.shX.x * lsx * (1 - 0.3 * Math.min(fm, 1)), shc = 64 - (94 - cy) * Math.sin(red ? 0 : s.rot.x) + j;
     this._attr(this._shadow, 'transform', `translate(${f2(shc)} ${f2(97 + s.shY.x)}) scale(${f2(shx)} 1) translate(-64 -97)`);
-    this._attr(this._shadow, 'opacity', f2(s.shO.x));
+    this._attr(this._shadow, 'opacity', f2(s.shO.x * (1 - 0.85 * Math.min(fm, 1))));   // in flight the ground is far away
     // light layers and the shared body transform for everything inside them
-    const Ms = mat.str(M);
+    const Ms = mat.str(fm > 0.004 ? mat.mul([1, 0, 0, 1, -6.5 * fx, -5 * fy], M) : M);      // the light sloshes behind the glass
     for (const st of STATES) this._attr(this._L[st], 'opacity', f2(clamp(this._w[st].x, 0, 1)));
     for (const g of this._M) if (g.parentNode.parentNode.getAttribute('opacity') !== '0') this._attr(g, 'transform', Ms);
+    // finished: the edge lights up once and a ring runs outward
+    const du = (t - this._doneAt) / DONE_S, dg = !red && du >= 0 && du < 1 ? (du < 0.13 ? E_EASEOUT(du / 0.13) : 1 - E_INOUT((du - 0.13) / 0.87)) : 0;
+    this._attr(this._done, 'opacity', f2(0.85 * dg)); this._attr(this._donerip, 'opacity', f2(dg));
+    if (dg > 0) this._attr(this._donerip, 'transform', `translate(64 82) scale(${(0.3 + 0.75 * E_OUT(du)).toFixed(4)}) translate(-64 -82)`);
     // idle: the light wanders slowly (r2 dgR2-drift, 7.2 s); confirm: the held glow breathes (3.6 s)
     if (!this._rest) {
       const ai = red ? 0 : s.aIdle.x, u = E_INOUT(1 - Math.abs(1 - 2 * ((t / 7.2) % 1)));
       this._attr(this._drift, 'transform', `translate(${f2(lerp(-4, 4, u) * ai)} ${f2(lerp(0, -1.2, u) * ai)})`);
-      this._attr(this._drift, 'opacity', f2(lerp(0.8, lerp(0.66, 0.92, u), ai)));
+      this._attr(this._drift, 'opacity', f2(Math.min(1, lerp(0.8, lerp(0.66, 0.92, u), ai) + 0.35 * dg)));
       const ac = red ? 0 : s.aConfirm.x, uc = E_INOUT(1 - Math.abs(1 - 2 * ((t / 3.6) % 1)));
       this._attr(this._held, 'opacity', f2(lerp(0.9, lerp(0.72, 1, uc), ac)));
       this._attr(this._held, 'transform', `translate(64 89) scale(${(lerp(1, lerp(0.94, 1.04, uc), ac)).toFixed(4)} 1) translate(-64 -89)`);
@@ -428,6 +465,15 @@ export class DirigentBlob extends HTMLElement {
     this._attr(this._flash, 'opacity', f2(this._state === 'error' && !red ? track(FLASH, E_EASEOUT, clamp(this._tin / 0.48, 0, 1))[0] : 0));
   }
 
+  // flight: rounder in front, a tapering tail behind, roughly the same volume
+  _stretch(A, n, fx, fy, m) {
+    const len = Math.hypot(fx, fy), ux = fx / len, uy = fy / len, cx = 64, cy = 68, R = 42;
+    for (let i = 0; i < n; i += 2) {
+      const dx = A[i] - cx, dy = A[i + 1] - cy, t = Math.max(0, -(dx * ux + dy * uy) / R), q = Math.min(t * t, 1.4);
+      const a = (dx * ux + dy * uy) * (1 + 0.12 * m) - 15 * m * q, p = (dy * ux - dx * uy) * (1 - 0.13 * m) * (1 - 0.3 * m * q);
+      A[i] = cx + a * ux - p * uy; A[i + 1] = cy + a * uy + p * ux;
+    }
+  }
   _waveRender(P, y0, y1, ws, red) {
     // live contour bounds after the transform
     let a = 1e9, b = -1e9; for (let j = 1; j < F; j += 6) { a = Math.min(a, P[j]); b = Math.max(b, P[j]); }

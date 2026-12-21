@@ -11,6 +11,7 @@ dort noch nie.
 """
 from __future__ import annotations
 
+import base64
 import json
 import math
 import queue
@@ -63,8 +64,10 @@ def lies_antwort_zeile(zeile: str) -> dict | None:
 def seite() -> str:
     def lies(name): return (WEB / name).read_text(encoding="utf-8")
     html = lies("buehne.html")
-    for marke, name in (("/*CSS*/", "buehne.css"), ("/*BLOB*/", "dirigent-blob.js"), ("/*BUEHNE*/", "buehne.js")):
+    for marke, name in (("/*CSS*/", "buehne.css"), ("/*BLOB*/", "dirigent-blob.js"), ("/*TAFEL*/", "tafel.js"), ("/*BUEHNE*/", "buehne.js")):
         html = html.replace(marke, lies(name).replace("</script", "<\\/script"))
+    for marke, name in (("{{HAND}}", "PatrickHand-latin.woff2"), ("{{HAND_EXT}}", "PatrickHand-latin-ext.woff2")):  # die Seite darf nichts laden
+        html = html.replace(marke, "data:font/woff2;base64," + base64.b64encode((WEB / name).read_bytes()).decode())
     return html
 
 

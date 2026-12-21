@@ -19,6 +19,11 @@ def test_buehne_kennt_den_untertitel():
     assert "pointer-events:none" in regel
 
 
+def test_untertitel_behaelt_frage_und_ausrufezeichen():
+    js = (konfig.WURZEL / "dirigent" / "web" / "buehne.js").read_text(encoding="utf-8")
+    assert r"t.replace(/\.+$/, '')" in js and "[.!?]+$/, ''" not in js  # nur der Schlusspunkt fällt weg
+
+
 def test_hauptprogramm_schickt_ihn_vor_dem_auftrag():
     quelle = (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
     i = quelle.index("if konfigmodul.video_untertitel(self.k):")

@@ -46,7 +46,7 @@ def test_jeder_name_des_werkzeugkastens_ist_dem_pfoertner_bekannt():
     ihn umgehen. Was ohne Pförtner läuft, steht hier ausdrücklich, mit Grund."""
     ohne = {"screenshot": "nur Bild", "zoom": "nur Bild", "cursor_position": "nur lesen", "wait": "nur warten",
             "warte_bis": "nur warten und Bild", "fenster_liste": "nur lesen", "bildschirm": "nur Bild",
-            "vorlesen": "Lautsprecher", "zeichne": "eigene Bühne", "zeige": "eigene Bühne", "wische": "eigene Bühne",
+            "vorlesen": "Lautsprecher", "zeichne": "eigene Bühne", "erklaere": "eigene Bühne", "zeige": "eigene Bühne", "wische": "eigene Bühne",
             "freigabe": "ist selbst die Karte", "einstellung": "stellt den Dirigenten um, kein PC", "schwarm": "eigener Pförtner je Helfer",
             "elemente": "liest, prüft selbst", "markierung": "liest, prüft selbst"}
     lage = Lage("notepad.exe", "Editor", "Text", "edit")

@@ -11,8 +11,19 @@ from __future__ import annotations
 import queue
 import time
 
+from .pfoertner import TERMINALS
 from .texte import T
 from .weiche import freigabe_wort
+
+# In diesen Programmen ist der Inhalt der Karte Code: feste Breite, damit l, I und 1 unterscheidbar bleiben
+EDITOREN = {"code.exe", "cursor.exe", "devenv.exe", "idea64.exe", "webstorm64.exe", "clion64.exe", "pycharm64.exe"}
+TASTENWORTE = ("Escape", "Sprechtaste", "push-to-talk")  # im Hinweis der Karte hervorgehoben, dazu der Name der Sprechtaste
+
+
+def feste_schrift(aktion: str, ziel: str) -> bool:
+    """Befehle und Code zeigt die Karte in fester Breite, alles andere (Mails, Nachrichten, Formulare) in normaler Schrift."""
+    prozess = ziel.split(" · ")[0].strip().lower()
+    return prozess in TERMINALS or prozess in EDITOREN or "terminal" in aktion.lower()
 
 
 class Doppeltipp:
@@ -80,7 +91,8 @@ class Freigabe:
         # aktion, ziel und inhalt kommen, wie sie gezeigt werden (Werkzeuge und Schwarm übersetzen die eigenen Teile vorher,
         # texte.karte); der Inhalt ist oft genau der Text, der getippt wird, und bleibt darum Wort für Wort
         self.buehne.sende({"art": "karte", "aktion": aktion, "ziel": ziel, "inhalt": inhalt,
-                           "hinweis": T("karte.hinweis", taste=kurzname)})
+                           "hinweis": T("karte.hinweis", taste=kurzname), "fest": feste_schrift(aktion, ziel),
+                           "tasten": [kurzname.removeprefix("the "), *TASTENWORTE]})
         self.mund.sage(T("karte.bereit", aktion=aktion, taste=kurzname))
         ende = time.monotonic() + self.warten_s
         tipp, esc_vorher = Doppeltipp(self.taste), self.esc()
@@ -115,7 +127,8 @@ class Freigabe:
 
     def _bedenkzeit(self, aktion: str, ziel: str, inhalt: str) -> bool:
         self.buehne.sende({"art": "karte", "aktion": T("karte.wird_ausgefuehrt", aktion=aktion), "ziel": ziel,
-                           "inhalt": inhalt, "hinweis": T("karte.taste_bricht_ab"), "sekunden": self.bedenkzeit_s})
+                           "inhalt": inhalt, "hinweis": T("karte.taste_bricht_ab"), "sekunden": self.bedenkzeit_s,
+                           "fest": feste_schrift(aktion, ziel), "tasten": [*TASTENWORTE]})
         losgelassen, ende = False, time.monotonic() + self.bedenkzeit_s
         while time.monotonic() < ende:
             gedrueckt = self.taste()
@@ -155,7 +168,8 @@ class Freigabe:
     def _countdown(self, aktion: str, ziel: str, inhalt: str, uebernommen, s: float) -> bool:
         print(T("kon.karte_countdown", s=f"{s:g}", aktion=aktion), flush=True)  # die App zeigt dann Bernstein
         self.buehne.sende({"art": "karte", "aktion": T("karte.countdown", s=f"{s:g}", aktion=aktion), "ziel": ziel,
-                           "inhalt": inhalt, "hinweis": T("karte.countdown_hinweis"), "sekunden": s})
+                           "inhalt": inhalt, "hinweis": T("karte.countdown_hinweis"), "sekunden": s,
+                           "fest": feste_schrift(aktion, ziel), "tasten": [*TASTENWORTE]})
         ende = time.monotonic() + s
         while True:
             grund = self._abbruch(uebernommen)  # zuerst prüfen, dann erst auf die Uhr sehen: der letzte Blick zählt

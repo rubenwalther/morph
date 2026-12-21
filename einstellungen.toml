@@ -4,7 +4,7 @@
 weg = "api"                       # "api" (Guthaben), "abo" (Claude Code mit Ihrem Abo) oder "lokal" (Ollama); "Schalte auf Abo/API/lokal"
 konto = "privat"                  # "privat" oder "second" (ein zweites Konto: Schlüssel anthropic_second, Claude Code in ~/.claude-second); "Nimm das Zweitkonto"
 lokal_modell = "qwen2.5vl:3b"     # für weg = "lokal"; mit 8 GB Grafikkarte passt das 7b neben der Spracherkennung nicht
-modell = "claude-sonnet-5-5"      # "claude-opus-5-5" klüger und rund doppelt so teuer, "claude-haiku-5-5" sehr billig, schwächer
+modell = "claude-sonnet-5-5"      # "claude-opus-5-5" klüger und rund doppelt so teuer, "claude-haiku-5-5" sehr billig, schwächer; experimentell für Schweres: "claude-fable-5-2", doppelt so teuer wie Opus
 gruendlichkeit = "low"            # low, medium, high: höher denkt länger
 schnell = false                   # schneller Modus, doppelter Preis, nur Opus
 bild_nach_aktion = true           # nach jeder Aktion gleich ein neues Bild mitschicken (spart eine Runde)

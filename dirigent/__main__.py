@@ -372,11 +372,12 @@ class Dirigent:
             satz = T("denken.gruendlich") if wert == "high" else T("denken.schnell")
             return satz + (T("denken.nicht_lokal") if self.weg == "lokal" else "")
         if was == "modell":
-            self.k["gehirn"]["modell"] = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}[wert]
+            self.k["gehirn"]["modell"] = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5",
+                                        "fable": "claude-fable-5-2"}[wert]
             konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "gehirn", "modell", self.k["gehirn"]["modell"])
             self.protokoll.schreibe("einstellung", art="modell", wert=wert)
             self.vorwaermen()
-            return T("modell", name=wert.capitalize())
+            return T("modell", name=wert.capitalize()) + (T("modell.fable") if wert == "fable" else "")
         from pathlib import Path
         from .abo import finde_claude
         if wert == "api" and not self.api_bereit():  # vor umschalten: sonst stünde weg = "api" in der Datei, und der nächste Start bräche ab

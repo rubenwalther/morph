@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .koordinaten import Abbild
+from .platz import KOPF, UNTEN, ordne, wunsch
+from .tafel import FARBEN, INHALT, MATRIX_MAX, PRODUKT_MAX, TEILE, TafelFehler, bereite, gibt_stelle
 from .konfig import ZWEITKONTO, ZWEITKONTO_NAME, Regeln
 from .pfoertner import (ALT, CTRL, ENTER, ERLAUBT, FRAGEN, HOCH, IMMER_GESPERRT, KLICKS, KNOPF_TYPEN, RUNTER, SUPER, TAB, TERMINALS, Lage, adressfeld,
                         feldkennung, geschuetzt, gesperrt, glatt, hat_wort, pruefe, schritte, tasten_text)
@@ -22,7 +24,12 @@ MIT_PUNKT = KLICKS - {"klick_element"} | {"mouse_move", "scroll"}
 TASTATUR = {"type", "key", "hold_key"}
 PLAETZE = ("vorn", "links", "rechts", "oben", "unten", "oben-links", "oben-rechts", "unten-links", "unten-rechts", "maximiert",
            "minimiert", "wiederherstellen")
-FORMEN = ("kreis", "rahmen", "pfeil", "linie", "unterstrich", "text", "freihand")
+FORMEN = ("kreis", "rahmen", "pfeil", "linie", "unterstrich", "text", "freihand", "tafel", *INHALT)
+SCHRITTE_MAX = 8
+FUSS = 86  # Bildpixel unter der Tafel für den gesprochenen Satz
+SEITE_MAX = 5  # Formen je Tafel im Unterricht: mehr überfordert; Formeln und Merksätze zählen halb
+LEKTION_S = 300  # so lange bleibt die Tafel nach einer Erklärung stehen, auch über die nächste Frage des Nutzers hinweg
+LESEN_S = 0.055  # je Zeichen, wenn er stumm ist: so lange braucht man zum Lesen
 VORIGER_FEHLER = "Not executed: an earlier action in this turn failed."
 OHNE_RUHE = {"wait"}  # hat selbst gewartet; danach kommt das Bild ohne zweites Warten auf Ruhe
 BILDER = {"screenshot", "bildschirm", "zoom", "warte_bis"}  # liefern selbst ein frisches Bild: danach keins mehr
@@ -41,6 +48,51 @@ VORAB_MAX_S = 2.0  # ein Bild vom Sprechen gilt für den Auftrag höchstens so a
 VORAB_WARTE_S = 0.5  # läuft gerade die Aufnahme des Bildes vom Sprechen, wartet der Auftrag höchstens so lange darauf
 OHNE_WIRKUNG = frozenset({"screenshot", "zoom", "cursor_position", "wait", "warte_bis", "fenster_liste", "elemente",
                           "markierung", "bildschirm", "einstellung"})
+
+
+def groesstmoeglich(plane, stufen, formen):
+    """Der Plan mit der grössten Schrift, der noch ganz auf den Bildschirm passt; None, wenn nur die normale Grösse geht."""
+    for gross in stufen:
+        try:
+            q = plane(gross)
+        except FalscheEingabe:
+            continue
+        if all(f["y2"] - f["y"] >= 0.97 * gross * wunsch(f)[1] for f in formen(q) if f["form"] in INHALT):
+            return q
+    return None
+
+
+def gewicht(f: dict) -> float:
+    return 0 if f["form"] not in INHALT else 0.5 if f["form"] in ("formel", "kasten") else 1
+
+
+def zeichenzeit(f: dict) -> float:
+    """Ungefähr so lange zeichnet die Bühne an einer Form; der nächste Schritt wartet darauf."""
+    n = {"netz": len(f.get("kaesten", ())) * 0.24 + len(f.get("wege", ())) * 0.16, "tabelle": len(f.get("zeilen", ())) * 0.35, "liste": len(f.get("eintraege", ())) * 0.4,
+         "zeitstrahl": len(f.get("werte", ())) * 0.4, "skizze": len(f.get("teile", ())) * 0.2, "matrixprodukt": 7.0, "graph": 2.4, "balken": 1.4, "anteile": 1.5,
+         "matrix": 1.1, "tafel": 0.7, "code": len(f.get("zeilen", ())) * 0.25}
+    return n.get(f["form"], 0.6) + 0.3
+
+
+def kurzfassung(f: dict) -> str:
+    """Was auf einer Tafel-Form steht, für Claudes nächsten Auftrag ("und die zweite Zeile?")."""
+    if f["form"] == "matrix":
+        teile = [" ".join(z) for z in f["zeilen"]]
+    elif f["form"] == "tabelle":
+        teile = [" | ".join(" ".join(z) for z in zeile) for zeile in f["zeilen"]]
+    elif f["form"] == "liste":
+        teile = [" ".join(e) for e in f["eintraege"]]
+    elif f["form"] == "netz":
+        teile = [" ".join(k["zeilen"]) for k in f["kaesten"]]
+    elif f["form"] in ("balken", "anteile"):
+        teile = [f"{w['name']} {w['wert']:g}" for w in f["werte"]]
+    elif f["form"] == "zeitstrahl":
+        teile = [f"{w['name']} {' '.join(w['zeilen'])}" for w in f["werte"]]
+    elif f["form"] in ("feld", "code"):
+        teile = f["zellen" if f["form"] == "feld" else "zeilen"]
+    else:
+        return ""
+    return "; ".join(teile)[:300]
 
 
 def einfuege_teile(text: str, ab: int = EINFUEGEN_AB) -> list[tuple[str, str]]:
@@ -70,6 +122,47 @@ def _schema(felder: dict, pflicht: list[str]) -> dict:
 
 _T = {"type": "string"}
 _Z = {"type": "number"}
+_FARBE = {"type": "string", "enum": list(FARBEN)}
+_PUNKTE = {"type": "array", "maxItems": 200, "items": {"type": "array", "items": _Z}}
+
+
+def _liste(was: dict, hoechstens: int) -> dict:
+    return {"type": "array", "maxItems": hoechstens, "items": was}
+
+
+_FORM = _schema(
+    {"form": {"type": "string", "enum": list(FORMEN)}, "x": _Z, "y": _Z, "x2": _Z, "y2": _Z, "text": _T, "name": _T, "farbe": _FARBE, "symbol": _T, "art": _T,
+     "zeilen": _liste(_liste(_T, 12), MATRIX_MAX), "hervor": _liste(_T, 12), "trennung": {"type": "integer"},
+     **{k: _liste(_liste(_Z, 12), 12) for k in ("a", "b")}, "eintraege": _liste(_T, 12),
+     "werte": _liste(_schema({"name": _T, "wert": _Z, "text": _T, "symbol": _T, "farbe": _FARBE}, ["name"]), 12), "einheit": _T,
+     "knoten": _liste(_schema({"id": _T, "text": _T, "symbol": _T, "farbe": _FARBE}, ["id"]), 14),
+     "kanten": _liste(_schema({"von": _T, "nach": _T, "text": _T}, ["von", "nach"]), 24),
+     "zellen": _liste(_T, 16), "zeiger": _liste(_schema({"index": {"type": "integer"}, "text": _T}, ["index"]), 4),
+     "kurven": _liste(_schema({"ausdruck": _T, "von": _Z, "bis": _Z, "punkte": _PUNKTE, "text": _T, "farbe": _FARBE, "flaeche": {"type": "boolean"}, "verbunden": {"type": "boolean"}}, []), 4),
+     "marken": _liste(_schema({"x": _Z, "y": _Z, "text": _T}, ["x", "y"]), 8), "x_name": _T, "y_name": _T,
+     "teile": _liste(_schema({"art": {"type": "string", "enum": list(TEILE)}, "punkte": _PUNKTE, "r": _Z, "r2": _Z, "winkel": _Z, "text": _T, "farbe": _FARBE, "gefuellt": {"type": "boolean"}, "gestrichelt": {"type": "boolean"}}, ["art", "punkte"]), 40),
+     "punkte": _PUNKTE}, ["form"])
+TAFEL_TEXT = (
+    "Tafel-Formen passen sich selbst ein und suchen selbst Platz, darum x,y,x2,y2 weglassen. text ist bei allen die Überschrift (bei formel und kasten der "
+    "Inhalt). Nehmen Sie die Form, die den Gedanken zeigt:\n"
+    "- netz: alles mit Pfeilen: Ablauf, Kreislauf, Baum, Ursache und Wirkung, wer mit wem spricht. knoten [{id, text, symbol, farbe}], kanten [{von, nach, text}]; "
+    "das Programm legt es an (art: reihe, kreis oder baum nur, wenn es das Falsche täte; gespraech für Nachrichten hin und her, etwa Client und Server, "
+    "kanten in der Reihenfolge der Nachrichten).\n"
+    "- tabelle: Vergleiche und Übersichten. zeilen, die erste ist die Kopfzeile. liste: eintraege, art zahlen für Schritte, haken für Erledigtes.\n"
+    "- balken und anteile: Grössen vergleichen und Teile eines Ganzen. werte [{name, wert, farbe}], einheit.\n"
+    "- zeitstrahl: werte [{name: \"1969\", text: \"Mondlandung\", symbol}].\n"
+    "- skizze: Geometrie, Physik, Aufbau von Dingen. teile in eigenen Koordinaten von 0 bis 100, y nach unten: linie, pfeil, vieleck, rechteck (zwei Ecken), kreis "
+    "(Mitte und r; Ellipse mit r2 und winkel in Grad), bogen (drei Punkte), punkt, text; jedes Teil kann text, farbe, gefuellt und gestrichelt haben. Beschriften Sie die Teile selbst (text am Teil), das "
+    "Programm setzt die Wörter daneben.\n"
+    "- feld: zellen einer Liste im Speicher, zeiger [{index, text}] ab 0; für Algorithmen.\n"
+    "- graph: Verläufe. kurven mit ausdruck in x (\"x^2 - 2\", \"sin(x)/x\"), von und bis; nur für Messwerte punkte (erscheinen als Punkte, verbunden: true zieht eine Linie). flaeche: true füllt bis zur x-Achse. marken, x_name, y_name. Rechnet mit "
+    "sqrt, exp, ln, log (Basis 10), sin, cos, tan, abs, pi, e.\n"
+    "- formel: LaTeX, auch wüstes: Brüche, Wurzeln, Summen, Integrale, cases, pmatrix, aligned für mehrere Zeilen. matrix: zeilen, text steht links davor (\"A =\"), trennung nach Spalte n. matrixprodukt: a und b als "
+    "Zahlen bis 4 mal 4, rechnet selbst und zeigt Zeile mal Spalte.\n"
+    "- code: text mit Zeilenumbrüchen, genau so, wie es im Editor steht; höchstens 16 Zeilen.\n"
+    "- kasten: ein Merksatz oder Begriff. tafel: leere Tafel mit Titel als gemeinsamer Grund, zuerst nennen.\n"
+    "symbol ist ein Emoji (☀️, 🏠, 💧) und macht Alltägliches sofort erkennbar. farbe hat eine Bedeutung: gelb die Hauptsache, rot Gefahr oder Verlust, blau und mint "
+    "Gegenspieler. hervor hebt hervor: z2 die zweite Zeile (bei tabelle ist z1 die Kopfzeile), der zweite Eintrag oder Balken, s1 Spalte, \"2,1\" Zelle, bei netz die id des Knotens; graph, skizze, formel und kasten nur als Ganzes. Kurz schreiben: Wörter statt Sätze.")
 EIGENE = [
     {"name": "oeffne", "description": "Öffnet ein installiertes Programm oder eine gespeicherte Seite beim Namen, z.B. 'Spotify'. "
      "Viel schneller als Startmenü und Klicks. Kommt der Name nicht vor, nennt die Antwort ähnliche.",
@@ -110,11 +203,19 @@ EIGENE = [
      "dann bleiben: true: Es bleibt über spätere Aufträge hinweg stehen, bis der Nutzer 'wisch weg' sagt, höchstens 24 Stunden. "
      "vorher_wischen nimmt nur Ihre flüchtigen Zeichnungen weg. "
      "Koordinaten wie im letzten Bild. kreis: um die Box x,y,x2,y2. rahmen: Box. pfeil: von x,y nach x2,y2. linie und unterstrich: von "
-     "x,y nach x2,y2. text: bei x,y, kurz. freihand: punkte als [[x,y],...].",
-     "input_schema": _schema({"formen": {"type": "array", "maxItems": 12, "items": _schema(
-         {"form": {"type": "string", "enum": list(FORMEN)}, "x": _Z, "y": _Z, "x2": _Z, "y2": _Z, "text": _T,
-          "punkte": {"type": "array", "maxItems": 200, "items": {"type": "array", "items": _Z}}}, ["form"])},
-         "vorher_wischen": {"type": "boolean"}, "dauer_s": {"type": "number"}, "bleiben": {"type": "boolean"}}, ["formen"])},
+     "x,y nach x2,y2. text: bei x,y, kurz. freihand: punkte als [[x,y],...]. " + TAFEL_TEXT + " Steht schon eine tafel, geht es auf ihr weiter. fertig: true, wenn der Auftrag mit dieser Zeichnung und Ihrem Satz in "
+     "derselben Antwort erledigt ist: Das spart dem Nutzer eine ganze Runde Warten.",
+     "input_schema": _schema({"formen": {"type": "array", "maxItems": 12, "items": _FORM},
+         "vorher_wischen": {"type": "boolean"}, "dauer_s": {"type": "number"}, "bleiben": {"type": "boolean"}, "fertig": {"type": "boolean"}}, ["formen"])},
+    {"name": "erklaere", "description": "Lehrer-Modus (experimentell): erklärt Schritt für Schritt an der Tafel. Zu jedem Schritt spricht das Programm "
+     "`satz`, und gleichzeitig entsteht, was in `formen` steht (dieselben Tafel-Formen wie bei `zeichne`; oder kreis, pfeil, rahmen mit Koordinaten, wenn "
+     "etwas auf dem Bildschirm erklärt wird). Erst wenn der Satz zu Ende ist, kommt der nächste Schritt. Formen mit name "
+     "lassen sich später mit `hebe` hervorheben, damit der Nutzer sieht, wovon Sie gerade reden: {name: \"A\", hervor: [\"z1\"]}; ohne hervor "
+     "die ganze Form. Drei bis sechs Schritte, je ein kurzer, gesprochener Satz. frage: Ihre Frage am Schluss, mit der der Nutzer prüft, ob er es "
+     "verstanden hat; sie wird gesprochen, damit ist der Auftrag erledigt.",
+     "input_schema": _schema({"titel": _T, "frage": _T, "schritte": {"type": "array", "maxItems": SCHRITTE_MAX, "items": _schema(
+         {"satz": _T, "formen": {"type": "array", "maxItems": 6, "items": _FORM}, "hebe": {"type": "array", "maxItems": 4, "items": _schema(
+             {"name": _T, "hervor": {"type": "array", "maxItems": 6, "items": _T}}, ["name"])}}, ["satz"])}}, ["schritte", "frage"])},
     {"name": "wische", "description": "Wischt Ihre Zeichnungen vom Bildschirm. Ohne alles: nur die flüchtigen. alles: true nimmt auch "
      "die stehenbleibenden weg; nur, wenn der Nutzer das will (etwa 'nimm die Liste weg').",
      "input_schema": _schema({"alles": {"type": "boolean"}}, [])},
@@ -236,6 +337,8 @@ class Werkzeuge:
         self.nur_karte = None
         self.umgestellt = False  # hat Claude in diesem Auftrag Modell oder Weg umgestellt: bis zum nächsten gilt die Karte
         self.schwarm = None  # vom Hauptprogramm gesetzt: (auftrag, helfer) -> Text für Claude (Browser-Helfer, dirigent/schwarm.py)
+        self._letztes_bild: bytes | None = None
+        self._unterricht = False  # Lehrer-Modus: bis zum nächsten Auftrag
         self.zeichnungen: list[tuple[float, float, dict]] = []  # (seit, dauer_s, Form in Bildpixeln), für den nächsten Auftrag
         self.zeiten = dict.fromkeys(ZEITEN, 0.0)  # je Runde: wofür die Zeit draufging (Protokoll "takt", Befehl bericht)
         self.zeiten_auftrag = dict.fromkeys(ZEITEN, 0.0)
@@ -273,6 +376,7 @@ class Werkzeuge:
         t = time.monotonic()
         try:
             jpeg, self.abbild = self.augen.bild(nummer)
+            self._letztes_bild = jpeg  # für die Platzsuche beim Zeichnen (platz.py)
         finally:
             self.zeiten["bild_s"] += time.monotonic() - t
         return jpeg
@@ -423,6 +527,9 @@ class Werkzeuge:
         self.umgestellt = False
         self._letztes_feld, self._pfeil_feld, self._adresse_frei = None, None, ""  # _tipptext bleibt: das Feld ist ja noch da
         self.zeiten_auftrag = dict.fromkeys(ZEITEN, 0.0)
+        if self._unterricht:
+            self._unterricht = False
+            self.buehne.sende({"art": "unterricht", "an": False})
         self._fremd_s, self._fremd_seit = 0.0, None
         self.erste_aktion_t, self.erstes_werkzeug = None, ""
 
@@ -1261,6 +1368,8 @@ class Werkzeuge:
             rest = dauer - (jetzt - seit)
             zeit = f"noch {rest / 3600:.0f} h" if rest >= 5400 else f"noch {max(rest / 60, 1):.0f} min" if rest >= 60 else f"noch {rest:.0f} s"
             zeile = f"- {f['form']} {ort}" + (f" mit Schild '{f['text']}'" if f.get("text") else "")
+            if (inhalt := kurzfassung(f)):
+                zeile += ", Inhalt " + inhalt
             zeile += f", bleibt stehen bis 'wisch weg' ({zeit})" if f.get("bleibt") else f", {zeit}"
             if hier is not None and f.get("schirm") is not None and tuple(f["schirm"]) != hier:
                 zeile += ", auf dem anderen Bildschirm (dort in dessen Bildpixeln)"
@@ -1284,10 +1393,27 @@ class Werkzeuge:
         self.wische_fluechtige()
         return "OK, die flüchtigen Zeichnungen sind weg." + (" Die stehenbleibenden bleiben." if self.zeichnungen else ""), False
 
-    def _w_zeichne(self, formen: list, vorher_wischen: bool = False, dauer_s: float = 60, bleiben: bool = False):
-        fertig = []
+    def _formen_bereit(self, formen: list, vorher_wischen: bool, satz_darunter: bool = False, lesbar: float = 0.36, gross: float = 1.0) -> tuple[list, list]:
+        """Prüft die Formen, sucht ihnen Platz (platz.py) und rechnet sie auf den Bildschirm um: (in Bildpixeln, für die Bühne)."""
+        gezeichnet = []
+        if self.abbild is None:
+            raise FalscheEingabe("Zuerst ein Bild machen (screenshot)")
+        if sum(f["form"] == "tafel" for f in formen) > 1:
+            raise FalscheEingabe("nur eine tafel je Aufruf")
+        try:  # neue Objekte: Die Eingabe steht schon im Gespräch mit Claude und darf sich nicht ändern
+            formen = [f if "mass" in f else bereite(f) for f in formen]
+        except TafelFehler as e:
+            raise FalscheEingabe(str(e)) from None
+        a, schirm = self.abbild, (self.abbild.links, self.abbild.oben)
+        jetzt = time.monotonic()
+        stehen = [z[2] for z in self.zeichnungen if jetzt - z[0] < z[1] and z[2].get("schirm") == schirm and (z[2].get("bleibt") or not vorher_wischen)]
+        formen = ordne(formen, a.bild_breite, a.bild_hoehe, stehen, self._letztes_bild, max(FUSS, round(0.16 * a.bild_hoehe) - UNTEN) if satz_darunter else 0, gross)
+        if any(f["y2"] - f["y"] < lesbar * wunsch(f)[1] for f in formen if f["form"] in INHALT):
+            raise FalscheEingabe("Das ist zu viel auf einmal, es wäre nicht mehr lesbar: weniger Formen, kleinere Matrizen oder mehrere Schritte")
         for f in formen:
-            g = {"form": f["form"], "text": re.sub(r"\s+", " ", f.get("text", ""))[:60]}
+            g = {k: v for k, v in f.items() if k not in ("mass", "x", "y", "x2", "y2", "punkte")}
+            if "mass" in f:
+                g["m"] = [round(v, 3) for v in f["mass"][:2]]  # die Bühne schreibt so gross, wie es ins Feld passt
             if f["form"] == "freihand":
                 if len(f.get("punkte", [])) < 2 or any(len(p) != 2 for p in f["punkte"]):
                     raise FalscheEingabe("freihand braucht mindestens zwei punkte [x, y]")
@@ -1299,14 +1425,136 @@ class Werkzeuge:
                 g["x"], g["y"] = self._punkt((f["x"], f["y"]))
                 if "x2" in noetig:
                     g["x2"], g["y2"] = self._punkt((f["x2"], f["y2"]))
-            fertig.append(g)
+            if f["form"] == "tafel":
+                g["kopf"] = round(KOPF * a.hoehe / a.bild_hoehe)  # Platz für den Titel in echten Pixeln
+            gezeichnet.append(g)
+        return formen, gezeichnet
+
+    def _w_erklaere(self, schritte: list, frage: str, titel: str = ""):
+        """Lehrer-Modus: Je Schritt spricht er den Satz und zeichnet gleichzeitig. Die Tafel wird vorher als Ganzes geplant, damit
+        nichts rückt, während er redet. Der Nutzer darf dabei die Maus benutzen; Notstopp bricht sofort ab."""
+        if not schritte or not frage.strip() or any(not s["satz"].strip() for s in schritte):
+            raise FalscheEingabe("erklaere braucht schritte mit je einem satz und eine frage zum Schluss")
+        try:
+            einzeln = [[bereite(f) for f in s.get("formen", [])] for s in schritte]
+        except TafelFehler as e:
+            raise FalscheEingabe(str(e)) from None
+        benannt = {f["name"]: f for formen in einzeln for f in formen if f.get("name")}
+        # Unbekanntes oder noch nicht Gezeichnetes weglassen kostet weniger als eine Runde
+        heben = [[h for h in s.get("hebe", []) if any(f.get("name") == h["name"] for formen in einzeln[:n + 1] for f in formen)] for n, s in enumerate(schritte)]
+        alte, self.zeichnungen = self.zeichnungen, [z for z in self.zeichnungen if z[2].get("bleibt") and not z[2].get("lektion")]
+        try:  # erst planen, dann wischen: Bei einem Fehler bleibt die letzte Erklärung stehen
+            seiten = self._seiten(einzeln, heben, titel)
+        except FalscheEingabe:
+            self.zeichnungen = alte
+            raise
+        self.wische_fluechtige()
+        self.buehne.sende({"art": "unterricht", "an": True})  # der Satz steht unter der Tafel, die Figur macht sich klein
+        self._unterricht = True
+        schirm = (self.abbild.links, self.abbild.oben)
+        with self._fremd():
+            for n, s in enumerate(schritte):
+                neu = next((q for q in seiten if q["ab"] == n), None)
+                if neu is not None:  # die letzte Erklärung oder die volle Tafel macht Platz
+                    self.buehne.sende({"art": "wischen", "nur": "lektion"})
+                    self.zeichnungen = [z for z in self.zeichnungen if not z[2].get("lektion")]
+                    seite = neu
+                geplant, teil = seite["je"][n]
+                self.buehne.sende({"art": "schritt", "n": n + 1, "von": len(schritte), "fokus": bool(teil or heben[n])})
+                if not heben[n] and any(f["form"] == "matrixprodukt" for f in teil):
+                    self.buehne.sende({"art": "hebe", "ziele": []})  # das Produkt hebt selbst hervor: alte Stellen loslassen
+                if teil:
+                    self.buehne.sende({"art": "zeichne", "formen": teil, "dauer_ms": (LEKTION_S + 60 * len(schritte)) * 1000, "bleibt": True, "lektion": True})
+                    self.zeichnungen += [(time.monotonic(), LEKTION_S, {**f, "bleibt": True, "lektion": True, "schirm": schirm}) for f in geplant]
+                ziele = [{"name": h["name"], "hervor": [x for x in h.get("hervor", []) if gibt_stelle(benannt[h["name"]], x)]} for h in heben[n]]
+                if ziele:
+                    self.buehne.sende({"art": "hebe", "ziele": ziele})
+                self._sprich_und_warte(s["satz"].strip()[:300], sum(zeichenzeit(f) for f in teil))
+        self.buehne.sende({"art": "schritt", "n": len(schritte) + 1, "von": len(schritte), "fokus": False})  # zum Schluss ist wieder alles hell
+        self.haende.loslassen()
+        return f"OK, in {len(schritte)} Schritten erklärt, die Tafel steht noch rund {LEKTION_S // 60} Minuten. Schliessen Sie jetzt nur noch mit genau dieser Frage: {frage.strip()}", False
+
+    def _seiten(self, einzeln: list, heben: list, titel: str) -> list[dict]:
+        """Verteilt die Formen auf so wenige Tafeln wie möglich. Passt ein Schritt nicht mehr lesbar dazu, beginnt eine neue Tafel;
+        was dort nochmals gezeigt wird, kommt mit. Je Seite: ab welchem Schritt, und je Schritt (Bildpixel, für die Bühne)."""
+        def plane(schritte: list, gross: float = 1.0) -> dict:
+            alle = [f for _, formen in schritte for f in formen]
+            zahl = [len(formen) for _, formen in schritte]
+            if any(f["form"] in INHALT for f in alle) and not any(f["form"] == "tafel" for f in alle):
+                alle, zahl = [{"form": "tafel", "text": titel[:60]}, *alle], [zahl[0] + 1, *zahl[1:]]
+            geplant, fertig = self._formen_bereit(alle, True, True, 0.62 if len(schritte) > 1 else 0.36, gross) if alle else ([], [])
+            je, i = {}, 0
+            for (n, _), z in zip(schritte, zahl):
+                je[n], i = (geplant[i:i + z], fertig[i:i + z]), i + z
+            return {"ab": schritte[0][0], "je": je}
+        seiten, offen, plan, je_seite = [], [], None, {}
+        for n, formen in enumerate(einzeln):
+            hier = {f.get("name") for _, q in offen for f in q} | {f.get("name") for f in formen}
+            # worauf er zeigen will, was aber auf einer früheren Tafel stand, kommt nochmals mit
+            fehlt = [h for h in dict.fromkeys(h["name"] for h in heben[n]) if h not in hier]
+            formen = [*({f["name"]: f for q in einzeln[:n] for f in q if f.get("name") in fehlt}.values()), *formen]
+            try:
+                if offen and formen and sum(gewicht(f) for q in (*(q for _, q in offen), formen) for f in q) > SEITE_MAX:
+                    raise FalscheEingabe("volle Tafel")
+                plan, offen = plane([*offen, (n, formen)]), [*offen, (n, formen)]
+            except FalscheEingabe:
+                if not offen:
+                    raise
+                seiten.append(plan)
+                da = {f.get("name") for f in formen}
+                mit = [f for f in dict.fromkeys(h["name"] for h in heben[n]) if f not in da]
+                alt = list({f["name"]: f for q in einzeln[:n] for f in q if f.get("name") in mit}.values())
+                offen = [(n, [*alt, *formen])]
+                try:
+                    plan = plane(offen)
+                except FalscheEingabe:
+                    offen = [(n, formen)]
+                    plan = plane(offen)
+            je_seite[len(seiten)] = offen
+        seiten.append(plan)
+        for nr, schritte in je_seite.items():
+            seiten[nr] = groesstmoeglich(lambda gross: plane(schritte, gross), (1.45, 1.3, 1.15), lambda q: [f for formen, _ in q["je"].values() for f in formen]) or seiten[nr]
+        return seiten
+
+    def _sprich_und_warte(self, satz: str, mindestens: float) -> None:
+        """Sagt den Satz und kommt zurück, wenn er zu Ende ist (stumm: wenn man ihn gelesen hat) und die Zeichnung steht."""
+        m, start = self.mund, time.monotonic()
+        self.buehne.sende({"art": "sage", "text": satz})
+        m.sage(satz)
+        spricht, post = getattr(m, "spricht", None), getattr(m, "_post", None)
+        lesen = max(1.4, len(satz) * LESEN_S)
+        laut = spricht is not None and getattr(m, "an", True) and not getattr(m, "stumm", False)
+        begonnen = False
+        while True:
+            if self.stopp.is_set():
+                m.still() if hasattr(m, "still") else None
+                self.buehne.sende({"art": "anhalten"})  # die Bühne zeichnet sonst weiter, was sie schon bekommen hat
+                raise Gestoppt("Notstopp")
+            t = time.monotonic() - start
+            redet = laut and (spricht.is_set() or (post is not None and not post.empty()))
+            begonnen = begonnen or redet
+            # die Stimme braucht einen Moment zum Anlaufen; kommt in 1.5 s nichts, gilt die Lesezeit
+            vorbei = (not redet if begonnen else t > max(lesen, 1.5)) if laut else t > lesen
+            if t >= mindestens and (vorbei or t > 3 * lesen + 8):
+                return
+            time.sleep(0.03)
+
+    def _w_zeichne(self, formen: list, vorher_wischen: bool = False, dauer_s: float = 60, bleiben: bool = False, fertig: bool = False):
+        auf_tafel = [f for f in formen if f["form"] in INHALT]
+        roh = formen
+        fertige = None
+        if auf_tafel and not bleiben and not any("x" in f for f in roh):  # eine Notiz, die stehen bleibt, darf klein sein
+            fertige = groesstmoeglich(lambda gross: self._formen_bereit(roh, vorher_wischen, True, 0.36, gross), (1.3, 1.15), lambda q: q[0])
+        formen, gezeichnet = fertige or self._formen_bereit(roh, vorher_wischen, bool(auf_tafel))
         dauer_s = BLEIBEN_S if bleiben else min(max(float(dauer_s), 5), BLEIBEN_S)
         if vorher_wischen:
             self.wische_fluechtige()
-        self.buehne.sende({"art": "zeichne", "formen": fertig, "dauer_ms": int(dauer_s * 1000), "bleibt": bool(bleiben)})
-        schirm = (self.abbild.links, self.abbild.oben) if self.abbild else None
+        self.buehne.sende({"art": "zeichne", "formen": gezeichnet, "dauer_ms": int(dauer_s * 1000), "bleibt": bool(bleiben)})
+        schirm = (self.abbild.links, self.abbild.oben)
         self.zeichnungen += [(time.monotonic(), dauer_s, {**f, "bleibt": bool(bleiben), "schirm": schirm}) for f in formen]
-        return ("OK, bleibt stehen, bis der Nutzer 'wisch weg' sagt (höchstens 24 Stunden)." if bleiben else "OK"), False
+        plaetze = ", ".join(f"{f['form']} {f['x']},{f['y']} bis {f['x2']},{f['y2']}" for f in formen if f["form"] in INHALT)
+        produkte = (f" Platz: {plaetze}." if plaetze else "") + "".join(" Ergebnis des Produkts: " + "; ".join(" ".join(f"{v:g}" for v in z) for z in g["c"]) + "." for g in gezeichnet if "c" in g)
+        return ("OK, bleibt stehen, bis der Nutzer 'wisch weg' sagt (höchstens 24 Stunden)." if bleiben else "OK") + produkte, False
 
     def _w_bild_einfuegen(self, svg: str, breite: float | None = None, hoehe: float | None = None):
         """Prüfen, rechnen, dann erst Pförtner und Zwischenablage: Ein gesperrtes Ziel lässt die Zwischenablage unberührt."""

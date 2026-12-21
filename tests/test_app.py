@@ -33,7 +33,7 @@ def test_zustand(zeile, soll):
 
 
 @pytest.mark.parametrize("satz,art,teile", [
-    *[(s, "modell", (k.lower(),)) for k, s in app.MODELLE.items()],
+    *[(s, "modell", (k.split()[0].lower(),)) for k, s in app.MODELLE.items()],
     (app.WEGE["API (Guthaben)"], "weg", ("api",)), (app.WEGE["Abo (Claude Code)"], "weg", ("abo",)),
     (app.WEGE["Lokal (Ollama)"], "weg", ("lokal",)),
     (app.KONTEN["Privat"], "konto", ("privat",)), *[(s, "konto", (konfig.ZWEITKONTO,)) for n, s in app.KONTEN.items() if n != "Privat"],

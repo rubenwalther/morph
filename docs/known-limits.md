@@ -13,8 +13,16 @@
 - Push-to-talk is the reliable way. Recognition of the wake word "Morph" and the English Windows voice have not been measured. Swiss German and noisy rooms are untested.
 - The fixed English commands are tested against the text the recognition delivers, not against audio.
 
+**Drawing and teacher mode**
+
+- The board and the experimental teacher mode have been tested in Chromium on Linux with five screen sizes and 80 everyday and university questions, answered by Claude Sonnet 5.6 with Morph's own instructions. They have not been tested on Windows yet.
+- Formulas are typeset by Morph itself, not by a LaTeX engine: fractions, roots, sums, limits, accents, `cases`, matrices and `aligned` work, rare commands appear as plain words. Letters the handwriting font does not have (Greek, for example) come from a Windows font.
+- What is on the board comes from a language model and can be wrong. Morph checks only what it calculates itself (matrix products, graphs from an expression).
+- Morph looks for a quiet spot on the last screenshot. It does not know which window matters to you, so a board can still cover something you need. "Wipe that away" removes it.
+
 **Models**
 
+- Fable (`claude-fable-5-2`) is experimental: it costs twice as much as Opus, and whether your Claude plan includes it in Claude Code has not been checked.
 - The local model is much weaker and slower than Claude: in the only run on the author's PC, one step with qwen2.5vl:7b took longer than the 180 s limit, because the model only partly fit into an 8 GB GPU.
 - The swarm over Claude Code and over Gemini is only tested against fakes.
 - On the Claude Code path it is unverified whether a waiting Claude Code process already counts against your usage (turn it off with `vorwaermen = false` under `[gehirn]`), and whether Claude Code accepts the early screenshot. If it does not, that task runs once without pre-warming and later tasks are pre-warmed without the image.

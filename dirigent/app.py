@@ -30,7 +30,7 @@ CREATE_NO_WINDOW = 0x08000000
 NAME = "Dirigent"
 
 # -- Menübefehle: genau die Sätze, die die Weiche als feste Befehle versteht ------------------------------------------
-MODELLE = {"Opus": "Nimm Opus", "Sonnet": "Nimm Sonnet", "Haiku": "Nimm Haiku"}
+MODELLE = {"Opus": "Nimm Opus", "Sonnet": "Nimm Sonnet", "Haiku": "Nimm Haiku", "Fable (experimentell)": "Nimm Fable"}
 WEGE = {"API (Guthaben)": "Schalte auf API", "Abo (Claude Code)": "Schalte auf Abo", "Lokal (Ollama)": "Schalte auf lokal"}
 KONTEN = {"Privat": "Zurück aufs private Konto", "Zweitkonto": "Nimm das Zweitkonto"}
 ZUHOEREN = {"Immer (jeder Satz ist ein Auftrag)": "Hör immer zu", "Nur auf das Weckwort": "Nur noch auf das Weckwort"}
@@ -229,7 +229,7 @@ def _teil(werte: dict, name: str) -> dict:
 def _modellname(modell) -> str:
     """"claude-opus-5-5" -> "opus"; Unbekanntes so, wie es dasteht."""
     m = str(modell or "").lower()
-    return next((n.lower() for n in MODELLE if n.lower() in m), m)
+    return next((n for n in (e.split()[0].lower() for e in MODELLE) if n in m), m)
 
 
 def stand_text(werte: dict, laeuft: bool) -> str:

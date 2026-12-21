@@ -17,8 +17,10 @@ VORLESEN_MUSTER = re.compile(r"^(?:kannst du |bitte |jetzt |mal )*(?:(?:lies|les
 KOSTEN = re.compile(r"^(?:und )?(?:was|wie ?viel) ha(?:t|ben) (?:das|es|der auftrag|die aufträge|du|ich)(?: \w+){0,3} gekostet$"
                     r"|^(?:die )?kosten$|^was kostet (?:das|es) (?:mich|bisher|heute|bis jetzt)$|^wie teuer war (?:das|es)$")
 WEG = re.compile(r"^(?:schalte?|wechsle?|wechsel|stell|geh|gehe)\s+(?:bitte\s+)?(?:auf|zum|zur|zu|in)\s+(?:das\s+|die\s+|den\s+)?(abo|obo|abonnement|api|schlüssel|lokal|ollama)\b")
+# Fable (experimentell, nur für den Nutzer selbst): Die Erkennung schreibt auch "Fabel"; das gilt nur am Satzende
+FABEL = re.compile(r"\b(?:fabel|fabl|feibel|faible)$")
 MODELL = re.compile(r"^(?:nimm|benutze|verwende|wechsle|wechsel|schalte|schalt|geh|gehe|stell|stelle)\s+(?:auf\s+|zu\s+|zum\s+)?"
-                    r"(?:das\s+|den\s+)?(opus|sonnet|haiku)\b|^(?:auf\s+)?(opus|sonnet|haiku)(?:\s+(?:wechseln|umschalten|nehmen|benutzen))?$")
+                    r"(?:das\s+|den\s+)?(opus|sonnet|haiku|fable)\b|^(?:auf\s+)?(opus|sonnet|haiku|fable)(?:\s+(?:wechseln|umschalten|nehmen|benutzen))?$")
 UMSTELLEN = re.compile(r"\b(?:switch\w*|wechs\w*|umstell\w*|umschalt\w*|schalt\w*|nimm|nehm\w*|benutz\w*|verwend\w*|stell\w*|geh\w*|zurück)\b")
 FUELLWOERTER = re.compile(r"\b(?:bitte|mal|doch|jetzt|gerne|gern|kurz|eben|einfach|halt|nochmal)\b")
 SCHNELL = re.compile(r"^(?:schneller modus|schnellmodus|schnell)\s+(an|aus|ein)$")
@@ -289,7 +291,7 @@ KOSTEN_EN = re.compile(r"^(?:and )?(?:what|how much) (?:did|does|has) (?:that|th
                        r"^how much (?:have i|did i) spen[dt](?: today| so far)?$|^what are the costs$")
 _EN_VERB = r"(?:switch|change|go|move|turn)\s+(?:back\s+)?(?:over\s+)?(?:to|on)"
 MODELL_EN = re.compile(r"^(?:use|take|pick|select|" + _EN_VERB + r"|(?:switch|change|set)\s+(?:the\s+)?model\s+to)\s+(?:the\s+)?"
-                       r"(opus|sonnet|haiku)(?:\s+model)?(?:\s+(?:from\s+now\s+on|now))?$")
+                       r"(opus|sonnet|haiku|fable)(?:\s+model)?(?:\s+(?:from\s+now\s+on|now))?$")
 # "Claude Code" fehlt absichtlich: "Switch to Claude Code" meint oft das Fenster
 WEG_EN = re.compile(r"^(?:" + _EN_VERB + r"|use)\s+(?:the\s+|my\s+|your\s+)?(subscription|api\s+key|api|local\s+model|local|ollama)"
                     r"(?:\s+(?:from\s+now\s+on|now))?$|^(?:go|run|work)\s+(local)(?:ly)?$")
@@ -537,7 +539,7 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
     if m := DENKEN.match(t):
         wort = m[1] or m[2]
         return Befehl("denken", text, ("low" if wort.startswith(("schnell", "weniger")) else "high",))
-    if m := MODELL.match(t):
+    if m := MODELL.match(FABEL.sub("fable", t)):
         return Befehl("modell", text, (m[1] or m[2],))
     if len(t.split()) <= 9 and re.search(rf"\b(?:{KONTO_VORSILBE})?(?:konto|account)\b", t):  # "zweite Konto", "private Konto", "Privatkonto"; nie "Bankkonto"
         if re.search(rf"\b(?:{ZWEIT_WORT})\b", t):
@@ -547,8 +549,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
             return Befehl("konto", text, ("privat",))
     kurz_genug = len(t.split()) <= 9 and UMSTELLEN.search(t) and \
         not re.search(r"\b(browser|chrome|brave|edge|firefox|claude fenster|webseite|im fenster)\b", t)  # dann ist ein anderes Programm gemeint
-    if kurz_genug and (m := re.search(r"\b(opus|sonnet|haiku)\b", t)) and not re.search(r"\b(abo|api|lokal)\b", t):
-        return Befehl("modell", text, (m[1],))
+    if kurz_genug and (m := re.search(r"\b(opus|sonnet|haiku)\b|\b(?:auf|mit|nimm|nehmen sie|benutze|verwende)\s+(?:das\s+)?(?:modell\s+)?(fable)$", t)) and not re.search(r"\b(abo|api|lokal)\b", t):
+        return Befehl("modell", text, (m[1] or m[2],))
     if kurz_genug and (m := re.search(r"\b(abo|abos|obo|aufs abo|abonnement|api|lokal|lokale|ollama)\b", t)):
         w = m[1].replace("aufs ", "")
         return Befehl("weg", text, ("api" if w == "api" else "lokal" if w in ("lokal", "lokale", "ollama") else "abo",))

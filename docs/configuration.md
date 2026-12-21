@@ -34,7 +34,7 @@ API keys are in none of these files. They are in the Windows Credential Manager.
 | `weg` | `"api"` | `"api"` (pay per use), `"abo"` (Claude Code with your account) or `"lokal"` (Ollama) |
 | `konto` | `"privat"` | `"privat"` or `"second"` (a second account) |
 | `lokal_modell` | `"qwen2.5vl:3b"` | the Ollama model for `"lokal"` |
-| `modell` | `"claude-sonnet-5-5"` | or `"claude-opus-5-5"` (smarter, about twice the price), `"claude-haiku-5-5"` (very cheap, weaker) |
+| `modell` | `"claude-sonnet-5-5"` | or `"claude-opus-5-5"` (smarter, about twice the price), `"claude-haiku-5-5"` (very cheap, weaker), `"claude-fable-5-2"` (experimental, twice the price of Opus) |
 | `gruendlichkeit` | `"low"` | thinking effort: `"low"`, `"medium"` or `"high"` |
 | `schnell` | `false` | fast mode, twice the price, Opus only |
 | `bild_nach_aktion` | `true` | sends a new screenshot right after each action |

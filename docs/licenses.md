@@ -34,6 +34,7 @@ models do not all have the same license: as far as known, the 7B model is Apache
 license with restrictions (research or non-commercial). **Check the model's license before use**, and choose another model in
 `[gehirn] lokal_modell` if it does not fit.
 The figure (Morph, `dirigent/web/dirigent-blob.js`) is part of this project and under its MIT license.
+Bundled font: Patrick Hand by Patrick Wagesreiter (`dirigent/web/PatrickHand-latin.woff2` and `-latin-ext.woff2`, unchanged from the npm package `@fontsource/patrick-hand`), SIL Open Font License 1.1, see [PatrickHand-OFL.txt](../dirigent/web/PatrickHand-OFL.txt).
 
 ## The figure
 
