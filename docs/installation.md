@@ -1,0 +1,139 @@
+# Installation
+
+[Back to the README](../README.md)
+
+## Requirements
+
+| | |
+|---|---|
+| Windows | 64-bit (x64): Windows 10 version 2004 (build 19041) or newer, or Windows 11. Not on ARM. |
+| Sound | a microphone and speakers |
+| Brain | an Anthropic API key, or Claude Code with your own account, or Ollama. You need only one. |
+| Python | 3.12, installed by [uv](https://docs.astral.sh/uv/); the install line installs uv |
+| Downloads | a few GB: packages, Chromium for the swarm, and the speech model at first use (about 1.6 GB with an NVIDIA GPU, about 0.5 GB without) |
+| Optional | an NVIDIA GPU (CUDA), a Google Cloud key for the Chirp voice |
+
+- Older Windows versions cannot hide the overlay from screenshots.
+- Windows must allow desktop apps to use the microphone: Settings, Privacy & security, Microphone, "Let desktop apps access your microphone".
+- "GPU" in these pages always means NVIDIA. With AMD or Intel graphics, recognition runs on the CPU: slower, only after you finished speaking, with a smaller speech model. If two sentences in a row take longer than 3 seconds, Morph switches to the next smaller one by itself.
+
+## The install line
+
+```powershell
+irm https://raw.githubusercontent.com/rubenwalther/morph/main/install.ps1 | iex
+```
+
+What it does:
+
+1. checks that Windows is 64-bit and new enough, and refuses to run as administrator,
+2. installs uv if it is missing,
+3. puts the code into `%USERPROFILE%\morph`,
+4. installs the packages, with an NVIDIA GPU the GPU packages first (and the CPU packages if those fail),
+5. installs Chromium for the swarm and a desktop shortcut,
+6. asks how Morph should think. Enter skips the question; when PowerShell cannot ask, it prints the steps.
+
+What it leaves alone:
+
+- If `%USERPROFILE%\morph` already exists and does not contain Morph, it stops and changes nothing there.
+- It never overwrites your `einstellungen.toml` or your `regeln.toml`. A different new `regeln.toml` is saved as `regeln.neu.toml` next to yours; you compare and merge it yourself.
+- It removes only its own temporary download folder.
+
+## Update
+
+Run the install line again.
+
+If you installed with git: Morph writes some voice settings into `einstellungen.toml`, so keep your changes while pulling with `git stash`, `git pull`, `git stash pop`, then `uv sync` with the same extras.
+
+## First start
+
+If nothing is set up yet, Morph asks instead of stopping:
+
+```
+How should Dirigent think?
+  [1] Anthropic API key (pay per use, key from console.anthropic.com)
+  [2] Claude Code with your own Claude account (you install it and log in yourself)
+  [3] Local model via Ollama (free, much weaker)
+  [q] Quit
+```
+
+| Choice | What happens |
+|---|---|
+| 1 | asks for the key without showing it and stores it in the Windows Credential Manager |
+| 2 | only checks that Claude Code is installed, never reads its login. If it is missing, it shows how to install it and changes nothing. |
+| 3 | switches to the local model and tells you how to get Ollama and the model |
+
+Started from the tray app, the same choice appears as a small dialog. The key is typed hidden there too.
+
+Change it later with `uv run dirigent setup api|claude-code|local`, the tray menu "Set up …", or by voice ("Switch to the API", "Use my subscription", "Go local").
+
+## Install by hand
+
+In PowerShell:
+
+1. **Get the code:** `git clone https://github.com/rubenwalther/morph.git; cd morph`
+2. **Install uv** (if missing): `irm https://astral.sh/uv/install.ps1 | iex`, then open a new PowerShell window.
+3. **Install the packages:** `uv sync` (1 to 2 GB, 5 to 15 minutes), with the extras you want.
+4. **Chromium for the swarm:** `uv run playwright install chromium` (about 150 MB).
+5. **Choose how it thinks**, or let the first start ask.
+6. **Check step by step:** `uv run dirigent check`. It stops at the first failing step and tells you why.
+7. **Start:** `uv run dirigent start`, or without microphone `uv run dirigent start --type`.
+8. **Desktop shortcut and tray app:** `uv run python -m dirigent.app verknuepfung`.
+
+Extras for step 3. Combine them in one command, for example `uv sync --extra gpu --extra piper`:
+
+| Command | What it adds |
+|---|---|
+| `uv sync --extra gpu` | speech recognition on an NVIDIA GPU |
+| `uv sync --extra piper` | the free local voice Piper (GPL-licensed, so not installed by default, see [licenses](licenses.md)) |
+| `uv sync --extra gemini` | lets swarm helpers think with Gemini |
+
+Commands for step 5:
+
+| Brain | Commands |
+|---|---|
+| API key (default) | `uv run dirigent setup api` or `uv run dirigent key anthropic`, paste the key, Enter |
+| Claude Code | install it (`irm https://claude.ai/install.ps1 \| iex`), run `claude` once and log in, then `uv run dirigent setup claude-code` |
+| Local model | `uv run dirigent setup local` |
+
+Optional keys: `uv run dirigent key google` for the Chirp voice, `uv run dirigent key gemini` for a swarm with Gemini.
+
+Single checks: `uv run dirigent check mic`, `uv run dirigent check voice` and so on (`uv run dirigent check --help`). Without an API key the key step passes when you use Claude Code or the local model.
+
+## Uninstall
+
+Quit the tray app first (tray icon, Quit). Then in PowerShell:
+
+```powershell
+cd "$HOME\morph"; uv run dirigent uninstall
+```
+
+It asks first, then removes the "Dirigent" shortcuts (desktop, Start menu, autostart), Morph's keys in the Windows Credential Manager and the data folder `%LOCALAPPDATA%\Dirigent`. It cannot delete the folder it runs from, so it prints that command at the end.
+
+<details>
+<summary>By hand, step by step</summary>
+
+1. Quit the tray app completely (tray icon, Quit).
+2. Optional, while the program folder is still there: remove the stored keys.
+   ```powershell
+   cd "$HOME\morph"
+   uv run python -c "import keyring; [keyring.delete_password('dirigent', n) for n in ('anthropic', 'anthropic_second', 'google', 'gemini') if keyring.get_password('dirigent', n)]"
+   ```
+3. Remove the shortcuts:
+   ```powershell
+   foreach ($o in 'Desktop', 'Programs', 'Startup') { $p = Join-Path ([Environment]::GetFolderPath($o)) 'Dirigent.lnk'; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p } }
+   ```
+4. Remove the program folder and the data folder:
+   ```powershell
+   cd $HOME
+   Remove-Item -Recurse -Force "$HOME\morph"
+   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Dirigent"
+   ```
+5. Optional, only if no other program uses them: Chromium from Playwright and the Whisper speech model.
+   ```powershell
+   Remove-Item -Recurse -Force "$env:LOCALAPPDATA\ms-playwright"
+   Remove-Item -Recurse -Force "$HOME\.cache\huggingface"
+   ```
+
+</details>
+
+uv itself stays installed; see the uv documentation if you want to remove it as well.

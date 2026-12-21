@@ -56,7 +56,7 @@ def test_privat_deutsch_oeffentlich_englisch():
         vorlage = (konfig.WURZEL / "einstellungen.toml").read_text(encoding="utf-8")
     werte = tomllib.loads(vorlage)
     assert konfig.sprache(werte) == "en" and werte["buehne"]["video_stumm"] is True
-    assert 'sprache = "de"' in (konfig.WURZEL / "README.md").read_text(encoding="utf-8") or pfad.exists()  # die eine Zeile
+    assert pfad.exists() or 'sprache = "de"' in (konfig.WURZEL / "docs" / "voices-and-languages.md").read_text(encoding="utf-8")
 
 
 # -- Texttabelle -----------------------------------------------------------------------------------------------------------
