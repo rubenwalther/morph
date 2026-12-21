@@ -10,7 +10,7 @@ const HALTEN_MS = 60000;  // Zeichnungen verblassen nach einer Minute, wenn der 
 function verblassen(e, ms) { setTimeout(() => { e.classList.add('weg'); e.classList.remove('da'); setTimeout(() => e.remove(), 300); }, ms || HALTEN_MS); }
 // Flächen, die Blase und Figur nicht verdecken sollen: seine Zeichnungen, ihre Schilder und die Kreise des Nutzers
 function hindernisse() {
-  return [...tafel.querySelectorAll('g:not(.weg):not(.fremd)'), ...document.querySelectorAll('.brett:not(.weg):not(.fremd), .schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da')]
+  return [...tafel.querySelectorAll('g:not(.weg):not(.fremd)'), ...document.querySelectorAll('.brett:not(.weg):not(.fremd), .schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da, #zettel:not(.aus) .zettelkarte:not(.weg)')]
     .map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
 }
 function ueberdeckt(l, o, b, h, hin) {
@@ -421,6 +421,7 @@ const tu = {
   schritt: d => { schrittNr = { n: +d.n || 0, von: Math.min(+d.von || 0, 12) }; reihe(() => { punkteReihe(); fokus(!!d.fokus); }); },
   hebe: d => { const k = kapitel; reihe(() => hebe(d.ziele, k)); },
   wischen: d => wische(d && d.nur),
+  zettel: d => zeigeZettel(d),
   umkreisen: d => zeichenmodus(d.an),
   nutzer_strich: nutzerStrich,
   karte: d => {
@@ -444,6 +445,36 @@ const tu = {
   rand: d => { const r = $('rand'); r.classList.toggle('an', !!d.an); r.classList.toggle('leise', !!d.leise); },
   schlaf: d => { schlaeft = d.an; document.body.style.visibility = d.an ? 'hidden' : 'visible'; },
 };
+// -- Merkzettel: bleiben stehen, bis der Nutzer sie nicht mehr will. Kommt immer als ganzer Stand; bewegt wird nur, was sich ändert ---
+const zettelbrett = document.createElement('div'); zettelbrett.id = 'zettel'; document.body.append(zettelbrett);
+function zeigeZettel(d) {
+  const alle = Array.isArray(d.zettel) ? d.zettel : [], da = () => [...zettelbrett.children].filter(k => !k.classList.contains('weg'));
+  zettelbrett.classList.toggle('aus', !d.an); zettelbrett.classList.toggle('voll', alle.reduce((n, z) => n + z.eintraege.length + 2, 0) > 22);
+  for (const k of da()) if (!alle.some(z => z.name === k.dataset.name)) { k.classList.add('weg'); setTimeout(() => k.remove(), 280); }
+  for (const z of alle) {
+    let k = da().find(e => e.dataset.name === z.name); const neuer = !k;
+    if (neuer) {
+      k = document.createElement('div'); k.className = 'zettelkarte'; k.dataset.name = z.name;
+      const kopf = document.createElement('div'), liste = document.createElement('ol'); kopf.className = 'kopf'; kopf.append(document.createElement('b'), document.createElement('span')); k.append(kopf, liste);
+      zettelbrett.append(k);
+    }
+    const [titel, zahl] = k.firstChild.children, liste = k.lastChild, fertig = z.eintraege.filter(e => e.ok).length, vorrat = new Map([...liste.children].map(e => [e.dataset.schluessel, e])), wieOft = new Map();
+    titel.textContent = z.titel; zahl.textContent = z.art === 'haken' && z.eintraege.length ? `${fertig}/${z.eintraege.length}` : ''; liste.className = z.art;
+    liste.replaceChildren(...z.eintraege.map((e, i) => {
+      const nr = (wieOft.get(e.text) || 0) + 1, schluessel = `${nr}:${e.text}`; wieOft.set(e.text, nr);
+      let p = vorrat.get(schluessel);
+      if (!p) {
+        p = document.createElement('li'); p.dataset.schluessel = schluessel; const punkt = document.createElement('i'), t = document.createElement('span'); t.textContent = e.text; p.append(punkt, t);
+        if (!ruhig) t.animate([{ clipPath: 'inset(-20% 100% -20% 0)' }, { clipPath: 'inset(-20% -5% -20% 0)' }], { duration: Math.min(220 + e.text.length * 9, 700), delay: neuer ? 160 + i * 70 : 0, fill: 'backwards', easing: 'cubic-bezier(.4,0,.3,1)' });
+      }
+      p.classList.toggle('ok', !!e.ok); p.firstChild.textContent = z.art === 'zahlen' ? String(i + 1) : ''; return p;
+    }));
+  }
+  // Passt nicht alles auf den Schirm: erst kleiner, dann Erledigtes einklappen (die Zahl oben zählt es weiter)
+  zettelbrett.classList.remove('eng', 'kurz', 'zu');
+  for (const stufe of ['eng', 'kurz', 'zu']) if (zettelbrett.scrollHeight > zettelbrett.clientHeight + 2) zettelbrett.classList.add(stufe);
+  if (d.an && zustand === 'idle' && ueberdeckt(sanft.x - 46, sanft.y - 40, 92, 84, da().map(k => k.getBoundingClientRect())) > 0) heim(true);  // sie sitzt nie auf dem Zettel
+}
 window.befehl = d => { const f = Object.hasOwn(tu, d.art) && tu[d.art]; if (f) f(d); else console.warn('unbekannt', d.art); };
 blob.size = 120; setze(); addEventListener('resize', () => tu.schirm(schirm));
 window.bereit = true;

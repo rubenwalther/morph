@@ -47,6 +47,7 @@ def test_jeder_name_des_werkzeugkastens_ist_dem_pfoertner_bekannt():
     ohne = {"screenshot": "nur Bild", "zoom": "nur Bild", "cursor_position": "nur lesen", "wait": "nur warten",
             "warte_bis": "nur warten und Bild", "fenster_liste": "nur lesen", "bildschirm": "nur Bild",
             "vorlesen": "Lautsprecher", "zeichne": "eigene Bühne", "erklaere": "eigene Bühne", "zeige": "eigene Bühne", "wische": "eigene Bühne",
+            "merkzettel": "eigene Bühne und eigene Datei", "stand": "notiert nur, wie weit ein langer Auftrag ist",
             "freigabe": "ist selbst die Karte", "einstellung": "stellt den Dirigenten um, kein PC", "schwarm": "eigener Pförtner je Helfer",
             "elemente": "liest, prüft selbst", "markierung": "liest, prüft selbst"}
     lage = Lage("notepad.exe", "Editor", "Text", "edit")

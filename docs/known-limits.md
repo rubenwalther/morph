@@ -18,6 +18,9 @@
 - The board and the experimental teacher mode have been tested in Chromium on Linux with five screen sizes and 80 everyday and university questions, answered by Claude Sonnet 5.6 with Morph's own instructions. They have not been tested on Windows yet.
 - Formulas are typeset by Morph itself, not by a LaTeX engine: fractions, roots, sums, limits, accents, `cases`, matrices and `aligned` work, rare commands appear as plain words. Letters the handwriting font does not have (Greek, for example) come from a Windows font.
 - What is on the board comes from a language model and can be wrong. Morph checks only what it calculates itself (matrix products, graphs from an expression).
+- Notes are saved as plain text in `merkzettel.json` in the data folder, the goal and steps of the last long task in `langer_auftrag.json`. Do not put passwords there.
+- Long tasks are experimental and have only been tested with a simulated model. Claude itself reports what is done; Morph does not check whether that is true.
+- The limits of a long task (time, passes and cost under `[dauer]`) are checked between passes. A pass that is already running finishes, retries after an error can go past them, and "Continue the long task" starts them anew. Keeping the PC awake during a long task has not worked reliably yet.
 - Morph looks for a quiet spot on the last screenshot. It does not know which window matters to you, so a board can still cover something you need. "Wipe that away" removes it.
 
 **Models**

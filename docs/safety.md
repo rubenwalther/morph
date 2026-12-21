@@ -24,6 +24,15 @@ With the defaults, neither a video nor its own voice can approve anything. If yo
 
 Windows-key shortcuts ask, except those that only arrange windows (arrows, D, E, M). The clipboard history (Win+V) is never opened or photographed.
 
+## Long tasks
+
+A long task works on its own for up to an hour, so stricter rules apply, enforced by the program:
+
+- Only you can start one, with push-to-talk held or typed. The wake word, Claude and web pages cannot.
+- Every approval is a waiting card, never a countdown, also with Opus and for swarm helpers.
+- What you decline or leave unanswered is not asked again in that task, also after "Continue the long task". After five such cards it stops asking at all.
+- The gatekeeper, the emergency stop and the cost limits work as always.
+
 ## What it never does
 
 In any mode, within what Windows reports about the screen:

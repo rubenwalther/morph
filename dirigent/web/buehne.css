@@ -425,3 +425,33 @@ html,body{
   transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
 }
 #prompt.da{opacity:1;visibility:visible;translate:0 0;transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder)}
+
+/* Merkzettel: rechts oben, über alle Aufträge hinweg. Abgehaktes wird durchgestrichen und tritt zurück */
+#zettel{position:fixed;right:16px;top:16px;z-index:1;width:clamp(230px,19vw,340px);max-height:84vh;display:flex;flex-direction:column;gap:12px;pointer-events:none;transition:opacity 220ms var(--weich),translate 300ms var(--weich)}
+#zettel.aus{opacity:0;translate:28px 0}
+.zettelkarte{flex:none;box-sizing:border-box;padding:12px 16px 14px;border-radius:18px;border:1px solid var(--rand);background:rgba(29,30,34,.95);color:var(--tinte);overflow:hidden;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.4),0 2px 6px rgba(0,0,0,.14),0 16px 44px rgba(0,0,0,.28);animation:zettel-da 460ms var(--feder) both;transform-origin:100% 0;transition:opacity 240ms var(--weich),translate 280ms var(--weich)}
+.zettelkarte.weg{opacity:0;translate:28px 0}
+@keyframes zettel-da{from{opacity:0;transform:scale(.86) translateY(-10px)}}
+.zettelkarte .kopf{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-bottom:6px;margin-bottom:7px;background:linear-gradient(var(--bern),var(--bern)) 0 100%/100% 2px no-repeat}
+.zettelkarte b{font:400 21px/26px var(--hand);color:#fff}
+.zettelkarte .kopf span{font:500 12px/16px var(--sans);color:var(--matt);font-variant-numeric:tabular-nums}
+.zettelkarte ol{list-style:none;margin:0;padding:0}
+.zettelkarte li{display:flex;gap:10px;font:400 18px/23px var(--hand);padding:2px 0;overflow-wrap:anywhere;transition:color 300ms var(--weich)}
+.zettelkarte i{flex:none;box-sizing:border-box;font-style:normal;transition:background-color 220ms var(--weich),border-color 220ms var(--weich)}
+.haken i{width:16px;height:16px;margin-top:3px;border-radius:50%;border:2px solid var(--mint)}
+.haken .ok i{background:var(--mint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.4 5 8.7 9.4 3.7' fill='none' stroke='%231d1e22' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat}
+.punkte i{width:6px;height:6px;margin:9px 3px 0;border-radius:50%;background:var(--mint)}
+.zahlen i{min-width:16px;color:var(--mint);text-align:right}
+.zettelkarte li span{background:linear-gradient(currentColor,currentColor) 0 54%/0 1.5px no-repeat;transition:background-size 380ms var(--weich)}
+.zettelkarte .ok{color:var(--matt)}
+.zettelkarte .ok span{background-size:100% 1.5px}
+#zettel.voll li{font-size:15.5px;line-height:19px;padding:1px 0}
+#zettel.voll .haken i{width:14px;height:14px;margin-top:2px}
+#zettel.eng li{font-size:13.5px;line-height:16px;padding:0}
+#zettel.eng b{font-size:17px;line-height:21px}
+#zettel.eng .zettelkarte{padding:8px 14px 9px}
+#zettel.eng .haken i{width:12px;height:12px}
+#zettel.kurz .ok{display:none}
+#zettel.zu{overflow:hidden}
+@media (prefers-reduced-motion:reduce){#zettel,.zettelkarte,.zettelkarte *{animation:none;transition:none}}

@@ -370,6 +370,14 @@ def alle_fenster(ohne_pids: set[int] = frozenset(), ohne_titel: bool = False) ->
     return aus
 
 
+def wach_halten(an: bool) -> None:
+    """Langer Auftrag: Bildschirm und PC schlafen solange nicht ein. Gilt für den Faden, der es ruft; danach gilt wieder Ihre Einstellung."""
+    try:
+        kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 | 0x00000002 if an else 0))  # ES_CONTINUOUS, SYSTEM und DISPLAY_REQUIRED
+    except Exception:
+        pass
+
+
 def nach_vorn(hwnd) -> bool:
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)

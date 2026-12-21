@@ -68,6 +68,11 @@ gemini_modell = ""                # für weg = "gemini": Name eines aktuellen Ge
 gemini_preis_ein = 0.5            # USD je Million Tokens Eingabe, ANNAHME: mit Googles Preisliste für Ihr Modell abgleichen
 gemini_preis_aus = 3.0            # USD je Million Tokens Ausgabe, ANNAHME wie oben
 
+[dauer]                           # langer Auftrag ("Langer Auftrag: ..."), experimentell: bleibt dran, bis alles erledigt ist
+minuten = 60                      # höchstens so lange; danach sagt er, was offen ist
+durchgaenge = 20                  # höchstens so oft setzt er neu an
+usd = 5.0                         # höchstens so viel Guthaben je langem Auftrag (nur API); die Grenzen unter [kosten] gelten zusätzlich
+
 [pfoertner]
 zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... im Titel sperren; "Zahlwörter-Sperre aus" gibt sie frei
                                   # (Banken, Zahlungsdienste und Felder für Karten, Konten und Passwörter bleiben immer gesperrt)

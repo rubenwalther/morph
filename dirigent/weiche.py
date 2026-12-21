@@ -12,6 +12,19 @@ STOPP = {"stopp", "stop", "halt", "halt an", "anhalten", "stopp stopp", "stop st
 WEITER = {"weiter", "mach weiter", "weitermachen"}
 SCHLAF = {"schlaf", "geh schlafen", "schlafen", "ruh dich aus", "versteck dich", "hör nicht mehr zu"}
 WISCHEN = {"wisch weg", "wisch das weg", "alles wegwischen", "zeichnung weg", "zeichnungen weg", "tafel wischen", "mach das weg"}
+ZETTEL_AUS = {"zettel weg", "merkzettel weg", "notiz weg", "notizen weg", "zettel ausblenden", "merkzettel ausblenden", "blende den merkzettel aus", "versteck den merkzettel",
+              "versteck die zettel", "hide notes", "hide the notes", "hide my notes", "hide the note", "hide my list", "notes off"}
+ZETTEL_AN = {"zettel zeigen", "merkzettel zeigen", "zeig den merkzettel", "zeig mir den merkzettel", "zeig meinen merkzettel", "zeig die zettel", "zeig meine zettel", "zettel einblenden",
+             "merkzettel einblenden", "wo ist mein merkzettel", "show notes", "show the notes", "show my notes", "show the note", "show my list", "notes on"}
+# "Langer Auftrag: ..." bleibt dran, bis alles getan ist (dauer.py). Auf dem rohen Text, damit Adressen heil bleiben. "Bleib dran"
+# und "Keep at it" nur mit Satzzeichen danach, sonst ist es eine Bemerkung; "Dauerauftrag" ist etwas bei der Bank
+DAUER = re.compile(r"^\s*(?:(?:hey\s+)?(?:morph|dirigent)\s*[,:.!]?\s+)?(?:(?:langer|langen|lange|long)\s+(?:auftrag|task|job)\b\s*(?P<t1>[:,.!;]*)"
+                   r"|(?:bleib|bleiben\s+sie)\s+dran\s*(?P<t2>[:,.!;]+)|keep\s+(?:at\s+it|going\s+until\s+it\s+is\s+done)\s*(?P<t3>[:,.!;]+))\s*(?P<auftrag>.*)$", re.I | re.S)
+DAUER_WEITER = re.compile(r"^(?:(?:mach|mache)\s+)?(?:mit\s+)?(?:den|dem|der)?\s*(?:langen|langer|lange)\s+auftrag\s+(?:weiter|fortsetzen|weitermachen)$"
+                          r"|^(?:mach\s+)?weiter\s+(?:mit\s+dem|am)\s+langen\s+auftrag$|^(?:continue|resume)\s+(?:with\s+)?(?:the\s+|my\s+)?long\s+(?:task|job)$|^long\s+(?:task|job)\s+(?:continue|resume)$")
+DAUER_ENDE = {"abbrechen", "beenden", "aus", "ende", "anhalten", "cancel", "quit", "end", "pause"}
+DAUER_FORT = {"weiter", "mach weiter", "weitermachen", "fortsetzen", "continue", "resume", "go on"}
+KEIN_DAUER = re.compile(r"^(?:ist|war|von|vom|is|was|of|from)\b", re.I)
 VORLESEN = {"lies vor", "lies das vor", "lies mir das vor", "vorlesen", "les vor", "les das vor"}
 VORLESEN_MUSTER = re.compile(r"^(?:kannst du |bitte |jetzt |mal )*(?:(?:lies|les|lese|lis|liest)(?: \w+){0,3} vor|(?:\w+ ){0,2}vor ?lesen)(?: bitte)?$")
 KOSTEN = re.compile(r"^(?:und )?(?:was|wie ?viel) ha(?:t|ben) (?:das|es|der auftrag|die aufträge|du|ich)(?: \w+){0,3} gekostet$"
@@ -473,6 +486,8 @@ def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
     if b.art == "mehrere":
         gruende = [nur_mit_taste(t, einstellungen) for t in b.teile]
         return "immer" if "immer" in gruende else next((g for g in gruende if g), "")
+    if b.art == "dauer":  # arbeitet lange allein: nie, weil ein Video "langer Auftrag" sagt
+        return "immer"
     if b.art == "ohr":
         return "immer" if b.teile[:1] == ("immer",) else ""
     if (b.art in ("weg", "schwarm_weg") and b.teile[:1] == ("api",)) or (b.art == "beenden" and b.teile[:1] == ("alles",)):
@@ -480,6 +495,10 @@ def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
     if b.art == "zahlwoerter":
         return "immer" if b.teile[:1] == ("aus",) else ""
     return "einstellung" if einstellungen and b.art in NUR_TASTE else ""
+
+
+def ist_dauer(text: str) -> bool:
+    return verstehe(text).art == "dauer"
 
 
 def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl:
@@ -503,6 +522,17 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         if rest in SCHWARM_ZU_WORT:
             return Befehl("schwarm_zu", text)
         return Befehl("schwarm", text, (m["auftrag"].strip(),))
+    if DAUER_WEITER.match(re.sub(r"^(?:hey )?(?:morph|dirigent) ", "", t)):
+        return Befehl("dauer", text, ("", "weiter"))
+    if (m := DAUER.match(text)):
+        rest = norm(m["auftrag"])
+        if rest in STOPP or rest in DAUER_ENDE:
+            return Befehl("stopp", text)
+        if rest in DAUER_FORT:
+            return Befehl("dauer", text, ("", "weiter"))
+        # ohne Satzzeichen (die Erkennung lässt sie manchmal weg) nur, wenn wirklich ein Auftrag folgt: "Long task manager öffnen" ist keiner
+        if not rest or m["t1"] or m["t2"] or m["t3"] or (len(rest.split()) >= 3 and not KEIN_DAUER.match(m["auftrag"])):
+            return Befehl("dauer", text, (m["auftrag"].strip(), "neu"))
     if (wie := beenden(text)) is not None:  # vor "Beende Paint" (schliessen)
         return Befehl("beenden", text, (wie,))
     if STOPPUHR_AN.match(t) or STOPPUHR_AUS.match(t):  # vor "Mach ... zu" (schliessen) und den Hörfehlern von "Stopp"
@@ -524,6 +554,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         teile = [verstehe(s, kennt_ziel) for s in re.split(r"\s+(?:und|and)\s+", t) if s.strip()]
         if len(teile) >= 2 and all(b.art in EINSTELLUNGEN for b in teile):
             return Befehl("mehrere", text, tuple(teile))
+    if t in ZETTEL_AUS or t in ZETTEL_AN:
+        return Befehl("zettel", text, ("aus" if t in ZETTEL_AUS else "an",))
     for menge, art in ((STOPP, "stopp"), (WEITER, "weiter"), (SCHLAF, "schlaf"), (WISCHEN, "wischen"), (VORLESEN, "vorlesen")):
         if t in menge:
             return Befehl(art, text)

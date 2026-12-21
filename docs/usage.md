@@ -25,13 +25,18 @@ Say anything in your own words. The fixed commands below run without a model, in
 | "Chrome left and VS Code right", "Arrange the windows side by side" | "Chrome links und VS Code rechts", "Ordne die Fenster nebeneinander" | arranges windows |
 | "Work on the left screen" / "... right ..." / "... main screen" / "Follow the mouse" | "Arbeite auf dem linken Bildschirm" | keeps screenshots, overlay, new programs and pages on that screen |
 | "Read this aloud" | "Lies vor" | reads the selected text aloud |
-| "Wipe that away" | "Wisch weg" | removes all drawings |
+| "Wipe that away" | "Wisch weg" | removes all drawings; notes stay |
+| "Hide my notes" / "Show my notes" | "Merkzettel weg" / "Merkzettel zeigen" | hides or shows your notes, nothing is lost |
 
 A browser window on another screen is not moved: pages open in a new browser window on the chosen screen, or as a tab if the browser already has a window there.
 
 Ask it to draw something and it uses a board: flow charts, cycles and trees, message exchanges, tables, lists, bar and ring charts, timelines, sketches, graphs, formulas (LaTeX, including the ugly ones), matrices, code and arrays. Claude decides what fits; Morph does the layout and the math and looks for a quiet spot on your screen. For example: "Draw the water cycle", "Compare bike, train and car for my commute", "Draw one Newton step for x squared minus 2".
 
 **Teacher mode (experimental):** ask it to explain anything, for example "How does a heat pump work?" or "Explain backpropagation to me". It talks you through it step by step and draws each step while it speaks. What it is talking about stays bright, the rest steps back, and a full board turns to a new page. It ends with a question so you can check whether you got it. It can be wrong like any language model: check numbers and facts that matter. The board stays for about five minutes, so you can answer or ask back. "Stop" ends it at once, "Wipe that away" clears the board.
+
+**Notes:** "Write down milk and bread", then later "add eggs", "tick off the milk" or "take off number two". A note stays at the top right across requests and restarts until you ask to remove it, and even then "bring the note back" works. Up to five notes with 30 entries each.
+
+**Long tasks (experimental, not with the local model):** "Long task: sort my downloads by subject" (German: "Langer Auftrag: ..."), with push-to-talk held or typed. Morph keeps going until everything is done, tries another way when one fails, does not ask questions, and shows its progress on a note. Sending, deleting and everything else that needs your approval still waits for you, always as a card, never as a countdown; what you decline or do not answer is not asked again. Moving the mouse or "stop" pauses it, "Continue the long task" ("Langer Auftrag weiter") goes on, also after a restart. Limits are under [`[dauer]`](configuration.md#dauer-long-tasks).
 
 You can also circle something with the mouse while you hold push-to-talk and ask "what is this?".
 

@@ -14,6 +14,8 @@ from pathlib import Path
 
 from .koordinaten import Abbild
 from .platz import KOPF, UNTEN, ordne, wunsch
+from .zettel import ARTEN as ZETTEL_ARTEN
+from .zettel import ZettelFehler
 from .tafel import FARBEN, INHALT, MATRIX_MAX, PRODUKT_MAX, TEILE, TafelFehler, bereite, gibt_stelle
 from .konfig import ZWEITKONTO, ZWEITKONTO_NAME, Regeln
 from .pfoertner import (ALT, CTRL, ENTER, ERLAUBT, FRAGEN, HOCH, IMMER_GESPERRT, KLICKS, KNOPF_TYPEN, RUNTER, SUPER, TAB, TERMINALS, Lage, adressfeld,
@@ -199,7 +201,7 @@ EIGENE = [
     {"name": "zeichne", "description": "Zeichnet auf den Bildschirm, über alle Fenster, die Figur führt den Stift. Zum Zeigen und Erklären. "
      "Sie sehen Ihre Zeichnungen auf den Bildern nicht, bekommen aber beim nächsten Auftrag eine Liste davon. Sie verblassen nach "
      "dauer_s Sekunden (Vorgabe 60; für eine Erklärung, die der Nutzer in Ruhe ansieht, 180 bis 600; höchstens 86400) und beim nächsten "
-     "Auftrag, ausser der Nutzer zeigt darauf. Sagt der Nutzer, es soll stehen bleiben (aufschreiben, nicht löschen, eine Liste für den Tag), "
+     "Auftrag, ausser der Nutzer zeigt darauf. Listen und Notizen gehören auf den `merkzettel`. Soll sonst etwas stehen bleiben, "
      "dann bleiben: true: Es bleibt über spätere Aufträge hinweg stehen, bis der Nutzer 'wisch weg' sagt, höchstens 24 Stunden. "
      "vorher_wischen nimmt nur Ihre flüchtigen Zeichnungen weg. "
      "Koordinaten wie im letzten Bild. kreis: um die Box x,y,x2,y2. rahmen: Box. pfeil: von x,y nach x2,y2. linie und unterstrich: von "
@@ -216,6 +218,19 @@ EIGENE = [
      "input_schema": _schema({"titel": _T, "frage": _T, "schritte": {"type": "array", "maxItems": SCHRITTE_MAX, "items": _schema(
          {"satz": _T, "formen": {"type": "array", "maxItems": 6, "items": _FORM}, "hebe": {"type": "array", "maxItems": 4, "items": _schema(
              {"name": _T, "hervor": {"type": "array", "maxItems": 6, "items": _T}}, ["name"])}}, ["satz"])}}, ["schritte", "frage"])},
+    {"name": "merkzettel", "description": "Merkzettel am rechten Bildschirmrand: Listen, Notizen, Aufgaben, Einkauf, Wochenplan. Er bleibt über alle "
+     "Aufträge und Neustarts stehen, auch nach 'wisch weg', und Sie können ihn immer wieder ändern. Alles, was der Nutzer aufgeschrieben oder gemerkt haben "
+     "will, gehört hierher. name: kurz und fest (\"einkauf\"); derselbe name ändert den Zettel, statt einen zweiten anzulegen. Die Nummern stehen in der "
+     "Liste, die Sie mit jedem Auftrag bekommen. dazu: anhängen. haken: Nummern, die erledigt sind. offen: Nummern, die doch nicht erledigt sind. streiche: Nummern entfernen. "
+     "eintraege: ganze Liste neu, nur beim Anlegen oder Umsortieren; gleiche Texte behalten ihren Haken, Nummern gelten dann in der neuen Liste. art: haken (Vorgabe), punkte oder zahlen. weg: true legt ihn weg, nur auf Wunsch des Nutzers; zurueck: true holt "
+     "den zuletzt weggelegten wieder, name ist dann egal. Kurze Einträge, keine Passwörter und Codes. fertig: true, wenn der Auftrag damit und mit Ihrem Satz in derselben Antwort erledigt ist.",
+     "input_schema": _schema({"name": _T, "titel": _T, "eintraege": _liste(_T, 30), "dazu": _liste(_T, 30), "haken": _liste({"type": "integer"}, 30), "offen": _liste({"type": "integer"}, 30),
+                              "streiche": _liste({"type": "integer"}, 30), "art": {"type": "string", "enum": list(ZETTEL_ARTEN)}, "weg": {"type": "boolean"},
+                              "zurueck": {"type": "boolean"}, "fertig": {"type": "boolean"}}, ["name"])},
+    {"name": "stand", "description": "Nur wenn der Auftrag mit LANGER AUFTRAG beginnt: meldet, wie weit Sie sind. offen: was noch zu tun ist. erledigt: was getan und "
+     "nachgesehen ist. wartet: was nur der Nutzer tun oder erlauben kann. annahmen: was Sie angenommen haben, statt zu fragen. Immer die vollständigen Listen. "
+     "fertig: true, sobald nichts mehr offen ist; was in wartet steht, hält Sie nicht auf.",
+     "input_schema": _schema({k: _liste(_T, 20) for k in ("offen", "erledigt", "wartet", "annahmen")} | {"fertig": {"type": "boolean"}}, ["offen", "erledigt"])},
     {"name": "wische", "description": "Wischt Ihre Zeichnungen vom Bildschirm. Ohne alles: nur die flüchtigen. alles: true nimmt auch "
      "die stehenbleibenden weg; nur, wenn der Nutzer das will (etwa 'nimm die Liste weg').",
      "input_schema": _schema({"alles": {"type": "boolean"}}, [])},
@@ -247,7 +262,7 @@ EIGENE = [
 ]
 # Werkzeuge nur für den Dirigenten selbst, nie für die Helfer des Schwarms (mcp_dienst und schwarm lehnen diese Namen für
 # Helfer ab, auch wenn sie in einer Liste stünden).
-NUR_DIRIGENT: frozenset[str] = frozenset()
+NUR_DIRIGENT: frozenset[str] = frozenset({"merkzettel", "stand"})
 WERKZEUGE = [{"type": "computer_toolset_20260801"}] + EIGENE
 EIGENE_NAMEN = {w["name"]: w["input_schema"] for w in EIGENE}
 
@@ -339,6 +354,8 @@ class Werkzeuge:
         self.schwarm = None  # vom Hauptprogramm gesetzt: (auftrag, helfer) -> Text für Claude (Browser-Helfer, dirigent/schwarm.py)
         self._letztes_bild: bytes | None = None
         self._unterricht = False  # Lehrer-Modus: bis zum nächsten Auftrag
+        self.zettel = None  # vom Hauptprogramm gesetzt: zettel.Merkzettel
+        self.dauer = None  # vom Hauptprogramm gesetzt: dauer.Dauerauftrag, der lange Auftrag
         self.zeichnungen: list[tuple[float, float, dict]] = []  # (seit, dauer_s, Form in Bildpixeln), für den nächsten Auftrag
         self.zeiten = dict.fromkeys(ZEITEN, 0.0)  # je Runde: wofür die Zeit draufging (Protokoll "takt", Befehl bericht)
         self.zeiten_auftrag = dict.fromkeys(ZEITEN, 0.0)
@@ -608,6 +625,7 @@ class Werkzeuge:
             self.fehler_zeigen(T("blase.gesperrt"))
             raise FalscheEingabe(f"Vom Pförtner gesperrt: {e.grund}. Nicht anders versuchen, sondern dem Nutzer sagen, dass er das selbst macht.")
         ziel = " · ".join(x for x in (lage.prozess, lage.titel) if x)
+        self._nicht_nochmals(was, lage.prozess)  # ohne Titel: der ändert sich ("(3) Gmail", "(4) Gmail")
         vorn = self.haende.vorn_merken()
         countdown = self.countdown_gilt() and not e.warten  # Terminals, Löschen, Programme starten, Adressen mit Zusätzen: immer Karte
         if countdown:
@@ -626,6 +644,7 @@ class Werkzeuge:
         if ja:
             self.haende.vorn_zurueck(vorn)  # hat der Nutzer zum Tippen ins Dirigent-Fenster geklickt, kommt das Ziel wieder nach vorn
         if not ja:
+            self._merke_nein(was, lage.prozess)
             self.halt()
             if countdown:
                 raise FalscheEingabe("Der Nutzer hat abgebrochen. Nicht nochmals versuchen, kurz nachfragen, was er stattdessen will.")
@@ -637,6 +656,17 @@ class Werkzeuge:
         if not neu.gleich(lage) or e2.art not in (ERLAUBT, FRAGEN) or (e2.art == FRAGEN and e2.grund != e.grund):
             raise FalscheEingabe("Nach der Freigabe war ein anderes Ziel an dieser Stelle, darum nichts getan. Neu ansehen.")
         return neu
+
+    def _nicht_nochmals(self, aktion: str, ziel: str) -> None:
+        """Langer Auftrag: Ein Nein (oder keine Antwort) gilt für den ganzen Auftrag. Dranbleiben heisst nie, so lange zu fragen, bis
+        der Nutzer ja sagt."""
+        if self.dauer is not None and (grund := self.dauer.schon_nein(aktion, ziel)):
+            self.protokoll.schreibe("dauer_schon_nein", aktion=aktion)
+            raise FalscheEingabe(f"{grund}. Nicht nochmals und nicht auf einem anderen Weg versuchen: in `stand` unter wartet schreiben und mit dem Rest weitermachen.")
+
+    def _merke_nein(self, aktion: str, ziel: str) -> None:
+        if self.dauer is not None:
+            self.dauer.nein(aktion, ziel)
 
     # -- Bildschirm-Werkzeugkasten ------------------------------------------------------------------------------------
     def _kasten(self, name: str, d: dict):
@@ -1374,7 +1404,8 @@ class Werkzeuge:
             if hier is not None and f.get("schirm") is not None and tuple(f["schirm"]) != hier:
                 zeile += ", auf dem anderen Bildschirm (dort in dessen Bildpixeln)"
             zeilen.append(zeile)
-        return ("Ihre Zeichnungen, die noch auf dem Bildschirm stehen (Bildpixel):\n" + "\n".join(zeilen)) if zeilen else ""
+        text = ("Ihre Zeichnungen, die noch auf dem Bildschirm stehen (Bildpixel):\n" + "\n".join(zeilen)) if zeilen else ""
+        return "\n".join(x for x in (text, self.zettel.text() if self.zettel else "") if x)
 
     def wische_fluechtige(self) -> None:
         """Neuer Auftrag: die flüchtigen Zeichnungen weg, die stehenbleibenden bleiben (Bühne und Liste)."""
@@ -1407,6 +1438,8 @@ class Werkzeuge:
         a, schirm = self.abbild, (self.abbild.links, self.abbild.oben)
         jetzt = time.monotonic()
         stehen = [z[2] for z in self.zeichnungen if jetzt - z[0] < z[1] and z[2].get("schirm") == schirm and (z[2].get("bleibt") or not vorher_wischen)]
+        if self.zettel:  # Merkzettel stehen rechts oben: nichts darüber zeichnen
+            stehen = stehen + [{"form": "kasten", "x": l, "y": o, "x2": r, "y2": u} for l, o, r, u in self.zettel.felder(a.bild_breite, a.bild_hoehe)]
         formen = ordne(formen, a.bild_breite, a.bild_hoehe, stehen, self._letztes_bild, max(FUSS, round(0.16 * a.bild_hoehe) - UNTEN) if satz_darunter else 0, gross)
         if any(f["y2"] - f["y"] < lesbar * wunsch(f)[1] for f in formen if f["form"] in INHALT):
             raise FalscheEingabe("Das ist zu viel auf einmal, es wäre nicht mehr lesbar: weniger Formen, kleinere Matrizen oder mehrere Schritte")
@@ -1617,9 +1650,33 @@ class Werkzeuge:
         return text, False
 
 
+    def _w_merkzettel(self, name: str, titel: str | None = None, eintraege: list | None = None, dazu: list = (), haken: list = (), offen: list = (),
+                      streiche: list = (), art: str | None = None, weg: bool = False, zurueck: bool = False, fertig: bool = False):
+        if self.zettel is None:
+            raise FalscheEingabe("Merkzettel gibt es hier nicht")
+        try:
+            if weg:
+                self.zettel.weg(name)
+                return "OK, der Merkzettel ist weg. Mit zurueck: true kommt er wieder.", False
+            if zurueck:
+                name = self.zettel.zurueck(name if any(z["name"] == name.strip().lower() for z in self.zettel.alt) else None)
+            else:
+                self.zettel.setze(name, titel, eintraege, dazu, haken, offen, streiche, art)
+        except ZettelFehler as e:
+            raise FalscheEingabe(str(e)) from None
+        return f"OK. {self.zettel.text()}", False
+
+    def _w_stand(self, offen: list, erledigt: list, wartet: list = (), annahmen: list = (), fertig: bool = False):
+        if self.dauer is None or not self.dauer.laeuft:
+            raise FalscheEingabe("`stand` gibt es nur in einem langen Auftrag. Den startet nur der Nutzer, mit \"Langer Auftrag: ...\".")
+        return self.dauer.melde(offen, erledigt, wartet, annahmen, fertig), False
+
     def _w_freigabe(self, aktion: str, ziel: str, inhalt: str):
+        self._nicht_nochmals(aktion, "karte")
         with self._fremd():
             ja = self.freigabe.frage(aktion, ziel, inhalt)
         self.haende.loslassen()
+        if not ja:
+            self._merke_nein(aktion, "karte")
         self.halt()
         return "Freigegeben, nur für genau diese eine Aktion." if ja else "Nicht freigegeben. Nicht ausführen.", False

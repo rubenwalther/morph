@@ -301,6 +301,13 @@ class Dirigent:
             self.mund.stumm = konfigmodul.video_stumm(k)  # im Video keine Stimme, auch nach einem Neustart im Videomodus
         self.werkzeuge = Werkzeuge(self.haende, self.augen, self.buehne, self.mund, self.freigabe, k.regeln, self.protokoll,
                                    self.stopp, k["gehirn"]["bild_nach_aktion"])
+        from .dauer import Dauerauftrag
+        from .zettel import Merkzettel
+        self.zettel = self.werkzeuge.zettel = Merkzettel(daten / "merkzettel.json", self.buehne.sende)
+        self.zettel.melde()  # was von gestern noch steht; die Bühne hebt es auf, bis sie geladen ist
+        self.dauer = self.werkzeuge.dauer = Dauerauftrag(lambda text: self.hirn.auftrag(text), self.stopp, self.zettel, self.protokoll,
+                                                         daten / "langer_auftrag.json", k.werte.get("dauer"),
+                                                         ausgegeben=lambda: self.kostenbuch.tag())  # auch, was Helfer kosten
         ab = k["gehirn"].get("einfuegen_ab", 20)
         self.werkzeuge.einfuegen_ab = int(ab) if isinstance(ab, int) and not isinstance(ab, bool) else 20
         self.hirn = Hirn(self.klient, self.werkzeuge, k, Kostenbuch(daten / "kosten.json", *(k["kosten"][n] for n in ("je_auftrag", "je_tag", "je_monat"))),
@@ -495,6 +502,15 @@ class Dirigent:
         from .texte import karte
         aktion, inhalt = karte(aktion, "", inhalt) if not aktion.startswith("Tippen") else (karte(aktion, inhalt)[0], inhalt)
         ohne_taste = getattr(self, "_auftrag_mit_taste", False) is not True
+        dauer = getattr(self, "dauer", None)
+        if dauer is not None and dauer.laeuft:  # langer Auftrag: niemand sieht zu, also nie ein Countdown und ein Nein gilt bis zum Schluss
+            if dauer.schon_nein(aktion, "helfer"):
+                return False
+            ja = self.freigabe.frage(aktion, ziel, inhalt)
+            if not ja:
+                dauer.nein(aktion, "helfer")
+            self.hand.loslassen()
+            return ja
         if self._nur_karte_ohne_taste() or (self.immer() and ohne_taste):  # "Hör immer zu": ein mitgehörter Satz gibt nie etwas frei
             ja = self.freigabe.frage(aktion, ziel, inhalt)
         else:
@@ -652,6 +668,9 @@ class Dirigent:
                             return
                     except Exception as e:  # fester Befehl kaputt: dann soll es Claude versuchen
                         self.protokoll.schreibe("fehler_fest", grund=repr(e)[:300])
+                        if befehl.art == "dauer":  # nie als gewöhnlicher Auftrag weiter: Der hätte den Countdown, und der Nutzer ist nicht da
+                            self._ende_zeigen("fehler", T("programmfehler", name=type(e).__name__))
+                            return
                 if self.stopp.is_set():
                     return
                 self.hand.loslassen()
@@ -852,7 +871,20 @@ class Dirigent:
             text = self.haende.markierung()
             self.mund.sage(text or T("keine_markierung"))
             return True
+        if b.art == "zettel":
+            an, zettel = b.teile[0] == "an", self.zettel
+            gibt = zettel.zeige(an)
+            self.antwort(T("zettel.keiner" if not gibt else "zettel.an" if an else "zettel.aus"))
+            return True
+        if b.art == "dauer":
+            self._dauer(b.teile[0], b.teile[1] == "weiter")
+            return True
         if b.art == "wischen":
+            zettel = getattr(self, "zettel", None)
+            if not self.werkzeuge.zeichnungen and zettel is not None and zettel.zettel and zettel.sichtbar:  # nur noch der Zettel steht: dann ist er gemeint
+                zettel.zeige(False)
+                self.antwort(T("zettel.aus"))
+                return True
             self.werkzeuge.wische_alles()  # auch was stehen bleiben sollte, und er vergisst es
             self.blase(T("blase.gewischt"))
             return True
@@ -913,6 +945,31 @@ class Dirigent:
             return True
         return False
 
+    def _dauer(self, ziel: str, weiter: bool) -> None:
+        """Langer Auftrag (dauer.py), im Faden des Auftrags. Nur mit Sprechtaste oder getippt, siehe weiche.nur_mit_taste."""
+        if not ziel and not weiter:
+            self.antwort(T("dauer.was"))
+            return
+        if self.weg == "lokal":  # das lokale Modell kennt `stand` nicht und ist dafür zu schwach
+            self.antwort(T("dauer.lokal"))
+            return
+        if weiter and self.dauer.pausiert() is None:
+            self.antwort(T("dauer.keiner"))
+            return
+        self.hand.loslassen()
+        self._eigenes_fenster_weg()
+        self.werkzeuge.wische_fluechtige()
+        self.schirm_melden()
+        self.antwort(T("dauer.weiter" if weiter else "dauer.los"))
+        wach = getattr(self.w, "wach_halten", lambda an: None)
+        wach(True)  # der PC darf dabei nicht einschlafen
+        try:
+            art, satz = self.dauer.lauf(ziel, weiter)
+        finally:
+            wach(False)
+        self.protokoll.schreibe("dauer", art=art, offen=len(self.dauer.stand.offen), erledigt=len(self.dauer.stand.erledigt), wartet=len(self.dauer.stand.wartet))
+        self._ende_zeigen(art, satz, T("dauer.angehalten") if art == "gestoppt" else None)
+
     # -- Zuhören: nur auf "Morph" oder immer -------------------------------------------------
     def immer(self) -> bool:
         """Modus "immer": jeder gesprochene Satz ist ein Auftrag, ohne "Morph"."""
@@ -926,7 +983,8 @@ class Dirigent:
     def nur_karte(self) -> bool:
         """Für Werkzeuge.countdown_gilt: True heisst wartende Karte statt Countdown. Im Modus "Hör immer zu" immer (ein
         mitgehörter Satz darf nie nach 3 s ohne Ja absenden oder löschen), sonst nach _nur_karte_ohne_taste."""
-        return self.immer() or self._nur_karte_ohne_taste()
+        lange = getattr(self, "dauer", None) is not None and self.dauer.laeuft  # der Nutzer ist nicht da: nie ohne sein Ja
+        return lange or self.immer() or self._nur_karte_ohne_taste()
 
     def zuhoermodus(self, modus: str) -> str:
         """Für den festen Befehl "Hör immer zu" / "Nur noch auf Morph". Gibt den Satz für den Nutzer."""
@@ -1053,7 +1111,7 @@ class Dirigent:
                     sag(T("kon.fehler", fehler=repr(e)))
 
     def _satz(self, text: str, mit_taste: bool, erkennung_s: float = 0.0, eigen: bool = False) -> None:
-        from .weiche import halluzination, nur_mit_taste, ohne_weckwort, verstehe
+        from .weiche import halluzination, ist_dauer, nur_mit_taste, ohne_weckwort, verstehe
         ende = getattr(self, "_satzende_jetzt", None)
         self._mit_taste_jetzt = mit_taste is True  # für auftrag(): Countdown nur mit Taste (countdown_nur_mit_taste)
         self.protokoll.schreibe("satz", taste=mit_taste, erkennung_s=erkennung_s, laenge=len(text), eigen=eigen,
@@ -1102,6 +1160,8 @@ class Dirigent:
             self.ohr.zuhoeren.set()  # die Taste weckt ihn auch aus dem Schlaf
         if mit_taste:
             self.figur.schlafen(False)
+        if mit_taste and self.umkreise.hat() and ist_dauer(text):  # sonst liefe er als gewöhnlicher Auftrag
+            self.umkreise.nimm()
         if mit_taste and self.umkreise.hat():
             from . import markierung
             rechteck = markierung.rechteck(self.umkreise.nimm(), self.augen.schirm())
@@ -1132,8 +1192,8 @@ class Dirigent:
             # kann auch ein Video sagen). Nie an Claude weiterreichen, der würde es sonst selbst versuchen.
             self.protokoll.schreibe("ignoriert", grund=f"{b.art} ohne Taste")
             self.antwort(T("zahlwoerter.nur_taste") if b.art == "zahlwoerter" else
-                         T("nur_taste.schliessen" if b.art == "schliessen" else "nur_taste.einstellung", weck=self.weckname()))
-        elif b.art in ("wischen", "schlaf", "weiter", "kosten", "weg", "modell", "schnell", "konto", "denken", "schwarm_zu", "ohr", "stoppuhr",
+                         T({"schliessen": "nur_taste.schliessen", "dauer": "nur_taste.dauer"}.get(b.art, "nur_taste.einstellung"), weck=self.weckname()))
+        elif b.art in ("wischen", "zettel", "schlaf", "weiter", "kosten", "weg", "modell", "schnell", "konto", "denken", "schwarm_zu", "ohr", "stoppuhr",
                        "schwarm_weg", "schwarm_modell", "videomodus", "zahlwoerter", "arbeitsschirm"):
             self.fest(b)
         else:

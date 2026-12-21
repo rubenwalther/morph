@@ -117,6 +117,16 @@ Read [Safety](safety.md) before you change the last two.
 
 More: [Swarm](swarm.md).
 
+## `[dauer]`: long tasks
+
+Experimental, see [usage](usage.md). After a limit it stops and tells you what is still open.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `minuten` | `60` | time limit in minutes, checked between rounds (at most 480) |
+| `durchgaenge` | `20` | how many times it starts again (at most 100) |
+| `usd` | `5.0` | cost limit per long task for API credits, swarm helpers included; the limits under `[kosten]` apply as well |
+
 ## `[pfoertner]`: gatekeeper
 
 | Key | Default | Meaning |
