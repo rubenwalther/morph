@@ -1,0 +1,47 @@
+# Werkzeuge aus computer_toolset_20260801. Alle 17 Namen und Felder am 20.12.2026 um 21:50 mit "pruefen probe" an einem Windows-PC
+# bestätigt (claude-opus-5-5). Unbekanntes wird nie ausgeführt, nur gemeldet.
+# Feldarten: punkt = [x, y], bereich = [x0, y0, x1, y1], text, zahl. Ein ? heisst: darf fehlen.
+[screenshot]
+[zoom]
+region = "bereich"
+[left_click]
+coordinate = "punkt?"
+text = "text?"
+[right_click]
+coordinate = "punkt?"
+text = "text?"
+[middle_click]
+coordinate = "punkt?"
+text = "text?"
+[double_click]
+coordinate = "punkt?"
+text = "text?"
+[triple_click]
+coordinate = "punkt?"
+text = "text?"
+[left_click_drag]
+start_coordinate = "punkt"
+coordinate = "punkt"
+text = "text?"
+[mouse_move]
+coordinate = "punkt"
+[scroll]
+coordinate = "punkt?"
+scroll_direction = "text"
+scroll_amount = "zahl?"
+text = "text?"
+[type]
+text = "text"
+[key]
+text = "text"
+repeat = "zahl?"
+[hold_key]
+text = "text"
+duration = "zahl"
+[wait]
+duration = "zahl?"
+[cursor_position]
+[left_mouse_down]
+gesperrt = "nimm left_click_drag"
+[left_mouse_up]
+gesperrt = "nimm left_click_drag"

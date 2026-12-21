@@ -1,0 +1,35 @@
+"""Protokoll als JSON-Zeilen. Getippte Texte stehen nur als Länge darin, Bilder nie."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import threading
+from pathlib import Path
+
+
+def kuerzen(daten: dict) -> dict:
+    aus = {}
+    for k, v in daten.items():
+        if k in ("text", "inhalt", "antwort") and isinstance(v, str):
+            aus[k + "_laenge"] = len(v)
+        elif isinstance(v, str) and len(v) > 200:
+            aus[k] = v[:200] + "..."
+        else:
+            aus[k] = v
+    return aus
+
+
+class Protokoll:
+    def __init__(self, datei: Path | None, echo=None):
+        self.datei, self._sperre, self.zeilen, self.echo = datei, threading.Lock(), [], echo
+
+    def schreibe(self, ereignis: str, **daten) -> None:
+        zeile = {"zeit": dt.datetime.now().astimezone().isoformat(timespec="milliseconds"), "ereignis": ereignis, **kuerzen(daten)}
+        if self.echo:  # Debug-Modus: jede Zeile kurz ins Fenster
+            rest = ", ".join(f"{k}={v}" for k, v in zeile.items() if k not in ("zeit", "ereignis"))
+            self.echo(f"  · {zeile['zeit'][11:23]} {ereignis}: {rest}"[:300])
+        with self._sperre:
+            self.zeilen = (self.zeilen + [zeile])[-500:]
+            if self.datei:
+                with self.datei.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(zeile, ensure_ascii=False, default=str) + "\n")

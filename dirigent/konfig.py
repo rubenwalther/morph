@@ -1,0 +1,201 @@
+"""Liest einstellungen.toml und regeln.toml. Fehlt etwas oder ist es falsch, startet der Dirigent nicht."""
+from __future__ import annotations
+
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+WURZEL = Path(__file__).resolve().parent.parent
+# Das zweite Konto ([gehirn] konto): Wert in einstellungen.toml, Schlüssel im Tresor "anthropic_<Wert>", eigener Ordner für
+# Claude Code "~/.claude-<Wert>". ZWEITKONTO_NAME steht in Sätzen ("mit dem Zweitkonto", "Für das Zweitkonto ...").
+ZWEITKONTO, ZWEITKONTO_NAME = "second", "Zweitkonto"
+ZWEITKONTO_NAME_EN = "second account"  # derselbe Name in englischen Sätzen ([ohr] sprache = "en")
+PFLICHT = {
+    "gehirn": {"modell": str, "gruendlichkeit": str, "schnell": bool, "bild_nach_aktion": bool, "max_runden": int},
+    "kosten": {"je_auftrag": float, "je_tag": float, "je_monat": float},
+    "tasten": {"sprechen": str, "stopp": str},
+    "ohr": {"immer_zuhoeren": bool, "weckwoerter": list, "modell": str, "sprache": str, "mikrofon": str},
+    "mund": {"an": bool, "stimme": str, "zeichen_je_monat": int},
+    "freigabe": {"warten_s": int, "bedenkzeit_s": int},
+}
+REGEL_LISTEN = ("gesperrte_prozesse", "gesperrte_titel", "zahlwoerter", "gesperrte_seiten", "nie_druecken", "nie_druecken_teile",
+                "erst_fragen", "enter_sendet", "browser", "enter_harmlos", "freie_seiten", "nachrichtenfelder")
+
+
+class KonfigFehler(Exception):
+    pass
+
+
+@dataclass
+class Schalter:
+    """Was sich an den Regeln zur Laufzeit umschalten lässt. Ein Objekt für alle, die dieselben Regeln halten (Pförtner,
+    Augen, Werkzeuge, Schwarm): Ein Umschalten gilt sofort überall."""
+    zahlwoerter: bool = True  # Fenster mit allgemeinen Zahlwörtern im Titel sperren; Vorgabe an (sicher)
+
+
+@dataclass(frozen=True)
+class Regeln:
+    gesperrte_prozesse: tuple[str, ...] = ()
+    gesperrte_titel: tuple[str, ...] = ()  # immer gesperrt: Banken, Zahlungsdienste, Passwort-Manager, Schlüssel
+    zahlwoerter: tuple[str, ...] = ()  # allgemeine Zahlwörter (payment, checkout ...): gesperrt, solange schalter.zahlwoerter
+    gesperrte_seiten: tuple[str, ...] = ()
+    nie_druecken: tuple[str, ...] = ()
+    nie_druecken_teile: tuple[str, ...] = ()
+    erst_fragen: tuple[str, ...] = ()
+    enter_sendet: tuple[str, ...] = ()
+    browser: tuple[str, ...] = ()
+    enter_harmlos: tuple[str, ...] = ()
+    freie_seiten: tuple[str, ...] = ()
+    nachrichtenfelder: tuple[str, ...] = ()
+    schalter: Schalter = field(default_factory=Schalter, compare=False)
+
+
+@dataclass
+class Konfig:
+    werte: dict = field(default_factory=dict)
+    regeln: Regeln = field(default_factory=Regeln)
+
+    def __getitem__(self, teil: str) -> dict:
+        return self.werte[teil]
+
+
+def lies_regeln(pfad: Path) -> Regeln:
+    roh = tomllib.loads(pfad.read_text(encoding="utf-8"))
+    fehlt = [n for n in REGEL_LISTEN if not isinstance(roh.get(n), list) or not roh[n]]
+    if fehlt:  # eine leere Sperrliste ist nie Absicht
+        raise KonfigFehler(f"regeln.toml: fehlt oder leer: {', '.join(fehlt)}")
+    return Regeln(**{n: tuple(str(x).lower() for x in roh[n]) for n in REGEL_LISTEN})
+
+
+PRIVAT = Path("dirigent") / "einstellungen.privat.toml"  # unter WURZEL; eigene Ergänzung, nie in git (.gitignore)
+
+
+def ergaenze(roh: dict, privat: dict) -> dict:
+    """Füllt roh (einstellungen.toml) aus privat auf, nur was fehlt, je Tabelle und Schlüssel: Was in einstellungen.toml
+    steht, gewinnt immer, auch eine ganze Tabelle mit weniger Schlüsseln. Ändert roh an Ort und Stelle und gibt es zurück."""
+    for teil, werte in privat.items():
+        if teil not in roh:
+            roh[teil] = dict(werte) if isinstance(werte, dict) else werte
+        elif isinstance(roh[teil], dict) and isinstance(werte, dict):
+            for name, wert in werte.items():
+                roh[teil].setdefault(name, wert)
+    return roh
+
+
+def lies_privat(wurzel: Path = WURZEL) -> dict:
+    """dirigent/einstellungen.privat.toml: eine eigene Ergänzung, die einstellungen.toml nicht überschreibt, sondern nur
+    auffüllt. Fehlt sie: {}. Ist sie kaputt: KonfigFehler."""
+    p = wurzel / PRIVAT
+    if not p.is_file():
+        return {}
+    try:
+        return tomllib.loads(p.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise KonfigFehler(f"{PRIVAT.as_posix()}: nicht lesbar ({e})") from e
+
+
+def lies(wurzel: Path = WURZEL) -> Konfig:
+    roh = tomllib.loads((wurzel / "einstellungen.toml").read_text(encoding="utf-8"))
+    ergaenze(roh, lies_privat(wurzel))
+    for teil, felder in PFLICHT.items():
+        for name, typ in felder.items():
+            wert = roh.get(teil, {}).get(name)
+            if typ is float and isinstance(wert, int) and not isinstance(wert, bool):
+                wert = roh[teil][name] = float(wert)
+            if not isinstance(wert, typ) or (typ is int and isinstance(wert, bool)):
+                raise KonfigFehler(f"einstellungen.toml: [{teil}] {name} fehlt oder ist kein {typ.__name__}")
+    for name, wert in roh["kosten"].items():
+        if wert <= 0:
+            raise KonfigFehler(f"einstellungen.toml: [kosten] {name} muss grösser als 0 sein")
+    roh.setdefault("seiten", {})
+    return Konfig(roh, lies_regeln(wurzel / "regeln.toml"))
+
+
+def merke(datei: Path, tabelle: str, schluessel: str, wert) -> bool:
+    """Ändert einen Wert in einer Tabelle von einstellungen.toml, Kommentare bleiben. Fehlt die Zeile oder die ganze Tabelle
+    (ältere Datei, die ein Update nie ersetzt), wird sie angelegt."""
+    import re
+    s = datei.read_text(encoding="utf-8")
+    kopf = re.search(rf"(?m)^\[{re.escape(tabelle)}\][ \t]*(?:#.*)?$", s)  # auch mit Kommentar dahinter ("[schwarm]   # ...")
+    roh = ("true" if wert else "false") if isinstance(wert, bool) else '"' + re.sub(r'["\\\n]', "", str(wert)) + '"'
+    if not kopf:
+        datei.write_text(s.rstrip("\n") + f"\n\n[{tabelle}]\n{schluessel} = {roh}\n", encoding="utf-8")
+        return True
+    ende = re.search(r"(?m)^\[", s[kopf.end():])
+    bis = kopf.end() + (ende.start() if ende else len(s) - kopf.end())
+    teil, n = re.subn(rf'(?m)^{re.escape(schluessel)} = (?:"[^"\n]*"|true|false)', f"{schluessel} = {roh}", s[kopf.end():bis], count=1)
+    if not n:  # Zeile fehlt (ältere einstellungen.toml): direkt unter der Tabelle anlegen
+        teil = f"\n{schluessel} = {roh}" + s[kopf.end():bis]
+    datei.write_text(s[:kopf.end()] + teil + s[bis:], encoding="utf-8")
+    return True
+
+
+SPRACHEN = ("de", "en")  # Deutsch und Englisch, beide ganz: Erkennung, Ansagen, Bühne, Menü, Anweisung an Claude
+
+
+def sprache(k) -> str:
+    """[ohr] sprache als Sprache des Dirigenten: "de" oder "en". Dieselbe Zeile sagt der Spracherkennung, was sie hört.
+    Was mit "en" beginnt ("en", "en-US", "english"), ist Englisch; alles andere, auch ein Fehlen, Deutsch (wie bisher)."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    ohr = werte.get("ohr")
+    wert = str((ohr if isinstance(ohr, dict) else {}).get("sprache") or "").strip().lower()
+    return "en" if wert.startswith("en") else "de"
+
+
+def zweitkonto_name(sprache_: str = "de") -> str:
+    """Der Name des zweiten Kontos in Sätzen, je Sprache."""
+    return ZWEITKONTO_NAME_EN if sprache_ == "en" else ZWEITKONTO_NAME
+
+
+def video_stumm(k) -> bool:
+    """[buehne] video_stumm: Im Videomodus spricht er nicht, die Sprechblase zeigt den Text: Im Video soll man die Stimme nicht
+    hören. Vorgabe true; nur ein ausdrückliches false lässt ihn im Video sprechen."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("buehne")
+    return not (isinstance(teil, dict) and teil.get("video_stumm") is False)
+
+
+SCHIRM_WAHL = ("maus", "haupt", "links", "rechts")
+
+
+def arbeitsschirm(k) -> str:
+    """[augen] bildschirm: auf welchem Bildschirm er arbeitet (Bilder, Bühne, neue Fenster, Anordnen). "maus" (Vorgabe, wie
+    bisher: der Bildschirm unter der Maus), "haupt", "links", "rechts" oder eine Nummer (Reihenfolge von Windows, ab 0; als
+    Zahl oder Text, konfig.merke schreibt "1"). Unbekanntes gilt als "maus". "links" und "rechts" nach der Lage der Monitore."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("augen")
+    wert = teil.get("bildschirm") if isinstance(teil, dict) else None
+    if isinstance(wert, int) and not isinstance(wert, bool):
+        return str(wert) if wert >= 0 else "maus"
+    wert = str(wert or "").strip().lower()
+    return wert if wert in SCHIRM_WAHL or wert.isdigit() else "maus"
+
+
+def countdown_nur_mit_taste(k) -> bool:
+    """[freigabe] countdown_nur_mit_taste: Den Countdown (Opus, Helfer des Schwarms) gibt es nur für Aufträge mit gehaltener
+    Sprechtaste oder getippt; über das Weckwort gilt die wartende Karte, denn das Weckwort kann auch ein Video sagen.
+    Vorgabe true; nur ein ausdrückliches false schaltet es ab, jeder andere Wert (auch ein Tippfehler) lässt es an."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("freigabe")
+    return not (isinstance(teil, dict) and teil.get("countdown_nur_mit_taste") is False)
+
+
+def zahlwoerter_sperre(k) -> bool:
+    """[pfoertner] zahlwoerter: Fenster mit allgemeinen Zahlwörtern im Titel (payment, checkout, bezahlen ...) sperren.
+    Vorgabe true; nur ein ausdrückliches false schaltet es ab, jeder andere Wert (auch ein Tippfehler) lässt es an. Banken,
+    Zahlungsdienste, Passwort-, Karten- und Kontofelder bleiben immer gesperrt (regeln.toml, pfoertner.py)."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("pfoertner")
+    return not (isinstance(teil, dict) and teil.get("zahlwoerter") is False)
+
+
+
+
+def datenordner() -> Path:
+    """Protokoll und Kostenbuch; nie im Programmordner."""
+    basis = os.environ.get("DIRIGENT_DATEN") or os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local/share")
+    pfad = Path(basis) / "Dirigent"
+    pfad.mkdir(parents=True, exist_ok=True)
+    return pfad

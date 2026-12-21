@@ -1,0 +1,44 @@
+[project]
+name = "dirigent"
+version = "0.1.0"
+description = "Morph: a voice-controlled desktop agent for Windows that sees the screen and acts with Claude."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "anthropic>=1.1,<2",
+  "numpy>=2,<3",
+  "pillow>=11",
+  "mss>=10",
+  "keyring>=25.7",
+  "sounddevice>=0.5",
+  "faster-whisper>=1.2.1",
+  "PySide6>=6.8",
+  "uiautomation>=2.0.29; sys_platform == 'win32'",
+  "comtypes>=1.4; sys_platform == 'win32'",
+  "playwright>=1.49",  # Schwarm: Browser-Helfer; einmal am PC: uv run playwright install chromium
+]
+
+[project.optional-dependencies]
+# Erkennung auf der Grafikkarte. Nicht jede Version hat Pakete für Windows (cublas 12.9.3.13 hatte keins),
+# darum getrennt: "uv sync --extra gpu". Ohne läuft die Erkennung auf dem Prozessor.
+# Lokale Stimme Piper: piper-tts ab 1.3 kommt aus dem Projekt piper1-gpl (GPL-3.0, Lizenz vor dem Weitergeben
+# prüfen), darum nicht in der Grundausstattung, nur auf Wunsch: "uv sync --extra piper".
+piper = ["piper-tts>=1.3"]
+# Schwarm mit Gemini ([schwarm] weg = "gemini"): "uv sync --extra gemini". Ungeprüft.
+gemini = ["google-genai>=1.0"]
+gpu = [
+  # Ältere Fassungen; die neueste (12.9.3.13) hatte kein Windows-Paket. Ungeprüft, ob diese eines haben.
+  "nvidia-cublas-cu12==12.4.5.8; sys_platform == 'win32'",
+  "nvidia-cudnn-cu12==9.1.0.70; sys_platform == 'win32'",
+]
+
+[project.scripts]
+dirigent = "dirigent.__main__:haupt"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["dirigent"]

@@ -1,0 +1,34 @@
+# Python und uv
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+*.egg-info/
+uv.lock
+
+# Daten des Programms (liegen normalerweise in %LOCALAPPDATA%\Dirigent, nie im Repo)
+protokoll-*.jsonl
+kosten.json
+zeichen.json
+probe_*.jpg
+probe_antwort.json
+piper/
+*.onnx
+*.onnx.json
+
+# Schlüssel und lokale Umgebung
+dirigent/einstellungen.privat.toml
+.env
+.env.*
+*.pem
+*.key
+
+# Editor und System
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

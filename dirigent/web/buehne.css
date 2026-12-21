@@ -1,0 +1,333 @@
+:root{
+  /* Farben & Material: getoentes Graphit-Glas ohne backdrop-filter, passend zu Morph */
+  --flaeche:linear-gradient(162deg,rgba(49,60,76,.87),rgba(35,44,57,.89) 52%,rgba(27,34,46,.91));
+  --glanz:
+    radial-gradient(115% 75% at 14% 0%,rgba(212,236,255,.17),rgba(143,216,255,.04) 44%,transparent 70%),
+    linear-gradient(180deg,rgba(235,245,255,.08),rgba(235,245,255,0) 38%,rgba(7,11,17,.14) 100%);
+  --innen:rgba(10,14,21,.44);
+  --tinte:#e6edf5;
+  --matt:#b8c4d4;
+  --inaktiv:#6c7888;
+  --rand:rgba(214,232,252,.22);
+  --rand-oben:rgba(235,246,255,.38);
+  --rand-pille:rgba(220,238,255,.30);
+  --rand-innen:rgba(214,232,252,.11);
+  --kontrast:rgba(8,12,18,.32);
+  --glanz-kante:rgba(235,246,255,.24);
+  --brechung:rgba(6,10,16,.28);
+  --zunge:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='28' viewBox='0 0 12 28'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='rgb(35,44,57)' stop-opacity='.89'/%3E%3Cstop offset='.88' stop-color='rgb(35,44,57)' stop-opacity='.89'/%3E%3Cstop offset='1' stop-color='rgb(35,44,57)' stop-opacity='.78'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(8,12,18)' stroke-opacity='.32' stroke-width='2.4'/%3E%3Cpath d='M12 0h-.5C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28H12Z' fill='url(%23g)'/%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(214,232,252)' stroke-opacity='.24' stroke-width='1'/%3E%3C/svg%3E");
+  --zunge-rot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='28' viewBox='0 0 12 28'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='rgb(35,44,57)' stop-opacity='.89'/%3E%3Cstop offset='.88' stop-color='rgb(35,44,57)' stop-opacity='.89'/%3E%3Cstop offset='1' stop-color='rgb(35,44,57)' stop-opacity='.78'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(8,12,18)' stroke-opacity='.32' stroke-width='2.4'/%3E%3Cpath d='M12 0h-.5C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28H12Z' fill='url(%23g)'/%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(255,75,92)' stroke-opacity='.56' stroke-width='1'/%3E%3C/svg%3E");
+
+  /* Semantik */
+  --mint:#3fe3cc;
+  --mint-rahmen:rgba(63,227,204,.84);
+  --tafel-kontrast:rgba(9,18,22,.46);
+  --bern:#ffb23f;
+  --bern-schein:rgba(255,178,63,.34);
+  --rot:#ff4b5c;
+  --rot-rand:rgba(255,75,92,.56);
+  --rot-text:#ffd0d5;
+  --nutzer:#ff4fd8;
+  --nutzer-rand:rgba(255,79,216,.52);
+
+  /* Abstaende (strikt 4 / 8 / 12 / 16 / 24) */
+  --sp-4:4px;
+  --sp-8:8px;
+  --sp-12:12px;
+  --sp-16:16px;
+  --sp-24:24px;
+  --pad-flaeche:var(--sp-16);
+  --pad-hud:var(--sp-12);
+  --pad-pille:var(--sp-4) var(--sp-12);
+  --nah:var(--sp-12);
+  --weg:calc(var(--nah) + var(--sp-8));
+
+  /* Radien & Rahmen */
+  --r-flaeche:16px;
+  --r-innen:8px;
+  --r-pille:999px;
+  --linie:1px solid var(--rand);
+  --linie-innen:1px solid var(--rand-innen);
+
+  /* Schatten: Glanzkante + Brechung + Kontrastrand + 2 Ebenen */
+  --schatten:
+    inset 0 1px 0 var(--glanz-kante),
+    inset 0 -1px 0 var(--brechung),
+    0 0 0 1px var(--kontrast),
+    0 2px 4px rgba(8,12,18,.30),
+    0 12px 28px rgba(8,12,18,.18);
+  --schatten-klein:
+    inset 0 1px 0 var(--glanz-kante),
+    inset 0 -1px 0 var(--brechung),
+    0 0 0 1px var(--kontrast),
+    0 1px 3px rgba(8,12,18,.28),
+    0 6px 16px rgba(8,12,18,.14);
+
+  /* Typografie: 4 Groessen, Zeilenhoehen auf 4er-Raster, 2 Gewichte */
+  --sans:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Mono",Consolas,monospace;
+  --w-normal:400;
+  --w-halb:600;
+  --fs-label:12px; --lh-label:16px;
+  --fs-klein:13px; --lh-klein:20px;
+  --fs-text:15px;  --lh-text:20px;
+  --fs-zahl:28px;  --lh-zahl:32px;
+
+  /* Bewegung: Federkurve ein (240 ms), weich & schneller aus (140 ms) */
+  --feder:cubic-bezier(.34,1.3,.64,1);
+  --weich:cubic-bezier(.2,.8,.2,1);
+  --t-ein:240ms;
+  --t-ein-op:200ms;
+  --t-aus:140ms;
+}
+
+html,body{
+  margin:0;height:100%;overflow:hidden;background:transparent;color:var(--tinte);
+  font:var(--w-normal) var(--fs-text)/var(--lh-text) var(--sans);
+  font-variant-numeric:tabular-nums;
+  cursor:default;user-select:none;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+
+/* Gemeinsames Material: alle Glas-Elemente */
+#blase,#karte,#stoppuhr,.chip,.schild,#arbeitsschild{
+  background:var(--glanz),var(--flaeche);
+  border:var(--linie);
+  border-top-color:var(--rand-oben);
+  box-sizing:border-box;
+}
+
+/* Zeichnungen auf der Tafel: kraeftiger Kontrastrand fuer Hell & Dunkel */
+#tafel{position:fixed;inset:0;width:100%;height:100%;overflow:visible}
+#tafel .k{fill:none;stroke:var(--tafel-kontrast);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+#tafel .s{fill:none;stroke:var(--mint);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+#tafel .r{fill:none;stroke:var(--nutzer);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+#tafel g{transition:opacity var(--t-aus) var(--weich)}
+#tafel g.weg{opacity:0}
+#tafel g.fremd,.schild.fremd{display:none}
+
+/* Zeichenflaeche & Aufnahme-Rand */
+#flaeche{
+  position:fixed;inset:0;z-index:5;display:none;background:rgba(0,0,0,.008);
+  cursor:crosshair;touch-action:none;
+  box-shadow:inset 0 0 0 2px var(--nutzer-rand);
+}
+#flaeche.an{display:block}
+#rand{
+  position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;
+  transition:opacity var(--t-ein) var(--weich);
+  box-shadow:inset 0 0 0 2px var(--nutzer-rand),inset 0 0 var(--sp-24) rgba(255,79,216,.14);
+}
+#rand.an{opacity:1}
+#rand.an.leise{opacity:.3}
+
+/* Arbeitsrahmen: Mint-Rahmen mit beidseitigem Kontrastrand */
+#arbeit{
+  position:fixed;z-index:1;display:none;pointer-events:none;box-sizing:border-box;
+  border:2px solid var(--mint-rahmen);border-radius:var(--r-innen);
+  box-shadow:0 0 0 1px var(--kontrast),inset 0 0 0 1px var(--kontrast);
+}
+#arbeit.an{display:block}
+#arbeitsschild{
+  position:absolute;left:-1px;bottom:calc(100% + var(--sp-8));
+  padding:var(--pad-pille);border-radius:var(--r-pille);
+  border-color:var(--rand-pille);border-top-color:var(--rand-oben);
+  box-shadow:var(--schatten-klein);
+  font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);letter-spacing:.02em;
+  color:var(--tinte);white-space:nowrap;pointer-events:none;
+}
+#arbeit.innen #arbeitsschild{top:var(--sp-8);bottom:auto;left:var(--sp-8)}
+
+/* Schilder: Glas-Pille mit hellem Rim-Light und dunklem Aussenkontrast */
+.schild{
+  position:fixed;z-index:2;
+  padding:var(--pad-pille);border-radius:var(--r-pille);
+  border-color:var(--rand-pille);border-top-color:var(--rand-oben);
+  box-shadow:var(--schatten-klein);
+  font:var(--w-halb) var(--fs-text)/var(--lh-text) var(--sans);color:var(--tinte);
+  white-space:nowrap;opacity:0;visibility:hidden;translate:0 4px;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+.schild.da{
+  opacity:1;visibility:visible;translate:0 0;
+  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
+}
+
+/* Morph-Figur */
+#figur{z-index:3;position:fixed;left:0;top:0;width:120px;height:120px;margin:-60px 0 0 -60px;will-change:transform}
+
+/* Schwebende Glasflaechen: Sprechblase & Entwurfskarte mit einheitlicher Zunge & Naehe */
+#blase,#karte{
+  z-index:2;position:fixed;
+  padding:var(--pad-flaeche);border-radius:var(--r-flaeche);box-shadow:var(--schatten);
+  opacity:0;visibility:hidden;scale:.97;
+  translate:calc(var(--weg) * -1) 0;transform-origin:0 50%;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich),scale var(--t-aus) var(--weich);
+}
+#blase::before,#karte::before{
+  content:"";position:absolute;left:-12px;top:50%;width:12px;height:28px;margin:-14px 0 0;
+  background:var(--zunge) 0 0/100% 100% no-repeat;pointer-events:none;
+}
+#blase.links,#karte.links{translate:var(--weg) 0;transform-origin:100% 50%}
+#blase.links::before,#karte.links::before{
+  left:auto;right:-12px;top:50%;bottom:auto;margin:-14px 0 0;transform:scaleX(-1);
+}
+#blase.oben,#karte.oben{translate:0 var(--weg);transform-origin:50% 100%}
+#blase.oben::before,#karte.oben::before{
+  left:50%;right:auto;top:auto;bottom:-20px;margin:0 0 0 -6px;transform:rotate(-90deg);
+}
+#blase.unten,#karte.unten{translate:0 calc(var(--weg) * -1);transform-origin:50% 0}
+#blase.unten::before,#karte.unten::before{
+  left:50%;right:auto;top:-20px;bottom:auto;margin:0 0 0 -6px;transform:rotate(90deg);
+}
+
+#blase.da,#karte.da{
+  opacity:1;visibility:visible;scale:1;translate:calc(var(--nah) * -1) 0;
+  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder),scale var(--t-ein) var(--feder);
+}
+#blase.da.links,#karte.da.links{translate:var(--nah) 0}
+#blase.da.oben,#karte.da.oben{translate:0 var(--nah)}
+#blase.da.unten,#karte.da.unten{translate:0 calc(var(--nah) * -1)}
+
+/* Sprechblase */
+#blase{
+  max-width:344px;
+  font:var(--w-normal) var(--fs-text)/var(--lh-text) var(--sans);color:var(--tinte);
+  overflow-wrap:anywhere;text-wrap:pretty;
+}
+#blase.rot{border-color:var(--rot-rand);border-top-color:var(--rot-rand);color:var(--rot-text)}
+#blase.rot::before{background-image:var(--zunge-rot)}
+
+/* Entwurfskarte: Standard-Glas, einziger Bernstein-Akzent ist der Balken .b */
+#karte{
+  width:416px;max-width:calc(100vw - var(--sp-16) * 2);
+}
+#karte .a{font:var(--w-halb) var(--fs-text)/var(--lh-text) var(--sans);color:var(--tinte)}
+#karte .z{
+  margin-top:var(--sp-4);
+  font:var(--w-normal) var(--fs-klein)/var(--lh-klein) var(--sans);color:var(--matt);
+  overflow-wrap:anywhere;
+}
+#karte pre{
+  margin:var(--sp-12) 0 0;padding:var(--sp-12);
+  background:var(--innen);border:var(--linie-innen);border-radius:var(--r-innen);
+  box-shadow:inset 0 1px 2px rgba(6,10,16,.28);
+  font:var(--w-normal) var(--fs-klein)/var(--lh-klein) var(--mono);color:var(--tinte);
+  white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
+}
+#karte .h{
+  margin-top:var(--sp-12);
+  font:var(--w-normal) var(--fs-klein)/var(--lh-klein) var(--sans);color:var(--matt);
+}
+#karte .z:empty,#karte pre:empty,#karte .h:empty{display:none}
+#karte .b{
+  height:2px;margin-top:var(--sp-8);border-radius:var(--r-pille);
+  background:var(--bern);box-shadow:0 0 8px var(--bern-schein);
+  transform-origin:left;transform:scaleX(0);
+}
+
+/* Chips fuer Schwarm-Helfer: einheitliches Glas, Zustand ueber den Punkt */
+#chips{
+  z-index:4;position:fixed;top:var(--sp-16);left:50%;transform:translateX(-50%);
+  display:flex;flex-wrap:wrap;justify-content:center;gap:var(--sp-8);
+  max-width:calc(100vw - var(--sp-16) * 2);pointer-events:none;
+  opacity:0;visibility:hidden;translate:0 -6px;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+#chips.da{
+  opacity:1;visibility:visible;translate:0 0;
+  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
+}
+.chip{
+  display:flex;align-items:center;gap:var(--sp-8);min-width:0;max-width:360px;
+  padding:var(--pad-pille);border-radius:var(--r-pille);box-shadow:var(--schatten-klein);
+  font:var(--w-normal) var(--fs-klein)/var(--lh-klein) var(--sans);white-space:nowrap;
+}
+.chip i{flex:none;width:6px;height:6px;border-radius:var(--r-pille);background:var(--inaktiv)}
+.chip b{flex:none;font-weight:var(--w-halb);color:var(--tinte)}
+.chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--matt)}
+.chip.startet i,.chip.arbeitet i{background:var(--mint);animation:chippuls 2.4s ease-in-out infinite}
+.chip.fertig i{background:var(--mint)}
+.chip.wartet i{background:var(--bern)}
+.chip.wartet span{color:var(--bern)}
+.chip.fehler i{background:var(--rot)}
+.chip.fehler span{color:var(--rot-text)}
+.chip.gestoppt{opacity:.65}
+.chip.gestoppt i{background:var(--inaktiv)}
+@keyframes chippuls{50%{opacity:.35}}
+
+/* Stoppuhr: ruhiges, sekundaeres Mess-HUD in gleicher Glas-Familie */
+#stoppuhr{
+  z-index:4;position:fixed;left:var(--sp-16);top:50%;transform:translateY(-50%);
+  width:208px;padding:var(--pad-hud);border-radius:var(--r-flaeche);
+  box-shadow:var(--schatten-klein);pointer-events:none;
+  opacity:0;visibility:hidden;translate:-6px 0;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+#stoppuhr.da{
+  opacity:.86;visibility:visible;translate:0 0;
+  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
+}
+#stoppuhr .t{
+  display:flex;align-items:center;gap:var(--sp-8);
+  font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);letter-spacing:.02em;
+  color:var(--matt);white-space:nowrap;
+}
+#stoppuhr .t::before{content:"";flex:none;width:6px;height:6px;border-radius:var(--r-pille);background:var(--inaktiv)}
+#stoppuhr.laeuft .t::before{background:var(--mint);animation:chippuls 2.4s ease-in-out infinite}
+#stoppuhr .z{
+  margin-top:var(--sp-4);
+  font:var(--w-halb) var(--fs-zahl)/var(--lh-zahl) var(--sans);letter-spacing:-.02em;
+  font-variant-numeric:tabular-nums;color:var(--tinte);white-space:nowrap;
+}
+#stoppuhr.bereit .z{color:var(--matt)}
+#stoppuhr ol{
+  margin:var(--sp-8) 0 0;padding:var(--sp-8) 0 0;border-top:var(--linie-innen);
+  list-style:none;font:var(--w-normal) var(--fs-label)/var(--lh-label) var(--sans);
+}
+#stoppuhr ol:empty{display:none}
+#stoppuhr li{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-8)}
+#stoppuhr li + li{margin-top:var(--sp-8)}
+#stoppuhr li span{flex:1;min-width:0;white-space:normal;overflow-wrap:break-word;color:var(--matt)}
+#stoppuhr li b{
+  flex:none;text-align:right;white-space:nowrap;
+  font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);
+  font-variant-numeric:tabular-nums;color:var(--tinte);
+}
+#stoppuhr li.nein b{color:var(--rot)}
+#stoppuhr .m{
+  margin-top:var(--sp-8);
+  font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);letter-spacing:.01em;
+  color:var(--matt);white-space:nowrap;
+}
+#stoppuhr .m:empty{display:none}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* == Runde 4 (21.12.): matt statt glänzend. des Nutzers Urteil: der Glanz wirkt wie altes Windows. Vorbild macOS-Mitteilungen
+   und Windows-11-Flyouts: eine ruhige, fast deckende Fläche, eine feine Haarlinie, ein weicher Schatten, kein Verlauf. == */
+:root{
+  --flaeche:rgba(30,31,35,.9);
+  --glanz:linear-gradient(transparent,transparent);
+  --innen:rgba(255,255,255,.04);
+  --tinte:#eceef2;
+  --matt:#a9aeb8;
+  --rand:rgba(255,255,255,.1);
+  --rand-oben:rgba(255,255,255,.1);
+  --rand-pille:rgba(255,255,255,.12);
+  --rand-innen:rgba(255,255,255,.07);
+  --glanz-kante:transparent;
+  --brechung:transparent;
+  --kontrast:rgba(0,0,0,.22);
+  --schatten:0 0 0 .5px var(--kontrast),0 1px 2px rgba(0,0,0,.18),0 10px 30px rgba(0,0,0,.26);
+  --schatten-klein:0 0 0 .5px var(--kontrast),0 1px 2px rgba(0,0,0,.16),0 6px 18px rgba(0,0,0,.2);
+  --fs-text:14px; --lh-text:20px;
+  --fs-label:12px; --lh-label:16px;
+  --zunge:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='28' viewBox='0 0 12 28'%3E%3Cpath d='M12 0h-.5C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28H12Z' fill='rgb(30,31,35)' fill-opacity='.9'/%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(255,255,255)' stroke-opacity='.10' stroke-width='1'/%3E%3C/svg%3E");
+  --zunge-rot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='28' viewBox='0 0 12 28'%3E%3Cpath d='M12 0h-.5C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28H12Z' fill='rgb(30,31,35)' fill-opacity='.9'/%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(255,75,92)' stroke-opacity='.5' stroke-width='1'/%3E%3C/svg%3E");
+}
+#blase{max-width:320px;font-weight:var(--w-normal);letter-spacing:.005em}
+.schild,#arbeitsschild{font-weight:500;letter-spacing:.01em}
+#tafel .k{stroke:rgba(0,0,0,.28);stroke-width:6}
+#tafel .s{stroke-width:3.5}
+

@@ -1,0 +1,85 @@
+# Hier stellen Sie Morph ein. Nach dem Ändern neu starten. Manche Werte schreibt er selbst (per Stimme umgestellt).
+
+[gehirn]
+weg = "api"                       # "api" (Guthaben), "abo" (Claude Code mit Ihrem Abo) oder "lokal" (Ollama); "Schalte auf Abo/API/lokal"
+konto = "privat"                  # "privat" oder "second" (ein zweites Konto: Schlüssel anthropic_second, Claude Code in ~/.claude-second); "Nimm das Zweitkonto"
+lokal_modell = "qwen2.5vl:3b"     # für weg = "lokal"; mit 8 GB Grafikkarte passt das 7b neben der Spracherkennung nicht
+modell = "claude-sonnet-5-5"      # "claude-opus-5-5" klüger und rund doppelt so teuer, "claude-haiku-5-5" sehr billig, schwächer
+gruendlichkeit = "low"            # low, medium, high: höher denkt länger
+schnell = false                   # schneller Modus, doppelter Preis, nur Opus
+bild_nach_aktion = true           # nach jeder Aktion gleich ein neues Bild mitschicken (spart eine Runde)
+bild_tokens = 1600                # Grösse der Bildschirmfotos für Claude (400 bis 4784); 3440x1440 wird 1708x715, 1920x1080 wird 1484x835
+einfuegen_ab = 20                 # Text ab so vielen Zeichen über die Zwischenablage einfügen statt tippen; 0 = immer tippen
+max_runden = 40
+vorwaermen = true                 # Abo: den nächsten Claude Code schon im Leerlauf starten (spart rund 2 s je Auftrag); false = aus
+vorab_bild = true                 # erstes Bild schon beim Sprechen machen und mit dem Auftrag schicken (Abo: spart eine Runde); false = wie früher
+
+[kosten]                          # in USD, harte Grenzen im Programm
+je_auftrag = 1.00
+je_tag = 5.00
+je_monat = 40.00
+
+[tasten]
+sprechen = "rshift"               # halten und sprechen (rechte Umschalttaste); neu wählen: uv run dirigent taste
+stopp = "pause"                   # Notstopp; zweimal Esc geht auch
+
+[ohr]
+immer_zuhoeren = true             # hört auf das Weckwort ("Morph, ..."). Die Erkennung läuft auf dem PC
+modus = "morph"                   # "morph": nur Sätze mit Weckwort; "immer": jeder Satz ist ein Auftrag ("Hör immer zu" / "Nur noch auf das Weckwort")
+weckwoerter = ["morph", "dirigent"]   # klein geschrieben; jedes davon weckt ihn ("Dirigent, ..." geht also auch)
+woerter = ""                      # Namen, die die Erkennung kennen soll, mit Komma getrennt; leer: eine kurze Vorgabe
+modell = "large-v3-turbo"         # auf der Grafikkarte
+modell_cpu = "small"              # ohne Grafikkarte; "large-v3-turbo" versteht besser, ist aber langsamer
+sprache = "en"                    # language: "en" English or "de" German (Deutsch), for speech recognition, spoken answers,
+                                  # the overlay, the tray menu and Claude's replies; fixed commands work in both languages
+mitschreiben = true               # nur mit Grafikkarte: beim Sprechen schon erkennen (Stopp sofort, Satzende kürzer); false = wie früher
+mikrofon = ""                     # leer: Standardmikrofon; sonst ein Teil des Namens
+
+[mund]
+an = true
+stimme = "de-DE-Chirp3-HD-Algenib"  # nur mit Google-Schlüssel (uv run dirigent schluessel google), sonst Piper oder die Windows-Stimme;
+                                  # folgt der Sprache (auf Englisch en-US-Chirp3-HD-Algenib)
+zeichen_je_monat = 400000
+piper = "de_DE-thorsten-high"     # lokale Gratis-Stimme, nur nach "uv sync --extra piper" und "uv run dirigent pruefen stimme";
+                                  # spricht nur ihre Sprache (de_DE-... nur auf Deutsch). Jede Piper-Stimme geht (Lizenz der Stimme
+                                  # selbst prüfen); ohne passende spricht auf Englisch die Windows-Stimme
+
+[freigabe]
+warten_s = 120                    # so lange gilt ein Entwurf
+bedenkzeit_s = 5                  # so lange können Sie nach "abschicken" noch abbrechen
+countdown_s = 3                   # nur mit Opus: statt zu warten zählt die Karte so lange sichtbar herunter und führt dann aus
+countdown_nur_mit_taste = true    # Countdown nur für Aufträge mit gehaltener Sprechtaste oder getippt; über das Weckwort (das auch
+                                  # ein Video sagen kann) wartet die Karte auf Ihr "abschicken". false: Countdown auch über das Weckwort
+
+[schwarm]                         # Browser-Helfer, die gleichzeitig arbeiten ("Schwarm: ...")
+weg = "api"                       # "api" (Guthaben), "abo" (je Helfer ein Claude Code mit Ihrem Abo) oder "gemini"; "Schwarm übers Abo"
+max_helfer = 4                    # 1 bis 4
+modell = "claude-haiku-5-5"       # womit die Helfer denken: Haiku (Vorgabe, billig), "claude-sonnet-5-5" oder "claude-opus-5-5"; "Schwarm mit Opus"
+gruendlichkeit = "low"            # wie lange die Helfer denken: low, medium, high (Denken kostet je Runde am meisten)
+je_helfer = "auto"                # Kostendeckel je Helfer: "auto" je Modell (Haiku 0.15, Sonnet 0.40, Opus 0.75 USD) oder eine Zahl in USD;
+                                  # die Grenzen unter [kosten] gelten zusätzlich und machen ihn, wenn nötig, kleiner (die Ansage sagt es)
+fenster_offen_min = 30            # so lange bleiben die Helferfenster nach dem Schwarm offen ("Helfer schliessen" schliesst sofort)
+text_max = 5000                   # so viele Zeichen Seitentext sieht ein Helfer je Seite
+gemini_modell = ""                # für weg = "gemini": Name eines aktuellen Gemini-Flash-Modells aus Google AI Studio eintragen
+gemini_preis_ein = 0.5            # USD je Million Tokens Eingabe, ANNAHME: mit Googles Preisliste für Ihr Modell abgleichen
+gemini_preis_aus = 3.0            # USD je Million Tokens Ausgabe, ANNAHME wie oben
+
+[pfoertner]
+zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... im Titel sperren; "Zahlwörter-Sperre aus" gibt sie frei
+                                  # (Banken, Zahlungsdienste und Felder für Karten, Konten und Passwörter bleiben immer gesperrt)
+
+[buehne]                          # die Figur und alles, was sie zeigt
+videomodus = false                # true: Bildschirmaufnahmen (OBS, Game Bar) zeigen die Figur; "Video mode on" / "Videomodus an"
+video_stumm = true                # im Videomodus keine Stimme, die Sprechblase zeigt den Text; false: er spricht auch im Video
+
+[augen]                           # which screen it works on
+bildschirm = "maus"               # "maus" (under the mouse), "links", "rechts", "haupt" or a number; "Work on the left screen"
+
+[seiten]                          # "öffne ..." für Webseiten
+youtube = "https://www.youtube.com/"
+gmail = "https://mail.google.com/"
+"entwürfe" = "https://mail.google.com/mail/u/0/#drafts"
+kalender = "https://calendar.google.com/"
+claude = "https://claude.ai/"
+leetcode = "https://leetcode.com/problemset/"
+wikipedia = "https://de.wikipedia.org/"

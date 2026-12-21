@@ -1,0 +1,494 @@
+"""Hören: Sprechtaste halten oder "Morph, ..." sagen. Die Erkennung läuft auf dem PC, nichts geht dafür ins Netz.
+NOCH NIE UNTER WINDOWS GELAUFEN."""
+from __future__ import annotations
+
+import collections
+import os
+import queue
+import sys
+import threading
+import time
+from pathlib import Path
+
+RATE = 16000
+NACHHALL_S = 0.6  # so lange nach seiner eigenen Stimme gilt Gehörtes noch als "eigen" (Lautsprecher, Raumhall)
+TASTE_MAX_S = 19.0  # länger mit Taste gilt als klemmende Taste: verworfen (und gesagt), schützt "abschicken" vor Fremdton
+FREI_MAX_S = 30.0  # ohne Taste wird ein Satz spätestens hier geschnitten (früher 15 s; Whisper liest 30 s am Stück)
+# Mitschreiben: Während der Nutzer spricht, erkennt der Erkenner-Faden
+# schon das bisher Gehörte, nur auf der Grafikkarte. Nie zusammengestückelt: Jedes Teilstück ist die ganze Aufnahme bis dahin,
+# mit denselben Einstellungen wie das Endergebnis. Das Endergebnis ist das letzte Teilstück nur, wenn es in einer Pause
+# entstand und danach nichts mehr zu hören war; sonst wird die Aufnahme wie bisher einmal ganz erkannt.
+PAUSE_S = 0.2  # so lange still nach Sprache: das bisher Gehörte erkennen (vielleicht ist der Satz fertig)
+FRUEH_S = 1.5  # dazu ein frühes Teilstück je Aufnahme, sobald so viel Ton da ist ("Stopp", "Morph" am Anfang)
+TEIL_AB_S = 0.5  # kürzere Aufnahmen (Husten, Klick) schreibt er nicht mit
+ENDE_S = 0.8  # ohne Taste: so lange still, dann ist der Satz zu Ende (wie bisher)
+ENDE_KURZ_S = 0.45  # ... schon nach so viel, wenn das Mitgeschriebene alles umfasst und wie ein fertiger Satz klingt
+# Endet ein Satz auf eines dieser Wörter (oder auf Komma, Strich, Auslassung), geht er wohl weiter: dann wie bisher 0.8 s.
+OFFEN_AM_ENDE = frozenset("""und oder dann mit zu zum zur der die das den dem des ein eine einen einem einer eines auf in im ins an am
+von vom für fuer bei beim nach aus über ueber unter vor hinter neben zwischen durch gegen ohne um bis aber weil dass wenn ob sondern
+denn also sowie als wie so mal plus minus geteilt mein meine meinen meinem meiner dein deine deinen ihr ihre ihren sein seine
+dieser diese dieses diesen diesem welche welcher welches noch auch und/oder ähm äh öhm hm the a an and or to of with
+for in on at from by into onto about my your his her their our its this that these those but so then than because if when
+while which who what um uh""".split())  # die letzten zwei Zeilen: Englisch ([ohr] sprache = "en")
+
+
+_DLL = []  # Griffe von os.add_dll_directory: ohne Verweis würde Python den Pfad wieder entfernen
+
+
+def cuda_pfade() -> None:
+    """faster-whisper braucht cuBLAS und cuDNN; die liegen nach uv sync in site-packages/nvidia/*/bin.
+    Muss vor dem ersten Import von faster_whisper laufen."""
+    for p in sys.path:
+        nv = Path(p) / "nvidia"
+        if nv.is_dir():
+            for b in nv.glob("*/bin"):
+                _DLL.append(os.add_dll_directory(str(b)))
+                os.environ["PATH"] = str(b) + os.pathsep + os.environ.get("PATH", "")
+
+
+def gpu_bereit() -> str:
+    """Leer, wenn die Grafikkarte nutzbar scheint, sonst der Grund. Spart den Download des grossen Modells umsonst."""
+    try:
+        import ctranslate2
+        if ctranslate2.get_cuda_device_count() < 1:
+            return "keine CUDA-Grafikkarte gefunden"
+    except Exception as e:
+        return f"ctranslate2: {e}"
+    if sys.platform == "win32":
+        import ctypes
+        for dll in ("cublas64_12.dll", "cudnn64_9.dll"):
+            try:
+                ctypes.WinDLL(dll)
+            except OSError:
+                return f"{dll} fehlt (uv sync --extra gpu)"
+    return ""
+
+
+def lade_erkenner(modell: str, melde=print, modell_cpu: str = "small", sprache: str = "de"):
+    """Zuerst die Grafikkarte, sonst der Prozessor mit einem kleineren Modell. Gibt (Modell, Beschreibung).
+    sprache: dieselbe wie später beim Erkennen (erkennungssprache), damit die Probe denselben Weg nimmt."""
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # harmlos unter Windows, nur laut
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    os.environ.setdefault("HF_HUB_VERBOSITY", "error")  # sonst Warnung "unauthenticated requests"
+    if sys.platform == "win32":
+        cuda_pfade()
+    import warnings
+    warnings.filterwarnings("ignore", message=".*unauthenticated requests.*")
+    import numpy as np
+    from faster_whisper import WhisperModel
+    probe = np.zeros(RATE, np.float32)
+    grund = gpu_bereit()
+    if grund:
+        melde(f"Grafikkarte nicht bereit ({grund}), nehme den Prozessor")
+        m = WhisperModel(modell_cpu, device="cpu", compute_type="int8")
+        list(m.transcribe(probe, language=sprache, vad_filter=True)[0])
+        return m, f"{modell_cpu} auf dem Prozessor"
+    try:
+        m = WhisperModel(modell, device="cuda", compute_type="int8_float16")
+        list(m.transcribe(probe, language=sprache, vad_filter=True)[0])  # fehlt eine DLL, knallt es erst hier
+        list(m.transcribe(probe, language=sprache)[0])
+        return m, f"{modell} auf der Grafikkarte"
+    except Exception as e:
+        melde(f"Grafikkarte geht nicht ({type(e).__name__}: {str(e)[:120]}), nehme den Prozessor")
+        m = WhisperModel(modell_cpu, device="cpu", compute_type="int8")
+        list(m.transcribe(probe, language=sprache, vad_filter=True)[0])
+        return m, f"{modell_cpu} auf dem Prozessor"
+
+
+def klingt_fertig(text: str, weckwoerter=("morph",)) -> bool:
+    """Sieht das Mitgeschriebene wie ein fertiger Satz aus? Ein Punkt am Ende zählt nicht (Whisper setzt ihn auch an
+    abgeschnittene Sätze). Nicht fertig: Endet auf ein Bindewort, einen Artikel, eine Präposition, ein Komma, einen Strich oder
+    eine Auslassung, hat unter drei Wörtern oder ist nur das Weckwort."""
+    from .weiche import norm, ohne_weckwort
+    roh = text.strip()
+    if not roh or roh.endswith((",", "-", "–", "…", "...", ":", ";")):
+        return False
+    rest = ohne_weckwort(roh, weckwoerter)
+    woerter = norm(rest if rest is not None else roh).split()
+    return len(woerter) >= 3 and woerter[-1] not in OFFEN_AM_ENDE
+
+
+def erkennungssprache(k: dict) -> str:
+    """Die Sprache für Whisper aus [ohr] sprache, über konfig.sprache: "de" oder "en", aus dem
+    Schalter statt fest "de". Wird bei jedem Satz neu gelesen, ein Umschalten gilt also sofort."""
+    from .konfig import sprache
+    return sprache({"ohr": k})
+
+
+def verschriftlichen(modell, ton, sprache: str, woerter: str) -> str:
+    teile, _ = modell.transcribe(ton, language=sprache, beam_size=1, vad_filter=True, initial_prompt=woerter,
+                                 condition_on_previous_text=False, no_speech_threshold=0.5)
+    return " ".join(t.text.strip() for t in teile if t.no_speech_prob < 0.7).strip()
+
+
+def kurzname(geraet: str) -> str:
+    """'Mikrofon (2- Aukey-PC-LM1E Audi' wird 'Aukey-PC-LM1E'. Ohne die Nummer, die Windows beim Umstecken ändert."""
+    import re
+    m = re.search(r"\(([^)]*)", geraet)
+    innen = re.sub(r"^\d+-\s*", "", (m[1] if m else geraet)).strip()
+    teile = re.sub(r"[^\w .\-]", "", innen).split() or ["?"]
+    return teile[0] if len(teile[0]) >= 6 else " ".join(teile[:2])
+
+
+def merke_mikrofon(datei: Path, name: str) -> bool:
+    """Schreibt das Mikrofon in einstellungen.toml, Kommentar bleibt. False, wenn die Zeile fehlt."""
+    import re
+    s = datei.read_text(encoding="utf-8")
+    neu, n = re.subn(r'(?m)^mikrofon = "[^"\n]*"', 'mikrofon = "' + re.sub(r'["\\\n]', "", name) + '"', s, count=1)
+    if n:
+        datei.write_text(neu, encoding="utf-8")
+    return bool(n)
+
+
+def auf_16k(block, rate: int):
+    import numpy as np
+    if rate == RATE:
+        return block
+    n = max(int(round(len(block) * RATE / rate)), 1)
+    return np.interp(np.linspace(0, len(block) - 1, n), np.arange(len(block)), block).astype(np.float32)
+
+
+def hoerwoerter(k: dict, vorgabe: str) -> str:
+    """Wörter, die die Erkennung kennen soll: [ohr] woerter (sonst die Vorgabe), davor jedes Weckwort, das dort fehlt."""
+    eigene = k.get("woerter") if isinstance(k.get("woerter"), str) and k.get("woerter").strip() else vorgabe
+    weck = [str(w).capitalize() for w in k.get("weckwoerter", []) if str(w).lower() not in eigene.lower()]
+    return ", ".join(weck + [eigene]) if weck else eigene
+
+
+class Ohr:
+    """Liefert gesprochene Sätze als (text, mit_taste, sekunden, eigen, satzende, wie, nr) in `saetze`. eigen: Der Satz wurde
+    ganz oder teilweise aufgenommen, während der Dirigent selbst sprach (oder kurz danach). Im Modus "immer" zählt davon nur
+    "Stopp". satzende: letzter Sprachblock oder Loslassen der Taste (Uhr wie _uhr). wie: "mitschrift" (schon beim Sprechen
+    erkannt) oder "ganz". nr: Nummer der Aufnahme."""
+    # Vorlauf für Whisper je Sprache (initial_prompt): Namen und Wörter aus den Aufträgen, damit "Notepad" nicht "no pet" wird
+    # (Probelauf 21.12. 15:20). Nur Einzelwörter, keine ganzen Befehle: Whisper wiederholt den Vorlauf bei Rauschen manchmal.
+    # Vorlauf für Whisper je Sprache (initial_prompt): Namen und Wörter aus den Aufträgen, damit "Notepad" nicht "no pet" wird
+    # (Probelauf 21.12. 15:20). Kurz und nur Einzelwörter, keine ganzen Befehle: Whisper wiederholt den Vorlauf bei Rauschen
+    # manchmal. [ohr] woerter ersetzt die Vorgabe in beiden Sprachen.
+    WOERTER_JE_SPRACHE = {
+        "de": "Morph, Dirigent, Claude, Claude Code, VS Code, Spotify, Chrome, Brave, Edge, YouTube, Wikipedia, Editor, Rechner, "
+              "Paint, Word, Excel, Explorer, Stoppuhr, Videomodus, an, aus.",
+        "en": "Morph, Claude, Claude Code, VS Code, Spotify, Chrome, Brave, Edge, YouTube, Wikipedia, Notepad, Calculator, Paint, "
+              "Word, Excel, File Explorer, stopwatch, video mode, on, off.",
+    }
+    WOERTER = WOERTER_JE_SPRACHE["de"]
+
+    def __init__(self, erkenner, k: dict, taste_gedrueckt, pegel=lambda w: None, spricht=None, wach=None, hinweis=print, toent=None,
+                 verworfen=lambda sekunden: None, fehler=print, teilstueck=None, pause=None, satzende=None, leer=None):
+        self.erkenner, self.k, self.taste, self.pegel, self.hinweis = erkenner, k, taste_gedrueckt, pegel, hinweis
+        self.WOERTER = hoerwoerter(k, self.WOERTER)  # Weckwörter aus den Einstellungen, dazu [ohr] woerter (alt, für Tests)
+        self.verworfen, self.fehler = verworfen, fehler  # verworfen(sekunden): Aufnahme mit Taste zu lang; fehler(e): in der Schleife
+        self.letzter_block: float | None = None  # wann das Mikrofon zuletzt etwas lieferte (bleibt es still, merkt es der Dirigent)
+        self._leise: collections.deque = collections.deque(maxlen=33)  # Lautstärke der letzten Sekunde ohne Taste
+        self.spricht, self.wach = spricht or threading.Event(), wach or threading.Event()
+        self.toent = toent or self.spricht  # wann wirklich Ton aus dem Lautsprecher kommt
+        self._ton_zuletzt = -1e9
+        self._uhr = time.monotonic
+        self.saetze: queue.Queue = queue.Queue()
+        self._ton: queue.Queue = queue.Queue(maxsize=400)
+        self._erkennen: queue.Queue = queue.Queue(maxsize=8)
+        self.zuhoeren = threading.Event()
+        self.erkennt_taste = threading.Event()  # schreibt gerade einen Satz mit Sprechtaste: die Figur denkt
+        self.rate = RATE
+        if k["immer_zuhoeren"]:
+            self.zuhoeren.set()
+        # Mitschreiben: aus, bis das Hauptprogramm weiss, dass der Erkenner auf der Grafikkarte läuft (auf dem Prozessor zu
+        # langsam). teilstueck(text, mit_taste, eigen, nr) kommt aus dem Erkenner-Faden, pause(mit_taste, eigen, nr) aus dem
+        # Ohr-Faden (in einer Pause und beim Loslassen der Taste; muss sofort zurückkehren). Beide nur für Notstopp und das
+        # erste Bild, nie für Aufträge oder feste Befehle: Die gibt es nur aus dem Endergebnis in `saetze`.
+        self.mitschreiben = False
+        self.teilstueck = teilstueck or (lambda text, mit_taste, eigen, nr: None)
+        self.pause = pause or (lambda mit_taste, eigen, nr: None)
+        # satzende(mit_taste, eigen, nr, t): aus dem Ohr-Faden, sobald eine Aufnahme zu Ende ist, vor dem Erkennen (Stoppuhr)
+        self.satzende = satzende or (lambda mit_taste, eigen, nr, t: None)
+        # leer(nr): aus dieser Aufnahme wird kein Satz (zu kurz, Erkennung leer, Erkenner überlastet); die Stoppuhr hört auf
+        self.leer = leer or (lambda nr: None)
+        self._nr = 0  # Nummer der laufenden Aufnahme
+        self._a: dict | None = None  # Stand der laufenden Aufnahme (nur der Ohr-Faden schreibt)
+        self._teil_job: dict | None = None  # ein Platz: das neueste Teilstück, das noch erkannt werden soll
+        self._teil_fertig: dict | None = None  # das zuletzt erkannte Teilstück (nr, n, text); vom Erkenner-Faden ersetzt
+        self._ende_info: dict | None = None  # für _weiter: Satzende, Nummer, Teilstück zum Übernehmen
+        self._sperre = threading.Lock()
+        self._wecker = threading.Event()  # weckt den Erkenner-Faden
+
+    def start(self) -> None:
+        self._oeffne_strom()
+        threading.Thread(target=self._schleife, daemon=True).start()
+        threading.Thread(target=self._erkenner, daemon=True).start()
+
+    def neu_starten(self) -> bool:
+        """Das Mikrofon lieferte nichts mehr: Aufnahme schliessen und neu öffnen (die Fäden laufen weiter)."""
+        try:
+            alt = getattr(self, "_strom", None)
+            if alt is not None:
+                alt.stop()
+                alt.close()
+        except Exception:
+            pass
+        try:
+            self._oeffne_strom()
+            return True
+        except Exception as e:
+            self.fehler(e)
+            return False
+
+    def ende(self) -> None:
+        """Ohr zu (Dirigent beenden): nicht mehr zuhören, Aufnahme schliessen."""
+        self.zuhoeren.clear()
+        try:
+            if getattr(self, "_strom", None) is not None:
+                self._strom.stop()
+                self._strom.close()
+        except Exception:
+            pass
+
+    def _oeffne_strom(self) -> None:
+        import sounddevice as sd
+        geraet = None
+        if self.k["mikrofon"]:
+            geraet = next((i for i, g in enumerate(sd.query_devices())
+                           if g["max_input_channels"] > 0 and self.k["mikrofon"].lower() in g["name"].lower()), None)
+
+        def rein(d, *_):
+            if not self._ton.full():
+                self._ton.put_nowait(d[:, 0].copy())
+        try:
+            self._strom = sd.InputStream(samplerate=RATE, channels=1, dtype="float32", blocksize=480, device=geraet, callback=rein)
+        except Exception:  # manche Treiber können kein 16 kHz: dann in der eigenen Rate aufnehmen und umrechnen
+            self.rate = int(sd.query_devices(geraet, "input")["default_samplerate"])
+            self._strom = sd.InputStream(samplerate=self.rate, channels=1, dtype="float32", blocksize=self.rate // 33, device=geraet, callback=rein)
+        self._strom.start()
+        self.letzter_block = time.monotonic()
+
+    def _schleife(self) -> None:
+        """Nur Ton sammeln und schneiden, nie selbst erkennen: so verpasst er die Sprechtaste nie."""
+        boden, stueck, still, taste_vorher, spitze, eigen = 0.004, [], 0.0, False, 0.0, False
+        while True:
+            roh = self._ton.get()
+            self.letzter_block = time.monotonic()
+            try:
+                boden, stueck, still, taste_vorher, spitze, eigen = self._block(roh, boden, stueck, still, taste_vorher, spitze, eigen)
+            except Exception as e:  # ein Fehler in einem Block darf das Ohr nie stilllegen (der Faden starb früher wortlos)
+                self.fehler(e)
+                stueck, still, taste_vorher, spitze, eigen = [], 0.0, False, 0.0, False
+
+    def _block(self, roh, boden, stueck, still, taste_vorher, spitze, eigen):
+        """Ein Block Ton: gibt den neuen Stand zurück (boden, stueck, still, taste_vorher, spitze, eigen).
+        Der Stand fürs Mitschreiben liegt in self._a (nur dieser Faden schreibt ihn)."""
+        import numpy as np
+        block = auf_16k(roh, self.rate)
+        if self.toent.is_set():
+            self._ton_zuletzt = self._uhr()
+        hallt = self._uhr() - self._ton_zuletzt < NACHHALL_S
+        laut = float(np.sqrt((block ** 2).mean()))
+        taste = self.taste()
+        if taste and not taste_vorher:
+            stueck, still, spitze = [], 0.0, 0.0  # was ohne Taste lief (etwa ein Video), gehört nie in eine Aufnahme mit Taste
+            self._neu(True)
+        if taste:
+            self.pegel(min(laut * 12, 1.0))
+            spitze = max(spitze, laut)
+        if taste or taste_vorher:  # Sprechtaste: alles aufnehmen, bis sie losgelassen ist
+            if taste:
+                stueck.append(block)
+                if len(stueck) > 30 * RATE // max(len(block), 1):
+                    stueck.pop(0)  # höchstens 30 Sekunden behalten
+                    if self._a is not None:
+                        self._a["ganz"] = False  # Teilstücke passen nicht mehr zur Aufnahme
+                self._mit(stueck, block, laut, boden, False)
+            elif stueck:
+                dauer = sum(map(len, stueck)) / RATE
+                if dauer >= 1.5 and spitze < 0.002:  # kurzes Antippen (Stimme unterbrechen) ist kein Fehler
+                    self.hinweis(f"Taste {dauer:.1f} s gehalten, aber das Mikrofon lieferte nur Stille (Spitze {spitze:.4f}). "
+                                 "Ist das Headset an? Prüfen: uv run dirigent pruefen mikrofon")
+                elif dauer < TASTE_MAX_S:  # länger gehalten heisst: die Taste klemmt, kein Auftrag
+                    self._ende(self._uhr(), False)  # Satzende mit Taste: das Loslassen
+                    self._weiter(np.concatenate(stueck), True)
+                else:
+                    self.verworfen(dauer)  # nie still: der Dirigent sagt, warum nichts passiert
+                stueck = []
+                self._a = None
+            taste_vorher = taste
+            return boden, stueck, still, taste_vorher, spitze, eigen
+        if not self.zuhoeren.is_set() or (self.spricht.is_set() and not self.k.get("waehrend_sprechen", True)):
+            stueck, still, eigen = [], 0.0, False  # mit Lautsprechern statt Headset: nicht sich selbst zuhören
+            self._a = None
+            return boden, stueck, still, taste_vorher, spitze, eigen
+        # Dauerzuhören: einfache Lautstärke-Schwelle über dem Grundrauschen. Das Grundrauschen steigt höchstens bis zum leisesten
+        # Block der letzten Sekunde, um höchstens 1 % je Block: Beim Sprechen sind zwischen den Wörtern immer leise Stellen, es
+        # steigt also nicht mit (21.12.: früher stieg es mit, nach rund 10 s Rede galt Sprache als Stille, ein langer Auftrag wurde
+        # mitten im Satz geschnitten und der Rest ohne "Morph" ging verloren). Gleichmässiger Lärm (Musik, Lüfter) hebt es wie
+        # früher in wenigen Sekunden. Sinken darf es immer.
+        self._leise.append(laut)
+        leisestes = min(self._leise)
+        if leisestes > boden:
+            boden = min(boden * 1.01, leisestes)
+        elif laut < boden:
+            boden = boden * 0.995 + laut * 0.005
+        sprache = laut > max(boden * 3.2, 0.006)
+        if sprache or stueck:
+            if not stueck:
+                self._neu(False)
+            stueck.append(block)
+            eigen = eigen or hallt
+            still = 0.0 if sprache else still + len(block) / RATE
+            dauer = sum(map(len, stueck)) / RATE
+            self._mit(stueck, block, laut, boden, eigen)
+            grenze = ENDE_KURZ_S if self._kurz_genug() else ENDE_S  # Satzende klüger: kürzer, wenn der Satz fertig klingt
+            if (still > grenze and dauer > 0.6) or dauer > FREI_MAX_S:
+                self._ende((self._a or {}).get("sprache_t") or self._uhr(), eigen)  # Satzende ohne Taste: der letzte Sprachblock
+                self._weiter(np.concatenate(stueck), False, eigen)
+                stueck, still, eigen = [], 0.0, False
+                self._a = None
+            elif still > ENDE_S:
+                stueck, still, eigen = [], 0.0, False
+                self._a = None
+        return boden, stueck, still, taste_vorher, spitze, eigen
+
+    # -- Mitschreiben (nur auf der Grafikkarte) ---------------------------------------------------------------------------
+    def _neu(self, mit_taste: bool) -> None:
+        """Eine neue Aufnahme beginnt."""
+        self._nr += 1
+        self._a = {"nr": self._nr, "taste": mit_taste, "n": 0, "sprache_n": 0, "sprache_t": None, "still": 0.0, "job_n": -1,
+                   "job_pause": False, "ruhig": True, "frueh": False, "ganz": True}
+
+    def _mit(self, stueck: list, block, laut: float, boden: float, eigen: bool) -> None:
+        """Nach jedem Block einer Aufnahme: Stand nachführen und, wenn es Zeit ist, ein Teilstück bestellen. Nur ein Platz,
+        das Neueste gewinnt; nie warten. In einer Pause bekommt das Hauptprogramm Bescheid (erstes Bild vorbereiten)."""
+        a = self._a
+        if a is None:
+            return
+        a["n"] += len(block)
+        if laut > max(boden * 3.2, 0.006):  # dieselbe Schwelle wie für das Satzende
+            a["sprache_n"], a["sprache_t"], a["still"] = a["n"], self._uhr(), 0.0
+        else:
+            a["still"] += len(block) / RATE
+        if laut > max(boden * 1.6, 0.003):  # strenger: auch Leises nach dem Teilstück verbietet das Übernehmen
+            a["ruhig"] = False
+        if not self.mitschreiben or not a["ganz"] or a["n"] < TEIL_AB_S * RATE:
+            return
+        if a["still"] >= PAUSE_S and a["sprache_n"] > a["job_n"]:  # Pause nach neuer Sprache: vielleicht ist der Satz fertig
+            self._teil_bestellen(stueck, True, eigen)
+            try:
+                self.pause(a["taste"], eigen, a["nr"])
+            except Exception as e:  # nie das Ohr aufhalten
+                self.fehler(e)
+        elif not a["frueh"] and a["job_n"] < 0 and a["n"] >= FRUEH_S * RATE:
+            self._teil_bestellen(stueck, False, eigen)
+
+    def _teil_bestellen(self, stueck: list, pause: bool, eigen: bool) -> None:
+        import numpy as np
+        a = self._a
+        job = {"nr": a["nr"], "n": a["n"], "ton": np.concatenate(stueck), "mit_taste": a["taste"], "eigen": eigen, "pause": pause}
+        a["job_n"], a["job_pause"], a["ruhig"] = a["n"], pause, True
+        a["frueh"] = True
+        with self._sperre:
+            self._teil_job = job
+        self._wecker.set()
+
+    def _uebernehmbar(self) -> int | None:
+        """Darf das Endergebnis das letzte Teilstück sein? Nur wenn es in einer Pause entstand und danach nichts mehr zu
+        hören war (auch nichts Leises). Gibt seine Länge in Samples, sonst None."""
+        a = self._a
+        if a is None or not a["ganz"] or not a["job_pause"] or not a["ruhig"] or a["sprache_n"] > a["job_n"] or a["job_n"] < 0:
+            return None
+        return a["job_n"]
+
+    def _kurz_genug(self) -> bool:
+        """Satzende ohne Taste schon nach ENDE_KURZ_S: Das letzte Teilstück ist fertig erkannt, umfasst alles Gesagte und klingt
+        wie ein fertiger Satz."""
+        n, f = self._uebernehmbar(), self._teil_fertig
+        return (n is not None and f is not None and f["nr"] == self._a["nr"] and f["n"] == n
+                and klingt_fertig(f["text"], self.k.get("weckwoerter", ("morph",))))
+
+    def _ende(self, satzende: float, eigen: bool) -> None:
+        """Gleich geht die Aufnahme an den Erkenner: was _weiter dazu wissen muss. Das Hauptprogramm bekommt Bescheid (Stoppuhr;
+        mit Taste auch: erstes Bild vorbereiten, während erkannt wird)."""
+        a = self._a or {}
+        self._ende_info = {"satzende": satzende, "nr": a.get("nr"), "uebernehmen_n": self._uebernehmbar()}
+        rufe = [(self.satzende, (bool(a.get("taste")), eigen, a.get("nr"), satzende))]
+        if a.get("taste") and self.mitschreiben:
+            rufe.append((self.pause, (True, False, a.get("nr"))))
+        for ruf, argumente in rufe:
+            try:
+                ruf(*argumente)
+            except Exception as e:  # nie das Ohr aufhalten
+                self.fehler(e)
+
+    def _weiter(self, ton, mit_taste: bool, eigen: bool = False) -> None:
+        info, self._ende_info = self._ende_info or {}, None
+        if len(ton) < RATE * 0.3:
+            self._leer(info.get("nr"))
+            return
+        job = {"ton": ton, "mit_taste": mit_taste, "eigen": eigen, "satzende": info.get("satzende", self._uhr()),
+               "nr": info.get("nr"), "uebernehmen_n": info.get("uebernehmen_n")}
+        try:
+            self._erkennen.put_nowait(job)
+        except queue.Full:
+            self._leer(job["nr"])  # die Erkennung kommt nicht nach: lieber einen Satz verlieren als alles verzögern
+        self._wecker.set()
+
+    def _leer(self, nr) -> None:
+        try:
+            self.leer(nr)
+        except Exception as e:
+            self.fehler(e)
+
+    def _naechster(self) -> tuple[str, dict]:
+        """Ein Faden für die Grafikkarte: zuerst Endergebnisse, dann das neueste Teilstück einer noch laufenden Aufnahme."""
+        while True:
+            try:
+                return "ende", self._erkennen.get_nowait()
+            except queue.Empty:
+                pass
+            with self._sperre:
+                job, self._teil_job = self._teil_job, None
+            a = self._a
+            if job is not None and a is not None and a["nr"] == job["nr"]:
+                return "teil", job
+            if job is None:
+                self._wecker.wait(0.5)
+                self._wecker.clear()
+
+    def _erkenner(self) -> None:
+        while True:
+            art, job = self._naechster()
+            try:
+                (self._ende_erkennen if art == "ende" else self._teil_erkennen)(job)
+            except Exception as e:  # der Faden darf nie sterben
+                print(f"Erkennung: {e}")
+
+    def woerter(self, sprache: str | None = None) -> str:
+        """Der Vorlauf für die Erkennung in der Sprache, die gerade gilt ([ohr] sprache, jedes Mal frisch); [ohr] woerter ersetzt
+        die Vorgabe in beiden Sprachen, Weckwörter kommen immer dazu."""
+        sprache = sprache or erkennungssprache(self.k)
+        return hoerwoerter(self.k, self.WOERTER_JE_SPRACHE.get(sprache, self.WOERTER_JE_SPRACHE["de"]))
+
+    def _teil_erkennen(self, job: dict) -> None:
+        text = verschriftlichen(self.erkenner, job["ton"], (sp := erkennungssprache(self.k)), self.woerter(sp))
+        self._teil_fertig = {"nr": job["nr"], "n": job["n"], "text": text}
+        if text:
+            self.teilstueck(text, job["mit_taste"], job["eigen"], job["nr"])
+
+    def _ende_erkennen(self, job: dict) -> None:
+        self.wach.set()
+        if job["mit_taste"]:
+            self.erkennt_taste.set()
+        start, wie = time.monotonic(), "ganz"
+        try:
+            f = self._teil_fertig
+            if job["uebernehmen_n"] is not None and f is not None and f["nr"] == job["nr"] and f["n"] == job["uebernehmen_n"] \
+                    and f["text"]:
+                text, wie = f["text"], "mitschrift"  # schon beim Sprechen erkannt, danach war nichts mehr zu hören
+            else:
+                text = verschriftlichen(self.erkenner, job["ton"], (sp := erkennungssprache(self.k)), self.woerter(sp))
+        except Exception as e:
+            text = ""
+            print(f"Erkennung: {e}")
+        finally:
+            self.wach.clear()
+        if text:
+            self.saetze.put((text, job["mit_taste"], round(time.monotonic() - start, 2), job["eigen"], job["satzende"], wie, job["nr"]))
+        else:
+            self._leer(job["nr"])
+        self.erkennt_taste.clear()  # erst nach dem Abgeben: sonst stünde die Figur kurz auf "ruht"
