@@ -1265,6 +1265,30 @@ class Dirigent:
         self.blase(T("blase.videomodus_aus"))
 
     # -- Stoppuhr für ein Video -------------------------------------------------------------
+    def _erkennung_zu_langsam(self, sekunden: float) -> None:
+        """Auf dem Prozessor dauerten zwei Sätze hintereinander zu lange: auf das nächstkleinere Sprachmodell wechseln und es
+        merken. Lädt in einem eigenen Faden; bis dahin hört er mit dem alten weiter."""
+        from .ohr import kleineres_modell
+        neu = kleineres_modell(self.k["ohr"].get("modell_cpu", "small"))
+        if neu is None or getattr(self, "_modell_wechsel", False):
+            return
+        self._modell_wechsel = True
+
+        def laden():
+            try:
+                sag(T("kon.modell_kleiner", s=f"{sekunden:.0f}", neu=neu))
+                from faster_whisper import WhisperModel
+                self.ohr.erkenner = WhisperModel(neu, device="cpu", compute_type="int8")
+                self.k["ohr"]["modell_cpu"] = neu
+                konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "ohr", "modell_cpu", neu)
+                self.protokoll.schreibe("einstellung", art="modell_cpu", wert=neu)
+                sag(T("kon.modell_kleiner_fertig", neu=neu))
+            except Exception as e:  # kein Netz für den Download: das alte Modell bleibt, langsam, aber es geht
+                self.protokoll.schreibe("fehler_modell_cpu", grund=repr(e)[:200])
+            finally:
+                self._modell_wechsel = False
+        threading.Thread(target=laden, daemon=True).start()
+
     def stoppuhr(self, an: bool) -> str:
         """Fester Befehl "Stoppuhr an" / "Stoppuhr aus". Links am Bildschirmrand: die Zeit vom Satzende bis zur ersten Aktion,
         darunter die letzten Aufträge und der Median. Die Zahl ist bis_aktion_s aus Werkzeuge.seit_satzende, dieselbe wie im
@@ -1571,6 +1595,8 @@ class Dirigent:
                        spricht=self.mund.spricht, hinweis=self._hinweis, toent=self.mund.toent, verworfen=self._verworfen,
                        fehler=lambda e: self.protokoll.schreibe("fehler_ohr", grund=repr(e)[:200]),
                        teilstueck=self.teilstueck, pause=self.pause_im_satz, satzende=self.satz_zu_ende, leer=self.kein_satz)
+        self.ohr.auf_cpu = "Prozessor" in wie  # wie: deutsch aus ohr.lade_erkenner
+        self.ohr.zu_langsam = self._erkennung_zu_langsam
         # Mitschreiben nur auf der Grafikkarte (auf dem Prozessor zu langsam); aus mit [ohr] mitschreiben = false
         self.ohr.mitschreiben = "Grafikkarte" in wie and bool(self.k["ohr"].get("mitschreiben", True))
         if self.immer():
@@ -1730,8 +1756,12 @@ def pruefen(k, stufe: str) -> int:
             gross = WhisperModel("large-v3-turbo", device="cpu", compute_type="int8")
             t = time.monotonic()
             text2 = verschriftlichen(gross, ton[:, 0], konfigmodul.sprache(k), Ohr.WOERTER)
-            sag(T("kon.p.gross_erkannt", s=f"{time.monotonic() - t:.2f}", text=repr(text2)))
-            if input(T("kon.p.gross_frage")).strip().lower()[:1] in ("j", "y"):
+            gross_s = time.monotonic() - t
+            sag(T("kon.p.gross_erkannt", s=f"{gross_s:.2f}", text=repr(text2)))
+            from .ohr import CPU_ZU_LANGSAM_S
+            if gross_s > CPU_ZU_LANGSAM_S:  # am Laptop 12 bis 20 s je Satz: gar nicht erst anbieten
+                sag(T("kon.p.gross_zu_langsam", s=f"{CPU_ZU_LANGSAM_S:.0f}"))
+            elif input(T("kon.p.gross_frage")).strip().lower()[:1] in ("j", "y"):
                 konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "ohr", "modell_cpu", "large-v3-turbo")
                 sag(T("kon.p.eingetragen"))
         return 0

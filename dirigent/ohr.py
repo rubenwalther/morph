@@ -65,8 +65,20 @@ def gpu_bereit() -> str:
 
 
 # Grösse des Downloads beim ersten Mal in GB und das Repo bei Hugging Face (falls faster-whisper seine Tabelle umbenennt)
-MODELL_GB = {"large-v3-turbo": "1.6", "small": "0.5"}
-MODELL_REPO = {"large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "small": "Systran/faster-whisper-small"}
+MODELL_GB = {"large-v3-turbo": "1.6", "small": "0.5", "base": "0.15"}
+MODELL_REPO = {"large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "small": "Systran/faster-whisper-small",
+               "base": "Systran/faster-whisper-base"}
+# Auf dem Prozessor: dauert das Erkennen eines kurzen Satzes länger, wechselt er selbst auf das nächstkleinere Modell. Am Laptop
+# brauchte large-v3-turbo 12 bis 20 s je Satz (21.12.), die Aufträge stauten sich auf bis zu 50 s.
+CPU_ZU_LANGSAM_S = 3.0
+CPU_EIGEN_MAX_S = 2.0  # seine eigene Stimme erkennt er auf dem Prozessor nur in kurzen Stücken: gebraucht wird nur "Stopp"
+
+
+def kleineres_modell(modell: str) -> str | None:
+    """Das nächstkleinere Modell für den Prozessor; None, wenn es kein kleineres mehr gibt."""
+    if modell in ("base", "tiny", "base.en", "tiny.en"):
+        return None
+    return "base" if modell in ("small", "small.en") else "small"
 
 
 def modell_da(modell: str) -> bool:
@@ -240,6 +252,9 @@ class Ohr:
         self._ende_info: dict | None = None  # für _weiter: Satzende, Nummer, Teilstück zum Übernehmen
         self._sperre = threading.Lock()
         self._wecker = threading.Event()  # weckt den Erkenner-Faden
+        self.auf_cpu = False  # vom Hauptprogramm gesetzt; dann gelten CPU_ZU_LANGSAM_S und CPU_EIGEN_MAX_S
+        self.zu_langsam = lambda sekunden: None  # nach zwei langsamen Sätzen hintereinander, aus dem Erkenner-Faden
+        self._langsam = 0
 
     def start(self) -> None:
         self._oeffne_strom()
@@ -448,8 +463,8 @@ class Ohr:
 
     def _weiter(self, ton, mit_taste: bool, eigen: bool = False) -> None:
         info, self._ende_info = self._ende_info or {}, None
-        if len(ton) < RATE * 0.3:
-            self._leer(info.get("nr"))
+        if len(ton) < RATE * 0.3 or (self.auf_cpu and eigen and not mit_taste and len(ton) > RATE * CPU_EIGEN_MAX_S):
+            self._leer(info.get("nr"))  # auf dem Prozessor staute seine eigene Stimme sonst Ihre Sätze auf
             return
         job = {"ton": ton, "mit_taste": mit_taste, "eigen": eigen, "satzende": info.get("satzende", self._uhr()),
                "nr": info.get("nr"), "uebernehmen_n": info.get("uebernehmen_n")}
@@ -502,6 +517,15 @@ class Ohr:
         if text:
             self.teilstueck(text, job["mit_taste"], job["eigen"], job["nr"])
 
+    def _tempo_pruefen(self, sekunden: float, ton_s: float) -> None:
+        """Nur auf dem Prozessor: zwei langsame Sätze hintereinander heissen, das Modell ist für diesen PC zu gross."""
+        if not self.auf_cpu:
+            return
+        self._langsam = self._langsam + 1 if sekunden > CPU_ZU_LANGSAM_S and ton_s <= 15 else 0
+        if self._langsam >= 2:
+            self._langsam = 0
+            self.zu_langsam(sekunden)
+
     def _ende_erkennen(self, job: dict) -> None:
         self.wach.set()
         if job["mit_taste"]:
@@ -520,6 +544,7 @@ class Ohr:
             print(T("kon.erkennung_fehler", fehler=e))
         finally:
             self.wach.clear()
+        self._tempo_pruefen(time.monotonic() - start, len(job["ton"]) / RATE)
         if text:
             self.saetze.put((text, job["mit_taste"], round(time.monotonic() - start, 2), job["eigen"], job["satzende"], wie, job["nr"]))
         else:

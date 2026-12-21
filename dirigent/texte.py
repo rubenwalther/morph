@@ -620,6 +620,12 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.p.gross_vergleich": ("Zum Vergleich das grosse Modell auf dem Prozessor (beim ersten Mal rund 1.6 GB laden) ...",
                               "For comparison, the large model on the CPU (about 1.6 GB to download the first time) ..."),
     "kon.p.gross_erkannt": ("Gross erkannt in {s} s: {text}", "Large model recognized in {s} s: {text}"),
+    "kon.p.gross_zu_langsam": ("Länger als {s} s je Satz ist auf diesem PC zu langsam, das kleine Modell bleibt.",
+                               "More than {s} s per sentence is too slow on this PC, the small model stays."),
+    "kon.modell_kleiner": ("Die Spracherkennung brauchte {s} s je Satz, das ist zu lang. Ich lade das kleinere Modell '{neu}' ...",
+                           "Speech recognition took {s} s per sentence, that is too long. Loading the smaller model '{neu}' ..."),
+    "kon.modell_kleiner_fertig": ("Die Spracherkennung läuft jetzt mit '{neu}' und bleibt so.",
+                                  "Speech recognition now uses '{neu}' and will keep it."),
     "kon.p.gross_frage": ("Das grosse Modell ab jetzt nehmen? (j/n) ", "Use the large model from now on? (y/n) "),
     "kon.p.eingetragen": ("Eingetragen. Gilt beim nächsten Start.", "Saved. Applies from the next start."),
     "kon.p.piper_keine": ("Piper: keine Stimme für '{sprache}' eingestellt ([mund] piper = \"{name}\"). Ohne Google-Schlüssel spricht die "

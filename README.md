@@ -1,11 +1,8 @@
-
-
 # Morph
 
 Morph is a voice-controlled desktop agent for Windows: you talk, it looks at your screen and does the work with Claude, and a small blob on your screen shows what it is doing.
 
 https://github.com/user-attachments/assets/8f4d00f3-6d85-4d66-ab76-20b18030ff1b
-
 
 Speech recognition runs locally (faster-whisper), Claude makes the decisions, and a gatekeeper in the code checks every action that changes something on the PC before it runs. In one real session of 10 tasks, all done: median 5.5 s per task, median 2.9 s from the end of a sentence to the first action. MIT licensed.
 
@@ -134,7 +131,7 @@ Spoken answers follow the language setting, and every voice only speaks its own 
 - A microphone and speakers. Windows must allow desktop apps to use the microphone: Settings, Privacy & security, Microphone, "Let desktop apps access your microphone".
 - Python 3.12 via [uv](https://docs.astral.sh/uv/) (uv installs the right Python itself; the install line installs uv).
 - Either an Anthropic API key (default) or Claude Code installed and logged in with your own account. You do not need both.
-- Optional: an NVIDIA GPU (CUDA) for fast speech recognition and for transcribing while you speak. "GPU" in this README always means NVIDIA; with AMD or Intel graphics, recognition runs on the CPU (slower). Ollama for the local brain; a Google Cloud key for the Chirp voice.
+- Optional: an NVIDIA GPU (CUDA) for fast speech recognition and for transcribing while you speak. "GPU" in this README always means NVIDIA; with AMD or Intel graphics, recognition runs on the CPU: slower, only after you finished speaking, with a smaller speech model (if two sentences in a row take longer than 3 seconds, Morph switches to the next smaller one by itself). Ollama for the local brain; a Google Cloud key for the Chirp voice.
 - A few GB of downloads (Qt, the Whisper model of about 1.5 GB at first use, Chromium for the swarm).
 
 ## Installation
