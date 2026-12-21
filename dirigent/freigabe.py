@@ -75,7 +75,7 @@ class Freigabe:
             self.buehne.sende({"art": "karte_weg"})
 
     def _frage(self, aktion: str, ziel: str, inhalt: str) -> bool:
-        print(f"  ? Karte: {aktion}", flush=True)  # die App zeigt dann Bernstein
+        print(T("kon.karte", aktion=aktion), flush=True)  # die App zeigt dann Bernstein (app.zustand liest beide Sprachen)
         kurzname = self.tastenname.removeprefix("die ")
         # aktion, ziel und inhalt kommen, wie sie gezeigt werden (Werkzeuge und Schwarm übersetzen die eigenen Teile vorher,
         # texte.karte); der Inhalt ist oft genau der Text, der getippt wird, und bleibt darum Wort für Wort
@@ -153,7 +153,7 @@ class Freigabe:
         return ""
 
     def _countdown(self, aktion: str, ziel: str, inhalt: str, uebernommen, s: float) -> bool:
-        print(f"  ? Karte (Countdown {s:g} s): {aktion}", flush=True)  # die App zeigt dann Bernstein
+        print(T("kon.karte_countdown", s=f"{s:g}", aktion=aktion), flush=True)  # die App zeigt dann Bernstein
         self.buehne.sende({"art": "karte", "aktion": T("karte.countdown", s=f"{s:g}", aktion=aktion), "ziel": ziel,
                            "inhalt": inhalt, "hinweis": T("karte.countdown_hinweis"), "sekunden": s})
         ende = time.monotonic() + s

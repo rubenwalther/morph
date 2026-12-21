@@ -26,7 +26,7 @@ from urllib.parse import unquote, urlsplit
 
 from .hirn import anthropic
 from .kosten import PREISE, GrenzeErreicht, preis
-from .pfoertner import ERLAUBT, FRAGEN, VERBOTEN, Entscheid, Lage, hat_wort, pruefe, titel_wort
+from .pfoertner import ERLAUBT, FRAGEN, VERBOTEN, Entscheid, Lage, hat_wort, intern, pruefe, titel_wort
 from .werkzeuge import NUR_DIRIGENT, VORIGER_FEHLER, FalscheEingabe, Gestoppt, pruefe_schema
 
 MAX_HELFER = 4
@@ -201,7 +201,9 @@ def seite_gesperrt(url: str, titel: str, regeln) -> str:
 
 def pruefe_klick(el: dict, seitentitel: str, getippt: bool, regeln) -> Entscheid:
     """Klick auf ein Element der Seite. `getippt`: auf dieser Seite wurde schon in ein Formular getippt."""
-    lage = Lage(BROWSER, seitentitel, el.get("name", ""), elementtyp(el), bool(el.get("passwort")))
+    if zahlfeld(el) and ist_feld(el):
+        return Entscheid(VERBOTEN, "Feld für Karten- oder Kontodaten")
+    lage = Lage(BROWSER, seitentitel, el.get("name", ""), elementtyp(el), bool(el.get("passwort")), sichtbar=str(el.get("sichtbar") or ""))
     e = pruefe("left_click", {"getippt_in": (BROWSER,) if getippt else ()}, lage, regeln)
     if e.art == VERBOTEN:
         return e
@@ -233,7 +235,7 @@ def pruefe_tippen(el: dict, text: str, enter: bool, seitentitel: str, regeln) ->
 
 def gleich(a: dict, b: dict) -> bool:
     """Steht nach der Freigabe noch dasselbe Element an dieser Nummer?"""
-    felder = ("name", "tag", "typ", "rolle", "href", "abschicken")
+    felder = ("name", "sichtbar", "tag", "typ", "rolle", "href", "abschicken")
     return all(a.get(f) == b.get(f) for f in felder) and (a.get("seite") or {}).get("url") == (b.get("seite") or {}).get("url")
 
 
@@ -258,6 +260,8 @@ def seitentext(d: dict, text_max: int) -> str:
         elif art == "edit" and zahlfeld(el):
             wort = "Kartenfeld"
         zeile = f"{el.get('nr')}: {wort} «{kurz(el.get('name'), 80)}»"
+        if (zu_sehen := kurz(el.get("sichtbar"), 80)) and zu_sehen.lower() not in kurz(el.get("name"), 400).lower():
+            zeile += f" (zu lesen ist «{zu_sehen}»)"
         if art == "button" and el.get("abschicken"):
             zeile += " (schickt ab)"
         if (ziel := link_ziel(el)) and art == "hyperlink":
@@ -278,14 +282,15 @@ def seitentext(d: dict, text_max: int) -> str:
 
 
 # -- Fenster kacheln ---------------------------------------------------------------------------------------------------
-def helfer_plaetze(n: int, monitore: list[dict], maus: tuple[float, float]) -> tuple[int | None, list[tuple[int, int, int, int]]]:
+def helfer_plaetze(n: int, monitore: list[dict], maus: tuple[float, float], fest: int | None = None) -> tuple[int | None, list[tuple[int, int, int, int]]]:
     """Bildschirm und Fensterplätze (links, oben, breite, hoehe) in ECHTEN Pixeln für n Helfer (damit
-    die Fenster zu sehen sind): der Bildschirm, auf dem die Maus NICHT ist, falls es zwei gibt, sonst der eine; dort
-    gekachelt auf der Arbeitsfläche ohne Taskleiste."""
+    die Fenster zu sehen sind): der Bildschirm aus [augen] bildschirm, wenn einer gewählt ist (fest: sein Index in
+    `monitore`); sonst der, auf dem die Maus NICHT ist, falls es zwei gibt, sonst der eine; dort gekachelt auf der
+    Arbeitsfläche ohne Taskleiste."""
     from . import ordnen
     if n <= 0 or not monitore:
         return None, []
-    schirm = ordnen.anderer_schirm(monitore, *maus)
+    schirm = fest if isinstance(fest, int) and 0 <= fest < len(monitore) else ordnen.anderer_schirm(monitore, *maus)
     return schirm, ordnen.plaetze(n, monitore[schirm]["arbeit"], "raster")
 
 
@@ -454,7 +459,8 @@ class Anfrager:
 def _fehlertext(e: Exception, protokoll) -> str:
     """Wie im Hirn: ein Satz für den Nutzer je Fehler des Dienstes."""
     if isinstance(e, anthropic.AuthenticationError):
-        return "Der API-Schlüssel wird nicht angenommen."
+        return "Der API-Schlüssel wird nicht angenommen. Neu eingeben: Dirigent ausschalten, dann im Menü " \
+               "Einrichten oder in PowerShell uv run dirigent einrichten api."
     if isinstance(e, anthropic.PermissionDeniedError):
         return "Dieser Schlüssel darf das Modell nicht benutzen."
     if isinstance(e, anthropic.RateLimitError):
@@ -749,11 +755,13 @@ class Leiter:
     """Zerlegt, startet die Helfer parallel (Fäden), sammelt, fasst zusammen. Zeigt je Helfer einen Status-Chip."""
 
     def __init__(self, klient, konfig, kosten, regeln, stopp, protokoll, fragen=None, buehne=None, haus=None, schirme=None,
-                 platzieren=None, ansage=None, cli=None, gemini=None):
+                 platzieren=None, ansage=None, cli=None, gemini=None, fester_schirm=None):
         # klient: Aufruf ohne Argumente, der den aktuellen Klienten gibt (das Konto lässt sich zur Laufzeit umstellen)
         self.k, self.kosten, self.regeln, self.stopp, self.protokoll = konfig, kosten, regeln, stopp, protokoll
         self.fragen, self.buehne, self._haus = fragen, buehne, haus
         self.schirme = schirme or (lambda: ([], (0, 0), 1.0))  # (Monitore mit Arbeitsfläche, Maus, Windows-Skalierung)
+        # (Monitore) -> Index des gewählten Arbeitsbildschirms ([augen] bildschirm) oder None ("maus"): die Helfer liegen dann dort
+        self.fester_schirm = fester_schirm or (lambda monitore: None)
         self.platzieren = platzieren  # (nr, titelmarke, ziel) -> hwnd: legt ein Helferfenster in echten Pixeln hin (Windows)
         self.ansage = ansage or (lambda satz: None)  # sagt vor dem Start, was der Schwarm kostet
         self._hwnds: dict[int, int] = {}
@@ -973,7 +981,11 @@ class Leiter:
             for i, t in enumerate(teile, 1):
                 self._chip(i, "startet", t.titel, lauf)
             monitore, maus, skala = self.schirme()
-            schirm, ziele = helfer_plaetze(len(teile), monitore, maus)
+            try:
+                fest = self.fester_schirm(monitore)  # [augen] bildschirm; "maus": wie bisher der Bildschirm ohne Maus
+            except Exception:
+                fest = None
+            schirm, ziele = helfer_plaetze(len(teile), monitore, maus, fest)
             self.protokoll.schreibe("schwarm_plaetze", schirm=schirm, ziele=[list(z) for z in ziele])
             faeden = [threading.Thread(target=self._helfer, args=(i, t, ziele[i - 1] if ziele else None, skala, haus, ergebnisse, lauf, weg),
                                        daemon=True, name=f"schwarm-helfer-{i}") for i, t in enumerate(teile, 1)]
@@ -1136,7 +1148,17 @@ _JS_GEMEINSAM = r"""
     if (!t && tag === 'INPUT' && ['submit', 'button', 'reset'].includes((e.type || '').toLowerCase())) t = e.value;
     if (!t && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) t = e.innerText;
     if (!t) { const bild = e.querySelector && e.querySelector('img[alt]'); t = e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('alt') || (bild && bild.getAttribute('alt')) || e.getAttribute('name') || ''; }
-    return kurz(t, 80);
+    return kurz(t, 400);
+  };
+  // Was auf dem Knopf wirklich zu lesen ist, auch wenn aria-label etwas anderes sagt ("Weiter" auf "Jetzt kaufen")
+  const zuSehen = e => {
+    if (['TEXTAREA', 'SELECT'].includes(e.tagName)) return '';
+    const typ = (e.type || '').toLowerCase();
+    if (e.tagName === 'INPUT') return ['submit', 'button', 'reset'].includes(typ) ? kurz(e.value, 400) : '';
+    if (e.isContentEditable) return '';
+    const davor = ['::before', '::after'].map(p => { const c = getComputedStyle(e, p).content; return /^["']/.test(c) ? c.slice(1, -1) : ''; });
+    const bilder = [...e.querySelectorAll('img[alt]')].slice(0, 5).map(b => b.alt);
+    return kurz([davor[0], e.innerText || e.textContent || '', davor[1], ...bilder].join(' '), 400);
   };
   const beschreibe = (e, nr) => {
     const tag = e.tagName.toLowerCase(), typ = String(e.type || '').toLowerCase(), rolle = (e.getAttribute('role') || '').toLowerCase();
@@ -1148,7 +1170,7 @@ _JS_GEMEINSAM = r"""
     const editierbar = !!e.isContentEditable;
     const textfeld = (tag === 'input' && !['submit', 'button', 'reset', 'image', 'checkbox', 'radio', 'file', 'range', 'color'].includes(typ)) || tag === 'textarea';
     return {
-      nr, tag, typ: tag === 'input' || tag === 'button' ? typ : '', rolle, name: name(e),
+      nr, tag, typ: tag === 'input' || tag === 'button' ? typ : '', rolle, name: name(e), sichtbar: zuSehen(e),
       href: link ? link.href : '', autocomplete: ac, feldname: kurz((e.getAttribute('name') || '') + ' ' + (e.id || ''), 80),
       placeholder: kurz(e.getAttribute('placeholder'), 60), passwort, zahlung, editierbar,
       mehrzeilig: tag === 'textarea' || editierbar,
@@ -1176,6 +1198,30 @@ ELEMENT_JS = "(nr) => {" + _JS_GEMEINSAM + r"""
   if (!e || !e.isConnected) return null;
   return Object.assign(beschreibe(e, nr), { seite: { url: location.href, titel: document.title } });
 }"""
+
+
+# Adressen im eigenen Netz, die kein Helfer je erreichen soll, auch nicht über eine Umleitung (HTTP 302), einen Rahmen oder ein
+# Skript der Seite. Playwright fängt Umleitungen nicht ab (route sieht nur die erste Anfrage), darum dazu diese Regel für Chromium
+# selbst: Der Name oder die Zahl löst einfach nicht auf. Muster wie in --host-resolver-rules (* und ?).
+NETZ_SPERRE = ("localhost", "*.localhost", "*.local", "*.lan", "*.internal", "*.home.arpa", "127.*", "0.*", "10.*", "192.168.*",
+               "169.254.*", *(f"172.{n}.*" for n in range(16, 32)), *(f"100.{n}.*" for n in range(64, 128)), "::", "::1", "fc*:*", "fd*:*",
+               "fe80:*", "::ffff:*")
+
+
+def netz_regeln() -> str:
+    """Der Wert für --host-resolver-rules."""
+    return ", ".join(f"MAP {m} ~NOTFOUND" for m in NETZ_SPERRE)
+
+
+def anfrage_erlaubt(url: str) -> bool:
+    """Darf ein Helferfenster diese Adresse laden (Seite, Rahmen, Bild, Skript)? Nie Dateien und nie das eigene Netz."""
+    try:
+        t = urlsplit(url)
+    except ValueError:
+        return False
+    if t.scheme in ("data", "blob", "about", "chrome-error", "chrome"):
+        return True
+    return t.scheme in ("http", "https", "ws", "wss") and bool(t.hostname) and not intern(t.hostname)
 
 
 class Browserhaus:
@@ -1218,7 +1264,8 @@ class Browserhaus:
             alt = self._fenster.pop(nr, None)
             if alt:
                 await _leise(alt[0].close())
-            args = ["--no-first-run", "--no-default-browser-check", "--disable-features=Translate"]
+            args = ["--no-first-run", "--no-default-browser-check", "--disable-features=Translate",
+                    f"--host-resolver-rules={netz_regeln()}"]
             if platz:
                 x, y, b, h = platz
                 args += [f"--window-position={x},{y}", f"--window-size={b},{h}"]
@@ -1227,6 +1274,10 @@ class Browserhaus:
                 kontext = await browser.new_context(no_viewport=True, locale="de-CH", accept_downloads=False)
                 kontext.set_default_timeout(8000)
                 kontext.set_default_navigation_timeout(20000)
+
+                async def waechter(route):  # jede erste Anfrage; Umleitungen hält netz_regeln auf
+                    await _leise(route.continue_() if anfrage_erlaubt(route.request.url) else route.abort("blockedbyclient"))
+                await kontext.route("**/*", waechter)
                 seite = await kontext.new_page()
             except BaseException:
                 await _leise(browser.close())

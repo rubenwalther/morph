@@ -57,7 +57,7 @@ def dirigent(einstellung="fehlt", modus=None):
         w = d.werkzeuge
         w.neuer_auftrag()
         p = w.abbild.zum_schirm(100, 100)
-        w.haende.unter[p] = Lage("explorer.exe", "Dokumente", "Löschen", "button")
+        w.haende.unter[p] = Lage("chrome.exe", "Gmail", "Senden", "button")
         w.runde([at.ruf("left_click", True, coordinate=[100, 100])])
         return Ergebnis("fertig", "Erledigt.")
     d.hirn = N(auftrag=auftrag)
@@ -76,24 +76,24 @@ def sage(d, text, mit_taste):
 def test_weckwort_heisst_karte_ausser_ausdruecklich_false(einstellung):
     """Ein Video sagt "Dirigent, lösch ...": wartende Karte statt 3 s Countdown. Jeder Wert ausser false lässt es an."""
     d = dirigent(einstellung)
-    assert sage(d, "Dirigent, lösch die Datei", False) == (1, 0)
+    assert sage(d, "Dirigent, schick die Mail", False) == (1, 0)
 
 
 def test_mit_taste_oder_getippt_bleibt_der_countdown():
     d = dirigent()
-    assert sage(d, "Lösch die Datei", True) == (0, 1)  # Sprechtaste gehalten, auch: im Fenster getippt (konsole)
+    assert sage(d, "Schick die Mail", True) == (0, 1)  # Sprechtaste gehalten, auch: im Fenster getippt (konsole)
 
 
 def test_ausdruecklich_false_wie_bisher():
     d = dirigent(False)
-    assert sage(d, "Dirigent, lösch die Datei", False) == (0, 1)
+    assert sage(d, "Dirigent, schick die Mail", False) == (0, 1)
 
 
 def test_nach_dem_weckwort_allein_gilt_der_naechste_satz_als_weckwort():
     """ "Dirigent" allein, dann innert 8 s der Auftrag: kam ohne Taste, also Karte."""
     d = dirigent()
     d.satz("Dirigent", False)
-    assert sage(d, "Lösch die Datei", False) == (1, 0)
+    assert sage(d, "Schick die Mail", False) == (1, 0)
 
 
 def test_ein_satz_waehrend_des_auftrags_aendert_nichts():
@@ -108,7 +108,7 @@ def test_ein_satz_waehrend_des_auftrags_aendert_nichts():
         weiter.wait(5)
         return alt(text, markierung)
     d.hirn = N(auftrag=langsam)
-    d.satz("Dirigent, lösch die Datei", False)
+    d.satz("Dirigent, schick die Mail", False)
     assert gestartet.wait(5)
     d.satz("Und noch etwas", True)  # "Ich bin noch dran"
     weiter.set()
@@ -118,7 +118,7 @@ def test_ein_satz_waehrend_des_auftrags_aendert_nichts():
 
 def test_hoer_immer_zu_bleibt_karte_auch_mit_false():
     d = dirigent(False, modus="immer")
-    assert sage(d, "Lösch die Datei bitte", False) == (1, 0)
+    assert sage(d, "Schick die Mail bitte", False) == (1, 0)
 
 
 @pytest.mark.parametrize("einstellung,mit_taste,soll", [("fehlt", False, "karte"), ("fehlt", True, "countdown"),

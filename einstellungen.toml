@@ -31,7 +31,7 @@ woerter = ""                      # Namen, die die Erkennung kennen soll, mit Ko
 modell = "large-v3-turbo"         # auf der Grafikkarte
 modell_cpu = "small"              # ohne Grafikkarte; "large-v3-turbo" versteht besser, ist aber langsamer
 sprache = "en"                    # language: "en" English or "de" German (Deutsch), for speech recognition, spoken answers,
-                                  # the overlay, the tray menu and Claude's replies; fixed commands work in both languages
+                                  # the overlay, the tray menu, the console and Claude's replies; fixed commands work in both
 mitschreiben = true               # nur mit Grafikkarte: beim Sprechen schon erkennen (Stopp sofort, Satzende kürzer); false = wie früher
 mikrofon = ""                     # leer: Standardmikrofon; sonst ein Teil des Namens
 
@@ -49,7 +49,11 @@ warten_s = 120                    # so lange gilt ein Entwurf
 bedenkzeit_s = 5                  # so lange können Sie nach "abschicken" noch abbrechen
 countdown_s = 3                   # nur mit Opus: statt zu warten zählt die Karte so lange sichtbar herunter und führt dann aus
 countdown_nur_mit_taste = true    # Countdown nur für Aufträge mit gehaltener Sprechtaste oder getippt; über das Weckwort (das auch
-                                  # ein Video sagen kann) wartet die Karte auf Ihr "abschicken". false: Countdown auch über das Weckwort
+                                  # ein Video sagen kann) wartet die Karte auf Ihr "abschicken". false: Countdown auch über das Weckwort.
+                                  # Löschen, Terminals, Programme starten und Adressen mit Zusätzen warten immer, auch mit Opus
+einstellungen_nur_mit_taste = true  # umstellen (Modell, Weg, Konto, Videomodus, Sprache ...) und Fenster schliessen nur mit gehaltener
+                                  # Sprechtaste, getippt oder im Menü der App, nie über das Weckwort. false: auch über das Weckwort,
+                                  # ausser "Hör immer zu", Umstellen auf die API, "Zahlwörter-Sperre aus" und "Alles beenden"
 
 [schwarm]                         # Browser-Helfer, die gleichzeitig arbeiten ("Schwarm: ...")
 weg = "api"                       # "api" (Guthaben), "abo" (je Helfer ein Claude Code mit Ihrem Abo) oder "gemini"; "Schwarm übers Abo"
@@ -71,6 +75,7 @@ zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... 
 [buehne]                          # die Figur und alles, was sie zeigt
 videomodus = false                # true: Bildschirmaufnahmen (OBS, Game Bar) zeigen die Figur; "Video mode on" / "Videomodus an"
 video_stumm = true                # im Videomodus keine Stimme, die Sprechblase zeigt den Text; false: er spricht auch im Video
+video_untertitel = true           # im Videomodus unten zeigen, was Sie gesagt haben (viele sehen Videos ohne Ton)
 
 [augen]                           # which screen it works on
 bildschirm = "maus"               # "maus" (under the mouse), "links", "rechts", "haupt" or a number; "Work on the left screen"

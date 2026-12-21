@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 
 from . import windows as w
-from .pfoertner import Lage
+from .pfoertner import ADRESSFELD, Lage, glatt
 
 _faden = threading.local()
 EIGENE_PIDS: set[int] = set()  # Dirigent und Bühne; setzt das Hauptprogramm beim Start
@@ -45,6 +45,35 @@ def _passwort(c) -> bool:
 RAHMEN = {"applicationframehost.exe", "msedgewebview2.exe", ""}  # Hüllen: das eigentliche Programm steckt dahinter
 
 
+# Nur echte Knöpfe: In einer Gruppe oder Liste stünde sonst der Text der halben Seite, und ein Klick daneben wäre gesperrt
+KNOPFARTIG = {"button", "splitbutton", "menuitem", "hyperlink", "tabitem", "image"}
+
+
+def _sichtbar(c, hoechstens: int = 24, sekunden: float = 0.12) -> str:
+    """Der Text, der in einem Knopf wirklich zu sehen ist (Namen seiner Kinder). Eine Webseite kann einem Knopf mit aria-label
+    einen anderen Namen geben ("Weiter" auf "Jetzt kaufen"); Chrome nennt die Kinder trotzdem. Kurz und mit Zeitgrenze."""
+    teile, ende, offen, n = [], time.monotonic() + sekunden, [(c, 0)], 0
+    while offen and n < hoechstens and time.monotonic() < ende:
+        eltern, tiefe = offen.pop(0)
+        kind = eltern.GetFirstChildControl()  # einzeln statt GetChildren: das läse zuerst alle, auch tausend
+        while kind is not None and n < hoechstens and time.monotonic() < ende:
+            n += 1
+            if kind.Name:
+                teile.append(kind.Name)
+            if tiefe < 3:
+                offen.append((kind, tiefe + 1))
+            kind = kind.GetNextSiblingControl()
+    return " ".join(" ".join(teile).split())[:400]
+
+
+def _wert(c) -> str:
+    """Was in der Adresszeile steht (ValuePattern), sonst ''. Andere Felder liest er nicht."""
+    try:
+        return str(c.GetValuePattern().Value or "")[:4000]
+    except Exception:
+        return ""
+
+
 def _lage(c, hwnd) -> Lage:
     prozess, titel = w.prozess_von(hwnd), w.titel_von(hwnd)
     if c is None:
@@ -53,7 +82,16 @@ def _lage(c, hwnd) -> Lage:
         if prozess.lower() in RAHMEN:  # Store-Apps wie WhatsApp laufen im Rahmen von ApplicationFrameHost
             innen = w.prozess_von_pid(c.ProcessId)
             prozess = innen or prozess
-        return Lage(prozess, titel, c.Name or "", _typ(c), _passwort(c))
+        name, typ, passwort = c.Name or "", _typ(c), _passwort(c)
+        sichtbar = wert = ""
+        if typ in KNOPFARTIG:
+            try:
+                sichtbar = _sichtbar(c)
+            except Exception:  # Kinder nicht lesbar: der Name allein gilt wie bisher
+                sichtbar = ""
+        elif typ in ("edit", "combobox") and not passwort and ADRESSFELD.search(glatt(name)):
+            wert = _wert(c)
+        return Lage(prozess, titel, name, typ, passwort, sichtbar=sichtbar, wert=wert)
     except Exception:  # COM-Fehler: Programm antwortet nicht. Dann gilt es als nicht lesbar, und der Pförtner fragt
         return Lage(prozess, titel, lesbar=False)
 
@@ -98,7 +136,7 @@ def lage_fokus() -> Lage:
     hwnd = w.user32.GetForegroundWindow()
     if hwnd in EIGENE_HWNDS:
         return KONSOLE
-    if _pid(hwnd) in APP_PIDS:
+    if _pid(hwnd) in APP_PIDS | EIGENE_PIDS:  # über die Prozessnummer: das eigene Fenster heisst python.exe
         return APP
     try:
         c = _auto().GetFocusedControl()
@@ -111,7 +149,7 @@ def lage_vorn() -> Lage:
     hwnd = w.user32.GetForegroundWindow()
     if hwnd in EIGENE_HWNDS:
         return KONSOLE
-    return APP if _pid(hwnd) in APP_PIDS else Lage(w.prozess_von(hwnd), w.titel_von(hwnd))
+    return APP if _pid(hwnd) in APP_PIDS | EIGENE_PIDS else Lage(w.prozess_von(hwnd), w.titel_von(hwnd))
 
 
 def elemente(hoechstens: int = 150, sekunden: float = 1.2) -> list[Element]:

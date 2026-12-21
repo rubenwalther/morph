@@ -20,7 +20,14 @@ import sys
 import xml.etree.ElementTree as ET
 
 MAX_BYTES = 200_000
-MAX_ELEMENTE = 5000
+MAX_ELEMENTE = 3000
+MAX_TIEFE = 32  # Verschachtelung; echte Zeichnungen brauchen kaum zehn
+# Diese vier zeichnen ihren Inhalt jedes Mal neu, wenn etwas sie benutzt. Verweisen sie aufeinander, vervielfacht sich das (ein
+# paar hundert Zeichen SVG, Milliarden Schritte): nie einer im anderen, wenige je Bild, kleiner Inhalt.
+VERVIELFACHER = {"pattern", "marker", "mask", "clipPath"}
+MAX_VERVIELFACHER = 24
+MAX_INHALT = 60  # Elemente in einem davon
+MAX_MASS = 20_000  # Breite oder Höhe in Einheiten: ein Muster mit 1e9 Pixeln füllt sonst den Speicher
 MAX_SEITE = 2560
 MIN_SEITE = 16
 ZEITGRENZE_S = 20
@@ -68,6 +75,7 @@ def pruefe_svg(svg) -> str:
         raise SvgFehler(f"Kein gültiges XML: {e}") from None
     if _name(wurzel.tag) not in (("", "svg"), (SVG_NS, "svg")):
         raise SvgFehler("Das äusserste Element muss <svg> sein.")
+    _pruefe_aufwand(wurzel)
     for n, el in enumerate(wurzel.iter()):
         if n >= MAX_ELEMENTE:
             raise SvgFehler(f"Mehr als {MAX_ELEMENTE} Elemente.")
@@ -77,6 +85,59 @@ def pruefe_svg(svg) -> str:
         for schluessel, wert in el.attrib.items():
             _pruefe_attribut(lokal, *_name(schluessel), wert)
     return svg
+
+
+def _pruefe_aufwand(wurzel) -> None:
+    """Tiefe, Zahl und gegenseitige Verweise der Vervielfacher begrenzen (siehe VERVIELFACHER). Ohne Rekursion: Ein sehr tief
+    verschachteltes SVG soll hier eine Meldung geben, nicht den Stapel von Python oder Qt sprengen."""
+    ids = {el.get("id"): _name(el.tag)[1] for el in wurzel.iter() if el.get("id")}
+    offen, gesamt, zahl = [(wurzel, 1, None)], 0, 0
+    inhalt: dict[int, int] = {}
+    while offen:
+        el, tiefe, in_wem = offen.pop()
+        gesamt += 1
+        if gesamt > MAX_ELEMENTE:
+            raise SvgFehler(f"Mehr als {MAX_ELEMENTE} Elemente.")
+        if tiefe > MAX_TIEFE:
+            raise SvgFehler(f"Tiefer als {MAX_TIEFE} Ebenen verschachtelt.")
+        lokal = _name(el.tag)[1]
+        if lokal in VERVIELFACHER:
+            zahl += 1
+            if zahl > MAX_VERVIELFACHER:
+                raise SvgFehler(f"Mehr als {MAX_VERVIELFACHER} pattern, marker, mask und clipPath zusammen.")
+            if in_wem is not None:
+                raise SvgFehler(f"<{lokal}> in einem anderen pattern, marker, mask oder clipPath ist nicht erlaubt.")
+        if in_wem is not None or lokal in VERVIELFACHER:
+            for ziel in _verweise(el):
+                if ids.get(ziel) in VERVIELFACHER:
+                    raise SvgFehler(f"<{lokal}> verweist aus einem pattern, marker, mask oder clipPath auf ein weiteres (#{ziel[:40]}).")
+        if in_wem is not None:
+            inhalt[in_wem] = inhalt.get(in_wem, 0) + 1
+            if inhalt[in_wem] > MAX_INHALT:
+                raise SvgFehler(f"Mehr als {MAX_INHALT} Elemente in einem pattern, marker, mask oder clipPath.")
+        for name in ("width", "height", "markerWidth", "markerHeight"):
+            zahlen = re.match(r"\s*([+-]?[\d.]+(?:e[+-]?\d+)?)", el.get(name) or "", re.I)
+            if zahlen and _zu_gross(zahlen[1]):
+                raise SvgFehler(f"{name} an <{lokal}> ist zu gross (höchstens {MAX_MASS}).")
+        innen = id(el) if lokal in VERVIELFACHER else in_wem
+        offen.extend((kind, tiefe + 1, innen) for kind in el)
+
+
+def _zu_gross(zahl: str) -> bool:
+    try:
+        return not abs(float(zahl)) <= MAX_MASS
+    except ValueError:
+        return False
+
+
+def _verweise(el) -> list[str]:
+    """Die ids, auf die ein Element zeigt: href="#id" und url(#id) in jedem Attribut."""
+    aus = []
+    for schluessel, wert in el.attrib.items():
+        if _name(schluessel)[1] == "href" and wert.strip().startswith("#"):
+            aus.append(wert.strip()[1:])
+        aus += [m.strip() for m in re.findall(r"url\(\s*['\"]?\s*#([^)'\"]*)", wert, re.I)]
+    return aus
 
 
 def _pruefe_attribut(element: str, ns: str, name: str, wert: str) -> None:
@@ -183,10 +244,11 @@ def _rechne(svg: bytes, breite, hoehe) -> bytes:
     return bytes(puffer.data())
 
 
-def in_zwischenablage(dib: bytes) -> None:
-    """Legt das Bild als CF_DIB in die Windows-Zwischenablage (ersetzt, was dort war). Der ctypes-Teil steht in ablage.py."""
+def in_zwischenablage(dib: bytes) -> int:
+    """Legt das Bild als CF_DIB in die Windows-Zwischenablage, nicht in ihren Verlauf und nicht in die Cloud. Gibt die Folgenummer;
+    was vorher darin war (Text), legt werkzeuge.py nach dem Einfügen zurück. Der ctypes-Teil steht in ablage.py."""
     from . import ablage
-    ablage.setze(ablage.CF_DIB, dib)
+    return ablage.setze(ablage.CF_DIB, dib, privat=True)
 
 
 def haupt(argv: list[str]) -> int:

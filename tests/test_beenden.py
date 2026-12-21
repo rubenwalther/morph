@@ -171,7 +171,10 @@ def test_app_bittet_zuerst_und_startet_nicht_neu():
     aus = quelle[quelle.index("def ausschalten"):quelle.index("def neu_starten")]
     assert aus.index("BEENDEN") < aus.index("kind.terminate()")  # zuerst sauber bitten, dann erst abschiessen
     ende = quelle[quelle.index("def _ende"):quelle.index("def _zustand")]
-    assert "beendet_wie(code)" in ende and ende.index('if wie == "alles"') < ende.index("QTimer.singleShot(2000, self.starten)")
+    assert "beendet_wie(code)" in ende and "nach_ende(code" in ende
+    assert ende.index('if folge == "app_zu"') < ende.index('if folge == "einrichten"') < ende.index("QTimer.singleShot(2000, self.starten)")
+    einrichten = ende[ende.index('if folge == "einrichten"'):ende.index('if folge == "aus"')]
+    assert "self.starten" not in einrichten.replace("self.einrichten", "")  # Code 12: Dialog, nie ein Neustart
     assert '"DIRIGENT_APP_PID"' in quelle
 
 

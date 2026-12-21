@@ -1,8 +1,11 @@
-"""Was hat der letzte Auftrag getan und gekostet? Liest nur das eigene Protokoll und das Kostenbuch."""
+"""Was hat der letzte Auftrag getan und gekostet? Liest nur das eigene Protokoll und das Kostenbuch.
+Die Sätze folgen [ohr] sprache (texte.T, Schlüssel "kon.b." und "kon.m."); die Zeilen des Protokolls selbst bleiben, wie sie sind."""
 from __future__ import annotations
 
 import json
 from pathlib import Path
+
+from .texte import TEXTE, T
 
 ZEIGEN = ("satz", "runde", "aufruf", "pfoertner", "fehler", "zusatz_weg", "api_fehler", "programmfehler", "notstopp", "freigabe_antwort",
           "takt", "eingefuegt", "ignoriert", "tempo", "ende")
@@ -46,43 +49,52 @@ def kosten(datei: Path, heute: str) -> str:
     try:
         tage = json.loads(datei.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return "Kostenbuch leer."
+        return T("kon.b.kostenbuch_leer")
     monat = sum(v for k, v in tage.items() if k.startswith(heute[:7]))
-    return f"Kosten heute {tage.get(heute, 0):.3f} USD, diesen Monat {monat:.3f} USD (Schätzung des Programms, massgebend ist die Console)."
+    return T("kon.b.kosten", heute=f"{tage.get(heute, 0):.3f}", monat=f"{monat:.3f}")
+
+
+def rubrik(schluessel: str) -> str:
+    """Name einer Rubrik in der eingestellten Sprache ("Warten auf Claude" / "Waiting for Claude")."""
+    name = dict(RUBRIKEN).get(schluessel, schluessel)
+    return T(f"kon.b.r.{schluessel}") if f"kon.b.r.{schluessel}" in TEXTE else name
 
 
 def tempo_satz(z: dict) -> str:
     """Eine Zeile aus dem Protokolleintrag "tempo": wofür die Zeit eines Auftrags draufging."""
     def f(k):
         return float(z.get(k) or 0.0)
-    teile = [f"Warten auf Claude {f('modell_s'):.1f} s" + (f" (bis zur ersten Antwort {f('erstes_s'):.1f} s)" if f("erstes_s") else "")]
-    aktionen = f"Aktionen {f('aktionen_s'):.1f} s"
+
+    def stueck(k):
+        return f"{rubrik(k)} {f(k):.1f} s"
+    teile = [stueck("modell_s") + (T("kon.b.erste_antwort", s=f"{f('erstes_s'):.1f}") if f("erstes_s") else "")]
+    aktionen = stueck("aktionen_s")
     if f("tippen_s"):
-        aktionen += f" (davon Tippen {f('tippen_s'):.1f} s" + (f", Feld prüfen {f('fokus_s'):.1f} s" if f("fokus_s") else "") + ")"
-    teile += [aktionen, f"Bildschirmfotos {f('bild_s'):.1f} s", f"Warten auf Ruhe {f('ruhe_s'):.1f} s"]
+        aktionen += T("kon.b.tippen", s=f"{f('tippen_s'):.1f}") + (T("kon.b.fokus", s=f"{f('fokus_s'):.1f}") if f("fokus_s") else "") + ")"
+    teile += [aktionen, stueck("bild_s"), stueck("ruhe_s")]
     if f("warten_s"):
-        teile.append(f"Warten auf Fenster und Seiten {f('warten_s'):.1f} s")
+        teile.append(stueck("warten_s"))
     if f("karte_s"):
-        teile.append(f"Ihre Karte {f('karte_s'):.1f} s")
-    teile.append(f"Rest {f('rest_s'):.1f} s")
+        teile.append(stueck("karte_s"))
+    teile.append(stueck("rest_s"))
     meist = max(RUBRIKEN[:-1], key=lambda r: f(r[0]))
-    zusatz = f" Auf dem Abo darin {f('start_s'):.1f} s Start von Claude Code." if z.get("weg") == "abo" and f("start_s") else ""
+    zusatz = T("kon.b.abo_start", s=f"{f('start_s'):.1f}") if z.get("weg") == "abo" and f("start_s") else ""
     if z.get("weg") == "abo" and z.get("vorgewaermt"):
-        zusatz += " Claude Code war vorgewärmt."
+        zusatz += T("kon.b.vorgewaermt")
     if z.get("weg") == "abo" and z.get("mit_bild"):
-        zusatz += " Das erste Bild ging mit dem Auftrag."
+        zusatz += T("kon.b.mit_bild")
     if z.get("erstes_werkzeug"):
-        zusatz += f" Erstes Werkzeug: {z['erstes_werkzeug']}."
-    return vorn_satz(z) + f"Zeit {f('gesamt_s'):.1f} s: " + ", ".join(teile) + f". Am meisten: {meist[1]}." + zusatz
+        zusatz += T("kon.b.erstes_werkzeug", name=z["erstes_werkzeug"])
+    return vorn_satz(z) + T("kon.b.zeit", s=f"{f('gesamt_s'):.1f}", teile=", ".join(teile), meist=rubrik(meist[0])) + zusatz
 
 
 def vorn_satz(z: dict) -> str:
     """Die erste Zahl: vom Satzende bis zur ersten Aktion. Fehlt bei Getipptem."""
     if z.get("bis_aktion_s") is None:
         return ""
-    s = f"Vom Satzende bis zur ersten Aktion {float(z['bis_aktion_s']):.1f} s"
+    s = T("kon.b.vorn", s=f"{float(z['bis_aktion_s']):.1f}")
     if z.get("bis_antwort_s") is not None:
-        s += f" (bis zur ersten Antwort von Claude {float(z['bis_antwort_s']):.1f} s)"
+        s += T("kon.b.vorn_antwort", s=f"{float(z['bis_antwort_s']):.1f}")
     return s + ". "
 
 
@@ -99,7 +111,7 @@ def messung(alle: list[dict]) -> str:
     import statistics
     an = [i for i, z in enumerate(alle) if z.get("ereignis") == "stoppuhr" and z.get("an") is True]
     if not an:
-        return "Keine Messung: Im Protokoll fehlt \"Stoppuhr an\". Zuerst sagen: Stoppuhr an."
+        return T("kon.m.keine")
     start = an[-1]
     ende = next((i for i in range(start + 1, len(alle)) if alle[i].get("ereignis") == "stoppuhr" and alle[i].get("an") is False),
                 len(alle))
@@ -112,33 +124,33 @@ def messung(alle: list[dict]) -> str:
             auftraege.append((tempo or {}, z))
             tempo = None
     seit = alle[start].get("zeit", "")
-    kopf = f"Messung seit Stoppuhr an ({seit[8:10]}.{seit[5:7]}. {seit[11:16]})" if len(seit) >= 16 else "Messung seit Stoppuhr an"
+    kopf = T("kon.m.kopf_zeit", zeit=f"{seit[8:10]}.{seit[5:7]}. {seit[11:16]}") if len(seit) >= 16 else T("kon.m.kopf")
     if not auftraege:
-        return kopf + ": noch kein Auftrag."
+        return T("kon.m.noch_keiner", kopf=kopf)
     fertig = sum(1 for _, e in auftraege if e.get("art") == "fertig")
-    zeilen = [f"{kopf}: {len(auftraege)} Aufträge, {fertig} fertig."]
+    zeilen = [T("kon.m.anzahl", kopf=kopf, n=len(auftraege), fertig=fertig)]
     werte = [float(t["bis_aktion_s"]) for t, _ in auftraege if t.get("bis_aktion_s") is not None]
     if werte:
-        zeilen.append(f"Vom Satzende bis zur ersten Aktion: Median {statistics.median(werte):.2f} s ({len(werte)} Werte, "
-                      f"kürzester {min(werte):.2f} s, längster {max(werte):.2f} s).")
+        zeilen.append(T("kon.m.median", median=f"{statistics.median(werte):.2f}", n=len(werte), min=f"{min(werte):.2f}",
+                        max=f"{max(werte):.2f}"))
     else:
-        zeilen.append("Vom Satzende bis zur ersten Aktion: kein Wert (getippte Aufträge haben kein Satzende).")
+        zeilen.append(T("kon.m.kein_wert"))
     api = [float(e.get("usd") or 0.0) for _, e in auftraege if e.get("weg") not in ("abo", "lokal")]
     abo = [float(e["abo_kosten_usd"]) for _, e in auftraege if e.get("weg") == "abo" and isinstance(e.get("abo_kosten_usd"), (int, float))]
     if api:
-        zeilen.append(f"Kosten je Auftrag über die API (gebucht): im Schnitt {statistics.mean(api):.3f} USD, Median "
-                      f"{statistics.median(api):.3f} USD, zusammen {sum(api):.3f} USD ({len(api)} Aufträge).")
+        zeilen.append(T("kon.m.api", schnitt=f"{statistics.mean(api):.3f}", median=f"{statistics.median(api):.3f}", summe=f"{sum(api):.3f}",
+                        n=len(api)))
     if abo:
-        zeilen.append(f"Abo: kein Geld, Gegenwert laut Claude Code (was es über die API gekostet hätte): im Schnitt "
-                      f"{statistics.mean(abo):.3f} USD, Median {statistics.median(abo):.3f} USD ({len(abo)} Aufträge).")
+        zeilen.append(T("kon.m.abo", schnitt=f"{statistics.mean(abo):.3f}", median=f"{statistics.median(abo):.3f}", n=len(abo)))
     lokal = sum(1 for _, e in auftraege if e.get("weg") == "lokal")
     if lokal:
-        zeilen.append(f"Lokal: {lokal} Aufträge, gratis.")
+        zeilen.append(T("kon.m.lokal", n=lokal))
     for n, (t, e) in enumerate(auftraege, 1):
         weg = e.get("weg") or "api"
-        geld = (f"Gegenwert {float(e['abo_kosten_usd']):.3f} USD" if weg == "abo" and isinstance(e.get("abo_kosten_usd"), (int, float))
-                else "gratis" if weg == "lokal" else "ohne Angabe" if weg == "abo" else f"{float(e.get('usd') or 0.0):.3f} USD")
-        bis = f"{float(t['bis_aktion_s']):.2f} s" if t.get("bis_aktion_s") is not None else "ohne Satzende"
-        zeilen.append(f"  {n}. {e.get('art', '?')}, bis zur ersten Aktion {bis}, gesamt {float(e.get('sekunden') or 0.0):.1f} s, "
-                      f"{weg}, {geld}")
+        geld = (T("kon.m.gegenwert", usd=f"{float(e['abo_kosten_usd']):.3f}") if weg == "abo" and isinstance(e.get("abo_kosten_usd"), (int, float))
+                else T("kon.m.gratis") if weg == "lokal" else T("kon.m.ohne_angabe") if weg == "abo" else f"{float(e.get('usd') or 0.0):.3f} USD")
+        bis = f"{float(t['bis_aktion_s']):.2f} s" if t.get("bis_aktion_s") is not None else T("kon.m.ohne_satzende")
+        art = str(e.get("art", "?"))
+        zeilen.append(T("kon.m.zeile", nr=n, art=T(f"kon.art.{art}") if f"kon.art.{art}" in TEXTE else art, bis=bis,
+                        s=f"{float(e.get('sekunden') or 0.0):.1f}", weg=weg, geld=geld))
     return "\n".join(zeilen)

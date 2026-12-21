@@ -6,7 +6,9 @@ import io
 import time
 
 from .koordinaten import BILD_TOKENS, Abbild
-from .pfoertner import gesperrt
+from .pfoertner import IMMER_GESPERRT, gesperrt
+
+DAUERHOST_S = 30.0  # so lange gilt ein bildschirmgrosses Fenster von TextInputHost als offener Verlauf der Zwischenablage
 
 
 def schwarze_flaechen(fenster, abbild: Abbild, regeln) -> list[tuple[int, int, int, int]]:
@@ -36,9 +38,16 @@ def fensterlage(fenster) -> tuple:
 
 
 class Augen:
+    uhr = staticmethod(time.monotonic)
+    _host_seit: dict = {}  # hwnd von TextInputHost -> seit wann bildschirmgross; nie verändert, nur ersetzt
+
     def __init__(self, hole_fenster, regeln, hole_cursor):
         import mss
         self._mss, self.hole_fenster, self.regeln, self.hole_cursor = mss, hole_fenster, regeln, hole_cursor
+        try:
+            self._host_am_anfang(hole_fenster())
+        except Exception:  # nur ein Hinweis, was schon da war
+            pass
         self.nummer: int | None = None
         self.bild_tokens = BILD_TOKENS  # [gehirn] bild_tokens: kleinere Bilder, weniger Tokens und Zeit
         # Um jedes Foto (auch Vergleich und Warten auf Ruhe): im Videomodus blendet das die Bühne dafür aus (videomodus.Vorhang)
@@ -46,6 +55,26 @@ class Augen:
         # [augen] bildschirm: "maus" (wie bisher), "haupt", "links", "rechts" oder eine
         # Nummer; das Hauptprogramm setzt hier, was gerade gilt. Aufgelöst wird bei jedem Auftrag neu, über die Lage der Monitore.
         self.wahl = lambda: "maus"
+
+    # -- Verlauf der Zwischenablage (Win+V, TextInputHost.exe) ----------------------------------------------------------------
+    def _host_am_anfang(self, fenster) -> None:
+        self._host_seit = {getattr(f, "hwnd", 0): float("-inf") for f in fenster or () if f.prozess.lower() in IMMER_GESPERRT}
+
+    def _ohne_dauerhost(self, fenster, abbild: Abbild) -> list:
+        """Die Fensterliste fürs Schwärzen. Windows lässt TextInputHost oft als durchsichtiges Fenster über den ganzen Bildschirm
+        stehen; das machte jedes Bild schwarz. Klein (nur der Verlauf) wird er immer geschwärzt, bildschirmgross nur, wenn er
+        eben erst erschienen ist (dann ist der Verlauf offen), höchstens DAUERHOST_S lang."""
+        jetzt, aus, seit = self.uhr(), [], {}  # beim Start (-inf) hat niemand den Verlauf offen
+        for f in fenster:
+            if f.prozess.lower() in IMMER_GESPERRT and not f.klein:
+                if (f.rechts - f.links) * (f.unten - f.oben) >= 0.6 * abbild.breite * abbild.hoehe:
+                    hwnd = getattr(f, "hwnd", 0)
+                    seit[hwnd] = self._host_seit.get(hwnd, jetzt)
+                    if jetzt - seit[hwnd] > DAUERHOST_S:
+                        continue
+            aus.append(f)
+        self._host_seit = seit
+        return aus
 
     def _schirme(self, s) -> list[dict]:
         return s.monitors[1:]  # 0 ist die ganze Fläche
@@ -114,7 +143,7 @@ class Augen:
         with self._mss.mss() as s, self.vorhang(wofuer):
             roh = s.grab({"left": abbild.links, "top": abbild.oben, "width": abbild.breite, "height": abbild.hoehe})
         nachher = self.hole_fenster()  # vorher und nachher: ein Fenster, das dazwischen auf- oder zugeht, ist sicher dabei
-        schwarz = schwarze_flaechen(vorher, abbild, self.regeln) + schwarze_flaechen(nachher, abbild, self.regeln)
+        schwarz = [r for liste in (vorher, nachher) for r in schwarze_flaechen(self._ohne_dauerhost(liste, abbild), abbild, self.regeln)]
         lage = fensterlage(nachher)
         merkmal = (stichprobe(roh.bgra), lage) if fensterlage(vorher) == lage else None
         return Image.frombytes("RGB", roh.size, roh.bgra, "raw", "BGRX"), schwarz, merkmal

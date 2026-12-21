@@ -220,7 +220,7 @@ def mit(gruendlichkeit):
     return konfig.Konfig({**K.werte, "gehirn": {**K["gehirn"], "gruendlichkeit": gruendlichkeit}}, K.regeln)
 
 
-@pytest.mark.parametrize("wert,soll", [("high", ["--effort", "high"]), ("low", []), ("max", ["--effort", "max"]),
+@pytest.mark.parametrize("wert,soll", [("high", ["--effort", "high"]), ("low", ["--effort", "low"]), ("max", ["--effort", "max"]),
                                        (None, []), ("sehr", []), ("--verbose", [])])
 def test_befehl_mit_effort(tmp_path, wert, soll):
     b = abo.befehl(["claude"], "claude-opus-5-5", tmp_path / "s.txt", tmp_path / "m.json", wert)
@@ -236,10 +236,7 @@ def test_abo_gibt_gruendlichkeit_mit(ersatz, tmp_path, wert):
     h, _, _ = ersatz(k=mit(wert))
     assert h.auftrag("mal ein Bild").art == "fertig"
     a = args_der_laeufe(tmp_path)[-1]
-    if wert == "low":  # sparsame API-Vorgabe: auf dem Abo gilt dann die Vorgabe von Claude Code
-        assert "--effort" not in a
-    else:
-        assert a[a.index("--effort") + 1] == wert
+    assert a[a.index("--effort") + 1] == wert  # seit 21.12. auch "low": schneller als die Vorgabe von Claude Code
     h.dienst.ende()
 
 

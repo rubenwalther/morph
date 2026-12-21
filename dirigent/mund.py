@@ -97,7 +97,8 @@ class Mund:
             return "Chirp " + stimme_fuer(self.stimme, self._sprache())
         if self._piper_da():
             return "Piper " + self.piper_modell.stem
-        return "Windows-Stimme (Notlösung)"
+        from .texte import T
+        return T("mund.windows_stimme")
 
     def sage(self, text: str) -> None:
         text = zum_hoeren(text)
@@ -148,7 +149,8 @@ class Mund:
                         weg(text)
                         break
                     except Exception as e:
-                        print(f"Stimme {weg.__name__}: {e}")
+                        from .texte import T
+                        print(T("kon.stimme_fehler", weg=weg.__name__, fehler=e))
             finally:
                 self.spricht.clear()
                 self.pegel(0)
@@ -249,7 +251,8 @@ class Mund:
                 stimme.Voice = s
                 break
         else:
-            print(f"Stimme: keine Windows-Stimme für '{sprache}' gefunden, spreche mit der Standardstimme")
+            from .texte import T
+            print(T("kon.keine_windows_stimme", sprache=sprache))
         self._sapi = {**(getattr(self, "_sapi", None) or {}), sprache: stimme}
         return stimme
 

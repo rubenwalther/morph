@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
 from .konfig import Regeln
@@ -23,13 +23,26 @@ STARTBAR = re.compile(r"\.(exe|bat|cmd|ps1|msi|vbs|js|lnk|reg|scr|com|jar|py)\b"
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){11,30}\b")
 ZIFFERN = re.compile(r"(?:\d[ -]?){13,19}")
 # Tasten als Mengen von Tastencodes, unabhängig von Schreibweise und Reihenfolge ("windows+r" = "r+super").
-TAB, ENTER, ESC, SPACE, SHIFT, CTRL, ALT, SUPER, DEL, F4 = 9, 13, 27, 32, 16, 17, 18, 91, 46, 115
+TAB, ENTER, ESC, SPACE, SHIFT, CTRL, ALT, SUPER, DEL, F4, INS, HOCH, RUNTER = 9, 13, 27, 32, 16, 17, 18, 91, 46, 115, 45, 38, 40
 HARMLOS = {frozenset({TAB}), frozenset({ESC}), frozenset({SHIFT, TAB})}
 FRAGE_KUERZEL = {frozenset({SUPER, 82}): "Ausführen-Fenster", frozenset({SUPER, 88}): "Systemmenü", frozenset({SUPER, 76}): "Sperren",
-                 frozenset({CTRL, SHIFT, ESC}): "Task-Manager",
+                 frozenset({CTRL, SHIFT, ESC}): "Task-Manager", frozenset({CTRL, ESC}): "Startmenü",
                  frozenset({CTRL, ALT, DEL}): "Sicherheitsmenü", frozenset({SUPER}): "Startmenü"}
+# Windows-Taste: ohne Rückfrage nur, was Fenster ordnet oder zeigt (Pfeile, D, E, M); alles andere fragt
+SUPER_FREI = {37, 38, 39, 40, 68, 69, 77}
+# Der Verlauf der Zwischenablage (Win+V) zeigt alles, was der Nutzer kopiert hat, auch Passwörter: nie öffnen
+VERLAUF = frozenset({SUPER, 86})
+EINFUEGEN = {frozenset({CTRL, 86}), frozenset({SHIFT, INS}), frozenset({CTRL, SHIFT, 86})}
 TERMINALS = {"windowsterminal.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe", "openconsole.exe", "wezterm-gui.exe",
-             "alacritty.exe", "mintty.exe", "wt.exe"}
+             "alacritty.exe", "mintty.exe", "wt.exe", "wsl.exe", "bash.exe", "ubuntu.exe", "debian.exe", "git-bash.exe", "putty.exe",
+             "kitty.exe", "hyper.exe", "tabby.exe", "warp.exe", "powershell_ise.exe"}
+# Beim Namen geöffnet (oeffne) wie ein Terminal behandelt: Dort führt jede Eingabe etwas aus
+TERMINAL_NAME = re.compile(r"(?<![a-z])(?:power\s?shell\w*|pwsh|cmd|command prompt|eingabeaufforderung|(?:windows\s?)?terminal|wt|wsl|(?:git\s?)?bash|"
+                           r"ubuntu|debian|putty|regedit|registrierungs-?editor|registry editor|mintty|alacritty|wezterm|(?:anaconda|developer) prompt)(?![a-z])")
+# Immer gesperrt, auch mit einer älteren regeln.toml (install.ps1 ersetzt sie nie): der Verlauf der Zwischenablage
+IMMER_GESPERRT = frozenset({"textinputhost.exe"})
+MAIL = {"outlook.exe", "olk.exe", "thunderbird.exe", "hxoutlook.exe", "hxmail.exe"}
+MAIL_TITEL = re.compile(r"(?<!\w)(?:gmail|outlook|posteingang|inbox|(?:e-?)?mail|proton mail|webmail)(?!\w)")
 KNOPF_TYPEN = {"button", "splitbutton", "menuitem", "hyperlink", "checkbox", "listitem", "tabitem"}
 UNBENANNT_FRAGEN = {"button", "splitbutton", "menuitem", "hyperlink", "image", "custom", "group", "listitem", "document"}
 EDIT_TYPEN = {"edit", "combobox", "document"}
@@ -42,8 +55,26 @@ KARTENFELD = re.compile(r"(?<!\w)(?:karten ?nummer|kartennr|karteninhaber\w*|kre
                         r"card ?number|card ?holder|name on card|credit ?card|debit ?card|cvc2?|cvv2?|csc|security code|"
                         r"sicherheitscode|iban|konto ?nummer|kontonr|account number|ablaufdatum|expiry|expiration date|"
                         r"cc-?(?:num|number|exp|csc|name))(?!\w)")
+# Die Adresszeile des Browsers: Was dort steht, wird beim Enter geprüft wie das Werkzeug `webseite` (ganze Adresse, nicht das
+# letzte getippte Stück). Chrome, Edge, Brave, Firefox, deutsch und englisch.
+ADRESSFELD = re.compile(r"(?<!\w)(?:adress- und suchleiste|adress(?:leiste|zeile)|address (?:and search )?bar|address field|"
+                        r"adresse eingeben|enter (?:an )?address|enter (?:a )?(?:web address|url))(?!\w)")
+# "Einfügen" / "Paste" im Kontextmenü oder im Menü des Browsers
+EINFUEGE_NAME = re.compile(r"^(?:(?:als |ohne |unformatiert\w* |nur )*(?:text )?einfügen|einfügen\b.*|paste\b.*)$")
+# Gespeicherte Passwörter und Karten im Autofill-Fenster des Browsers ("Anna, ••••••••", "Visa •••• 1234")
+AUTOFILL = re.compile(r"\w[^\u2022\u25cf\u2219\u22c5*]*(?:[\u2022\u25cf\u2219\u22c5*]\s?){4,}|(?<!\w)(?:gespeicherte\w* (?:passw\w+|karten?)|passwort (?:verwenden|einsetzen)|"
+                      r"use (?:saved )?(?:password|card)|saved (?:password|card)s?|passkey verwenden|use (?:a )?passkey)(?!\w)")
+# Knöpfe, die endgültig löschen: mit Opus die wartende Karte statt des Countdowns
+LOESCHEN = {"löschen", "delete", "entfernen", "remove", "leeren", "formatieren", "format", "zurücksetzen", "reset", "deinstallieren",
+            "uninstall", "in den papierkorb", "move to trash", "move to bin", "discard", "nicht speichern", "don't save", "dont save"}
 # Hostnamen in getipptem Text ("paypal.com", "https://www.paypal.com/..."), für den Vergleich mit gesperrte_seiten
 HOSTNAME = re.compile(r"(?<![\w.-])((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63})(?![\w-])")
+
+
+def tasten_text(folge) -> str:
+    """Die Ziffern in einer Tastenfolge (auch vom Ziffernblock), als Text."""
+    codes = [next(iter(s)) for s in folge if len(s) == 1]
+    return "".join(chr(c) if 48 <= c <= 57 else str(c - 96) for c in codes if 48 <= c <= 57 or 96 <= c <= 105)
 
 
 def schritte(kombi: str) -> list[frozenset[int]] | None:
@@ -64,6 +95,8 @@ class Lage:
     typ: str = ""
     passwort: bool = False
     lesbar: bool = True
+    sichtbar: str = ""  # Text, der im Knopf zu sehen ist (UIA-Kinder); eine Seite kann ihn mit aria-label anders benennen
+    wert: str = ""  # nur in der Adresszeile des Browsers: was gerade darin steht
 
     def gleich(self, andere: "Lage") -> bool:
         return (self.prozess, self.titel, self.element, self.typ, self.passwort, self.lesbar) == (
@@ -72,8 +105,11 @@ class Lage:
 
 @dataclass(frozen=True)
 class Entscheid:
+    """warten: nur bei FRAGEN. True heisst immer die wartende Karte, auch mit Opus nie der Countdown (Terminals, Programme aus dem
+    Explorer oder Ausführen starten, Löschen, Adressen mit Zusätzen). Senden und Ähnliches behält den Countdown."""
     art: str
     grund: str = ""
+    warten: bool = False
 
 
 def glatt(text: str) -> str:
@@ -108,7 +144,7 @@ def titel_wort(titel: str, regeln: Regeln, immer_zahlwoerter: bool = False) -> s
 
 
 def gesperrt(prozess: str, titel: str, regeln: Regeln) -> str:
-    if prozess.lower() in regeln.gesperrte_prozesse:
+    if prozess.lower() in IMMER_GESPERRT or prozess.lower() in regeln.gesperrte_prozesse:
         return f"{prozess} ist gesperrt"
     if (wort := titel_wort(titel, regeln)):
         return f"Fenster mit '{wort}' im Titel ist gesperrt"
@@ -118,6 +154,28 @@ def gesperrt(prozess: str, titel: str, regeln: Regeln) -> str:
 def kartenfeld(lage: Lage) -> bool:
     """Ein Eingabefeld, dessen Name nach Karten- oder Kontodaten klingt (Kartennummer, CVC, IBAN ...)."""
     return lage.typ in ("edit", "combobox") and bool(KARTENFELD.search(glatt(lage.element)))
+
+
+def geschuetzt(lage: Lage) -> bool:
+    """Passwortfeld oder Feld für Karten- und Kontodaten: Dort tut Claude nichts ausser mit Tab oder Escape weitergehen."""
+    return lage.passwort or kartenfeld(lage)
+
+
+def adressfeld(lage: Lage, regeln: Regeln) -> bool:
+    """Die Adresszeile eines Browsers."""
+    return lage.prozess.lower() in regeln.browser and lage.typ in ("edit", "combobox") and bool(ADRESSFELD.search(glatt(lage.element)))
+
+
+def feldkennung(lage: Lage) -> tuple:
+    """Woran die Werkzeuge erkennen, dass zwei Aufrufe ins selbe Feld tippen (für den zusammengesetzten Text)."""
+    return lage.prozess.lower(), lage.typ, lage.element
+
+
+def _davor(daten: dict, lage: Lage) -> str | None:
+    """Was in diesem Auftrag schon ins selbe Feld getippt wurde (Werkzeuge: daten["davor"] = (feldkennung, Text)). None, wenn die
+    Werkzeuge es nicht wissen (Pfeiltasten, Einfügen, anderes Feld)."""
+    d = daten.get("davor")
+    return d[1] if isinstance(d, tuple) and len(d) == 2 and d[0] == feldkennung(lage) else None
 
 
 def zahlungsdaten(text: str) -> bool:
@@ -137,23 +195,26 @@ def pruefe(aktion: str, daten: dict, lage: Lage, regeln: Regeln) -> Entscheid:
     if sperre:
         return Entscheid(VERBOTEN, sperre)
     if aktion == "type":
-        return _tippen(daten.get("text", ""), lage, regeln, prozess)
+        return _tippen(daten.get("text", ""), lage, regeln, prozess, daten)
     if aktion in ("key", "hold_key"):
-        return _tasten(daten.get("text", ""), lage, regeln, prozess)
+        return _tasten(daten.get("text", ""), lage, regeln, prozess, daten)
     if aktion in KLICKS:
-        if lage.passwort:
-            return Entscheid(ERLAUBT)  # ins Feld klicken darf er, tippen nie
+        if geschuetzt(lage):  # auch kein Klick: Ein Rechtsklick öffnet "Einfügen", ein Klick die gespeicherten Passwörter und Karten
+            return Entscheid(VERBOTEN, "Passwortfeld" if lage.passwort else "Feld für Karten- oder Kontodaten")
+        if (e := _einfuegen_menue(lage, daten, regeln, prozess)) is not None:
+            return e
         zusatz = schritte(daten.get("text") or "") if (daten.get("text") or "").strip() else [frozenset()]
         if zusatz is None or len(zusatz) > 1 or ALT in zusatz[0] or {CTRL, SHIFT} <= zusatz[0]:
             return Entscheid(FRAGEN, f"Klick mit Zusatztaste {daten.get('text')}")  # Strg+Umschalt startet als Admin
         if aktion == "left_click_drag" and prozess == "explorer.exe" and lage.typ in ("listitem", "treeitem", "dataitem"):
             return Entscheid(FRAGEN, "verschiebt Dateien")
         if aktion == "double_click" and STARTBAR.search(lage.element):
-            return Entscheid(FRAGEN, f"startet {lage.element}")
+            return Entscheid(FRAGEN, f"startet {lage.element}", warten=True)
+        if aktion == "right_click" and prozess in TERMINALS:
+            return Entscheid(FRAGEN, "Rechtsklick im Terminal fügt die Zwischenablage ein", warten=True)
         if aktion == "right_click" and lage.lesbar:
             return Entscheid(ERLAUBT)  # öffnet nur ein Menü, dessen Einträge wieder geprüft werden
-        if prozess in daten.get("getippt_in", ()) and (lage.typ in BEHAELTER or not lage.lesbar or
-                                                       (lage.typ in UNBENANNT_FRAGEN and not glatt(lage.element))):
+        if prozess in daten.get("getippt_in", ()) and (lage.typ in BEHAELTER or not lage.lesbar or _ohne_namen(lage)):
             # Chat-Programme aus Webseiten (WhatsApp) nennen ihre Knöpfe nicht, alles heisst "document". Nachdem er dort
             # getippt hat, könnte jeder solche Klick der Senden-Knopf sein.
             return Entscheid(FRAGEN, "Klick nach dem Tippen in einem Chat, Windows nennt den Knopf nicht: könnte senden")
@@ -182,6 +243,9 @@ def _oeffne(daten: dict, regeln: Regeln) -> Entscheid:
             return Entscheid(VERBOTEN, f"'{name[:40]}' ist gesperrt")
     if daten.get("url"):
         return _adresse(str(daten["url"]), regeln)
+    # Das Ziel mitprüfen: "power shel" findet über die Ähnlichkeitssuche doch PowerShell
+    if TERMINAL_NAME.search(name) or TERMINAL_NAME.search(re.sub(r"[\\/._!]+", " ", glatt(str(daten.get("ziel", ""))))):
+        return Entscheid(FRAGEN, f"öffnet ein Terminal ({name[:40]})", warten=True)
     return Entscheid(ERLAUBT)
 
 
@@ -195,80 +259,191 @@ def gesperrte_seite_im_text(text: str, regeln: Regeln) -> str:
     return ""
 
 
-def _enter(lage: Lage, regeln: Regeln, prozess: str) -> Entscheid:
-    """Was passiert, wenn hier Enter gedrückt wird."""
+def _ohne_namen(lage: Lage) -> bool:
+    """Ein Knopf, von dem Windows nur ein Symbol oder gar nichts nennt ("", "➤"), und auch kein sichtbarer Text."""
+    return lage.typ in UNBENANNT_FRAGEN and not re.search(r"\w", glatt(lage.element)) and not re.search(r"\w", glatt(lage.sichtbar))
+
+
+def _einfuegen_menue(lage: Lage, daten: dict, regeln: Regeln, prozess: str) -> Entscheid | None:
+    """Menüpunkt "Einfügen" und Einträge mit gespeicherten Passwörtern oder Karten. Das Menü selbst sagt nicht, in welches Feld
+    eingefügt wird; das letzte Feld merken sich die Werkzeuge (daten["feld"]: "geschuetzt", "frei" oder "" für unbekannt)."""
+    if lage.typ not in ("menuitem", "button", "splitbutton", "listitem", "custom", "dataitem", "text", "group", ""):
+        return None
+    feld = daten.get("feld")
+    if prozess in regeln.browser and (AUTOFILL.search(glatt(lage.element)) or AUTOFILL.search(glatt(lage.sichtbar))):
+        return Entscheid(VERBOTEN, "gespeichertes Passwort oder gespeicherte Karte (Autofill)")
+    if feld == "geschuetzt" and lage.typ in ("listitem", "menuitem", "custom", "dataitem") and prozess in regeln.browser:
+        return Entscheid(VERBOTEN, "Auswahl an einem Passwort- oder Kartenfeld")
+    if lage.typ in ("menuitem", "button", "splitbutton") and EINFUEGE_NAME.match(glatt(lage.element)):
+        if feld == "geschuetzt":
+            return Entscheid(VERBOTEN, "Einfügen in ein Passwort- oder Kartenfeld")
+        if prozess in TERMINALS:
+            return Entscheid(FRAGEN, "Einfügen im Terminal", warten=True)
+        if feld == "" and prozess in regeln.browser:
+            return Entscheid(FRAGEN, "Einfügen über das Menü, Windows nennt das Feld nicht")
+    return None
+
+
+def _adresszeile(inhalt: str, regeln: Regeln, daten: dict) -> Entscheid:
+    """Enter in der Adresszeile mit diesem Inhalt: dieselbe Prüfung wie `webseite`. Suchwörter gehen an die Suchmaschine."""
+    text = glatt(inhalt)
+    if not text:
+        return Entscheid(FRAGEN, "Windows sagt nicht, was in der Adresszeile steht")
+    if re.match(r"(?:javascript|file|data|vbscript|view-source)\s*:", text) or re.match(r"(?:chrome|edge|brave|opera|vivaldi|about)\s*:.*(?:passw|login)", text):
+        return Entscheid(VERBOTEN, "unsichere Adresse")
+    if re.match(r"(?:chrome|edge|brave|opera|vivaldi|about)\s*:", text):
+        return Entscheid(FRAGEN, "Einstellungen des Browsers", warten=True)
+    if gesperrte_seite_im_text(text, regeln):
+        return Entscheid(VERBOTEN, "gesperrte Seite")
+    if re.match(r"https?://", text):
+        url = inhalt.strip()
+    elif " " not in text and re.match(r"(?:[^\s/?#@]+@)?(?:localhost|\[[0-9a-f:.]+\]|[\w-]+(?:\.[\w-]+)+\.?|\d+|0x[0-9a-f]+)(?::\d+)?(?:[/?#]|$)", text) \
+            and (re.search(r"[a-z\]]", text) or re.search(r"[./:]", text)):
+        url = "https://" + inhalt.strip()
+    else:
+        return Entscheid(ERLAUBT)
+    e = _adresse(url, regeln)
+    if e.art == FRAGEN and daten.get("adresse_frei") == text:
+        return Entscheid(ERLAUBT)  # genau diese Adresse hat der Nutzer in diesem Auftrag schon freigegeben
+    return e
+
+
+def _enter(lage: Lage, regeln: Regeln, prozess: str, daten: dict | None = None, inhalt: str | None = None) -> Entscheid:
+    """Was passiert, wenn hier Enter gedrückt wird. inhalt: was die Aktion selbst noch in dieses Feld tippt, samt dem davor."""
+    daten = daten or {}
     if not lage.lesbar:
         return Entscheid(FRAGEN, "Windows sagt nicht, wo Enter landet")
+    if prozess == "explorer.exe" and STARTBAR.search(lage.element):  # vor den Knöpfen: eine Datei ist dort ein Listeneintrag
+        return Entscheid(FRAGEN, f"startet {lage.element[:60]}", warten=True)
     if lage.typ in KNOPF_TYPEN:
-        return _knopf(lage, regeln, prozess)
+        return _unklar_nach_tippen(lage, daten, prozess) or _knopf(lage, regeln, prozess)
+    if adressfeld(lage, regeln):  # was Windows im Feld liest (auch vom Browser ergänzt) und was getippt wurde: beides muss gehen
+        schlimmster = Entscheid(ERLAUBT)
+        for teil in ([lage.wert] if lage.wert else []) + ([inhalt] if inhalt else []) or [""]:
+            e = _adresszeile(teil, regeln, daten)
+            if e.art == VERBOTEN:
+                return e
+            schlimmster = e if e.art == FRAGEN else schlimmster
+        return schlimmster
+    if daten.get("pfeil_feld") == feldkennung(lage) and prozess in regeln.browser and not hat_wort(lage.element, regeln.enter_harmlos):
+        return Entscheid(FRAGEN, "Enter nach einer Pfeiltaste übernimmt einen Vorschlag des Browsers, vielleicht ein gespeichertes Passwort")
     feld = glatt(lage.element)
     if any(re.search(rf"(?<!\w){re.escape(w.strip())}", feld) for w in regeln.nachrichtenfelder) and \
             not hat_wort(lage.element, regeln.enter_harmlos):  # Wortanfang genügt: "Nachrichtentext", "Antworten"
         return Entscheid(FRAGEN, f"Enter im Feld '{lage.element[:40]}' sendet vermutlich")
-    if prozess in regeln.enter_sendet or "terminal" in glatt(lage.element):
-        return Entscheid(FRAGEN, f"Enter in {lage.prozess} sendet oder führt aus")
+    if prozess in TERMINALS or "terminal" in glatt(lage.element):
+        return Entscheid(FRAGEN, f"Enter in {lage.prozess} sendet oder führt aus", warten=True)
+    if prozess in regeln.enter_sendet:
+        return Entscheid(FRAGEN, f"Enter in {lage.prozess} sendet oder führt aus",
+                         warten=prozess in ("searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "searchapp.exe"))
     # Enter im Browser fragt nur noch in Nachrichtenfeldern (oben) und nach Tippen in ein Formular (Werkzeuge merken das)
     if prozess == "explorer.exe" and (lage.typ in EDIT_TYPEN or STARTBAR.search(lage.element) or hat_wort(lage.titel, ("ausführen", "run"))):
-        return Entscheid(FRAGEN, "Enter im Explorer kann ein Programm starten")
+        return Entscheid(FRAGEN, "Enter im Explorer kann ein Programm starten", warten=True)
     return Entscheid(ERLAUBT)
 
 
-def _tippen(text: str, lage: Lage, regeln: Regeln, prozess: str) -> Entscheid:
+def _unklar_nach_tippen(lage: Lage, daten: dict, prozess: str) -> Entscheid | None:
+    """Enter oder Leertaste auf einem Knopf ohne Namen, nachdem er in diesem Programm getippt hat: wie der Klick darauf."""
+    if prozess in daten.get("getippt_in", ()) and _ohne_namen(lage):
+        return Entscheid(FRAGEN, "Knopf ohne lesbaren Namen nach dem Tippen: könnte senden")
+    return None
+
+
+def _tippen(text: str, lage: Lage, regeln: Regeln, prozess: str, daten: dict | None = None) -> Entscheid:
+    daten = daten or {}
+    davor = _davor(daten, lage) or ""
     if lage.passwort:
         return Entscheid(VERBOTEN, "Passwortfeld")
     if kartenfeld(lage):
         return Entscheid(VERBOTEN, "Feld für Karten- oder Kontodaten")
-    if zahlungsdaten(text):
+    if zahlungsdaten(text) or (davor and zahlungsdaten(davor + text)):  # auch in mehreren Stücken ins selbe Feld
         return Entscheid(VERBOTEN, "sieht nach Karten- oder Kontonummer aus")
-    klein = text.lower()
+    klein = (davor + text).lower()
     if prozess in regeln.browser:
         if re.search(r"(?<![\w-])(javascript|file|data|vbscript)\s*:", klein):
             return Entscheid(VERBOTEN, "unsichere Adresse")
-        if gesperrte_seite_im_text(text, regeln):
+        if gesperrte_seite_im_text(text, regeln) or (davor and gesperrte_seite_im_text(davor + text, regeln)):
             return Entscheid(VERBOTEN, "gesperrte Seite")
         if hat_wort(lage.element, regeln.enter_harmlos) and (url := re.search(r"https?://\S+", text)):
             e = _adresse(url[0], regeln)  # in die Adresszeile getippt gilt wie webseite
-            if e.art != ERLAUBT:
+            if e.art == VERBOTEN or (e.art == FRAGEN and daten.get("adresse_frei") != glatt(url[0])):
                 return e
+        if "#" in text and _mail_ohne_feld(lage, prozess):
+            return Entscheid(FRAGEN, "# löscht in Gmail", warten=True)
     if "\t" in text:
         return Entscheid(FRAGEN, "Tab im Text wechselt das Feld")
     if not lage.lesbar:
         return Entscheid(FRAGEN, "Windows sagt nicht, in welches Feld der Text geht")
     if lage.typ in KNOPF_TYPEN:
-        return _knopf(lage, regeln, prozess) if re.search(r"[\r\n ]", text) else Entscheid(ERLAUBT)
+        if not re.search(r"[\r\n ]", text):
+            return Entscheid(ERLAUBT)
+        return _unklar_nach_tippen(lage, daten, prozess) or _knopf(lage, regeln, prozess)
     if re.search(r"[\r\n]", text):
-        return _enter(lage, regeln, prozess)
+        # wert="": Was jetzt noch in der Adresszeile steht, wird ja gerade überschrieben; nach dem Tippen prüft Enter nochmals
+        return _enter(replace(lage, wert=""), regeln, prozess, daten, inhalt=davor + re.split(r"[\r\n]", text)[0])
     return Entscheid(ERLAUBT)
 
 
-def _tasten(text: str, lage: Lage, regeln: Regeln, prozess: str) -> Entscheid:
+def _mail_ohne_feld(lage: Lage, prozess: str) -> bool:
+    """Ein Mailprogramm oder eine Mailseite, und der Fokus ist nicht in einem Eingabefeld: Entf löscht dort Mails."""
+    return lage.typ not in ("edit", "combobox") and (prozess in MAIL or bool(MAIL_TITEL.search(glatt(lage.titel))))
+
+
+def _loescht(s: frozenset, lage: Lage, prozess: str) -> str:
+    """Löscht diese Tastenkombination hier etwas (nicht nur Zeichen im Text)? Der Grund, sonst ''."""
+    if prozess == "explorer.exe" and (DEL in s or s == frozenset({CTRL, 68})):
+        return "löscht Dateien"
+    if DEL not in s:
+        return ""
+    if _mail_ohne_feld(lage, prozess):
+        return "löscht Mails"
+    if lage.typ in ("listitem", "treeitem", "dataitem") and prozess != "excel.exe":  # Dateidialoge, Listen; Zellen in Excel nicht
+        return "löscht den gewählten Eintrag"
+    return ""
+
+
+def _tasten(text: str, lage: Lage, regeln: Regeln, prozess: str, daten: dict | None = None) -> Entscheid:
+    daten = daten or {}
     folge = schritte(text)
     if folge is None:
-        return Entscheid(VERBOTEN, f"unbekannte Taste in {text!r}")
+        return Entscheid(VERBOTEN, "unbekannte Taste")
+    if VERLAUF in folge:
+        return Entscheid(VERBOTEN, "Verlauf der Zwischenablage")
     if lage.passwort and not all(s in HARMLOS for s in folge):
         return Entscheid(VERBOTEN, "Passwortfeld")
     if kartenfeld(lage) and not all(s in HARMLOS for s in folge):  # auch kein Strg+V hinein
         return Entscheid(VERBOTEN, "Feld für Karten- oder Kontodaten")
     if len(folge) > 1 and any(TAB in s for s in folge):
         return Entscheid(FRAGEN, "Tab in einer Tastenfolge wechselt das Feld")
+    ziffern = tasten_text(folge) * int(min(max(daten.get("repeat") or 1, 1), 50))  # "4 1 1 1 ..." als einzelne Tasten
+    if ziffern and zahlungsdaten((_davor(daten, lage) or "") + ziffern):
+        return Entscheid(VERBOTEN, "sieht nach Karten- oder Kontonummer aus")
+    if len(folge) > 1 and prozess in regeln.browser and not adressfeld(lage, regeln) and lage.typ in ("edit", "combobox") and \
+            any(s & {HOCH, RUNTER} for s in folge) and any(ENTER in s for s in folge) and not hat_wort(lage.element, regeln.enter_harmlos):
+        return Entscheid(FRAGEN, "Pfeiltaste und Enter übernehmen einen Vorschlag des Browsers, vielleicht ein gespeichertes Passwort")
     for s in folge:
         if s in FRAGE_KUERZEL:
-            return Entscheid(FRAGEN, f"Tastenkürzel {text} ({FRAGE_KUERZEL[s]})")
-        if prozess == "explorer.exe" and DEL in s:
-            return Entscheid(FRAGEN, "löscht Dateien")
+            return Entscheid(FRAGEN, f"Tastenkürzel {text} ({FRAGE_KUERZEL[s]})", warten=True)
+        if SUPER in s and not (s - {SUPER, SHIFT, CTRL}) & SUPER_FREI:
+            return Entscheid(FRAGEN, f"Tastenkürzel {text} (Windows-Taste)", warten=True)
+        if (grund := _loescht(s, lage, prozess)):
+            return Entscheid(FRAGEN, grund, warten=True)
         if s == frozenset({ALT, F4}) and prozess == "explorer.exe":
             return Entscheid(FRAGEN, "Alt+F4 auf dem Desktop öffnet Herunterfahren")
-        if prozess in TERMINALS and (CTRL in s or ALT in s):
-            # Strg+C, Strg+D, Alt+F4 im Terminal können Programme beenden, auch den Dirigenten selbst
-            return Entscheid(FRAGEN, f"Tastenkürzel {text} im Terminal")
+        if prozess in TERMINALS and (CTRL in s or ALT in s or s in EINFUEGEN):
+            # Strg+C, Strg+D, Alt+F4 im Terminal können Programme beenden, auch den Dirigenten selbst; Einfügen kann etwas ausführen
+            return Entscheid(FRAGEN, f"Tastenkürzel {text} im Terminal", warten=True)
+        if ALT in s and any(65 <= c <= 90 for c in s) and CTRL not in s and (prozess in regeln.enter_sendet or lage.typ in ("button", "splitbutton")):
+            # Alt+S sendet in Outlook; in einem Dialog drückt Alt+Buchstabe einen Knopf, dessen Namen hier niemand prüft
+            return Entscheid(FRAGEN, f"Tastenkürzel {text} drückt vielleicht einen Knopf")
         if ENTER in s and CTRL in s:
             return Entscheid(FRAGEN, "Strg+Enter sendet oft")
         if ENTER in s:
-            e = _enter(lage, regeln, prozess)
+            e = _enter(lage, regeln, prozess, daten, inhalt=_davor(daten, lage))
             if e.art != ERLAUBT:
                 return e
         if SPACE in s and lage.typ in KNOPF_TYPEN:
-            e = _knopf(lage, regeln, prozess)  # Leertaste auf einem Knopf ist ein Klick
+            e = _unklar_nach_tippen(lage, daten, prozess) or _knopf(lage, regeln, prozess)  # Leertaste auf einem Knopf ist ein Klick
             if e.art != ERLAUBT:
                 return e
     return Entscheid(ERLAUBT)
@@ -277,17 +452,29 @@ def _tasten(text: str, lage: Lage, regeln: Regeln, prozess: str) -> Entscheid:
 def _knopf(lage: Lage, regeln: Regeln, prozess: str) -> Entscheid:
     if not lage.lesbar and prozess not in regeln.browser:  # im Browser: nur nach dem Tippen fragen (Regel in pruefe)
         return Entscheid(FRAGEN, "Windows sagt nicht, was hier liegt")
-    name = glatt(lage.element)[:160]
+    name = glatt(lage.element)
     if lage.typ in KNOEPFE or lage.typ in UNBENANNT_FRAGEN:
-        if (wort := hat_wort(name, regeln.nie_druecken)) or (wort := next((t for t in regeln.nie_druecken_teile if t in name), "")):
-            return Entscheid(VERBOTEN, f"Knopf '{lage.element[:60]}' ({wort})")
+        # Der Name (aria-label) und der sichtbare Text, beide ganz: Eine Seite kann "Jetzt kaufen" als "Weiter" benennen oder hinter
+        # langem Füllmaterial verstecken.
+        for text in (name, glatt(lage.sichtbar)):
+            if (wort := _nie_wort(text[:160], regeln)):
+                return Entscheid(VERBOTEN, f"Knopf '{lage.element[:60]}' ({wort})")
+            if len(text) > 160 and (wort := _nie_wort(text, regeln)):  # bei langem Inhalt (Listen, Absätze) fragen, bei Knöpfen nie
+                return Entscheid(FRAGEN if lage.typ in ("text", "listitem", "dataitem", "treeitem", "pane", "document") else VERBOTEN,
+                                 f"Knopf '{lage.element[:60]}' ({wort})")
         # Lange Texte sind Inhalt, keine Beschriftung; ein Knopf heisst kurz.
-        kurz = len(lage.element) <= 60 or lage.typ in ("button", "splitbutton", "menuitem", "hyperlink")
-        if kurz and (wort := hat_wort(name, regeln.erst_fragen)):
-            return Entscheid(FRAGEN, f"Knopf '{lage.element[:60]}' ({wort})")
+        for text in (name, glatt(lage.sichtbar)):
+            kurz = len(text) <= 60 or lage.typ in ("button", "splitbutton", "menuitem", "hyperlink", "checkbox", "image", "custom")
+            if kurz and (wort := hat_wort(text, regeln.erst_fragen)):
+                start = prozess == "explorer.exe" and wort in ("ausführen", "run")
+                return Entscheid(FRAGEN, f"Knopf '{lage.element[:60]}' ({wort})", warten=bool(hat_wort(text, LOESCHEN)) or start)
     if prozess in regeln.enter_sendet and lage.typ in UNBENANNT_FRAGEN and not name:
         return Entscheid(FRAGEN, "Knopf ohne lesbaren Namen in einem Chat-Programm")
     return Entscheid(ERLAUBT)
+
+
+def _nie_wort(text: str, regeln: Regeln) -> str:
+    return hat_wort(text, regeln.nie_druecken) or next((t for t in regeln.nie_druecken_teile if t in text), "")
 
 
 def _adresse(url: str, regeln: Regeln) -> Entscheid:
@@ -303,14 +490,24 @@ def _adresse(url: str, regeln: Regeln) -> Entscheid:
         return Entscheid(VERBOTEN, f"{host} ist gesperrt")
     if "@" in t.netloc:
         return Entscheid(VERBOTEN, "Adresse mit Anmeldedaten")
-    if host == "localhost" or host.endswith((".local", ".lan", ".internal", ".home.arpa")) or _intern(host):
+    if intern(host):
         return Entscheid(VERBOTEN, "Adresse im eigenen Netz")
     frei = any(host == s or host.endswith("." + s) for s in regeln.freie_seiten)
     if len(t.path) > 200 or len(host) > 80 or len(t.query) + len(t.fragment) > 300:
-        return Entscheid(FRAGEN, "lange Adresse, darin könnten Daten stecken")
-    if not frei and (t.query or t.fragment or len(t.path) > 60):
-        return Entscheid(FRAGEN, f"{host} mit Zusätzen in der Adresse, darin könnten Daten stecken")
+        return Entscheid(FRAGEN, "lange Adresse, darin könnten Daten stecken", warten=True)
+    if not frei and (t.query or t.fragment or len(t.path) > 60 or DATENSTUECK.search(f"{host}{t.path}")):
+        return Entscheid(FRAGEN, f"{host} mit Zusätzen in der Adresse, darin könnten Daten stecken", warten=True)
     return Entscheid(ERLAUBT)
+
+
+# Kurze Adressen, die eher Daten tragen als einen Seitennamen: "=" im Pfad oder ein langes Stück aus Buchstaben und Ziffern
+DATENSTUECK = re.compile(r"=|(?<![\w])(?=\w*\d)(?=\w*[a-z])\w{24,}", re.I)
+
+
+def intern(host: str) -> bool:
+    """Ein Rechner im eigenen Netz oder dieser PC selbst (localhost, .local, 192.168.*, 10.*, 127.*, 169.254.* ...)."""
+    host = host.lower().rstrip(".")
+    return host == "localhost" or host.endswith((".localhost", ".local", ".lan", ".internal", ".home.arpa")) or _intern(host)
 
 
 def _intern(host: str) -> bool:

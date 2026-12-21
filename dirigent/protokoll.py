@@ -1,4 +1,5 @@
-"""Protokoll als JSON-Zeilen. Getippte Texte stehen nur als Länge darin, Bilder nie."""
+"""Protokoll als JSON-Zeilen. Getippte Texte und gesprochene Wörter stehen nur als Länge darin, Bilder nie. Einzige Ausnahme: Im
+Debug-Modus steht bei der Karte, was er gehört hat (gehoert), damit sich Hörfehler finden lassen."""
 from __future__ import annotations
 
 import datetime as dt
@@ -7,10 +8,10 @@ import threading
 from pathlib import Path
 
 
-def kuerzen(daten: dict) -> dict:
+def kuerzen(daten: dict, debug: bool = False) -> dict:
     aus = {}
     for k, v in daten.items():
-        if k in ("text", "inhalt", "antwort") and isinstance(v, str):
+        if (k in ("text", "inhalt", "antwort") or (k == "gehoert" and not debug)) and isinstance(v, str):
             aus[k + "_laenge"] = len(v)
         elif isinstance(v, str) and len(v) > 200:
             aus[k] = v[:200] + "..."
@@ -24,7 +25,8 @@ class Protokoll:
         self.datei, self._sperre, self.zeilen, self.echo = datei, threading.Lock(), [], echo
 
     def schreibe(self, ereignis: str, **daten) -> None:
-        zeile = {"zeit": dt.datetime.now().astimezone().isoformat(timespec="milliseconds"), "ereignis": ereignis, **kuerzen(daten)}
+        zeile = {"zeit": dt.datetime.now().astimezone().isoformat(timespec="milliseconds"), "ereignis": ereignis,
+                 **kuerzen(daten, self.echo is not None)}
         if self.echo:  # Debug-Modus: jede Zeile kurz ins Fenster
             rest = ", ".join(f"{k}={v}" for k, v in zeile.items() if k not in ("zeit", "ereignis"))
             self.echo(f"  · {zeile['zeit'][11:23]} {ereignis}: {rest}"[:300])

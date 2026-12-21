@@ -64,6 +64,33 @@ def gpu_bereit() -> str:
     return ""
 
 
+# Grösse des Downloads beim ersten Mal in GB und das Repo bei Hugging Face (falls faster-whisper seine Tabelle umbenennt)
+MODELL_GB = {"large-v3-turbo": "1.6", "small": "0.5"}
+MODELL_REPO = {"large-v3-turbo": "mobiuslabsgmbh/faster-whisper-large-v3-turbo", "small": "Systran/faster-whisper-small"}
+
+
+def modell_da(modell: str) -> bool:
+    """Liegt das Sprachmodell schon auf dem PC (Zwischenspeicher von Hugging Face oder ein eigener Ordner)? Im Zweifel ja: Dann
+    steht nur kein Hinweis da."""
+    if os.path.isdir(modell):
+        return True
+    try:
+        from faster_whisper.utils import _MODELS as tabelle
+    except Exception:
+        tabelle = MODELL_REPO
+    repo = tabelle.get(modell) or MODELL_REPO.get(modell) or (modell if "/" in modell else None)
+    if repo is None:
+        return True
+    basis = os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or str(Path.home() / ".cache" / "huggingface"), "hub")
+    return any((Path(basis) / ("models--" + repo.replace("/", "--"))).glob("snapshots/*/model.bin"))
+
+
+def _vor_download(modell: str, melde) -> None:
+    """Der Download beim ersten Mal ist still (faster-whisper zeigt keinen Balken): ohne diese Zeile wirkt es eingefroren."""
+    if not modell_da(modell):
+        melde(f"Lade das Sprachmodell herunter (etwa {MODELL_GB.get(modell, '1 bis 3')} GB, nur beim ersten Mal, das kann einige Minuten dauern) ...")
+
+
 def lade_erkenner(modell: str, melde=print, modell_cpu: str = "small", sprache: str = "de"):
     """Zuerst die Grafikkarte, sonst der Prozessor mit einem kleineren Modell. Gibt (Modell, Beschreibung).
     sprache: dieselbe wie später beim Erkennen (erkennungssprache), damit die Probe denselben Weg nimmt."""
@@ -80,16 +107,19 @@ def lade_erkenner(modell: str, melde=print, modell_cpu: str = "small", sprache: 
     grund = gpu_bereit()
     if grund:
         melde(f"Grafikkarte nicht bereit ({grund}), nehme den Prozessor")
+        _vor_download(modell_cpu, melde)
         m = WhisperModel(modell_cpu, device="cpu", compute_type="int8")
         list(m.transcribe(probe, language=sprache, vad_filter=True)[0])
         return m, f"{modell_cpu} auf dem Prozessor"
     try:
+        _vor_download(modell, melde)
         m = WhisperModel(modell, device="cuda", compute_type="int8_float16")
         list(m.transcribe(probe, language=sprache, vad_filter=True)[0])  # fehlt eine DLL, knallt es erst hier
         list(m.transcribe(probe, language=sprache)[0])
         return m, f"{modell} auf der Grafikkarte"
     except Exception as e:
         melde(f"Grafikkarte geht nicht ({type(e).__name__}: {str(e)[:120]}), nehme den Prozessor")
+        _vor_download(modell_cpu, melde)
         m = WhisperModel(modell_cpu, device="cpu", compute_type="int8")
         list(m.transcribe(probe, language=sprache, vad_filter=True)[0])
         return m, f"{modell_cpu} auf dem Prozessor"
@@ -300,7 +330,8 @@ class Ohr:
                 dauer = sum(map(len, stueck)) / RATE
                 if dauer >= 1.5 and spitze < 0.002:  # kurzes Antippen (Stimme unterbrechen) ist kein Fehler
                     self.hinweis(f"Taste {dauer:.1f} s gehalten, aber das Mikrofon lieferte nur Stille (Spitze {spitze:.4f}). "
-                                 "Ist das Headset an? Prüfen: uv run dirigent pruefen mikrofon")
+                                 "Ist das Headset an, und dürfen Desktop-Apps ans Mikrofon (Windows-Einstellungen, Datenschutz "
+                                 "und Sicherheit, Mikrofon)? Prüfen: uv run dirigent pruefen mikrofon")
                 elif dauer < TASTE_MAX_S:  # länger gehalten heisst: die Taste klemmt, kein Auftrag
                     self._ende(self._uhr(), False)  # Satzende mit Taste: das Loslassen
                     self._weiter(np.concatenate(stueck), True)
@@ -456,7 +487,8 @@ class Ohr:
             try:
                 (self._ende_erkennen if art == "ende" else self._teil_erkennen)(job)
             except Exception as e:  # der Faden darf nie sterben
-                print(f"Erkennung: {e}")
+                from .texte import T
+                print(T("kon.erkennung_fehler", fehler=e))
 
     def woerter(self, sprache: str | None = None) -> str:
         """Der Vorlauf für die Erkennung in der Sprache, die gerade gilt ([ohr] sprache, jedes Mal frisch); [ohr] woerter ersetzt
@@ -484,7 +516,8 @@ class Ohr:
                 text = verschriftlichen(self.erkenner, job["ton"], (sp := erkennungssprache(self.k)), self.woerter(sp))
         except Exception as e:
             text = ""
-            print(f"Erkennung: {e}")
+            from .texte import T
+            print(T("kon.erkennung_fehler", fehler=e))
         finally:
             self.wach.clear()
         if text:

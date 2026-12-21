@@ -10,7 +10,7 @@ const HALTEN_MS = 60000;  // Zeichnungen verblassen nach einer Minute, wenn der 
 function verblassen(e, ms) { setTimeout(() => { e.classList.add('weg'); e.classList.remove('da'); setTimeout(() => e.remove(), 300); }, ms || HALTEN_MS); }
 // Flächen, die Blase und Figur nicht verdecken sollen: seine Zeichnungen, ihre Schilder und die Kreise des Nutzers
 function hindernisse() {
-  return [...tafel.querySelectorAll('g:not(.weg):not(.fremd)'), ...document.querySelectorAll('.schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da')]
+  return [...tafel.querySelectorAll('g:not(.weg):not(.fremd)'), ...document.querySelectorAll('.schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da')]
     .map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
 }
 function ueberdeckt(l, o, b, h, hin) {
@@ -275,6 +275,7 @@ function chips(liste) {
 
 // -- Stoppuhr für ein Video: vom Satzende bis zur ersten Aktion. Die angehaltene Zahl kommt vom Hauptprogramm (dieselbe wie
 // bis_aktion_s im Protokoll); hier läuft nur die Anzeige dazwischen.
+let promptUhr = 0;
 const uhrBox = $('stoppuhr'), uhrZahl = $('uz'), uhrListe = $('ul'), uhrMedian = $('um');
 let uhrStart = 0, uhrLauf = false;
 const sek = v => Number(v).toFixed(2) + ' s';
@@ -329,6 +330,11 @@ const tu = {
   chips: d => chips(d.chips),
   arbeit: setzeArbeit,
   stoppuhr: stoppuhr,
+  prompt: d => {  // Untertitel im Video: was der Nutzer gesagt hat, unten in der Mitte
+    clearTimeout(promptUhr); const t = String(d.text || '').trim(), box = $('prompt');
+    box.textContent = t ? `“${t.replace(/[.!?]+$/, '')}”` : ''; box.classList.toggle('da', !!t);
+    if (t) promptUhr = setTimeout(() => box.classList.remove('da'), Math.max(5000, t.length * 90));
+  },
   // Modus "immer zuhören": schmaler Magenta-Rand, solange er zuhört; leiser, solange er selbst spricht (dann gilt nur "Stopp")
   rand: d => { const r = $('rand'); r.classList.toggle('an', !!d.an); r.classList.toggle('leise', !!d.leise); },
   schlaf: d => { schlaeft = d.an; document.body.style.visibility = d.an ? 'hidden' : 'visible'; },

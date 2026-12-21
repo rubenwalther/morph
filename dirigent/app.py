@@ -22,7 +22,9 @@ import tomllib
 from pathlib import Path
 
 from . import konfig as konfigmodul
+from .einrichten import EXIT_EINRICHTEN, EXIT_GRUND
 from .texte import TEXTE, T, uebersetze
+from .texte import setze as texte_setzen
 
 CREATE_NO_WINDOW = 0x08000000
 NAME = "Dirigent"
@@ -44,17 +46,21 @@ UNTERMENUES = (("Modell", MODELLE), ("Weg", WEGE), ("Konto", KONTEN), ("Zuhören
 NOTSTOPP = "stopp"
 BEENDEN = "Dirigent beenden"  # so beendet er sich sauber (Claude-Prozesse, Helfer, Bühne), statt hart abgeschossen zu werden
 EXIT_SELBST, EXIT_ALLES = 10, 11  # wie dirigent.__main__: "Dirigent beenden" und "Alles beenden"
+# EXIT_EINRICHTEN (12, einrichten.py): Schlüssel oder Claude Code fehlen; die App fragt mit einem Dialog statt neu zu starten
 
 # -- Zustand aus den Ausgaben des Dirigenten ----------------------------------------------------------------------------
 FARBEN = {"ruht": "#3FE3CC", "hoert": "#4DA3FF", "denkt": "#4DA3FF", "karte": "#FFB23F", "fehler": "#FF4B5C",
           "gestoppt": "#FF4B5C", "aus": "#6B7480"}
-FEHLER = re.compile(r"Traceback|^\s*Fehler\b|^Fehler:|Error\b|Exception\b|^\s*!\s|^Einstellungen:|nicht bestanden", re.I)
+# Die Konsole des Dirigenten folgt [ohr] sprache: Zeilen und Kennwörter kommen deutsch oder englisch (texte, "kon.")
+FEHLER = re.compile(r"Traceback|^\s*Fehler\b|^Fehler:|Error\b|Exception\b|^\s*!\s|^Einstellungen:|^Settings:|nicht bestanden"
+                    r"|^Step \S+ failed", re.I)
+BEREIT = ("Bereit.", "Ready.")
 
 
 def klasse(zeile: str) -> str:
     """'fehler', 'hinweis' oder 'normal', für die Farbe im Protokollfenster."""
     z = zeile.rstrip()
-    if re.match(r"\s*\[(fehler|grenze|abgelehnt|gestoppt)\b", z) or FEHLER.search(z):
+    if re.match(r"\s*\[(fehler|grenze|abgelehnt|gestoppt|error|limit|refused|stopped)\b", z) or FEHLER.search(z):
         return "fehler"
     if z.lstrip().startswith(("·", ">", "---", "(getippt)")):
         return "hinweis"
@@ -64,26 +70,92 @@ def klasse(zeile: str) -> str:
 def zustand(zeile: str) -> str | None:
     """Welcher Zustand aus einer Ausgabezeile folgt, oder None, wenn sie nichts ändert."""
     z = zeile.strip()
-    if z.startswith("Bereit."):
+    if z.startswith(BEREIT):
         return "ruht"
     if z.startswith(">"):
         return "denkt"
     if m := re.match(r"\[(\w+)", z):
-        return {"fertig": "ruht", "fest": "ruht", "gestoppt": "gestoppt"}.get(m[1], "fehler")
-    if z.startswith("? Karte") or ("art=fragen" in z and "pfoertner" in z):  # eine Karte ist offen
+        return {"fertig": "ruht", "fest": "ruht", "gestoppt": "gestoppt", "done": "ruht", "command": "ruht",
+                "stopped": "gestoppt"}.get(m[1], "fehler")
+    if z.startswith(("? Karte", "? Card")) or ("art=fragen" in z and "pfoertner" in z):  # eine Karte ist offen
         return "karte"
     if "freigabe_antwort" in z:
         return "denkt"
-    if z.startswith("Traceback") or z.startswith("Fehler:"):
+    if z.startswith(("Traceback", "Fehler:", "Error:")):
         return "fehler"
     return None
 
 
 # -- Kindprozess und Befehle ----------------------------------------------------------------------------------------------
 def beendet_wie(code) -> str | None:
-    """Hat sich der Dirigent auf Befehl des Nutzers beendet? 'dirigent' (App bleibt), 'alles' (App geht auch zu) oder None
-    (Absturz oder anderes Ende: dann gilt wie bisher der Neustart)."""
-    return {EXIT_SELBST: "dirigent", EXIT_ALLES: "alles"}.get(code)
+    """Hat sich der Dirigent auf Befehl des Nutzers beendet? 'dirigent' (App bleibt), 'alles' (App geht auch zu), 'einrichten'
+    (Schlüssel oder Claude Code fehlen), 'grund' (kann hier nicht laufen: Mikrofon gesperrt, Administrator; kein Neustart, der
+    Grund steht im Protokollfenster) oder None (Absturz oder anderes Ende: dann gilt wie bisher der Neustart)."""
+    return {EXIT_SELBST: "dirigent", EXIT_ALLES: "alles", EXIT_EINRICHTEN: "einrichten", EXIT_GRUND: "grund"}.get(code)
+
+
+def nach_ende(code, gewollt_aus: bool, neustarts: int, einrichtungen: int = 0) -> str:
+    """Was die App tut, wenn der Dirigent endet: 'app_zu' ("Alles beenden"), 'aus' (gewollt, kein Neustart), 'einrichten'
+    (Code 12: Dialog zeigen, nie neu starten; nach zwei Dialogen ohne "Bereit" nur noch 'aus'), 'neustart' (Absturz, einmal
+    von selbst) oder 'fehler' (Absturz, schon einmal neu gestartet)."""
+    wie = beendet_wie(code)
+    if wie == "alles":
+        return "app_zu"
+    if wie == "einrichten":
+        return "einrichten" if einrichtungen < 2 else "aus"
+    if gewollt_aus or wie is not None:
+        return "aus"
+    return "neustart" if neustarts < 1 else "fehler"
+
+
+class DialogFragen:
+    """Die Fragen von einrichten.ablauf als Dialoge der App (Qt). Jede Qt-Funktion kommt herein, damit sich der Ablauf ohne
+    PySide6 prüfen lässt: waehlen(titel, frage, optionen) -> (text, ok), geheim(titel, frage) -> (text, ok) mit verdecktem Text,
+    melden(titel, text). Meldungen gehen zusätzlich ins Protokollfenster (schreibe) und am Ende gesammelt in einen Hinweis."""
+
+    def __init__(self, waehlen, geheim, melden, schreibe=None):
+        self._waehlen, self._geheim, self._melden, self._schreibe = waehlen, geheim, melden, schreibe or (lambda t: None)
+        self.meldungen: list[str] = []
+
+    def sage(self, text: str) -> None:
+        self.meldungen.append(text)
+        self._schreibe(text)
+
+    def waehle(self, frage: str, optionen: list[str]) -> str | None:
+        kopf = "\n".join([*self.meldungen, frage]) if self.meldungen else frage
+        self.meldungen = []
+        text, ok = self._waehlen(T("kon.ein.titel"), kopf, list(optionen))
+        if not ok or text not in optionen:
+            return None
+        return str(optionen.index(text) + 1)
+
+    def geheim(self, frage: str) -> str | None:
+        kopf = "\n\n".join([*self.meldungen, frage])  # "Das sieht nicht nach einem Schlüssel aus" gleich hier, nicht erst am Schluss
+        self.meldungen = []
+        text, ok = self._geheim(T("kon.ein.titel"), kopf)
+        return text if ok else None
+
+    def frage(self, text: str) -> str | None:  # wird im Dialog nicht gebraucht
+        return None
+
+    def zeige(self) -> None:
+        """Was sich angesammelt hat (Anleitung, Bestätigung), in einem Hinweis."""
+        if self.meldungen:
+            self._melden(T("kon.ein.titel"), "\n\n".join(self.meldungen))
+            self.meldungen = []
+
+
+def einrichten_dialog(fragen: DialogFragen, werte: dict, holen=None, setzen=None, claude=None) -> str | None:
+    """Der Dialog der App nach Code 12: dieselbe Wahl wie in der Konsole (einrichten.ablauf). Gibt den Weg, mit dem die App
+    den Dirigenten jetzt startet, oder None (nichts eingerichtet: aus bleiben)."""
+    from . import einrichten
+    grund = einrichten.fehlt(werte, holen or einrichten.tresor_holen, claude)  # None (aus dem Menü, alles da): ohne Grund
+    g = werte.get("gehirn")
+    modell = str((g if isinstance(g, dict) else {}).get("lokal_modell") or "qwen2.5vl:3b")
+    weg = einrichten.ablauf(fragen, grund, setzen=setzen or einrichten.tresor_setzen, claude=claude, modell=modell,
+                            name=einrichten.schluessel_name(werte))
+    fragen.zeige()
+    return weg
 
 
 def kind_befehl(debug: bool, python: str = sys.executable) -> list[str]:
@@ -103,6 +175,18 @@ def finde_uv(name: str = "uv") -> str:
     if pfad:
         return pfad
     return str(Path.home() / ".local" / "bin" / (name + (".exe" if sys.platform == "win32" else "")))
+
+
+def starter() -> str:
+    """Womit die Verknüpfung startet: uvw (ohne Konsolenfenster); fehlt es (ältere uv-Fassung, anderer Installer), uv mit
+    Konsolenfenster. Nie ein Pfad, den es nicht gibt: Das gäbe eine tote Verknüpfung."""
+    for name in ("uvw", "uv"):
+        pfad = finde_uv(name)
+        neben = Path(shutil.which("uv") or "uv").with_name(Path(pfad).name)
+        for kandidat in (pfad, str(neben)):
+            if shutil.which(kandidat) or Path(kandidat).is_file():
+                return kandidat
+    raise OSError("uv nicht gefunden (https://docs.astral.sh/uv/)")
 
 
 def mit_grafikkarte() -> bool:
@@ -134,16 +218,7 @@ WEG_NAMEN = {"api": "API", "abo": "Abo", "lokal": "lokal"}
 def stand_lesen(wurzel: Path | None = None) -> dict:
     """einstellungen.toml samt eigener Ergänzung, wie der Dirigent sie beim Start liest; nachsichtig: Was fehlt oder kaputt
     ist, bleibt leer (das Menü soll immer aufgehen)."""
-    w = wurzel or konfigmodul.WURZEL
-    try:
-        roh = tomllib.loads((w / "einstellungen.toml").read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        roh = {}
-    try:
-        konfigmodul.ergaenze(roh, konfigmodul.lies_privat(w))
-    except konfigmodul.KonfigFehler:
-        pass
-    return roh
+    return konfigmodul.lies_nachsichtig(wurzel)
 
 
 def _teil(werte: dict, name: str) -> dict:
@@ -231,7 +306,7 @@ def bericht_befehl(python: str = sys.executable, anzahl: int = 3) -> list[str]:
 
 # -- Verknüpfung --------------------------------------------------------------------------------------------------------
 def verknuepfung_ziel(uvw: str, projekt: Path) -> tuple[str, str]:
-    """(Ziel, Argumente) für die .lnk: uvw startet ohne Konsolenfenster."""
+    """(Ziel, Argumente) für die .lnk: uvw startet ohne Konsolenfenster (siehe starter)."""
     return uvw, f'run --project "{projekt}" python -m dirigent.app'
 
 
@@ -251,10 +326,17 @@ def ps_verknuepfung(ordner: str, ziel: str, argumente: str, arbeitsordner: str, 
             f"$s.Description = {ps_text('Dirigent: PC per Stimme')}; $s.Save(); Write-Output $p")
 
 
+def ps_verknuepfung_weg(ordner: str, name: str = NAME) -> str:
+    """Entfernt nur die eigene Verknüpfung (Dirigent.lnk) aus dem Windows-Ordner `ordner` (Desktop, Programs, Startup)."""
+    if ordner not in ("Desktop", "Programs", "Startup"):
+        raise ValueError(ordner)
+    return ("$p = Join-Path ([Environment]::GetFolderPath(" + ps_text(ordner) + ")) " + ps_text(name + ".lnk") + "; "
+            "if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p; Write-Output 'entfernt' } else { Write-Output 'war nicht da' }")
+
+
 def ps_autostart_weg(name: str = NAME) -> str:
     """Entfernt nur die eigene Verknüpfung aus dem Autostart-Ordner."""
-    return ("$p = Join-Path ([Environment]::GetFolderPath('Startup')) " + ps_text(name + ".lnk") + "; "
-            "if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p; Write-Output 'entfernt' } else { Write-Output 'war nicht da' }")
+    return ps_verknuepfung_weg("Startup", name)
 
 
 def ps_autostart_da(name: str = NAME) -> str:
@@ -353,7 +435,7 @@ def verknuepfungen_anlegen(autostart: bool = False) -> list[str]:
     from PySide6.QtGui import QGuiApplication
     QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
     ico = ico_schreiben(konfigmodul.datenordner() / "dirigent.ico")
-    ziel, argumente = verknuepfung_ziel(finde_uv("uvw"), konfigmodul.WURZEL)
+    ziel, argumente = verknuepfung_ziel(starter(), konfigmodul.WURZEL)
     pfade = []
     for ordner in ("Desktop", "Programs") + (("Startup",) if autostart else ()):
         r = powershell(ps_verknuepfung(ordner, ziel, argumente, str(konfigmodul.WURZEL), str(ico)))
@@ -365,16 +447,17 @@ def verknuepfungen_anlegen(autostart: bool = False) -> list[str]:
 
 def haupt(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    texte_setzen(konfigmodul.sprache(stand_lesen()))  # Protokollfenster und Meldungen der App in der Sprache aus [ohr] sprache
     if argv[:1] == ["verknuepfung"]:
         for pfad in verknuepfungen_anlegen("--autostart" in argv):
-            print(f"Angelegt: {pfad}")
-        print("Jetzt den Dirigenten über das Symbol auf dem Desktop oder im Startmenü starten.")
+            print(T("kon.app.angelegt", pfad=pfad))
+        print(T("kon.app.symbol"))
         return 0
 
     from PySide6.QtCore import QObject, Qt, QTimer, Signal
     from PySide6.QtGui import QAction, QColor, QFont, QKeySequence, QShortcut, QTextCharFormat, QTextCursor
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
-    from PySide6.QtWidgets import (QApplication, QInputDialog, QLineEdit, QMenu, QPlainTextEdit, QSystemTrayIcon,
+    from PySide6.QtWidgets import (QApplication, QInputDialog, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QSystemTrayIcon,
                                    QVBoxLayout, QWidget)
 
     app = QApplication(sys.argv[:1])
@@ -405,12 +488,12 @@ def haupt(argv: list[str] | None = None) -> int:
 
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Dirigent: Protokoll")
+            self.setWindowTitle(T("kon.app.titel"))
             self.setWindowIcon(symbol())
             self.resize(920, 560)
             self.setStyleSheet("QWidget{background:#11161d;color:#e6edf5} QLineEdit{border:1px solid #33404f;padding:4px;"
                                "border-radius:6px} QPlainTextEdit{border:none}")
-            self.suche = QLineEdit(placeholderText="Suchen (Enter: nächster Treffer)")
+            self.suche = QLineEdit(placeholderText=T("kon.app.suchen"))
             self.suche.hide()
             self.text = QPlainTextEdit(readOnly=True)
             self.text.setMaximumBlockCount(5000)
@@ -467,6 +550,8 @@ def haupt(argv: list[str] | None = None) -> int:
             self.fenster = Fenster()
             self.kind: subprocess.Popen | None = None
             self.neustarts = 0
+            self.einrichtungen = 0  # Dialoge nach Code 12 seit dem letzten "Bereit": höchstens zwei, dann nur noch aus
+            self._einrichten_offen = False
             self.letzter_fehler = ""
             self.debug = bool(app_einstellungen(app_datei).get("debug"))
             self.tray = QSystemTrayIcon(symbol(FARBEN["aus"]))
@@ -490,11 +575,11 @@ def haupt(argv: list[str] | None = None) -> int:
                 menue.addAction(a)
                 self._beschriftet.append((a, text))
                 return a
-            self.a_stand = QAction("Stand wird gelesen …", m)  # nicht klickbar; frisch bei jedem Öffnen (_menue_auffrischen)
+            self.a_stand = QAction(T("kon.app.stand_lesen"), m)  # nicht klickbar; frisch bei jedem Öffnen (_menue_auffrischen)
             self.a_stand.setEnabled(False)
             m.addAction(self.a_stand)
             m.addSeparator()
-            self.a_start = eintrag(m, "Starten", self.starten)
+            self.a_start = eintrag(m, "Starten", self.starten_von_hand)
             eintrag(m, "Anhalten (Notstopp)", lambda: self.senden(NOTSTOPP))
             eintrag(m, "Neu starten", self.neu_starten)
             self.a_aus = eintrag(m, "Ausschalten", self.ausschalten)
@@ -516,6 +601,7 @@ def haupt(argv: list[str] | None = None) -> int:
                     a.setCheckable(True)  # Häkchen beim aktiven Eintrag, gesetzt in _menue_auffrischen
                     self.a_unter[titel][text] = a
             m.addSeparator()
+            eintrag(m, "Einrichten …", self.einrichten)
             self.a_autostart = eintrag(m, "Mit Windows starten", self.autostart_umschalten)
             self.a_autostart.setCheckable(True)
             m.aboutToShow.connect(self._menue_auffrischen)
@@ -529,6 +615,7 @@ def haupt(argv: list[str] | None = None) -> int:
             if sprache == self._sprache:
                 return
             self._sprache = sprache
+            texte_setzen(sprache)  # auch für T() im Protokollfenster und in den Dialogen
             for ding, text in self._beschriftet:
                 (ding.setTitle if isinstance(ding, QMenu) else ding.setText)(menue_text(text, sprache))
 
@@ -550,6 +637,11 @@ def haupt(argv: list[str] | None = None) -> int:
                 self.fenster.zeigen()
 
         # -- Kindprozess ---------------------------------------------------------------------------------------------
+        def starten_von_hand(self):
+            """Menü "Starten": zählt neu. Sonst bliebe die App nach zwei Einrichtungs-Dialogen für immer beim Hinweis."""
+            self.neustarts = self.einrichtungen = 0
+            self.starten()
+
         def starten(self):
             if self.kind is not None and self.kind.poll() is None:
                 return
@@ -563,7 +655,7 @@ def haupt(argv: list[str] | None = None) -> int:
                                              creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
             except OSError as e:
                 self._zustand("fehler")
-                self.fenster.schreibe(f"Start scheiterte: {e}", "fehler")
+                self.fenster.schreibe(T("kon.app.start_fehler", fehler=e), "fehler")
                 return
             self.kind.gewollt_aus = False
             self._zustand("denkt")
@@ -577,33 +669,70 @@ def haupt(argv: list[str] | None = None) -> int:
         def _zeile(self, zeile: str):
             self.fenster.schreibe(zeile)
             if klasse(zeile) == "fehler" and zeile.strip():
-                self.letzter_fehler = zeile.strip()[:200]
+                self.letzter_fehler = zeile.strip()[:250]
             if (z := zustand(zeile)) is not None:
                 self._zustand(z)
-            if zeile.startswith("Bereit."):
+            if zeile.startswith(BEREIT):
                 self.neustarts = 0
+                self.einrichtungen = 0
 
         def _ende(self, daten):
             kind, code = daten
             wie = beendet_wie(code)
-            gewollt = getattr(kind, "gewollt_aus", False) or wie is not None
-            self.fenster.schreibe(f"--- Dirigent beendet (Code {code})" + (" auf Ihren Befehl" if wie else ""),
-                                  "hinweis" if gewollt else "fehler")
+            folge = nach_ende(code, getattr(kind, "gewollt_aus", False), self.neustarts, self.einrichtungen)
+            zusatz = T("kon.app.auf_befehl") if wie in ("dirigent", "alles") else T("kon.app.einrichtung") if wie == "einrichten" else \
+                T("kon.app.grund") if wie == "grund" else ""
+            self.fenster.schreibe(T("kon.app.beendet", code=code) + zusatz, "fehler" if folge in ("neustart", "fehler") else "hinweis")
             if kind is not self.kind:
                 return  # ein älterer Prozess; inzwischen läuft schon der neue
             self.kind = None
-            if wie == "alles":  # "Alles beenden": auch die App geht zu
+            if folge == "app_zu":  # "Alles beenden": auch die App geht zu
                 self.beenden()
                 return
-            if gewollt:  # nie ein Neustart wie nach einem Absturz
+            if folge == "einrichten":  # Schlüssel oder Claude Code fehlen: fragen, nie einfach neu starten
                 self._zustand("aus")
+                self.einrichtungen += 1
+                QTimer.singleShot(0, self.einrichten)
+                return
+            if folge == "aus":  # nie ein Neustart wie nach einem Absturz
+                self._zustand("aus")
+                if wie == "einrichten":
+                    self.tray.showMessage("Dirigent", T("kon.app.nicht_eingerichtet"), QSystemTrayIcon.MessageIcon.Warning, 6000)
+                if wie == "grund":
+                    self.tray.showMessage("Dirigent", self.letzter_fehler.lstrip("! "), QSystemTrayIcon.MessageIcon.Warning, 12000)
                 return
             self._zustand("fehler")
             self.tray.showMessage(T("app.abgestuerzt", getattr(self, "_sprache", None) or None), self.letzter_fehler or f"Code {code}",
                                   QSystemTrayIcon.MessageIcon.Critical, 8000)
-            if self.neustarts < 1:  # einmal von selbst neu starten, dann den Nutzer entscheiden lassen
+            if folge == "neustart":  # einmal von selbst neu starten, dann den Nutzer entscheiden lassen
                 self.neustarts += 1
                 QTimer.singleShot(2000, self.starten)
+
+        def einrichten(self):
+            """Womit er denkt: dieselbe Wahl wie beim ersten Start in der Konsole, als Dialog (nach Code 12 und im Menü).
+            Startet den Dirigenten danach nur, wenn etwas eingerichtet wurde."""
+            if self._einrichten_offen:
+                return
+            if self.kind is not None and self.kind.poll() is None:  # er läuft: umstellen über das Menü Weg
+                self.tray.showMessage("Dirigent", T("kon.app.laeuft_schon"), QSystemTrayIcon.MessageIcon.Information, 5000)
+                return
+            self._einrichten_offen = True
+            try:
+                fragen = DialogFragen(
+                    lambda titel, frage, optionen: QInputDialog.getItem(None, titel, frage, optionen, 0, False),
+                    lambda titel, frage: QInputDialog.getText(None, titel, frage, QLineEdit.EchoMode.Password),
+                    lambda titel, text: QMessageBox.information(None, titel, text),
+                    lambda text: self.fenster.schreibe(text, "hinweis"))
+                weg = einrichten_dialog(fragen, stand_lesen())
+            except Exception as e:  # der Tresor oder Qt: die App bleibt, der Grund steht im Protokollfenster
+                self.fenster.schreibe(T("kon.fehler", fehler=repr(e)[:200]), "fehler")
+                weg = None
+            finally:
+                self._einrichten_offen = False
+            if weg:
+                self.starten()
+            else:
+                self.tray.showMessage("Dirigent", T("kon.app.nicht_eingerichtet"), QSystemTrayIcon.MessageIcon.Warning, 6000)
 
         def _zustand(self, z: str):
             self.tray.setIcon(symbol(FARBEN.get(z)))
@@ -620,7 +749,7 @@ def haupt(argv: list[str] | None = None) -> int:
                 self.kind.stdin.flush()
                 self.fenster.schreibe(f"(getippt) {zeile.strip()}", "hinweis")
             except OSError as e:
-                self.fenster.schreibe(f"Senden scheiterte: {e}", "fehler")
+                self.fenster.schreibe(T("kon.app.senden_fehler", fehler=e), "fehler")
 
         def eintippen(self):
             text, ok = QInputDialog.getText(None, "Dirigent", T("app.eintippen_frage", getattr(self, "_sprache", None) or None))
@@ -671,12 +800,12 @@ def haupt(argv: list[str] | None = None) -> int:
                                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
                                            creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
                     except (OSError, subprocess.TimeoutExpired) as e:
-                        self.post.zeile.emit(f"Fehler: {e}")
+                        self.post.zeile.emit(T("kon.fehler", fehler=e))
                         return
                     for z in (r.stdout + r.stderr).splitlines():
                         self.post.zeile.emit(z)
                     if r.returncode != 0:
-                        self.post.zeile.emit(f"Fehler: Code {r.returncode}.")
+                        self.post.zeile.emit(T("kon.app.fehler_code", code=r.returncode))
                         return
                 if danach:
                     self.post.aufruf.emit(danach)  # QTimer aus einem fremden Faden würde nie feuern
@@ -690,14 +819,14 @@ def haupt(argv: list[str] | None = None) -> int:
         def autostart_umschalten(self):
             try:
                 if self.a_autostart.isChecked():
-                    ziel, argumente = verknuepfung_ziel(finde_uv("uvw"), konfigmodul.WURZEL)
+                    ziel, argumente = verknuepfung_ziel(starter(), konfigmodul.WURZEL)
                     ico = ico_schreiben(daten / "dirigent.ico")
                     r = powershell(ps_verknuepfung("Startup", ziel, argumente, str(konfigmodul.WURZEL), str(ico)))
                 else:
                     r = powershell(ps_autostart_weg())
                 self.fenster.schreibe(f"Autostart: {(r.stdout or r.stderr).strip()}", "hinweis" if r.returncode == 0 else "fehler")
             except (OSError, subprocess.SubprocessError) as e:
-                self.fenster.schreibe(f"Autostart scheiterte: {e}", "fehler")
+                self.fenster.schreibe(T("kon.app.autostart_fehler", fehler=e), "fehler")
 
         def beenden(self):
             if self.kind is not None:

@@ -14,7 +14,8 @@ from pathlib import Path
 
 from .koordinaten import Abbild
 from .konfig import ZWEITKONTO, ZWEITKONTO_NAME, Regeln
-from .pfoertner import ERLAUBT, FRAGEN, KLICKS, KNOPF_TYPEN, TERMINALS, Lage, gesperrt, hat_wort, pruefe
+from .pfoertner import (ALT, CTRL, ENTER, ERLAUBT, FRAGEN, HOCH, IMMER_GESPERRT, KLICKS, KNOPF_TYPEN, RUNTER, SUPER, TAB, TERMINALS, Lage, adressfeld,
+                        feldkennung, geschuetzt, gesperrt, glatt, hat_wort, pruefe, schritte, tasten_text)
 
 MITGLIEDER = tomllib.loads((Path(__file__).parent / "mitglieder.toml").read_text(encoding="utf-8"))
 MIT_PUNKT = KLICKS - {"klick_element"} | {"mouse_move", "scroll"}
@@ -123,7 +124,7 @@ EIGENE = [
      "`fenster` nach vorn holen (Paint setzt es oben links als Auswahl, die sich ziehen lässt). breite und hoehe in Pixeln, sonst "
      "die Grösse aus width/height oder viewBox des SVG, höchstens 2560. Erlaubt: Formen, Pfade, Text, Verläufe, clipPath, mask, "
      "pattern, marker. Nicht erlaubt: image, use, style, a, script, Filter, Animation, Verweise ausser #id. Kompakt schreiben, "
-     "wenige KB (höchstens 200 KB). Ersetzt, was in der Zwischenablage des Nutzers war.",
+     "wenige KB (höchstens 200 KB). Text in der Zwischenablage des Nutzers kommt danach zurück.",
      "input_schema": _schema({"svg": _T, "breite": _Z, "hoehe": _Z}, ["svg"])},
     {"name": "zeige", "description": "Die Figur fliegt zu einem Punkt im Bild und sagt dort einen kurzen Satz in der Sprechblase.",
      "input_schema": _schema({"x": _Z, "y": _Z, "text": _T}, ["x", "y", "text"])},
@@ -222,6 +223,12 @@ class Werkzeuge:
         self.abbild: Abbild | None = None
         self.liste: list = []
         self.getippt: set[str] = set()  # Chat-Programme, in die er in dieser Sitzung getippt hat
+        # Für den Pförtner, über einzelne Aufrufe hinweg: was zuletzt in welches Feld getippt wurde (Kartennummer oder Adresse in
+        # Stücken), das letzte Feld (Menüpunkt "Einfügen"), eine Pfeiltaste im Feld (Vorschlag des Browsers), freigegebene Adresse
+        self._tipptext: tuple | None = None
+        self._letztes_feld: Lage | None = None
+        self._pfeil_feld: tuple | None = None
+        self._adresse_frei = ""
         self.einstellen = None  # vom Hauptprogramm gesetzt: (was, wert) -> Satz
         self.gehirn = None  # vom Hauptprogramm gesetzt: () -> (modell, weg), jedes Mal frisch gelesen
         # vom Hauptprogramm gesetzt: () -> bool; True im Modus "Hör immer zu" und (mit [freigabe] countdown_nur_mit_taste)
@@ -251,6 +258,8 @@ class Werkzeuge:
         self._arbeitsziel: object = None
         self._arbeitsrahmen: tuple | None = None
         self.einfuegen_pause_s = 0.15  # nach Strg+V, bevor die Zwischenablage wieder geändert wird (das Programm liest sie danach)
+        self.adresse_pause_s = 0.08  # nach dem Tippen in die Adresszeile, bevor Enter sie prüft (der Browser ergänzt sie)
+        self.ablage_bild_zurueck_s = 6.0  # nach einem ganzen Bild länger: Word und PowerPoint lesen es langsamer
         self.ablage_zurueck_s = 2.0  # danach kommt der alte Text des Nutzers zurück (im Hintergrund; ein träges Programm fügt sonst den alten ein)
         self._ablage_sperre = threading.Lock()
         self._ablage_alt: tuple | None = None  # des Nutzers Inhalt, solange das Zurücklegen noch aussteht
@@ -412,6 +421,7 @@ class Werkzeuge:
     def neuer_auftrag(self) -> None:
         """Jedes Hirn ruft das am Anfang eines Auftrags."""
         self.umgestellt = False
+        self._letztes_feld, self._pfeil_feld, self._adresse_frei = None, None, ""  # _tipptext bleibt: das Feld ist ja noch da
         self.zeiten_auftrag = dict.fromkeys(ZEITEN, 0.0)
         self._fremd_s, self._fremd_seit = 0.0, None
         self.erste_aktion_t, self.erstes_werkzeug = None, ""
@@ -492,7 +502,9 @@ class Werkzeuge:
             raise FalscheEingabe(f"Vom Pförtner gesperrt: {e.grund}. Nicht anders versuchen, sondern dem Nutzer sagen, dass er das selbst macht.")
         ziel = " · ".join(x for x in (lage.prozess, lage.titel) if x)
         vorn = self.haende.vorn_merken()
-        countdown = self.countdown_gilt()
+        countdown = self.countdown_gilt() and not e.warten  # Terminals, Löschen, Programme starten, Adressen mit Zusätzen: immer Karte
+        if countdown:
+            self._maus_merken()  # auch wenn er die Maus in diesem Auftrag noch nie bewegt hat: Bewegt der Nutzer sie jetzt, ist Schluss
         karte_start = time.monotonic()
         from .texte import karte
         was_k, inhalt_k = karte(was, inhalt, e.grund)  # Aktion und Grund in der Sprache des Dirigenten, der Inhalt bleibt
@@ -514,7 +526,8 @@ class Werkzeuge:
         self.halt()
         self.haende.bereit()  # erst wenn die Sprechtaste wieder los ist, sonst wird aus jedem Tastendruck ein Strg-Kürzel
         neu = lage_holen()
-        if not neu.gleich(lage) or pruefe(aktion, daten, neu, self.regeln).art not in (ERLAUBT, FRAGEN):
+        e2 = pruefe(aktion, daten, neu, self.regeln)
+        if not neu.gleich(lage) or e2.art not in (ERLAUBT, FRAGEN) or (e2.art == FRAGEN and e2.grund != e.grund):
             raise FalscheEingabe("Nach der Freigabe war ein anderes Ziel an dieser Stelle, darum nichts getan. Neu ansehen.")
         return neu
 
@@ -574,8 +587,15 @@ class Werkzeuge:
     def _klick(self, name: str, x: int, y: int, tasten: str, d: dict):
         self._figur(x, y)
         self.haende.bereit()
-        lage = self._tor(name, {**d, "getippt_in": tuple(self.getippt)}, lambda: self.haende.lage_bei(x, y), "Klick")
+        letztes = self._letztes_feld
+        feld = "" if letztes is None else "geschuetzt" if geschuetzt(letztes) else "frei"
+        lage = self._tor(name, {**d, "getippt_in": tuple(self.getippt), "feld": feld}, lambda: self.haende.lage_bei(x, y), "Klick")
         self.haende.klick(x, y, name, tasten)
+        self._pfeil_feld = None
+        if lage.typ in ("edit", "combobox"):
+            self._letztes_feld = lage
+        elif name != "right_click" and lage.typ not in ("menuitem", "listitem"):  # ein Menü lässt den Fokus im Feld
+            self._letztes_feld = None
         self._arbeitsziel = (x, y)
         return f"OK: {lage.typ} '{lage.element[:80]}'" if lage.element else "OK", True
 
@@ -588,8 +608,18 @@ class Werkzeuge:
                 zerlege(text)
             except TastenFehler as e:  # ein Schreibfehler im Tastennamen ist kein Sicherheitsfall
                 raise FalscheEingabe(str(e)) from e
+            self._fensterwechsel_pruefen(schritte(text) or [])
+        elif text.strip() and text.rstrip("\r\n") != text and adressfeld(h.lage_fokus(), self.regeln):
+            # Adresse und Enter in einem Aufruf: zuerst tippen, dann Enter einzeln. So prüft der Pförtner die ganze Adresse, die
+            # wirklich dasteht (auch vom Browser ergänzt), statt nur das getippte Stück.
+            self._tastatur("type", {"text": text.rstrip("\r\n")})
+            time.sleep(self.adresse_pause_s)
+            return self._tastatur("key", {"text": "Return"})
         h.bereit()
-        lage = self._tor(name, d, h.lage_fokus, was, text)
+        daten = {**d, "getippt_in": tuple(self.getippt), "davor": self._tipptext, "pfeil_feld": self._pfeil_feld,
+                 "adresse_frei": self._adresse_frei}
+        lage = self._tor(name, daten, h.lage_fokus, was, text)
+        self._maus_merken()  # ab dem ersten Tastendruck: Nimmt der Nutzer die Maus, hört er auf, auch ohne vorherigen Klick
         p = lage.prozess.lower()
         if name == "type" and (p in self.regeln.enter_sendet or (p in self.regeln.browser and not hat_wort(lage.element, self.regeln.enter_harmlos))):
             self.getippt.add(p)  # danach fragt ein Klick ins Ungewisse dort nach: er könnte absenden
@@ -604,15 +634,66 @@ class Werkzeuge:
                 return jetzt
             t = time.monotonic()
             try:
-                self._schreibe(text, lage, zwischendurch, pruefe(name, d, lage, self.regeln).art)
+                self._schreibe(text, lage, zwischendurch, pruefe(name, daten, lage, self.regeln).art)
             finally:
                 self.zeiten["tippen_s"] += time.monotonic() - t
+                self._merke_text(lage, text)
         elif name == "key":
             h.taste(text, int(min(max(d.get("repeat") or 1, 1), 50)))
+            self._merke_tasten(lage, text, d)
         else:
             h.halte(text, min(max(float(d["duration"]), 0.05), 5.0), self.halt)
+            self._merke_tasten(lage, text, d)
         self._arbeitsziel = "vorn"  # die Tastatur wirkt im vorderen Fenster
         return "OK", True
+
+    def _maus_merken(self) -> None:
+        merken = getattr(self.haende, "maus_merken", None)
+        if merken is not None:
+            merken()
+
+    def _fensterwechsel_pruefen(self, folge: list) -> None:
+        """Alt+Tab, Alt+Esc und die Taskansicht (Win+Tab) nennen vorher nicht, was nach vorn kommt; die Taskansicht zeigt dazu
+        kleine Bilder aller Fenster. Ist ein gesperrtes Fenster offen, geht das nicht; `fenster` holt gezielt."""
+        if any((ALT in s and (TAB in s or 27 in s)) or {SUPER, TAB} <= s for s in folge) and any(
+                not getattr(f, "klein", False) and f.prozess.lower() not in IMMER_GESPERRT and gesperrt(f.prozess, f.titel, self.regeln)
+                for f in self.haende.fenster()):  # TextInputHost steht nie in dieser Liste von Windows
+            raise FalscheEingabe("Es ist ein gesperrtes Fenster offen, das dabei nach vorn kommen könnte. Das gewünschte Fenster mit "
+                                 "`fenster` (platz vorn) holen.")
+
+    def _merke_text(self, lage: Lage, text: str) -> None:
+        """Was im Feld jetzt zusammen steht, soweit er es selbst getippt hat (für Kartennummern und Adressen in Stücken)."""
+        kennung = feldkennung(lage)
+        alt = self._tipptext[1] if self._tipptext and self._tipptext[0] == kennung else ""
+        self._tipptext = (kennung, (alt + text)[-2000:]) if "\n" not in text and "\r" not in text else (kennung, re.split(r"[\r\n]", text)[-1])
+        self._letztes_feld, self._pfeil_feld = (lage if "\t" not in text else None), None
+        if adressfeld(lage, self.regeln) and (url := re.search(r"https?://\S+", text)):
+            self._adresse_frei = glatt(url[0])  # der Pförtner liess sie zu, oder der Nutzer gab sie frei: Enter fragt nicht nochmals
+
+    def _merke_tasten(self, lage: Lage, text: str, d: dict) -> None:
+        folge, mal = schritte(text) or [], int(min(max(d.get("repeat") or 1, 1), 50))
+        kennung = feldkennung(lage)
+        for s in folge:
+            if ENTER in s or (CTRL in s and s & {65, 76, 88}):  # abgeschickt oder alles markiert (Strg+A, L, X): neu anfangen
+                self._tipptext = None
+            elif s == {8} and self._tipptext and self._tipptext[0] == kennung:  # Rücktaste
+                self._tipptext = (kennung, self._tipptext[1][:-mal])
+            elif len(s) == 1 and (ziffer := tasten_text([s])):
+                alt = self._tipptext[1] if self._tipptext and self._tipptext[0] == kennung else ""
+                self._tipptext = (kennung, (alt + ziffer * mal)[-2000:])
+        if any(s & {HOCH, RUNTER} for s in folge) and lage.typ in ("edit", "combobox"):
+            self._pfeil_feld = kennung
+        if any(TAB in s for s in folge):  # jetzt ist ein anderes Feld dran: gleich nachsehen, welches (Menüpunkt "Einfügen")
+            self._pfeil_feld = None
+            try:
+                time.sleep(0.03)
+                self._letztes_feld = self.haende.lage_fokus()
+            except Exception:
+                self._letztes_feld = None
+        elif any(s & {CTRL, ALT, SUPER, ENTER} for s in folge):  # kann den Fokus versetzen (Strg+L, Enter): unbekannt
+            self._letztes_feld = None
+        else:
+            self._letztes_feld = lage
 
     # -- Text schreiben: tippen oder über die Zwischenablage einfügen --------------------------------------------------------
     def _einfuegen_geht(self, lage: Lage) -> bool:
@@ -639,7 +720,7 @@ class Werkzeuge:
                 alt = self._ablage_merken()
             except OSError:
                 alt = ("anderes", None)
-            if alt[0] not in ("text", "leer"):
+            if alt[0] not in ("text", "leer", "reich"):
                 teile = [("tippen", text)]
         basis = lage
         for art, stueck in teile:
@@ -649,7 +730,7 @@ class Werkzeuge:
                     basis = None  # Tab oder Enter (vom Pförtner geprüft) darf ins nächste Feld führen: das ist dann die Grundlage
                 continue
             jetzt = zwischendurch()
-            e = pruefe("type", {"text": stueck}, jetzt, self.regeln)  # nochmals, mit dem Feld, das jetzt den Fokus hat
+            e = pruefe("type", {"text": stueck, "adresse_frei": self._adresse_frei}, jetzt, self.regeln)  # nochmals, mit dem Feld, das jetzt den Fokus hat
             if basis is None and jetzt.prozess.lower() == lage.prozess.lower():
                 basis = jetzt
             gleich = basis is not None and (jetzt.prozess.lower(), jetzt.typ, jetzt.element, jetzt.passwort) == \
@@ -675,7 +756,7 @@ class Werkzeuge:
                 self._ablage_alt = self.haende.ablage_lesen()
             return self._ablage_alt
 
-    def _ablage_zurueck_spaeter(self, nummer) -> None:
+    def _ablage_zurueck_spaeter(self, nummer, sekunden: float | None = None) -> None:
         """Legt des Nutzers Text nach kurzer Zeit zurück, im Hintergrund (das Einfügen läuft im Zielprogramm nachträglich ab).
         Nicht, wenn inzwischen neu eingefügt wurde (dann legt dessen Uhr zurück) oder der Nutzer selbst etwas kopiert hat."""
         with self._ablage_sperre:
@@ -691,11 +772,13 @@ class Werkzeuge:
                         return  # Der Nutzer hat inzwischen selbst kopiert: das bleibt
                     if alt[0] == "text":
                         self.haende.ablage_setzen(alt[1])
+                    elif alt[0] == "reich":  # Text mit Formatierung (HTML, RTF): alles davon zurück
+                        self.haende.ablage_setzen_reich(alt[1])
                     else:
                         self.haende.ablage_leeren()
                 except OSError as e:
                     self.protokoll.schreibe("fehler", name="zwischenablage_zurueck", grund=str(e)[:200])
-        uhr = threading.Timer(self.ablage_zurueck_s, zurueck)
+        uhr = threading.Timer(self.ablage_zurueck_s if sekunden is None else sekunden, zurueck)
         uhr.daemon = True
         uhr.start()
 
@@ -769,13 +852,19 @@ class Werkzeuge:
         return any(w in text for w in woerter)
 
     def _w_oeffne(self, name: str):
-        """Kommt zurück, sobald das Fenster des Programms da ist (nachsehen alle 0.1 s, höchstens 8 s); das Bild danach kommt
+        return self.oeffne(name)
+
+    def oeffne(self, name: str, selbst: bool = False):
+        """selbst: Der Nutzer hat genau das gesagt (fester Befehl); dann fragt der Pförtner nicht nach, Verbotenes bleibt verboten.
+        Kommt zurück, sobald das Fenster des Programms da ist (nachsehen alle 0.1 s, höchstens 8 s); das Bild danach kommt
         wie nach jeder Aktion. Im Protokoll vom 21.12. kam nach oeffne (Rechner) erst 7.7 s später der nächste Aufruf, und zwar
         `fenster`: Vermutlich (gedeutet, nicht belegt) lief oeffne bis an seine Grenze von 6 s, weil das neue Fenster nicht
         nach vorn kam (Store-Apps über explorer.exe) und nur darauf gewartet wurde. Jetzt zählt auch ein neues Fenster mit
         passendem Namen; er holt es selbst nach vorn."""
         ziel = self._oeffne_ziel(name)
-        self._tor("oeffne", {"name": name, **({"url": ziel} if ziel else {})}, lambda: Lage(titel=name), "Öffnen", ziel or name)
+        daten = {"name": name, **({"url": ziel} if ziel else {}), "ziel": self._oeffne_programm(name)}
+        if not (selbst and pruefe("oeffne", daten, Lage(titel=name), self.regeln).art == FRAGEN):
+            self._tor("oeffne", daten, lambda: Lage(titel=name), "Öffnen", ziel or name)
         self.haende.bereit()
         vorher = self.haende.lage_vorn()
         alte = {self._fensterkennung(f) for f in self.haende.fenster()}
@@ -817,6 +906,15 @@ class Werkzeuge:
                 pass
         return (f"{text}, aber nach {WARTE_BIS_MAX_S:g} s ist kein passendes Fenster zu sehen. Im Bild nachsehen oder "
                 "`fenster_liste`."), True
+
+    def _oeffne_programm(self, name: str) -> str:
+        """Welches Programm `name` öffnen würde (Verknüpfung oder AppID), für den Pförtner; sonst leer."""
+        finde = getattr(self.haende, "finde_ziel", None)
+        try:
+            treffer = finde(name) if finde is not None else None
+        except Exception:
+            treffer = None
+        return re.split(r"[\\/]", str(treffer[1]))[-1] if isinstance(treffer, tuple) and len(treffer) == 2 and treffer[0] == "app" else ""
 
     def _oeffne_ziel(self, name: str) -> str:
         """Ist `name` eine gespeicherte Seite ([seiten]), deren Adresse; sonst leer. Der Pförtner prüft sie wie `webseite`."""
@@ -1223,8 +1321,16 @@ class Werkzeuge:
         from .texte import T
         lage = self._tor("key", {"text": "ctrl+v"}, self.haende.lage_fokus, "Bild einfügen", T("aktion.bild_inhalt", b=b, h=h))
         self.halt()
-        self.haende.bild_ablegen(dib)
+        try:  # des Nutzers Inhalt merken; bei Bildern und Dateien geht das nicht, dann bleibt danach dieses Bild darin
+            alt = self._ablage_merken() if hasattr(self.haende, "ablage_lesen") else ("anderes", None)
+        except OSError:
+            alt = ("anderes", None)
+        nummer = self.haende.bild_ablegen(dib)
         self.haende.taste("ctrl+v", 1)
+        if alt[0] in ("text", "leer", "reich"):
+            self._ablage_zurueck_spaeter(nummer, self.ablage_bild_zurueck_s)
+        elif not self._ablage_ausstehend:
+            self._ablage_alt = None
         self._arbeitsziel = "vorn"
         p = lage.prozess.lower()
         if p in self.regeln.enter_sendet or (p in self.regeln.browser and not hat_wort(lage.element, self.regeln.enter_harmlos)):
@@ -1245,7 +1351,7 @@ class Werkzeuge:
             raise FalscheEingabe("Umstellen geht hier nicht")
         if was in ("modell", "weg"):
             self.umgestellt = True  # vor dem Umstellen: auch ein halb gelungenes Umstellen schaltet den Countdown ab
-        return self.einstellen(was, wert), False
+        return self.einstellen(was, wert), False  # das Hauptprogramm zeigt es dem Nutzer (Dirigent.claude_stellt_um)
 
     def _w_schwarm(self, auftrag: str, helfer: int):
         if not 1 <= helfer <= 4:

@@ -1,7 +1,7 @@
 """Was der Dirigent sagt und zeigt, auf Deutsch und Englisch. Die Sprache kommt aus [ohr] sprache (konfig.sprache).
 
 T("schluessel", wert=...) gibt den Satz in der eingestellten Sprache. Jeder Schlüssel hat beide Sprachen mit denselben
-Platzhaltern (tests/test_englisch.py prüft das). Konsole und Protokoll bleiben deutsch.
+Platzhaltern (tests/test_englisch.py prüft das). Die Protokolldatei bleibt deutsch; Konsole und Protokollfenster der App folgen der Sprache (Schlüssel "kon.", nur über T).
 
 uebersetze(text) übersetzt einen fertigen deutschen Satz aus einem anderen Modul (Schwarm, Pförtner-Gründe, Fehlersätze),
 wenn er genau einer Vorlage hier entspricht; sonst bleibt er, wie er ist. So kommen auch Sätze, die nicht über T laufen,
@@ -17,7 +17,7 @@ import string
 _SPRACHE = "de"  # Vorgabe wie bisher; das Hauptprogramm setzt beim Start konfig.sprache(k)
 # Platzhalter, deren Wert selbst ein deutscher Text sein kann (ein Betrag, ein Grund, ein Teilsatz)
 TEILSAETZE = {"aktion", "was", "grund", "wann", "je", "dauer", "betrag", "geschaetzt", "max", "reicht", "text"}
-NUR_T = ("taste.",)  # nur über T, nie über uebersetze: "Rollen" ist eine Taste und eine Aktion auf der Karte
+NUR_T = ("taste.", "kon.")  # nur über T, nie über uebersetze: "Rollen" ist eine Taste und eine Aktion auf der Karte; kon.: Konsole
 
 # Schlüssel: (Deutsch, Englisch). Platzhalter in geschweiften Klammern, in beiden Sprachen dieselben.
 TEXTE: dict[str, tuple[str, str]] = {
@@ -84,6 +84,7 @@ TEXTE: dict[str, tuple[str, str]] = {
                            " That applies to the API and the subscription, the local model doesn't know it."),
     "konto.zweit": ("Ab jetzt mit dem {name}.", "From now on with the {name}."),
     "konto.privat": ("Ab jetzt mit Ihrem privaten Konto.", "From now on with your private account."),
+    "konto.privat_name": ("private Konto", "private account"),
     "konto.schluessel_fehlt": ("Für das {name} fehlt der API-Schlüssel. Die Anleitung steht im Fenster.",
                                "The API key for the {name} is missing. The instructions are in the window."),
     "konto.anmelden": ("Für das {name} muss Claude Code einmal angemeldet werden. Die Anleitung steht im Fenster.",
@@ -169,6 +170,16 @@ TEXTE: dict[str, tuple[str, str]] = {
                         "für Karten, Konten und Passwörter bleiben gesperrt.",
                         "Payment-word block off. Windows with words like Payment in the title are allowed; banks, payment services "
                         "and fields for cards, accounts and passwords stay blocked."),
+    "nur_taste.einstellung": ("Das stelle ich nur mit gehaltener Sprechtaste um, getippt oder im Menü, nicht über {weck}.",
+                              "I only change that with the push-to-talk key held, typed, or in the menu, not through {weck}."),
+    "nur_taste.schliessen": ("Fenster schliesse ich nur mit gehaltener Sprechtaste oder getippt, nicht über {weck}.",
+                             "I only close windows with the push-to-talk key held or typed, not through {weck}."),
+    "nur_taste.beenden": ("Alles beenden geht nur mit gehaltener Sprechtaste, getippt oder im Menü, nicht über {weck}.",
+                          "Quitting everything only works with the push-to-talk key held, typed, or in the menu, not through {weck}."),
+    "claude.api": ("Achtung, Claude hat auf die bezahlte API umgestellt. Ab dem nächsten Auftrag kostet es Guthaben.",
+                   "Heads-up: Claude switched to the paid API. From the next task on it uses credits."),
+    "claude.api_kurz": ("Claude hat auf die bezahlte API umgestellt", "Claude switched to the paid API"),
+    "claude.umgestellt": ("Claude stellt um: {satz}", "Claude is changing a setting: {satz}"),
     "zahlwoerter.nur_taste": ("Die Zahlwörter-Sperre schalte ich nur mit gehaltener Sprechtaste, getippt oder im Menü aus.",
                               "I only switch off the payment-word block with the push-to-talk key held, typed, or in the menu."),
     # -- Schwarm (schwarm.py, schwarm_cli.py): deutsch geschrieben, übersetzt mit uebersetze -----------------------------
@@ -338,7 +349,19 @@ TEXTE: dict[str, tuple[str, str]] = {
                              "The API key is missing. Once: uv run dirigent schluessel anthropic."),
     "hirn.video": ("Der Videomodus ist aus, weil die Figur sich nicht rechtzeitig für das Bild ausblendete. Bitte nochmals.",
                    "Video mode is off, because the figure didn't hide in time for the screenshot. Please try again."),
-    "hirn.schluessel_falsch": ("Der API-Schlüssel wird nicht angenommen.", "The API key is not accepted."),
+    "hirn.schluessel_falsch": ("Der API-Schlüssel wird nicht angenommen. Neu eingeben: Dirigent ausschalten, dann im Menü "
+                               "Einrichten oder in PowerShell uv run dirigent einrichten api.",
+                               "The API key is not accepted. To enter it again: switch Dirigent off, then use Set up in the tray menu, "
+                               "or uv run dirigent setup api in PowerShell."),
+    "lokal.aus": ("Ollama läuft nicht. Installieren: winget install Ollama.Ollama, dann: ollama pull {modell}",
+                  "Ollama is not running. Install it: winget install Ollama.Ollama, then: ollama pull {modell}"),
+    "lokal.modell_fehlt": ("Das Modell fehlt. In PowerShell: ollama pull {modell}", "The model is missing. In PowerShell: ollama pull {modell}"),
+    "lokal.fehler": ("Ollama meldet Fehler {code}: {text}", "Ollama reports error {code}: {text}"),
+    "lokal.langsam": ("Das lokale Modell {modell} antwortet zu langsam, über {s} Sekunden. Vermutlich passt es nicht ganz in die "
+                      "Grafikkarte. Kleiner: ollama pull qwen2.5vl:3b, und in einstellungen.toml lokal_modell auf qwen2.5vl:3b.",
+                      "The local model {modell} answers too slowly, over {s} seconds. It probably does not fit into the GPU. Smaller: "
+                      "ollama pull qwen2.5vl:3b, and set lokal_modell to qwen2.5vl:3b in einstellungen.toml."),
+    "lokal.json": ("Das lokale Modell hat zweimal kein gültiges JSON geliefert.", "The local model returned invalid JSON twice."),
     "hirn.modell_verboten": ("Dieser Schlüssel darf das Modell nicht benutzen.", "This key may not use the model."),
     "hirn.bremst": ("Claude bremst gerade, bitte gleich nochmals.", "Claude is rate limiting right now, please try again in a moment."),
     "hirn.netz": ("Ich erreiche Claude nicht, ist das Internet da?", "I can't reach Claude. Is the internet connection up?"),
@@ -452,6 +475,362 @@ TEXTE: dict[str, tuple[str, str]] = {
     "app.zustand.gestoppt": ("Dirigent: angehalten", "Dirigent: stopped"),
     "app.zustand.aus": ("Dirigent: aus", "Dirigent: off"),
     "app.zustand.hoert": ("Dirigent: hört zu", "Dirigent: listening"),
+    "menue.einrichten": ("Einrichten …", "Set up …"),
+    # -- Sätze anderer Module, die in der Konsole stehen (über uebersetze) ----------------------------------------------
+    "ohr.gpu": ("{modell} auf der Grafikkarte", "{modell} on the GPU"),
+    "ohr.cpu": ("{modell} auf dem Prozessor", "{modell} on the CPU"),
+    "ohr.laedt": ("Lade das Sprachmodell herunter (etwa {gb} GB, nur beim ersten Mal, das kann einige Minuten dauern) ...",
+                  "Downloading speech model (about {gb} GB, first time only, this can take several minutes) ..."),
+    "ohr.gpu_nicht_bereit": ("Grafikkarte nicht bereit ({grund}), nehme den Prozessor", "GPU not ready ({grund}), using the CPU"),
+    "ohr.gpu_geht_nicht": ("Grafikkarte geht nicht ({grund}), nehme den Prozessor", "The GPU does not work ({grund}), using the CPU"),
+    "ohr.stille": ("Taste {dauer} s gehalten, aber das Mikrofon lieferte nur Stille (Spitze {spitze}). Ist das Headset an, und dürfen "
+                   "Desktop-Apps ans Mikrofon (Windows-Einstellungen, Datenschutz und Sicherheit, Mikrofon)? "
+                   "Prüfen: uv run dirigent pruefen mikrofon",
+                   "Key held for {dauer} s, but the microphone delivered only silence (peak {spitze}). Is the headset on, and may "
+                   "desktop apps use the microphone (Windows settings, Privacy & security, Microphone)? "
+                   "Check: uv run dirigent check mic"),
+    "mund.windows_stimme": ("Windows-Stimme (Notlösung)", "Windows voice (fallback)"),
+    "mund.lade": ("Lade {datei} ...", "Downloading {datei} ..."),
+    # -- Konsole: Start, Prüfleiter, Unterbefehle, Bericht, App-Protokoll (nur über T, siehe NUR_T) -----------------------
+    # Die Protokolldatei bleibt deutsch; was Nutzer in der Konsole und im Protokollfenster der App lesen, folgt [ohr] sprache.
+    "kon.art.fertig": ("fertig", "done"),
+    "kon.art.fehler": ("fehler", "error"),
+    "kon.art.grenze": ("grenze", "limit"),
+    "kon.art.abgelehnt": ("abgelehnt", "refused"),
+    "kon.art.gestoppt": ("gestoppt", "stopped"),
+    "kon.nur_schluessel": ("Nur {namen}. (google: Stimme, gemini: Schwarm mit Gemini)", "Only {namen}. (google: voice, gemini: swarm with Gemini)"),
+    "kon.schluessel_eingeben": ("{name}-Schlüssel einfügen (er wird nicht angezeigt) und Enter: ",
+                                "Paste the {name} key (it is not shown) and press Enter: "),
+    "kon.kein_schluessel_form": ("Das sieht nicht nach einem Schlüssel aus. Nichts gespeichert.", "That does not look like a key. Nothing was saved."),
+    "kon.gespeichert": ("Gespeichert im Windows-Tresor unter 'dirigent/{name}'. Löschen: uv run python -c \"import keyring; "
+                        "keyring.delete_password('dirigent','{name}')\"",
+                        "Saved in the Windows Credential Manager as 'dirigent/{name}'. To remove it: uv run python -c \"import keyring; "
+                        "keyring.delete_password('dirigent','{name}')\""),
+    "kon.anleitung": ("Kein Anthropic-API-Schlüssel. Einmal: uv run dirigent schluessel anthropic",
+                      "No Anthropic API key. Once: uv run dirigent key anthropic"),
+    "kon.start_ohne_schluessel": ("Kein API-Schlüssel. Entweder einmal: uv run dirigent schluessel anthropic\nOder ohne Schlüssel mit "
+                                  "Claude Code und Ihrem Abo: in einstellungen.toml unter [gehirn] weg = \"abo\" eintragen (Claude Code "
+                                  "installiert und angemeldet).",
+                                  "No API key. Either once: uv run dirigent key anthropic\nOr without a key, with Claude Code and your own "
+                                  "Claude account: uv run dirigent setup claude-code (sets weg = \"abo\" under [gehirn]; Claude Code installed "
+                                  "and logged in)."),
+    "kon.ohne_api": ("Ohne API-Schlüssel, Weg {weg}. Die API und der Schwarm über die API brauchen ihn: uv run dirigent schluessel anthropic",
+                     "No API key, path {weg}. The API and the swarm over the API need one: uv run dirigent key anthropic"),
+    "kon.taste_geht_nicht": ("Sprechtaste '{taste}' geht nicht. Neu wählen: uv run dirigent taste",
+                             "Push-to-talk key '{taste}' does not work. Choose another: uv run dirigent hotkey"),
+    "kon.konto_schluessel": ("  Für das {name} fehlt der API-Schlüssel: uv run dirigent schluessel {zweit}",
+                             "  The API key for the {name} is missing: uv run dirigent key {zweit}"),
+    "kon.konto_anmelden": ("  {name} für Claude Code einmal anmelden: $env:CLAUDE_CONFIG_DIR=\"$HOME\\.claude-{zweit}\"; claude  (dann /login)",
+                           "  Log in the {name} for Claude Code once: $env:CLAUDE_CONFIG_DIR=\"$HOME\\.claude-{zweit}\"; claude  (then /login)"),
+    "kon.claude_fehlt": ("  Claude Code fehlt. Einmal in PowerShell: irm https://claude.ai/install.ps1 | iex, dann claude starten und anmelden.",
+                         "  Claude Code is missing. Once in PowerShell: irm https://claude.ai/install.ps1 | iex, then start claude and log in."),
+    "kon.schwarm_ohne": ("  (ohne Schlüssel: 'Schwarm übers Abo')", "  (without a key: 'Swarm via subscription')"),
+    "kon.schwarm_ergebnis": ("  [schwarm {art}, {n} Helfer, {s} s, {usd} USD]", "  [swarm {art}, {n} helpers, {s} s, {usd} USD]"),
+    "kon.gemini_paket": ("  Einmal: {befehl}, dann uv run dirigent schluessel gemini", "  Once: {befehl}, then uv run dirigent key gemini"),
+    "kon.gemini_schluessel": ("  Einmal: uv run dirigent schluessel gemini  (Schlüssel aus Google AI Studio)",
+                              "  Once: uv run dirigent key gemini  (key from Google AI Studio)"),
+    "kon.tabelle_fehlt": ("  In einstellungen.toml fehlt [{tabelle}]; die Wahl gilt bis zum Neustart.",
+                          "  einstellungen.toml has no [{tabelle}]; the choice holds until the next start."),
+    "kon.fest": ("  [fest] {satz}", "  [command] {satz}"),
+    "kon.fest_claude": ("  [fest] {text} Claude übernimmt.", "  [command] {text} Claude takes over."),
+    "kon.ergebnis": ("  [{art}, {runden} Runden, {s} s, {rest}] {text}", "  [{art}, {runden} rounds, {s} s, {rest}] {text}"),
+    "kon.tokens": ("{k}k Tokens rein, {aus} raus", "{k}k tokens in, {aus} out"),
+    "kon.abo_gegenwert": ("Abo{konto}, Gegenwert {usd} USD", "subscription{konto}, equivalent {usd} USD"),
+    "kon.lokal_gratis": ("lokal, gratis", "local, free"),
+    "kon.fehler_zeile": ("  [fehler] {satz}", "  [error] {satz}"),
+    "kon.markierung": ("> {text}  [mit Ihrer Markierung]", "> {text}  [with your marking]"),
+    "kon.video_aus": ("  Videomodus aus: Die Bühne hat das Ausblenden vor einem Bildschirmfoto nicht bestätigt ({grund}).",
+                      "  Video mode off: the overlay did not confirm hiding itself before a screenshot ({grund})."),
+    "kon.beende": ("  [fest] Ich beende mich.", "  [command] Quitting."),
+    "kon.beende_alles": ("  [fest] Ich beende mich und die App.", "  [command] Quitting, the tray app too."),
+    "kon.fehler": ("Fehler: {fehler}", "Error: {fehler}"),
+    "kon.admin": ("Bitte nicht als Administrator starten.", "Please do not run it as administrator."),
+    "kon.bereit_tippen": ("Bereit. Aufträge eintippen, leer beendet.", "Ready. Type tasks; an empty line quits."),
+    "kon.immer_modus": (" und auf jeden Satz (Modus immer, 'Nur noch auf {weck}' schaltet zurück)",
+                        " and to every sentence (mode 'always'; 'Only listen for {weck}' switches back)"),
+    "kon.immer_weck": (" und auf '{weck}, ...'", " and to '{weck}, ...'"),
+    "kon.mikrofon": ("Mikrofon: {name}", "Microphone: {name}"),
+    "kon.bereit": ("Bereit. Erkennung: {wie}{mit}. Stimme: {stimme}. Ich höre auf die Taste {taste}{immer}. Hier eintippen geht auch. "
+                   "Strg+C beendet.",
+                   "Ready. Recognition: {wie}{mit}. Voice: {stimme}. I listen to the {taste}{immer}. You can also type here. Ctrl+C quits."),
+    "kon.mitschreiben": (", schreibt beim Sprechen mit", ", transcribes while you speak"),
+    "kon.beendet": ("Beendet.", "Quit."),
+    "kon.einstellungen": ("Einstellungen: {fehler}", "Settings: {fehler}"),
+    "kon.karte": ("  ? Karte: {aktion}", "  ? Card: {aktion}"),
+    "kon.karte_countdown": ("  ? Karte (Countdown {s} s): {aktion}", "  ? Card (countdown {s} s): {aktion}"),
+    "kon.erkennung_fehler": ("Erkennung: {fehler}", "Recognition: {fehler}"),
+    "kon.stimme_fehler": ("Stimme {weg}: {fehler}", "Voice {weg}: {fehler}"),
+    "kon.keine_windows_stimme": ("Stimme: keine Windows-Stimme für '{sprache}' gefunden, spreche mit der Standardstimme",
+                                 "Voice: no Windows voice for '{sprache}' found, speaking with the default voice"),
+    # Hilfe der Kommandozeile (--help)
+    "kon.h.beschreibung": ("Dirigent: den PC per Stimme steuern. Jeder Befehl hat einen deutschen und einen englischen Namen.",
+                           "Dirigent: control the PC by voice. Every command has an English and a German name."),
+    "kon.h.befehl": ("Befehl", "command"),
+    "kon.h.start": ("normal starten", "start normally"),
+    "kon.h.tippen": ("ohne Mikrofon: Aufträge im Fenster eintippen", "without a microphone: type tasks in the window"),
+    "kon.h.debug": ("jeden Schritt, jede Pförtner-Entscheidung und jede Runde im Fenster zeigen",
+                    "show every step, every gatekeeper decision and every round in the window"),
+    "kon.h.pruefen": ("Prüfleiter Stufe für Stufe; ohne Stufe die ersten sechs", "check step by step; without a step the first six"),
+    "kon.h.stufe": ("Stufe: {stufen}", "step: {stufen}"),
+    "kon.h.m_stufe": ("stufe", "step"),
+    "kon.h.m_anzahl": ("anzahl", "number"),
+    "kon.h.schluessel": ("API-Schlüssel sicher im Windows-Tresor ablegen", "store an API key safely in the Windows Credential Manager"),
+    "kon.h.bericht": ("was die letzten Aufträge taten und kosteten", "what the last tasks did and cost"),
+    "kon.h.anzahl": ("Zahl der Aufträge oder 'messung' (seit Stoppuhr an)", "number of tasks, or 'measure' (since stopwatch on)"),
+    "kon.h.taste": ("Sprechtaste wählen (zwei Sekunden halten)", "choose the push-to-talk key (hold it for two seconds)"),
+    "kon.h.einrichten": ("womit er denkt: api (Schlüssel), claude-code (eigenes Claude-Konto) oder local (Ollama)",
+                         "how it thinks: api (key), claude-code (your own Claude account) or local (Ollama)"),
+    "kon.h.deinstallieren": ("Verknüpfungen, Schlüssel und Datenordner entfernen (fragt vorher)",
+                             "remove shortcuts, keys and the data folder (asks first)"),
+    "kon.h.ja": ("ohne Rückfrage", "without asking"),
+    "kon.h.app": ("die App in der Taskleiste starten", "start the tray app"),
+    # Prüfleiter
+    "kon.p.nur_windows": ("Die Prüfleiter läuft nur unter Windows.", "The check runs only on Windows."),
+    "kon.p.system": ("Windows {version}, Python {python}, Administrator: {admin}", "Windows {version}, Python {python}, administrator: {admin}"),
+    "kon.p.admin_ja": ("JA, bitte normal starten", "YES, please start it normally"),
+    "kon.p.admin_nein": ("nein, gut", "no, good"),
+    "kon.p.schirm": ("Bildschirm {i}: {b}x{h} bei ({l},{o}), Bild für Claude {bb}x{bh}", "Screen {i}: {b}x{h} at ({l},{o}), image for Claude {bb}x{bh}"),
+    "kon.p.fenster": ("Fenster: {n}, vorn: {titel}", "Windows: {n}, in front: {titel}"),
+    "kon.p.taste": ("Taste {taste} gedrückt: {gedrueckt} (erwartet: False)", "Key {taste} pressed: {gedrueckt} (expected: False)"),
+    "kon.p.bild": ("Bild {b}x{h}, {kb} KB, {s} s: {pfad}", "Image {b}x{h}, {kb} KB, {s} s: {pfad}"),
+    "kon.p.bild_oeffnen": ("Öffnen Sie es: Stimmt der Ausschnitt? Gesperrte Fenster (z.B. ein Passwort-Manager) sollten schwarz sein.",
+                           "Open it: is the area right? Blocked windows (for example a password manager) should be black."),
+    "kon.p.buehne": ("Jetzt sollte die Figur unten rechts erscheinen, zur Mitte fliegen und einen Kreis zeichnen. Klicken Sie währenddessen "
+                     "irgendwohin: Das muss durchgehen.",
+                     "Now the figure should appear at the bottom right, fly to the middle and draw a circle. Click anywhere meanwhile: "
+                     "the click must go through."),
+    "kon.p.buehne_wort": ("Hallo, das ist ein Test.", "Hello, this is a test."),
+    "kon.p.buehne_hier": ("Hier", "Here"),
+    "kon.p.buehne_bild": ("Bild während der Zeichnung: {pfad}. Darauf sollten Figur und Kreis FEHLEN (Claude sieht sie nicht).",
+                          "Image during the drawing: {pfad}. Figure and circle should be MISSING on it (Claude does not see them)."),
+    "kon.p.mikro_zu": ("  {name}: lässt sich nicht öffnen ({fehler})", "  {name}: cannot be opened ({fehler})"),
+    "kon.p.mikro_sprechen": ("Jetzt fünf Sekunden lang normal sprechen, so wie später mit dem Dirigenten ...",
+                             "Now speak normally for five seconds, as you will later with Dirigent ..."),
+    "kon.p.mikro_still": ("Kein Mikrofon hat Sprache gehört. Ist das richtige eingesteckt und nicht stumm? Dann nochmals.",
+                          "No microphone heard speech. Is the right one plugged in and not muted? Then try again."),
+    "kon.p.mikro_eingetragen": ("Am lautesten: {name}. Eingetragen in einstellungen.toml: mikrofon = \"{kurz}\"",
+                                "Loudest: {name}. Written to einstellungen.toml: mikrofon = \"{kurz}\""),
+    "kon.p.mikro_eintragen": ("Am lautesten: {name}. Bitte in einstellungen.toml unter [ohr] eintragen: mikrofon = \"{kurz}\"",
+                              "Loudest: {name}. Please add under [ohr] in einstellungen.toml: mikrofon = \"{kurz}\""),
+    "kon.p.geladen": ("Geladen in {s} s: {wie}.", "Loaded in {s} s: {wie}."),
+    "kon.p.enter_sagen": ("Enter drücken und sofort sagen: '{satz}' ", "Press Enter and say right away: '{satz}' "),
+    "kon.p.aufnahme": ("Aufnahme läuft, 6 Sekunden ...", "Recording, 6 seconds ..."),
+    "kon.p.aufnahme_fertig": ("Aufnahme fertig.", "Recording done."),
+    "kon.p.erkannt": ("Erkannt in {s} s: {text}", "Recognized in {s} s: {text}"),
+    "kon.p.gross_vergleich": ("Zum Vergleich das grosse Modell auf dem Prozessor (beim ersten Mal rund 1.6 GB laden) ...",
+                              "For comparison, the large model on the CPU (about 1.6 GB to download the first time) ..."),
+    "kon.p.gross_erkannt": ("Gross erkannt in {s} s: {text}", "Large model recognized in {s} s: {text}"),
+    "kon.p.gross_frage": ("Das grosse Modell ab jetzt nehmen? (j/n) ", "Use the large model from now on? (y/n) "),
+    "kon.p.eingetragen": ("Eingetragen. Gilt beim nächsten Start.", "Saved. Applies from the next start."),
+    "kon.p.piper_keine": ("Piper: keine Stimme für '{sprache}' eingestellt ([mund] piper = \"{name}\"). Ohne Google-Schlüssel spricht die "
+                          "Windows-Stimme.",
+                          "Piper: no voice set for '{sprache}' ([mund] piper = \"{name}\"). Without a Google key the Windows voice speaks."),
+    "kon.p.piper_fehlt": ("Piper ist nicht installiert (uv sync --extra piper). Ohne Google-Schlüssel spricht dann die Windows-Stimme.",
+                          "Piper is not installed (uv sync --extra piper). Without a Google key the Windows voice speaks."),
+    "kon.p.piper_kaputt": ("Piper-Stimme liess sich nicht laden ({fehler}). Weiter mit der nächsten Stimme.",
+                           "The Piper voice could not be loaded ({fehler}). Going on with the next voice."),
+    "kon.p.stimme": ("Stimme: {name}. Hören Sie zu ...", "Voice: {name}. Listen ..."),
+    "kon.p.kein_schluessel_noetig": ("Kein API-Schlüssel; mit [gehirn] weg = \"{weg}\" nicht nötig. Für die API und den Schwarm über die "
+                                     "API: uv run dirigent schluessel anthropic",
+                                     "No API key; not needed with [gehirn] weg = \"{weg}\". For the API and the swarm over the API: "
+                                     "uv run dirigent key anthropic"),
+    "kon.p.kein_schluessel": ("Kein Schlüssel. uv run dirigent schluessel anthropic (oder ohne Schlüssel: [gehirn] weg = \"abo\" mit Claude "
+                              "Code)", "No key. uv run dirigent key anthropic (or without a key: uv run dirigent setup claude-code)"),
+    "kon.p.schluessel_gilt": ("Schlüssel gilt. {n} Modelle, {modell} {da}.", "Key works. {n} models, {modell} {da}."),
+    "kon.p.dabei": ("dabei", "available"),
+    "kon.p.fehlt": ("FEHLT", "MISSING"),
+    "kon.p.google": ("Google-Schlüssel für die Stimme: {wert}", "Google key for the voice: {wert}"),
+    "kon.p.google_da": ("da", "present"),
+    "kon.p.google_keiner": ("keiner, dann spricht die Windows-Stimme", "none, so the Windows voice speaks"),
+    "kon.p.uia": ("Fünf Sekunden: Zeiger auf einen Knopf halten (z.B. 'Senden' in Gmail, nicht klicken) ...",
+                  "Five seconds: hold the pointer over a button (for example 'Send' in Gmail, do not click) ..."),
+    "kon.p.unter_zeiger": ("Unter dem Zeiger: {lage}", "Under the pointer: {lage}"),
+    "kon.p.im_fokus": ("Im Fokus: {lage}", "In focus: {lage}"),
+    "kon.p.probe": ("{s} s, stop_reason {grund}, Modell {modell}", "{s} s, stop_reason {grund}, model {modell}"),
+    "kon.p.werkzeug": ("  Werkzeug {name} (toolset {toolset}): {eingabe}", "  Tool {name} (toolset {toolset}): {eingabe}"),
+    "kon.p.ganze_antwort": ("Ganze Antwort: {pfad}. Diese Zeilen zeigen, wie die Werkzeuge wirklich heissen.",
+                            "Full answer: {pfad}. These lines show what the tools are really called."),
+    "kon.p.rechner_karte": ("Zeigt er eine Karte, tippen Sie hier abschicken oder verwerfen und Enter.",
+                            "If it shows a card, type send it or discard here and press Enter."),
+    "kon.p.rechner_satz": ("Öffne den Rechner und rechne 12 mal 12. Sag mir das Ergebnis.",
+                           "Open the calculator and compute 12 times 12. Tell me the result."),
+    "kon.p.gesamtzeit": ("Gesamtzeit {s} s. Ergebnis oben; Protokoll in {pfad}", "Total time {s} s. Result above; log in {pfad}"),
+    "kon.p.unbekannt": ("Unbekannte Stufe. Stufen: {stufen}", "Unknown step. Steps: {stufen}"),
+    "kon.p.nicht_bestanden": ("Stufe {stufe} nicht bestanden. Hier anhalten und die Ausgabe oben lesen.",
+                              "Step {stufe} failed. Stop here and read the output above."),
+    "kon.p.durch": ("\nDie ersten Stufen sind durch. Weiter einzeln: {weiter}.", "\nThe first steps passed. Next, one at a time: {weiter}."),
+    "kon.p.weiter": ("stimme, uia, probe (etwa 3 Rappen), rechner (etwa 10 bis 30 Rappen)",
+                     "voice, uia, probe (about 3 cents), calculator (about 10 to 30 cents)"),
+    # Sprechtaste wählen
+    "kon.t.nur_windows": ("Geht nur unter Windows.", "Works only on Windows."),
+    "kon.t.halten": ("Halten Sie jetzt zwei Sekunden die Taste, die Sprechtaste sein soll. Vorschlag: die rechte Umschalttaste.",
+                     "Now hold the key you want as push-to-talk for two seconds. Suggestion: the right Shift key."),
+    "kon.t.moeglich": ("Möglich: {namen}", "Possible: {namen}"),
+    "kon.t.klemmt": ("Klemmt gerade: {namen}", "Stuck right now: {namen}"),
+    "kon.t.ist_jetzt": ("Sprechtaste ist jetzt: {name}. Neu starten mit: uv run dirigent start",
+                        "Push-to-talk is now: {name}. Restart with: uv run dirigent start"),
+    "kon.t.keine": ("Keine passende Taste erkannt. Nochmals: uv run dirigent taste", "No suitable key detected. Again: uv run dirigent hotkey"),
+    # Bericht
+    "kon.b.kein_protokoll": ("Noch kein Protokoll.", "No log yet."),
+    "kon.b.gebrauch": ("bericht [Zahl] oder bericht messung", "report [number] or report measure"),
+    "kon.b.kostenbuch_leer": ("Kostenbuch leer.", "Cost book empty."),
+    "kon.b.kosten": ("Kosten heute {heute} USD, diesen Monat {monat} USD (Schätzung des Programms, massgebend ist die Console).",
+                     "Cost today {heute} USD, this month {monat} USD (the program's estimate; the Anthropic Console is what counts)."),
+    "kon.b.r.modell_s": ("Warten auf Claude", "Waiting for Claude"),
+    "kon.b.r.aktionen_s": ("Aktionen", "Actions"),
+    "kon.b.r.bild_s": ("Bildschirmfotos", "Screenshots"),
+    "kon.b.r.ruhe_s": ("Warten auf Ruhe", "Waiting for a still screen"),
+    "kon.b.r.warten_s": ("Warten auf Fenster und Seiten", "Waiting for windows and pages"),
+    "kon.b.r.karte_s": ("Ihre Karte", "Your card"),
+    "kon.b.r.rest_s": ("Rest", "Rest"),
+    "kon.b.erste_antwort": (" (bis zur ersten Antwort {s} s)", " (until the first answer {s} s)"),
+    "kon.b.tippen": (" (davon Tippen {s} s", " (of which typing {s} s"),
+    "kon.b.fokus": (", Feld prüfen {s} s", ", checking the field {s} s"),
+    "kon.b.zeit": ("Zeit {s} s: {teile}. Am meisten: {meist}.", "Time {s} s: {teile}. Most: {meist}."),
+    "kon.b.abo_start": (" Auf dem Abo darin {s} s Start von Claude Code.", " On the subscription, {s} s of that was starting Claude Code."),
+    "kon.b.vorgewaermt": (" Claude Code war vorgewärmt.", " Claude Code was pre-warmed."),
+    "kon.b.mit_bild": (" Das erste Bild ging mit dem Auftrag.", " The first image went with the request."),
+    "kon.b.erstes_werkzeug": (" Erstes Werkzeug: {name}.", " First tool: {name}."),
+    "kon.b.vorn": ("Vom Satzende bis zur ersten Aktion {s} s", "From the end of the sentence to the first action {s} s"),
+    "kon.b.vorn_antwort": (" (bis zur ersten Antwort von Claude {s} s)", " (to Claude's first answer {s} s)"),
+    "kon.m.keine": ("Keine Messung: Im Protokoll fehlt \"Stoppuhr an\". Zuerst sagen: Stoppuhr an.",
+                    "No measurement: the log has no \"stopwatch on\". First say: stopwatch on."),
+    "kon.m.kopf_zeit": ("Messung seit Stoppuhr an ({zeit})", "Measurement since stopwatch on ({zeit})"),
+    "kon.m.kopf": ("Messung seit Stoppuhr an", "Measurement since stopwatch on"),
+    "kon.m.noch_keiner": ("{kopf}: noch kein Auftrag.", "{kopf}: no task yet."),
+    "kon.m.anzahl": ("{kopf}: {n} Aufträge, {fertig} fertig.", "{kopf}: {n} tasks, {fertig} done."),
+    "kon.m.median": ("Vom Satzende bis zur ersten Aktion: Median {median} s ({n} Werte, kürzester {min} s, längster {max} s).",
+                     "From the end of the sentence to the first action: median {median} s ({n} values, fastest {min} s, slowest {max} s)."),
+    "kon.m.kein_wert": ("Vom Satzende bis zur ersten Aktion: kein Wert (getippte Aufträge haben kein Satzende).",
+                        "From the end of the sentence to the first action: no value (typed tasks have no end of sentence)."),
+    "kon.m.api": ("Kosten je Auftrag über die API (gebucht): im Schnitt {schnitt} USD, Median {median} USD, zusammen {summe} USD ({n} Aufträge).",
+                  "Cost per task over the API (charged): average {schnitt} USD, median {median} USD, total {summe} USD ({n} tasks)."),
+    "kon.m.abo": ("Abo: kein Geld, Gegenwert laut Claude Code (was es über die API gekostet hätte): im Schnitt {schnitt} USD, Median "
+                  "{median} USD ({n} Aufträge).",
+                  "Subscription: no money, equivalent according to Claude Code (what it would have cost over the API): average {schnitt} USD, "
+                  "median {median} USD ({n} tasks)."),
+    "kon.m.lokal": ("Lokal: {n} Aufträge, gratis.", "Local: {n} tasks, free."),
+    "kon.m.zeile": ("  {nr}. {art}, bis zur ersten Aktion {bis}, gesamt {s} s, {weg}, {geld}",
+                    "  {nr}. {art}, to the first action {bis}, total {s} s, {weg}, {geld}"),
+    "kon.m.gegenwert": ("Gegenwert {usd} USD", "equivalent {usd} USD"),
+    "kon.m.gratis": ("gratis", "free"),
+    "kon.m.ohne_angabe": ("ohne Angabe", "not reported"),
+    "kon.m.ohne_satzende": ("ohne Satzende", "no end of sentence"),
+    # Protokollfenster der App
+    "kon.app.titel": ("Dirigent: Protokoll", "Dirigent: log"),
+    "kon.app.suchen": ("Suchen (Enter: nächster Treffer)", "Search (Enter: next match)"),
+    "kon.app.stand_lesen": ("Stand wird gelesen …", "Reading the state …"),
+    "kon.app.start_fehler": ("Start scheiterte: {fehler}", "Start failed: {fehler}"),
+    "kon.app.beendet": ("--- Dirigent beendet (Code {code})", "--- Dirigent ended (code {code})"),
+    "kon.app.auf_befehl": (" auf Ihren Befehl", " on your command"),
+    "kon.app.einrichtung": (" (Einrichtung fehlt)", " (setup needed)"),
+    "kon.app.senden_fehler": ("Senden scheiterte: {fehler}", "Sending failed: {fehler}"),
+    "kon.app.fehler_code": ("Fehler: Code {code}.", "Error: code {code}."),
+    "kon.app.autostart_fehler": ("Autostart scheiterte: {fehler}", "Autostart failed: {fehler}"),
+    "kon.app.angelegt": ("Angelegt: {pfad}", "Created: {pfad}"),
+    "kon.app.symbol": ("Jetzt den Dirigenten über das Symbol auf dem Desktop oder im Startmenü starten.",
+                       "Now start Dirigent with the icon on the desktop or in the Start menu."),
+    "kon.app.laeuft_schon": ("Er läuft schon. Umstellen im Menü unter Weg, oder zuerst Ausschalten.",
+                             "It is already running. Switch in the menu under Path, or switch it off first."),
+    "kon.app.grund": (" (Grund steht in der Zeile darüber)", " (see the line above)"),
+    "kon.mikrofon_gesperrt": ("Kein Mikrofon: Windows gibt keines frei ({fehler}). Einstellungen, Datenschutz und Sicherheit, Mikrofon: "
+                              "\"Mikrofonzugriff\" und \"Desktop-Apps den Zugriff auf Ihr Mikrofon erlauben\" einschalten, das Mikrofon "
+                              "anstecken, dann neu starten. Ohne Mikrofon: uv run dirigent start --tippen",
+                              "No microphone: Windows does not provide one ({fehler}). Settings, Privacy & security, Microphone: turn on "
+                              "\"Microphone access\" and \"Let desktop apps access your microphone\", plug the microphone in, then start again. "
+                              "Without a microphone: uv run dirigent start --type"),
+    "blase.kein_mikrofon": ("Kein Mikrofon. Windows-Einstellungen, Datenschutz, Mikrofon.",
+                            "No microphone. Windows settings, Privacy & security, Microphone."),
+    "kon.app.nicht_eingerichtet": ("Noch nicht eingerichtet. Im Menü: Einrichten …", "Not set up yet. In the tray menu: Set up …"),
+    # Erster Start und "einrichten" (dirigent/einrichten.py): womit er denkt
+    "kon.ein.titel": ("Dirigent einrichten", "Set up Dirigent"),
+    "kon.ein.grund_api": ("Kein Anthropic-API-Schlüssel gefunden ([gehirn] weg = \"api\").",
+                          "No Anthropic API key found ([gehirn] weg = \"api\")."),
+    "kon.ein.grund_zweit": ("Für das {name} fehlt der API-Schlüssel {zweit}. Ihr privater Schlüssel wird nie still dafür benutzt. Hier "
+                            "den Schlüssel dieses Kontos eingeben, oder in einstellungen.toml unter [gehirn] konto = \"privat\" eintragen.",
+                            "The API key {zweit} for the {name} is missing. Your private key is never used for it silently. Enter the key "
+                            "of that account here, or set konto = \"privat\" under [gehirn] in einstellungen.toml."),
+    "kon.ein.schluessel_falsch": ("Anthropic nimmt diesen Schlüssel nicht an (falsch oder gelöscht). Nichts gespeichert, bitte nochmals "
+                                  "einfügen (einmal Strg+V, er wird nicht angezeigt).",
+                                  "Anthropic does not accept this key (wrong or deleted). Nothing was saved, please paste it again (Ctrl+V "
+                                  "once, it is not shown)."),
+    "kon.ein.api_ungeprueft": (" Ausprobieren ging gerade nicht (kein Internet?).", " It could not be tried right now (no internet?)."),
+    "kon.ein.api_neu": ("Es liegt schon ein Schlüssel ({name}) im Tresor. Enter behält ihn, oder einen neuen einfügen (er wird nicht "
+                        "angezeigt): ",
+                        "There is already a key ({name}) in the Credential Manager. Press Enter to keep it, or paste a new one (it is not "
+                        "shown): "),
+    "kon.ein.claude_stumm": ("Claude Code ist da, startet aber nicht (claude --version gab einen Fehler). In PowerShell einmal claude "
+                             "starten und nachsehen, oder neu installieren: irm https://claude.ai/install.ps1 | iex",
+                             "Claude Code is there but does not start (claude --version failed). Run claude once in PowerShell to see why, "
+                             "or install it again: irm https://claude.ai/install.ps1 | iex"),
+    "kon.ein.ollama_aus": ("Ollama antwortet nicht. Installieren: winget install Ollama.Ollama, starten, dann in PowerShell: ollama pull "
+                           "{modell}. Danach nochmals 3 wählen (oder: uv run dirigent einrichten local).",
+                           "Ollama does not answer. Install it: winget install Ollama.Ollama, start it, then in PowerShell: ollama pull "
+                           "{modell}. Then choose 3 again (or: uv run dirigent setup local)."),
+    "kon.ein.ollama_modell": ("Ollama läuft, aber das Modell {modell} fehlt. In PowerShell: ollama pull {modell}. Danach nochmals 3 wählen "
+                              "(oder: uv run dirigent einrichten local).",
+                              "Ollama is running, but the model {modell} is missing. In PowerShell: ollama pull {modell}. Then choose 3 again "
+                              "(or: uv run dirigent setup local)."),
+    "kon.ein.grund_abo": ("Claude Code nicht gefunden ([gehirn] weg = \"abo\").", "Claude Code was not found ([gehirn] weg = \"abo\")."),
+    "kon.ein.frage": ("Womit soll der Dirigent denken?", "How should Dirigent think?"),
+    "kon.ein.1": ("[1] Anthropic-API-Schlüssel (bezahlt je Auftrag, Schlüssel von console.anthropic.com)",
+                  "[1] Anthropic API key (pay per use, key from console.anthropic.com)"),
+    "kon.ein.2": ("[2] Claude Code mit Ihrem eigenen Claude-Konto (Sie installieren es und melden sich selbst an)",
+                  "[2] Claude Code with your own Claude account (you install it and log in yourself)"),
+    "kon.ein.3": ("[3] Lokales Modell über Ollama (gratis, viel schwächer)", "[3] Local model via Ollama (free, much weaker)"),
+    "kon.ein.q": ("[q] Beenden", "[q] Quit"),
+    "kon.ein.eingabe": ("Wahl (1, 2, 3 oder q): ", "Choice (1, 2, 3 or q): "),
+    "kon.ein.nochmals": ("Bitte 1, 2, 3 oder q.", "Please type 1, 2, 3 or q."),
+    "kon.ein.tresor_fehler": ("Der Windows-Tresor nahm den Schlüssel nicht an ({fehler}). Nichts gespeichert.",
+                              "The Windows Credential Manager did not take the key ({fehler}). Nothing was saved."),
+    "kon.ein.api_fertig": ("Schlüssel gespeichert (Windows-Tresor, 'dirigent/{name}'). Weg: API.",
+                           "Key saved (Windows Credential Manager, 'dirigent/{name}'). Path: API."),
+    "kon.ein.api_da": ("Der Schlüssel liegt schon im Windows-Tresor. Weg: API.", "The key is already in the Windows Credential Manager. Path: API."),
+    "kon.ein.api_ohne_konsole": ("Kein Schlüssel im Windows-Tresor. In einem PowerShell-Fenster: uv run dirigent schluessel anthropic",
+                                 "No key in the Windows Credential Manager. In a PowerShell window: uv run dirigent key anthropic"),
+    "kon.ein.claude_fehlt": ("Claude Code ist nicht installiert (das Programm claude wurde nicht gefunden). Einmal in PowerShell: "
+                             "irm https://claude.ai/install.ps1 | iex\nDann einmal claude starten und sich anmelden, danach den Dirigenten "
+                             "neu starten und 2 wählen (oder: uv run dirigent einrichten claude-code).",
+                             "Claude Code is not installed (the program claude was not found). Once in PowerShell: "
+                             "irm https://claude.ai/install.ps1 | iex\nThen start claude once and log in, then start Dirigent again and "
+                             "choose 2 (or: uv run dirigent setup claude-code)."),
+    "kon.ein.abo_fertig": ("Claude Code gefunden. Weg: Claude Code mit Ihrer eigenen Anmeldung ([gehirn] weg = \"abo\"). Falls noch nicht "
+                           "geschehen: einmal claude starten und anmelden. Ob diese Nutzung Ihres Abos erlaubt ist, regeln die Bedingungen von "
+                           "Anthropic für Claude Code.",
+                           "Claude Code found. Path: Claude Code with your own login ([gehirn] weg = \"abo\"). If you have not yet: start "
+                           "claude once and log in. Whether using your subscription this way is allowed is decided by Anthropic's terms for "
+                           "Claude Code."),
+    "kon.ein.lokal_fertig": ("Ollama läuft mit {modell}. Weg: lokal ([gehirn] weg = \"lokal\"). Viel schwächer und langsamer als Claude.",
+                             "Ollama is running with {modell}. Path: local ([gehirn] weg = \"lokal\"). Much weaker and slower than Claude."),
+    "kon.ein.ohne_konsole": ("Einrichtung fehlt: {grund} Wählen Sie in der App (Menü: Einrichten …) oder in PowerShell im Programmordner: "
+                             "uv run dirigent einrichten api (oder claude-code, local).",
+                             "Setup needed: {grund} Choose in the tray app (menu: Set up …) or in PowerShell in the program folder: "
+                             "uv run dirigent setup api (or claude-code, local)."),
+    "kon.ein.abgebrochen": ("Nichts eingerichtet. Später: uv run dirigent einrichten api (oder claude-code, local).",
+                            "Nothing was set up. Later: uv run dirigent setup api (or claude-code, local)."),
+    # "deinstallieren": Verknüpfungen, Tresor, Datenordner
+    "kon.u.plan": ("Das entfernt: die Verknüpfungen 'Dirigent' (Desktop, Startmenü, Autostart), die Schlüssel des Dirigenten im "
+                   "Windows-Tresor ({namen}) und den Datenordner {daten} (Protokoll, Kostenbuch, Einstellungen der App). Der Programmordner "
+                   "{ordner} bleibt; den Befehl dafür zeigt es am Ende.",
+                   "This removes: the 'Dirigent' shortcuts (desktop, Start menu, autostart), the keys of Dirigent in the Windows Credential "
+                   "Manager ({namen}) and the data folder {daten} (log, cost book, tray app settings). The program folder {ordner} stays; "
+                   "the command for it is shown at the end."),
+    "kon.u.app_zu": ("Zuerst die App ganz beenden (Symbol in der Taskleiste, Beenden), sonst bleiben Dateien im Datenordner offen.",
+                     "First quit the tray app completely (taskbar icon, Quit), otherwise files in the data folder stay open."),
+    "kon.u.frage": ("Jetzt entfernen? (ja/nein) ", "Remove now? (yes/no) "),
+    "kon.u.nichts": ("Nichts entfernt. Ohne Rückfrage: uv run dirigent deinstallieren --ja", "Nothing was removed. Without asking: uv run dirigent uninstall --yes"),
+    "kon.u.verknuepfung": ("Verknüpfung {ordner}: {ergebnis}", "Shortcut {ordner}: {ergebnis}"),
+    "kon.u.entfernt": ("entfernt", "removed"),
+    "kon.u.war_nicht_da": ("war nicht da", "was not there"),
+    "kon.u.schluessel": ("Windows-Tresor: entfernt {namen}", "Credential Manager: removed {namen}"),
+    "kon.u.keine_schluessel": ("Windows-Tresor: keine Schlüssel des Dirigenten gefunden", "Credential Manager: no keys of Dirigent found"),
+    "kon.u.daten": ("Datenordner entfernt: {pfad}", "Data folder removed: {pfad}"),
+    "kon.u.daten_fehler": ("Datenordner nicht ganz entfernt ({fehler}): {pfad}", "Data folder not completely removed ({fehler}): {pfad}"),
+    "kon.u.zum_schluss": ("Zum Schluss den Programmordner selbst entfernen (dieser Prozess kann seinen eigenen Ordner nicht löschen), in "
+                          "einem neuen PowerShell-Fenster:",
+                          "Finally remove the program folder yourself (this process cannot delete its own folder), in a new PowerShell window:"),
+    "kon.u.geteilt": ("Nur wenn kein anderes Programm sie braucht (Chromium von Playwright, das Whisper-Modell):",
+                      "Only if no other program needs them (Chromium from Playwright, the Whisper model):"),
 }
 
 

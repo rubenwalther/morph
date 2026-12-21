@@ -1,9 +1,15 @@
-"""Dirigent starten und prüfen.
+"""Dirigent starten und prüfen. Jeder Unterbefehl hat einen deutschen und einen englischen Namen (beide gelten).
 
-  uv run dirigent start                 normal starten
-  uv run dirigent start --tippen        ohne Mikrofon: Aufträge im Fenster eintippen
-  uv run dirigent schluessel anthropic  API-Schlüssel sicher im Windows-Tresor ablegen (auch: google)
-  uv run dirigent pruefen [stufe]       Prüfleiter, siehe README
+  uv run dirigent start                       normal starten
+  uv run dirigent start --tippen              ohne Mikrofon: Aufträge im Fenster eintippen
+  uv run dirigent schluessel anthropic        API-Schlüssel sicher im Windows-Tresor ablegen (auch: google); englisch: key
+  uv run dirigent pruefen [stufe]             Prüfleiter, siehe README; englisch: check
+  uv run dirigent einrichten api|claude-code|local   womit er denkt; englisch: setup
+  uv run dirigent bericht [n|messung]         englisch: report [n|measure]
+  uv run dirigent taste                       Sprechtaste wählen; englisch: hotkey
+  uv run dirigent deinstallieren              Verknüpfungen, Schlüssel und Datenordner entfernen; englisch: uninstall
+
+Was in der Konsole steht, folgt [ohr] sprache (texte.T, Schlüssel "kon."); die Protokolldatei bleibt deutsch.
 """
 from __future__ import annotations
 
@@ -15,8 +21,10 @@ import sys
 import threading
 import time
 
+from . import einrichten
 from . import konfig as konfigmodul
 from .texte import TEXTE, T, uebersetze
+from .texte import setze as texte_setzen
 from .texte import sprache as texte_sprache
 
 # Freigaben der Helfer des Schwarms: Countdown von 1 Sekunde statt wartender Karte, mit jedem Modell (die
@@ -29,6 +37,30 @@ FRUEH_STOPP_GILT_S = 5.0  # kam "Stopp" schon aus dem Mitgeschriebenen, löst di
 ZWEIT = f"anthropic_{konfigmodul.ZWEITKONTO}"  # API-Schlüssel des zweiten Kontos im Tresor
 SCHLUESSEL = ("anthropic", ZWEIT, "google", "gemini")  # gemini: Gemini-API für den Schwarm; google: nur die Stimme
 STUFEN = ("system", "bild", "buehne", "mikrofon", "erkennung", "schluessel", "stimme", "uia", "probe", "rechner")
+# Englische Namen der Stufen ("check mic"); die deutschen gelten weiter
+STUFEN_EN = {"system": "system", "bild": "screenshot", "buehne": "overlay", "mikrofon": "mic", "erkennung": "recognition",
+             "schluessel": "key", "stimme": "voice", "uia": "uia", "probe": "probe", "rechner": "calculator"}
+STUFEN_AUCH = {"microphone": "mikrofon", "all": "alle", "alle": "alle"}  # weitere Namen, die auch gelten
+# Unterbefehle: (deutsch, englisch); in der Hilfe steht der Name der eingestellten Sprache zuerst, der andere in Klammern
+BEFEHLE = {"start": ("start", "start"), "pruefen": ("pruefen", "check"), "schluessel": ("schluessel", "key"),
+           "einrichten": ("einrichten", "setup"), "bericht": ("bericht", "report"), "taste": ("taste", "hotkey"),
+           "deinstallieren": ("deinstallieren", "uninstall"), "app": ("app", "app")}
+EXIT_EINRICHTEN = einrichten.EXIT_EINRICHTEN  # 12: Einrichtung fehlt, die App fragt statt neu zu starten
+EXIT_GRUND = einrichten.EXIT_GRUND  # 13: kann hier nicht laufen (Mikrofon, Administrator), die App zeigt den Grund und bleibt aus
+
+
+def stufe_deutsch(name: str) -> str | None:
+    """Name einer Stufe, deutsch oder englisch, als deutscher Name aus STUFEN (oder "alle"); None, wenn es sie nicht gibt."""
+    n = str(name or "").strip().lower()
+    if n in STUFEN:
+        return n
+    n = STUFEN_AUCH.get(n) or next((de for de, en in STUFEN_EN.items() if en == n), None)
+    return n if n == "alle" or n in STUFEN else None
+
+
+def stufe_name(stufe: str) -> str:
+    """Die Stufe in der eingestellten Sprache, für Überschriften und Listen."""
+    return STUFEN_EN.get(stufe, stufe) if texte_sprache() == "en" else stufe
 
 
 def sag(text: str) -> None:
@@ -45,28 +77,35 @@ def schluessel_holen(name: str) -> str | None:
     return keyring.get_password("dirigent", name)
 
 
-def schluessel_setzen(name: str) -> int:
-    import keyring
+def schluessel_setzen(name: str, geheim=None, setzen=None) -> int:
     if name not in SCHLUESSEL:
-        sag("Nur " + ", ".join(f"'{n}'" for n in SCHLUESSEL) + ". (google: Stimme, gemini: Schwarm mit Gemini)")
+        sag(T("kon.nur_schluessel", namen=", ".join(f"'{n}'" for n in SCHLUESSEL)))
         return 2
-    wert = getpass.getpass(f"{name}-Schlüssel einfügen (er wird nicht angezeigt) und Enter: ").strip()
-    if len(wert) < 20 or any(z.isspace() for z in wert):
-        sag("Das sieht nicht nach einem Schlüssel aus. Nichts gespeichert.")
+    try:
+        wert = einrichten.schluessel_form((geheim or getpass.getpass)(T("kon.schluessel_eingeben", name=name)))
+    except (EOFError, KeyboardInterrupt):
+        wert = None
+    if not wert:
+        sag(T("kon.kein_schluessel_form"))
         return 1
-    keyring.set_password("dirigent", name, wert)
-    sag(f"Gespeichert im Windows-Tresor unter 'dirigent/{name}'. Löschen: uv run python -c \"import keyring; keyring.delete_password('dirigent','{name}')\"")
+    (setzen or einrichten.tresor_setzen)(name, wert)
+    sag(T("kon.gespeichert", name=name))
     return 0
 
 
-SCHLUESSEL_ANLEITUNG = "Kein Anthropic-API-Schlüssel. Einmal: uv run dirigent schluessel anthropic"
+def schluessel_anleitung(k=None) -> str:
+    """Der Satz, wenn der Anthropic-Schlüssel fehlt, in der eingestellten Sprache (bei jedem Aufruf neu, nie beim Import). Für
+    das zweite Konto nennt er dessen Schlüssel."""
+    if k is not None and einrichten.schluessel_name(k) == ZWEIT:
+        return T("kon.konto_schluessel", name=konfigmodul.zweitkonto_name(texte_sprache()), zweit=ZWEIT).strip()
+    return T("kon.anleitung")
 
 
 def baue_klient(k):
-    """Der Anthropic-Klient für den API-Weg und den Schwarm über die API; None, wenn im Tresor kein Schlüssel liegt."""
+    """Der Anthropic-Klient für den API-Weg und den Schwarm über die API; None, wenn im Tresor kein Schlüssel für das gewählte
+    Konto liegt. Fehlt der des zweiten Kontos, nimmt er nie still den privaten."""
     import anthropic
-    konto = k["gehirn"].get("konto", "privat")
-    schluessel = schluessel_holen(ZWEIT if konto == konfigmodul.ZWEITKONTO else "anthropic") or schluessel_holen("anthropic")
+    schluessel = schluessel_holen(einrichten.schluessel_name(k))
     return anthropic.Anthropic(api_key=schluessel, max_retries=2, timeout=90) if schluessel else None
 
 
@@ -75,10 +114,19 @@ def start_klient(k):
     beiden Auswegen."""
     klient = baue_klient(k)
     if klient is None and k["gehirn"].get("weg", "api") not in ("abo", "lokal"):
-        raise SystemExit("Kein API-Schlüssel. Entweder einmal: uv run dirigent schluessel anthropic\n"
-                         "Oder ohne Schlüssel mit Claude Code und Ihrem Abo: in einstellungen.toml unter [gehirn] "
-                         "weg = \"abo\" eintragen (Claude Code installiert und angemeldet).")
+        raise SystemExit(T("kon.start_ohne_schluessel") if einrichten.schluessel_name(k) != ZWEIT else schluessel_anleitung(k))
     return klient
+
+
+def art_name(art: str) -> str:
+    """Kennwort eines Ergebnisses ("fertig", "fehler" ...) für die Konsole; die App liest beide Sprachen (app.zustand)."""
+    return T(f"kon.art.{art}") if f"kon.art.{art}" in TEXTE else art
+
+
+def tasten_name(taste: str) -> str:
+    """Name einer Taste ohne Artikel in der eingestellten Sprache ("rechte Umschalttaste" / "right Shift key")."""
+    from . import windows as w
+    return T(f"taste.{taste}") if f"taste.{taste}" in TEXTE else w.NAMEN.get(taste, str(taste).upper())
 
 
 class ChipBuehne:
@@ -123,8 +171,7 @@ class Dirigent:
         self.debug = debug
         self.klient = start_klient(k)  # None: ohne Schlüssel auf Abo oder lokal; API und Schwarm über die API sagen es dann
         if self.klient is None:
-            sag(f"Ohne API-Schlüssel, Weg {k['gehirn']['weg']}. Die API und der Schwarm über die API brauchen ihn: "
-                "uv run dirigent schluessel anthropic")
+            sag(T("kon.ohne_api", weg=k["gehirn"]["weg"]))
         self.stopp = threading.Event()
         self.buehne = Buehne(True, self.protokoll)
         piper = daten / "piper" / f"{k['mund'].get('piper', 'de_DE-thorsten-high')}.onnx"
@@ -133,7 +180,7 @@ class Dirigent:
                          sprache=texte.sprache)
         self._satz_sperre = threading.Lock()
         if k["tasten"]["sprechen"] not in w.SPRECHTASTEN:
-            raise SystemExit(f"Sprechtaste '{k['tasten']['sprechen']}' geht nicht. Neu wählen: uv run dirigent taste")
+            raise SystemExit(T("kon.taste_geht_nicht", taste=k["tasten"]["sprechen"]))
         self.sprechtaste = w.Sprechtaste(k["tasten"]["sprechen"])
         self.hand = w.Hand(k["tasten"]["sprechen"], k["tasten"]["stopp"], sprechtaste=self.sprechtaste)
         self.apps = Verzeichnis(k["seiten"])
@@ -149,12 +196,14 @@ class Dirigent:
             lage_bei, lage_fokus, lage_vorn = staticmethod(uia.lage_bei), staticmethod(uia.lage_fokus), staticmethod(uia.lage_vorn)
             elemente, markierung = staticmethod(uia.elemente), staticmethod(uia.markierung)
             cursor, uebernommen, bereit, loslassen = self.hand.cursor, self.hand.uebernommen, self.hand.bereit, self.hand.loslassen
+            maus_merken = self.hand.maus_merken  # Countdown und Tippen: eine Mausbewegung ab jetzt heisst "Der Nutzer hat die Maus"
             bewege, klick, ziehe, rolle = self.hand.bewege, self.hand.klick, self.hand.ziehe, self.hand.rolle
             tippe, taste, halte = self.hand.tippe, self.hand.taste, self.hand.halte
             bild_rendern, bild_ablegen = staticmethod(bild.rendere), staticmethod(bild.in_zwischenablage)  # bild_einfuegen
             # Text über die Zwischenablage einfügen statt tippen (Werkzeug type, ab [gehirn] einfuegen_ab Zeichen)
             ablage_lesen, ablage_setzen = staticmethod(ablage.lies), staticmethod(ablage.setze_text)
             ablage_leeren, ablage_nummer = staticmethod(ablage.leere), staticmethod(ablage.nummer)
+            ablage_setzen_reich = staticmethod(ablage.setze_reich)  # Text mit HTML oder RTF zurücklegen
 
             @staticmethod
             def fenster():
@@ -261,7 +310,7 @@ class Dirigent:
         self.weg = "api"
         self.arbeit: threading.Thread | None = None
         self.ohr = None
-        self.werkzeuge.einstellen = self.einstellen
+        self.werkzeuge.einstellen = self.claude_stellt_um
         self.werkzeuge.gehirn = lambda: (self.k["gehirn"]["modell"], self.weg)  # mit Opus Countdown statt Karte, jedes Mal frisch
         # Karte statt Countdown: im Modus "Hör immer zu" und (countdown_nur_mit_taste) über das Weckwort
         self.werkzeuge.nur_karte = self.nur_karte
@@ -296,16 +345,21 @@ class Dirigent:
             zweit, name = konfigmodul.ZWEITKONTO, konfigmodul.ZWEITKONTO_NAME
             satzname = konfigmodul.zweitkonto_name(texte_sprache())
             schluessel = schluessel_holen(ZWEIT if wert == zweit else "anthropic")
-            if wert == zweit and not schluessel and self.weg == "api":
-                sag(f"  Für das {name} fehlt der API-Schlüssel: uv run dirigent schluessel {ZWEIT}")
-                return T("konto.schluessel_fehlt", name=satzname)
+            wechsel = self.k["gehirn"].get("konto", "privat") != wert
+            if (wechsel or wert == zweit) and not schluessel and self.weg == "api":  # nie still auf dem anderen Konto weiterrechnen
+                name_k = satzname if wert == zweit else T("konto.privat_name")
+                sag(T("kon.konto_schluessel", name=name_k, zweit=ZWEIT if wert == zweit else "anthropic"))
+                return T("konto.schluessel_fehlt", name=name_k)
             if wert == zweit and self.weg == "abo" and not (Path.home() / f".claude-{zweit}").exists():
-                sag(f"  {name} für Claude Code einmal anmelden: $env:CLAUDE_CONFIG_DIR=\"$HOME\\.claude-{zweit}\"; claude  (dann /login)")
+                sag(T("kon.konto_anmelden", name=satzname, zweit=zweit))
                 return T("konto.anmelden", name=satzname)
             self.k["gehirn"]["konto"] = wert
-            if schluessel:
-                self.klient = anthropic.Anthropic(api_key=schluessel, max_retries=2, timeout=90)
-                self.wege["api"].klient = self.klient
+            # Ohne Schlüssel für dieses Konto gibt es keinen Klienten: Der alte gehörte zum anderen Konto. API und Schwarm über die
+            # API sagen dann, dass er fehlt (api_bereit), statt still dort zu buchen.
+            if schluessel or wechsel:
+                self.klient = anthropic.Anthropic(api_key=schluessel, max_retries=2, timeout=90) if schluessel else None
+                if "api" in getattr(self, "wege", {}):
+                    self.wege["api"].klient = self.klient
             konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "gehirn", "konto", wert)
             self.protokoll.schreibe("einstellung", art="konto", wert=wert)
             self.vorwaermen()  # der vorgewärmte Claude Code gehört zum alten Konto: verwerfen, neuen starten
@@ -326,17 +380,32 @@ class Dirigent:
         from pathlib import Path
         from .abo import finde_claude
         if wert == "api" and not self.api_bereit():  # vor umschalten: sonst stünde weg = "api" in der Datei, und der nächste Start bräche ab
-            sag("  " + SCHLUESSEL_ANLEITUNG)
+            sag("  " + schluessel_anleitung(self.k))
             return T({"abo": "weg.api_fehlt.abo", "lokal": "weg.api_fehlt.lokal"}.get(self.weg, "weg.api_fehlt.sonst"))
         zweit, name = konfigmodul.ZWEITKONTO, konfigmodul.ZWEITKONTO_NAME
         if wert == "abo" and self.k["gehirn"].get("konto") == zweit and not (Path.home() / f".claude-{zweit}").exists():
-            sag(f"  {name} für Claude Code einmal anmelden: $env:CLAUDE_CONFIG_DIR=\"$HOME\\.claude-{zweit}\"; claude  (dann /login)")
+            sag(T("kon.konto_anmelden", name=konfigmodul.zweitkonto_name(texte_sprache()), zweit=zweit))
             return T("weg.zweit_abmeldet", name=konfigmodul.zweitkonto_name(texte_sprache()))
         if wert == "abo" and not finde_claude():
-            sag("  Claude Code fehlt. Einmal in PowerShell: irm https://claude.ai/install.ps1 | iex, dann claude starten und anmelden.")
+            sag(T("kon.claude_fehlt"))
             return T("weg.claude_fehlt")
         self.umschalten(wert)
         return T(f"weg.{wert}")
+
+    def claude_stellt_um(self, was: str, wert: str) -> str:
+        """Für das Werkzeug `einstellung`: umstellen wie mit den festen Befehlen, und der Nutzer sieht es. Auf die bezahlte API sagt er
+        es ausserdem laut (im Videomodus nur in der Blase) und nochmals am Ende des Auftrags."""
+        vorher = self.weg
+        satz = self.einstellen(was, wert)
+        sag(T("claude.umgestellt", satz=satz))
+        if was == "weg" and self.weg == "api" and vorher != "api":
+            self._api_hinweis = True
+            self.blase(T("claude.api"))
+            self.mund.sage(T("claude.api"))
+        else:
+            self.blase(T("claude.umgestellt", satz=satz))
+        self.protokoll.schreibe("claude_umgestellt", was=was, wert=wert, weg=self.weg)
+        return satz
 
     def api_bereit(self) -> bool:
         """Gibt es einen API-Schlüssel? Fehlte er beim Start (Abo oder lokal), wird jedes Mal noch einmal im Tresor
@@ -392,7 +461,7 @@ class Dirigent:
             self._leiter = Leiter(lambda: self.klient, self.k, self.kostenbuch, self.k.regeln, self.stopp, self.protokoll,
                                   fragen=self._schwarm_frage, buehne=ChipBuehne(self.buehne), schirme=self._schirme,
                                   platzieren=self._helfer_hinlegen, ansage=self._schwarm_ansage, cli=self._schwarm_cli,
-                                  gemini=self._gemini_adapter)
+                                  gemini=self._gemini_adapter, fester_schirm=self.werkzeuge.fester_schirm)
         return self._leiter
 
     def _schwarm_ohne_schluessel(self) -> str | None:
@@ -402,7 +471,7 @@ class Dirigent:
         weg = roh.get("weg", "api") if isinstance(roh, dict) else "api"
         if (weg if weg in WEGE else "api") != "api" or self.api_bereit():
             return None
-        sag("  " + SCHLUESSEL_ANLEITUNG + "  (ohne Schlüssel: 'Schwarm übers Abo')")
+        sag("  " + schluessel_anleitung(self.k) + T("kon.schwarm_ohne"))
         return T("schwarm.kein_schluessel")
 
     def schwarm(self, auftrag: str, helfer: int = 4) -> str:
@@ -414,7 +483,7 @@ class Dirigent:
         if self.weg != "api":
             self.kostenbuch.neuer_auftrag()  # Abo und lokal buchen nichts: die Grenze je Auftrag gilt dann für den Schwarm allein
         e = self.leiter().los(auftrag, helfer)
-        sag(f"  [schwarm {e.art}, {len(e.teile)} Helfer, {e.sekunden} s, {e.usd:.3f} USD]")
+        sag(T("kon.schwarm_ergebnis", art=art_name(e.art), n=len(e.teile), s=e.sekunden, usd=f"{e.usd:.3f}"))
         return e.fuer_claude()
 
     def _schwarm_frage(self, aktion: str, ziel: str, inhalt: str) -> bool:
@@ -424,7 +493,8 @@ class Dirigent:
         Aktion und Grund des Pförtners kommen deutsch aus dem Schwarm (texte.karte); beim Tippen ist der Inhalt der Text selbst."""
         from .texte import karte
         aktion, inhalt = karte(aktion, "", inhalt) if not aktion.startswith("Tippen") else (karte(aktion, inhalt)[0], inhalt)
-        if self._nur_karte_ohne_taste():
+        ohne_taste = getattr(self, "_auftrag_mit_taste", False) is not True
+        if self._nur_karte_ohne_taste() or (self.immer() and ohne_taste):  # "Hör immer zu": ein mitgehörter Satz gibt nie etwas frei
             ja = self.freigabe.frage(aktion, ziel, inhalt)
         else:
             ja = self.freigabe.countdown(aktion, ziel, inhalt, lambda: False, sekunden=SCHWARM_COUNTDOWN_S)
@@ -454,21 +524,20 @@ class Dirigent:
             if not finde_claude():
                 return T("schwarm.weg.claude_fehlt")
         if weg == "api" and not self.api_bereit():
-            sag("  " + SCHLUESSEL_ANLEITUNG)
+            sag("  " + schluessel_anleitung(self.k))
             return T("schwarm.weg.api_fehlt")
         if weg == "gemini":
             import importlib.util
             if importlib.util.find_spec("google") is None or importlib.util.find_spec("google.genai") is None:
                 from .app import installierte_extras, sync_befehl
-                sag("  Einmal: " + " ".join(sync_befehl("uv", sorted(set(installierte_extras()) | {"gemini"})))
-                    + ", dann uv run dirigent schluessel gemini")
+                sag(T("kon.gemini_paket", befehl=" ".join(sync_befehl("uv", sorted(set(installierte_extras()) | {"gemini"})))))
                 return T("schwarm.weg.gemini_paket")
             if not schluessel_holen("gemini"):
-                sag("  Einmal: uv run dirigent schluessel gemini  (Schlüssel aus Google AI Studio)")
+                sag(T("kon.gemini_schluessel"))
                 return T("schwarm.weg.gemini_schluessel")
         self.k.werte.setdefault("schwarm", {})["weg"] = weg
         if not konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "schwarm", "weg", weg):
-            sag("  In einstellungen.toml fehlt [schwarm]; die Wahl gilt bis zum Neustart.")
+            sag(T("kon.tabelle_fehlt", tabelle="schwarm"))
         self.protokoll.schreibe("einstellung", art="schwarm_weg", wert=weg)
         return T(f"schwarm.weg.{weg}")
 
@@ -479,7 +548,7 @@ class Dirigent:
         modell = MODELL_NAMEN[name]
         self.k.werte.setdefault("schwarm", {})["modell"] = modell
         if not konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "schwarm", "modell", modell):
-            sag("  In einstellungen.toml fehlt [schwarm]; die Wahl gilt bis zum Neustart.")
+            sag(T("kon.tabelle_fehlt", tabelle="schwarm"))
         self.protokoll.schreibe("einstellung", art="schwarm_modell", wert=modell)
         satz = T("schwarm.modell", name=name.capitalize())
         teil = self.k.werte.get("schwarm") or {}
@@ -499,13 +568,13 @@ class Dirigent:
         self.k.regeln.schalter.zahlwoerter = an
         self.k.werte.setdefault("pfoertner", {})["zahlwoerter"] = an
         if not konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "pfoertner", "zahlwoerter", an):
-            sag("  In einstellungen.toml fehlt [pfoertner]; die Wahl gilt bis zum Neustart.")
+            sag(T("kon.tabelle_fehlt", tabelle="pfoertner"))
         self.protokoll.schreibe("einstellung", art="zahlwoerter", wert=an)
         return T("zahlwoerter.an" if an else "zahlwoerter.aus")
 
     def _schwarm_ansage(self, satz: str) -> None:
-        sag(f"  · {satz}")
         satz = uebersetze(satz)  # die Sätze des Schwarms sind deutsch; auf Englisch über die Vorlagen in texte.py
+        sag(f"  · {satz}")
         self.blase(satz)
         self.mund.sage(satz)
 
@@ -535,8 +604,8 @@ class Dirigent:
     def antwort(self, satz: str) -> None:
         """Antwort eines festen Befehls: Blase, Stimme und Fenster. "Spricht" zeigt die Figur erst, wenn Ton kommt."""
         self._fest_zeile = True
-        sag(f"  [fest] {satz}")
         satz = uebersetze(satz)  # Sätze aus Modulen ohne Sprache (Schwarm) auf Englisch; was T schon übersetzt hat, bleibt
+        sag(T("kon.fest", satz=satz))
         self.blase(satz)
         self.mund.sage(satz)
 
@@ -590,25 +659,34 @@ class Dirigent:
                     self.werkzeuge.wische_fluechtige()  # was stehen bleiben soll, bleibt bis "wisch weg"
                 self.schirm_melden()
                 self.werkzeuge.satzende = satzende  # bis_aktion_s und bis_antwort_s im Eintrag tempo
+                if konfigmodul.video_untertitel(self.k):  # was der Nutzer sagte, als Untertitel im Video
+                    self.buehne.sende({"art": "prompt", "text": text})
                 e = self.hirn.auftrag(text, markierung=markierung)
                 self._stoppuhr_ergebnis(text, e)
                 self.buehne.sende({"art": "wischen", "nur": "nutzer"})
                 gesagt = self._stopp_satz(e.text) if e.art == "gestoppt" else e.text
                 self.protokoll.schreibe("auftrag", art=e.art, runden=e.runden, usd=e.usd, sekunden=e.sekunden,
                                         **({"grund": gesagt} if e.art != "fertig" else {}))
-                verbrauch = f"{e.ein / 1000:.1f}k Tokens rein, {e.aus} raus" if e.ein or e.aus else ""
-                konto = f" {konfigmodul.ZWEITKONTO_NAME}" if self.k["gehirn"].get("konto") == konfigmodul.ZWEITKONTO else ""
-                geld = (f"Abo{konto}, Gegenwert {e.gegenwert:.3f} USD" if e.gegenwert is not None else
-                        "lokal, gratis" if self.weg == "lokal" else f"{e.usd:.3f} USD")
-                sag(f"  [{e.art}, {e.runden} Runden, {e.sekunden} s, {', '.join(x for x in (verbrauch, geld) if x)}] {e.text}")
+                verbrauch = T("kon.tokens", k=f"{e.ein / 1000:.1f}", aus=e.aus) if e.ein or e.aus else ""
+                konto = (f" {konfigmodul.zweitkonto_name(texte_sprache())}"
+                         if self.k["gehirn"].get("konto") == konfigmodul.ZWEITKONTO else "")
+                geld = (T("kon.abo_gegenwert", konto=konto, usd=f"{e.gegenwert:.3f}") if e.gegenwert is not None else
+                        T("kon.lokal_gratis") if self.weg == "lokal" else f"{e.usd:.3f} USD")
+                zeile = e.text if e.art == "fertig" else uebersetze(e.text)  # was Claude sagt, bleibt Wort für Wort
+                sag(T("kon.ergebnis", art=art_name(e.art), runden=e.runden, s=e.sekunden,
+                      rest=", ".join(x for x in (verbrauch, geld) if x), text=zeile))
                 if getattr(self, "debug", False) and e.zeiten:
                     from .bericht import tempo_satz
                     sag("  · " + tempo_satz({**e.zeiten, "weg": self.weg}))
                 self._ende_zeigen(e.art, e.text, gesagt)
+                if getattr(self, "_api_hinweis", False):  # Claudes Antwort hat die Blase überschrieben: der Hinweis bleibt dabei
+                    self._api_hinweis = False
+                    ende = uebersetze(e.text) if e.art != "fertig" else e.text
+                    self.blase(f"{T('claude.api_kurz')}. {ende}")
             except Exception as fehler:  # nie still enden: der Faden starb früher wortlos, die Figur ging auf "ruht"
                 self.protokoll.schreibe("programmfehler", grund=repr(fehler)[:300], wo="auftrag")
                 satz = T("programmfehler", name=type(fehler).__name__)
-                sag(f"  [fehler] {satz}")
+                sag(T("kon.fehler_zeile", satz=satz))
                 self.protokoll.schreibe("auftrag", art="fehler", grund=satz)
                 try:
                     self._ende_zeigen("fehler", satz)
@@ -675,7 +753,7 @@ class Dirigent:
         if getattr(self.sprechtaste, "klemmt", False):
             return
         satz = T("taste.zu_lang")
-        sag(f"  ! {satz}")
+        sag(f"  ! {satz}")  # schon in der eingestellten Sprache
         self.blase(T("blase.zu_lang"), rot=True)
         self.mund.sage(satz)
 
@@ -706,7 +784,7 @@ class Dirigent:
         ok = self._fest(b)
         if ok and not getattr(self, "_fest_zeile", False) and b.art != "mehrere":
             teile = ", ".join(t for t in b.teile if isinstance(t, str))
-            sag(f"  [fest] {b.art}{': ' + teile if teile else ''}")
+            sag(T("kon.fest", satz=f"{b.art}{': ' + teile if teile else ''}"))
         return ok
 
     def _fest(self, b) -> bool:
@@ -751,13 +829,13 @@ class Dirigent:
         if b.art == "oeffnen":
             if self.werkzeuge.fester_schirm(getattr(self.haende, "monitore", lambda: [])()) is not None:
                 # Arbeitsbildschirm gewählt: wie das Werkzeug oeffne warten, bis das Fenster da ist, und es dorthin legen
-                self.werkzeuge._w_oeffne(b.teile[0])
+                self.werkzeuge.oeffne(b.teile[0], selbst=True)
                 self.antwort(T("apps.oeffnet", name=_gross(b.teile[0])))
                 return True
             ok, text = self.apps.oeffne(b.teile[0])
             if not ok:
                 self.blase(uebersetze(text))
-                sag(f"  [fest] {text} Claude übernimmt.")
+                sag(T("kon.fest_claude", text=uebersetze(text)))
                 return False
             self.antwort(uebersetze(text))
             return True
@@ -788,7 +866,8 @@ class Dirigent:
             self.kostenbuch.neuer_auftrag()  # ein eigener Auftrag, nicht über das Hirn
             self.blase(T("blase.schwarm"))
             e = self.leiter().los(b.teile[0], int(self.k.werte.get("schwarm", {}).get("max_helfer", 4)))
-            sag(f"  [schwarm {e.art}, {len(e.teile)} Helfer, {e.sekunden} s, {e.usd:.3f} USD] {e.text}")
+            sag(T("kon.schwarm_ergebnis", art=art_name(e.art), n=len(e.teile), s=e.sekunden, usd=f"{e.usd:.3f}") + " "
+                + uebersetze(e.text))
             self._ende_zeigen(e.art, uebersetze(e.text))  # nach Claudes Zusammenfassung folgen deutsche Sätze des Schwarms
             return True
         if b.art == "schwarm_weg":
@@ -935,6 +1014,8 @@ class Dirigent:
             if not fenster:
                 self.antwort(T("schwarm.keine_fenster"))
                 return True
+            if schirm is None:
+                schirm = self.werkzeuge.fester_schirm(monitore)  # Arbeitsbildschirm gewählt: dort, wie beim Start des Schwarms
             schirm = o.anderer_schirm(monitore, *maus) if schirm is None else schirm
         else:
             if schirm is None and not namen:
@@ -945,7 +1026,7 @@ class Dirigent:
         if not fenster:
             return False
         self._fest_zeile = True
-        sag(f"  [fest] {self.werkzeuge.ordne_fenster(fenster, art, schirm, monitore)}")
+        sag(T("kon.fest", satz=uebersetze(self.werkzeuge.ordne_fenster(fenster, art, schirm, monitore))))
         self.blase(T("blase.angeordnet", n=len(fenster), art=T(f"ordnen.{art}") if f"ordnen.{art}" in TEXTE else art))
         return True
 
@@ -968,10 +1049,10 @@ class Dirigent:
                     self.satz(zeile.strip(), True)
                 except Exception as e:
                     self.protokoll.schreibe("fehler_satz", grund=repr(e)[:300])
-                    sag(f"Fehler: {e!r}")
+                    sag(T("kon.fehler", fehler=repr(e)))
 
     def _satz(self, text: str, mit_taste: bool, erkennung_s: float = 0.0, eigen: bool = False) -> None:
-        from .weiche import halluzination, ohne_weckwort, verstehe
+        from .weiche import halluzination, nur_mit_taste, ohne_weckwort, verstehe
         ende = getattr(self, "_satzende_jetzt", None)
         self._mit_taste_jetzt = mit_taste is True  # für auftrag(): Countdown nur mit Taste (countdown_nur_mit_taste)
         self.protokoll.schreibe("satz", taste=mit_taste, erkennung_s=erkennung_s, laenge=len(text), eigen=eigen,
@@ -1025,7 +1106,7 @@ class Dirigent:
             rechteck = markierung.rechteck(self.umkreise.nimm(), self.augen.schirm())
             if rechteck:
                 text = markierung.frage(text)
-                sag(f"> {text}  [mit Ihrer Markierung]")
+                sag(T("kon.markierung", text=text))
                 if self.beschaeftigt():
                     self._noch_dran()
                 else:
@@ -1045,11 +1126,12 @@ class Dirigent:
             self._noch_dran(direkt)
         elif b.art == "leer":
             pass
-        elif b.art == "zahlwoerter" and b.teile[0] == "aus" and not mit_taste:
-            # Ausschalten lockert den Pförtner: nur mit gehaltener Sprechtaste, getippt oder im Menü, nie über das Weckwort
-            # allein (das kann auch ein Video sagen). Einschalten geht immer.
-            self.protokoll.schreibe("ignoriert", grund="Zahlwörter-Sperre aus ohne Taste")
-            self.antwort(T("zahlwoerter.nur_taste"))
+        elif not mit_taste and nur_mit_taste(b, konfigmodul.einstellungen_nur_mit_taste(self.k)):
+            # Umstellen und Schliessen nur mit gehaltener Sprechtaste, getippt oder im Menü, nie über das Weckwort allein (das
+            # kann auch ein Video sagen). Nie an Claude weiterreichen, der würde es sonst selbst versuchen.
+            self.protokoll.schreibe("ignoriert", grund=f"{b.art} ohne Taste")
+            self.antwort(T("zahlwoerter.nur_taste") if b.art == "zahlwoerter" else
+                         T("nur_taste.schliessen" if b.art == "schliessen" else "nur_taste.einstellung", weck=self.weckname()))
         elif b.art in ("wischen", "schlaf", "weiter", "kosten", "weg", "modell", "schnell", "konto", "denken", "schwarm_zu", "ohr", "stoppuhr",
                        "schwarm_weg", "schwarm_modell", "videomodus", "zahlwoerter", "arbeitsschirm"):
             self.fest(b)
@@ -1131,7 +1213,7 @@ class Dirigent:
             return T("video.geht_nicht")
         self.k.werte.setdefault("buehne", {})["videomodus"] = an
         if not konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "buehne", "videomodus", an):
-            sag("  In einstellungen.toml fehlt [buehne]; die Wahl gilt bis zum Neustart.")
+            sag(T("kon.tabelle_fehlt", tabelle="buehne"))
         self.protokoll.schreibe("einstellung", art="videomodus", wert=an)
         stumm = an and konfigmodul.video_stumm(self.k)  # [buehne] video_stumm: im Video keine Stimme, nur die Sprechblase
         if getattr(self, "mund", None) is not None:
@@ -1157,7 +1239,7 @@ class Dirigent:
         self.k["ohr"]["sprache"] = sprache
         texte.setze(sprache)
         if not konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "ohr", "sprache", sprache):
-            sag("  In einstellungen.toml fehlt [ohr]; die Wahl gilt bis zum Neustart.")
+            sag(T("kon.tabelle_fehlt", tabelle="ohr"))
         self.protokoll.schreibe("einstellung", art="sprache", wert=sprache)
         s = getattr(self, "_stoppuhr", None)
         if s is not None and not s.get("laeuft"):  # die Stoppuhr steht schon da: Titel und Median neu in der neuen Sprache
@@ -1177,7 +1259,7 @@ class Dirigent:
             konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "buehne", "videomodus", False)
         except OSError as e:
             self.protokoll.schreibe("fehler", name="videomodus_merken", grund=repr(e)[:200])
-        sag(f"  Videomodus aus: Die Bühne hat das Ausblenden vor einem Bildschirmfoto nicht bestätigt ({grund}).")
+        sag(T("kon.video_aus", grund=grund))
         if getattr(self, "mund", None) is not None:
             self.mund.stumm = False  # ohne Videomodus spricht er wieder, wie [mund] an sagt
         self.blase(T("blase.videomodus_aus"))
@@ -1258,7 +1340,7 @@ class Dirigent:
 
     def _beenden_satz(self, text: str, mit_taste: bool, eigen: bool) -> bool:
         """Fester Befehl "Dirigent beenden" / "Beende dich" / "Alles beenden". Gilt nur mit Sprechtaste (auch getippt) oder
-        mit "Morph" davor (oder kurz nach "Morph" allein), und nie, wenn er gerade selbst spricht oder es seine eigene
+        mit "Morph" davor (oder kurz nach "Morph" allein; "Alles beenden" nur mit Taste), und nie, wenn er gerade selbst spricht oder es seine eigene
         Stimme sein kann: Sagt Claude dem Nutzer den Befehl vor, darf er sich damit nicht selbst ausschalten."""
         from .weiche import beenden, ohne_weckwort
         wie = beenden(text) or beenden(ohne_weckwort(text, self.k["ohr"]["weckwoerter"]) or "")  # auch mit eigenem Weckwort davor
@@ -1273,6 +1355,10 @@ class Dirigent:
                 self.protokoll.schreibe("ignoriert", grund="beenden ohne Taste und Weckwort")
                 self.blase(T("blase.beenden_wie", weck=self.weckname()))
             return True
+        if wie == "alles" and not mit_taste:  # auch die App: nie über das Weckwort (ein Video könnte es sagen)
+            self.protokoll.schreibe("ignoriert", grund="alles beenden ohne Taste")
+            self.antwort(T("nur_taste.beenden", weck=self.weckname()))
+            return True
         self.beenden(wie)
         return True
 
@@ -1286,7 +1372,7 @@ class Dirigent:
         self._beendet = True
         code = EXIT_ALLES if wie == "alles" else EXIT_SELBST
         self.protokoll.schreibe("beenden", wie=wie)
-        sag(f"  [fest] Ich beende mich{' und die App' if wie == 'alles' else ''}.")
+        sag(T("kon.beende_alles" if wie == "alles" else "kon.beende"))
         frist = threading.Timer(BEENDEN_FRIST_S, lambda: self._ende_jetzt(code, "Frist"))
         frist.daemon = True
         frist.start()
@@ -1341,7 +1427,7 @@ class Dirigent:
     def _hinweis(self, text: str) -> None:
         if self.umkreise.hat():
             return  # wer nur umkreist, muss nichts sagen
-        sag(f"  ! {text}")
+        sag(f"  ! {uebersetze(text)}")  # die Hinweise des Ohrs sind deutsch geschrieben
         self.buehne.sende({"art": "sage", "text": T("blase.mikrofon_still")})
 
     def _sprechzustand(self, spricht: bool) -> None:
@@ -1368,9 +1454,11 @@ class Dirigent:
     def _tasten(self) -> None:
         """Stopp-Taste, zweimal Esc, Sprechtaste unterbricht die Stimme, Vollbildspiele."""
         esc_zuletzt, esc_vorher, stopp_vorher, spiel, uhr, sprech_vorher = 0.0, False, False, False, 0.0, False
+        getippt = getattr(self.w, "getippt", self.w.gedrueckt)  # auch, wenn die Taste zwischen zwei Blicken schon wieder oben ist
+        getippt(self.k["tasten"]["stopp"])  # was vor dem Start gedrückt war, zählt nicht
         while True:
             time.sleep(0.02)
-            stopp = self.w.gedrueckt(self.k["tasten"]["stopp"])
+            stopp = getippt(self.k["tasten"]["stopp"])
             esc = self.w.gedrueckt("esc")
             if stopp and not stopp_vorher:
                 self.notstopp()
@@ -1447,10 +1535,22 @@ class Dirigent:
             self.mund.sage(T("mikrofon.neu"))
         threading.Thread(target=o.neu_starten, daemon=True).start()
 
+    def _ohne_mikrofon(self, fehler: Exception) -> None:
+        """Verständlich sagen, was fehlt, aufräumen und mit Code 13 enden: Die App hält das nicht für einen Absturz und startet nicht
+        neu."""
+        self.protokoll.schreibe("fehler_mikrofon", grund=repr(fehler)[:200])
+        sag("  ! " + T("kon.mikrofon_gesperrt", fehler=type(fehler).__name__))
+        self.figur.laedt = False
+        self.blase(T("blase.kein_mikrofon"), rot=True)
+        for schritt in [*(getattr(h, "ende", None) for h in getattr(self, "wege", {}).values()), self.buehne.ende]:
+            try:
+                schritt is not None and schritt()
+            except Exception as e:
+                self.protokoll.schreibe("fehler_beenden", schritt="mikrofon", grund=repr(e)[:200])
+        raise SystemExit(EXIT_GRUND)
+
     def los(self) -> None:
         from .ohr import Ohr, lade_erkenner
-        if self.w.ist_admin():
-            raise SystemExit("Bitte nicht als Administrator starten.")
         self.schirm_melden()
         self.figur.laedt = True
         self.blase(T("blase.lade"))
@@ -1458,14 +1558,15 @@ class Dirigent:
         if self.tippen:
             self.figur.laedt = False
             self.blase(T("blase.bereit"))
-            sag("Bereit. Aufträge eintippen, leer beendet.")
+            sag(T("kon.bereit_tippen"))
             self._video_hinweis()
             for zeile in sys.stdin:
                 if not zeile.strip():
                     break
                 self.satz(zeile.strip(), True)
             return
-        erkenner, wie = lade_erkenner(self.k["ohr"]["modell"], sag, self.k["ohr"].get("modell_cpu", "small"), konfigmodul.sprache(self.k))
+        erkenner, wie = lade_erkenner(self.k["ohr"]["modell"], lambda s: sag(uebersetze(s)), self.k["ohr"].get("modell_cpu", "small"),
+                                      konfigmodul.sprache(self.k))
         self.ohr = Ohr(erkenner, self.k["ohr"], self.sprechtaste, pegel=lambda v: self.buehne.sende({"art": "pegel", "wert": round(v, 2)}),
                        spricht=self.mund.spricht, hinweis=self._hinweis, toent=self.mund.toent, verworfen=self._verworfen,
                        fehler=lambda e: self.protokoll.schreibe("fehler_ohr", grund=repr(e)[:200]),
@@ -1474,19 +1575,21 @@ class Dirigent:
         self.ohr.mitschreiben = "Grafikkarte" in wie and bool(self.k["ohr"].get("mitschreiben", True))
         if self.immer():
             self.ohr.zuhoeren.set()  # Modus "immer": hört auch, wenn immer_zuhoeren (auf "Morph") aus ist
-        self.ohr.start()
+        try:
+            self.ohr.start()
+        except Exception as e:  # meist sounddevice.PortAudioError: kein Mikrofon, oder Windows sperrt es für Desktop-Apps
+            self._ohne_mikrofon(e)
         threading.Thread(target=self.konsole, daemon=True).start()
-        immer = ("und auf jeden Satz (Modus immer, 'Nur noch auf Morph' schaltet zurück)" if self.immer() else
-                 "und auf 'Morph, ...'" if self.k["ohr"]["immer_zuhoeren"] else "")
+        immer = (T("kon.immer_modus", weck=self.weckname()) if self.immer() else
+                 T("kon.immer_weck", weck=self.weckname()) if self.k["ohr"]["immer_zuhoeren"] else "")
         try:
             import sounddevice as sd
             mic = sd.query_devices(self.ohr._strom.device, "input")["name"]
         except Exception:
             mic = "?"
-        sag(f"Mikrofon: {mic}")
-        sag(f"Bereit. Erkennung: {wie}{', schreibt beim Sprechen mit' if self.ohr.mitschreiben else ''}. Stimme: {self.mund.welche()}. Ich höre auf die Taste "
-            f"{self.w.NAMEN.get(self.k['tasten']['sprechen'], self.k['tasten']['sprechen'].upper())} {immer}. "
-            "Hier eintippen geht auch. Strg+C beendet.")
+        sag(T("kon.mikrofon", name=mic))
+        sag(T("kon.bereit", wie=uebersetze(wie), mit=T("kon.mitschreiben") if self.ohr.mitschreiben else "", stimme=self.mund.welche(),
+              taste=tasten_name(self.k["tasten"]["sprechen"]), immer=immer))
         self.figur.laedt = False
         self.blase(T("blase.bereit"))
         self.mund.sage(T("bereit"))
@@ -1501,7 +1604,7 @@ class Dirigent:
                           wie=rest[2] if len(rest) > 2 else "", nr=rest[3] if len(rest) > 3 else None)
             except Exception as e:  # ein Fehler in einem Satz darf das Ohr nicht stilllegen
                 self.protokoll.schreibe("fehler_satz", grund=repr(e)[:300])
-                sag(f"Fehler: {e!r}")
+                sag(T("kon.fehler", fehler=repr(e)))
 
 
 # -- Prüfleiter ----------------------------------------------------------------------------------------------------------
@@ -1510,21 +1613,22 @@ class Dirigent:
 def pruefen(k, stufe: str) -> int:
     from . import windows as w
     if sys.platform != "win32":
-        sag("Die Prüfleiter läuft nur unter Windows.")
+        sag(T("kon.p.nur_windows"))
         return 2
     w.dpi_an()
     daten = konfigmodul.datenordner()
     if stufe == "system":
         import platform
         import mss
-        sag(f"Windows {platform.version()}, Python {platform.python_version()}, Administrator: {'JA, bitte normal starten' if w.ist_admin() else 'nein, gut'}")
+        sag(T("kon.p.system", version=platform.version(), python=platform.python_version(),
+              admin=T("kon.p.admin_ja") if w.ist_admin() else T("kon.p.admin_nein")))
         with mss.mss() as s:
             for i, m in enumerate(s.monitors[1:]):
                 from .koordinaten import Abbild, bild_tokens
                 a = Abbild.von(m["left"], m["top"], m["width"], m["height"], max_tokens=bild_tokens(k["gehirn"].get("bild_tokens", 1600)))
-                sag(f"Bildschirm {i}: {m['width']}x{m['height']} bei ({m['left']},{m['top']}), Bild für Claude {a.bild_breite}x{a.bild_hoehe}")
-        sag(f"Fenster: {len(w.alle_fenster())}, vorn: {w.titel_von(w.user32.GetForegroundWindow())!r}")
-        sag(f"Taste {k['tasten']['sprechen']} gedrückt: {w.gedrueckt(k['tasten']['sprechen'])} (erwartet: False)")
+                sag(T("kon.p.schirm", i=i, b=m["width"], h=m["height"], l=m["left"], o=m["top"], bb=a.bild_breite, bh=a.bild_hoehe))
+        sag(T("kon.p.fenster", n=len(w.alle_fenster()), titel=repr(w.titel_von(w.user32.GetForegroundWindow()))))
+        sag(T("kon.p.taste", taste=k["tasten"]["sprechen"], gedrueckt=w.gedrueckt(k["tasten"]["sprechen"])))
         return 0
     if stufe == "bild":
         from .augen import Augen
@@ -1536,8 +1640,8 @@ def pruefen(k, stufe: str) -> int:
         jpeg, abb = a.bild()
         ziel = daten / "probe_bild.jpg"
         ziel.write_bytes(jpeg)
-        sag(f"Bild {abb.bild_breite}x{abb.bild_hoehe}, {len(jpeg) // 1024} KB, {time.monotonic() - t:.2f} s: {ziel}")
-        sag("Öffnen Sie es: Stimmt der Ausschnitt? Gesperrte Fenster (z.B. ein Passwort-Manager) sollten schwarz sein.")
+        sag(T("kon.p.bild", b=abb.bild_breite, h=abb.bild_hoehe, kb=len(jpeg) // 1024, s=f"{time.monotonic() - t:.2f}", pfad=ziel))
+        sag(T("kon.p.bild_oeffnen"))
         return 0
     if stufe == "buehne":
         from .augen import Augen
@@ -1547,15 +1651,15 @@ def pruefen(k, stufe: str) -> int:
         a.folge_dem_zeiger()
         l, o, br, h = a.schirm()
         b.sende({"art": "schirm", "links": l, "oben": o, "breite": br, "hoehe": h})
-        sag("Jetzt sollte die Figur unten rechts erscheinen, zur Mitte fliegen und einen Kreis zeichnen. Klicken Sie währenddessen irgendwohin: Das muss durchgehen.")
+        sag(T("kon.p.buehne"))
         time.sleep(4)
-        b.sende({"art": "zustand", "zustand": "speaking", "wort": "Hallo, das ist ein Test."})
+        b.sende({"art": "zustand", "zustand": "speaking", "wort": T("kon.p.buehne_wort")})
         b.sende({"art": "zeichne", "formen": [{"form": "kreis", "x": l + br // 2 - 160, "y": o + h // 2 - 60, "x2": l + br // 2 + 160, "y2": o + h // 2 + 60,
-                                                "text": "Hier"}, {"form": "pfeil", "x": l + 200, "y": o + 200, "x2": l + br // 2 - 170, "y2": o + h // 2}]})
+                                                "text": T("kon.p.buehne_hier")}, {"form": "pfeil", "x": l + 200, "y": o + 200, "x2": l + br // 2 - 170, "y2": o + h // 2}]})
         time.sleep(4)
         jpeg, _ = a.bild()
         (daten / "probe_buehne.jpg").write_bytes(jpeg)
-        sag(f"Bild während der Zeichnung: {daten / 'probe_buehne.jpg'}. Darauf sollten Figur und Kreis FEHLEN (Claude sieht sie nicht).")
+        sag(T("kon.p.buehne_bild", pfad=daten / "probe_buehne.jpg"))
         time.sleep(3)
         b.sende({"art": "wischen"})
         b.sende({"art": "zustand", "zustand": "idle", "wort": ""})
@@ -1578,9 +1682,9 @@ def pruefen(k, stufe: str) -> int:
                 s.start()
                 stroeme.append(s)
             except Exception as e:
-                sag(f"  {name}: lässt sich nicht öffnen ({type(e).__name__})")
+                sag(T("kon.p.mikro_zu", name=name, fehler=type(e).__name__))
         time.sleep(0.5)
-        sag("Jetzt fünf Sekunden lang normal sprechen, so wie später mit dem Dirigenten ...")
+        sag(T("kon.p.mikro_sprechen"))
         for p in pegel.values():
             p.clear()
         time.sleep(5)
@@ -1592,44 +1696,44 @@ def pruefen(k, stufe: str) -> int:
             sag(f"  {laut:.4f}  {name}")
         laut, name = werte[0] if werte else (0.0, "")
         if laut < 0.006:
-            sag("Kein Mikrofon hat Sprache gehört. Ist das richtige eingesteckt und nicht stumm? Dann nochmals.")
+            sag(T("kon.p.mikro_still"))
             return 1
         kurz = kurzname(name)
         if merke_mikrofon(konfigmodul.WURZEL / "einstellungen.toml", kurz):
-            sag(f"Am lautesten: {name}. Eingetragen in einstellungen.toml: mikrofon = \"{kurz}\"")
+            sag(T("kon.p.mikro_eingetragen", name=name, kurz=kurz))
         else:
-            sag(f"Am lautesten: {name}. Bitte in einstellungen.toml unter [ohr] eintragen: mikrofon = \"{kurz}\"")
+            sag(T("kon.p.mikro_eintragen", name=name, kurz=kurz))
         return 0
     if stufe == "erkennung":
         import sounddevice as sd
         from .ohr import Ohr, lade_erkenner, verschriftlichen
         t = time.monotonic()
-        m, wie = lade_erkenner(k["ohr"]["modell"], sag, k["ohr"].get("modell_cpu", "small"), konfigmodul.sprache(k))
+        m, wie = lade_erkenner(k["ohr"]["modell"], lambda s: sag(uebersetze(s)), k["ohr"].get("modell_cpu", "small"), konfigmodul.sprache(k))
         geraet = None
         if k["ohr"]["mikrofon"]:
             geraet = next((i for i, g in enumerate(sd.query_devices())
                            if g["max_input_channels"] > 0 and k["ohr"]["mikrofon"].lower() in g["name"].lower()), None)
-        sag(f"Geladen in {time.monotonic() - t:.1f} s: {wie}.")
+        sag(T("kon.p.geladen", s=f"{time.monotonic() - t:.1f}", wie=uebersetze(wie)))
         probe_satz = ("Morph, open the calculator and compute twelve times twelve." if konfigmodul.sprache(k) == "en" else
                       "Morph, öffne den Rechner und rechne zwölf mal zwölf.")
-        input(f"Enter drücken und sofort sagen: '{probe_satz}' ")
-        sag("Aufnahme läuft, 6 Sekunden ...")
+        input(T("kon.p.enter_sagen", satz=probe_satz))
+        sag(T("kon.p.aufnahme"))
         ton = sd.rec(96000, samplerate=16000, channels=1, dtype="float32", device=geraet)
         sd.wait()
-        sag("Aufnahme fertig.")
+        sag(T("kon.p.aufnahme_fertig"))
         t = time.monotonic()
         text = verschriftlichen(m, ton[:, 0], konfigmodul.sprache(k), Ohr.WOERTER)
-        sag(f"Erkannt in {time.monotonic() - t:.2f} s: {text!r}")
-        if "Prozessor" in wie and k["ohr"].get("modell_cpu", "small") != "large-v3-turbo":
+        sag(T("kon.p.erkannt", s=f"{time.monotonic() - t:.2f}", text=repr(text)))
+        if "Prozessor" in wie and k["ohr"].get("modell_cpu", "small") != "large-v3-turbo":  # wie: deutsch aus ohr.lade_erkenner
             from faster_whisper import WhisperModel
-            sag("Zum Vergleich das grosse Modell auf dem Prozessor (beim ersten Mal rund 1.6 GB laden) ...")
+            sag(T("kon.p.gross_vergleich"))
             gross = WhisperModel("large-v3-turbo", device="cpu", compute_type="int8")
             t = time.monotonic()
-            text2 = verschriftlichen(gross, ton[:, 0], "de", Ohr.WOERTER)
-            sag(f"Gross erkannt in {time.monotonic() - t:.2f} s: {text2!r}")
-            if input("Das grosse Modell ab jetzt nehmen? (j/n) ").strip().lower().startswith("j"):
+            text2 = verschriftlichen(gross, ton[:, 0], konfigmodul.sprache(k), Ohr.WOERTER)
+            sag(T("kon.p.gross_erkannt", s=f"{time.monotonic() - t:.2f}", text=repr(text2)))
+            if input(T("kon.p.gross_frage")).strip().lower()[:1] in ("j", "y"):
                 konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "ohr", "modell_cpu", "large-v3-turbo")
-                sag("Eingetragen. Gilt beim nächsten Start.")
+                sag(T("kon.p.eingetragen"))
         return 0
     if stufe == "stimme":
         from .mund import Mund, Zeichenzaehler, piper_holen, piper_passt
@@ -1638,18 +1742,17 @@ def pruefen(k, stufe: str) -> int:
         modell = None
         try:
             if not name or not piper_passt(name, sprache):  # Piper nur in seiner Sprache (de_DE-... nur auf Deutsch)
-                sag(f"Piper: keine Stimme für '{sprache}' eingestellt ([mund] piper = \"{name}\"). Ohne Google-Schlüssel spricht die "
-                    "Windows-Stimme.")
+                sag(T("kon.p.piper_keine", sprache=sprache, name=name))
             else:
                 import piper  # noqa: F401
-                modell = piper_holen(name, daten / "piper", sag)
+                modell = piper_holen(name, daten / "piper", lambda s: sag(uebersetze(s)))
         except ImportError:
-            sag("Piper ist nicht installiert (uv sync --extra piper). Ohne Google-Schlüssel spricht dann die Windows-Stimme.")
+            sag(T("kon.p.piper_fehlt"))
         except Exception as e:
-            sag(f"Piper-Stimme liess sich nicht laden ({type(e).__name__}: {str(e)[:120]}). Weiter mit der nächsten Stimme.")
+            sag(T("kon.p.piper_kaputt", fehler=f"{type(e).__name__}: {str(e)[:120]}"))
         m = Mund(k["mund"]["stimme"], schluessel_holen("google"), Zeichenzaehler(daten / "zeichen.json", k["mund"]["zeichen_je_monat"]),
                  piper_modell=modell, sprache=lambda: sprache)
-        sag(f"Stimme: {m.welche()}. Hören Sie zu ...")
+        sag(T("kon.p.stimme", name=m.welche()))
         m.sage("Good evening. This is how I sound now. Twelve times twelve is one hundred and forty-four." if sprache == "en" else
                "Guten Abend, Chef. So klinge ich jetzt. Zwölf mal zwölf ist hundertvierundvierzig.")
         time.sleep(1)
@@ -1660,23 +1763,23 @@ def pruefen(k, stufe: str) -> int:
         import anthropic
         s = schluessel_holen("anthropic")
         if not s and k["gehirn"].get("weg", "api") in ("abo", "lokal"):
-            sag(f"Kein API-Schlüssel; mit [gehirn] weg = \"{k['gehirn']['weg']}\" nicht nötig. Für die API und den Schwarm "
-                "über die API: uv run dirigent schluessel anthropic")
+            sag(T("kon.p.kein_schluessel_noetig", weg=k["gehirn"]["weg"]))
             return 0
         if not s:
-            sag("Kein Schlüssel. uv run dirigent schluessel anthropic (oder ohne Schlüssel: [gehirn] weg = \"abo\" mit Claude Code)")
+            sag(T("kon.p.kein_schluessel"))
             return 1
         modelle = [m.id for m in anthropic.Anthropic(api_key=s).models.list()]  # kostet nichts
-        sag(f"Schlüssel gilt. {len(modelle)} Modelle, {k['gehirn']['modell']} {'dabei' if k['gehirn']['modell'] in modelle else 'FEHLT'}.")
-        sag(f"Google-Schlüssel für die Stimme: {'da' if schluessel_holen('google') else 'keiner, dann spricht die Windows-Stimme'}")
+        sag(T("kon.p.schluessel_gilt", n=len(modelle), modell=k["gehirn"]["modell"],
+              da=T("kon.p.dabei") if k["gehirn"]["modell"] in modelle else T("kon.p.fehlt")))
+        sag(T("kon.p.google", wert=T("kon.p.google_da") if schluessel_holen("google") else T("kon.p.google_keiner")))
         return 0
     if stufe == "uia":
         from . import uia
-        sag("Fünf Sekunden: Zeiger auf einen Knopf halten (z.B. 'Senden' in Gmail, nicht klicken) ...")
+        sag(T("kon.p.uia"))
         time.sleep(5)
         x, y = w.Hand("rctrl", "pause").cursor()
-        sag(f"Unter dem Zeiger: {uia.lage_bei(x, y)}")
-        sag(f"Im Fokus: {uia.lage_fokus()}")
+        sag(T("kon.p.unter_zeiger", lage=uia.lage_bei(x, y)))
+        sag(T("kon.p.im_fokus", lage=uia.lage_fokus()))
         return 0
     if stufe == "probe":
         import anthropic
@@ -1697,27 +1800,28 @@ def pruefen(k, stufe: str) -> int:
                                         "drücken und wieder loslassen."}]}])
         roh = [b.model_dump(exclude_none=True) for b in r.content]
         (daten / "probe_antwort.json").write_text(json.dumps(roh, indent=1, ensure_ascii=False), encoding="utf-8")
-        sag(f"{time.monotonic() - t:.1f} s, stop_reason {r.stop_reason}, Modell {r.model}")
+        sag(T("kon.p.probe", s=f"{time.monotonic() - t:.1f}", grund=r.stop_reason, modell=r.model))
         for b in roh:
             if b.get("type") == "tool_use":
-                sag(f"  Werkzeug {b['name']!r} (toolset {b.get('toolset_name')!r}): {json.dumps(b.get('input'), ensure_ascii=False)}")
-        sag(f"Ganze Antwort: {daten / 'probe_antwort.json'}. Diese Zeilen zeigen, wie die Werkzeuge wirklich heissen.")
+                sag(T("kon.p.werkzeug", name=repr(b["name"]), toolset=repr(b.get("toolset_name")),
+                      eingabe=json.dumps(b.get("input"), ensure_ascii=False)))
+        sag(T("kon.p.ganze_antwort", pfad=daten / "probe_antwort.json"))
         return 0
     if stufe == "rechner":
         d = Dirigent(k, tippen=True)
         d.schirm_melden()
         threading.Thread(target=d.tasten, daemon=True).start()
         threading.Thread(target=d.konsole, daemon=True).start()
-        sag("Zeigt er eine Karte, tippen Sie hier abschicken oder verwerfen und Enter.")
+        sag(T("kon.p.rechner_karte"))
         t = time.monotonic()
-        d.satz("Öffne den Rechner und rechne 12 mal 12. Sag mir das Ergebnis.", True)
+        d.satz(T("kon.p.rechner_satz"), True)
         while d.beschaeftigt():
             time.sleep(0.2)
-        sag(f"Gesamtzeit {time.monotonic() - t:.1f} s. Ergebnis oben; Protokoll in {konfigmodul.datenordner()}")
+        sag(T("kon.p.gesamtzeit", s=f"{time.monotonic() - t:.1f}", pfad=konfigmodul.datenordner()))
         time.sleep(4)
         d.buehne.ende()
         return 0
-    sag(f"Unbekannte Stufe. Stufen: {', '.join(STUFEN)}")
+    sag(T("kon.p.unbekannt", stufen=", ".join(stufe_name(s) for s in STUFEN)))
     return 2
 
 
@@ -1727,14 +1831,14 @@ def taste_waehlen(k) -> int:
     """Der Nutzer hält die gewünschte Sprechtaste zwei Sekunden; sie wird in einstellungen.toml eingetragen."""
     from . import windows as w
     if sys.platform != "win32":
-        sag("Geht nur unter Windows.")
+        sag(T("kon.t.nur_windows"))
         return 2
     erlaubt = [n for n in w.SPRECHTASTEN if n != k["tasten"]["stopp"]]
-    sag("Halten Sie jetzt zwei Sekunden die Taste, die Sprechtaste sein soll. Vorschlag: die rechte Umschalttaste.")
-    sag("Möglich: " + ", ".join(w.NAMEN.get(n, n.upper()) for n in erlaubt))
+    sag(T("kon.t.halten"))
+    sag(T("kon.t.moeglich", namen=", ".join(tasten_name(n) for n in erlaubt)))
     klemmt = {n for n in erlaubt if w.gedrueckt(n)}  # was schon gedrückt ist, klemmt und zählt nicht
     if klemmt:
-        sag("Klemmt gerade: " + ", ".join(w.NAMEN.get(n, n) for n in klemmt))
+        sag(T("kon.t.klemmt", namen=", ".join(tasten_name(n) for n in klemmt)))
     gehalten: dict[str, int] = {}
     ende = time.monotonic() + 20
     while time.monotonic() < ende:
@@ -1743,77 +1847,163 @@ def taste_waehlen(k) -> int:
                 gehalten[n] = gehalten.get(n, 0) + 1
                 if gehalten[n] >= 60:  # rund zwei Sekunden
                     konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "tasten", "sprechen", n)
-                    sag(f"Sprechtaste ist jetzt: {w.NAMEN.get(n, n.upper())}. Neu starten mit: uv run dirigent start")
+                    sag(T("kon.t.ist_jetzt", name=tasten_name(n)))
                     return 0
             else:
                 gehalten.pop(n, None)
         time.sleep(0.03)
-    sag("Keine passende Taste erkannt. Nochmals: uv run dirigent taste")
+    sag(T("kon.t.keine"))
     return 1
 
 
+def sprache_vorab() -> str:
+    """Die Sprache aus einstellungen.toml, bevor der Befehl läuft (auch für --help, bericht und schluessel, die die Einstellungen
+    sonst nicht lesen); nachsichtig: Was fehlt oder kaputt ist, gilt als Deutsch wie bisher. Setzt sie für texte.T."""
+    sprache = konfigmodul.sprache(konfigmodul.lies_nachsichtig())
+    texte_setzen(sprache)
+    return sprache
+
+
+def parser() -> argparse.ArgumentParser:
+    """Die Kommandozeile in der eingestellten Sprache: Name der Sprache zuerst, der andere in Klammern (argparse aliases).
+    Jeder Unterbefehl merkt sich seinen deutschen Namen in `befehl`."""
+    en = texte_sprache() == "en"
+    p = argparse.ArgumentParser(prog="dirigent", description=T("kon.h.beschreibung"))
+    teil = p.add_subparsers(dest="was", required=True, metavar=T("kon.h.befehl"))
+
+    def befehl(name: str, hilfe: str):
+        de, englisch = BEFEHLE[name]
+        erst, auch = (englisch, de) if en else (de, englisch)
+        s = teil.add_parser(erst, aliases=[auch] if auch != erst else [], help=hilfe, description=hilfe)
+        s.set_defaults(befehl=name)
+        return s
+
+    s = befehl("start", T("kon.h.start"))
+    s.add_argument("--tippen", "--type", dest="tippen", action="store_true", help=T("kon.h.tippen"))
+    s.add_argument("--debug", action="store_true", help=T("kon.h.debug"))
+    stufen = ", ".join(stufe_name(st) for st in STUFEN)
+    befehl("pruefen", T("kon.h.pruefen")).add_argument("stufe", nargs="?", default="alle", metavar=T("kon.h.m_stufe"),
+                                                      help=T("kon.h.stufe", stufen=stufen))
+    befehl("schluessel", T("kon.h.schluessel")).add_argument("name", choices=SCHLUESSEL)
+    befehl("einrichten", T("kon.h.einrichten")).add_argument("name", choices=tuple(einrichten.WEGE))
+    befehl("bericht", T("kon.h.bericht")).add_argument("anzahl", nargs="?", default="1", metavar=T("kon.h.m_anzahl"),
+                                                       help=T("kon.h.anzahl"))
+    befehl("taste", T("kon.h.taste"))
+    befehl("deinstallieren", T("kon.h.deinstallieren")).add_argument("--ja", "--yes", dest="ja", action="store_true", help=T("kon.h.ja"))
+    befehl("app", T("kon.h.app"))
+    return p
+
+
+def als_admin() -> bool:
+    """Läuft dieses Fenster als Administrator? Dann könnte Claude auch Fenster mit Administratorrechten bedienen: nie."""
+    if sys.platform != "win32":
+        return False
+    from . import windows as w
+    return w.ist_admin()
+
+
+def einrichtung_vor_start(k, frage_erlaubt: bool | None = None, ui=None, holen=None, claude=None) -> int:
+    """Vor dem Start: Fehlt der Schlüssel (weg "api") oder Claude Code (weg "abo"), fragt die Konsole kurz, womit er denken
+    soll, statt mit einem Fehler zu enden. Ohne Konsole (aus der App) eine Zeile und EXIT_EINRICHTEN: Die App fragt dann
+    selbst und startet nicht in einer Schleife neu. 0: weiter starten (k ist dann angepasst)."""
+    grund = einrichten.fehlt(k.werte, holen or schluessel_holen, claude)
+    if grund is None:
+        modell = str(k["gehirn"].get("lokal_modell") or "qwen2.5vl:3b")
+        if k["gehirn"].get("weg") == "lokal" and (stand := einrichten.ollama_stand(modell)):
+            sag("  ! " + T(f"kon.ein.ollama_{stand}", modell=modell))  # nur ein Hinweis: Ollama startet vielleicht gerade noch
+        return 0
+    if frage_erlaubt is None:
+        frage_erlaubt = einrichten.interaktiv()
+    if not frage_erlaubt:
+        sag(T("kon.ein.ohne_konsole", grund=einrichten.grund_text(grund)))
+        return EXIT_EINRICHTEN
+    weg = einrichten.ablauf(ui or einrichten.Konsole(ausgabe=sag), grund, claude=claude,
+                            modell=str(k["gehirn"].get("lokal_modell") or "qwen2.5vl:3b"), name=einrichten.schluessel_name(k))
+    if weg is None:
+        return EXIT_EINRICHTEN
+    k.werte["gehirn"]["weg"] = weg
+    return 0
+
+
 def haupt(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="dirigent")
-    teil = p.add_subparsers(dest="was", required=True)
-    s = teil.add_parser("start")
-    s.add_argument("--tippen", action="store_true")
-    s.add_argument("--debug", action="store_true", help="jeden Schritt, jede Pförtner-Entscheidung und jede Runde im Fenster zeigen")
-    teil.add_parser("schluessel").add_argument("name", choices=SCHLUESSEL)
-    teil.add_parser("pruefen").add_argument("stufe", nargs="?", choices=STUFEN + ("alle",), default="alle")
-    teil.add_parser("bericht").add_argument("anzahl", nargs="?", default="1", help="Zahl der Aufträge oder 'messung' (seit Stoppuhr an)")
-    teil.add_parser("taste")
-    teil.add_parser("app")
-    a = p.parse_args(argv)
-    if a.was == "bericht":
+    sprache_vorab()
+    a = parser().parse_args(argv)
+    was = a.befehl
+    if was == "bericht":
         import datetime as dt
         from . import bericht
         daten = konfigmodul.datenordner()
         dateien = sorted(daten.glob("protokoll-*.jsonl"))
-        if a.anzahl == "messung":  # für den LinkedIn-Post: seit "Stoppuhr an"
-            sag(bericht.messung(bericht.zeilen(dateien[-1])) if dateien else "Noch kein Protokoll.")
+        if a.anzahl in ("messung", "measure"):  # für den LinkedIn-Post: seit "Stoppuhr an"
+            sag(bericht.messung(bericht.zeilen(dateien[-1])) if dateien else T("kon.b.kein_protokoll"))
             return 0
         if not a.anzahl.isdigit():
-            sag("bericht [Zahl] oder bericht messung")
+            sag(T("kon.b.gebrauch"))
             return 2
         teil = bericht.letzter_auftrag(bericht.zeilen(dateien[-1]), int(a.anzahl)) if dateien else []
-        sag(bericht.text(teil) if dateien else "Noch kein Protokoll.")
+        sag(bericht.text(teil) if dateien else T("kon.b.kein_protokoll"))
         if (zeit := bericht.tempo(teil)):
             sag(zeit)
         sag(bericht.kosten(daten / "kosten.json", dt.date.today().isoformat()))
         return 0
-    if a.was == "schluessel":
+    if was == "schluessel":
         return schluessel_setzen(a.name)
-    if a.was == "app":
+    if was == "einrichten":
+        return einrichten.befehl(a.name, einrichten.Konsole(ausgabe=sag), konfigmodul.lies_nachsichtig(), einrichten.interaktiv(),
+                                 holen=schluessel_holen)
+    if was == "deinstallieren":
+        from .app import powershell, ps_verknuepfung_weg
+        weg = None
+        if sys.platform == "win32":
+            def weg(ordner):
+                return powershell(ps_verknuepfung_weg(ordner)).stdout.strip() == "entfernt"
+        return einrichten.entfernen(einrichten.Konsole(ausgabe=sag), a.ja, einrichten.interaktiv(), SCHLUESSEL, verknuepfung_weg=weg)
+    if was == "app":
         from .app import haupt as app_haupt
         return app_haupt([])
     try:
         k = konfigmodul.lies()
     except (konfigmodul.KonfigFehler, OSError, ValueError) as e:
-        sag(f"Einstellungen: {e}")
+        sag(T("kon.einstellungen", fehler=e))
         return 2
-    if a.was == "taste":
+    if was == "taste":
         return taste_waehlen(k)
-    if a.was == "pruefen":
-        if a.stufe == "rechner":
-            code = pruefen(k, a.stufe)
+    if was == "pruefen":
+        stufe = stufe_deutsch(a.stufe)
+        if stufe is None:
+            sag(T("kon.p.unbekannt", stufen=", ".join(stufe_name(s) for s in STUFEN)))
+            return 2
+        if stufe == "rechner":
+            code = pruefen(k, stufe)
             sys.stdout.flush()
             __import__("os")._exit(code)  # der Lesefaden hängt an der Tastatur; so endet das Programm ohne Fehlermeldung
-        if a.stufe != "alle":
-            return pruefen(k, a.stufe)
+        if stufe != "alle":
+            return pruefen(k, stufe)
         for st in STUFEN[:STUFEN.index("schluessel") + 1]:
-            sag(f"\n=== {st} ===")
+            sag(f"\n=== {stufe_name(st)} ===")
             if pruefen(k, st) != 0:
-                sag(f"Stufe {st} nicht bestanden. Hier anhalten und die Ausgabe oben lesen.")
+                sag(T("kon.p.nicht_bestanden", stufe=stufe_name(st)))
                 return 1
-        weiter = "stimme, uia, probe (etwa 3 Rappen), rechner (etwa 10 bis 30 Rappen)"
-        sag(f"\nDie ersten Stufen sind durch. Weiter einzeln: {weiter}.")
+        weiter = T("kon.p.weiter")
+        sag(T("kon.p.durch", weiter=weiter))
         return 0
+    if als_admin():  # vor jeder Frage: Als Administrator läuft er nicht, das soll nicht erst nach dem Einrichten auffallen
+        sag("  ! " + T("kon.admin"))
+        return EXIT_GRUND
+    code = einrichtung_vor_start(k)  # erster Start ohne Schlüssel oder ohne Claude Code: fragen statt abbrechen
+    if code:
+        return code
     from . import windows as w
     w.dpi_an()
     try:
         Dirigent(k, a.tippen, a.debug).los()
     except KeyboardInterrupt:
-        sag("Beendet.")
+        sag(T("kon.beendet"))
+    except SystemExit as e:
+        if e.code != EXIT_GRUND:
+            raise
+        sys.stdout.flush()
+        __import__("os")._exit(EXIT_GRUND)  # Fäden, die noch an der Tastatur oder am Ton hängen, halten das Ende nicht auf
     sys.stdout.flush()
     __import__("os")._exit(0)
 

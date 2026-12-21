@@ -459,6 +459,27 @@ def englisch(t: str, text: str, kennt_ziel, weckwoerter=()) -> Befehl | None:
 
 
 
+# Befehle, die etwas umstellen oder schliessen: über das Weckwort nur, wenn [freigabe] einstellungen_nur_mit_taste = false
+NUR_TASTE = ("modell", "schnell", "konto", "denken", "weg", "videomodus", "zahlwoerter", "ohr", "schwarm_weg", "schwarm_modell",
+             "arbeitsschirm", "sprache", "schliessen")
+
+
+def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
+    """Darf dieser feste Befehl nur mit gehaltener Sprechtaste, getippt oder aus dem Menü kommen? '' (nein), "immer" oder
+    "einstellung". Immer: ohne Weckwort zuhören, auf die bezahlte API umstellen (auch die Helfer), alles beenden, Zahlwörter-Sperre
+    aus. Was nur sicherer macht (Zahlwörter-Sperre an, nur noch auf das Weckwort), geht immer."""
+    if b.art == "mehrere":
+        gruende = [nur_mit_taste(t, einstellungen) for t in b.teile]
+        return "immer" if "immer" in gruende else next((g for g in gruende if g), "")
+    if b.art == "ohr":
+        return "immer" if b.teile[:1] == ("immer",) else ""
+    if (b.art in ("weg", "schwarm_weg") and b.teile[:1] == ("api",)) or (b.art == "beenden" and b.teile[:1] == ("alles",)):
+        return "immer"
+    if b.art == "zahlwoerter":
+        return "immer" if b.teile[:1] == ("aus",) else ""
+    return "einstellung" if einstellungen and b.art in NUR_TASTE else ""
+
+
 def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl:
     """weckwoerter: [ohr] weckwoerter; "Nur noch auf <Weckwort>" gilt dann für jedes eingestellte Weckwort."""
     t = norm(text)

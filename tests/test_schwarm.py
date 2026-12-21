@@ -350,7 +350,7 @@ def test_pfoertner_tippen(el, text, enter, soll):
     ({"tag": "a", "name": "Mehr", "href": "javascript:void(0)"}, "Shop", False, ERLAUBT),
     ({"tag": "a", "name": "Treffer", "href": "https://blog.example/x?id=4#oben"}, "Suche", False, ERLAUBT),
     ({"tag": "a", "name": "Start", "href": "https://shop.example/"}, "PayPal Login", False, VERBOTEN),
-    ({"tag": "input", "typ": "password", "name": "Passwort", "passwort": True}, "Login", False, ERLAUBT),  # hineinklicken ja, tippen nie
+    ({"tag": "input", "typ": "password", "name": "Passwort", "passwort": True}, "Login", False, VERBOTEN),  # auch kein Klick hinein
 ])
 def test_pfoertner_klick(el, titel, getippt, soll):
     assert sw.pruefe_klick(el, titel, getippt, R).art == soll

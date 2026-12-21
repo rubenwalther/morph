@@ -60,7 +60,8 @@ def test_full_hd_bleibt_unveraendert():
     ("type", {"text": "CH93 0076 2011 6238 5295 7"}, Lage("notepad.exe"), VERBOTEN),
     ("type", {"text": "dir\n"}, Lage("WindowsTerminal.exe", "PowerShell"), FRAGEN),
     ("key", {"text": "Return"}, Lage("slack.exe", "SPH", "Nachricht", "edit"), FRAGEN),
-    ("key", {"text": "Return"}, Lage("chrome.exe", "Neuer Tab", "Adress- und Suchleiste", "edit"), ERLAUBT),
+    ("key", {"text": "Return"}, Lage("chrome.exe", "Neuer Tab", "Adress- und Suchleiste", "edit", wert="wetter bern"), ERLAUBT),
+    ("key", {"text": "Return"}, Lage("chrome.exe", "Neuer Tab", "Adress- und Suchleiste", "edit"), FRAGEN),  # Inhalt unbekannt
     ("key", {"text": "Return"}, Lage("chrome.exe", "Gmail", "Nachrichtentext", "edit"), FRAGEN),
     ("key", {"text": "Return"}, Lage("chrome.exe", "x", lesbar=False), FRAGEN),
     ("key", {"text": "Return"}, Lage("Code.exe", "main.py", "Terminal 1", "edit"), FRAGEN),

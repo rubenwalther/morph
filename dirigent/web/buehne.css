@@ -331,3 +331,12 @@ html,body{
 #tafel .k{stroke:rgba(0,0,0,.28);stroke-width:6}
 #tafel .s{stroke-width:3.5}
 
+/* Untertitel im Videomodus: was der Nutzer gesagt hat (21.12., viele sehen Videos ohne Ton) */
+#prompt{
+  z-index:3;position:fixed;left:50%;bottom:48px;transform:translateX(-50%);max-width:min(900px,70vw);
+  padding:var(--sp-12) var(--sp-24);border-radius:var(--r-flaeche);background:var(--flaeche);border:var(--linie);
+  box-shadow:var(--schatten);color:var(--tinte);font:500 20px/28px var(--sans);text-align:center;text-wrap:balance;
+  pointer-events:none;opacity:0;visibility:hidden;translate:0 8px;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+#prompt.da{opacity:1;visibility:visible;translate:0 0;transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder)}

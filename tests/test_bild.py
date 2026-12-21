@@ -248,10 +248,10 @@ def test_terminal_fragt_erst(ja):
     assert [t[0] for t in w.haende.taten()] == (["rendern", "ablage", "taste"] if ja else ["rendern"])
 
 
-def test_terminal_mit_opus_zaehlt_herunter():
+def test_terminal_wartet_auch_mit_opus_auf_das_ja():
     w = bau(ja=True, fokus=Lage("WindowsTerminal.exe", "PowerShell", "", "pane"), gehirn=("claude-opus-5-5", "abo"))
     einfuegen(w)
-    assert w.freigabe.fragen == [] and len(w.freigabe.countdowns) == 1
+    assert len(w.freigabe.fragen) == 1 and w.freigabe.countdowns == []
 
 
 def test_bild_im_chat_danach_fragt_ein_klick_ins_ungewisse():

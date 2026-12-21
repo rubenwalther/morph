@@ -43,7 +43,10 @@ def test_start_ohne_schluessel_auf_der_api_bricht_mit_beiden_auswegen_ab(monkeyp
 def test_start_mit_schluessel_baut_den_klienten(monkeypatch, anthropic_attrappe):
     monkeypatch.setattr(haupt, "schluessel_holen", lambda name: {"anthropic": "sk-privat"}.get(name))
     assert haupt.start_klient(k_mit("abo")).kw["api_key"] == "sk-privat"
-    assert haupt.start_klient(k_mit("api", haupt.konfigmodul.ZWEITKONTO)).kw["api_key"] == "sk-privat"  # zweites Konto ohne eigenen Schlüssel: der private
+    with pytest.raises(SystemExit) as e:  # zweites Konto ohne eigenen Schlüssel: nie still der private
+        haupt.start_klient(k_mit("api", haupt.konfigmodul.ZWEITKONTO))
+    assert haupt.ZWEIT in str(e.value)
+    assert haupt.start_klient(k_mit("abo", haupt.konfigmodul.ZWEITKONTO)) is None
 
 
 def dirigent_ohne_schluessel(tmp_path, monkeypatch, weg="abo"):

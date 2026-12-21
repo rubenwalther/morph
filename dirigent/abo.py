@@ -50,7 +50,6 @@ ABO_ZUSATZ = """
 Hier auf dem Abo-Weg
 - Ihre Werkzeuge heissen mcp__dirigent__<name>, etwa mcp__dirigent__screenshot, mcp__dirigent__left_click, mcp__dirigent__oeffne. Andere gibt es nicht.
 - Liegt Ihrer Nachricht ein Bild bei, ist es der aktuelle Bildschirm (die Nachricht nennt seine Grösse, Koordinaten beziehen sich darauf): zu Beginn kein mcp__dirigent__screenshot. Sonst, oder wenn Sie keines sehen, machen Sie zuerst ein Bild mit mcp__dirigent__screenshot, ausser der Auftrag braucht keinen Bildschirm.
-- "Stoppuhr" und "Videomodus" (auch verhört, auf Englisch "stopwatch", "video mode") sind feste Befehle des Dirigenten: dafür nie die Uhr-App öffnen, sondern den Befehl nennen (siehe Grenzen).
 - Warten Sie mit mcp__dirigent__warte_bis, nie blind mit wait. Nach mcp__dirigent__oeffne und mcp__dirigent__webseite kommt das Bild von selbst, sobald Fenster oder Seite bereit sind: kein screenshot dahinter."""
 
 
@@ -61,9 +60,8 @@ def befehl(claude: list[str], modell: str, systemdatei: Path, mcpdatei: Path, gr
     return [*claude, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
             "--mcp-config", str(mcpdatei), "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__dirigent__*",
             "--permission-mode", "dontAsk", "--system-prompt-file", str(systemdatei), "--model", modell,
-            *(["--effort", gruendlichkeit] if gruendlichkeit in EFFORT and gruendlichkeit != "low" else []),
+            *(["--effort", gruendlichkeit] if gruendlichkeit in EFFORT else []),
             *(STROM if strom else ())]
-    # "low" ist die sparsame Vorgabe des API-Wegs; auf dem Abo kostet Denken kein Guthaben, dann gilt die Vorgabe von Claude Code
 
 
 def nachricht(text: str, bild: bytes | None = None) -> str:
@@ -303,7 +301,7 @@ class AboHirn:
     def _schluessel(self, claude: list[str], gruendlichkeit: str | None) -> tuple:
         """Was ein vorgewärmter Prozess mit dem Auftrag gemeinsam haben muss. Ändert sich eines, wird er verworfen."""
         return (tuple(claude), self.k["gehirn"]["modell"], self.k["gehirn"].get("konto", "privat"),
-                gruendlichkeit if gruendlichkeit in EFFORT and gruendlichkeit != "low" else None, self.dienst.url, self.dienst.token)
+                gruendlichkeit if gruendlichkeit in EFFORT else None, self.dienst.url, self.dienst.token)
 
     def _starte(self, claude: list[str], gruendlichkeit: str | None, strom: bool) -> Prozess:
         mcpdatei = self.daten / f"mcp-{os.getpid()}-{secrets.token_hex(4)}.json"  # je Prozess eine: der vorgewärmte lebt länger

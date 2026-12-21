@@ -96,6 +96,21 @@ def lies_privat(wurzel: Path = WURZEL) -> dict:
         raise KonfigFehler(f"{PRIVAT.as_posix()}: nicht lesbar ({e})") from e
 
 
+def lies_nachsichtig(wurzel: Path | None = None) -> dict:
+    """einstellungen.toml samt eigener Ergänzung als rohe Werte, ohne Prüfung; was fehlt oder kaputt ist, bleibt leer. Für die
+    Sprache vor jedem Befehl (auch --help) und für das Menü der App, die auch mit kaputten Einstellungen aufgehen sollen."""
+    w = wurzel or WURZEL
+    try:
+        roh = tomllib.loads((w / "einstellungen.toml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        roh = {}
+    try:
+        ergaenze(roh, lies_privat(w))
+    except KonfigFehler:
+        pass
+    return roh
+
+
 def lies(wurzel: Path = WURZEL) -> Konfig:
     roh = tomllib.loads((wurzel / "einstellungen.toml").read_text(encoding="utf-8"))
     ergaenze(roh, lies_privat(wurzel))
@@ -157,6 +172,14 @@ def video_stumm(k) -> bool:
     return not (isinstance(teil, dict) and teil.get("video_stumm") is False)
 
 
+def video_untertitel(k) -> bool:
+    """[buehne] video_untertitel: Im Videomodus zeigt die Bühne unten, was der Nutzer gesagt hat (viele sehen Videos ohne Ton).
+    Vorgabe true; nur ein ausdrückliches false schaltet es ab."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("buehne")
+    return isinstance(teil, dict) and teil.get("videomodus") is True and teil.get("video_untertitel") is not False
+
+
 SCHIRM_WAHL = ("maus", "haupt", "links", "rechts")
 
 
@@ -180,6 +203,16 @@ def countdown_nur_mit_taste(k) -> bool:
     werte = k.werte if isinstance(k, Konfig) else (k or {})
     teil = werte.get("freigabe")
     return not (isinstance(teil, dict) and teil.get("countdown_nur_mit_taste") is False)
+
+
+def einstellungen_nur_mit_taste(k) -> bool:
+    """[freigabe] einstellungen_nur_mit_taste: Befehle, die etwas umstellen (Modell, Weg, Konto, Videomodus, Zahlwörter-Sperre aus,
+    Sprache, Bildschirm ...) oder Fenster schliessen, gelten nur mit gehaltener Sprechtaste, getippt oder aus dem Menü der App, nie
+    über das Weckwort: Das kann auch ein Video sagen. Vorgabe true; nur ein ausdrückliches false schaltet es ab. "Hör immer
+    zu", Umstellen auf die API und "Alles beenden" brauchen die Taste immer, auch mit false (weiche.nur_mit_taste)."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("freigabe")
+    return not (isinstance(teil, dict) and teil.get("einstellungen_nur_mit_taste") is False)
 
 
 def zahlwoerter_sperre(k) -> bool:

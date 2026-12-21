@@ -300,6 +300,12 @@ def gedrueckt(name: str) -> bool:
     return bool(user32.GetAsyncKeyState(ABFRAGE[name]) & 0x8000)
 
 
+def getippt(name: str) -> bool:
+    """Seit der letzten Frage gedrückt, auch wenn die Taste schon wieder oben ist. Die Pause-Taste meldet Drücken und
+    Loslassen auf vielen Tastaturen im selben Augenblick; gedrueckt() alle 20 ms verpasst sie dann."""
+    return bool(user32.GetAsyncKeyState(ABFRAGE[name]) & 0x8001)
+
+
 def prozess_von(hwnd) -> str:
     pid = DWORD(0)
     user32.GetWindowThreadProcessId(hwnd, C.byref(pid))
@@ -530,8 +536,14 @@ class Hand:
         """Vor einem Auftrag: ab jetzt zählt die neue Stelle."""
         self.zuletzt = None
 
+    def maus_merken(self) -> None:
+        """Vor einem Countdown und vor dem ersten Tastendruck eines Auftrags: Bewegt der Nutzer die Maus ab jetzt, gehört sie ihm.
+        Sonst zählte eine Bewegung erst, nachdem der Dirigent die Maus selbst einmal bewegt hat."""
+        if self.zuletzt is None:
+            self.zuletzt = self.cursor()
+
     def uebernommen(self) -> bool:
-        """Erst wenn er die Maus selbst bewegt hat: Steht sie jetzt woanders, hat der Nutzer sie genommen."""
+        """Ab der ersten eigenen Bewegung oder ab maus_merken: Steht die Maus jetzt woanders, hat der Nutzer sie genommen."""
         if self.zuletzt is None:
             return False
         x, y = self.cursor()

@@ -3,7 +3,8 @@
 
 # Diese Fenster sieht und bedient er nie. Auf Bildern sind sie schwarz.
 gesperrte_prozesse = ["1password.exe", "bitwarden.exe", "keepass.exe", "keepassxc.exe", "credentialuibroker.exe",
-  "consent.exe", "lockapp.exe", "logonui.exe", "securityhealthui.exe", "dirigent.exe"]
+  "consent.exe", "lockapp.exe", "logonui.exe", "securityhealthui.exe", "dirigent.exe",
+  "textinputhost.exe"]  # Verlauf der Zwischenablage (Win+V): zeigt auch kopierte Passwörter
 # Fenster mit diesen Wörtern im Titel: immer gesperrt, auch mit "Zahlwörter-Sperre aus". Banken, Zahlungsdienste,
 # Passwort-Manager, Schlüssel. Ganze Wörter; mehrdeutige Namen nur als Wendung ("ing", "wise" und "chase" allein wären auch
 # normale Wörter).
@@ -11,7 +12,10 @@ gesperrte_titel = ["bitwarden", "1password", "keepass", "passwort-manager", "pas
   "postfinance", "raiffeisen", "zkb", "zürcher kantonalbank", "kantonalbank", "ubs ", "credit suisse", "migros bank", "bank cler",
   "swissquote", "viseca", "cembra", "swisscard", "neon bank", "yuh", "revolut", "paypal", "twint", "stripe",
   "api keys", "api key", "api-schlüssel", "api-schluessel", "claude console", "google cloud console", "credentials",
-  "zugangsdaten", "anmeldeinformationsverwaltung", "dirigent läuft",
+  "zugangsdaten", "anmeldeinformationsverwaltung", "dirigent läuft", "dirigent: protokoll", "dirigent: log",
+  # Passwortseiten der Browser und die Sicherheitsfenster von Windows, die ihren Namen nur im Titel tragen
+  "passwörter — mozilla firefox", "passwords — mozilla firefox", "about:logins", "einstellungen – passwörter", "einstellungen - passwörter",
+  "settings – passwords", "settings - passwords", "gespeicherte passwörter", "saved passwords", "windows-sicherheit", "windows security",
   "sparkasse", "sparkassen", "volksbank", "volksbanken", "vr banking", "raiffeisenbank", "deutsche bank", "commerzbank",
   "comdirect", "dkb", "postbank", "consorsbank", "hypovereinsbank", "targobank", "ing-diba", "ing diba", "ing banking",
   "| ing", "mein ing", "ing.de", "ing.at", "n26", "bunq", "erste bank", "bank austria", "bawag", "wise.com", "| wise", "transferwise",
@@ -53,7 +57,7 @@ freie_seiten = ["google.com", "google.ch", "youtube.com", "wikipedia.org", "gith
 # Bei diesen Wörtern zeigt er zuerst den Entwurf und wartet auf Ihr "abschicken".
 erst_fragen = ["senden", "send", "send now", "abschicken", "absenden", "submit", "einreichen", "abgeben", "post", "posten",
   "publish", "veröffentlichen", "teilen", "share", "löschen", "delete", "entfernen", "remove", "leeren", "commit",
-  "push", "merge", "sync", "bestätigen", "confirm", "anmelden", "login", "log in", "sign in", "deinstallieren", "uninstall", "zurücksetzen",
+  "in den papierkorb", "move to trash", "move to bin", "push", "merge", "sync", "bestätigen", "confirm", "anmelden", "login", "log in", "sign in", "deinstallieren", "uninstall", "zurücksetzen",
   "reset", "formatieren", "allow", "zulassen", "erlauben", "installieren", "install",
   "hochladen", "upload", "antworten senden", "ausführen", "run", "kündigen", "abbestellen", "unsubscribe", "bewerben",
   "apply", "ja", "yes", "ok", "nicht speichern", "don't save", "dont save", "discard"]
