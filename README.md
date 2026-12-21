@@ -1,11 +1,12 @@
+
+
+https://github.com/user-attachments/assets/8f4d00f3-6d85-4d66-ab76-20b18030ff1b
+
 # Morph
 
 Morph is a voice-controlled desktop agent for Windows: you talk, it looks at your screen and does the work with Claude, and a small blob on your screen shows what it is doing.
 
 Speech recognition runs locally (faster-whisper), Claude makes the decisions, and a gatekeeper in the code checks every action that changes something on the PC before it runs. In one real session of 10 tasks, all done: median 5.5 s per task, median 2.9 s from the end of a sentence to the first action. MIT licensed.
-
-<!-- VIDEO: put the demo video here (drag the .mp4 into the GitHub editor, or link it) -->
-**[ Demo video coming soon ]**
 
 **Install** (64-bit Windows 10 version 2004 or newer, or Windows 11; normal PowerShell window, not as administrator):
 
