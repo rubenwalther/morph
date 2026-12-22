@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 
 from . import windows as w
-from .pfoertner import ADRESSFELD, Lage, glatt
+from .pfoertner import ADRESSFELD, Lage, glatt, geschuetzt
 
 _faden = threading.local()
 EIGENE_PIDS: set[int] = set()  # Dirigent und Bühne; setzt das Hauptprogramm beim Start
@@ -143,6 +143,19 @@ def lage_fokus() -> Lage:
     except Exception:
         c = None
     return _lage(c, hwnd)
+
+
+def feld_fokus() -> tuple[Lage, str] | None:
+    """Das gerade benutzte Eingabefeld und was darin steht. Nur während der Nutzer einen Ablauf vormacht (ablaeufe.Aufnahme), und nie bei
+    Passwort- und Kartenfeldern."""
+    lage = lage_fokus()
+    if lage.typ not in ("edit", "combobox") or not lage.lesbar or geschuetzt(lage):
+        return None
+    try:
+        c = _auto().GetFocusedControl()
+        return (lage, _wert(c)[:400]) if c is not None and not _passwort(c) else None
+    except Exception:
+        return None
 
 
 def lage_vorn() -> Lage:

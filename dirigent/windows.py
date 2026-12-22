@@ -9,6 +9,7 @@ Dirigent ihn hingesetzt hat. Der Dirigent kann die Sprechtaste selbst nie drück
 from __future__ import annotations
 
 import ctypes as C
+import os
 import re
 import sys
 import threading
@@ -267,7 +268,7 @@ if IST_WINDOWS:
         (user32, "SetProcessDpiAwarenessContext", C.c_int, [H]), (user32, "SetWindowDisplayAffinity", C.c_int, [H, DWORD]),
         (user32, "SetCursorPos", C.c_int, [C.c_int, C.c_int]), (user32, "PostMessageW", C.c_int, [H, C.c_uint, C.c_size_t, C.c_ssize_t]), (user32, "MapVirtualKeyW", C.c_uint, [C.c_uint, C.c_uint]),
         (user32, "AttachThreadInput", C.c_int, [DWORD, DWORD, C.c_int]), (user32, "BringWindowToTop", C.c_int, [H]),
-        (kernel32, "GetCurrentThreadId", DWORD, []), (kernel32, "GetConsoleWindow", H, []), (kernel32, "GetModuleHandleW", H, [C.c_wchar_p]),
+        (kernel32, "GetCurrentThreadId", DWORD, []), (kernel32, "GetConsoleWindow", H, []), (kernel32, "SetThreadExecutionState", DWORD, [DWORD]), (kernel32, "GetModuleHandleW", H, [C.c_wchar_p]),
         (user32, "SetWindowsHookExW", H, [C.c_int, HOOKPROC, H, DWORD]), (user32, "UnhookWindowsHookEx", C.c_int, [H]),
         (user32, "CallNextHookEx", C.c_ssize_t, [H, C.c_int, C.c_size_t, C.c_ssize_t]),
         (user32, "GetMessageW", C.c_int, [C.POINTER(MSG), H, C.c_uint, C.c_uint]),
@@ -370,12 +371,29 @@ def alle_fenster(ohne_pids: set[int] = frozenset(), ohne_titel: bool = False) ->
     return aus
 
 
-def wach_halten(an: bool) -> None:
-    """Langer Auftrag: Bildschirm und PC schlafen solange nicht ein. Gilt für den Faden, der es ruft; danach gilt wieder Ihre Einstellung."""
+def explorer_pfad(hwnd) -> str:
+    """Der Ordner, den dieses Explorer-Fenster gerade zeigt; '' wenn Windows es nicht sagt oder mehrere Tabs offen sind (dann gilt der Titel)."""
     try:
-        kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 | 0x00000002 if an else 0))  # ES_CONTINUOUS, SYSTEM und DISPLAY_REQUIRED
+        import comtypes
+        import comtypes.client
+        comtypes.CoInitialize()
+        try:
+            fenster = comtypes.client.CreateObject("Shell.Application", dynamic=True).Windows()
+            pfade = {str(f.Document.Folder.Self.Path) for f in (fenster.Item(i) for i in range(fenster.Count)) if f is not None and int(f.HWND) == int(hwnd)}
+        finally:
+            comtypes.CoUninitialize()
+        return next(iter(pfade)) if len(pfade) == 1 and os.path.isdir(next(iter(pfade))) else ""
     except Exception:
-        pass
+        return ""
+
+
+def wach_halten(an: bool) -> bool:
+    """Langer Auftrag: Bildschirm und PC schlafen solange nicht ein. Gilt für den Faden, der es ruft; danach gilt wieder Ihre Einstellung.
+    Gegen einen zugeklappten Deckel hilft es nicht. Gibt, ob Windows es angenommen hat."""
+    try:
+        return bool(kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 | 0x00000002 if an else 0)))  # ES_CONTINUOUS, SYSTEM und DISPLAY_REQUIRED
+    except Exception:
+        return False
 
 
 def nach_vorn(hwnd) -> bool:

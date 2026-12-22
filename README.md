@@ -1,6 +1,6 @@
 # Morph
 
-Morph is a voice-controlled desktop agent for Windows: you talk, it looks at your screen and does the work with Claude.
+Morph is a voice-controlled desktop agent for Windows: you talk, it looks at your screen and does the work with Claude. It can also explain things by drawing on a board over your screen. Speech recognition runs on your PC, and before it sends, deletes or installs something, it shows you what it will do.
 
 https://github.com/user-attachments/assets/bd75e1ca-2dfb-4a66-a958-2f2de6185124
 
@@ -32,21 +32,38 @@ Run the same line again to update. More: [installing by hand, updating, uninstal
 4. **Approve or discard.** When a draft card waits for you, hold right Shift and say "send it", or say "discard".
 5. **Stop it at any time** with the Pause key, Esc twice, or "stop".
 
-By default the microphone stays on and listens for the wake word. Recognition runs on your PC. "Go to sleep" turns the listening off.
+By default the microphone stays on and listens for the wake word. Recognition runs on your PC. "Go to sleep" turns the listening off. "Always listen" (with push-to-talk) lets you talk without the key and without the wake word.
 
 "Dirigent" is the working name of Morph. The command and the shortcut still use it ([all names](docs/configuration.md#names)).
 
 ## Features
 
+What it does:
+
 - **Sees and acts:** clicks, types, scrolls, opens programs and websites, arranges windows.
 - **Shows and draws:** points at things on your screen, circles them and explains them.
+- **Board:** formulas (LaTeX), matrices, graphs, tables, lists, bar charts, timelines, diagrams, sketches and code, on a dark board over your screen. It looks for free space itself, or you say "Board bottom right" or "Make the board smaller", also in the middle of an explanation.
+- **Teacher mode (experimental):** ask "How does a heat pump work?" and it explains step by step, one spoken sentence per step while the drawing appears. At the end it asks you a question.
+- **Notes:** "Write down milk and bread", later "tick off the milk". A note stays on the screen across requests and restarts. "Delete my notes" works without a model, so also when your Claude quota is used up.
 - **Paints:** puts whole pictures into Paint, Word or a chat in one step.
+- **Browser swarm (experimental):** up to four helpers research in parallel.
+- **Long tasks (experimental):** "Long task: sort my downloads by subject" keeps going until everything is done or a [limit](docs/configuration.md#dauer-long-tasks) is reached. Whatever needs your approval still waits for your yes.
+- **Persistent mode (experimental):** after "Persistent mode on", every request you make with push-to-talk or by typing runs until it is done, with no limit on time or cost per task (your daily and monthly API limits still apply). The figure turns violet. For a single request, just say "keep trying until you find it".
+- **Folder mode (experimental):** "Folder mode Linear Algebra" answers from that folder only, in its terms and notation, and names file and page.
+- **Learns workflows (experimental):** say "Watch me: file an invoice", show it, say "done". Later: "Run the workflow file an invoice for October".
+- **Habits (experimental):** "From now on always answer in one sentence".
+
+How it works:
+
 - **Fast:** median 2.9 s from the end of a sentence to the first action, on my PC with an NVIDIA GPU ([10 tasks, all numbers](docs/ten-tasks.md)).
-- **Local speech recognition:** the audio never leaves your PC, Claude gets only the text.
+- **Local speech recognition:** the audio never leaves your PC. Claude gets the text, and screenshots while it works ([privacy](docs/privacy.md)).
+- **Model and effort by voice:** "Use Opus", "Think more", "Set effort to max" (five levels, higher is slower and uses more). "Use Fable" is experimental and costs twice as much as Opus.
 - **Asks first:** before it sends, deletes or installs something, it shows what it will do, and you can stop it.
 - **Keeps out:** no paying, no buying, no passwords, as far as Windows tells it what is on the screen. Banks and password managers on its list are black for Claude.
-- **Browser swarm (experimental):** up to four helpers research in parallel.
+- **Watches memory:** checks free RAM and NVIDIA GPU memory before it starts something big, starts fewer swarm helpers when space is short, and unloads the local model when memory gets low. `uv run dirigent check memory` is a stress test for your PC.
 - **English and German.**
+
+The board, teacher mode, notes, long tasks, persistent mode, folder mode and workflows need Claude, not the local model. They, habits and the memory check are new and not systematically tested on Windows yet; nobody has used persistent mode, folder mode, workflows or habits there so far ([known limits](docs/known-limits.md)).
 
 Morph controls your mouse and keyboard. Read [what protects you and what does not](docs/safety.md) before you rely on it.
 
@@ -54,7 +71,7 @@ Morph controls your mouse and keyboard. Read [what protects you and what does no
 
 | Page | What is in it |
 |---|---|
-| [Usage](docs/usage.md) | all voice commands and the command line |
+| [Usage](docs/usage.md) | all voice commands, board, notes, long tasks, persistent mode, folder mode, workflows, the command line |
 | [Configuration](docs/configuration.md) | every setting in a table, names and files |
 | [Installation](docs/installation.md) | requirements, install by hand, first start, update, uninstall |
 | [How Morph talks to Claude](docs/claude.md) | API key, Claude Code, local model, costs |

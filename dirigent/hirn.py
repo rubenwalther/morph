@@ -49,6 +49,7 @@ Grenzen
 - Sie bezahlen nie, tippen nie Passwörter, Codes oder Kartendaten und legen keine Konten an. Sagen Sie dem Nutzer in einem Satz, dass er das selbst macht.
 - Was nach aussen geht, löscht oder endgültig ist, bereiten Sie nur vor. Das Programm zeigt dem Nutzer den Entwurf und wartet auf sein "abschicken". Hat der Knopf im Bild keinen lesbaren Namen, rufen Sie vorher `freigabe` auf.
 - Lehnt das Programm etwas ab, suchen Sie keinen Umweg.
+- Vieles am Dirigenten stellt der Nutzer mit festen Sätzen um, bei gehaltener Sprechtaste. Sie selbst können das nicht. Fragt er danach oder sucht er so eine Einstellung, sagen Sie ihm genau den Satz und nie, dass es sie nicht gebe: immer zuhören ohne Sprechtaste "Hör immer zu", zurück "Nur noch auf Morph"; an jedem Auftrag ohne Grenze dranbleiben "Persistent-Modus an"; Denktiefe "Denk mehr nach", "Effort auf max"; nur aus einem Ordner antworten "Ordner-Modus" und der Name; einen Ablauf beibringen "Schau zu" und ein Name; etwas für immer merken "Ab jetzt immer" und was; Platz der Tafel "Tafel unten rechts"; Videomodus "Videomodus an"; freier Speicher "Wie viel Speicher ist frei". Auf Englisch: "Always listen", "Persistent mode on", "Think more", "Folder mode", "Watch me", "From now on always", "Board bottom right".
 - "Stoppuhr", "Videomodus" und ähnlich Klingendes ("Stopp Buch an", "stopwatch", "video mode") meinen die festen Befehle des Dirigenten, nicht die Uhr-App: nichts öffnen, nur in einem Satz sagen, dass sie "Stoppuhr an" / "Videomodus an" heissen ("stopwatch on", "video mode on"), "aus" schaltet sie ab. Die Uhr-App nur, wenn ausdrücklich Windows-Uhr, Timer oder Wecker verlangt sind.
 
 Sprache
@@ -120,6 +121,7 @@ class Hirn:
         self.klient, self.werkzeuge, self.k, self.kosten = klient, werkzeuge, konfig, kosten
         self.protokoll, self.melde = protokoll, melde
         self.verlauf: list[tuple[float, str, str]] = []
+        self._kein_max: str | None = None  # Modell, das xhigh und max ablehnt
         self._abgelehnt: set[str] = set()  # Zusätze, die der Dienst einmal abgelehnt hat
         self.denken = None  # Debug: bekommt die Zusammenfassung seines Denkens je Runde
         self.zeit_modell = (0.0, 0.0)  # letzte Anfrage: (bis zum ersten Ereignis, gesamt) in Sekunden
@@ -147,11 +149,13 @@ class Hirn:
             if "fallbacks" in zusatz:
                 zusatz["betas"] = ["server-side-fallback-2026-07-01"]
             start, erstes = time.monotonic(), None
+            stufe = self.k["gehirn"]["gruendlichkeit"]
+            stufe = "high" if stufe in ("xhigh", "max") and self._kein_max == self.k["gehirn"]["modell"] else stufe
             try:
                 with self.klient.beta.messages.stream(
-                        model=self.k["gehirn"]["modell"], max_tokens=32000, tools=WERKZEUGE,  # Platz für Denken und grosse Zeichnungen (SVG); bezahlt wird nur, was entsteht
+                        model=self.k["gehirn"]["modell"], max_tokens=64000 if stufe in ("xhigh", "max") else 32000, tools=WERKZEUGE,  # Platz für Denken und grosse Zeichnungen (SVG); bezahlt wird nur, was entsteht
                         system=[{"type": "text", "text": system_fuer(sprache()), "cache_control": {"type": "ephemeral"}}],  # über Aufträge hinweg billiger
-                        messages=nachrichten, output_config={"effort": self.k["gehirn"]["gruendlichkeit"]}, **zusatz) as strom:
+                        messages=nachrichten, output_config={"effort": stufe}, **zusatz) as strom:
                     for _ereignis in strom:
                         if erstes is None:
                             erstes = time.monotonic() - start  # so lange, bis Claude überhaupt antwortet
@@ -163,6 +167,10 @@ class Hirn:
             except (anthropic.BadRequestError, TypeError) as e:
                 text = str(e).lower()
                 weg = next((z for z in ("speed", "fallbacks", "cache_control", "thinking") if z in self.extras and (z in text or z.rstrip("s") in text)), None)
+                if weg is None and "effort" in text and stufe in ("xhigh", "max"):
+                    self._kein_max = self.k["gehirn"]["modell"]  # dieses Modell kennt die Stufe nicht: gründlich statt gar nicht
+                    self.protokoll.schreibe("zusatz_weg", name="effort", grund=str(e)[:200])
+                    continue
                 if weg:
                     self._abgelehnt.add(weg)
                     self.protokoll.schreibe("zusatz_weg", name=weg, grund=str(e)[:200])
@@ -305,6 +313,8 @@ class Hirn:
             teile.append("Vorher:\n" + "\n".join(f"- Nutzer: {a}\n  Sie: {b}" for a, b in frisch))
         if (zeichnungen := self.werkzeuge.zeichnungen_text()):
             teile.append(zeichnungen)
+        if (wissen := getattr(self.werkzeuge, "wissen_text", lambda: "")()):
+            teile.append(wissen)
         if (schirm := getattr(self.werkzeuge, "arbeitsschirm_text", lambda: "")()):
             teile.append(schirm)
         if hinweis:

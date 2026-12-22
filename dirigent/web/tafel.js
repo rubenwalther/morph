@@ -332,7 +332,7 @@ const TAFEL = {
   },
   async skizze(g, f, still) {
     const m = masse(f, g, 34), gr = m.gr, oben = await ueberschrift(g, f, m, still), [bx, by, bb, bh] = f.box, rx = f.rand * gr, ry = f.rand * .7 * gr, mal = Math.min((m.b - 2 * rx) / bb, (m.y + m.h - oben - 2 * ry) / bh);
-    const x0 = m.x + (m.b - bb * mal) / 2, y0 = oben + (m.y + m.h - oben - bh * mal) / 2, P = ([x, y]) => [x0 + (x - bx) * mal, y0 + (y - by) * mal], S = p => p.map(v => v.toFixed(1)).join(','), hin = [], woerter = [];
+    const x0 = m.x + (m.b - bb * mal) / 2, y0 = oben + (m.y + m.h - oben - bh * mal) / 2, P = ([x, y]) => [x0 + (x - bx) * mal, y0 + (y - by) * mal], S = p => p.map(v => v.toFixed(1)).join(','), hin = [], woerter = [], flaechen = [];
     const linie = (a, b) => { const n = Math.max(2, Math.hypot(b[0] - a[0], b[1] - a[1]) / 9); for (let i = 0; i <= n; i++) hin.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
     const grund = (c, d) => { const p = el('path', { class: 'grund', d }, c); if (!ruhig && !still()) p.animate([{ opacity: 0 }, {}], { duration: 300 }); };
     for (const t of f.teile) {
@@ -349,22 +349,25 @@ const TAFEL = {
       if (t.art === 'kreis') { const n = 40, k = []; for (let i = 0; i <= n + 2; i++) { const w = -1.6 + i / n * Math.PI * 2; const ex = Math.cos(w) * r, ey = Math.sin(w) * t.r2 * mal, dw = t.winkel * Math.PI / 180; k.push([a[0] + ex * Math.cos(dw) - ey * Math.sin(dw), a[1] + ex * Math.sin(dw) + ey * Math.cos(dw)]); } if (t.gefuellt) grund(c, glatt(k)); await strich(glatt(k), 220); hin.push(...k); mitte = a; innen = Math.min(r, t.r2 * mal) * 1.5; }
       if (t.art === 'rechteck' || t.art === 'vieleck') {
         const e = t.art === 'vieleck' ? p : [a, [b[0], a[1]], b, [a[0], b[1]]], d = 'M' + e.map(S).join('L') + 'Z'; if (t.gefuellt) grund(c, d); await strich(d, 240); e.forEach((q, i) => linie(q, e[(i + 1) % e.length]));
-        mitte = [e.reduce((s, q) => s + q[0], 0) / e.length, e.reduce((s, q) => s + q[1], 0) / e.length]; const xs = e.map(q => q[0]), ys = e.map(q => q[1]); innen = (Math.max(...xs) - Math.min(...xs)) * (t.art === 'vieleck' && e.length === 3 ? .5 : .9); if (Math.max(...ys) - Math.min(...ys) < 1.3 * gr) innen = 0;
-        if (t.text) woerter.push({ t, c, innen, mitte, orte: [mitte, [(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys)], [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...ys)], [Math.min(...xs), mitte[1]], [Math.max(...xs), mitte[1]]] }); continue;
+        mitte = [e.reduce((s, q) => s + q[0], 0) / e.length, e.reduce((s, q) => s + q[1], 0) / e.length]; const xs = e.map(q => q[0]), ys = e.map(q => q[1]); innen = (Math.max(...xs) - Math.min(...xs)) * (t.art === 'vieleck' && e.length === 3 ? .5 : .84); const kasten = { l: Math.min(...xs), o: Math.min(...ys), r: Math.max(...xs), u: Math.max(...ys), eckig: t.art === 'rechteck' }; flaechen.push(kasten);
+        if (t.text) woerter.push({ t, c, innen, mitte, kasten, orte: [mitte, [(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys)], [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...ys)], [Math.min(...xs), mitte[1]], [Math.max(...xs), mitte[1]]] }); continue;
       }
       if (t.text) woerter.push({ t, c, innen, mitte, orte: t.art === 'kreis' ? [a, [a[0], a[1] - r], [a[0], a[1] + r], [a[0] + r, a[1]], [a[0] - r, a[1]]] : [mitte, [mitte[0] * .5 + b[0] * .5, mitte[1] * .5 + b[1] * .5], [mitte[0] * .5 + a[0] * .5, mitte[1] * .5 + a[1] * .5]] });
     }
     const vergeben = [];
     for (const w of woerter) {  // zuletzt die Wörter: jedes dorthin, wo keine Linie und kein anderes Wort liegt
-      const t = schrift(w.c, w.t.text, 'bunt hof'), bt = breit(t) * gr, h = 1.15 * gr; let best = null, wenig = Infinity;
+      const t = schrift(w.c, w.t.text, 'bunt hof'), bt1 = breit(t) * gr, q = w.kasten; let best = null, wenig = Infinity;
+      // Ein Wort gehört in seinen Kasten: lieber kleiner darin als gross daneben (dort hielte man es für das Wort des Nachbarn)
+      const passt = q ? Math.min(1, w.innen / bt1, .86 * (q.u - q.o) / (1.15 * gr)) : 1, mal = q && passt < 1 && passt * gr >= Math.max(12 * gross(), .4 * gr) ? passt : 1, drin = q && (mal < 1 || passt === 1), bt = bt1 * mal, h = 1.15 * gr * mal;
+      const fremd = (x, y) => flaechen.filter(k => k !== q && !(q && k.l <= q.l + 2 && k.o <= q.o + 2 && k.r >= q.r - 2 && k.u >= q.u - 2) && x + bt / 2 > k.l && x - bt / 2 < k.r && y + h / 2 > k.o && y - h / 2 < k.u).length;
       const kandidaten = w.frei ? [[0, 0, 0], [0, -1, .5], [0, 1, .5], [.6, 0, 1], [-.6, 0, 1]].map(([dx, dy, p]) => [w.orte[0][0] + dx * bt, w.orte[0][1] + dy * h, p])
-        : [...(bt < w.innen ? [[...w.mitte, -3]] : []), ...w.orte.flatMap((q, n) => [[0, -1], [0, 1], [1, 0], [-1, 0], [.8, -.9], [-.8, -.9], [.8, .9], [-.8, .9]].flatMap(([dx, dy]) => [1, 1.7].map(v => [q[0] + dx * (bt / 2 + .5 * gr * v), q[1] + dy * h * .85 * v, n * .6 + v])))];
+        : [...(q ? drin ? [[...w.mitte, -3], ...(q.eckig ? [[q.l + bt / 2 + .4 * gr, q.o + .72 * h, -2], [w.mitte[0], q.o + .72 * h, -1.9], [q.r - bt / 2 - .4 * gr, q.o + .72 * h, -1.8], [q.l + bt / 2 + .4 * gr, q.u - .72 * h, -1.7], [w.mitte[0], q.u - .72 * h, -1.6], [q.l + bt / 2 + .4 * gr, w.mitte[1], -1.5], [q.r - bt / 2 - .4 * gr, w.mitte[1], -1.4]] : [])] : [] : bt < w.innen ? [[...w.mitte, -3]] : []), ...w.orte.flatMap((q, n) => [[0, -1], [0, 1], [1, 0], [-1, 0], [.8, -.9], [-.8, -.9], [.8, .9], [-.8, .9]].flatMap(([dx, dy]) => [1, 1.7].map(v => [q[0] + dx * (bt / 2 + .5 * gr * v), q[1] + dy * h * .85 * v, n * .6 + v])))];
       for (const [px, py, preis] of kandidaten) {
         const x = klemme(px, m.l + bt / 2 + 2, m.r - bt / 2 - 2), y = klemme(py, oben + h / 2, m.u - h / 2);
-        const k = preis + Math.hypot(x - px, y - py) / gr + 1.6 * hin.filter(([a, b]) => Math.abs(a - x) < bt / 2 + 3 && Math.abs(b - y) < h * .52).length + 30 * vergeben.filter(v => Math.abs(v[0] - x) < (v[2] + bt) / 2 + 3 && Math.abs(v[1] - y) < (v[3] + h) / 2).length;
+        const k = preis + Math.hypot(x - px, y - py) / gr + 1.6 * hin.filter(([a, b]) => Math.abs(a - x) < bt / 2 + (q ? 1 : 3) && Math.abs(b - y) < h * .52).length + 30 * vergeben.filter(v => Math.abs(v[0] - x) < (v[2] + bt) / 2 + 3 && Math.abs(v[1] - y) < (v[3] + h) / 2).length + (w.frei ? 0 : 9 * fremd(x, y));
         if (k < wenig) { wenig = k; best = [x, y]; }
       }
-      vergeben.push([...best, bt, h]); stelleText(t, ...best, gr, 'middle', m.r - m.l); await schreibe(t, still, eile(w.t.text.length, 9, 60, 170));
+      vergeben.push([...best, bt, h]); stelleText(t, ...best, gr * mal, 'middle', m.r - m.l); await schreibe(t, still, eile(w.t.text.length, 9, 60, 170));
     }
   },
   async matrixprodukt(g, f, still) {

@@ -8,6 +8,7 @@ Fenster holen und anordnen, Bild einfügen), kommt hierher. Eine Aktion, die er 
 """
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from dataclasses import dataclass, replace
@@ -25,6 +26,8 @@ ZIFFERN = re.compile(r"(?:\d[ -]?){13,19}")
 # Tasten als Mengen von Tastencodes, unabhängig von Schreibweise und Reihenfolge ("windows+r" = "r+super").
 TAB, ENTER, ESC, SPACE, SHIFT, CTRL, ALT, SUPER, DEL, F4, INS, HOCH, RUNTER = 9, 13, 27, 32, 16, 17, 18, 91, 46, 115, 45, 38, 40
 HARMLOS = {frozenset({TAB}), frozenset({ESC}), frozenset({SHIFT, TAB})}
+GETEILT = re.compile(r"\\\\|netzwerk|network|freigabe|geteilt|shared|onedrive|dropbox|google drive|meine ablage|my drive|icloud|sharepoint|polybox|nextcloud|owncloud|switchdrive|pcloud|syncthing|megasync|proton drive", re.I)  # dorthin verschieben heisst teilen
+PAPIERKORB = re.compile(r"papierkorb|recycle|trash|gelöscht|geloescht|deleted", re.I)
 FRAGE_KUERZEL = {frozenset({SUPER, 82}): "Ausführen-Fenster", frozenset({SUPER, 88}): "Systemmenü", frozenset({SUPER, 76}): "Sperren",
                  frozenset({CTRL, SHIFT, ESC}): "Task-Manager", frozenset({CTRL, ESC}): "Startmenü",
                  frozenset({CTRL, ALT, DEL}): "Sicherheitsmenü", frozenset({SUPER}): "Startmenü"}
@@ -110,6 +113,7 @@ class Entscheid:
     art: str
     grund: str = ""
     warten: bool = False
+    harmlos: bool = False  # nur bei FRAGEN: sendet, löscht, startet und zahlt nichts und lässt sich zurücknehmen. Im Persistent-Modus ohne Karte
 
 
 def glatt(text: str) -> str:
@@ -207,7 +211,7 @@ def pruefe(aktion: str, daten: dict, lage: Lage, regeln: Regeln) -> Entscheid:
         if zusatz is None or len(zusatz) > 1 or ALT in zusatz[0] or {CTRL, SHIFT} <= zusatz[0]:
             return Entscheid(FRAGEN, f"Klick mit Zusatztaste {daten.get('text')}")  # Strg+Umschalt startet als Admin
         if aktion == "left_click_drag" and prozess == "explorer.exe" and lage.typ in ("listitem", "treeitem", "dataitem"):
-            return Entscheid(FRAGEN, "verschiebt Dateien")
+            return Entscheid(FRAGEN, "verschiebt Dateien", harmlos=daten.get("ablage_eigen") is True and _nur_im_explorer(lage, daten.get("ablage")))
         if aktion == "double_click" and STARTBAR.search(lage.element):
             return Entscheid(FRAGEN, f"startet {lage.element}", warten=True)
         if aktion == "right_click" and prozess in TERMINALS:
@@ -218,7 +222,7 @@ def pruefe(aktion: str, daten: dict, lage: Lage, regeln: Regeln) -> Entscheid:
             # Chat-Programme aus Webseiten (WhatsApp) nennen ihre Knöpfe nicht, alles heisst "document". Nachdem er dort
             # getippt hat, könnte jeder solche Klick der Senden-Knopf sein.
             return Entscheid(FRAGEN, "Klick nach dem Tippen in einem Chat, Windows nennt den Knopf nicht: könnte senden")
-        return _knopf(lage, regeln, prozess)
+        return _knopf(lage, regeln, prozess, daten)
     if aktion == "webseite":
         return _adresse(daten.get("url", ""), regeln)
     if aktion == "oeffne":
@@ -312,7 +316,7 @@ def _enter(lage: Lage, regeln: Regeln, prozess: str, daten: dict | None = None, 
     """Was passiert, wenn hier Enter gedrückt wird. inhalt: was die Aktion selbst noch in dieses Feld tippt, samt dem davor."""
     daten = daten or {}
     if not lage.lesbar:
-        return Entscheid(FRAGEN, "Windows sagt nicht, wo Enter landet")
+        return Entscheid(FRAGEN, "Windows sagt nicht, wo Enter landet", harmlos=_stummes_programm(prozess, regeln, daten))
     if prozess == "explorer.exe" and STARTBAR.search(lage.element):  # vor den Knöpfen: eine Datei ist dort ein Listeneintrag
         return Entscheid(FRAGEN, f"startet {lage.element[:60]}", warten=True)
     if lage.typ in KNOPF_TYPEN:
@@ -371,9 +375,11 @@ def _tippen(text: str, lage: Lage, regeln: Regeln, prozess: str, daten: dict | N
         if "#" in text and _mail_ohne_feld(lage, prozess):
             return Entscheid(FRAGEN, "# löscht in Gmail", warten=True)
     if "\t" in text:
-        return Entscheid(FRAGEN, "Tab im Text wechselt das Feld")
+        davor = text.split("\t", 1)[0]  # was vor dem ersten Tab steht, landet noch hier und wird wie sonst geprüft
+        e = _tippen(davor, lage, regeln, prozess, daten) if davor else Entscheid(ERLAUBT)
+        return e if e.art == VERBOTEN or (e.art == FRAGEN and not e.harmlos) else Entscheid(FRAGEN, "Tab im Text wechselt das Feld")
     if not lage.lesbar:
-        return Entscheid(FRAGEN, "Windows sagt nicht, in welches Feld der Text geht")
+        return Entscheid(FRAGEN, "Windows sagt nicht, in welches Feld der Text geht", harmlos=not re.search(r"[\r\n]", text) and _stummes_programm(prozess, regeln, daten))
     if lage.typ in KNOPF_TYPEN:
         if not re.search(r"[\r\n ]", text):
             return Entscheid(ERLAUBT)
@@ -449,9 +455,40 @@ def _tasten(text: str, lage: Lage, regeln: Regeln, prozess: str, daten: dict | N
     return Entscheid(ERLAUBT)
 
 
-def _knopf(lage: Lage, regeln: Regeln, prozess: str) -> Entscheid:
+def _nur_im_explorer(von: Lage, nach) -> bool:
+    """Eine Datei von einem Ordner in einen anderen ziehen lässt sich zurücknehmen. Auf eine Webseite, in eine Mail, einen Chat, auf ein
+    Programm oder in den Papierkorb gezogen wäre es Senden, Starten oder Löschen."""
+    return isinstance(nach, Lage) and nach.lesbar and nach.prozess.lower() == "explorer.exe" and nach.typ in ("listitem", "treeitem", "list", "tree", "pane", "tabitem") and \
+        not any(p.search(x) for x in (von.element, von.titel, nach.element, nach.titel) for p in (PAPIERKORB, GETEILT)) and not STARTBAR.search(nach.element)
+
+
+def eigener_ordner(von: str, nach: str, lage: Lage) -> bool:
+    """Landet die Datei sicher in einem gewöhnlichen, lokalen Ordner des Nutzers? von und nach: was die beiden Explorer-Fenster zeigen. Der
+    Name im Fenster genügt nicht: Windows zeigt "Google Chrome" ohne .lnk, und "Abgaben" kann mit anderen geteilt sein."""
+    if not von or not nach:
+        return False
+    ziel = nach
+    if lage.typ == "listitem":
+        gleiche = [e for e in os.listdir(nach) if e.lower() == lage.element.lower() or os.path.splitext(e)[0].lower() == lage.element.lower()]
+        if len(gleiche) != 1:
+            return False
+        ziel = os.path.join(nach, gleiche[0])
+    elif lage.typ not in ("list", "pane"):
+        return False
+    ziel, heim = os.path.realpath(ziel), os.path.realpath(os.path.expanduser("~"))
+    return os.path.isdir(ziel) and ziel != os.path.realpath(von) and ziel.lower().startswith(heim.lower() + os.sep) and not GETEILT.search(ziel) and not PAPIERKORB.search(ziel)
+
+
+def _stummes_programm(prozess: str, regeln: Regeln, daten: dict | None) -> bool:
+    """Ein Programm, das Windows nichts über seine Knöpfe sagt und in dem ein falscher Klick nichts anrichtet (Taschenrechner-Emulator).
+    Nur was in regeln.toml unter stumme_programme steht: Ein unbekanntes stummes Programm könnte ein Chat oder ein Shop sein."""
+    return prozess in regeln.stumme_programme and prozess not in regeln.browser and prozess not in regeln.enter_sendet and prozess not in TERMINALS and \
+        prozess not in (daten or {}).get("getippt_in", ())
+
+
+def _knopf(lage: Lage, regeln: Regeln, prozess: str, daten: dict | None = None) -> Entscheid:
     if not lage.lesbar and prozess not in regeln.browser:  # im Browser: nur nach dem Tippen fragen (Regel in pruefe)
-        return Entscheid(FRAGEN, "Windows sagt nicht, was hier liegt")
+        return Entscheid(FRAGEN, "Windows sagt nicht, was hier liegt", harmlos=_stummes_programm(prozess, regeln, daten))
     name = glatt(lage.element)
     if lage.typ in KNOEPFE or lage.typ in UNBENANNT_FRAGEN:
         # Der Name (aria-label) und der sichtbare Text, beide ganz: Eine Seite kann "Jetzt kaufen" als "Weiter" benennen oder hinter

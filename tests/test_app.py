@@ -138,7 +138,7 @@ def test_stand_api_sonnet_privat(tmp_path):
     assert app.stand_text(w, False).startswith("Aus, beim Start: API, Sonnet")
     assert app.aktive_eintraege(w) == {"Modell": "Sonnet", "Weg": "API (Guthaben)", "Konto": "Privat",
                                        "Zuhören": "Nur auf das Weckwort", "Video": "Videomodus aus", "Bildschirm": "Wo die Maus ist",
-                                       "Zahlwörter": "Sperre an (Payment, Checkout ... gesperrt)"}
+                                       "Zahlwörter": "Sperre an (Payment, Checkout ... gesperrt)", "Persistent-Modus": "Aus"}
 
 
 def test_stand_abo_opus_zweitkonto_immer_video(tmp_path):
@@ -171,7 +171,7 @@ def test_jedes_untermenue_hat_genau_ein_haekchen():
     for werte in ({}, {"gehirn": {"weg": "abo", "modell": "claude-haiku-5-5", "konto": konfig.ZWEITKONTO},
                        "ohr": {"modus": "immer"}, "buehne": {"videomodus": True}}):
         aktiv = app.aktive_eintraege(werte)
-        assert set(aktiv) == {"Weg", "Konto", "Zuhören", "Video", "Bildschirm", "Zahlwörter"} | ({"Modell"} if werte else set())
+        assert set(aktiv) == {"Weg", "Konto", "Zuhören", "Video", "Bildschirm", "Zahlwörter", "Persistent-Modus"} | ({"Modell"} if werte else set())
         for titel, befehle in app.UNTERMENUES:
             assert titel not in aktiv or aktiv[titel] in befehle
 

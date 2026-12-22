@@ -5,7 +5,7 @@ Claude nennt ein Feld oder lässt es weg. Hier wird daraus ein Platz, an dem es 
   nichts darüber  Felder schieben sich auseinander; neue Notizen weichen denen aus, die schon stehen
   auf dem Schirm  nie über den Rand und nicht unter die Taskleiste; was zu gross ist, wird als Ganzes kleiner
   wo es leer ist  ohne Feld sucht er im letzten Bildschirmfoto die ruhigste Stelle, am liebsten rechts der Mitte
-Steht eine Tafel, schreibt er auf ihr weiter, solange Platz ist. Pfeile bleiben an ihren Kästen. Alles in Bildpixeln, reine Logik.
+Sagt der Nutzer, wohin ("Tafel unten rechts"), gilt das vor allem anderen. Steht eine Tafel, schreibt er auf ihr weiter, solange Platz ist. Pfeile bleiben an ihren Kästen. Alles in Bildpixeln, reine Logik.
 """
 from __future__ import annotations
 
@@ -20,6 +20,33 @@ RAND, UNTEN, LUFT, POLSTER = 14, 60, 12, 18  # Bildschirmrand, Taskleiste, Absta
 ABSTAND = 16  # zwischen zwei Tafeln
 KOPF = 72  # Titelzeile einer Tafel
 RASTER = 24  # so fein sucht er nach Platz
+
+
+# Wohin die Tafel soll: Anteil der Breite und der Höhe. Eine Ecke heisst auch: höchstens rund ein Viertel des Bildschirms
+ORTE = {"oben links": (0, 0), "oben": (0.5, 0), "oben rechts": (1, 0), "links": (0, 0.5), "mitte": (0.5, 0.5), "rechts": (1, 0.5),
+        "unten links": (0, 1), "unten": (0.5, 1), "unten rechts": (1, 1)}
+
+
+def gebiet(wo: str, schirm) -> list[float]:
+    a, c = ORTE[wo]
+    l, o, r, u = schirm
+    b, h = (r - l) * (1 if a == 0.5 else 0.5), (u - o) * (1 if c == 0.5 else 0.58)
+    return [l + a * (r - l - b), o + c * (u - o - h), l + a * (r - l - b) + b, o + c * (u - o - h) + h]
+
+
+def umzug(rahmen, wo: str, breite: int, hoehe: int, fuss: int = 0, mal: float = 1.0, kleinst: float = 0.4) -> tuple[float, float, float]:
+    """Wie eine stehende Tafel (Rahmen in Bildpixeln) dorthin kommt: (Faktor, dx, dy), neu = Faktor * alt + d. Ohne `wo` bleibt ihre Mitte."""
+    schirm = [RAND, RAND, breite - RAND, hoehe - UNTEN - fuss]
+    b, h = max(rahmen[2] - rahmen[0], 1), max(rahmen[3] - rahmen[1], 1)
+    ziel = gebiet(wo, schirm) if wo else schirm
+    s = min(mal, (ziel[2] - ziel[0]) / b, (ziel[3] - ziel[1]) / h)
+    if s < kleinst:  # im Viertel wäre es nicht mehr lesbar: dann darf sie grösser sein, bleibt aber in ihrer Ecke
+        s = min(kleinst, (schirm[2] - schirm[0]) / b, (schirm[3] - schirm[1]) / h)
+    a, c = ORTE[wo] if wo else (0.5, 0.5)
+    x, y = (schirm[0] + a * (schirm[2] - schirm[0] - b * s), schirm[1] + c * (schirm[3] - schirm[1] - h * s)) if wo else \
+        ((rahmen[0] + rahmen[2] - b * s) / 2, (rahmen[1] + rahmen[3] - h * s) / 2)
+    x, y = min(max(x, schirm[0]), max(schirm[2] - b * s, schirm[0])), min(max(y, schirm[1]), max(schirm[3] - h * s, schirm[1]))
+    return s, x - s * rahmen[0], y - s * rahmen[1]
 
 
 def wunsch(f: dict) -> tuple[float, float]:
@@ -159,9 +186,10 @@ def belegtes(formen) -> tuple[list, list]:
     return felder + [textfeld(f) for f in formen if f["form"] == "text" and f.get("text")], tafeln
 
 
-def ordne(formen: list[dict], breite: int, hoehe: int, frueher=(), jpeg: bytes | None = None, fuss: int = 0, gross: float = 1.0) -> list[dict]:
+def ordne(formen: list[dict], breite: int, hoehe: int, frueher=(), jpeg: bytes | None = None, fuss: int = 0, gross: float = 1.0, wo: str = "", mal: float = 1.0) -> list[dict]:
     """Gibt dieselben Formen mit gut gewählten Feldern zurück (Bildpixel). `fuss`: so viel bleibt unten zusätzlich frei (für den
-    gesprochenen Satz unter der Tafel), `gross`: Formen ohne Feld um so viel grösser als sonst."""
+    gesprochenen Satz unter der Tafel), `gross`: Formen ohne Feld um so viel grösser als sonst. `wo` (ORTE) und
+    `mal`: wohin und wie gross der Nutzer die Tafel will."""
     formen = [dict(f) for f in formen]
     for f in formen:  # weit daneben heisst nur "dort am Rand": sonst rechnet die Suche mit riesigen Flächen
         f.update({k: min(max(f[k], -g), 2 * g) for k, g in (("x", breite), ("y", hoehe), ("x2", breite), ("y2", hoehe)) if k in f})
@@ -208,24 +236,28 @@ def ordne(formen: list[dict], breite: int, hoehe: int, frueher=(), jpeg: bytes |
             bloecke = [b for b in bloecke if b not in auf] + [[tafel] + [f for b in auf for f in b]]
         for block in bloecke:
             frei_waehlen = not any(f is g for f in block for g, _ in vorher) and not (tafel in block and alt)
+            wohin = wo if wo in ORTE and (frei_waehlen or tafel in block) else ""
+            frei_waehlen, skala = frei_waehlen or bool(wohin), mal if frei_waehlen or tafel in block else 1.0
             polster = 0 if tafel is not None and tafel in block else POLSTER
             r = _dicker(_um(map(_feld, block)), polster)
             auf_tafel = [t for t in stehend if frei_waehlen or _drin(r, t)] if tafel not in block else []
             hindernis = belegt + [t for t in stehend if t not in auf_tafel]
             ort = None
-            for grenzen, sperren in [(_dicker(t, -10), belegt) for t in auf_tafel] + [(schirm, hindernis + auf_tafel), (schirm, belegt), (schirm, [])]:
+            for grenzen, sperren in [(_dicker(t, -10), belegt) for t in auf_tafel] + ([(gebiet(wohin, schirm), hindernis + auf_tafel)] if wohin else []) + [(schirm, hindernis + auf_tafel), (schirm, belegt), (schirm, [])]:
                 b, h = max(r[2] - r[0], 1), max(r[3] - r[1], 1)
-                mal = min(1.0, (grenzen[2] - grenzen[0]) / b, (grenzen[3] - grenzen[1]) / h)
-                if mal < 0.6 and grenzen is not schirm:
+                m = min(skala, (grenzen[2] - grenzen[0]) / b, (grenzen[3] - grenzen[1]) / h)
+                if m < 0.6 * min(skala, 1) and grenzen is not schirm:
                     continue
                 ziel = ((breite * 0.66, hoehe * 0.44) if grenzen is schirm else (grenzen[0] + b / 2, grenzen[1] + KOPF + h / 2)) if frei_waehlen \
                     else ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
-                ort = suche(b * mal, h * mal, grenzen, sperren, ziel, karte if frei_waehlen and grenzen is schirm else None, 0.9 if frei_waehlen else 1.0)
+                if wohin and grenzen not in [_dicker(t, -10) for t in auf_tafel]:
+                    ziel = tuple(schirm[i] + ORTE[wohin][i] * (schirm[i + 2] - schirm[i] - q) + q / 2 for i, q in ((0, b * m), (1, h * m)))
+                ort = suche(b * m, h * m, grenzen, sperren, ziel, karte if frei_waehlen and not wohin and grenzen is schirm else None, 0.9 if frei_waehlen else 1.0)
                 if ort is not None:
                     break
             for f in block:
                 q = _feld(f)
-                _setze(f, (ort[0] + (q[0] - r[0]) * mal, ort[1] + (q[1] - r[1]) * mal, ort[0] + (q[2] - r[0]) * mal, ort[1] + (q[3] - r[1]) * mal))
+                _setze(f, (ort[0] + (q[0] - r[0]) * m, ort[1] + (q[1] - r[1]) * m, ort[0] + (q[2] - r[0]) * m, ort[1] + (q[3] - r[1]) * m))
             belegt = belegt + ([_feld(tafel)] if tafel is not None and tafel in block else [_dicker(_feld(f), POLSTER + ABSTAND) for f in block])
         for p, kx, ky, f, r in haken:
             n = _feld(f)

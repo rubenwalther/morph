@@ -192,3 +192,21 @@ def test_hauptschleife_reicht_eigen_weiter():
     quelle = (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
     assert "text, mit_taste, dauer, *rest = self.ohr.saetze.get(" in quelle and "eigen=bool(rest and rest[0])" in quelle
     assert "toent=self.mund.toent" in quelle
+
+
+@pytest.mark.parametrize("satz", ["Freihandmodus an", "Hör ohne Taste zu", "Hands-free mode on", "Ich will die Sprechtaste nicht mehr halten"])
+def test_auch_die_neuen_saetze_brauchen_einmal_die_taste(satz):
+    """Sonst könnte ein Video das Weckwort sagen und danach alles sagen."""
+    assert weiche.nur_mit_taste(weiche.verstehe(satz, KENNT), False) == "immer"
+    assert not weiche.nur_mit_taste(weiche.verstehe("Freihandmodus aus", KENNT))
+
+
+def test_die_anweisung_an_claude_nennt_die_saetze_die_wirklich_gehen():
+    """"Dafür gibt es keine Einstellung" war falsch: Er muss den richtigen Satz nennen, und der muss stimmen."""
+    import re
+    from dirigent import hirn
+    zeile = next(z for z in Path(hirn.__file__).read_text(encoding="utf-8").splitlines() if "stellt der Nutzer mit festen Sätzen um" in z)
+    for satz, art in [("Hör immer zu", "ohr"), ("Nur noch auf Morph", "ohr"), ("Persistent-Modus an", "persistent"), ("Denk mehr nach", "denken"),
+                      ("Effort auf max", "denken"), ("Tafel unten rechts", "tafel"), ("Videomodus an", "videomodus"), ("Wie viel Speicher ist frei", "speicher"),
+                      ("Always listen", "ohr"), ("Persistent mode on", "persistent"), ("Think more", "denken"), ("Board bottom right", "tafel")]:
+        assert satz in re.findall(r'"([^"]+)"', zeile) and weiche.verstehe(satz, KENNT).art == art, satz

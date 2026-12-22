@@ -5,7 +5,7 @@ weg = "api"                       # "api" (Guthaben), "abo" (Claude Code mit Ihr
 konto = "privat"                  # "privat" oder "second" (ein zweites Konto: Schlüssel anthropic_second, Claude Code in ~/.claude-second); "Nimm das Zweitkonto"
 lokal_modell = "qwen2.5vl:3b"     # für weg = "lokal"; mit 8 GB Grafikkarte passt das 7b neben der Spracherkennung nicht
 modell = "claude-sonnet-5-5"      # "claude-opus-5-5" klüger und rund doppelt so teuer, "claude-haiku-5-5" sehr billig, schwächer; experimentell für Schweres: "claude-fable-5-2", doppelt so teuer wie Opus
-gruendlichkeit = "low"            # low, medium, high: höher denkt länger
+gruendlichkeit = "low"            # low, medium, high, xhigh, max: höher denkt länger und braucht mehr; "Denk mehr nach" geht eine Stufe hoch
 schnell = false                   # schneller Modus, doppelter Preis, nur Opus
 bild_nach_aktion = true           # nach jeder Aktion gleich ein neues Bild mitschicken (spart eine Runde)
 bild_tokens = 1600                # Grösse der Bildschirmfotos für Claude (400 bis 4784); 3440x1440 wird 1708x715, 1920x1080 wird 1484x835
@@ -69,9 +69,13 @@ gemini_preis_ein = 0.5            # USD je Million Tokens Eingabe, ANNAHME: mit 
 gemini_preis_aus = 3.0            # USD je Million Tokens Ausgabe, ANNAHME wie oben
 
 [dauer]                           # langer Auftrag ("Langer Auftrag: ..."), experimentell: bleibt dran, bis alles erledigt ist
+immer = false                     # Persistent-Modus ("Persistent-Modus an"): jeder Auftrag läuft, bis er erledigt ist; minuten, durchgaenge und usd gelten dann nicht
 minuten = 60                      # höchstens so lange; danach sagt er, was offen ist
 durchgaenge = 20                  # höchstens so oft setzt er neu an
 usd = 5.0                         # höchstens so viel Guthaben je langem Auftrag (nur API); die Grenzen unter [kosten] gelten zusätzlich
+
+[ordner]                          # Ordner-Modus ("Ordner-Modus Analysis"): wo er nach Ordnern sucht; leer heisst Desktop, Dokumente, Downloads und OneDrive
+wurzeln = []                      # eigene Orte, etwa ["D:/Uni", "~/Documents"]
 
 [pfoertner]
 zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... im Titel sperren; "Zahlwörter-Sperre aus" gibt sie frei

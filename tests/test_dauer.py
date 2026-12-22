@@ -158,13 +158,15 @@ def test_stand_gibt_es_nur_im_langen_auftrag():
 @pytest.mark.parametrize("satz,teile", [
     ("Langer Auftrag: Räum den Ordner Downloads auf", ("Räum den Ordner Downloads auf", "neu")), ("Morph, langer Auftrag, such mir drei Flüge", ("such mir drei Flüge", "neu")),
     ("Bleib dran: Sortier die Fotos", ("Sortier die Fotos", "neu")), ("Long task: clean up my desktop", ("clean up my desktop", "neu")), ("Langer Auftrag weiter", ("", "weiter")),
-    ("Mach mit dem langen Auftrag weiter", ("", "weiter")), ("Langer Auftrag, mach weiter", ("", "weiter")), ("Langer Auftrag räum den Ordner auf", ("räum den Ordner auf", "neu")), ("Continue the long task", ("", "weiter")), ("Langer Auftrag", ("", "neu"))])
+    ("Mach mit dem langen Auftrag weiter", ("", "weiter")), ("Langer Auftrag, mach weiter", ("", "weiter")), ("Langer Auftrag räum den Ordner auf", ("räum den Ordner auf", "neu")), ("Continue the long task", ("", "weiter")), ("Langer Auftrag", ("", "neu")),
+    ("Langer Auftrag Downloads sortieren", ("Downloads sortieren", "neu")), ("Bleib dran und sortier die Fotos", ("sortier die Fotos", "neu")), ("Starte einen langen Auftrag: räum auf", ("räum auf", "neu")),
+    ("Start a long task: clean up", ("clean up", "neu")), ("Langer Auftrag Fotos", ("", "neu"))])
 def test_so_startet_man_ihn(satz, teile):
     b = verstehe(satz)
     assert (b.art, b.teile) == ("dauer", teile) and nur_mit_taste(b, False) == "immer"
 
 
-@pytest.mark.parametrize("satz", ["Bleib dran", "Richte einen Dauerauftrag ein", "Das war ein langer Auftrag", "Langer Auftrag ist das", "Long task manager öffnen", "Langer Auftrag stopp", "Langer Auftrag, abbrechen", "keep going", "mach weiter"])
+@pytest.mark.parametrize("satz", ["Bleib dran", "Richte einen Dauerauftrag ein", "Das war ein langer Auftrag", "Langer Auftrag ist das", "Long task manager öffnen", "Langer Auftrag stopp", "Langer Auftrag, abbrechen", "keep going", "mach weiter", "Bleib dran bis zum Schluss bitte", "Was ist ein langer Auftrag?"])
 def test_das_startet_ihn_nicht(satz):
     assert verstehe(satz).art != "dauer"
 
@@ -275,3 +277,111 @@ def test_lokal_gibt_es_ihn_nicht_und_der_startsatz_enthaelt_kein_stopp():
     d._dauer("x", False)
     assert "lokalen Modell" in d.mund.gesagt[-1]
     assert not any(w in s.lower() for k in ("dauer.los", "dauer.weiter") for s in TEXTE[k] for w in ("stopp", "stop"))  # sonst hielte er sich selbst an
+
+
+def test_notstopp_ist_kein_nein():
+    d = bau([])
+    d.laeuft = True
+    d.nein("Senden", "chrome.exe", "stopp")
+    d.stopp.set()
+    d.nein("Löschen", "chrome.exe")
+    d.stopp.clear()
+    assert d.stand.nein == [] and d.schon_nein("Senden", "chrome.exe") == "" and d.schon_nein("Löschen", "chrome.exe") == ""
+
+
+def test_keine_antwort_fragt_spaeter_nochmals_ein_nein_nie():
+    d = bau([])
+    zeit = [0.0]
+    d.uhr, d.laeuft = (lambda: zeit[0]), True
+    for n in range(dauer.NOCHMALS_MAX):
+        assert d.schon_nein("Senden", "a") == "", n
+        d.nein("Senden", "a", "zeit")
+        assert "noch nicht geantwortet" in d.schon_nein("Senden", "a") or n == dauer.NOCHMALS_MAX - 1
+        zeit[0] += dauer.NOCHMALS_S + 1
+    assert "3 Mal nicht geantwortet" in d.schon_nein("Senden", "a")
+    d.nein("Löschen", "a")
+    zeit[0] += 1e6
+    assert "schon nicht freigegeben" in d.schon_nein("Löschen", "a")
+
+
+def test_niemand_da_dann_kommen_nicht_immer_neue_karten():
+    d = bau([])
+    zeit = [0.0]
+    d.uhr, d.laeuft = (lambda: zeit[0]), True
+    for i in range(dauer.OFFEN_MAX):
+        d.nein(f"Aktion {i}", "a", "zeit")
+    assert "wohl nicht da" in d.schon_nein("Etwas Neues", "a")
+    zeit[0] += dauer.NOCHMALS_S + 1
+    assert d.schon_nein("Etwas Neues", "a") == ""
+
+
+def test_grenzen_gelten_auch_nach_einem_fehler():
+    d = bau([({"offen": ["b"], "erledigt": []}, erg("fehler", "Netz", usd=9.0)), (None, erg())])
+    art, satz = d.lauf("x")
+    assert art == "grenze" and len(d.gesehen) == 1 and "5" in satz
+
+
+def test_helfer_aus_vier_faeden_verlieren_kein_nein(tmp_path):
+    d = bau([], tmp_path)
+    d.laeuft, d.stand.ziel = True, "x"
+    faeden = [threading.Thread(target=lambda i=i: [d.nein(f"{i}-{j}", "helfer") for j in range(40)]) for i in range(4)]
+    for f in faeden:
+        f.start()
+    for f in faeden:
+        f.join()
+    assert len(d.stand.nein) == 160 and len(d.pausiert().nein) == 160 and len(__import__("json").loads((tmp_path / "l.json").read_text())["nein"]) == 160
+
+
+@pytest.mark.parametrize("was, grund", [("nichts", "zeit"), ("nein", "nein"), ("stopp", "stopp")])
+def test_die_karte_sagt_warum_kein_ja_kam(was, grund):
+    import queue
+    from dirigent.freigabe import Freigabe
+    stopp, post = threading.Event(), queue.Queue()
+
+    class Buehne(at.Buehne):
+        def sende(self, d):  # die Antwort kommt, wenn die Karte steht
+            super().sende(d)
+            if d["art"] == "karte":
+                post.put(("nein", True, 0)) if was == "nein" else stopp.set() if was == "stopp" else None
+    f = Freigabe(Buehne(), at.Mund(), post, lambda: False, stopp, 0.15, 1, Protokoll(None))
+    assert f.frage("Senden", "Gmail", "x") is False and f.grund == grund
+
+
+def test_eigenes_weckwort_vor_dem_langen_auftrag():
+    b = verstehe("Morph, langer Auftrag: räum auf", weckwoerter=["morph"])
+    assert (b.art, b.teile) == ("dauer", ("räum auf", "neu"))
+
+
+def test_wirft_etwas_vor_dem_start_bleibt_er_nicht_haengen():
+    d = bau([])
+    d.ausgegeben = lambda: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        d.lauf("x")
+    assert not d.laeuft
+
+
+def test_kosten_zaehlen_ueber_mitternacht():
+    """Die Tagessumme fällt um Mitternacht auf null; was die Helfer davor und danach kosten, zählt trotzdem."""
+    summen = iter([10.0, 13.0, 1.5, 3.2])
+    d = bau([({"offen": ["b"], "erledigt": []}, erg()), ({"offen": ["c"], "erledigt": ["b"]}, erg()), ({"offen": ["d"], "erledigt": ["b", "c"]}, erg()), (None, erg())])
+    d.ausgegeben = lambda: next(summen)
+    art, _ = d.lauf("x")
+    assert art == "grenze" and len(d.gesehen) == 3  # 3 + 1.5 + 1.7 = 6.2 USD
+
+
+def test_weiter_ohne_stand_dreht_keine_leeren_runden():
+    d = bau([(None, erg(text="Fertig."))])
+    d.stand.ziel = "x"
+    assert d.lauf(weiter=True) == ("fertig", "Fertig.") and len(d.gesehen) == 1
+
+
+def test_nur_noch_wartendes_ist_ein_schluss():
+    d = bau([({"offen": [], "erledigt": [], "wartet": ["Mail senden"]}, erg(text="Entwurf liegt bereit."))])
+    art, satz = d.lauf("x")
+    assert art == "fertig" and "Mail senden" in satz and len(d.gesehen) == 1
+
+
+@pytest.mark.parametrize("kaputt", [{"offen": [1]}, {"nein": ["a"]}, {"nein": [["a", 1]]}])
+def test_kaputte_datei_gilt_nicht(tmp_path, kaputt):
+    (tmp_path / "l.json").write_text(__import__("json").dumps({"ziel": "x"} | kaputt), encoding="utf-8")
+    assert bau([], tmp_path).pausiert() is None

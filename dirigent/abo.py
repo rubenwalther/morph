@@ -285,6 +285,8 @@ class AboHirn:
             teile.append("Vorher:\n" + "\n".join(f"- Nutzer: {a}\n  Sie: {b}" for a, b in frisch))
         if (zeichnungen := self.werkzeuge.zeichnungen_text()):
             teile.append(zeichnungen)
+        if (wissen := getattr(self.werkzeuge, "wissen_text", lambda: "")()):
+            teile.append(wissen)
         if (schirm := getattr(self.werkzeuge, "arbeitsschirm_text", lambda: "")()):
             teile.append(schirm)
         if markierung:
@@ -416,7 +418,7 @@ class AboHirn:
     def _versuch(self, text: str, markierung, start: float, kalt: bool) -> Ergebnis:
         self.werkzeuge.neuer_auftrag()
         gruendlichkeit = self._gruendlichkeit()
-        zeitgrenze = ZEITGRENZE_S * (2 if gruendlichkeit in ("high", "xhigh", "max") else 1)
+        zeitgrenze = ZEITGRENZE_S * {"high": 2, "xhigh": 3, "max": 4}.get(gruendlichkeit, 1)
         lauf = Lauf(self.melde, getattr(self, "denken", None), start=start, server=self.dienst.name)
         info = {"vorgewaermt": False, "bereit_s": 0.0}
 

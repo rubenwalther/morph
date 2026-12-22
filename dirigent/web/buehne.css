@@ -233,6 +233,22 @@ html,body{
 #figur dirigent-blob{display:block;transition:scale 320ms var(--feder)}
 #figur.klein dirigent-blob{scale:.6}
 
+/* Persistent-Modus: violett statt mint, drei Funken kreisen um die Figur. Man sieht sofort, dass er ohne Grenze arbeitet */
+#figur.persistent dirigent-blob{--dg-accent:#A98BFF;--dg-accent-hi:#EFE6FF;--dg-accent-lo:#6A3FE0}
+#glut{position:absolute;inset:-7px;opacity:0;visibility:hidden;scale:.8;transition:opacity .4s var(--weich),scale .5s var(--feder),visibility 0s linear .4s;pointer-events:none}
+#figur.persistent #glut{opacity:1;visibility:visible;scale:1;transition:opacity .4s var(--weich),scale .5s var(--feder),visibility 0s}
+#figur.klein #glut{scale:.66}
+#glut::before{content:"";position:absolute;inset:9px;border-radius:50%;padding:1.5px;background:conic-gradient(from 0deg,rgba(169,139,255,0) 0 12%,rgba(169,139,255,.95) 42%,rgba(255,170,240,.9) 50%,rgba(169,139,255,0) 72%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:kreisen 3.2s linear infinite}
+#glut i{position:absolute;inset:0;animation:kreisen 4.6s linear infinite}
+#glut i::before{content:"";position:absolute;left:50%;top:4px;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:#EFE6FF;box-shadow:0 0 9px 3px rgba(169,139,255,.85),0 0 20px 6px rgba(169,139,255,.4)}
+#glut i:nth-child(2){animation-duration:6.8s;animation-direction:reverse;scale:.86}#glut i:nth-child(2)::before{width:5px;height:5px;margin-left:-2.5px}
+#glut i:nth-child(3){animation-duration:3.9s;animation-delay:-1.7s;scale:.94}#glut i:nth-child(3)::before{width:4px;height:4px;margin-left:-2px}
+#anlauf{position:absolute;left:50%;top:calc(100% - 6px);translate:-50% 0;white-space:nowrap;padding:3px 10px;border-radius:var(--r-pille);background:rgba(24,25,28,.92);border:1px solid rgba(169,139,255,.5);
+  color:#E4DAFF;font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);font-variant-numeric:tabular-nums;opacity:0;transition:opacity .25s var(--weich)}
+#anlauf.da{opacity:1}
+@keyframes kreisen{to{rotate:360deg}}
+
 /* Schwebende Glasflaechen: Sprechblase & Entwurfskarte mit einheitlicher Zunge & Naehe */
 #blase,#karte{
   z-index:2;position:fixed;
@@ -340,6 +356,17 @@ html,body{
 .chip.gestoppt{opacity:.65}
 .chip.gestoppt i{background:var(--inaktiv)}
 @keyframes chippuls{50%{opacity:.35}}
+
+/* Aufnahme eines Ablaufs: oben in der Mitte, solange Morph zusieht */
+#aufnahme{
+  z-index:7;position:fixed;top:var(--sp-16);left:50%;translate:-50% -10px;display:flex;align-items:center;gap:10px;
+  width:max-content;max-width:80vw;padding:10px 18px;border-radius:var(--r-pille);pointer-events:none;
+  background:rgba(24,25,28,.94);border:1px solid rgba(255,92,92,.55);box-shadow:var(--schatten-klein);
+  color:var(--tinte);font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);
+  opacity:0;visibility:hidden;transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+#aufnahme.da{opacity:1;visibility:visible;translate:-50% 0;transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder)}
+#aufnahme::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:#ff5c5c;animation:chippuls 1.8s ease-in-out infinite}
 
 /* Stoppuhr: ruhiges, sekundaeres Mess-HUD in gleicher Glas-Familie */
 #stoppuhr{

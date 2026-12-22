@@ -13,13 +13,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .koordinaten import Abbild
-from .platz import KOPF, UNTEN, ordne, wunsch
+from .platz import KOPF, ORTE, UNTEN, ordne, umzug, wunsch
 from .zettel import ARTEN as ZETTEL_ARTEN
 from .zettel import ZettelFehler
 from .tafel import FARBEN, INHALT, MATRIX_MAX, PRODUKT_MAX, TEILE, TafelFehler, bereite, gibt_stelle
 from .konfig import ZWEITKONTO, ZWEITKONTO_NAME, Regeln
 from .pfoertner import (ALT, CTRL, ENTER, ERLAUBT, FRAGEN, HOCH, IMMER_GESPERRT, KLICKS, KNOPF_TYPEN, RUNTER, SUPER, TAB, TERMINALS, Lage, adressfeld,
-                        feldkennung, geschuetzt, gesperrt, glatt, hat_wort, pruefe, schritte, tasten_text)
+                        eigener_ordner, feldkennung, geschuetzt, gesperrt, glatt, hat_wort, pruefe, schritte, tasten_text, zahlungsdaten)
 
 MITGLIEDER = tomllib.loads((Path(__file__).parent / "mitglieder.toml").read_text(encoding="utf-8"))
 MIT_PUNKT = KLICKS - {"klick_element"} | {"mouse_move", "scroll"}
@@ -48,6 +48,7 @@ SEITE_OHNE_ZEICHEN_S = 1.5  # ändert sich vorn gar nichts (dieselbe Seite nochm
 # (auch wenn es danach scheitert, etwa am Pförtner: Das sieht man auch).
 VORAB_MAX_S = 2.0  # ein Bild vom Sprechen gilt für den Auftrag höchstens so alt (und nur, wenn sich nichts geändert hat)
 VORAB_WARTE_S = 0.5  # läuft gerade die Aufnahme des Bildes vom Sprechen, wartet der Auftrag höchstens so lange darauf
+NICHT_MERKEN = frozenset({"zeichne", "erklaere", "zeige", "wische", "merkzettel", "stand", "ordner", "ablauf", "vorlesen", "freigabe", "mouse_move"})  # gehört nicht in einen Ablauf
 OHNE_WIRKUNG = frozenset({"screenshot", "zoom", "cursor_position", "wait", "warte_bis", "fenster_liste", "elemente",
                           "markierung", "bildschirm", "einstellung"})
 
@@ -62,6 +63,17 @@ def groesstmoeglich(plane, stufen, formen):
         if all(f["y2"] - f["y"] >= 0.97 * gross * wunsch(f)[1] for f in formen(q) if f["form"] in INHALT):
             return q
     return None
+
+
+def rahmen(formen: list) -> list[float]:
+    return [min(min(f["x"], f["x2"]) for f in formen), min(min(f["y"], f["y2"]) for f in formen), max(max(f["x"], f["x2"]) for f in formen), max(max(f["y"], f["y2"]) for f in formen)]
+
+
+def verlege(f: dict, u: tuple[float, float, float]) -> dict:
+    """Dieselbe Form an ihrem neuen Platz: neu = Faktor * alt + d."""
+    s, dx, dy = u
+    neu = f | {k: round(s * f[k] + d) for k, d in (("x", dx), ("y", dy), ("x2", dx), ("y2", dy)) if k in f}
+    return neu | ({"punkte": [[round(s * p[0] + dx), round(s * p[1] + dy)] for p in f["punkte"]]} if f["form"] == "freihand" and f.get("punkte") else {})
 
 
 def gewicht(f: dict) -> float:
@@ -206,31 +218,37 @@ EIGENE = [
      "vorher_wischen nimmt nur Ihre flüchtigen Zeichnungen weg. "
      "Koordinaten wie im letzten Bild. kreis: um die Box x,y,x2,y2. rahmen: Box. pfeil: von x,y nach x2,y2. linie und unterstrich: von "
      "x,y nach x2,y2. text: bei x,y, kurz. freihand: punkte als [[x,y],...]. " + TAFEL_TEXT + " Steht schon eine tafel, geht es auf ihr weiter. fertig: true, wenn der Auftrag mit dieser Zeichnung und Ihrem Satz in "
-     "derselben Antwort erledigt ist: Das spart dem Nutzer eine ganze Runde Warten.",
+     "derselben Antwort erledigt ist: Das spart dem Nutzer eine ganze Runde Warten. wo: nur wenn der Nutzer sagt, wohin die Tafel soll.",
      "input_schema": _schema({"formen": {"type": "array", "maxItems": 12, "items": _FORM},
-         "vorher_wischen": {"type": "boolean"}, "dauer_s": {"type": "number"}, "bleiben": {"type": "boolean"}, "fertig": {"type": "boolean"}}, ["formen"])},
+         "vorher_wischen": {"type": "boolean"}, "dauer_s": {"type": "number"}, "bleiben": {"type": "boolean"}, "fertig": {"type": "boolean"}, "wo": {"type": "string", "enum": list(ORTE)}}, ["formen"])},
     {"name": "erklaere", "description": "Lehrer-Modus (experimentell): erklärt Schritt für Schritt an der Tafel. Zu jedem Schritt spricht das Programm "
      "`satz`, und gleichzeitig entsteht, was in `formen` steht (dieselben Tafel-Formen wie bei `zeichne`; oder kreis, pfeil, rahmen mit Koordinaten, wenn "
      "etwas auf dem Bildschirm erklärt wird). Erst wenn der Satz zu Ende ist, kommt der nächste Schritt. Formen mit name "
      "lassen sich später mit `hebe` hervorheben, damit der Nutzer sieht, wovon Sie gerade reden: {name: \"A\", hervor: [\"z1\"]}; ohne hervor "
      "die ganze Form. Drei bis sechs Schritte, je ein kurzer, gesprochener Satz. frage: Ihre Frage am Schluss, mit der der Nutzer prüft, ob er es "
-     "verstanden hat; sie wird gesprochen, damit ist der Auftrag erledigt.",
-     "input_schema": _schema({"titel": _T, "frage": _T, "schritte": {"type": "array", "maxItems": SCHRITTE_MAX, "items": _schema(
+     "verstanden hat; sie wird gesprochen, damit ist der Auftrag erledigt. wo: nur wenn der Nutzer sagt, wohin die Tafel soll.",
+     "input_schema": _schema({"titel": _T, "frage": _T, "wo": {"type": "string", "enum": list(ORTE)}, "schritte": {"type": "array", "maxItems": SCHRITTE_MAX, "items": _schema(
          {"satz": _T, "formen": {"type": "array", "maxItems": 6, "items": _FORM}, "hebe": {"type": "array", "maxItems": 4, "items": _schema(
              {"name": _T, "hervor": {"type": "array", "maxItems": 6, "items": _T}}, ["name"])}}, ["satz"])}}, ["schritte", "frage"])},
     {"name": "merkzettel", "description": "Merkzettel am rechten Bildschirmrand: Listen, Notizen, Aufgaben, Einkauf, Wochenplan. Er bleibt über alle "
      "Aufträge und Neustarts stehen, auch nach 'wisch weg', und Sie können ihn immer wieder ändern. Alles, was der Nutzer aufgeschrieben oder gemerkt haben "
      "will, gehört hierher. name: kurz und fest (\"einkauf\"); derselbe name ändert den Zettel, statt einen zweiten anzulegen. Die Nummern stehen in der "
      "Liste, die Sie mit jedem Auftrag bekommen. dazu: anhängen. haken: Nummern, die erledigt sind. offen: Nummern, die doch nicht erledigt sind. streiche: Nummern entfernen. "
-     "eintraege: ganze Liste neu, nur beim Anlegen oder Umsortieren; gleiche Texte behalten ihren Haken, Nummern gelten dann in der neuen Liste. art: haken (Vorgabe), punkte oder zahlen. weg: true legt ihn weg, nur auf Wunsch des Nutzers; zurueck: true holt "
-     "den zuletzt weggelegten wieder, name ist dann egal. Kurze Einträge, keine Passwörter und Codes. fertig: true, wenn der Auftrag damit und mit Ihrem Satz in derselben Antwort erledigt ist.",
+     "eintraege: ganze Liste neu, nur beim Anlegen oder Umsortieren; gleiche Texte behalten ihren Haken, Nummern gelten dann in der neuen Liste. art: haken (Vorgabe), punkte oder zahlen. weg: true legt ihn weg, nur auf Wunsch des Nutzers; zurueck: true holt einen "
+     "weggelegten wieder, mit seinem name oder name \"letzter\". Kurze Einträge, keine Passwörter und Codes. fertig: true, wenn der Auftrag damit und mit Ihrem Satz in derselben Antwort erledigt ist.",
      "input_schema": _schema({"name": _T, "titel": _T, "eintraege": _liste(_T, 30), "dazu": _liste(_T, 30), "haken": _liste({"type": "integer"}, 30), "offen": _liste({"type": "integer"}, 30),
                               "streiche": _liste({"type": "integer"}, 30), "art": {"type": "string", "enum": list(ZETTEL_ARTEN)}, "weg": {"type": "boolean"},
                               "zurueck": {"type": "boolean"}, "fertig": {"type": "boolean"}}, ["name"])},
-    {"name": "stand", "description": "Nur wenn der Auftrag mit LANGER AUFTRAG beginnt: meldet, wie weit Sie sind. offen: was noch zu tun ist. erledigt: was getan und "
+    {"name": "stand", "description": "Nur in einem LANGEN AUFTRAG oder im PERSISTENT-MODUS (steht im Auftrag): meldet, wie weit Sie sind. offen: was noch zu tun ist. erledigt: was getan und "
      "nachgesehen ist. wartet: was nur der Nutzer tun oder erlauben kann. annahmen: was Sie angenommen haben, statt zu fragen. Immer die vollständigen Listen. "
      "fertig: true, sobald nichts mehr offen ist; was in wartet steht, hält Sie nicht auf.",
      "input_schema": _schema({k: _liste(_T, 20) for k in ("offen", "erledigt", "wartet", "annahmen")} | {"fertig": {"type": "boolean"}}, ["offen", "erledigt"])},
+    {"name": "ordner", "description": "Nur im ORDNER-MODUS: die Unterlagen des Nutzers. suche: findet die passenden Seiten zu ein paar Fachwörtern, so wie sie in den Unterlagen "
+     "stehen könnten. datei und seite: genau diese Seite als Bild und Text, für Formeln und Zeichnungen. Ohne alles: die Liste der Dateien.",
+     "input_schema": _schema({"suche": _T, "datei": _T, "seite": {"type": "integer"}}, [])},
+    {"name": "ablauf", "description": "Abläufe, die der Nutzer Ihnen beibringt. name mit zeige: true gibt die Schritte eines gelernten Ablaufs. Speichern (name, titel, wofuer, schritte, "
+     "angaben) nur, wenn der Auftrag sagt, dass Sie einen Ablauf lernen sollen. angaben: was jedes Mal anders ist, etwa Monat oder Datei.",
+     "input_schema": _schema({"name": _T, "titel": _T, "wofuer": _T, "schritte": _liste(_T, 30), "angaben": _liste(_T, 8), "zeige": {"type": "boolean"}}, ["name"])},
     {"name": "wische", "description": "Wischt Ihre Zeichnungen vom Bildschirm. Ohne alles: nur die flüchtigen. alles: true nimmt auch "
      "die stehenbleibenden weg; nur, wenn der Nutzer das will (etwa 'nimm die Liste weg').",
      "input_schema": _schema({"alles": {"type": "boolean"}}, [])},
@@ -262,7 +280,7 @@ EIGENE = [
 ]
 # Werkzeuge nur für den Dirigenten selbst, nie für die Helfer des Schwarms (mcp_dienst und schwarm lehnen diese Namen für
 # Helfer ab, auch wenn sie in einer Liste stünden).
-NUR_DIRIGENT: frozenset[str] = frozenset({"merkzettel", "stand"})
+NUR_DIRIGENT: frozenset[str] = frozenset({"merkzettel", "stand", "ordner", "ablauf"})
 WERKZEUGE = [{"type": "computer_toolset_20260801"}] + EIGENE
 EIGENE_NAMEN = {w["name"]: w["input_schema"] for w in EIGENE}
 
@@ -355,7 +373,18 @@ class Werkzeuge:
         self._letztes_bild: bytes | None = None
         self._unterricht = False  # Lehrer-Modus: bis zum nächsten Auftrag
         self.zettel = None  # vom Hauptprogramm gesetzt: zettel.Merkzettel
+        self.ordner = None  # vom Hauptprogramm: ordner.Ordner
+        self.ablaeufe = None  # vom Hauptprogramm: ablaeufe.Ablaeufe
+        self.gewohnheiten = None  # vom Hauptprogramm: gewohnheiten.Gewohnheiten
+        self.darf_ablauf: str | bool = False  # nur in einem Auftrag, mit dem der Nutzer einen Ablauf beibringt: dessen Name
+        self.getan: list[str] = []  # was der laufende Auftrag getan hat, in Worten; getan_zuletzt: der davor ("Merk dir das als Ablauf")
+        self.getan_zuletzt: list[str] = []
+        self.beharrlich = lambda: False  # vom Hauptprogramm: Ist der Persistent-Modus an?
         self.dauer = None  # vom Hauptprogramm gesetzt: dauer.Dauerauftrag, der lange Auftrag
+        self.tafel_wo, self.tafel_mal = "", 1.0  # "Tafel unten rechts", "Tafel kleiner": gilt bis zum Neustart oder "Tafel wo Platz ist"
+        self._tafel_sperre = threading.RLock()  # Umziehen kommt aus einem anderen Faden als die laufende Erklärung
+        self._umzug: tuple[float, float, float] | None = None  # seit dem Planen umgezogen: (Faktor, dx, dy) für die laufende Tafel
+        self._neu_seit_plan = 1.0
         self.zeichnungen: list[tuple[float, float, dict]] = []  # (seit, dauer_s, Form in Bildpixeln), für den nächsten Auftrag
         self.zeiten = dict.fromkeys(ZEITEN, 0.0)  # je Runde: wofür die Zeit draufging (Protokoll "takt", Befehl bericht)
         self.zeiten_auftrag = dict.fromkeys(ZEITEN, 0.0)
@@ -512,6 +541,8 @@ class Werkzeuge:
                 self._erste_aktion(self.uhr())
             try:
                 inhalt, war_aktion = self.fuehre_aus(b.name, b.input, vom_kasten)
+                if b.name not in OHNE_WIRKUNG and b.name not in NICHT_MERKEN:
+                    self._merke_getan(b.name, b.input, inhalt)
                 # Ein Bild am Schluss braucht kein zweites; Zeigen oder Zeichnen nach einem Klick schon.
                 gehandelt = False if b.name in BILDER else (gehandelt or war_aktion)
                 # Auf Ruhe warten nur nach Aktionen mit sichtbarer Wirkung (nicht nach wait, zeige, zeichne, vorlesen ...)
@@ -539,8 +570,20 @@ class Werkzeuge:
         return getattr(self, "_w_" + name)(**daten)
 
     # -- Pförtner -----------------------------------------------------------------------------------------------------
+    def _merke_getan(self, name: str, daten, inhalt) -> None:
+        """Für "Merk dir das als Ablauf": was getan wurde, ohne Bilder. Getippter Text gekürzt, in geschützte Felder tippt er ohnehin nie."""
+        eingabe = ", ".join(f"{k}: {str(v)[:80]}" for k, v in (daten or {}).items() if k not in ("coordinate", "start_coordinate", "fertig"))
+        ergebnis = inhalt if isinstance(inhalt, str) else " ".join(t.get("text", "") for t in inhalt if isinstance(t, dict) and t.get("type") == "text") if isinstance(inhalt, list) else ""
+        self.getan = [*self.getan, " ".join(f"{name}({eingabe}) {ergebnis[:120]}".split())][-60:]
+
+    def wissen_text(self) -> str:
+        """Ordner-Modus und gelernte Abläufe, für die Hirne vor jedem Auftrag."""
+        return "\n".join(x for x in (q.text() for q in (self.gewohnheiten, self.ordner, self.ablaeufe) if q is not None) if x)
+
     def neuer_auftrag(self) -> None:
         """Jedes Hirn ruft das am Anfang eines Auftrags."""
+        if not self.darf_ablauf and not (self.dauer is not None and self.dauer.laeuft and len(self.dauer.ergebnisse) > 0):  # weitere Durchgänge gehören dazu
+            self.getan_zuletzt, self.getan = self.getan or self.getan_zuletzt, []
         self.umgestellt = False
         self._letztes_feld, self._pfeil_feld, self._adresse_frei = None, None, ""  # _tipptext bleibt: das Feld ist ja noch da
         self.zeiten_auftrag = dict.fromkeys(ZEITEN, 0.0)
@@ -624,6 +667,9 @@ class Werkzeuge:
             from .texte import T
             self.fehler_zeigen(T("blase.gesperrt"))
             raise FalscheEingabe(f"Vom Pförtner gesperrt: {e.grund}. Nicht anders versuchen, sondern dem Nutzer sagen, dass er das selbst macht.")
+        if e.harmlos and self.beharrlich() and not (self.dauer is not None and self.dauer.abgelehnt(was, lage.prozess)):  # Persistent-Modus: nur, was nichts sendet, löscht, startet oder zahlt
+            self.protokoll.schreibe("persistent_ohne_karte", aktion=aktion, grund=e.grund, prozess=lage.prozess)
+            return lage
         ziel = " · ".join(x for x in (lage.prozess, lage.titel) if x)
         self._nicht_nochmals(was, lage.prozess)  # ohne Titel: der ändert sich ("(3) Gmail", "(4) Gmail")
         vorn = self.haende.vorn_merken()
@@ -637,6 +683,8 @@ class Werkzeuge:
             if countdown:
                 # Nur wenige Sekunden: Nimmt der Nutzer dabei die Maus, gehört sie ihm wie sonst auch (darum kein loslassen)
                 ja = self.freigabe.countdown(was_k, ziel, inhalt_k, self.haende.uebernommen)
+                if getattr(self.freigabe, "gewartet", False):  # daraus wurde eine wartende Karte, die Maus gehörte ihm
+                    self.haende.loslassen()
             else:
                 ja = self.freigabe.frage(was_k, ziel, inhalt_k)
                 self.haende.loslassen()  # während der Karte hat der Nutzer die Maus bewegt; das ist keine Übernahme
@@ -658,15 +706,14 @@ class Werkzeuge:
         return neu
 
     def _nicht_nochmals(self, aktion: str, ziel: str) -> None:
-        """Langer Auftrag: Ein Nein (oder keine Antwort) gilt für den ganzen Auftrag. Dranbleiben heisst nie, so lange zu fragen, bis
-        der Nutzer ja sagt."""
+        """Langer Auftrag: Ein Nein gilt für den ganzen Auftrag. Dranbleiben heisst nie, so lange zu fragen, bis der Nutzer ja sagt."""
         if self.dauer is not None and (grund := self.dauer.schon_nein(aktion, ziel)):
             self.protokoll.schreibe("dauer_schon_nein", aktion=aktion)
-            raise FalscheEingabe(f"{grund}. Nicht nochmals und nicht auf einem anderen Weg versuchen: in `stand` unter wartet schreiben und mit dem Rest weitermachen.")
+            raise FalscheEingabe(f"{grund}. Jetzt nicht nochmals und nicht auf einem anderen Weg versuchen: in `stand` unter wartet schreiben (oder in offen lassen, wenn es später nochmals gefragt werden darf) und mit dem Rest weitermachen.")
 
     def _merke_nein(self, aktion: str, ziel: str) -> None:
         if self.dauer is not None:
-            self.dauer.nein(aktion, ziel)
+            self.dauer.nein(aktion, ziel, getattr(self.freigabe, "grund", "") or "nein")
 
     # -- Bildschirm-Werkzeugkasten ------------------------------------------------------------------------------------
     def _kasten(self, name: str, d: dict):
@@ -712,14 +759,24 @@ class Werkzeuge:
         if name == "left_click_drag":
             x0, y0 = self._punkt(d["start_coordinate"])
             h.bereit()
-            self._tor(name, d, lambda: h.lage_bei(x0, y0), "Ziehen")
-            self._tor(name, d, lambda: h.lage_bei(x, y), "Ablegen")
+            wohin = {**d, "ablage": h.lage_bei(x, y)}
+            wohin["ablage_eigen"] = self.beharrlich() and self._eigener_ordner(x0, y0, x, y, wohin["ablage"])
+            self._tor(name, wohin, lambda: h.lage_bei(x0, y0), "Ziehen")
+            self._tor(name, wohin, lambda: h.lage_bei(x, y), "Ablegen")
             self._figur(x, y)
             h.bereit()
             h.ziehe(x0, y0, x, y)
             self._arbeitsziel = (x0, y0)
             return "OK", True
         return self._klick(name, x, y, d.get("text") or "", d)
+
+    def _eigener_ordner(self, x0: int, y0: int, x: int, y: int, ablage: Lage) -> bool:
+        """Zeigen beide Explorer-Fenster gewöhnliche Ordner des Nutzers? Im Zweifel nein, dann kommt die Karte."""
+        ordner = getattr(self.haende, "ordner_bei", None)
+        try:
+            return ordner is not None and eigener_ordner(ordner(x0, y0), ordner(x, y), ablage)
+        except (OSError, ValueError):
+            return False
 
     def _klick(self, name: str, x: int, y: int, tasten: str, d: dict):
         self._figur(x, y)
@@ -746,6 +803,15 @@ class Werkzeuge:
             except TastenFehler as e:  # ein Schreibfehler im Tastennamen ist kein Sicherheitsfall
                 raise FalscheEingabe(str(e)) from e
             self._fensterwechsel_pruefen(schritte(text) or [])
+        elif "\t" in text and self.beharrlich() and not zahlungsdaten(text.replace("\t", " ")):  # Persistent-Modus: Feld für Feld, jedes einzeln geprüft, statt einer Karte für alles
+            for i, stueck in enumerate(text.split("\t")):
+                self.halt()
+                if i:
+                    self._tastatur("key", {"text": "Tab"})
+                    time.sleep(0.05)  # das nächste Feld muss den Fokus haben, bevor geprüft wird, was es ist
+                if stueck:
+                    self._tastatur("type", {"text": stueck})
+            return "OK", True
         elif text.strip() and text.rstrip("\r\n") != text and adressfeld(h.lage_fokus(), self.regeln):
             # Adresse und Enter in einem Aufruf: zuerst tippen, dann Enter einzeln. So prüft der Pförtner die ganze Adresse, die
             # wirklich dasteht (auch vom Browser ergänzt), statt nur das getippte Stück.
@@ -1409,13 +1475,15 @@ class Werkzeuge:
 
     def wische_fluechtige(self) -> None:
         """Neuer Auftrag: die flüchtigen Zeichnungen weg, die stehenbleibenden bleiben (Bühne und Liste)."""
-        self.buehne.sende({"art": "wischen", "nur": "dirigent"})
-        self.zeichnungen = [z for z in self.zeichnungen if z[2].get("bleibt")]
+        with self._tafel_sperre:
+            self.buehne.sende({"art": "wischen", "nur": "dirigent"})
+            self.zeichnungen = [z for z in self.zeichnungen if z[2].get("bleibt")]
 
     def wische_alles(self) -> None:
         """'wisch weg': alles weg, auch was stehen bleiben sollte und die Kreise des Nutzers."""
-        self.buehne.sende({"art": "wischen"})
-        self.zeichnungen = []
+        with self._tafel_sperre:
+            self.buehne.sende({"art": "wischen"})
+            self.zeichnungen = []
 
     def _w_wische(self, alles: bool = False):
         if alles:
@@ -1424,9 +1492,8 @@ class Werkzeuge:
         self.wische_fluechtige()
         return "OK, die flüchtigen Zeichnungen sind weg." + (" Die stehenbleibenden bleiben." if self.zeichnungen else ""), False
 
-    def _formen_bereit(self, formen: list, vorher_wischen: bool, satz_darunter: bool = False, lesbar: float = 0.36, gross: float = 1.0) -> tuple[list, list]:
+    def _formen_bereit(self, formen: list, vorher_wischen: bool, satz_darunter: bool = False, lesbar: float = 0.36, gross: float = 1.0, wo: str = "") -> tuple[list, list]:
         """Prüft die Formen, sucht ihnen Platz (platz.py) und rechnet sie auf den Bildschirm um: (in Bildpixeln, für die Bühne)."""
-        gezeichnet = []
         if self.abbild is None:
             raise FalscheEingabe("Zuerst ein Bild machen (screenshot)")
         if sum(f["form"] == "tafel" for f in formen) > 1:
@@ -1440,9 +1507,52 @@ class Werkzeuge:
         stehen = [z[2] for z in self.zeichnungen if jetzt - z[0] < z[1] and z[2].get("schirm") == schirm and (z[2].get("bleibt") or not vorher_wischen)]
         if self.zettel:  # Merkzettel stehen rechts oben: nichts darüber zeichnen
             stehen = stehen + [{"form": "kasten", "x": l, "y": o, "x2": r, "y2": u} for l, o, r, u in self.zettel.felder(a.bild_breite, a.bild_hoehe)]
-        formen = ordne(formen, a.bild_breite, a.bild_hoehe, stehen, self._letztes_bild, max(FUSS, round(0.16 * a.bild_hoehe) - UNTEN) if satz_darunter else 0, gross)
+        formen = ordne(formen, a.bild_breite, a.bild_hoehe, stehen, self._letztes_bild, self._fuss() if satz_darunter else 0, gross, wo or self.tafel_wo, self.tafel_mal)
         if any(f["y2"] - f["y"] < lesbar * wunsch(f)[1] for f in formen if f["form"] in INHALT):
             raise FalscheEingabe("Das ist zu viel auf einmal, es wäre nicht mehr lesbar: weniger Formen, kleinere Matrizen oder mehrere Schritte")
+        return formen, self._fuer_buehne(formen)
+
+    def _fuss(self) -> int:
+        """So viel bleibt unter der Tafel frei: dort steht der gesprochene Satz (Bildpixel)."""
+        return max(FUSS, round(0.16 * self.abbild.bild_hoehe) - UNTEN)
+
+    def tafel_umziehen(self, wo: str | None = None, mal: float = 1.0) -> bool:
+        """Fester Befehl "Tafel unten rechts", "Tafel kleiner": Was steht, zieht um, und die nächsten Tafeln kommen auch dorthin. wo "": wieder
+        dort, wo Platz ist. Geht auch, während er erklärt. False, wenn gerade keine Tafel steht."""
+        with self._tafel_sperre:
+            if wo is not None:
+                self.tafel_wo = wo
+                self.tafel_mal = self.tafel_mal if wo else 1.0
+            self.tafel_mal = min(max(self.tafel_mal * mal, 0.5), 1.8)
+            self._neu_seit_plan *= mal
+            jetzt, schirm = time.monotonic(), (self.abbild.links, self.abbild.oben) if self.abbild else None
+            stehen = [z for z in self.zeichnungen if jetzt - z[0] < z[1] and z[2].get("schirm") == schirm]
+            auf = [z[2] for z in stehen if z[2]["form"] in INHALT or z[2]["form"] == "tafel"]
+            if not auf or wo == "":  # "wo Platz ist" gilt ab der nächsten
+                return bool(auf)
+            u = self._abbildung(auf, self.tafel_wo if wo else "", mal)
+            r = rahmen(auf)
+            mit = [z for z in stehen if z[2] in auf or ("x" in z[2] and r[0] - 40 <= z[2]["x"] <= r[2] + 40 and r[1] - 40 <= z[2]["y"] <= r[3] + 40)]
+            alt = self._umzug or (1.0, 0.0, 0.0)
+            self._umzug = (u[0] * alt[0], u[0] * alt[1] + u[1], u[0] * alt[2] + u[2])
+            ziehen = {id(z) for z in mit}
+            self.zeichnungen = [(z[0], z[1], verlege(z[2], u)) if id(z) in ziehen else z for z in stehen]
+            self.buehne.sende({"art": "wischen", "nur": "alle"})
+            gruppen: dict[tuple, list] = {}
+            for seit, dauer, f in self.zeichnungen:
+                gruppen.setdefault((f.get("bleibt") is True, f.get("lektion") is True, round(dauer - (jetzt - seit))), []).append(f)
+            for (bleibt, lektion, rest), formen in gruppen.items():
+                roh = [{k: v for k, v in f.items() if k not in ("bleibt", "lektion", "schirm")} for f in formen]
+                self.buehne.sende({"art": "zeichne", "formen": self._fuer_buehne(roh), "dauer_ms": max(rest, 1) * 1000, "bleibt": bleibt, "sofort": True, **({"lektion": True} if lektion else {})})
+            return True
+
+    def _abbildung(self, formen: list, wo: str, mal: float) -> tuple[float, float, float]:
+        a = self.abbild
+        klein = max([0.36 * wunsch(f)[1] / max(f["y2"] - f["y"], 1) for f in formen if f["form"] in INHALT] or [0.4])  # nie kleiner als lesbar
+        return umzug(rahmen(formen), wo, a.bild_breite, a.bild_hoehe, self._fuss(), mal, min(klein, 1.0))
+
+    def _fuer_buehne(self, formen: list) -> list:
+        gezeichnet, a = [], self.abbild
         for f in formen:
             g = {k: v for k, v in f.items() if k not in ("mass", "x", "y", "x2", "y2", "punkte")}
             if "mass" in f:
@@ -1461,9 +1571,9 @@ class Werkzeuge:
             if f["form"] == "tafel":
                 g["kopf"] = round(KOPF * a.hoehe / a.bild_hoehe)  # Platz für den Titel in echten Pixeln
             gezeichnet.append(g)
-        return formen, gezeichnet
+        return gezeichnet
 
-    def _w_erklaere(self, schritte: list, frage: str, titel: str = ""):
+    def _w_erklaere(self, schritte: list, frage: str, titel: str = "", wo: str = ""):
         """Lehrer-Modus: Je Schritt spricht er den Satz und zeichnet gleichzeitig. Die Tafel wird vorher als Ganzes geplant, damit
         nichts rückt, während er redet. Der Nutzer darf dabei die Maus benutzen; Notstopp bricht sofort ab."""
         if not schritte or not frage.strip() or any(not s["satz"].strip() for s in schritte):
@@ -1477,7 +1587,8 @@ class Werkzeuge:
         heben = [[h for h in s.get("hebe", []) if any(f.get("name") == h["name"] for formen in einzeln[:n + 1] for f in formen)] for n, s in enumerate(schritte)]
         alte, self.zeichnungen = self.zeichnungen, [z for z in self.zeichnungen if z[2].get("bleibt") and not z[2].get("lektion")]
         try:  # erst planen, dann wischen: Bei einem Fehler bleibt die letzte Erklärung stehen
-            seiten = self._seiten(einzeln, heben, titel)
+            self._umzug, self._neu_seit_plan, zuvor = None, 1.0, self.tafel_wo
+            seiten = self._seiten(einzeln, heben, titel, wo)
         except FalscheEingabe:
             self.zeichnungen = alte
             raise
@@ -1492,12 +1603,19 @@ class Werkzeuge:
                     self.buehne.sende({"art": "wischen", "nur": "lektion"})
                     self.zeichnungen = [z for z in self.zeichnungen if not z[2].get("lektion")]
                     seite = neu
+                    if self._umzug is not None:  # umgezogen, seit die Seiten geplant sind: auch die nächste kommt dorthin
+                        ganze = [f for formen, _ in neu["je"].values() for f in formen if f["form"] in INHALT or f["form"] == "tafel"]
+                        self._umzug = self._abbildung(ganze, self.tafel_wo if self.tafel_wo != zuvor else "", self._neu_seit_plan) if ganze else None
                 geplant, teil = seite["je"][n]
                 self.buehne.sende({"art": "schritt", "n": n + 1, "von": len(schritte), "fokus": bool(teil or heben[n])})
                 if not heben[n] and any(f["form"] == "matrixprodukt" for f in teil):
                     self.buehne.sende({"art": "hebe", "ziele": []})  # das Produkt hebt selbst hervor: alte Stellen loslassen
-                if teil:
-                    self.buehne.sende({"art": "zeichne", "formen": teil, "dauer_ms": (LEKTION_S + 60 * len(schritte)) * 1000, "bleibt": True, "lektion": True})
+                with self._tafel_sperre:
+                    if teil and self._umzug is not None:
+                        geplant = [verlege(f, self._umzug) for f in geplant]
+                        teil = self._fuer_buehne(geplant)
+                    if teil:
+                        self.buehne.sende({"art": "zeichne", "formen": teil, "dauer_ms": (LEKTION_S + 60 * len(schritte)) * 1000, "bleibt": True, "lektion": True})
                     self.zeichnungen += [(time.monotonic(), LEKTION_S, {**f, "bleibt": True, "lektion": True, "schirm": schirm}) for f in geplant]
                 ziele = [{"name": h["name"], "hervor": [x for x in h.get("hervor", []) if gibt_stelle(benannt[h["name"]], x)]} for h in heben[n]]
                 if ziele:
@@ -1507,7 +1625,7 @@ class Werkzeuge:
         self.haende.loslassen()
         return f"OK, in {len(schritte)} Schritten erklärt, die Tafel steht noch rund {LEKTION_S // 60} Minuten. Schliessen Sie jetzt nur noch mit genau dieser Frage: {frage.strip()}", False
 
-    def _seiten(self, einzeln: list, heben: list, titel: str) -> list[dict]:
+    def _seiten(self, einzeln: list, heben: list, titel: str, wo: str = "") -> list[dict]:
         """Verteilt die Formen auf so wenige Tafeln wie möglich. Passt ein Schritt nicht mehr lesbar dazu, beginnt eine neue Tafel;
         was dort nochmals gezeigt wird, kommt mit. Je Seite: ab welchem Schritt, und je Schritt (Bildpixel, für die Bühne)."""
         def plane(schritte: list, gross: float = 1.0) -> dict:
@@ -1515,7 +1633,7 @@ class Werkzeuge:
             zahl = [len(formen) for _, formen in schritte]
             if any(f["form"] in INHALT for f in alle) and not any(f["form"] == "tafel" for f in alle):
                 alle, zahl = [{"form": "tafel", "text": titel[:60]}, *alle], [zahl[0] + 1, *zahl[1:]]
-            geplant, fertig = self._formen_bereit(alle, True, True, 0.62 if len(schritte) > 1 else 0.36, gross) if alle else ([], [])
+            geplant, fertig = self._formen_bereit(alle, True, True, 0.62 if len(schritte) > 1 else 0.36, gross, wo) if alle else ([], [])
             je, i = {}, 0
             for (n, _), z in zip(schritte, zahl):
                 je[n], i = (geplant[i:i + z], fertig[i:i + z]), i + z
@@ -1545,7 +1663,7 @@ class Werkzeuge:
                     plan = plane(offen)
             je_seite[len(seiten)] = offen
         seiten.append(plan)
-        for nr, schritte in je_seite.items():
+        for nr, schritte in je_seite.items() if (wo or self.tafel_wo) in ("", "mitte") else ():  # in einer Ecke will er sie klein
             seiten[nr] = groesstmoeglich(lambda gross: plane(schritte, gross), (1.45, 1.3, 1.15), lambda q: [f for formen, _ in q["je"].values() for f in formen]) or seiten[nr]
         return seiten
 
@@ -1572,13 +1690,17 @@ class Werkzeuge:
                 return
             time.sleep(0.03)
 
-    def _w_zeichne(self, formen: list, vorher_wischen: bool = False, dauer_s: float = 60, bleiben: bool = False, fertig: bool = False):
+    def _w_zeichne(self, formen: list, vorher_wischen: bool = False, dauer_s: float = 60, bleiben: bool = False, fertig: bool = False, wo: str = ""):
+        with self._tafel_sperre:  # zieht die Tafel gerade um, wartet das
+            return self._zeichne(formen, vorher_wischen, dauer_s, bleiben, wo)
+
+    def _zeichne(self, formen: list, vorher_wischen: bool, dauer_s: float, bleiben: bool, wo: str):
         auf_tafel = [f for f in formen if f["form"] in INHALT]
         roh = formen
         fertige = None
-        if auf_tafel and not bleiben and not any("x" in f for f in roh):  # eine Notiz, die stehen bleibt, darf klein sein
-            fertige = groesstmoeglich(lambda gross: self._formen_bereit(roh, vorher_wischen, True, 0.36, gross), (1.3, 1.15), lambda q: q[0])
-        formen, gezeichnet = fertige or self._formen_bereit(roh, vorher_wischen, bool(auf_tafel))
+        if auf_tafel and not bleiben and not any("x" in f for f in roh) and (wo or self.tafel_wo) in ("", "mitte"):  # eine Notiz, die stehen bleibt, darf klein sein
+            fertige = groesstmoeglich(lambda gross: self._formen_bereit(roh, vorher_wischen, True, 0.36, gross, wo), (1.3, 1.15), lambda q: q[0])
+        formen, gezeichnet = fertige or self._formen_bereit(roh, vorher_wischen, bool(auf_tafel), wo=wo)
         dauer_s = BLEIBEN_S if bleiben else min(max(float(dauer_s), 5), BLEIBEN_S)
         if vorher_wischen:
             self.wische_fluechtige()
@@ -1659,12 +1781,53 @@ class Werkzeuge:
                 self.zettel.weg(name)
                 return "OK, der Merkzettel ist weg. Mit zurueck: true kommt er wieder.", False
             if zurueck:
-                name = self.zettel.zurueck(name if any(z["name"] == name.strip().lower() for z in self.zettel.alt) else None)
+                da = self.zettel.finde(name, weggelegt=True)
+                if da is None and name.strip().lower() not in ("", "letzter", "zettel", "merkzettel") and self.zettel.alt:  # nie irgendeinen
+                    raise FalscheEingabe(f"Weggelegt ist kein '{name[:40]}', nur: {', '.join(dict.fromkeys(z['name'] for z in self.zettel.alt[::-1]))}. name \"letzter\" holt den zuletzt weggelegten.")
+                name = self.zettel.zurueck(da)
             else:
                 self.zettel.setze(name, titel, eintraege, dazu, haken, offen, streiche, art)
         except ZettelFehler as e:
             raise FalscheEingabe(str(e)) from None
         return f"OK. {self.zettel.text()}", False
+
+    def _w_ordner(self, suche: str = "", datei: str = "", seite: int = 0):
+        from .ordner import OrdnerFehler
+        if self.ordner is None or not self.ordner.an_ist:
+            raise FalscheEingabe("Der Ordner-Modus ist aus. Den schaltet nur der Nutzer ein, mit \"Ordner-Modus\" und dem Namen des Ordners.")
+        try:
+            if datei:
+                text, bild = self.ordner.seite(datei, seite or 1)
+                return ([{"type": "text", "text": text}, bildblock(bild)] if bild else text), False
+            return (self.ordner.ergebnis(suche) if suche.strip() else self.ordner.uebersicht()), False
+        except OrdnerFehler as e:
+            raise FalscheEingabe(str(e)) from None
+
+    def _w_ablauf(self, name: str, titel: str = "", wofuer: str = "", schritte: list = (), angaben: list = (), zeige: bool = False):
+        from .ablaeufe import AblaufFehler
+        if self.ablaeufe is None:
+            raise FalscheEingabe("Abläufe gibt es hier nicht")
+        if zeige or not schritte:
+            a = self.ablaeufe.finde(name)
+            if a is None:
+                raise FalscheEingabe(f"Einen Ablauf '{name[:60]}' gibt es nicht. Gelernt sind: {', '.join(self.ablaeufe.alle) or 'keine'}")
+            self.ablaeufe.gelaufen(a["name"])
+            return self.ablaeufe.anleitung(a), False
+        if not self.darf_ablauf:
+            raise FalscheEingabe("Einen Ablauf speichern Sie nur, wenn der Nutzer es verlangt: \"Schau zu: ...\", \"Lern den Ablauf ...\" oder \"Merk dir das als Ablauf ...\".")
+        try:
+            # der Name kommt vom Nutzer: So kann nichts Aufgezeichnetes einen anderen Ablauf überschreiben
+            a = self.ablaeufe.setze(self.darf_ablauf if isinstance(self.darf_ablauf, str) else name, titel, wofuer, schritte, angaben)
+        except AblaufFehler as e:
+            raise FalscheEingabe(str(e)) from None
+        try:  # der Nutzer sieht, was gelernt wurde, und kann widersprechen
+            zeilen = [s if len(s) <= 58 else s[:57] + "…" for s in a["schritte"]]
+            mehr = [f"… und {len(zeilen) - 9} weitere"] if len(zeilen) > 10 else []
+            self._w_zeichne([{"form": "tafel", "text": f"Gelernt: {a['titel']}"[:60]}, {"form": "liste", "art": "zahlen", "eintraege": zeilen[:9 if mehr else 10] + mehr}], dauer_s=90)
+        except Exception as e:  # nur zum Zeigen
+            self.protokoll.schreibe("ablauf_zeigen", grund=repr(e)[:200])
+        self.protokoll.schreibe("ablauf_gelernt", schritte=len(a["schritte"]), angaben=len(a["angaben"]))
+        return f"OK, gelernt: '{a['name']}' mit {len(a['schritte'])} Schritten. Die Tafel zeigt sie dem Nutzer.", False
 
     def _w_stand(self, offen: list, erledigt: list, wartet: list = (), annahmen: list = (), fertig: bool = False):
         if self.dauer is None or not self.dauer.laeuft:

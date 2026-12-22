@@ -1,13 +1,14 @@
 // Bühne: Figur, Sprechblase, Entwurfskarte und Zeichnungen über dem ganzen Bildschirm. Zeigt nur an, handelt nie.
 // Alle Befehle kommen in echten Pixeln; hier wird auf Seitenpixel umgerechnet. Text geht nur über textContent hinein.
 const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
-const figur = $('figur'), blob = figur.firstElementChild, blase = $('blase'), karte = $('karte'), tafel = $('tafel');
+const figur = $('figur'), blob = figur.querySelector('dirigent-blob'), blase = $('blase'), karte = $('karte'), tafel = $('tafel');
 const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let schirm = { links: 0, oben: 0 }, sanft = { x: innerWidth - 110, y: innerHeight - 130, vx: 0, vy: 0 };
 let ziel = { x: sanft.x, y: sanft.y }, zustand = 'idle', laeuft = false, vorige = 0, maus = { x: -999, y: -999 };
 let arbeit = Promise.resolve(), kapitel = 0, heimweg = 0, blasenUhr = 0, schlaeft = false;
 const HALTEN_MS = 60000;  // Zeichnungen verblassen nach einer Minute, wenn der Dirigent nichts anderes sagt
-function verblassen(e, ms) { setTimeout(() => { e.classList.add('weg'); e.classList.remove('da'); setTimeout(() => e.remove(), 300); }, ms || HALTEN_MS); }
+const uhren = new Map();  // Element -> seine Uhr; beim Wischen gelöscht, sonst hielte die Uhr die Zeichnung bis zu 24 Stunden im Speicher
+function verblassen(e, ms) { uhren.set(e, setTimeout(() => { uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); setTimeout(() => e.remove(), 300); }, ms || HALTEN_MS)); }
 // Flächen, die Blase und Figur nicht verdecken sollen: seine Zeichnungen, ihre Schilder und die Kreise des Nutzers
 function hindernisse() {
   return [...tafel.querySelectorAll('g:not(.weg):not(.fremd)'), ...document.querySelectorAll('.brett:not(.weg):not(.fremd), .schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da, #zettel:not(.aus) .zettelkarte:not(.weg)')]
@@ -241,11 +242,11 @@ function glatt(p) {
   for (let i = 1; i < p.length - 1; i++) d += `Q${p[i][0].toFixed(1)},${p[i][1].toFixed(1)} ${((p[i][0] + p[i + 1][0]) / 2).toFixed(1)},${((p[i][1] + p[i + 1][1]) / 2).toFixed(1)}`;
   return d + `L${p.at(-1)[0].toFixed(1)},${p.at(-1)[1].toFixed(1)}`;
 }
-async function zeichne(formen, halten, bleibt, k, lektion) {
+async function zeichne(formen, halten, bleibt, k, lektion, l0 = geleert, u0 = lektionGeleert, sofort = false) {  // l0, u0: Stand beim Auftrag, nicht erst wenn die Reihe daran ist
   // k: das Kapitel beim Auftrag. Wischt ein neuer Auftrag vorher (kapitel++), bricht eine flüchtige Zeichnung ab; eine, die
   // stehen bleiben soll, wird sofort fertig gezeichnet, ohne Figur.
   // Ein neuer Auftrag macht Stehenbleibendes sofort fertig; "wisch weg" bricht es ab, sonst käme es nach dem Wischen zurück
-  const neu = [], wo = schirmName(), l0 = geleert, u0 = lektionGeleert, vorbei = () => l0 !== geleert || (lektion && u0 !== lektionGeleert), still = () => k !== kapitel || vorbei(), aus = () => vorbei() || (still() && !bleibt); clearTimeout(heimweg);
+  const neu = [], wo = schirmName(), vorbei = () => l0 !== geleert || (lektion && u0 !== lektionGeleert), still = () => sofort || k !== kapitel || vorbei(), aus = () => vorbei() || (!sofort && still() && !bleibt); clearTimeout(heimweg);
   const markiere = e => { e.dataset.schirm = wo; if (bleibt) e.classList.add('bleibt'); if (lektion) { e.classList.add('lektion'); if (e.classList.contains('brett')) punkteReihe(e); } };
   if (aus()) return;
   for (const r of platten(formen)) {  // Matrizen und Formeln liegen auf einer matten Platte, sonst sind sie über einer Webseite nicht lesbar
@@ -270,17 +271,18 @@ async function zeichne(formen, halten, bleibt, k, lektion) {
     }
   }
   stift();
-  if (!still()) nebenZeichnung(neu);
+  if (sofort && blase.classList.contains('da')) legeDaneben(blase, true);
+  if (sofort || !still()) nebenZeichnung(neu);
   if (zustand === 'idle') heim();
 }
 let geleert = 0, lektionGeleert = 0;
 function wische(nur) {
-  if (!nur) geleert++; else if (nur === 'lektion') lektionGeleert++;
-  // nur: "dirigent" (seine flüchtigen Zeichnungen; was stehen bleiben soll, bleibt), "nutzer" (Umkreisungen des Nutzers) oder leer (alles)
+  if (!nur || nur === 'alle') geleert++; else if (nur === 'lektion') lektionGeleert++;
+  // nur: "alle" (alles ausser Umkreisungen des Nutzers, etwa wenn die Tafel umzieht), "dirigent" (seine flüchtigen Zeichnungen; was stehen bleiben soll, bleibt), "nutzer" (Umkreisungen des Nutzers) oder leer (alles)
   if (nur !== 'nutzer') { kapitel++; arbeit = Promise.resolve(); stift(); }
   const alt = [...tafel.children, ...document.querySelectorAll('.schild, .brett')].filter(e =>
-    !nur || (nur === 'lektion' && e.classList.contains('lektion')) || (nur !== 'lektion' && ((nur === 'nutzer') === e.classList.contains('nutzer') && !(nur === 'dirigent' && e.classList.contains('bleibt')))));
-  for (const e of alt) { e.classList.add('weg'); e.classList.remove('da'); }
+    !nur || (nur === 'alle' && !e.classList.contains('nutzer')) || (nur === 'lektion' && e.classList.contains('lektion')) || (nur !== 'lektion' && nur !== 'alle' && ((nur === 'nutzer') === e.classList.contains('nutzer') && !(nur === 'dirigent' && e.classList.contains('bleibt')))));
+  for (const e of alt) { clearTimeout(uhren.get(e)); uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); }
   setTimeout(() => alt.forEach(e => e.remove()), 300);
 }
 
@@ -415,13 +417,15 @@ const tu = {
   pegel: d => { blob.level = d.wert; },
   flieg: d => reihe(() => { daneben(...seite(d.x, d.y)); if (d.text) sage(d.text); if (zustand === 'idle') heim(); }),
   sage: d => sage(d.text, d.rot),
-  zeichne: d => { const k = kapitel; reihe(() => zeichne(d.formen, d.dauer_ms, !!d.bleibt, k, !!d.lektion)); },
+  zeichne: d => { const k = kapitel, l = geleert, u = lektionGeleert; reihe(() => zeichne(d.formen, d.dauer_ms, !!d.bleibt, k, !!d.lektion, l, u, !!d.sofort)); },
   anhalten: () => { kapitel++; stift(); },  // Notstopp: was schon unterwegs ist, steht sofort fertig da
   unterricht: d => { schrittNr = { n: 0, von: 0 }; fokus(false); setzeUnterricht(d.an); },
   schritt: d => { schrittNr = { n: +d.n || 0, von: Math.min(+d.von || 0, 12) }; reihe(() => { punkteReihe(); fokus(!!d.fokus); }); },
   hebe: d => { const k = kapitel; reihe(() => hebe(d.ziele, k)); },
   wischen: d => wische(d && d.nur),
   zettel: d => zeigeZettel(d),
+  persistent: d => { figur.classList.toggle('persistent', !!d.an); const a = $('anlauf'); a.textContent = d.text || ''; a.classList.toggle('da', !!d.an && !!d.text); },  // andere Farbe und kreisende Funken: Hier wird ohne Grenze gearbeitet
+  aufnahme: d => { const a = $('aufnahme'); a.classList.toggle('da', !!d.an); if (d.an) a.textContent = d.text || ''; },  // solange der Nutzer etwas vormacht: gross und nicht zu übersehen
   umkreisen: d => zeichenmodus(d.an),
   nutzer_strich: nutzerStrich,
   karte: d => {

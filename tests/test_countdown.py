@@ -87,7 +87,7 @@ def test_nein_gesprochen_oder_getippt_bricht_ab(satz, mit_taste):
 
 
 def test_anderes_gerede_bricht_nicht_ab():
-    ja, _, _, _, p, _, _ = lauf([("abschicken", False, 0), ("wie spät ist es", True, 0)], sekunden=0.8)
+    ja, _, _, _, p, _, _ = lauf([("abschicken", False, 0), ("und dann hat sie gesagt, wir treffen uns morgen um acht", False, 0)], sekunden=0.8)
     assert ja is True and p.antworten() == [{"wort": "countdown", "taste": ""}]
 
 
@@ -289,3 +289,119 @@ def test_hauptprogramm_setzt_die_sperre():
     from pathlib import Path
     quelle = (Path(__file__).parent.parent / "dirigent" / "__main__.py").read_text(encoding="utf-8")
     assert "self.werkzeuge.nur_karte = self.nur_karte" in quelle
+
+
+@pytest.mark.parametrize("satz", ["Nein, schreib Dienstag statt Montag", "nee", "Lass das", "Ich will das doch nicht senden, da fehlt noch etwas", "Please do not send this one out to everybody yet", "Wait, that is the wrong file"])
+@pytest.mark.parametrize("mit_taste", [True, False])
+def test_ein_nein_im_langen_satz_haelt_den_countdown_an(satz, mit_taste):
+    """Bis v5 ging die Mail trotzdem hinaus: Gezählt haben nur kurze Sätze aus einer Liste."""
+    assert lauf([(satz, mit_taste, 0)])[0] is False
+
+
+def test_nein_in_der_bedenkzeit_nach_dem_abschicken():
+    q, m = queue.Queue(), at.Mund()
+    f = Freigabe(at.Buehne(), m, q, lambda: False, threading.Event(), 5, 2, Mitschrift())
+    threading.Timer(0.1, lambda: q.put(("abschicken", True, 0))).start()
+    threading.Timer(0.5, lambda: q.put(("Nein, doch nicht", False, 0))).start()
+    assert f.frage("Klick", "x", "y") is False
+
+
+def test_schliess_den_tab_meint_nie_ein_fenster_dieses_namens():
+    from dirigent import weiche
+    assert {"tab", "seite", "datei"} <= weiche.FENSTERTEILE and "excel" not in weiche.FENSTERTEILE
+    assert weiche.verstehe("Schliess den Tab", lambda n: n not in weiche.FENSTERTEILE).art == "frei"
+
+
+@pytest.mark.parametrize("satz", ["Ja, schick das an Tom", "schick das an Tom", "Abschicken an Tom", "Send it to Tom"])
+def test_ein_anderer_empfaenger_ist_nie_ein_ja(satz):
+    """Bis v5 galt das als Hörfehler von "schick das ab", und die Mail ging an den alten Empfänger."""
+    from dirigent.weiche import freigabe_wort
+    assert freigabe_wort(satz) != "ja" and freigabe_wort("schick das ap") == "ja"
+
+
+# -- Der Countdown läuft nie in ein "Warte" hinein (22.12.) ------------------------------------------------------------
+def karte(saetze=(), redet=lambda: False, sekunden=0.6, warten_s=1, bedenkzeit=False):
+    """Wie lauf(), aber mit einem Ohr, das meldet, ob gerade jemand spricht, und Sätzen zu genauen Zeiten: (Sekunde, Text, Taste)."""
+    q, b, m = queue.Queue(), at.Buehne(), at.Mund()
+    f = Freigabe(b, m, q, lambda: False, threading.Event(), warten_s, 1, Mitschrift(), countdown_s=sekunden, redet=redet)
+    f.countdown_s = sekunden
+    for wann, text, taste in saetze:
+        threading.Timer(wann, lambda text=text, taste=taste: q.put((text, taste, 0))).start()
+    t = time.monotonic()
+    ja = f.frage("Klick", "x", "y") if bedenkzeit else f.countdown("Klick", "chrome.exe", "Senden")
+    return ja, time.monotonic() - t, f, b
+
+
+def redet_von_bis(a, b):
+    start = time.monotonic()
+    return lambda: a <= time.monotonic() - start < b
+
+
+def test_ein_warte_in_der_letzten_sekunde_kommt_noch_an():
+    """Das Wort fällt vor dem Ablauf, der Satz ist aber erst danach erkannt. Bis v5 war der Klick dann schon geschehen."""
+    ja, dauer, f, b = karte([(1.2, "Nein", False)], redet_von_bis(0.4, 1.15))
+    assert ja is False and 1.15 < dauer < 1.6
+    assert any("Sie sprechen" in str(p.get("hinweis")) for p in b.post)
+
+
+def test_redet_jemand_ueber_etwas_anderes_geht_es_danach_weiter():
+    ja, dauer, _, _ = karte([(1.0, "und dann hat sie gesagt, wir treffen uns morgen um acht", False)], redet_von_bis(0.3, 1.0))
+    assert ja is True and 1.2 < dauer < 1.8
+
+
+def test_hoert_das_reden_nie_auf_wartet_er_auf_ein_ja(monkeypatch):
+    from dirigent import freigabe
+    monkeypatch.setattr(freigabe, "REDEN_MAX_S", 0.5)
+    ja, _, f, _ = karte(redet=lambda: True)
+    assert ja is False and f.gewartet and f.grund == "zeit"
+
+
+@pytest.mark.parametrize("satz", ["Warte", "Warte mal", "Moment", "Eine Sekunde", "Pause", "Lass", "Oh Mann", "Der Anhang", "Hold on"])
+def test_im_zweifel_wartet_er(satz):
+    ja, _, f, _ = karte([(0.1, satz, False)])
+    assert ja is False and f.gewartet
+
+
+@pytest.mark.parametrize("satz", ["Nee", "Ne", "Nein, bitte nicht", "Stopp", "Halt stopp", "Hör auf", "Brich ab", "Abbruch", "Scheisse", "Oh Gott", "Lass mal", "Niemals", "Zurück", "Falsch", "Weg damit", "Nope"])
+def test_das_haelt_sofort_an(satz):
+    ja, dauer, f, _ = karte([(0.1, satz, False)])
+    assert ja is False and dauer < 0.5 and not f.gewartet
+
+
+@pytest.mark.parametrize("satz", ["Ja", "Okay gut", "Passt", "Danke", "Ja mach das", "Lass es laufen", "Vielen Dank."])
+def test_zustimmung_haelt_nicht_auf(satz):
+    assert karte([(0.1, satz, False)])[0] is True
+
+
+def test_auch_die_bedenkzeit_wartet_auf_den_satz():
+    ja, dauer, _, _ = karte([(0.1, "abschicken", True), (1.9, "ach nein, falsch", False)], redet_von_bis(0.9, 1.85), warten_s=5, bedenkzeit=True)
+    assert ja is False and dauer > 1.8
+
+
+def test_das_ohr_meldet_reden_bis_der_satz_da_ist(monkeypatch):
+    import numpy as np
+    from dirigent import ohr
+    k = {**K["ohr"], "immer_zuhoeren": True}
+    frei = threading.Event()
+    monkeypatch.setattr(ohr, "verschriftlichen", lambda *a: frei.wait(3) and "warte")
+    o = ohr.Ohr(object(), k, lambda: False)
+    stand = (0.004, [], 0.0, False, 0.0, False)
+    leise, laut = np.full(480, 0.001, "float32"), np.full(480, 0.2, "float32")
+    for _ in range(40):
+        stand = o._block(leise, *stand)
+    assert not o.redet()
+    stand = o._block(laut, *stand)
+    assert not o.redet()  # ein einzelnes Knacken
+    for _ in range(12):
+        stand = o._block(laut, *stand)
+    assert o.redet()
+    for _ in range(40):
+        stand = o._block(leise, *stand)
+    assert o._a is None and o.redet()  # Aufnahme zu Ende, aber noch nicht erkannt
+    threading.Thread(target=o._erkenner, daemon=True).start()
+    time.sleep(0.1)
+    assert o.redet()
+    frei.set()
+    text = o.saetze.get(timeout=3)[0]
+    time.sleep(0.1)
+    assert text == "warte" and not o.redet()

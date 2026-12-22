@@ -21,6 +21,7 @@ FREI_MAX_S = 30.0  # ohne Taste wird ein Satz spätestens hier geschnitten (frü
 PAUSE_S = 0.2  # so lange still nach Sprache: das bisher Gehörte erkennen (vielleicht ist der Satz fertig)
 FRUEH_S = 1.5  # dazu ein frühes Teilstück je Aufnahme, sobald so viel Ton da ist ("Stopp", "Morph" am Anfang)
 TEIL_AB_S = 0.5  # kürzere Aufnahmen (Husten, Klick) schreibt er nicht mit
+REDET_BLOECKE = 3  # so viele laute Blöcke (je 30 ms) sind ein Wort und kein Mausklick
 ENDE_S = 0.8  # ohne Taste: so lange still, dann ist der Satz zu Ende (wie bisher)
 ENDE_KURZ_S = 0.45  # ... schon nach so viel, wenn das Mitgeschriebene alles umfasst und wie ein fertiger Satz klingt
 # Endet ein Satz auf eines dieser Wörter (oder auf Komma, Strich, Auslassung), geht er wohl weiter: dann wie bisher 0.8 s.
@@ -116,7 +117,10 @@ def lade_erkenner(modell: str, melde=print, modell_cpu: str = "small", sprache: 
     import numpy as np
     from faster_whisper import WhisperModel
     probe = np.zeros(RATE, np.float32)
+    from .speicher import karte_frei_fuer_erkenner, messe
     grund = gpu_bereit()
+    if not grund and not karte_frei_fuer_erkenner(m := messe()):
+        grund = f"nur {m.vram_frei:.1f} GB frei"  # ein Spiel oder ein lokales Modell belegt sie: lieber langsamer als alles zum Ruckeln bringen
     if grund:
         melde(f"Grafikkarte nicht bereit ({grund}), nehme den Prozessor")
         _vor_download(modell_cpu, melde)
@@ -135,6 +139,13 @@ def lade_erkenner(modell: str, melde=print, modell_cpu: str = "small", sprache: 
         m = WhisperModel(modell_cpu, device="cpu", compute_type="int8")
         list(m.transcribe(probe, language=sprache, vad_filter=True)[0])
         return m, f"{modell_cpu} auf dem Prozessor"
+
+
+def speicher_voll(e: Exception) -> bool:
+    """Ist der Speicher der Grafikkarte voll (etwa weil ein Spiel oder ein lokales Modell läuft)? ctranslate2 wirft dann RuntimeError
+    "CUDA failed with error out of memory" oder "CUBLAS_STATUS_ALLOC_FAILED"."""
+    t = str(e).lower()
+    return isinstance(e, MemoryError) or "out of memory" in t or "alloc_failed" in t or "failed to allocate" in t
 
 
 def klingt_fertig(text: str, weckwoerter=("morph",)) -> bool:
@@ -209,9 +220,9 @@ class Ohr:
     # manchmal. [ohr] woerter ersetzt die Vorgabe in beiden Sprachen.
     WOERTER_JE_SPRACHE = {
         "de": "Morph, Dirigent, Claude, Claude Code, VS Code, Spotify, Chrome, Brave, Edge, YouTube, Wikipedia, Editor, Rechner, "
-              "Paint, Word, Excel, Explorer, Stoppuhr, Videomodus, an, aus.",
+              "Paint, Word, Excel, Explorer, Stoppuhr, Videomodus, Merkzettel, Tafel, Ordner-Modus, Persistent-Modus, Ablauf, Effort, an, aus.",
         "en": "Morph, Claude, Claude Code, VS Code, Spotify, Chrome, Brave, Edge, YouTube, Wikipedia, Notepad, Calculator, Paint, "
-              "Word, Excel, File Explorer, stopwatch, video mode, on, off.",
+              "Word, Excel, File Explorer, stopwatch, video mode, notes, board, folder mode, persistent mode, workflow, effort, on, off.",
     }
     WOERTER = WOERTER_JE_SPRACHE["de"]
 
@@ -245,6 +256,7 @@ class Ohr:
         self.satzende = satzende or (lambda mit_taste, eigen, nr, t: None)
         # leer(nr): aus dieser Aufnahme wird kein Satz (zu kurz, Erkennung leer, Erkenner überlastet); die Stoppuhr hört auf
         self.leer = leer or (lambda nr: None)
+        self._unterwegs = 0  # Aufnahmen ohne Taste, die gesprochen, aber noch nicht als Satz abgegeben sind
         self._nr = 0  # Nummer der laufenden Aufnahme
         self._a: dict | None = None  # Stand der laufenden Aufnahme (nur der Ohr-Faden schreibt)
         self._teil_job: dict | None = None  # ein Platz: das neueste Teilstück, das noch erkannt werden soll
@@ -253,6 +265,7 @@ class Ohr:
         self._sperre = threading.Lock()
         self._wecker = threading.Event()  # weckt den Erkenner-Faden
         self.auf_cpu = False  # vom Hauptprogramm gesetzt; dann gelten CPU_ZU_LANGSAM_S und CPU_EIGEN_MAX_S
+        self.karte_voll = lambda: None  # vom Hauptprogramm: gibt ein Modell für den Prozessor zurück, None: keines da
         self.zu_langsam = lambda sekunden: None  # nach zwei langsamen Sätzen hintereinander, aus dem Erkenner-Faden
         self._langsam = 0
 
@@ -396,7 +409,7 @@ class Ohr:
         """Eine neue Aufnahme beginnt."""
         self._nr += 1
         self._a = {"nr": self._nr, "taste": mit_taste, "n": 0, "sprache_n": 0, "sprache_t": None, "still": 0.0, "job_n": -1,
-                   "job_pause": False, "ruhig": True, "frueh": False, "ganz": True}
+                   "job_pause": False, "ruhig": True, "frueh": False, "ganz": True, "laut_n": 0, "eigen": False}
 
     def _mit(self, stueck: list, block, laut: float, boden: float, eigen: bool) -> None:
         """Nach jedem Block einer Aufnahme: Stand nachführen und, wenn es Zeit ist, ein Teilstück bestellen. Nur ein Platz,
@@ -405,7 +418,9 @@ class Ohr:
         if a is None:
             return
         a["n"] += len(block)
+        a["eigen"] = a["eigen"] or eigen
         if laut > max(boden * 3.2, 0.006):  # dieselbe Schwelle wie für das Satzende
+            a["laut_n"] += 1
             a["sprache_n"], a["sprache_t"], a["still"] = a["n"], self._uhr(), 0.0
         else:
             a["still"] += len(block) / RATE
@@ -470,6 +485,9 @@ class Ohr:
                "nr": info.get("nr"), "uebernehmen_n": info.get("uebernehmen_n")}
         try:
             self._erkennen.put_nowait(job)
+            if not eigen:
+                with self._sperre:
+                    self._unterwegs += 1
         except queue.Full:
             self._leer(job["nr"])  # die Erkennung kommt nicht nach: lieber einen Satz verlieren als alles verzögern
         self._wecker.set()
@@ -504,6 +522,16 @@ class Ohr:
             except Exception as e:  # der Faden darf nie sterben
                 from .texte import T
                 print(T("kon.erkennung_fehler", fehler=e))
+            finally:
+                if art == "ende" and not job["eigen"]:  # erst jetzt: Der Satz liegt schon in `saetze`
+                    with self._sperre:
+                        self._unterwegs = max(self._unterwegs - 1, 0)
+
+    def redet(self) -> bool:
+        """Spricht gerade jemand, oder wird das Gesagte noch erkannt? Ein "Warte" ist erst rund eine Sekunde nach dem Wort ein Satz: Solange darf
+        kein Countdown ablaufen. Die eigene Stimme zählt nicht, ein einzelnes Knacken auch nicht."""
+        a = self._a
+        return self._unterwegs > 0 or (a is not None and not a["eigen"] and a["laut_n"] >= REDET_BLOECKE)
 
     def woerter(self, sprache: str | None = None) -> str:
         """Der Vorlauf für die Erkennung in der Sprache, die gerade gilt ([ohr] sprache, jedes Mal frisch); [ohr] woerter ersetzt
@@ -511,8 +539,22 @@ class Ohr:
         sprache = sprache or erkennungssprache(self.k)
         return hoerwoerter(self.k, self.WOERTER_JE_SPRACHE.get(sprache, self.WOERTER_JE_SPRACHE["de"]))
 
+    def _verschriftlichen(self, ton) -> str:
+        """Ist die Grafikkarte voll, wäre er sonst taub, auch für "Stopp": dann ab jetzt auf dem Prozessor, derselbe Satz nochmals."""
+        sp = erkennungssprache(self.k)
+        try:
+            return verschriftlichen(self.erkenner, ton, sp, self.woerter(sp))
+        except Exception as e:
+            if self.auf_cpu or not speicher_voll(e):
+                raise
+            neu = self.karte_voll()
+            if neu is None:
+                raise
+            self.erkenner, self.auf_cpu, self.mitschreiben = neu, True, False  # mitschreiben ist auf dem Prozessor zu langsam
+        return verschriftlichen(self.erkenner, ton, sp, self.woerter(sp))
+
     def _teil_erkennen(self, job: dict) -> None:
-        text = verschriftlichen(self.erkenner, job["ton"], (sp := erkennungssprache(self.k)), self.woerter(sp))
+        text = self._verschriftlichen(job["ton"])
         self._teil_fertig = {"nr": job["nr"], "n": job["n"], "text": text}
         if text:
             self.teilstueck(text, job["mit_taste"], job["eigen"], job["nr"])
@@ -537,7 +579,7 @@ class Ohr:
                     and f["text"]:
                 text, wie = f["text"], "mitschrift"  # schon beim Sprechen erkannt, danach war nichts mehr zu hören
             else:
-                text = verschriftlichen(self.erkenner, job["ton"], (sp := erkennungssprache(self.k)), self.woerter(sp))
+                text = self._verschriftlichen(job["ton"])
         except Exception as e:
             text = ""
             from .texte import T

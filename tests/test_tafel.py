@@ -85,7 +85,7 @@ def test_die_eingabe_von_claude_bleibt_unveraendert():
 
 def test_wisch_weg_gilt_auch_fuer_das_was_noch_entsteht():
     js = (konfig.WURZEL / "dirigent" / "web" / "buehne.js").read_text(encoding="utf-8")
-    assert "if (!nur) geleert++" in js and "if (aus()) return;" in js and ".catch(e => console.warn('Zeichnung', e))" in js
+    assert "if (!nur || nur === 'alle') geleert++" in js and "if (aus()) return;" in js and "l = geleert, u = lektionGeleert; reihe(" in js  # Stand beim Auftrag, nicht erst, wenn die Reihe daran ist and ".catch(e => console.warn('Zeichnung', e))" in js
 
 
 def test_buehne_kennt_jede_form_und_farbe():

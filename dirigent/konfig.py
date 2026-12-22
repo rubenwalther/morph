@@ -49,6 +49,7 @@ class Regeln:
     enter_harmlos: tuple[str, ...] = ()
     freie_seiten: tuple[str, ...] = ()
     nachrichtenfelder: tuple[str, ...] = ()
+    stumme_programme: tuple[str, ...] = ()  # nennen Windows ihre Knöpfe nicht, und ein falscher Klick richtet dort nichts an; darf fehlen
     schalter: Schalter = field(default_factory=Schalter, compare=False)
 
 
@@ -66,7 +67,8 @@ def lies_regeln(pfad: Path) -> Regeln:
     fehlt = [n for n in REGEL_LISTEN if not isinstance(roh.get(n), list) or not roh[n]]
     if fehlt:  # eine leere Sperrliste ist nie Absicht
         raise KonfigFehler(f"regeln.toml: fehlt oder leer: {', '.join(fehlt)}")
-    return Regeln(**{n: tuple(str(x).lower() for x in roh[n]) for n in REGEL_LISTEN})
+    stumm = roh.get("stumme_programme")
+    return Regeln(**{n: tuple(str(x).lower() for x in roh[n]) for n in REGEL_LISTEN}, stumme_programme=tuple(str(x).lower() for x in stumm) if isinstance(stumm, list) else ())
 
 
 PRIVAT = Path("dirigent") / "einstellungen.privat.toml"  # unter WURZEL; eigene Ergänzung, nie in git (.gitignore)
@@ -213,6 +215,13 @@ def einstellungen_nur_mit_taste(k) -> bool:
     werte = k.werte if isinstance(k, Konfig) else (k or {})
     teil = werte.get("freigabe")
     return not (isinstance(teil, dict) and teil.get("einstellungen_nur_mit_taste") is False)
+
+
+def persistent(k) -> bool:
+    """[dauer] immer: der Persistent-Modus. Jeder Auftrag läuft, bis er erledigt ist, ohne Grenze je Auftrag. Nur ein ausdrückliches true."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("dauer")
+    return isinstance(teil, dict) and teil.get("immer") is True
 
 
 def zahlwoerter_sperre(k) -> bool:

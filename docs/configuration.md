@@ -14,9 +14,9 @@ Morph is the name of the project. "Dirigent" (German for "conductor") was the wo
 | `dirigent` | the command and the Python package |
 | "Dirigent" | the desktop shortcut and the tray app |
 | `einstellungen.toml` | your settings (German for "settings") |
-| `regeln.toml` | the safety lists (German for "rules"): blocked windows, programs and sites |
+| `regeln.toml` | the safety lists (German for "rules"): blocked windows, programs and sites, and `stumme_programme`, the programs in which [persistent mode](safety.md#persistent-mode) may click without knowing the buttons |
 | `%USERPROFILE%\morph` | the program folder |
-| `%LOCALAPPDATA%\Dirigent` | log, cost book, tray app settings |
+| `%LOCALAPPDATA%\Dirigent` | the data folder: log, cost book, tray app settings, notes, workflows, habits, corrections, text of folders read in folder mode ([details](privacy.md#files-on-your-pc)) |
 
 API keys are in none of these files. They are in the Windows Credential Manager.
 
@@ -35,7 +35,7 @@ API keys are in none of these files. They are in the Windows Credential Manager.
 | `konto` | `"privat"` | `"privat"` or `"second"` (a second account) |
 | `lokal_modell` | `"qwen2.5vl:3b"` | the Ollama model for `"lokal"` |
 | `modell` | `"claude-sonnet-5-5"` | or `"claude-opus-5-5"` (smarter, about twice the price), `"claude-haiku-5-5"` (very cheap, weaker), `"claude-fable-5-2"` (experimental, twice the price of Opus) |
-| `gruendlichkeit` | `"low"` | thinking effort: `"low"`, `"medium"` or `"high"` |
+| `gruendlichkeit` | `"low"` | thinking effort: `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`; higher is slower and uses more of your quota or credits |
 | `schnell` | `false` | fast mode, twice the price, Opus only |
 | `bild_nach_aktion` | `true` | sends a new screenshot right after each action |
 | `bild_tokens` | `1600` | size of the screenshots for Claude, 400 to 4784 |
@@ -50,11 +50,11 @@ More: [How Morph talks to Claude](claude.md), [Speed](speed.md).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `je_auftrag` | `1.00` | per task |
+| `je_auftrag` | `1.00` | per task; in a long task and in persistent mode per pass |
 | `je_tag` | `5.00` | per day |
 | `je_monat` | `40.00` | per month |
 
-They apply to the API, not to Claude Code ([details](claude.md#costs)).
+They apply to the API, not to Claude Code ([details](claude.md#costs)). The daily and monthly limits also stop a request in persistent mode.
 
 ## `[tasten]`: keys
 
@@ -119,13 +119,31 @@ More: [Swarm](swarm.md).
 
 ## `[dauer]`: long tasks
 
-Experimental, see [usage](usage.md). After a limit it stops and tells you what is still open.
+Experimental, see [long tasks](usage.md#programs-windows-screen) and [persistent mode](usage.md#persistent-mode). After a limit it stops and tells you what is still open.
 
 | Key | Default | Meaning |
 |---|---|---|
+| `immer` | `false` | `true`: persistent mode. Every request with push-to-talk or typed runs until it is done, and the three limits below do not apply. "Persistent mode on" and the tray menu change this line. |
 | `minuten` | `60` | time limit in minutes, checked between rounds (at most 480) |
 | `durchgaenge` | `20` | how many times it starts again (at most 100) |
 | `usd` | `5.0` | cost limit per long task for API credits, swarm helpers included; the limits under `[kosten]` apply as well |
+
+## `[ordner]`: folder mode
+
+Experimental and optional.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `wurzeln` | `[]` | the places where it looks for the folder you name, four levels deep; empty means Desktop, Documents, Downloads and OneDrive |
+
+Your own places replace the default ones. It finds folders inside them, not the places themselves. Write paths with `/`. If you updated from an older version, add the section yourself:
+
+```toml
+[ordner]
+wurzeln = ["~/Documents", "D:/Lectures"]
+```
+
+More: [Folder mode](usage.md#folder-mode).
 
 ## `[pfoertner]`: gatekeeper
 

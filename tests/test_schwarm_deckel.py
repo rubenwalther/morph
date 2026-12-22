@@ -104,7 +104,7 @@ def test_ursache_grenze_je_auftrag_trifft_alle_zugleich(tmp_path):
     zählt der laufende Auftrag des Hauptprogramms mit: Die Helfer enden dann alle an der gemeinsamen Grenze (kosten.pruefen in
     Anfrager.frage), nicht an ihrem eigenen Deckel. So lief der Schwarm vor der Behebung."""
     b = kosten.Kostenbuch(tmp_path / "k.json", 1.0, 5.0, 40.0)
-    b.buchen(0.35)
+    b.buchen(0.6)
     helfer_ = [helfer(tmp_path, OPUS, 0.25, sw.TYPISCH, b=b) for _ in range(4)]
     for i, h in enumerate(helfer_, 1):
         h.nr = i

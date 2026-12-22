@@ -43,6 +43,8 @@ ZAHLWOERTER = {"Sperre an (Payment, Checkout ... gesperrt)": "Zahlwörter-Sperre
                "Sperre aus (Banken und Kartenfelder bleiben gesperrt)": "Zahlwörter-Sperre aus"}
 UNTERMENUES = (("Modell", MODELLE), ("Weg", WEGE), ("Konto", KONTEN), ("Zuhören", ZUHOEREN), ("Video", VIDEO),
                ("Bildschirm", SCHIRME), ("Zahlwörter", ZAHLWOERTER))
+PERSISTENT = {"An (bleibt dran, ohne Zeit- und Kostengrenze je Auftrag)": "Persistent-Modus an", "Aus": "Persistent-Modus aus"}
+UNTERMENUES += (("Persistent-Modus", PERSISTENT),)
 NOTSTOPP = "stopp"
 BEENDEN = "Dirigent beenden"  # so beendet er sich sauber (Claude-Prozesse, Helfer, Bühne), statt hart abgeschossen zu werden
 EXIT_SELBST, EXIT_ALLES = 10, 11  # wie dirigent.__main__: "Dirigent beenden" und "Alles beenden"
@@ -253,6 +255,7 @@ def stand_text(werte: dict, laeuft: bool) -> str:
     schirm = ([] if schirm == "maus" else [f"arbeitet auf Bildschirm {schirm}"] if schirm.isdigit() else
               ["arbeitet auf dem Hauptbildschirm" if schirm == "haupt" else f"arbeitet {schirm}"])
     teile = [WEG_NAMEN.get(weg, weg), modell, konto, ohr] + (["Videomodus an"] if b.get("videomodus") is True else []) \
+        + (["Persistent-Modus an"] if konfigmodul.persistent(werte) else []) \
         + schirm + ([] if konfigmodul.zahlwoerter_sperre(werte) else ["Zahlwörter frei"])
     return ("Läuft: " if laeuft else "Aus, beim Start: ") + ", ".join(teile)
 
@@ -264,6 +267,7 @@ def aktive_eintraege(werte: dict) -> dict[str, str]:
     g, o, b = _teil(werte, "gehirn"), _teil(werte, "ohr"), _teil(werte, "buehne")
     jetzt = {"modell": _modellname(g.get("modell")), "weg": str(g.get("weg") or "api"), "konto": str(g.get("konto") or "privat"),
              "videomodus": "an" if b.get("videomodus") is True else "aus",
+             "persistent": "an" if konfigmodul.persistent(werte) else "aus",
              "zahlwoerter": "an" if konfigmodul.zahlwoerter_sperre(werte) else "aus",
              "arbeitsschirm": konfigmodul.arbeitsschirm(werte)}
     aus: dict[str, str] = {}

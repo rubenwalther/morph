@@ -26,6 +26,7 @@ from urllib.parse import unquote, urlsplit
 
 from .hirn import anthropic
 from .kosten import PREISE, GrenzeErreicht, preis
+from .speicher import helfer_passen, messe
 from .pfoertner import ERLAUBT, FRAGEN, VERBOTEN, Entscheid, Lage, hat_wort, intern, pruefe, titel_wort
 from .werkzeuge import NUR_DIRIGENT, VORIGER_FEHLER, FalscheEingabe, Gestoppt, pruefe_schema
 
@@ -751,6 +752,22 @@ def lies_teile(text: str, n: int, auftrag: str, regeln) -> tuple[list[Teil], str
     return (teile or [Teil(kurz(auftrag, 30), auftrag)]), kurz(weg, 300)
 
 
+class EigenerStopp:
+    """Der Notstopp für alle, dazu einer nur für diesen Helfer (wenn der Speicher knapp wird). Benimmt sich wie threading.Event."""
+
+    def __init__(self, alle):
+        self.alle, self.mein = alle, threading.Event()
+
+    def is_set(self) -> bool:
+        return self.alle.is_set() or self.mein.is_set()
+
+    def wait(self, sekunden: float | None = None) -> bool:
+        ende = None if sekunden is None else time.monotonic() + sekunden
+        while not self.is_set() and (ende is None or time.monotonic() < ende):
+            self.mein.wait(0.05)
+        return self.is_set()
+
+
 class Leiter:
     """Zerlegt, startet die Helfer parallel (Fäden), sammelt, fasst zusammen. Zeigt je Helfer einen Status-Chip."""
 
@@ -774,6 +791,7 @@ class Leiter:
         self._chips: dict[int, tuple[str, str]] = {}
         self._lauf = 0
         self._deckel_je: float | None = None  # Deckel je Helfer im laufenden Schwarm (nach dem Zerlegen gerechnet)
+        self._eigene: dict[int, EigenerStopp] = {}  # laufende Helfer: Nummer -> sein Stopp
         self._zu = 0  # Läufe bis hierher sind abgeräumt: späte Meldungen ihrer Helfer zeigen keine Chips mehr
 
     @property
@@ -826,11 +844,12 @@ class Leiter:
     def _frage(self, nr: int, aktion: str, ziel: str, inhalt: str) -> bool:
         if self.fragen is None:
             return False
+        stopp = self._eigene.get(nr) or self.stopp
         while not self._karte.acquire(timeout=0.1):
-            if self.stopp.is_set():
+            if stopp.is_set():
                 return False
         try:
-            if self.stopp.is_set():
+            if stopp.is_set():
                 return False
             self._chip(nr, "wartet", "wartet auf Ihre Freigabe")
             ja = bool(self.fragen(f"Helfer {nr}: {aktion}", ziel, inhalt))
@@ -862,6 +881,28 @@ class Leiter:
             self._chips = {}
             self._chips_senden()
         return "Die Helferfenster sind zu."
+
+    @property
+    def laeuft(self) -> bool:
+        return bool(getattr(self, "_eigene", None))
+
+    def weniger(self) -> int:
+        """Der Speicher ist fast voll: den letzten Helfer anhalten und sein Fenster schliessen. Gibt seine Nummer, 0 ohne Helfer."""
+        eigene = getattr(self, "_eigene", {})
+        if any(s.mein.is_set() for s in list(eigene.values())):  # einer räumt gerade ab: erst sehen, ob das genügt
+            return 0
+        nr = max((n for n, s in list(eigene.items()) if not s.mein.is_set()), default=0)
+        if nr:
+            eigene[nr].mein.set()
+            self.protokoll.schreibe("schwarm_speicher", nr=nr)
+        return nr
+
+    def aufraeumen(self) -> bool:
+        """Fenster vom letzten Schwarm, die nur noch zum Ansehen dastehen, schliessen. Nie, während Helfer arbeiten."""
+        if self.laeuft or self._haus is None or not getattr(self._haus, "_fenster", None):
+            return False
+        self.schliessen()
+        return True
 
     def _spaeter_zu(self, lauf: int) -> None:
         if lauf == self._lauf and self._haus is not None:
@@ -967,6 +1008,12 @@ class Leiter:
             if self._haus is not None:
                 self._haus.schliesse_alle()  # die Fenster vom letzten Schwarm
                 self._hwnds = {}
+            platz = helfer_passen(messe(), n, weg == "abo")
+            if platz < n:
+                self.protokoll.schreibe("schwarm_speicher", gewuenscht=n, platz=platz)
+                if not platz:
+                    raise SchwarmFehler("Für Helfer ist im Arbeitsspeicher gerade kein Platz. Schliessen Sie ein paar Programme oder Browser-Tabs, dann geht es.")
+                n = platz
             self._weg_pruefen(weg)  # fehlt Claude Code, der Schlüssel oder das SDK: ein Satz, noch nichts gekostet
             if weg != "abo":  # das Abo kostet kein Guthaben: eine erreichte API-Grenze hält es nicht auf
                 self.kosten.pruefen()
@@ -991,7 +1038,7 @@ class Leiter:
                                        daemon=True, name=f"schwarm-helfer-{i}") for i, t in enumerate(teile, 1)]
             for f in faeden:
                 f.start()
-            while any(f.is_alive() for f in faeden) and not self.stopp.is_set():
+            while any(f.is_alive() for f in faeden) and not self.stopp.is_set():  # wird der Speicher voll, nimmt der Wächter einzelne heraus (weniger)
                 for f in faeden:
                     f.join(timeout=0.03)
             self.halt()
@@ -1096,14 +1143,15 @@ class Leiter:
     def _helfer(self, nr: int, teil: Teil, ziel, skala, haus, ergebnisse: dict, lauf: int, weg: str = "api") -> None:
         start = time.monotonic()
         e = self.einstellung
+        stopp = self._eigene[nr] = EigenerStopp(self.stopp)
         try:
             self._chip(nr, "arbeitet", "öffnet ein Fenster", lauf)
             marke = f"Helfer {nr} · Dirigent"
-            seite = haus.fenster(nr, start_platz(ziel, skala), self.stopp, marke)
+            seite = haus.fenster(nr, start_platz(ziel, skala), stopp, marke)
             self._hinlegen(nr, marke, ziel)
             anfrager = self._gemini_anfrager if weg == "gemini" else self.anfrager
             deckel = getattr(self, "_deckel_je", None)
-            h = Helfer(nr, teil, anfrager, self.regeln, self.stopp, seite,
+            h = Helfer(nr, teil, anfrager, self.regeln, stopp, seite,
                        fragen=lambda a, z, i: self._frage(nr, a, z, i), melde=lambda z, t: self._chip(nr, z, t, lauf),
                        protokoll=self.protokoll, deckel_usd=e["deckel"] if deckel is None else deckel, text_max=e["text_max"],
                        modell=None if weg == "gemini" else e["modell"], gruendlichkeit=None if weg == "gemini" else e["gruendlichkeit"])
@@ -1121,6 +1169,12 @@ class Leiter:
                     else f"Das Browserfenster ging nicht auf: {kurz(text, 160)}")
             self.protokoll.schreibe("schwarm_browser", nr=nr, fehler=repr(x)[:200])
             ergebnis = HelferErgebnis(nr, teil.titel, "fehler", satz, sekunden=round(time.monotonic() - start, 2))
+        if self._eigene.get(nr) is stopp:
+            del self._eigene[nr]
+        if stopp.mein.is_set() and not self.stopp.is_set():
+            ergebnis = HelferErgebnis(nr, teil.titel, "gestoppt", "Angehalten, weil der Arbeitsspeicher voll wurde.", getattr(ergebnis, "runden", 0), getattr(ergebnis, "usd", 0.0), round(time.monotonic() - start, 2), "speicher")
+            if hasattr(haus, "_zu"):
+                haus._zu(nr)
         ergebnisse[nr] = ergebnis
         zustand = {"fertig": "fertig", "gestoppt": "gestoppt"}.get(ergebnis.art, "fehler")
         self._chip(nr, zustand, ergebnis.text if ergebnis.art != "fertig" else "fertig", lauf)

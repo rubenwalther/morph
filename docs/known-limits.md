@@ -19,9 +19,24 @@
 - Formulas are typeset by Morph itself, not by a LaTeX engine: fractions, roots, sums, limits, accents, `cases`, matrices and `aligned` work, rare commands appear as plain words. Letters the handwriting font does not have (Greek, for example) come from a Windows font.
 - What is on the board comes from a language model and can be wrong. Morph checks only what it calculates itself (matrix products, graphs from an expression).
 - Notes are saved as plain text in `merkzettel.json` in the data folder, the goal and steps of the last long task in `langer_auftrag.json`. Do not put passwords there.
-- Long tasks are experimental and have only been tested with a simulated model. Claude itself reports what is done; Morph does not check whether that is true.
-- The limits of a long task (time, passes and cost under `[dauer]`) are checked between passes. A pass that is already running finishes, retries after an error can go past them, and "Continue the long task" starts them anew. Keeping the PC awake during a long task has not worked reliably yet.
+- Long tasks are experimental and have only been tested with a simulated model. Claude itself reports what is done; Morph does not check whether that is true. This also goes for persistent mode.
+- The limits of a long task (time, passes and cost under `[dauer]`) are checked before every pass. A pass that is already running finishes, and "Continue the long task" starts them anew. Whether the PC stays awake during a long task has not been confirmed yet; a closed lid always puts it to sleep.
 - Morph looks for a quiet spot on the last screenshot. It does not know which window matters to you, so a board can still cover something you need. "Wipe that away" removes it.
+
+**Persistent mode, folder mode, workflows and habits**
+
+All of this is new and experimental. So far there are only automated tests on Linux, with fakes for Windows, the microphone and Claude. Nobody has used it on Windows yet.
+
+- Persistent mode can use up your quota or a full day's API limit on a single request, and more passes do not guarantee a result.
+- It recognizes a used-up quota by the message Claude Code gives. That has only been tested with a simulated message.
+- While a long task is paused, a request in persistent mode that you stop halfway cannot be continued later. The paused long task stays.
+- Whether you want one request to run until it is done is guessed from your words ("keep trying", "until you find it", "don't give up"). It can guess wrong in both directions.
+- Folder mode searches by words, not by meaning: a question in other words than the files use may find nothing. Scanned pages without text cannot be searched, only looked at.
+- For Word, Markdown, text and code files, the "page" Morph names is a section it cut itself, not a printed page. Old `.doc` and `.ppt` files and Excel files are not read.
+- "Read this folder" asks Explorer for the path; with several tabs open it only knows the name and searches the usual places. That search ends after four seconds. A folder somewhere else: type its path, or set `wurzeln` under [`[ordner]`](configuration.md#ordner-folder-mode).
+- Workflows are instructions for the model, not macros. Claude can take a different path from one time to the next, and every run costs as much as an ordinary request.
+- The recorder knows only what Windows says about a click. In programs without named buttons it notes "a place without a name", and Claude has to work out the rest from what you say.
+- Habits are instructions, too: Claude can forget one. Corrections are only written down, nothing changes by itself.
 
 **Models**
 
@@ -39,5 +54,5 @@
 **Testing**
 
 - The test suite (`python -m pytest tests`, runs on Linux) uses fakes for Windows, the microphone, Claude, Claude Code, Ollama and the browser. The Windows parts themselves (mouse, keyboard, windows, overlay, microphone, clipboard) have only been tried on the author's own PCs.
-- Newest and least tried on Windows: transcribing while you speak, the early screenshot and the video mode.
+- Newest and least tried on Windows: persistent mode, folder mode, workflows and habits (not at all yet), then transcribing while you speak, the early screenshot, the video mode, notes, long tasks and the memory guard. The guard sees GPU memory only on NVIDIA cards, and its figure per swarm helper is an assumption, not a measurement.
 - The one-line installer has run on a fresh Windows account and on a laptop without an NVIDIA GPU, where Morph then worked through Claude Code. The question at its end, the first-start question in the console and the tray app's setup dialog are covered by tests only against fakes on Linux.

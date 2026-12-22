@@ -1,0 +1,640 @@
+# Was Leute wirklich sagen, und was daraus werden soll: Satz, Befehl (frei: geht an Claude), erstes Stück des Befehls (-: egal).
+# Kommt ein Satz falsch an, gehört er hierher, dann wird er repariert und bleibt es.
+Denk mehr nach	denken	+1
+Denk mal mehr nach bitte	denken	+1
+Also denk jetzt ein bisschen mehr nach	denken	+1
+Morf denk mehr nach	denken	+1
+Denkt mehr nach	denken	+1
+Think more	denken	+1
+Kannst du mehr nachdenken	denken	+1
+Denk weniger nach	denken	-1
+Think less	denken	-1
+Denk bitte nicht so lange nach	denken	-1
+Denk gründlich	denken	high
+Denk mal gründlich	denken	high
+Think harder	denken	high
+Stell den Denkaufwand auf hoch	denken	high
+Ab jetzt gründlich denken	denken	high
+Set effort to high	denken	high
+Effort hoch	denken	high
+Denk mittel	denken	medium
+Stell die Denkstufe auf mittel	denken	medium
+Set the effort to medium	denken	medium
+Effort auf Medium bitte	denken	medium
+Denk schnell	denken	low
+Think faster	denken	low
+Set effort to low	denken	low
+Denkaufwand niedrig	denken	low
+Denk extra gründlich	denken	xhigh
+Effort extra high	denken	xhigh
+Denk maximal	denken	max
+Denkaufwand maximal	denken	max
+Set thinking to max	denken	max
+Denk so gründlich wie möglich	denken	max
+Denk mehr an die Umwelt, schreib das in den Aufsatz	frei	-
+Schreib in die Mail, dass ich mehr nachdenken muss	frei	-
+Was heisst Effort auf Deutsch	frei	-
+Erklär mir wie man gründlich putzt	frei	-
+Denk dir eine Geschichte aus	frei	-
+Mach die Lautstärke auf max	frei	-
+Stell die Helligkeit auf hoch	frei	-
+Stell den Wecker auf maximal laut	frei	-
+Think of a name for my cat	frei	-
+How much effort does it take to learn German	frei	-
+Überleg dir ein Geschenk für Mama	frei	-
+Denk bitte daran die Mail zu schicken	frei	-
+Gib mir mehr Beispiele	frei	-
+Write more about deep thinking	frei	-
+Ich muss länger nachdenken, warte kurz	frei	-
+Turn the volume to low	frei	-
+Erklär das gründlicher	frei	-
+Mach weniger Text	frei	-
+Tafel unten rechts	tafel	ort
+Tafel unte rechts	tafel	ort
+Die Tafel bitte nach links	tafel	ort
+Schieb die Tafel mal nach oben	tafel	ort
+Tafeln unten links	tafel	ort
+Pack die Tafel oben rechts hin	tafel	ort
+Kannst du die Tafel nach rechts schieben	tafel	ort
+Schieb das Whiteboard in die Mitte	tafel	ort
+Mach die Tafel unten hin	tafel	ort
+Move the board to the left	tafel	ort
+Put the whiteboard top right	tafel	ort
+Board bottom left please	tafel	ort
+Tafel wo Platz ist	tafel	ort
+Die Zeichnung nach unten rechts	tafel	ort
+Tafel weiter nach rechts	tafel	ort
+Die Tafel soll nach oben	tafel	ort
+Move the drawing to the right side	tafel	ort
+Tafel kleiner	tafel	mal
+Mach die Tafel ein bisschen grösser	tafel	mal
+Die Tafel etwas kleiner bitte	tafel	mal
+Make the board smaller	tafel	mal
+Board bigger	tafel	mal
+Wisch weg	wischen	-
+Wisch das mal weg	wischen	-
+Tafel wischen	wischen	-
+Wisch die Tafel	wischen	-
+Lösch die Tafel	wischen	-
+Mach die Tafel weg	wischen	-
+Zeichnung weg	wischen	-
+Clear the board	wischen	-
+Wipe that away	wischen	-
+Erase the drawings	wischen	-
+Alles wegwischen	wischen	-
+Schreib in die Mail, dass die Tafel unten rechts hängt	frei	-
+Die Tafel im Zimmer HG E5 ist kaputt, schreib dem Hausdienst	frei	-
+Zeichne eine Tafel Schokolade	frei	-
+Wo steht das Board Meeting im Kalender	frei	-
+Schieb das Chrome Fenster nach links	frei	-
+Verschieb die Datei nach unten	frei	-
+Put the file on the right side of the desktop	frei	-
+Öffne mein Trello Board	frei	-
+Was ist ein Whiteboard	frei	-
+Erklär mir an der Tafel wie Matrizen gehen	frei	-
+Mach mir eine Zeichnung von links nach rechts	frei	-
+Wisch den Boden steht auf meiner Liste, schreib das auf	frei	-
+Lösch die Zeichnung in meinem Dokument auf Seite 3	frei	-
+Clear my browser history	frei	-
+Wie wische ich ein iPad	frei	-
+Make the board game rules shorter	frei	-
+Die Tafel unten rechts gefällt mir nicht, was meinst du	frei	-
+Merkzettel weg	zettel	aus
+Zettel ausblenden	zettel	aus
+Blende die Notizen aus	zettel	aus
+Versteck mal die Zettel	zettel	aus
+Mach den Zettel weg	zettel	aus
+Hide my notes	zettel	aus
+Hide the notes please	zettel	aus
+Notizen ausblenden	zettel	aus
+Zeig mir den Merkzettel	zettel	an
+Zeig die Notizen	zettel	an
+Wo sind meine Zettel	zettel	an
+Show my notes	zettel	an
+Show me my notes	zettel	an
+Merkzettel wieder einblenden	zettel	an
+Zettel zeigen bitte	zettel	an
+Lösch den Merkzettel	zettel	weg
+Lösch mal den Einkaufszettel	zettel	weg
+Lösche alle Notizen	zettel	weg
+Kannst du den Einkaufszettel löschen	zettel	weg
+Einkaufszettel löschen	zettel	weg
+Schmeiss den Zettel weg	zettel	weg
+Delete the shopping note	zettel	weg
+Delete my notes please	zettel	weg
+Entferne die Merkzettel	zettel	weg
+Hol den Zettel zurück	zettel	zurueck
+Bring den Einkaufszettel wieder her	zettel	zurueck
+Bring back my note	zettel	zurueck
+Hol mir den Merkzettel wieder	zettel	zurueck
+Stell den Zettel wieder her	zettel	zurueck
+Restore my note	zettel	zurueck
+Zettel zurückholen	zettel	zurueck
+Lösch den Ordner Zettel nicht	frei	-
+Schreib auf den Zettel Milch und Brot	frei	-
+Lösch die Notiz in der Notizen App auf meinem Handy	frei	-
+Zeig mir die Notizen aus der Vorlesung	frei	-
+Zeig mir meine Notizen zu Analysis auf dem Desktop	frei	-
+Lies meine Notizen und fass sie zusammen	frei	-
+Nimm den Zettel und streich die Milch	frei	-
+Delete the note from the email	frei	-
+Show me how to take better notes	frei	-
+Hide the notes column in Excel	frei	-
+Versteck die Datei Notizen	frei	-
+Wirf den Kassenzettel weg steht auf der Liste	frei	-
+Hol mir die Datei zurück	frei	-
+Bring back the deleted email	frei	-
+Was steht auf dem Zettel	frei	-
+Merk dir Milch	frei	-
+Schreib eine Notiz an Anna	frei	-
+Gib mir den Zettel von der Prüfung wieder	frei	-
+Persistent Modus an	persistent	an
+Persistenz Modus an	persistent	an
+Persisten Mode on	persistent	an
+Persistent-Mode an	persistent	an
+Persistent Modus einschalten	persistent	an
+Mach mal den Persistent Mode an	persistent	an
+Schalt bitte den Persistent Modus ein	persistent	an
+Aktivier den Persistent Modus	persistent	an
+Aktiviere Persistent Mode	persistent	an
+Turn on persistent mode	persistent	an
+Turn persistent mode on please	persistent	an
+Persistent mode	persistent	an
+Persistentmodus an	persistent	an
+Persistent Mod on	persistent	an
+Switch on persistent mode	persistent	an
+Persistent Modus aus	persistent	aus
+Persisten Mode off	persistent	aus
+Mach den Persistent Modus wieder aus	persistent	aus
+Schalt den Persistent Mode ab	persistent	aus
+Deaktivier den Persistent Modus	persistent	aus
+Turn off persistent mode	persistent	aus
+Persistent mode off please	persistent	aus
+Beende den Persistent Modus	persistent	aus
+Disable persistence mode	persistent	aus
+Kein Persistent Modus mehr	persistent	aus
+Was heisst persistent	frei	-
+Was ist der Persistent Modus	frei	-
+Erklär mir den Persistent Mode	frei	-
+Wie viel kostet der Persistent Modus	frei	-
+What does persistent mean	frei	-
+Is persistent mode on	frei	-
+Ist der Persistent Modus an	frei	-
+Schreib in die Mail dass ich persistent bin	frei	-
+Turn on dark mode	frei	-
+Mach den Flugmodus an	frei	-
+Persistent storage erklär mir das	frei	-
+Such nach Persistent Homology	frei	-
+Langer Auftrag: räum meine Downloads auf	dauer	-
+Langer Auftrag räum meine Downloads nach Fach auf	dauer	-
+Long task: sort my downloads by subject	dauer	-
+Bleib dran: finde alle Rechnungen	dauer	-
+Start a long task: rename all the photos	dauer	-
+Mach einen langen Auftrag, sortier die Fotos	dauer	-
+Langer Auftrag weiter	dauer	-
+Continue the long task	dauer	-
+Mach weiter mit dem langen Auftrag	dauer	-
+Wie lange dauert ein langer Auftrag	frei	-
+Long task manager öffnen	frei	-
+Bleib dran ist ein guter Slogan	frei	-
+Richte einen Dauerauftrag bei der Bank ein	frei	-
+Schreib ihr, sie soll dran bleiben	frei	-
+The long task of learning German is hard, translate that	frei	-
+Wie viel Speicher ist frei	speicher	-
+Wie viel Speicher ist noch frei	speicher	-
+Speicherstand	speicher	-
+Wieviel RAM brauchst du	speicher	-
+How much memory is free	speicher	-
+How much RAM do you use	speicher	-
+Wie viel Arbeitsspeicher hast du noch	speicher	-
+How much memory do you need	speicher	-
+Wie viel Speicher hat mein Handy	frei	-
+Was ist Arbeitsspeicher	frei	-
+Speicher die Datei	frei	-
+How much memory does a Python list use	frei	-
+Wie viel Speicherplatz ist auf meiner Festplatte frei	frei	-
+Wie viel RAM braucht Photoshop	frei	-
+Ordner-Modus Analysis	ordner	an
+Ordner Modus Analysis	ordner	an
+Ordnermodus SPCA	ordner	an
+Ordner Modus an für Lineare Algebra	ordner	an
+Mach den Ordnermodus an mit dem Ordner Numerik	ordner	an
+Nimm nur den Ordner Analysis	ordner	an
+Benutz nur noch den Ordner SPCA	ordner	an
+Arbeite mit dem Ordner Physik	ordner	an
+Lies den Ordner Analysis ein	ordner	an
+Folder mode Linear Algebra	ordner	an
+Use only the folder SPCA	ordner	an
+Learn the folder Physics	ordner	an
+Lern diesen Ordner	ordner	an
+Ordner Modus aus	ordner	aus
+Ordnermodus beenden	ordner	aus
+Mach den Ordnermodus aus	ordner	aus
+Schalt den Ordner Modus wieder ab	ordner	aus
+Folder mode off	ordner	aus
+Turn off folder mode	ordner	aus
+Vergiss den Ordner	ordner	aus
+Ohne Ordner	ordner	aus
+Ordner Modus	ordner	stand
+Folder mode	ordner	stand
+Such den Ordner mit den Fotos	frei	-
+Öffne den Ordner Downloads	frei	-
+Erstell einen neuen Ordner Analysis	frei	-
+Lösch den Ordner nicht	frei	-
+Was ist der Ordner Modus	frei	-
+Wie funktioniert der Ordner Modus	frei	-
+Lies den Ordner nicht, nur die Datei	frei	-
+Nimm den Ordner Fotos und verschieb ihn auf den Stick	frei	-
+Use the folder structure from last semester for the new one	frei	-
+Read the folder names to me	frei	-
+Lies mir die Dateien im Ordner vor	frei	-
+Folder mode is broken, write that in the bug report	frei	-
+Ordner Modus finde ich cool, schreib das Tim	frei	-
+Arbeite mit dem Ordner Fotos weiter und benenne alles um	frei	-
+Nimm den Ordner Ferien und schick ihn an Mama	frei	-
+Vergiss den Ordner nicht zu sichern	frei	-
+Work with the folder on the desktop and zip it	frei	-
+Schau mir zu	ablauf	lernen
+Schau mal zu, Rechnung ablegen	ablauf	lernen
+Schau jetzt zu	ablauf	lernen
+Watch me	ablauf	lernen
+Lern den Ablauf Rechnung ablegen	ablauf	lernen
+Lerne einen neuen Ablauf	ablauf	lernen
+Neuer Ablauf Zeiterfassung	ablauf	lernen
+Ich zeig dir wie ich Rechnungen ablege	ablauf	lernen
+Ich zeig dir jetzt mal wie man das macht	ablauf	lernen
+Pass auf, ich zeig dir wie ich das mache	ablauf	lernen
+Watch how I file an invoice	ablauf	lernen
+Let me show you how to export a PDF	ablauf	lernen
+Record a new workflow	ablauf	lernen
+Nimm einen Ablauf auf	ablauf	lernen
+Lern mal den Workflow Abgabe	ablauf	lernen
+Guck mir mal zu	ablauf	lernen
+Merk dir das als Ablauf Abgabe	ablauf	merken
+Speicher das als Ablauf Rechnung	ablauf	merken
+Remember that as a workflow called invoice	ablauf	merken
+Save this as workflow upload	ablauf	merken
+Merk dir das als Work Flow Export	ablauf	merken
+Mach den Ablauf Abgabe	ablauf	machen
+Führ den Ablauf Rechnung aus	ablauf	machen
+Starte den Ablauf Zeiterfassung für Oktober	ablauf	machen
+Run the workflow invoice	ablauf	machen
+Do the workflow upload	ablauf	machen
+Ablauf Abgabe starten	ablauf	machen
+Mach meinen Ablauf Rechnung	ablauf	machen
+Welche Abläufe kannst du	ablauf	liste
+Welche Abläufe hast du gelernt	ablauf	liste
+Zeig mir die Abläufe	ablauf	liste
+Show my workflows	ablauf	liste
+What workflows do you know	ablauf	liste
+Welche Abläufe gibt es	ablauf	liste
+List workflows	ablauf	liste
+Vergiss den Ablauf Abgabe	ablauf	weg
+Lösch den Ablauf Rechnung	ablauf	weg
+Delete the workflow invoice	ablauf	weg
+Forget the workflow upload	ablauf	weg
+Den Ablauf Abgabe löschen	ablauf	weg
+Hol den Ablauf Abgabe zurück	ablauf	zurueck
+Bring back the workflow invoice	ablauf	zurueck
+Erklär mir den Ablauf einer Mitose	frei	-
+Was ist ein Workflow	frei	-
+Schau mal zu Hause nach ob ich die Datei habe	frei	-
+Neuer Ablauf für die Matura ist online, such den	frei	-
+Mach den Abfluss frei steht auf der Liste	frei	-
+Lern den Ablauf der Glykolyse mit mir	frei	-
+Vergiss den Ablauf nicht zu dokumentieren	frei	-
+Lösch den Ablauf aus der Präsentation	frei	-
+Mach den Ablaufplan für das Fest	frei	-
+Delete the workflow file in the repo	frei	-
+Zeig mir die Abläufe im Herzen	frei	-
+Mach mir einen Ablauf für morgen	frei	-
+Merk dir das als Passwort	frei	-
+Ab jetzt immer kurz antworten	gewohnheit	dazu
+Ab sofort machst du immer Screenshots auf den Desktop	gewohnheit	dazu
+Merk dir für immer dass ich Chrome benutze	gewohnheit	dazu
+Neue Gewohnheit: antworte auf Deutsch	gewohnheit	dazu
+From now on always use metric units	gewohnheit	dazu
+Gewöhn dir an kurz zu antworten	gewohnheit	dazu
+New habit, save files to Downloads	gewohnheit	dazu
+Welche Gewohnheiten hast du	gewohnheit	liste
+Zeig mir deine Gewohnheiten	gewohnheit	liste
+Show my habits	gewohnheit	liste
+What habits do you have	gewohnheit	liste
+Vergiss die Gewohnheit 1	gewohnheit	weg
+Lösch alle Gewohnheiten	gewohnheit	weg
+Forget all habits	gewohnheit	weg
+Delete habit 2	gewohnheit	weg
+Was sind gute Gewohnheiten zum Lernen	frei	-
+Schreib über neue Gewohnheiten im Januar	frei	-
+Ich habe die Gewohnheit spät aufzustehen	frei	-
+Always remember to call Mom, put that on a birthday card	frei	-
+Ab jetzt wird es kalt, was soll ich anziehen	frei	-
+Stopp	stopp	-
+Stop	stopp	-
+Halt	stopp	-
+Hör auf	stopp	-
+Stopp mal	stopp	-
+Stop it	stopp	-
+Stopp bitte	stopp	-
+Okay stopp	stopp	-
+Morf stopp	stopp	-
+Stop stop stop	stopp	-
+Stopp das	stopp	-
+Please stop	stopp	-
+Weiter	weiter	-
+Mach weiter	weiter	-
+Continue	weiter	-
+Wake up	weiter	-
+Mach bitte weiter	weiter	-
+Geh schlafen	schlaf	-
+Schlaf	schlaf	-
+Go to sleep	schlaf	-
+Hör nicht mehr zu	schlaf	-
+Stopp die Musik in Spotify	frei	-
+Wie stoppe ich einen Docker Container	frei	-
+Stop the music in Spotify	frei	-
+Halt das Fenster fest	frei	-
+Mach weiter mit der Serie 3 Aufgabe 2	frei	-
+Schlaf ist wichtig, schreib das in den Aufsatz	frei	-
+How do I go to sleep faster	frei	-
+Hör auf meine Mail zu warten und schreib sie neu	frei	-
+Nimm Opus	modell	opus
+Wechsel bitte auf Opus	modell	opus
+Use Opus	modell	opus
+Switch to Opus	modell	opus
+Nimm mal Sonnet	modell	sonnet
+Schalt auf Sonet	modell	sonnet
+Auf Sonnet wechseln	modell	sonnet
+Benutz Haiku	modell	haiku
+Use Haiku now	modell	haiku
+Nimm Fable	modell	fable
+Nimm Fabel	modell	fable
+Schreib ein Haiku über den Winter	frei	-
+Wer hat Opus 9 komponiert	frei	-
+Such mir ein Sonett von Shakespeare	frei	-
+Was ist der Unterschied zwischen Opus und Sonnet	frei	-
+Öffne opus.com	frei	-
+Schreib mit Haiku Stil ein Gedicht	frei	-
+Schalte auf API	weg	api
+Switch to the API	weg	api
+Schalte aufs Abo	weg	abo
+Use my subscription	weg	abo
+Wechsle wieder auf Abo	weg	abo
+Go local	weg	lokal
+Schalte auf lokal	weg	lokal
+Was ist eine API	frei	-
+Schreib eine API in Python	frei	-
+Kündige mein Spotify Abo	frei	-
+Geh auf die API Dokumentation von numpy	frei	-
+Wechsle zum lokalen Branch in git	frei	-
+Schnellmodus an	schnell	an
+Fast mode on	schnell	an
+Schnellmodus aus	schnell	aus
+Turn off fast mode	schnell	aus
+Nimm das Zweitkonto	konto	-
+Zurück aufs private Konto	konto	-
+Use the second account	konto	-
+Wie viel ist auf meinem Konto	frei	-
+Öffne mein Bankkonto	frei	-
+Was hat das gekostet	kosten	-
+Wie viel hat das jetzt gekostet	kosten	-
+What did that cost	kosten	-
+How much did that cost	kosten	-
+Was kostet ein Halbtax	frei	-
+How much does a MacBook cost	frei	-
+Was hat das Matterhorn Ticket gekostet laut Mail	frei	-
+Stoppuhr an	stoppuhr	an
+Stopuhr an	stoppuhr	an
+Stoppuch an	stoppuhr	an
+Stopwatch on	stoppuhr	an
+Start the stopwatch	stoppuhr	an
+Stoppuhr aus	stoppuhr	aus
+Stopp Buch aus	stoppuhr	aus
+Stopwatch off	stoppuhr	aus
+Videomodus an	videomodus	an
+Video Modus on	videomodus	an
+Mach den Video Modus an	videomodus	an
+Video mode on	videomodus	an
+Videomodus aus	videomodus	aus
+Video mode off	videomodus	aus
+Beende den Videomodus	videomodus	aus
+Starte die Stoppuhr auf meinem Handy	frei	-
+Mach das Video an	frei	-
+Such ein Video über Videomodus bei Kameras	frei	-
+Set a timer for 10 minutes	frei	-
+Stell einen Timer auf 5 Minuten	frei	-
+Lies vor	vorlesen	-
+Lies mir das bitte vor	vorlesen	-
+Read this aloud	vorlesen	-
+Lies die Mail und antworte	frei	-
+Read the PDF and summarize it	frei	-
+Bereite den Vortrag vor	frei	-
+Zahlwörter Sperre an	zahlwoerter	an
+Payment word block on	zahlwoerter	an
+Zahlwörtersperre aus	zahlwoerter	aus
+Payment-word block off	zahlwoerter	aus
+Hör immer zu	ohr	immer
+Always listen	ohr	immer
+Nur noch auf Morph	ohr	morph
+Only listen for the wake word	ohr	morph
+Switch to English	sprache	en
+Auf Englisch umstellen	sprache	en
+Switch to German	sprache	de
+Sprich Deutsch	sprache	de
+Übersetz das auf Englisch	frei	-
+Answer this email in English	frei	-
+Sprich mit mir über Deutsch	frei	-
+Morph beenden	beenden	dirigent
+Dirigent beenden	beenden	dirigent
+Morph quit	beenden	dirigent
+Morf beenden	beenden	dirigent
+Alles beenden	beenden	alles
+Quit everything	beenden	alles
+Beende den Satz für mich	frei	-
+Quit smoking tips	frei	-
+Arbeite auf dem linken Bildschirm	arbeitsschirm	links
+Work on the left screen	arbeitsschirm	links
+Folge der Maus	arbeitsschirm	maus
+Mach das weg	wischen	-
+Schwarm: such mir drei Laptops unter 1000 Franken	schwarm	-
+Swarm: compare three phone plans	schwarm	-
+Helfer schliessen	schwarm_zu	-
+Close the helpers	schwarm_zu	-
+Schwarm mit Haiku	schwarm_modell	haiku
+Use Haiku for the swarm	schwarm_modell	haiku
+Schwarm übers Abo	schwarm_weg	abo
+Ein Schwarm von Vögeln, zeichne das	frei	-
+A swarm of bees entered my room what do I do	frei	-
+Öffne Spotify	oeffnen	spotify
+Open Spotify	oeffnen	spotify
+Kannst du Paint öffnen	oeffnen	paint
+Schliess Paint	schliessen	paint
+Close Paint	schliessen	paint
+Mach Paint zu	schliessen	paint
+Chrome links und VS Code rechts	anordnen	chrome
+Ordne die Fenster nebeneinander	ordnen	nebeneinander
+Arrange the windows side by side	ordnen	nebeneinander
+Öffne die Mail von Anna	frei	-
+Open the last PDF I downloaded	frei	-
+Schliess die Aufgabe ab	frei	-
+Mach die Tür zu ist ein Spruch, übersetz ihn	frei	-
+Could you think more	denken	+1
+Set the thinking effort to maximum	denken	max
+Move the board to the top left	tafel	ort
+Can you move the board to the right	tafel	ort
+Make the whiteboard a little smaller	tafel	mal
+Clear the whiteboard	wischen	-
+Please hide my notes	zettel	aus
+Can you show my notes	zettel	an
+Get rid of the shopping note	zettel	weg
+Remove all my notes	zettel	weg
+Bring my notes back	zettel	zurueck
+Can you turn on persistent mode	persistent	an
+Stop using persistent mode	persistent	aus
+Use the folder Analysis	ordner	an
+Leave folder mode please	ordner	aus
+Watch what I do	ablauf	lernen
+Learn a new workflow called upload	ablauf	lernen
+Show me the workflows you learned	ablauf	liste
+List my habits please	gewohnheit	liste
+Stop right now	stopp	-
+Can you switch to Opus	modell	opus
+How much memory is left	speicher	-
+Write an email saying the board is on the bottom right	frei	-
+The board in room 12 is broken, email facilities	frei	-
+Draw a board game on the left side of the page	frei	-
+Explain the workflow of a compiler	frei	-
+Search the folder with my holiday photos	frei	-
+Do not delete the notes folder	frei	-
+Delete the last paragraph of my note to Sam	frei	-
+Take notes while I talk about the meeting	frei	-
+How do I hide notes in PowerPoint	frei	-
+Show my latest emails	frei	-
+What is a persistent volume in Kubernetes	frei	-
+Turn on the lights in the living room	frei	-
+Is the stopwatch function in Python accurate	frei	-
+How do I stop a running process	frei	-
+Continue writing the essay where I left off	frei	-
+Think about what I should cook tonight	frei	-
+Put more effort into the introduction of my essay	frei	-
+Set the font size to max	frei	-
+Forget the last thing I said about the folder	frei	-
+Watch the video and tell me what happens	frei	-
+Remember that I have a dentist appointment Friday	frei	-
+List the files in my downloads	frei	-
+Run the tests again	frei	-
+Open the folder mode settings documentation	frei	-
+Use my notes to write a summary	frei	-
+Clear the formatting in this table	frei	-
+Move the picture to the top right of the slide	frei	-
+Make the title bigger	frei	-
+Which habits make people productive	frei	-
+How much does persistent storage cost on AWS	frei	-
+Quit the game without saving is that safe	frei	-
+Switch the slide layout to two columns	frei	-
+Can you record a meeting in Teams	frei	-
+Show me how workflows work in n8n	frei	-
+Mach so lange bis du es findest	dranbleiben	True
+Mach so lange du das findest	dranbleiben	True
+Such weiter bis du es gefunden hast	dranbleiben	True
+Probier es so lange bis es klappt	dranbleiben	True
+Mach das bis du es geschafft hast	dranbleiben	True
+Bis du es geschafft hast, nicht vorher aufhören	dranbleiben	True
+Such die Datei und gib nicht auf	dranbleiben	True
+Gib ja nicht auf, finde den Fehler	dranbleiben	True
+Hör nicht auf bevor alles erledigt ist	dranbleiben	True
+Hör erst auf wenn es funktioniert	dranbleiben	True
+Egal wie lange es dauert, finde die Rechnung	dranbleiben	True
+Egal was es kostet, mach den Test grün	dranbleiben	True
+Koste es was es wolle	dranbleiben	True
+Arbeite daran bis alle Tests durchlaufen	dranbleiben	True
+Versuch es so oft bis es geht	dranbleiben	True
+Bleib dran bis es läuft	dranbleiben	True
+Mach weiter bis der Fehler weg ist	dranbleiben	True
+Such so lange weiter	dranbleiben	True
+Lass nicht locker bis du die Mail hast	dranbleiben	True
+Fix das bis es funktioniert	dranbleiben	True
+Mach solange bis es stimmt	dranbleiben	True
+Keep trying until it works	dranbleiben	True
+Don't stop until you find it	dranbleiben	True
+Do not give up until the build passes	dranbleiben	True
+Keep searching for the invoice	dranbleiben	True
+Keep going until it is done	dranbleiben	True
+No matter how long it takes, fix the bug	dranbleiben	True
+Whatever it takes, get the printer working	dranbleiben	True
+Work on it until everything is done	dranbleiben	True
+Try until you succeed	dranbleiben	True
+Keep at it till it works	dranbleiben	True
+Warte bis der Download fertig ist	dranbleiben	False
+Sag mir wenn das Update fertig ist	dranbleiben	False
+Schreib Anna ich bin bis fünf fertig	dranbleiben	False
+Spiel Musik bis ich fertig bin	dranbleiben	False
+Spiel so lange Musik bis ich sage stopp	dranbleiben	False
+Wie lange dauert es bis ich fertig bin	dranbleiben	False
+Schreib: gib nicht auf, du schaffst das	dranbleiben	False
+Schreib Tim eine Karte mit dem Satz gib nicht auf	dranbleiben	False
+Was heisst don't give up auf Deutsch	dranbleiben	False
+Übersetz keep going ins Französische	dranbleiben	False
+Don't stop the music	dranbleiben	False
+Keep going straight, what does that mean in Italian	dranbleiben	False
+Such mir den Song Don't Stop Believin	dranbleiben	False
+Öffne das Video Never Give Up	dranbleiben	False
+Egal wie viel, bestell einfach eine Pizza	dranbleiben	False
+Erklär mir wie man so lange lernt bis man es kann	dranbleiben	False
+Wie mache ich weiter bis du weg bist	dranbleiben	False
+Ich habe gesucht bis ich es gefunden habe, schreib das in den Bericht	dranbleiben	False
+Mail Mama: ich bleibe bis alles erledigt ist	dranbleiben	False
+Do not stop the recording	dranbleiben	False
+Mach die Präsentation fertig bis Freitag	dranbleiben	False
+Lade die Seite neu bis du siehst was ich meine nein vergiss es	dranbleiben	False
+Der Film heisst Whatever It Takes, such ihn	dranbleiben	False
+Schreib in den Chat dass wir nicht aufgeben, hör nicht auf zu glauben	dranbleiben	False
+Probier alles aus was auf der Karte steht, schreibt er, fass das zusammen	dranbleiben	False
+Keep looking at the camera is the title, fix the typo	dranbleiben	False
+Bis wann ist die Serie fällig	dranbleiben	False
+Solange es regnet bleibe ich drinnen, schreib ein Gedicht darüber	dranbleiben	False
+Google how to never give up	dranbleiben	False
+Wait until the file is done	dranbleiben	False
+Remind me to keep trying at the gym	dranbleiben	False
+Antworte auf diese Mail: Please keep trying until it works	dranbleiben	False
+Schreib Anna: Gib nicht auf	dranbleiben	False
+Play Don't Stop Me Now	dranbleiben	False
+Mach so lange, bis du es gefunden hast, also bis du es geschafft hast	dranbleiben	True
+Nimm den Ordner Rechnungen und verschieb ihn auf den Desktop	frei	-
+Hör mir immer zu	ohr	immer
+Hör bitte die ganze Zeit zu	ohr	immer
+Hör dauerhaft zu	ohr	immer
+Hör ohne Taste zu	ohr	immer
+Hör zu, ohne dass ich die Taste halte	ohr	immer
+Hör immer zu, ohne dass ich die Sprechtaste halten muss	ohr	immer
+Immer zuhören an	ohr	immer
+Schalte immer zuhören ein	ohr	immer
+Mach den Freihandmodus an	ohr	immer
+Zuhören ohne Sprechtaste	ohr	immer
+Ich will die Sprechtaste nicht mehr halten	ohr	immer
+Hands-free mode on	ohr	immer
+Turn on always listening	ohr	immer
+Listen without the key	ohr	immer
+Listen without holding the button	ohr	immer
+I don't want to hold the key	ohr	immer
+Immer zuhören aus	ohr	morph
+Freihandmodus aus	ohr	morph
+Hör nur noch mit Taste	ohr	morph
+Turn off hands-free mode	ohr	morph
+Hör mir zu, ich habe eine Frage	frei	-
+Schreib Anna, dass sie mir immer zuhört	frei	-
+Wo ist die Taste zum Aufnehmen	frei	-
+Kannst du ohne Taste scrollen	frei	-
+Was heisst hands free	frei	-
+Drück die Taste nicht	frei	-
+Nimm den Zettel	frei	-
+Leg den Zettel	frei	-
+Nimm den Zettel weg	zettel	weg
+Lies den Ordner Bewerbungen und fass zusammen	frei	-
+Lade das Update herunter und warte, bis es fertig ist	dranbleiben	False
+Lass das Video laufen bis es fertig ist	dranbleiben	False
+Such Flüge, egal wie lange der Flug dauert	dranbleiben	False
+Put on Don't Stop Me Now	dranbleiben	False
+Lösch den Satz gib nicht auf	dranbleiben	False
+Such weiter, egal wie lange es dauert	dranbleiben	True
+Lass nicht locker, bis du es hast	dranbleiben	True

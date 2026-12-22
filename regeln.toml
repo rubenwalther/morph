@@ -75,3 +75,7 @@ nachrichtenfelder = ["nachricht", "message", "chat", "antwort", "reply", "kommen
   "nachricht eingeben", "send a message", "schreib", "write"]
 # In diesen Feldern ist Enter im Browser harmlos.
 enter_harmlos = ["adress- und suchleiste", "adressleiste", "address and search bar", "suche", "suchen", "search"]
+
+# Programme, die Windows nichts über ihre Knöpfe sagen und in denen ein falscher Klick nichts anrichtet (Taschenrechner, Emulatoren).
+# Im Persistent-Modus klickt er dort ohne Karte. Nur eintragen, was weder sendet noch löscht. Den Namen zeigt der Task-Manager unter Details.
+stumme_programme = ["hpprime.exe", "hpprimevirtualcalculator.exe"]

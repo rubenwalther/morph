@@ -117,6 +117,9 @@ class LokalHirn:
 
     def _anfrage(self, nachrichten: list) -> str:
         """Eine Anfrage an Ollama; wartet höchstens ZEITGRENZE_S und bricht beim Notstopp ab."""
+        if not getattr(self, "_geladen", False) and not self.passt():
+            raise OllamaFehler(f"Das lokale Modell {self.modell} hat im Speicher gerade keinen Platz. Schliessen Sie Programme, oder nehmen Sie qwen2.5vl:3b.")
+        self._geladen = True
         daten = json.dumps({"model": self.modell, "messages": nachrichten, "stream": False, "format": SCHEMA,
                             "options": {"temperature": 0, "num_ctx": 4096}, "keep_alive": "15m"}).encode()
         ergebnis: dict = {}
@@ -160,6 +163,39 @@ class LokalHirn:
                 raise OllamaFehler(f"Das Modell fehlt. In PowerShell: ollama pull {self.modell}")
             raise OllamaFehler(f"Ollama: {str(antwort['error'])[:120]}")
         return (antwort.get("message") or {}).get("content") or ""
+
+    def _hole(self, pfad: str, daten: dict | None = None, frist: float = 5):
+        anfrage = urllib.request.Request(f"{self.url}{pfad}", data=None if daten is None else json.dumps(daten).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(anfrage, timeout=frist) as r:
+            return json.load(r)
+
+    def passt(self) -> bool:
+        """Vor dem ersten Laden: Hat das Modell in Grafikkarte und Arbeitsspeicher Platz? Im Zweifel ja."""
+        from .speicher import GB, messe, modell_passt
+        try:
+            gleich = lambda m: self.modell in (m.get("name"), str(m.get("name")).removesuffix(":latest"))  # noqa: E731
+            if any(gleich(m) for m in self._hole("/api/ps").get("models") or []):
+                return True  # ist schon geladen
+            groesse = next((m.get("size", 0) for m in self._hole("/api/tags").get("models") or [] if gleich(m)), 0) / GB
+        except Exception:  # Ollama aus oder älter: Die Anfrage selbst sagt es besser
+            return True
+        m = messe()
+        ok = modell_passt(m, groesse)
+        if not ok:
+            self.protokoll.schreibe("lokal_speicher", modell=self.modell, gb=round(groesse, 1), ram_frei=m.ram_frei and round(m.ram_frei, 1), vram_frei=m.vram_frei and round(m.vram_frei, 1))
+        return ok
+
+    def entlade(self) -> bool:
+        """Das Modell sofort aus Grafikkarte und Arbeitsspeicher nehmen (sonst bleibt es 15 Minuten geladen). Lädt nie etwas."""
+        if not getattr(self, "_geladen", False):
+            return False
+        self._geladen = False
+        try:
+            self._hole("/api/generate", {"model": self.modell, "keep_alive": 0})
+        except Exception:
+            return False
+        self.protokoll.schreibe("lokal_entladen", modell=self.modell)
+        return True
 
     # -- Werkzeuge ----------------------------------------------------------------------------------------------------
     def _block(self, name: str, eingabe: dict, kasten: bool = False):
@@ -241,7 +277,8 @@ class LokalHirn:
                 self.werkzeuge.halt()
                 lage, bild = self._lage(erste=runden == 0)
                 bisher = "\n".join(schritte[-8:]) or "noch keine"
-                frage = (f"Zeit: {dt.datetime.now():%A %d.%m.%Y %H:%M}\n{vorher}Auftrag: {text}\n"
+                gewohnt = g.text() + "\n" if (g := getattr(self.werkzeuge, "gewohnheiten", None)) is not None and g.text() else ""
+                frage = (f"Zeit: {dt.datetime.now():%A %d.%m.%Y %H:%M}\n{vorher}{gewohnt}Auftrag: {text}\n"
                          f"Bisherige Schritte:\n{bisher}\n{lage}\nNächste Aktion als JSON.")
                 nachrichten = [{"role": "system", "content": system_fuer(sprache(), SYSTEM)}, {"role": "user", "content": frage, "images": [bild]}]
                 t = time.monotonic()
