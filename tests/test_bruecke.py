@@ -182,9 +182,29 @@ def test_bricht_der_chat_seinen_auftrag_ab_haelt_morph_an():
     t.weg("fremd", "auftrag")
     t.weg("c", "sprich")
     assert gehalten == []
+    t.weg("c")  # "lange nichts gehört" beendet nur das Zuhören
+    assert gehalten == []
     t.weg("c", "auftrag")
     los.set()
     f.join(3)
+    assert gehalten == [1]
+    t.weg("c", zu=True)
+    t.trennen()
+    assert gehalten == [1]  # es läuft keiner mehr
+
+
+@pytest.mark.parametrize("womit", [lambda t: t.trennen(), lambda t: t.weg("c", zu=True)])
+def test_trennen_und_schliessen_halten_den_laufenden_auftrag_des_chats_an(womit):
+    los, gehalten = threading.Event(), []
+    t, _ = tor()
+    t.halt = lambda: (gehalten.append(1), los.set())
+    t.griffe["auftrag"] = lambda a: los.wait(3) and "Angehalten."
+    f = threading.Thread(target=t.rufe, args=("auftrag", {"text": "a"}, "c"))
+    f.start()
+    time.sleep(0.1)
+    womit(t)
+    f.join(3)
+    los.set()
     assert gehalten == [1]
 
 

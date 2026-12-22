@@ -316,7 +316,8 @@ def test_sapi_sucht_eine_stimme_in_der_sprache():
 
 def mund_attrappe(an=True):
     m = object.__new__(mund.Mund)
-    m.an, m.stumm, m._post, m._still = an, False, queue.Queue(), threading.Event()
+    m.an, m.stumm, m._post, m._werk, m._runde, m._toene = an, False, queue.Queue(), queue.Queue(), 0, {}
+    m._sperre, m.spricht = threading.Lock(), threading.Event()
     return m
 
 
@@ -327,7 +328,7 @@ def test_stumm_sagt_nichts_und_laesst_an_in_ruhe():
     assert m._post.empty() and m.an is True
     m.stumm = False
     m.sage("Hallo")
-    assert m._post.get_nowait() == "Hallo"
+    assert m._post.get_nowait() == (0, "Hallo", "Hallo", None)
 
 
 # -- Das Hauptprogramm auf Englisch: nichts Deutsches zu hören oder zu sehen ------------------------------------------------

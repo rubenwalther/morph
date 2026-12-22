@@ -79,6 +79,22 @@ class Gewohnheiten:
             pass
 
 
+_ANDERS = re.compile(r"^(?:(?:nein|nee|nö|falsch|stattdessen|sondern|no|wrong|instead|rather)\b|nicht\s+(?:so|das|die|den|der|dort|da|hier)\b|not\s+(?:that|this|there|like)\b)"
+                     r"|^(?:\S+\s+){0,2}(?:stattdessen|lieber|doch\s+nicht|ich\s+mein(?:t?e)?|instead|i\s+mean(?:t)?)\b|^(?:\S+\s+){0,5}(?:anders(?:rum|herum)?|differently)\b", re.I)
+_EILE = re.compile(r"\b(?:schneller|beeil\w*|zu\s+lange?|zu\s+langsam|(?:mach|gib)\s+(?:schon|hin|gas)|nicht\s+so\s+(?:lange|viel)|faster|quicker|hurry|too\s+(?:slow|long)|speed\s+up)\b", re.I)
+_EILE_FUELL = frozenset("bitte mal mach mache machen das es ihn du dich kannst könntest geht ginge gehts auch etwas bisschen ein viel noch jetzt doch und aber nicht so ist dauert mir zu lange lang langsam schneller schnell beeil beeile "
+                        "hin schon gib gas los komm überleg überlege denk denke nach nachdenken überlegen wirklich alles bro hey sei arbeite antworte please can could you do it that this a bit little much be is taking me too long slow "
+                        "faster quicker hurry up speed think less go come on now make".split())
+
+
+def zuruf(text: str) -> str:
+    """Was ein Satz während der Arbeit über diese Arbeit sagt: "eile" ("Mach mal schneller"), "anders" ("Nein, die andere") oder "". "Spiel das
+    Video schneller ab" ist ein Auftrag: Eile ist nur, was sonst nichts sagt."""
+    if _EILE.search(text) and all(w in _EILE_FUELL for w in re.findall(r"[^\W\d_]+", text.lower())):
+        return "eile"
+    return "anders" if _ANDERS.search(text.strip()) or ist_korrektur(text) else ""
+
+
 def ist_korrektur(text: str) -> bool:
     return bool(KORREKTUR.match(text.strip()))
 

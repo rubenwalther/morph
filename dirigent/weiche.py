@@ -36,6 +36,17 @@ VORLESEN = {"lies vor", "lies das vor", "lies mir das vor", "vorlesen", "les vor
 VORLESEN_MUSTER = re.compile(r"^(?:kannst du |bitte |jetzt |mal )*(?:(?:lies|les|lese|lis|liest)(?: \w+){0,3} vor|(?:\w+ ){0,2}vor ?lesen)(?: bitte)?$")
 KOSTEN = re.compile(r"^(?:und )?(?:was|wie ?viel) ha(?:t|ben) (?:das|es|der auftrag|die aufträge|du|ich)(?: \w+){0,3} gekostet$"
                     r"|^(?:die )?kosten$|^was kostet (?:das|es) (?:mich|bisher|heute|bis jetzt)$|^wie teuer war (?:das|es)$")
+# "Wie viel Kontingent habe ich noch?": der Stand des Abos, ohne Claude zu fragen (das würde ja selbst etwas davon verbrauchen). "Das Limit" allein
+# ist oft ein Grenzwert, darum nur "mein Limit"
+_KONT = r"(?:(?:abo|claude)?\s?(?:kontingent|quota)|(?:abo|usage)\s?limit)"
+_KONT_MEIN = rf"(?:{_KONT}|limit|nutzung|usage|allowance)"
+_KONT_NOCH = r"(?:\s+(?:mir|noch|heute|diese|woche|bisher|schon|übrig|frei|da|offen|verbraucht|gebraucht|aufgebraucht|weg))*"
+KONTINGENT = re.compile(rf"^(?:und\s+|and\s+)?(?:wie\s?viel\s+(?:(?:vom|von\s+(?:meinem|dem|deinem))\s+)?(?:{_KONT_MEIN}|abo)\s+(?:(?:habe|hab)\s+ich|haben\s+wir|hast\s+du|ist|bleibt|gibt\s+es){_KONT_NOCH}|"
+                        rf"wie\s?viel\s+(?:habe\s+ich|haben\s+wir|hast\s+du|ist)(?:\s+(?:noch|heute|diese|woche|bisher|schon))*\s+(?:(?:vom|von\s+(?:meinem|dem|deinem))\s+(?:{_KONT_MEIN}|abo){_KONT_NOCH}|gebraucht|verbraucht)|"
+                        rf"wie\s+(?:steht\s+es\s+(?:um|mit)|ist|steht)\s+(?:(?:mein|dein)(?:em)?\s+{_KONT_MEIN}|(?:das|dem)\s+{_KONT})|wann\s+(?:erneuert\s+sich|ist|kommt)\s+(?:(?:mein|dein)\s+{_KONT_MEIN}|das\s+{_KONT})(?:\s+(?:wieder|neu|zurück|voll|da))*|"
+                        rf"(?:zeige?\s+(?:mir\s+)?)?(?:(?:mein|das|my|the)\s+)?{_KONT}(?:\s?stand|\s+(?:zeigen|anzeigen|status))?|"
+                        rf"how\s+much\s+(?:of\s+)?(?:(?:my|the|your)\s+)?(?:{_KONT_MEIN}|plan|subscription)\s+(?:is|do\s+(?:i|we|you)\s+have|have\s+(?:i|we|you)|did\s+(?:i|we|you))(?:\s+(?:still|left|remaining|used|use|up|so|far|today|this|week))+|how\s+much\s+have\s+you\s+used(?:\s+(?:today|so\s+far|this\s+week))?|"
+                        rf"(?:what|how)\s?(?:s|\s+is)\s+(?:(?:my|your)\s+{_KONT_MEIN}|the\s+{_KONT})(?:\s+(?:status|now|like))*|when\s+does\s+(?:(?:my|your)\s+{_KONT_MEIN}|the\s+{_KONT})\s+(?:reset|renew|refresh))$")
 WEG = re.compile(r"^(?:schalte?|wechsle?|wechsel|stell|geh|gehe)\s+(?:bitte\s+)?(?:auf|zum|zur|zu|in)\s+(?:das\s+|die\s+|den\s+)?(abo|obo|abonnement|api|schlüssel|lokal|ollama)\b(?!\s+(?:doku|docs|referenz|reference|seite))")
 # Fable (experimentell, nur für den Nutzer selbst): Die Erkennung schreibt auch "Fabel"; das gilt nur am Satzende
 FABEL = re.compile(r"\b(?:fabel|fabl|feibel|faible)$")
@@ -43,7 +54,10 @@ MODELL = re.compile(r"^(?:nimm|benutze|verwende|wechsle|wechsel|schalte|schalt|g
                     r"(?:das\s+|den\s+)?(opus|sonnet|haiku|fable)\b|^(?:auf\s+)?(opus|sonnet|haiku|fable)(?:\s+(?:wechseln|umschalten|nehmen|benutzen))?$")
 UMSTELLEN = re.compile(r"\b(?:switch\w*|wechs\w*|umstell\w*|umschalt\w*|schalt\w*|nimm|nehm\w*|benutz\w*|verwend\w*|stell\w*|geh\w*|zurück)\b")
 FUELLWOERTER = re.compile(r"\b(?:bitte|mal|doch|jetzt|gerne|gern|kurz|eben|einfach|halt|nochmal|also|please)\b")
-SCHNELL = re.compile(r"^(?:schneller modus|schnellmodus|schnell)\s+(an|aus|ein)$")
+# Auch mit Bindestrich oder als zwei Wörter: So schreibt es die Spracherkennung meistens ("Schnell-Modus an", 22.12.)
+_SCHNELLMODUS = r"(?:den\s+|the\s+)?(?:schnell(?:er|en)?\s?(?:modus|mode)|fast\s?(?:modus|mode))"
+SCHNELL = re.compile(rf"^(?:{_SCHNELLMODUS}|schnell)\s+(?:wieder\s+)?(an|aus|ein|on|off|einschalten|anschalten|ausschalten|abschalten)$|"
+                     rf"^(?:schalte?|mache?|stelle?|turn|switch)\s+{_SCHNELLMODUS}\s+(?:wieder\s+)?(an|aus|ein|ab|on|off)$")
 # "Denk gründlich" / "Denk schnell": nur der ganze Satz, sonst ist es ein Auftrag ("Denk gründlich nach und mal mir ...")
 DENKEN = re.compile(r"^(?:ab\s+|und\s+|wieder\s+)*(?:denk|denke|denkt|denken|überleg|überlege|überlegen)\s+(?:wieder\s+|ab\s+|sofort\s+)*"
                     r"(gründlich\w*|genauer|länger|sorgfältig\w*|tiefer|schnell\w*|weniger)(?:\s+nach)?$"
@@ -136,7 +150,9 @@ ZUHOEREN_AN = re.compile(rf"^(?:(?:schalte?|mach|mache|stell|stelle|aktivier\w*|
                          rf"^(?:hör|höre|hoer)\s+(?:mir\s+)?(?:auch\s+)?(?:{_IMMER}\s+)?(?:zu\s+)?ohne\s+(?:dass\s+ich\s+)?{_TASTE}(?:\s+(?:zu|halte|halten|drücke|drücken|muss|zuhalten|zudrücken))*$|^(?:hör|höre|hoer)\s+(?:mir\s+)?{_IMMER}\s+zu(?:\s+ohne\s+.*{_TASTE}.*)?$|"
                          rf"^(?:zuhören\s+|hören\s+)?ohne\s+{_TASTE}(?:\s+zuhören)?$|^ich\s+(?:will|möchte|mag)\s+{_TASTE}\s+nicht\s+(?:mehr\s+)?(?:immer\s+)?(?:halten|drücken)(?:\s+müssen)?$|"
                          rf"^listen\s+(?:all\s+the\s+time\s+|always\s+)?without\s+(?:holding\s+|pressing\s+)?{_TASTE}$|^i\s+don\s?t\s+want\s+to\s+(?:hold|press)\s+{_TASTE}(?:\s+(?:all\s+the\s+time|anymore))?$")
-ZUHOEREN_AUS = re.compile(rf"^(?:(?:schalte?|mach|mache|deaktivier\w*|turn|switch|disable|stop)\s+(?:off\s+)?)?{_ZUHOERMODUS}\s+(?:wieder\s+)?(?:aus|ab|off|ausschalten)$|^(?:turn\s+off|disable|stop|deaktivier\w*)\s+{_ZUHOERMODUS}$|^(?:hör|höre)\s+(?:wieder\s+)?nur\s+(?:noch\s+)?mit\s+{_TASTE}(?:\s+zu)?$|^wieder\s+(?:nur\s+)?mit\s+{_TASTE}$")
+ZUHOEREN_AUS = re.compile(rf"^(?:(?:schalte?|mach|mache|deaktivier\w*|turn|switch|disable|stop)\s+(?:off\s+)?)?{_ZUHOERMODUS}\s+(?:wieder\s+)?(?:aus|ab|off|ausschalten)$|^(?:turn\s+off|disable|stop|deaktivier\w*)\s+{_ZUHOERMODUS}$|^(?:hör|höre)\s+(?:wieder\s+)?nur\s+(?:noch\s+)?mit\s+{_TASTE}(?:\s+zu)?$|^wieder\s+(?:nur\s+)?mit\s+{_TASTE}$|"
+                          rf"^(?:stopp?|beende|lass|hör\s+(?:bitte\s+)?auf(?:\s+mit)?)\s+(?:(?:den|das|dem|die|mir|mich)\s+)*{_IMMER}\s+(?:zu\s?zuhören|zuzuhören|zu\s?hören)$|"
+                          r"^(?:stop|quit)\s+(?:always\s+listening|listening\s+(?:all\s+the\s+time|always|to\s+everything))$|^(?:don\s?t|do\s+not)\s+(?:always\s+listen|listen\s+(?:all\s+the\s+time|always))(?:\s+any\s?more)?$")
 # "Persistent-Modus an": jeder Auftrag läuft, bis er erledigt ist. Mit den Hörfehlern der Spracherkennung
 _PERSISTENT = r"(?:den\s+|the\s+)?(?:persist\w*|persisten\w*|persister\w*|persistence|hartnäckig\w*|dranbleib\w*|bleib\s+dran)\s?(?:modus|mode|modi|mod|mood|moods)"
 PERSISTENT = re.compile(rf"^(?:(?:(?P<da>deaktivier\w*|disable|stop\s+using|stop|end|beende)|aktivier\w*|enable|start)\s+|(?:mach|mache|schalt|schalte|stell|stelle|turn|switch)\s+(?:(?P<v>on|off|an|ein|aus)\s+)?)?{_PERSISTENT}(?:\s+(?:wieder\s+)?(?P<w>an|ein|aus|ab|on|off|einschalten|anschalten|ausschalten|aktivieren|deaktivieren|beenden))?$|^kein(?:en)?\s+(?P<d>{_PERSISTENT})\s+mehr$")
@@ -150,6 +166,82 @@ TAFEL_ORT = re.compile(rf"^(?:kannst\s+du\s+)?(?:(?:schieb|schiebe|verschieb|ver
                        rf"(?:(?:soll|muss|weiter|bitte|ganz|nach|to|in|an|auf|at|on|the|die|der|dem|den|ecke|corner|rand|bildschirmrand|seite|side|unten\s+in|oben\s+in)\s+)*{_ORT}\s*(?:(?:hin|in|der|ecke|corner|side|seite|rand|vom|of|the|bildschirm|screen|am|on|schieben|verschieben|stellen|setzen|legen)\s*)*$")
 TAFEL_MASS = re.compile(rf"^(?:(?:mach|make|zeig)\s+)?(?:(?:die|das|the)\s+)?{_TAFEL}\s+(?:(?:etwas|viel|noch|ein\s+bisschen|bisschen|a\s+bit|a\s+little|much|even)\s+)*(?P<mass>kleiner|grösser|größer|groesser|smaller|bigger|larger)$")
 TAFEL_FREI = re.compile(rf"^(?:(?:die|das|the)\s+)?{_TAFEL}\s+(?:wieder\s+)?(?:wo\s+(?:es\s+)?platz\s+(?:ist|hat)|automatisch|normal|wo\s+du\s+willst|irgendwo|wherever\s+there\s+is\s+(?:room|space)|automatic|anywhere)$")
+
+
+# Steht ein räumliches Modell auf der Tafel: drehen, aufschneiden, zerlegen, von oben ansehen, ohne Claude. Ohne Modell ist es ein gewöhnlicher Auftrag
+_ES = r"(?:(?:mir\s+)?(?:es|das|die|den|ihn|sie|it|this|that)(?:\s+(?:modell|model|ganze|ding|thing|teile))?|the\s+(?:model|thing))"
+_NOCH = r"(?:\s+(?:bitte|mal|einmal|nochmals|noch\s+(?:mal|einmal)|wieder|jetzt|again|please|now|for\s+me))*"
+_SEITEN = {"oben": "oben", "above": "oben", "top": "oben", "unten": "unten", "below": "unten", "vorne": "vorne", "vorn": "vorne", "front": "vorne", "hinten": "hinten", "behind": "hinten", "back": "hinten",
+           "links": "links", "left": "links", "rechts": "rechts", "right": "rechts", "seite": "rechts", "side": "rechts", "schräg": "schraeg"}
+_DU = r"(?:kannst|könntest)\s+du"
+RAUM = (("drehe", re.compile(rf"^(?:(?:dreh|drehe|rotier|rotiere|rotate|spin|turn)\s+{_ES}{_NOCH}(?:\s+(?:um|herum|rum|weiter|im\s+kreis|um\s+die\s+eigene\s+achse|around|round))?{_NOCH}|(?:lass|let)\s+{_ES}(?:\s+sich)?\s+(?:drehen|spin|rotate)|"
+                             rf"{_DU}\s+{_ES}{_NOCH}\s+drehen|(?:das\s+)?modell\s+drehen|(?:(?:zeig|zeige)\s+(?:{_ES}\s+)?)?von\s+allen\s+seiten|show\s+me\s+all\s+sides)$")),
+        ("schneide", re.compile(rf"^(?:(?:schneid|schneide|schnied)\s+{_ES}{_NOCH}\s+(?:auf|durch)|cut\s+{_ES}{_NOCH}\s+(?:open|in\s+half)|{_DU}\s+{_ES}{_NOCH}\s+aufschneiden|aufschneiden|cross\s+section|"
+                                rf"(?:zeig|zeige)\s+(?:(?:mir|{_ES})\s+)?(?:den\s+querschnitt|im\s+(?:quer)?schnitt|das\s+innere)|show\s+(?:me\s+)?the\s+(?:inside|cross\s+section))$")),
+        ("zerlege", re.compile(rf"^(?:(?:zerleg|zerlege|explode|disassemble)\s+{_ES}{_NOCH}|(?:zieh|ziehe|nimm|bau|baue)\s+{_ES}{_NOCH}\s+auseinander|(?:take|pull)\s+{_ES}{_NOCH}\s+apart{_NOCH}|{_DU}\s+{_ES}{_NOCH}\s+(?:zerlegen|auseinandernehmen)|"
+                               rf"(?:(?:(?:zeig|zeige|show)\s+(?:(?:mir|me)\s+)?)?(?:(?:die|eine|the|an?)\s+)?)?(?:explosions(?:ansicht|zeichnung)|exploded\s+view))$")),
+        ("ganz", re.compile(rf"^(?:(?:setz|setze|bau|baue|füg|füge|schieb|schiebe)\s+{_ES}{_NOCH}\s+zusammen|mach\s+{_ES}{_NOCH}\s+(?:wieder\s+zu|ganz)|put\s+{_ES}(?:\s+back)?\s+together{_NOCH}|{_DU}\s+{_ES}{_NOCH}\s+zusammen(?:setzen|bauen)|"
+                            rf"zusammen(?:setzen|bauen)|(?:re)?assemble\s+{_ES}{_NOCH})$")))
+_TEMPO = r"(?:(?:noch|etwas|ein\s+bisschen|bisschen|ein\s+wenig|a\s+bit|a\s+little|even)\s+)*(?P<viel>(?:viel|deutlich|much|a\s+lot|way)\s+)?(?P<t>schneller|langsamer|faster|slower|more\s+slowly|more\s+quickly|normal(?:\s+schnell)?|at\s+normal\s+speed)"
+DREH_TEMPO = tuple(re.compile(m) for m in (
+    rf"^(?:dreh|drehe|rotier|rotiere|rotate|spin|turn)\s+{_ES}{_NOCH}\s+(?:(?:herum|rum|around)\s+)?{_TEMPO}{_NOCH}(?:\s+(?:herum|rum|around))?$", rf"^(?:lass|let)\s+{_ES}(?:\s+sich)?\s+{_TEMPO}\s+(?:drehen|spin|rotate|turn)$",
+    rf"^(?:lass|let)\s+{_ES}\s+(?:spin|rotate|turn)\s+{_TEMPO}$", rf"^(?:{_DU}\s+{_ES}{_NOCH}|{_ES}\s+soll\s+sich)\s+{_TEMPO}\s+drehen$", rf"^{_TEMPO}\s+drehen$", rf"^(?:turn|spin|rotate)\s+{_TEMPO}$"))
+DREH_ZU = re.compile(rf"^(?:{_ES}\s+(?:dreht\s+sich|spins|turns|is\s+(?:spinning|turning))\s+(?P<viel>viel\s+|much\s+|way\s+)?(?:zu|too)\s+(?P<t>schnell|langsam|fast|slowly|slow)|(?:dreh|drehe)\s+{_ES}\s+nicht\s+so\s+(?P<n>schnell|langsam))$")
+NUR_TEMPO = re.compile(rf"^(?:und\s+|and\s+|jetzt\s+|now\s+)?{_TEMPO}$")
+RAUM_VON = re.compile(rf"^(?:(?:zeig|zeige|dreh|drehe|schau|show|turn|look)(?:\s+(?:me|mir))?(?:\s+{_ES})?{_NOCH}\s+|(?:und\s+|and\s+)?(?:jetzt\s+|now\s+)?)?(?:(?:ansicht|view)\s+)?(?:von|from)\s+(?:der\s+|the\s+)?({'|'.join(_SEITEN)}){_NOCH}$")
+_NAH = r"(?:näher|von\s+(?:nahem|nahe|näher)|aus\s+der\s+nähe|gross|groß|closer|up\s+close|close\s+up)"
+RAUM_NAH = re.compile(rf"^(?:zoom(?:e|\s+in)?(?:\s+(?:mal|bitte|jetzt|näher|ran|rein|hinein))*\s+(?:auf|in|an|zu|zum|zur|on|into|to|onto)\s+|(?:geh|gehe|flieg|fliege|fahr|fahre|go|fly|move)\s+(?:mal\s+)?(?:(?:näher|closer)\s+(?:an|zu|zum|zur|to)|(?:hinein\s+)?in|into)\s+)(?P<a>.+?)(?:\s+(?:ran|rein|hinein|heran))?$"
+                      rf"|^(?:zeig|zeige|show)\s+(?:(?:mir|me)\s+)?(?:mal\s+)?(?P<b>.+?)\s+{_NAH}$|^{_DU}\s+(?:mal\s+)?(?:näher\s+)?(?:auf|in|an|zu|zum|zur)\s+(?P<c>.+?)\s+(?:(?:näher\s+)?(?:ran|rein|hinein|heran)\s*)?(?:zoomen|gehen)$")
+RAUM_FERN = re.compile(r"^(?:zoom(?:e)?\s+(?:(?:wieder|back|ganz)\s+)*(?:raus|heraus|zurück|weg|out)|(?:geh|gehe|go)\s+(?:wieder\s+|back\s+)?(?:raus|heraus|out)|(?:zeig|zeige|show)\s+(?:(?:mir|me)\s+)?(?:wieder\s+)?(?:alles|das\s+ganze(?:\s+modell)?|everything|the\s+whole\s+(?:thing|model))(?:\s+(?:wieder|again))?)$")
+ANSICHT = {"draufsicht": "oben", "top view": "oben", "vorderansicht": "vorne", "front view": "vorne", "rückansicht": "hinten", "back view": "hinten", "seitenansicht": "rechts", "side view": "rechts", "schräg von oben": "schraeg"}
+
+
+FARBWORT = {"rot": "rot", "red": "rot", "blau": "blau", "blue": "blau", "gelb": "gelb", "yellow": "gelb", "orange": "gelb", "grün": "mint", "green": "mint", "mint": "mint", "türkis": "mint", "weiss": "weiss", "weiß": "weiss", "white": "weiss"}
+FARBE = re.compile(rf"^(?:(?:mach|mache|färb|färbe|mal|male|make|paint|color|colour|turn)\s+(?:(?:mir|bitte|mal|doch|jetzt)\s+)*|(?:kannst|könntest)\s+du\s+(?:(?:mir|bitte|mal)\s+)*|(?:can|could)\s+you\s+(?:please\s+)?(?:make|paint|color|colour|turn)\s+)"
+                   rf"(?:den|die|das|the)\s+(?P<was>.{{2,40}}?)\s+(?:(?:bitte|mal|doch|jetzt|in|ganz)\s+)*(?P<farbe>{'|'.join(FARBWORT)})(?:\s+(?:an|färben|machen|anmalen|bitte|please))*$")
+
+
+def farbe_befehl(t: str) -> tuple | None:
+    """("die Hefe", "rot"). Gilt nur, wenn an der Tafel genau eine Sache so heisst (werkzeuge.faerbbar), sonst ist es ein gewöhnlicher Auftrag."""
+    m = FARBE.match(t)
+    return (m["was"], FARBWORT[m["farbe"]]) if m else None
+
+
+def _wie_schnell(m) -> str:
+    wort = m["t"]
+    return "normal" if "normal" in wort else ("viel " if m["viel"] else "") + ("schneller" if wort in ("schneller", "faster", "more quickly") else "langsamer")
+
+
+def dreh_tempo(t: str, nur: bool = False) -> str:
+    """"Dreh es langsamer": schneller, langsamer, viel schneller, viel langsamer, normal; "" wenn es nicht darum geht. nur: auch das blosse "Langsamer"."""
+    t = re.sub(r"\s+(?:bitte|please)\b|^(?:bitte|please)\s+", "", t)
+    if m := next((m for muster in (*DREH_TEMPO, *((NUR_TEMPO,) if nur else ())) if (m := muster.match(t))), None):
+        return _wie_schnell(m)
+    if m := DREH_ZU.match(t):
+        return ("viel " if m["viel"] else "") + ("langsamer" if (m["t"] or m["n"]) in ("schnell", "fast") else "schneller")
+    return ""
+
+
+def raum_befehl(t: str, ganz: str = "") -> tuple | None:
+    """ganz: der Satz noch mit Füllwörtern."""
+    if t in ANSICHT:
+        return "von", ANSICHT[t]
+    if tempo := dreh_tempo(ganz or t) or dreh_tempo(t):
+        return "drehe", tempo
+    if m := RAUM_VON.match(t):
+        if re.search(r"\bfrom the top\b", t) and "view" not in t or m[1] in ("vorne", "vorn") and re.search(r"\b(?:nochmals|nochmal|noch (?:mal|einmal)|wieder)\b", ganz or t):
+            return None  # "From the top", "nochmal von vorne" heisst: von Anfang an
+        return "von", _SEITEN[m[1]]
+    return next(((was, "") for was, muster in RAUM if muster.match(t)), None)
+
+
+def zoom_befehl(t: str) -> tuple | None:
+    """("zoom", Teil) oder ("zoom", "") für wieder ganz. Gilt nur, wenn ein Modell mit so einem Teil dasteht, und kein anderer fester Befehl passt."""
+    if RAUM_FERN.match(t):
+        return "zoom", ""
+    m = RAUM_NAH.match(t)
+    teil = next((g for g in m.groups() if g), "") if m else ""
+    return ("zoom", teil) if teil and len(teil.split()) <= 5 else None
 
 
 def tafel_befehl(t: str) -> tuple | None:
@@ -169,20 +261,24 @@ def tafel_befehl(t: str) -> tuple | None:
 
 # Fünf Stufen, wie bei Claude selbst (effort): "Denk mehr nach" und "Denk weniger nach" gehen eine Stufe, sonst nennt man sie
 STUFEN = ("low", "medium", "high", "xhigh", "max")
-_STUFE = {"low": r"low|niedrig|tief|minimal|minimum|wenig", "medium": r"medium|mittel|mittelmässig|mittelmäßig|normal",
-          "xhigh": r"(?:extra|x|sehr|very)\s?(?:high|hoch|hai|gründlich|viel|hard)", "max": r"max|maximal|maximum|voll|ultra|so\s+(?:viel|gründlich|fest)\s+(?:wie|du)\s+(?:möglich|kannst)|as\s+hard\s+as\s+(?:you\s+can|possible)",
-          "high": r"high|hoch|viel", "+1": r"(?:noch\s+|etwas\s+|ein\s+bisschen\s+|a\s+bit\s+)?(?:mehr|more|höher|higher)", "-1": r"(?:noch\s+|etwas\s+|a\s+bit\s+)?(?:weniger|less|niedriger|lower)|nicht\s+so\s+lange"}
+_STUFE = {"low": r"low|niedrig(?:e[nrms]?)?|tief|minimal|minimum|wenig", "medium": r"medium|mittel|mittlere[nrms]?|mittelmässig|mittelmäßig|normal",
+          "xhigh": r"(?:extra|x|sehr|very)\s?(?:high|hoch|hai|gründlich|viel|hard)", "max": r"max|maximal(?:e[nrms]?)?|maximum|voll|ultra|so\s+(?:viel|gründlich|fest)\s+(?:wie|du)\s+(?:möglich|kannst)|as\s+hard\s+as\s+(?:you\s+can|possible)",
+          "high": r"high|hoch|hohe[nrms]?|viel", "+1": r"(?:noch\s+|etwas\s+|ein\s+bisschen\s+|a\s+bit\s+)?(?:mehr|more|höher|higher)", "-1": r"(?:noch\s+|etwas\s+|a\s+bit\s+)?(?:weniger|less|niedriger|lower)|nicht\s+so\s+lange"}
 _ALLE = "|".join(f"(?:{r})" for r in _STUFE.values())
-_REGLER = r"(?:effort|efford|denkaufwand|denkstufe|denktiefe|gründlichkeit|thinking(?:\s+effort)?)"
+_REGLER = r"(?:(?:effort|efford)(?:\s?(?:level|stufe))?|denkaufwand|denkstufe|denktiefe|gründlichkeit|thinking(?:\s+effort)?)"
 DENKSTUFE = re.compile(rf"^(?:ab\s+)?(?:denk|denke|denkt|überleg|überlege|think)\s+(?:wieder\s+|ab\s+|mit\s+|auf\s+|at\s+|with\s+)*(?P<a>{_ALLE})(?:\s+(?:nach|effort|kraft|power))?$"
-                       rf"|^(?:(?:stell|stelle|setz|setze|schalt|schalte|mach|nimm|set|turn|put)\s+)?(?:(?:den|die|das|deinen|deine|the|your)\s+)?{_REGLER}\s+(?:auf\s+|zu\s+|to\s+|at\s+)?(?P<b>{_ALLE})$"
+                       rf"|^(?:(?:stell|stelle|setz|setze|schalt|schalte|mach|nimm|wechsel|wechsle|set|turn|put|switch|change)\s+)?(?:(?:den|die|das|deinen|deine|the|your)\s+)?{_REGLER}\s+(?:auf\s+|zu\s+|to\s+|at\s+|on\s+)?(?P<b>{_ALLE})(?:\s+(?:um|stellen|setzen))?$"
+                       rf"|^(?:stell|stelle|schalt|schalte|wechsel|wechsle|geh|gehe|set|switch|change|go)\s+(?:dich\s+)?(?:auf|zu|to|on)\s+(?:the\s+)?(?P<e>{_ALLE})\s+{_REGLER}(?:\s+um)?$"
                        rf"|^(?:mit\s+|with\s+|nimm\s+|use\s+|kannst\s+du\s+)?(?P<c>{_ALLE})\s+(?:{_REGLER}|nachdenken)$"
                        r"|^(?:stell|stelle|schalt|schalte|wechsel|wechsle|geh|switch)\s+(?:auf|to)\s+(?P<d>low|medium|mittel|high|(?:extra|x)\s?(?:high|hoch|hai)|max|maximum)$")
 
 
+_MARX = re.compile(r"\b(?:marx|marks|macks|maks|mags|maxx)\b")  # so hört die Erkennung "max"; nur neben "Effort", sonst ist es der Philosoph
+
+
 def denkstufe(t: str) -> str | None:
     """Die genannte Stufe (STUFEN), "+1" für mehr, "-1" für weniger, None: nicht davon die Rede. t: norm(text)."""
-    m = DENKSTUFE.match(t)
+    m = DENKSTUFE.match(_MARX.sub("max", t) if re.search(rf"\b{_REGLER}\b", t) else t)
     wort = next((g for g in m.groupdict().values() if g), None) if m else None
     return next((s for s, r in _STUFE.items() if wort and re.fullmatch(r, wort)), None)
 
@@ -286,7 +382,7 @@ ZAHLWOERTER_AUS = re.compile(r"^" + _ZW + r"\s+(?:aus|ausschalten|weg)$|^(?:scha
 OHR_IMMER = re.compile(r"^(?:ab\s+)*(?:hör|höre|hoer|hören\s+sie)\s+(?:ab\s+)?(?:mir\s+)?(?:immer|dauernd|ständig|die\s+ganze\s+zeit|"
                        r"ohne\s+(?:morph|weckwort|das\s+weckwort))\s+zu$|^(?:immer|dauernd|ständig)\s+zuhören(?:\s+an)?$|"
                        r"^dauerzuhören\s+(?:an|ein)$|^(?:zuhören\s+)?ohne\s+(?:morph|weckwort)(?:\s+zuhören)?$")
-OHR_WECKWORT = re.compile(r"^(?:(?:hör|höre|hoer|hören\s+sie)\s+)?(?:ab\s+)?nur\s+(?:noch\s+)?(?:auf|mit)\s+(?:morph|das\s+weckwort|weckwort)"
+OHR_WECKWORT = re.compile(r"^(?:(?:hör|höre|hoer|hören\s+sie)\s+)?(?:ab\s+)?nur\s+(?:noch\s+)?(?:(?:auf|mit)\s+)?(?:morph|das\s+weckwort|weckwort)"
                         r"(?:\s+hören)?$|^dauerzuhören\s+aus$|^(?:hör|höre)\s+nicht\s+mehr\s+(?:immer|dauernd|ständig)\s+zu$|"
                         r"^nicht\s+mehr\s+(?:immer|dauernd|ständig)\s+zuhören$|^(?:wieder\s+)?mit\s+weckwort$")
 # Das zweite Konto ("Nimm das zweite Konto", "Zweitkonto"); der Wert für [gehirn] konto ist konfig.ZWEITKONTO
@@ -432,7 +528,7 @@ class Befehl:
     #           Wortlaut), schwarm_zu, schwarm_weg (teile: api, abo, gemini oder agy), schwarm_modell (teile: haiku, sonnet
     #           oder opus), zahlwoerter (teile: "an" oder "aus"),
     #           stoppuhr (teile: "an" oder "aus"), videomodus (teile: "an" oder "aus"), sprache (teile: "de" oder "en"),
-    #           arbeitsschirm (teile: "links", "rechts", "haupt" oder "maus"), chat (teile: siehe chat_befehl), frei, leer
+    #           arbeitsschirm (teile: "links", "rechts", "haupt" oder "maus"), kontingent, chat (teile: siehe chat_befehl), frei, leer
     text: str = ""
     teile: tuple[str, ...] = field(default=())
 
@@ -451,6 +547,14 @@ def stopp_am_anfang(text: str) -> bool:
     if TOLERANT.match(t) or (len(w) > 1 and w[1] in NIE_STOPP_DANACH):  # "Stopp Buch aus", auch als Teilstück "Stopp Buch"
         return False
     return bool(t) and (t in STOPP or (w[0] in ("stopp", "stop") and not any(x.startswith(nie) for x in w[1:4])))
+
+
+def ab_weckwort(text: str, weckwoerter) -> str | None:
+    """Ab dem letzten Weckwort irgendwo im Satz ("... und die Hefe Morph, was heisst das" → "Morph, was heisst das"), sonst None. Nur für Aufnahmen, in
+    denen er selbst noch zu hören war, als der Nutzer ihn ansprach."""
+    teile = text.strip().split()
+    i = next((i for i in range(len(teile) - 1, -1, -1) if ohne_weckwort(teile[i], weckwoerter) is not None), None)
+    return None if i is None else " ".join(teile[i:])
 
 
 def ohne_weckwort(text: str, weckwoerter) -> str | None:
@@ -490,19 +594,26 @@ _ABSAGE = re.compile(r"^(?:auf\s+(?:gar\s+)?keinen\s+fall|niemals|nie(?:\s+im\s+
 _NUR_NEIN = re.compile(r"^(?:(?:das|es|jetzt|noch|gar|will|möchte|ich|doch|so|schnell|mach|passt|abschicken|senden|send|it|that|do|don|t|not|nicht|ab|schick|now)\b\s*)+$")
 
 
+def fragt(text: str) -> bool:
+    """"Abschicken?", "Passt das?": Wer fragt, hat noch nicht zugestimmt. Ein Fragezeichen irgendwo im Satz genügt."""
+    return "?" in text
+
+
 def freigabe_wort(text: str, karte: str = "") -> str:
-    """'ja', 'nein', 'warte' oder ''. Nur ganze, kurze Sätze aus der Liste zählen als Ja, nie ein Wort mitten im Diktat.
+    """'ja', 'nein', 'warte' oder ''. Nur ganze, kurze Sätze aus der Liste zählen als Ja, nie ein Wort mitten im Diktat und nie eine Frage.
     Kleine Hörfehler ("ab schicken", "abschicke") werden geduldet; ein "nicht" oder "nein" verwirft immer, auch mit einem Satz dahinter.
     karte: was auf der Karte steht. "Lösch es" ist nur dort ein Ja, wo es ums Löschen geht, sonst meint es den Entwurf."""
     t = norm(text)
-    if t in ABSCHICKEN or (LOESCHKARTE.search(karte) and JA_LOESCH.match(t)):
+    if not fragt(text) and (t in ABSCHICKEN or (LOESCHKARTE.search(karte) and JA_LOESCH.match(t))):
         return "ja"
     if WARTE.match(t):
         return "warte"
     if t in VERWERFEN or NEIN_VORN.match(t) or _ABSAGE.match(_NEIN_VORSPANN.sub("", t)) or (len(t) <= 30 and (re.search(r"\b(nicht|nein|nö|stopp|abbrechen|verwerf)", t)
                                                                 or re.search(r"\b(?:no|not|don t|dont|cancel|discard|abort|stop)\b", t))):
         return "nein"
-    if not text.rstrip(" \"»”)").endswith("?") and JA_MACH.match(re.sub(r"\s+", " ", _FUELL_KARTE.sub(" ", t)).strip()):
+    if fragt(text):
+        return ""
+    if JA_MACH.match(re.sub(r"\s+", " ", _FUELL_KARTE.sub(" ", t)).strip()):
         return "ja"
     if len(t) <= 30:
         if difflib.get_close_matches(t, list(VERWERFEN_UNSCHARF), n=1, cutoff=0.8):
@@ -520,9 +631,11 @@ LAUFEN = re.compile(r"^(?:ja\s+)?(?:lass\s+(?:(?:es|das|ihn|ruhig|mal|nur|einfac
 
 
 def unklar(text: str) -> bool:
-    """Jeder Satz, der nicht klar "Mach weiter" heisst ("Der Anhang", "Ja, schick das an Tom"), während etwas von selbst abläuft: lieber stehen
-    bleiben und fragen, wie lang er auch ist. Was Whisper aus Rauschen erfindet, zählt nicht."""
+    """Jeder Satz, der nicht klar "Mach weiter" heisst ("Der Anhang", "Ja, schick das an Tom", "Passt das?"), während etwas von selbst abläuft: lieber
+    stehen bleiben und fragen, wie lang er auch ist. Was Whisper aus Rauschen erfindet, zählt nicht, eine Frage immer."""
     worte = norm(text).split()
+    if worte and fragt(text):
+        return True
     return bool(worte) and not LAUFEN.match(norm(text)) and freigabe_wort(text) != "ja" and not halluzination(text) and \
         (not all(w in WEITER_SO for w in worte) or all(w in ("alles", "das", "es", "so", "bitte", "do", "it") for w in worte))
 
@@ -536,16 +649,51 @@ def bremst(text: str) -> bool:
 
 
 def fast_ja(text: str) -> bool:
-    """"Ja", "Okay", "Sieht gut aus": Zustimmung, aber kein Auftrag zum Abschicken. Dann sagt er, was noch fehlt."""
-    return bool(FAST_JA.match(re.sub(r"\s+", " ", _FUELL_KARTE.sub(" ", norm(text))).strip()))
+    """"Ja", "Okay", "Sieht gut aus": Zustimmung, aber kein Auftrag zum Abschicken. "Abschicken?" auch: Die Erkennung hört manchmal eine Frage, wo
+    keine war. Dann sagt er, was noch fehlt."""
+    return bool(FAST_JA.match(re.sub(r"\s+", " ", _FUELL_KARTE.sub(" ", norm(text))).strip())) or fragt(text) and freigabe_wort(text.replace("?", " ")) == "ja"
+
+
+_MEINTE = r"(?:(?:ja|jo|jep|yes|yeah|yep)\s+)?(?:(?:ganz\s+)?(?:genau|richtig|stimmt|korrekt|exakt)|exactly|right|correct|that\s?s\s+right)"
+JA_GENAU = re.compile(rf"^(?:(?:ja|jo|jep|yes|yeah|yep|{_MEINTE})\s+)?(?:{_MEINTE}|(?:genau\s+)?(?:das|den|die|dies|so)\s+(?:(?:meinte|meine)(?:\s+ich)?|(?:habe?\s+ich|war)(?:\s+(?:s|es))?(?:\s+so)?\s+(?:gemeint|gesagt))|(?:exactly\s+)?(?:that\s?s|that\s+is|that\s+was)\s+(?:exactly\s+)?(?:what\s+i\s+(?:meant|said)|it|the\s+one))(?:\s+(?:bitte|please))?$|^(?:ja|jo|jep|{_MEINTE})\s+(?:das|so)\s+war\s+(?:s|es)$")  # "Das habe ich" und "Das war's" allein sagt man im Zimmer auch so
+# Ohne Taste und ohne Weckwort hört auch ein Video mit: Dort zählt nur ein deutliches Ja, nie "Okay", "Right", "Stimmt" oder "That's it"
+_JA_WORT = r"(?:ja|jo|jep|yes|yeah|yep)"
+JA_KNAPP = re.compile(r"^(?:ja|jawohl|yes)(?:\s+(?:bitte|gern|gerne|klar|mach(?:s|\s+das|\s+es)?|please|do\s+(?:it|that)|go\s+ahead))*$|^(?:genau|exactly)(?:\s+(?:bitte|please))?$")
+GEMEINT = re.compile(r"\b(?:meinte|meine|gemeint|meant)\b")
+ICH_MEINTE = re.compile(r"^\s*(?:ich\s+meinte|i\s+meant)\b[\s,.:!]*(.{3,})$", re.I | re.S)
+NEIN_ANGEBOT = re.compile(r"^(?:nein|nee|nö|ne|no|nope)(?:\s+(?:danke|thanks|nicht|nein|(?:bitte|lieber|doch|jetzt|besser|mach\s+(?:das|es))\s+nicht|auf\s+(?:gar\s+)?keinen\s+fall|vergiss\s+(?:es|das)|no|don\s?t|please\s+don\s?t|don\s?t\s+do\s+(?:that|it)|never\s+mind|leave\s+it|das\s+meinte\s+ich\s+nicht|so\s+meinte\s+ich\s+(?:das|es)\s+nicht|that\s?s\s+not\s+what\s+i\s+meant|lass\s+(?:es|das|mal)))?$|^das\s+meinte\s+ich\s+nicht$")
+NEIN_SONDERN = re.compile(r"^\s*(?:nein|nee|nö|no|nope)\b[\s,.!]*(?:(?:ich\s+mein(?:t)?e|i\s+mean(?:t)?|sondern)\b[\s,.:!]*)(.{3,})$", re.I | re.S)
+
+
+def nein_zum_angebot(text: str) -> str | None:
+    """None: kein Nein. "": ein blosses Nein. Sonst, was er stattdessen will ("Nein, ich meinte Seite 14")."""
+    if m := NEIN_SONDERN.match(text):
+        return m[1].strip()
+    return "" if NEIN_ANGEBOT.match(norm(text)) else None
 
 
 def ja_zum_angebot(text: str) -> bool:
     """Ein Ja zu "Soll ich das gleich tun?" braucht ein Ja. "Alles klar" und "Gut" nehmen nur die Erklärung zur Kenntnis, "Aus" und "Weiter" meinen etwas anderes."""
     t = norm(text)
-    if text.rstrip(' "»”)').endswith("?") or re.search(r"\b(?:aus|off|weiter|continue)\b", t):
+    if fragt(text) or re.search(r"\b(?:aus|off|weiter|continue)\b", t):
         return False
-    return bool(re.search(r"\b(?:ja|jawohl|jo|jep|ok|okay|mach|machs|passt|einverstanden|yes|yeah|yep|sure|do it|go ahead)\b", t)) and (freigabe_wort(text) == "ja" or fast_ja(text))
+    return bool(JA_GENAU.match(t)) or bool(re.search(r"\b(?:ja|jawohl|jo|jep|ok|okay|mach|machs|passt|einverstanden|yes|yeah|yep|sure|do it|go ahead)\b", t)) and (freigabe_wort(text) == "ja" or fast_ja(text))
+
+
+def ja_zum_plan(text: str) -> bool:
+    """Ein Ja zu einem durchgesprochenen Ablauf, der noch nicht läuft: Hier genügt auch "Los" oder "Go". Jeder Zusatz ist eine Korrektur, kein Ja."""
+    return ja_zum_angebot(text) or (not fragt(text) and bool(re.match(r"^(?:ja |ok |okay |yes )?(?:los|leg los|los geht s|go|start|starte|let s go)$", norm(text))))
+
+
+def ja_ohne_taste(text: str, gestoert: bool = False) -> bool:
+    """Reicht dieses Ja auch ohne Taste und ohne Weckwort? gestoert: Seit seiner Frage fiel schon ein anderer Satz, im Zimmer wird also geredet oder ein
+    Video läuft. Dann ist auch ein blosses "Ja" vielleicht nicht für ihn, "Ja genau, das meinte ich" schon."""
+    t = norm(text)
+    if not ja_zum_angebot(text):
+        return False
+    if JA_GENAU.match(t) and GEMEINT.search(t):
+        return True
+    return not gestoert and bool(JA_KNAPP.match(t) or JA_GENAU.match(t) and re.match(rf"(?:{_JA_WORT}|genau)\s", t))
 
 
 def aenderung(text: str) -> str:
@@ -562,7 +710,11 @@ EINSTELLUNGEN = ("modell", "konto", "weg", "denken", "schnell")  # dürfen mit "
 # -- Englisch: dieselben festen Befehle auf Englisch. Sie gelten immer, auch mit [ohr] sprache
 # = "de": Wer Englisch spricht, kann "stop" sagen. Nur ganze Sätze, wie die deutschen; alles andere geht an Claude.
 STOPP |= {"stop right now", "okay stopp", "ok stopp", "okay stop", "stop stop stop", "stopp stopp stopp", "stopp das"}
-WISCHEN_TAFEL = re.compile(r"^(?:(?:wisch|lösch|lösche)\s+die\s+tafel|mach\s+die\s+tafel\s+weg|clear\s+the\s+(?:white)?board)$")
+# Nur die ganze Tafel und nur als ganzer Satz: "Wisch die Tafel ab und zeichne ein Auto" und "Nimm das Diagramm weg" gehören Claude
+WISCHEN_TAFEL = re.compile(r"^(?:(?:wische?|lösche?|leere?|putze?|säub(?:er|re|ere)|reinige?)\s+(?:die\s+)?(?:ganze\s+)?tafel(?:\s+(?:ab|leer|sauber|weg))?|(?:mache?|räume?)\s+(?:die\s+)?(?:ganze\s+)?tafel\s+(?:weg|leer|sauber|ab)|"
+                           r"wische?\s+(?:(?:mir\s+)?(?:bitte\s+)?(?:das|die|den|deine?|the)\s+)(?:ganze\s+)?(?:karte|bild|zeichnung(?:en)?|skizze|modell|fenster|erklärung|picture|drawings?|model|sketch)\s+(?:wieder\s+)?(?:weg|ab|away)|"
+                           r"(?:die\s+)?(?:ganze\s+)?tafel\s+(?:weg|leer|sauber|(?:weg|leer|sauber|ab)\s?(?:machen|wischen)|leeren|putzen|säubern|abräumen)|(?:mach\s+|wisch\s+)?alles\s+(?:weg|wegmachen)|"
+                           r"(?:clear|clean|wipe|erase|empty)\s+(?:off\s+|up\s+)?the\s+(?:whole\s+)?(?:white|black)?board(?:\s+(?:clean|off))?|(?:white|black)?board\s+(?:clear|clean))$")
 STOPP |= {"stop it", "stop now", "stop that", "please stop", "stop please", "cancel", "cancel that", "abort"}
 WEITER |= {"continue", "go on", "carry on", "keep going", "resume", "wake up", "i m back", "listen again", "you can listen again"}
 SCHLAF |= {"sleep", "go to sleep", "stop listening", "take a break", "hide", "go hide", "rest"}
@@ -600,7 +752,7 @@ SCHNELL_EN = re.compile(r"^fast\s+mode\s+(on|off)$|^(?:turn|switch)\s+(on|off)\s
 # "always listen" / "only listen for Morph": Weckwörter, "wake word" und "morph" heissen vor dem Prüfen "weckwort"
 OHR_IMMER_EN = re.compile(r"^(?:always\s+listen|listen\s+always|listen\s+all\s+the\s+time|always\s+listening(?:\s+on)?|"
                           r"listen\s+to\s+everything|listen\s+without\s+(?:the\s+)?weckwort|no\s+(?:more\s+)?weckwort)$")
-OHR_WECK_EN = re.compile(r"^only\s+(?:listen\s+)?(?:to|for|on|with)\s+(?:the\s+)?weckwort(?:\s+again)?$|"
+OHR_WECK_EN = re.compile(r"^only\s+(?:(?:listen\s+)?(?:to|for|on|with)\s+)?(?:the\s+)?weckwort(?:\s+again)?$|"
                          r"^listen\s+only\s+(?:to|for)\s+(?:the\s+)?weckwort$|^(?:back\s+to|use)\s+(?:the\s+)?weckwort(?:\s+again)?$|"
                          r"^weckwort\s+only$|^always\s+listening\s+off$")
 _UHR_EN = r"(?:the\s+)?stop\s?watch(?:es)?"
@@ -807,6 +959,9 @@ NUR_TASTE = ("modell", "schnell", "konto", "denken", "weg", "videomodus", "zahlw
 
 _MIKRO = r"(?:mikro(?:fon|phon|phone)?|micro(?:phone|phon)?|mic|headset)"
 MIKRO_WELCHES = re.compile(rf"^(?:(?:über|mit|auf|durch)\s+)?(?:welche[sn]?|which|what)\s+{_MIKRO}(?:\s+(?:(?:benutzt|nimmst|verwendest|nutzt|hörst)\s+du(?:\s+zu)?|(?:ist|läuft)\s+(?:an|aktiv|eingestellt|dran)|(?:are|do)\s+you\s+us(?:e|ing)|is\s+(?:on|active))(?:\s+(?:gerade|jetzt|eigentlich|now))?)?$")
+MIKRO_FRAGE = re.compile(rf"^(?:und\s+|and\s+)?(?:(?:über|mit|auf|durch|through|on)\s+)?(?:welche[sn]?|was\s+für\s+(?:ein|eins|einem)|which|what)\s+{_MIKRO}\b(?P<rest>.*)$")  # "Welches Mikrofon hörst du mich eigentlich gerade?"
+MIKRO_FRAGE_FUELL = frozenset("du mich gerade jetzt eigentlich denn da das ist es hörst hört benutzt benutzen nimmst nimmt verwendest verwendet nutzt nutzen läuft an aktiv eingestellt ausgewählt verbunden dran zu zum hören über wird wirst hast hat sie "
+                              "are is do you use using used me hear hearing listening listen to through on active now right currently with connected selected".split())
 MIKRO_NIMM = re.compile(rf"^(?:bitte\s+)?(?:nimm|benutz(?:e)?|verwende|nutze?|wechsle?|wechsel|schalte?|hör(?:e)?|use|switch|take)\s+(?:(?:auf|zum|über|zu|to|via)\s+)?(?:(?:das|dem|the|my|mein(?:em)?)\s+)?"
                         rf"(?:(?P<neu>neue[sn]?|andere[sn]?|new|other)\s+{_MIKRO}|(?P<standard>standard|default)[\s-]*{_MIKRO}|{_MIKRO}\s+(?P<name>[\w][\w .-]{{2,40}}?))(?:\s+(?:um|bitte|please))?$")
 
@@ -816,7 +971,7 @@ KEIN_MIKRONAME = re.compile(r"^(?:für|zum|und|for|to|and|settings|einstellungen
 
 def mikrofon_befehl(t: str, text: str) -> Befehl | None:
     """Welches Mikrofon er benutzt, und auf ein anderes wechseln. "Mikrofon an" und "aus" sind Schlafen und Aufwachen (oben)."""
-    if MIKRO_WELCHES.match(t):
+    if MIKRO_WELCHES.match(t) or (m := MIKRO_FRAGE.match(t)) and all(w in MIKRO_FRAGE_FUELL for w in m["rest"].split()):
         return Befehl("mikrofon", text, ("welches",))
     if not (m := MIKRO_NIMM.match(t)) or KEIN_MIKRONAME.search(m["name"] or ""):
         return None
@@ -932,6 +1087,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         return Befehl("speicher", text)
     if tafel := tafel_befehl(t):
         return Befehl("tafel", text, tafel)
+    if raum := raum_befehl(t, norm(text)):
+        return Befehl("raum", text, raum)
     for muster, was in ((ZETTEL_WEG, "weg"), (ZETTEL_ZURUECK, "zurueck")):
         if t not in ZETTEL_AUS and (m := muster.match(t)):
             return Befehl("zettel", text, (was, next((g.strip() for g in m.groupdict().values() if g and g.strip()), "")))
@@ -951,6 +1108,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         return Befehl("ohr", text, ("morph",))
     if KOSTEN.match(t):
         return Befehl("kosten", text)
+    if KONTINGENT.match(t):
+        return Befehl("kontingent", text)
     if stufe := denkstufe(t):
         return Befehl("denken", text, (stufe,))
     if m := DENKEN.match(t):
@@ -972,7 +1131,7 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         w = m[1].replace("aufs ", "")
         return Befehl("weg", text, ("api" if w == "api" else "lokal" if w in ("lokal", "lokale", "ollama") else "abo",))
     if m := SCHNELL.match(t):
-        return Befehl("schnell", text, ("aus" if m[1] == "aus" else "an",))
+        return Befehl("schnell", text, ("aus" if (m[1] or m[2]) in ("aus", "ab", "off", "ausschalten", "abschalten") else "an",))
     if m := WEG.match(t):
         return Befehl("weg", text, ("api" if m[1] in ("api", "schlüssel") else "lokal" if m[1] in ("lokal", "ollama") else "abo",))
     if len(t) <= 25:  # Hörfehler bei kurzen Befehlen ("lese vor", "stop halt")
@@ -990,10 +1149,12 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         return Befehl("oeffnen", text, (m[1],))
     if (m := re.match(r"^kannst du (?:den |die |das )?(.+?) (?:öffnen|aufmachen)$", t)) and kennt_ziel(m[1]):
         return Befehl("oeffnen", text, (m[1],))
-    if (m := re.match(r"^(?:can|could) you (.+)$", t)) and (b := verstehe(m[1], kennt_ziel)).art in ("denken", "tafel", "zettel", "persistent", "modell", "oeffnen", "videomodus", "stoppuhr"):
+    if (m := re.match(r"^(?:can|could) you (.+)$", t)) and (b := verstehe(m[1], kennt_ziel)).art in ("denken", "tafel", "raum", "zettel", "persistent", "modell", "oeffnen", "videomodus", "stoppuhr"):
         return Befehl(b.art, text, b.teile)
     if (b := alltag(t, text, kennt_ziel)) is not None:
         return b
     if rest and (b := verstehe(rest, kennt_ziel)).art != "frei":  # mit Sprechtaste bleibt "Morph" davor
         return Befehl(b.art, text, b.teile)
+    if zoom := zoom_befehl(t):
+        return Befehl("raum", text, zoom)
     return Befehl("frei", text)

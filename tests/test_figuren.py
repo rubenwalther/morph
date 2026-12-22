@@ -56,7 +56,7 @@ def test_fable_leuchtet_golden_lokal_nie():
 
 def test_der_haken_kommt_nur_nach_einem_langen_auftrag_der_gelang():
     quelle = Path(haupt.__file__).read_text(encoding="utf-8")
-    assert 'if e.art == "fertig" and e.sekunden >= GESCHAFFT_AB_S:' in quelle and quelle.count('{"art": "geschafft"}') == 1
+    assert 'if e.art == "fertig" and (e.sekunden >= GESCHAFFT_AB_S or nur_ok(e.text)):' in quelle and quelle.count('{"art": "geschafft"}') == 1
     assert haupt.GESCHAFFT_AB_S >= 10 and "sekunden" in Ergebnis.__dataclass_fields__
 
 
@@ -65,6 +65,14 @@ def test_die_buehne_bringt_ihn_mit_und_laedt_nichts_nach():
     assert "/*FIGUREN" not in seite and "/*MORPH*/" not in seite and "customElements.define('dirigent-morph'" in seite and "#figur.fluessig" in seite
     assert seite.index("DirigentBlob.umriss") < seite.index("const UMRISS =") < seite.index("const morph =")  # er formt sich aus den bekannten Umrissen
     assert "http" not in JS + CSS + MORPH and "fetch(" not in MORPH and "eval(" not in MORPH
+
+
+def test_der_fluessige_koerper_ersetzt_nur_den_tropfen_nicht_die_schilder():
+    """Bis v7 verschwanden mit ihm auch die Runde im Persistent-Modus (#anlauf) und das Zeichen für einen verbundenen Chat."""
+    regel = next(z for z in CSS.splitlines() if "display:none" in z)
+    assert regel == "#figur.fluessig>:not(dirigent-morph,#anlauf,#chatzeichen){display:none!important}"
+    html = (WEB / "buehne.html").read_text(encoding="utf-8")
+    assert 'id="anlauf"' in html and 'id="chatzeichen"' in html and "#figur.fluessig>:is(#anlauf,#chatzeichen){z-index:" in CSS
 
 
 def test_schlafen_heisst_kein_stoppschild():

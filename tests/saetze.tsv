@@ -852,3 +852,44 @@ Zeig mir das nochmal in gross	fuehrwort	keines
 Next time I want to do it myself	fuehrwort	keines
 Wo ist die Datei	fuehrwort	keines
 Das reicht nicht	fuehrwort	keines
+# 22.12.: Sätze, die sofort gelten, und ihre Nachbarn, die weiter an Claude gehen
+Schnell-Modus an	schnell	an
+Schnell Modus an	schnell	an
+Schalte den Schnellmodus wieder aus	schnell	aus
+Turn fast mode off	schnell	aus
+Mach schnell weiter	frei	-
+Stopp den immer zu hören	ohr	morph
+Hör auf, immer zuzuhören	ohr	morph
+Nur noch Morph	ohr	morph
+Only Morph	ohr	morph
+Stop listening all the time	ohr	morph
+Only Morph can do that	frei	-
+Nur noch fünf Minuten	frei	-
+Schalte auf Medium Effort	denken	medium
+Switch to Medium Effort	denken	medium
+Effort on Medium	denken	medium
+Wechsle auf hohen Effort	denken	high
+Stell Effort auf Marx	denken	max
+Schreib einen Text über Marx	frei	-
+Schalte auf Marx	frei	-
+Wisch die Tafel ab	wischen	-
+Tafel weg	wischen	-
+Tafel sauber machen	wischen	-
+Mach die Tafel leer	wischen	-
+Alles weg	wischen	-
+Wipe the board clean	wischen	-
+Wisch die Tafel ab und zeichne ein Auto	frei	-
+Nimm das Diagramm weg	frei	-
+Alles weg ausser dem Kreis	frei	-
+Lösch alles	frei	-
+Tafel Schokolade	frei	-
+Wie viel Kontingent habe ich noch?	kontingent	-
+Wie viel vom Abo habe ich schon verbraucht?	kontingent	-
+Wann erneuert sich mein Kontingent?	kontingent	-
+Wie viel hast du heute gebraucht?	kontingent	-
+How much quota is left?	kontingent	-
+What's my quota?	kontingent	-
+When does my quota reset?	kontingent	-
+Was ist das Limit?	frei	-
+Wie viel Strom habe ich verbraucht?	frei	-
+How much is the plan?	frei	-

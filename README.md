@@ -42,7 +42,7 @@ What it does:
 
 - **Sees and acts:** clicks, types, scrolls, opens programs and websites, arranges windows.
 - **Shows and draws:** points at things on your screen, circles them and explains them.
-- **Board:** formulas (LaTeX), matrices, graphs, tables, lists, bar charts, timelines, diagrams, sketches and code, on a dark board over your screen. It looks for free space itself, or you say "Board bottom right" or "Make the board smaller", also in the middle of an explanation.
+- **Board:** formulas (LaTeX), matrices, graphs, tables, lists, bar charts, timelines, diagrams, sketches, 3D models that turn, open up and let you fly to a part, and code, on a dark board over your screen. It looks for free space itself, or you say "Board bottom right" or "Make the board smaller", also in the middle of an explanation.
 - **Teacher mode (experimental):** ask "How does a heat pump work?" and it explains step by step, one spoken sentence per step while the drawing appears. At the end it asks you a question.
 - **Shows you how (experimental):** "Show me how to export a PDF" marks the place, waits until you clicked there yourself, and glides on to the next one.
 - **Marks that stay put (experimental):** a mark on your screen moves along with its window, hides while covered and fades when Morph is no longer sure of the place.
@@ -52,7 +52,7 @@ What it does:
 - **Long tasks (experimental):** "Long task: sort my downloads by subject" keeps going until everything is done or a [limit](docs/configuration.md#dauer-long-tasks) is reached. Whatever needs your approval still waits for your yes.
 - **Persistent mode (experimental):** after "Persistent mode on", every request you make with push-to-talk or by typing runs until it is done, with no limit on time or cost per task (your daily and monthly API limits still apply). The figure turns violet. For a single request, just say "keep trying until you find it".
 - **Folder mode (experimental):** "Folder mode Linear Algebra" answers from that folder only, in its terms and notation, and names file and page.
-- **Learns workflows (experimental):** say "Watch me: file an invoice", show it, say "done". Later: "Run the workflow file an invoice for October".
+- **Learns workflows (experimental):** say "Watch me: file an invoice", show it, say "done". Later: "Run the workflow file an invoice for October". It talks you through it first, and one yes with push-to-talk covers [what you agreed on](docs/safety.md#workflows-and-habits).
 - **Habits (experimental):** "From now on always answer in one sentence".
 - **Connects to a Claude chat (experimental):** with push-to-talk, "Connect to the chat", and it knows what your Claude Code chat knows. "Ask the chat how far it is" talks to it. After `uv run dirigent connect`, a chat can also [speak and listen through Morph](docs/usage.md#connect-to-a-claude-chat).
 - **Everyday things (experimental):** what you say during a task is done afterwards, a card can be approved in your own words ("yes, do it"), Morph answers questions about itself, and "Voice off" mutes it ([details](docs/usage.md#while-it-works-and-between-requests)).
@@ -86,6 +86,7 @@ Morph controls your mouse and keyboard. Read [what protects you and what does no
 | [Video mode](docs/video-mode.md) | recording Morph with OBS |
 | [Speed](docs/speed.md) | why it is fast, how to measure it |
 | [Known limits](docs/known-limits.md) | what is weak or untested |
+| [What is new](docs/changelog.md) | the versions and what they brought |
 | [Third-party licenses](docs/licenses.md) | packages and models |
 
 ## License

@@ -1,6 +1,7 @@
 """Lücken aus zwei Gegenprüfungen vom 21.12.: Countdown und Mausbewegung, Weckwort und Einstellungen, Einfügen und Verlauf der
 Zwischenablage, Passwort- und Kartenfelder, Adresszeile, verkleidete Knöpfe, Löschen, Terminals, eigenes Netz im Schwarm, SVG,
 Protokoll, zweites Konto. Jeder Test hier war ohne die Behebung rot."""
+import contextlib
 import queue
 import sys
 import threading
@@ -18,6 +19,7 @@ import test_ohne_schluessel as tos  # noqa: E402
 import test_weckwort_countdown as twc  # noqa: E402
 from dirigent import ablage, bild, konfig, texte, weiche, windows  # noqa: E402
 from dirigent import schwarm as sw  # noqa: E402
+from dirigent import werkzeuge as werkzeugmodul  # noqa: E402
 from dirigent.freigabe import Freigabe  # noqa: E402
 from dirigent.pfoertner import ERLAUBT, FRAGEN, VERBOTEN, Lage, gesperrt, pruefe  # noqa: E402
 from dirigent.protokoll import Protokoll  # noqa: E402
@@ -57,7 +59,7 @@ class EchteHand(windows.Hand):
 
 def werkzeuge_mit_hand(countdown_s=1.0, antwort_nach=None):
     hand, h, stopp, b, m = EchteHand(), at.Haende(), threading.Event(), at.Buehne(), at.Mund()
-    h.uebernommen, h.loslassen, h.maus_merken = hand.uebernommen, hand.loslassen, hand.maus_merken
+    h.uebernommen, h.loslassen, h.maus_merken, h.bewegt_vor = hand.uebernommen, hand.loslassen, hand.maus_merken, hand.bewegt_vor
     f = Freigabe(b, m, queue.Queue(), lambda: False, stopp, 1, 1, Protokoll(None), countdown_s=countdown_s)
     w = Werkzeuge(h, at.Augen(), b, m, f, R, Protokoll(None), stopp)
     w.gehirn = lambda: (OPUS, "api")
@@ -85,13 +87,116 @@ def test_ohne_bewegung_laeuft_der_countdown_ab_und_zittern_zaehlt_nicht():
     assert h.taten() == [("taste", "ctrl+Return", 1)]
 
 
-def test_maus_haelt_nach_dem_ersten_tippen_an():
+@pytest.fixture
+def schnell(monkeypatch):
+    for name, s in (("MAUS_RUHE_S", 0.2), ("MAUS_WARTE_S", 1.0), ("MAUS_GEDULD_S", 1.0)):
+        monkeypatch.setattr(werkzeugmodul, name, s, raising=False)
+
+
+def wandert(hand, sekunden):
+    """Der Nutzer bewegt die Maus so lange."""
+    ende = time.monotonic() + sekunden
+
+    def lauf():
+        while time.monotonic() < ende:
+            hand.ort = (hand.ort[0] + 40, hand.ort[1])
+            time.sleep(0.02)
+    threading.Thread(target=lauf, daemon=True).start()
+    time.sleep(0.05)
+
+
+TIPPE, KLICKE = at.ruf("type", True, text="Welt"), at.ruf("left_click", True, coordinate=[50, 50])
+
+
+@pytest.mark.parametrize("ruf", [TIPPE, KLICKE])
+def test_zwischen_zwei_handlungen_wartet_er_bis_die_maus_ruht(schnell, ruf):
+    """Wunsch vom 22.12.: Solange er nur denkt, bricht eine Bewegung nichts ab. Bis v7 hielt er beim nächsten Schritt an."""
     w, hand, h = werkzeuge_mit_hand()
     hand.loslassen()
     w.runde([at.ruf("type", True, text="Hallo")])
-    hand.ort = (900, 900)
+    wandert(hand, 0.2)
+    t = time.monotonic()
+    assert not w.runde([ruf])[0].get("is_error") and len(h.taten()) == 2
+    assert time.monotonic() - t >= 0.3 and w.mund.gesagt == [] and w.fremdzeit() > 0.2
+
+
+@pytest.mark.parametrize("sekunden, darf", [(1.2, True), (5, False)])
+def test_braucht_er_die_maus_sagt_er_es_und_nimmt_sie_nie_aus_der_hand(schnell, sekunden, darf):
+    w, hand, h = werkzeuge_mit_hand()
+    w.runde([at.ruf("fenster_liste")])
+    hand.bewegt_vor()
+    wandert(hand, sekunden)
+    if darf:
+        assert not w.runde([KLICKE])[0].get("is_error") and len(h.taten()) == 1
+    else:
+        with pytest.raises(Gestoppt, match="Maus"):
+            w.runde([KLICKE])
+        assert h.taten() == []
+    assert w.mund.gesagt == [texte.T("maus.brauche")]
+
+
+@pytest.mark.parametrize("art, ruf", [("tippe", TIPPE), ("klick", KLICKE), ("lage_bei", KLICKE)])
+def test_greift_er_waehrend_einer_handlung_zu_ist_sofort_schluss(art, ruf):
+    """Das bleibt: beim Tippen, beim Klicken, und schon in dem Moment davor."""
+    w, hand, h = werkzeuge_mit_hand()
+    echt = getattr(h, art)
+
+    def zugriff(*a):
+        hand.ort = (900, 900)
+        return echt(*a)
+    setattr(h, art, zugriff)
+    t = time.monotonic()
     with pytest.raises(Gestoppt, match="Maus"):
-        w.runde([at.ruf("type", True, text="Welt")])
+        w.runde([ruf, at.ruf("key", True, text="Return")])
+    assert time.monotonic() - t < 0.5 and [x[0] for x in h.taten()] == (["left_click"] if art == "klick" else [])
+
+
+def test_nach_der_karte_wartet_er_bis_die_hand_von_der_maus_ist(schnell):
+    w, hand, h = werkzeuge_mit_hand()
+    h.fokus = Lage("explorer.exe", "Dokumente", "brief.docx", "listitem")
+    w.freigabe = at.Freigabe(True)
+    w.freigabe.frage = lambda *a: (wandert(hand, 0.2), True)[1]  # er liest sie und bewegt dabei die Maus
+    hand.bewegt_vor()
+    t = time.monotonic()
+    assert not w.runde([at.ruf("key", True, text="Delete")])[0].get("is_error")
+    assert time.monotonic() - t >= 0.3 and h.taten() == [("taste", "Delete", 1)]
+
+
+def test_eigene_bewegung_und_zittern_sind_nie_der_nutzer(monkeypatch):
+    hand = EchteHand()
+    monkeypatch.setattr(hand, "_bewege", lambda x, y: setattr(hand, "ort", (x, y)))
+    assert hand.bewegt_vor() > 1000
+    hand.bewege(700, 300)
+    assert hand.bewegt_vor() > 1000
+    for hand.ort in ((702, 301), (699, 303)):
+        assert hand.bewegt_vor() > 1000
+    hand.ort = (710, 300)
+    assert hand.bewegt_vor() < 0.5
+
+
+@pytest.mark.parametrize("zugriff", [False, True])
+def test_greift_er_beim_ziehen_zu_faellt_nichts(monkeypatch, zugriff):
+    """Bis v7 zog er weiter bis zum Ziel. Jetzt Escape, solange die Taste der Maus noch unten ist: Der Explorer lässt die Datei, wo sie war."""
+    hand, gesendet, schritte = EchteHand(), [], []
+
+    def bewege(x, y):
+        hand.ort = hand.zuletzt = (x, y)
+        schritte.append(x)
+
+    def schlafe(s):
+        if zugriff and len(schritte) == 6:
+            hand.ort = (hand.ort[0], hand.ort[1] + 9)
+    monkeypatch.setattr(hand, "_bewege", bewege)
+    monkeypatch.setattr(windows, "time", N(sleep=schlafe, monotonic=time.monotonic))
+    monkeypatch.setattr(windows, "_sende", gesendet.extend)
+    monkeypatch.setattr(windows, "_maus", lambda f, *a, **k: {2: "ab", 4: "auf"}[f])
+    monkeypatch.setattr(windows, "_taste", lambda c, hoch=False: f"{c}{'-' if hoch else '+'}")
+    with pytest.raises(OSError) if zugriff else contextlib.nullcontext():
+        hand.ziehe(0, 0, 120, 0)
+    assert gesendet == (["ab", "27+", "27-", "auf"] if zugriff else ["ab", "auf"]) and len(schritte) == (6 if zugriff else 13)
+    assert hand.uebernommen() is zugriff
+    hand.loslassen()
+    assert not hand.uebernommen()
 
 
 def test_ohne_tippen_und_klicken_darf_die_maus_sich_bewegen():
@@ -153,9 +258,11 @@ def test_kurz_getippte_pause_taste_haelt_an():
     d.w = N(gedrueckt=lambda t: False, getippt=lambda t: next(tipps, False), vollbild_spiel=lambda: False)
     d.notstopp, d.sprechtaste = lambda: zeilen.append("stopp"), Sprechtaste()
     d.mausweg = N(fertige=lambda: [], unten=False, an=lambda: None, aus=lambda: None)
+    d.hand = N(blick=lambda: gesehen.append(1))
+    gesehen = []
     with pytest.raises(KeyboardInterrupt):
         d._tasten()
-    assert zeilen == ["stopp"]
+    assert zeilen == ["stopp"] and gesehen  # und bei jedem Blick auch auf die Maus
 
 
 # -- Weckwort: was nur mit Sprechtaste, getippt oder im Menü geht ----------------------------------------------------------
@@ -189,7 +296,7 @@ def test_weckwort_schaltet_nie_auf_api_oder_immer(satz, nur_taste):
 def test_einstellungen_und_schliessen_je_nach_einstellung(satz):
     d = weck_dirigent(True)
     d.satz(f"Dirigent, {satz}", False)
-    assert d.befehle == [] and d.auftraege == [] and "Sprechtaste" in d.mund.gesagt[-1]
+    assert d.befehle == [] and d.auftraege == [] and "Soll ich das tun?" in d.mund.gesagt[-1]  # er fragt nach, statt es zu tun
     d.satz(satz, True)
     assert len(d.befehle) + len(d.auftraege) == 1
     d = weck_dirigent(False)  # beim Nutzer: geht weiter über das Weckwort
@@ -658,3 +765,17 @@ def test_neue_texte_auf_englisch():
     assert "push-to-talk key" in texte.T("nur_taste.einstellung", weck="Morph") and "paid API" in texte.T("claude.api")
     assert weiche.nur_mit_taste(weiche.verstehe("Always listen"), False) == "immer"
     assert weiche.nur_mit_taste(weiche.verstehe("Switch to the API"), False) == "immer"
+
+
+@pytest.mark.parametrize("wartet", [False, True])
+@pytest.mark.parametrize("mit_taste", [True, False])
+def test_ein_wunsch_zum_helfer_nur_mit_taste(wartet, mit_taste):
+    """Ohne Taste hält "Nein, nimm den anderen" den Helfer an, wird aber nie ein Auftrag mit den Rechten der Taste."""
+    d = schwarm_dirigent()
+    gemerkt = []
+    d._alltag = N(nachgeholt=False, vormerken=lambda text, taste: gemerkt.append((text, taste)))
+    if wartet:
+        d._auftrag_mit_taste, d.k["ohr"]["modus"] = False, "immer"
+    threading.Timer(0.2, lambda: d.freigabe.saetze.put(("Nein, nimm den anderen", mit_taste, 0))).start()
+    assert d._schwarm_frage("Helfer 1: Klick auf «Senden»", "form.example", "Kontakt") is False
+    assert bool(gemerkt) is mit_taste and all("nimm den anderen" in text and taste for text, taste in gemerkt)

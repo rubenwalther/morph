@@ -91,7 +91,7 @@ def test_wisch_weg_gilt_auch_fuer_das_was_noch_entsteht():
 def test_buehne_kennt_jede_form_und_farbe():
     web = konfig.WURZEL / "dirigent" / "web"
     js, js2, css = ((web / n).read_text(encoding="utf-8") for n in ("tafel.js", "buehne.js", "buehne.css"))
-    assert all(f"async {f}(g, f, still)" in js for f in ("tafel", *INHALT)) and set(FORMEN) > set(INHALT)
+    assert all(f"async {f}(g, f, still" in js + (web / "modell.js").read_text(encoding="utf-8") for f in ("tafel", *INHALT)) and set(FORMEN) > set(INHALT)
     assert all(f"#tafel .f-{f} " in css for f in FARBEN) and "innerHTML" not in js + js2
 
 

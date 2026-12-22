@@ -176,6 +176,59 @@ function formel(baum, m) {  // -> { w, auf, ab, zug: [{ t, x, y, s } oder { p: P
   return aus;
 }
 
+// Worauf eine Bezugslinie zeigen darf: die Mitte einer Linie, nicht ihre Enden. Von einem winzigen Strich bliebe so nichts übrig, dann zeigt sie auf seine Mitte
+const mittleres = (punkte, mitte) => { const l = punkte.filter((_, i) => i >= punkte.length * .15 && i <= punkte.length * .85); return l.length ? l : [mitte]; };
+// Wörter einer Skizze, zuletzt und alle zusammen: jedes dorthin, wo keine Linie und kein anderes Wort liegt. Ist es beim Teil zu eng, rückt es
+// weg und zeigt mit einer Bezugslinie auf sein Teil, wie in einer technischen Zeichnung.
+async function beschrifte(woerter, hin, flaechen, m, oben, gr, still) {
+  gr = Math.max(gr * klemme(1.3 - .045 * woerter.length, .72, 1), Math.min(gr, 12 * gross()));
+  const trifft = (a, b, luft = 0) => Math.abs(a.x - b.x) < (a.bt + b.bt) / 2 + 3 + luft && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + luft / 2;
+  const quert = (a, b, w) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6); for (let i = 1; i < n; i++) if (Math.abs(a[0] + (b[0] - a[0]) * i / n - w.x) < w.bt / 2 + 3 && Math.abs(a[1] + (b[1] - a[1]) * i / n - w.y) < w.h / 2) return true; return false; };
+  const seite3 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), kreuzt = (a, b, c, d) => seite3(a, b, c) * seite3(a, b, d) < 0 && seite3(c, d, a) * seite3(c, d, b) < 0;
+  for (const w of woerter) {
+    w.el = schrift(w.c, w.t.text, 'bunt hof'); const bt1 = breit(w.el) * gr, q = w.kasten;
+    // Ein Wort gehört in seinen Kasten: lieber kleiner darin als gross daneben (dort hielte man es für das Wort des Nachbarn)
+    // Steckt in einem Teil schon etwas (der Kern in der Zelle), gehört sein Name nicht in die Mitte: er meinte sonst das, was dort liegt
+    const voll = w.drin && (hin.some((p, i) => (i < w.von || i >= w.bis) && w.drin(p)) || woerter.some(v => v.frei && w.drin(v.orte[0]))); if (voll) { if (!q) w.orte = w.orte.slice(1); w.anker = q ? hin.slice(w.von, w.bis) : w.anker.slice(1); }
+    const passt = q ? Math.min(1, w.innen / bt1, .86 * (q.u - q.o) / (1.15 * gr)) : 1; w.mal = q && passt < 1 && passt * gr >= Math.max(12 * gross(), .4 * gr) ? passt : 1;
+    const drin = q && (w.mal < 1 || passt === 1), bt = w.bt = bt1 * w.mal, h = w.h = 1.15 * gr * w.mal;
+    w.nah = w.frei ? [[0, 0, 0], [0, -1, .5], [0, 1, .5], [.6, 0, 1], [-.6, 0, 1]].map(([dx, dy, p]) => [w.orte[0][0] + dx * bt, w.orte[0][1] + dy * h, p])
+      : [...(q ? drin ? [...(voll ? [] : [[...w.mitte, -3]]), ...(q.eckig ? [[q.l + bt / 2 + .4 * gr, q.o + .72 * h, -2], [w.mitte[0], q.o + .72 * h, -1.9], [q.r - bt / 2 - .4 * gr, q.o + .72 * h, -1.8], [q.l + bt / 2 + .4 * gr, q.u - .72 * h, -1.7], [w.mitte[0], q.u - .72 * h, -1.6], [q.l + bt / 2 + .4 * gr, w.mitte[1], -1.5], [q.r - bt / 2 - .4 * gr, w.mitte[1], -1.4]] : [])] : [] : bt < w.innen && !voll ? [[...w.mitte, -3]] : []), ...w.orte.flatMap((q, n) => [[0, -1], [0, 1], [1, 0], [-1, 0], [.8, -.9], [-.8, -.9], [.8, .9], [-.8, .9]].flatMap(([dx, dy]) => [1, 1.7].map(v => [q[0] + dx * (bt / 2 + .5 * gr * v), q[1] + dy * h * .85 * v, n * .6 + v])))];
+  }
+  const suche = (w, andere, weit) => {
+    let best = null; const { bt, h, kasten: q } = w;
+    const pruefe = (px, py, preis, faden) => {
+      const o = { x: klemme(px, m.l + bt / 2 + 2, m.r - bt / 2 - 2), y: klemme(py, oben + h / 2, m.u - h / 2), bt, h };
+      let k = preis + Math.hypot(o.x - px, o.y - py) / gr;
+      if (faden) {
+        const [zx, zy] = w.anker.reduce((a, b) => Math.hypot(b[0] - o.x, b[1] - o.y) < Math.hypot(a[0] - o.x, a[1] - o.y) ? b : a), dx = zx - o.x, dy = zy - o.y;
+        const von = Math.abs(dy) > h / 2 + .25 * gr && Math.abs(dx) < bt / 2 + gr ? [o.x + klemme(dx, -bt * .4, bt * .4), o.y + Math.sign(dy) * (h / 2 + 1)] : [o.x + Math.sign(dx) * (bt / 2 + .22 * gr), o.y], lang = Math.hypot(zx - von[0], zy - von[1]);
+        if (lang < .5 * gr || Math.abs(dx) < bt / 2 && Math.abs(dy) < h / 2) return; o.faden = [von, [zx, zy]];
+        k += 2 + .28 * lang / gr;
+      }
+      const schon = best ? best.k : Infinity; let eng = 0; const stoss = v => { k += v; eng += v; };  // k wächst nur: Wer schon schlechter ist, wird nicht zu Ende gerechnet
+      for (const a of andere) { if (k >= schon) return; if (trifft(a, o)) stoss(30); }
+      for (const a of andere) { if (k >= schon) return; if (a.faden) { if (o.faden && kreuzt(...o.faden, ...a.faden)) stoss(14); if (quert(...a.faden, o)) stoss(14); } if (o.faden && quert(...o.faden, a)) stoss(25); }
+      if (k >= schon) return;
+      for (const [a, b] of hin) if (Math.abs(a - o.x) < bt / 2 + (q ? 1 : 3) && Math.abs(b - o.y) < h * .52) { stoss(1.6); if (k >= schon) return; }
+      if (!w.frei) for (const f of flaechen) if (f !== q && !(q && f.l <= q.l + 2 && f.o <= q.o + 2 && f.r >= q.r - 2 && f.u >= q.u - 2) && o.x + bt / 2 > f.l && o.x - bt / 2 < f.r && o.y + h / 2 > f.o && o.y - h / 2 < f.u) k += 9;
+      if (!best || k < best.k) best = { ...o, k, eng };
+    };
+    for (const [x, y, p] of w.nah) pruefe(x, y, p);
+    if (weit && best.eng > 3) for (let y = oben + h / 2; y <= m.u - h / 2 + 1; y += h * .8) for (let i = 0; i <= 16; i++) pruefe(m.l + bt / 2 + 2 + (m.r - m.l - bt - 4) * i / 16, y, 0, true);
+    return best;
+  };
+  const fertig = []; for (const w of woerter) fertig.push(w.ort = suche(w, fertig));
+  const bis = performance.now() + 500;  // solange er sucht, steht die ganze Bühne: bei sehr dichten Skizzen lieber etwas enger als länger
+  for (let runde = 0; runde < 4 && woerter.some(w => w.ort.eng > 3); runde++)  // die Engsten zuerst: wer ausweicht, macht den anderen Platz
+    for (const w of [...woerter].sort((a, b) => b.ort.k - a.ort.k)) if (performance.now() < bis) w.ort = suche(w, woerter.filter(v => v !== w).map(v => v.ort), true);
+  for (const w of woerter) {
+    const { x, y, faden } = w.ort;
+    if (faden) { const [a, b] = faden; await ziehe(w.c, `M${a[0].toFixed(1)},${a[1].toFixed(1)}L${b[0].toFixed(1)},${b[1].toFixed(1)}`, still, 70, 'bezug'); el('circle', { class: 'ziel', cx: b[0], cy: b[1], r: Math.max(3.4, .17 * gr) }, w.c); w.c.append(w.el); }
+    stelleText(w.el, x, y, gr * w.mal, 'middle', m.r - m.l); await schreibe(w.el, still, eile(w.t.text.length, 9, 60, 170));
+  }
+}
+
 const TAFEL = {
   async tafel(g, f, still) {
     if (!f.text) return;
@@ -337,12 +390,13 @@ const TAFEL = {
     const linie = (a, b) => { const n = Math.max(2, Math.hypot(b[0] - a[0], b[1] - a[1]) / 9); for (let i = 0; i <= n; i++) hin.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
     const grund = (c, d) => { const p = el('path', { class: 'grund', d }, c); if (!ruhig && !still()) p.animate([{ opacity: 0 }, {}], { duration: 300 }); };
     for (const t of f.teile) {
-      const c = el('g', { class: 'f-' + (t.farbe || f.farbe || 'mint') }, g), p = t.punkte.map(P), a = p[0], b = p.at(-1), r = t.r * mal; let mitte = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], innen = 0;
+      const c = el('g', { class: 'f-' + (t.farbe || f.farbe || 'mint') }, g), p = t.punkte.map(P), a = p[0], b = p.at(-1), r = t.r * mal, von = hin.length; let mitte = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], innen = 0;
       const strich = async (d, dauer) => { for (const s of await ziehe(c, d, still, dauer)) if (t.gestrichelt) { s.classList.add('gestrichelt'); s.style.strokeDasharray = ''; } };
-      if (t.art === 'text') { woerter.push({ t, c, frei: true, orte: [a] }); continue; }
+      if (t.art === 'text') { woerter.push({ t, c, frei: true, orte: [a], anker: [a] }); continue; }
       if (t.art === 'punkt') { for (const q of p) { el('circle', { class: 'scheibe', cx: q[0], cy: q[1], r: .24 * gr }, c); hin.push(q); fuehre(...q, still); await ablauf(60, still, () => {}); } mitte = a; }
       if (t.art === 'linie' || t.art === 'pfeil') {
-        await strich(p.length > 3 ? glatt(p) : 'M' + p.map(S).join('L'), 170); p.slice(1).forEach((q, i) => linie(p[i], q));
+        await strich(p.length > 3 ? glatt(p) : 'M' + p.map(S).join('L'), 170);
+        if (p.length > 3) { const w = c.querySelector('path'), l = w.getTotalLength(); for (let d = 0; d <= l; d += 9) { const q = w.getPointAtLength(d); hin.push([q.x, q.y]); } } else p.slice(1).forEach((q, i) => linie(p[i], q));
         if (t.art === 'pfeil') { const v = p.at(-2); await ziehe(c, spitzeVon(...b, Math.atan2(b[1] - v[1], b[0] - v[0]), .62 * gr), still, 50); }
         if (p.length > 2) mitte = p[Math.floor(p.length / 2)];
       }
@@ -351,25 +405,11 @@ const TAFEL = {
       if (t.art === 'rechteck' || t.art === 'vieleck') {
         const e = t.art === 'vieleck' ? p : [a, [b[0], a[1]], b, [a[0], b[1]]], d = 'M' + e.map(S).join('L') + 'Z'; if (t.gefuellt) grund(c, d); await strich(d, 240); e.forEach((q, i) => linie(q, e[(i + 1) % e.length]));
         mitte = [e.reduce((s, q) => s + q[0], 0) / e.length, e.reduce((s, q) => s + q[1], 0) / e.length]; const xs = e.map(q => q[0]), ys = e.map(q => q[1]); innen = (Math.max(...xs) - Math.min(...xs)) * (t.art === 'vieleck' && e.length === 3 ? .5 : .84); const kasten = { l: Math.min(...xs), o: Math.min(...ys), r: Math.max(...xs), u: Math.max(...ys), eckig: t.art === 'rechteck' }; flaechen.push(kasten);
-        if (t.text) woerter.push({ t, c, innen, mitte, kasten, orte: [mitte, [(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys)], [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...ys)], [Math.min(...xs), mitte[1]], [Math.max(...xs), mitte[1]]] }); continue;
+        if (t.text) woerter.push({ t, c, innen, mitte, kasten, von, bis: hin.length, drin: ([x, y]) => x > kasten.l + 2 && x < kasten.r - 2 && y > kasten.o + 2 && y < kasten.u - 2, anker: [mitte], orte: [mitte, [(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys)], [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...ys)], [Math.min(...xs), mitte[1]], [Math.max(...xs), mitte[1]]] }); continue;
       }
-      if (t.text) woerter.push({ t, c, innen, mitte, orte: t.art === 'kreis' ? [a, [a[0], a[1] - r], [a[0], a[1] + r], [a[0] + r, a[1]], [a[0] - r, a[1]]] : [mitte, [mitte[0] * .5 + b[0] * .5, mitte[1] * .5 + b[1] * .5], [mitte[0] * .5 + a[0] * .5, mitte[1] * .5 + a[1] * .5]] });
+      if (t.text) woerter.push({ t, c, innen, mitte, von, bis: hin.length, drin: t.art === 'kreis' && (([x, y]) => { const w = t.winkel * Math.PI / 180, dx = x - a[0], dy = y - a[1]; return Math.hypot((dx * Math.cos(w) + dy * Math.sin(w)) / r, (dy * Math.cos(w) - dx * Math.sin(w)) / (t.r2 * mal)) < .97; }), anker: t.art === 'punkt' ? [a] : t.art === 'kreis' ? [a, ...hin.slice(von)] : mittleres(hin.slice(von), mitte), orte: t.art === 'kreis' ? [a, [a[0], a[1] - r], [a[0], a[1] + r], [a[0] + r, a[1]], [a[0] - r, a[1]]] : [mitte, [mitte[0] * .5 + b[0] * .5, mitte[1] * .5 + b[1] * .5], [mitte[0] * .5 + a[0] * .5, mitte[1] * .5 + a[1] * .5]] });
     }
-    const vergeben = [];
-    for (const w of woerter) {  // zuletzt die Wörter: jedes dorthin, wo keine Linie und kein anderes Wort liegt
-      const t = schrift(w.c, w.t.text, 'bunt hof'), bt1 = breit(t) * gr, q = w.kasten; let best = null, wenig = Infinity;
-      // Ein Wort gehört in seinen Kasten: lieber kleiner darin als gross daneben (dort hielte man es für das Wort des Nachbarn)
-      const passt = q ? Math.min(1, w.innen / bt1, .86 * (q.u - q.o) / (1.15 * gr)) : 1, mal = q && passt < 1 && passt * gr >= Math.max(12 * gross(), .4 * gr) ? passt : 1, drin = q && (mal < 1 || passt === 1), bt = bt1 * mal, h = 1.15 * gr * mal;
-      const fremd = (x, y) => flaechen.filter(k => k !== q && !(q && k.l <= q.l + 2 && k.o <= q.o + 2 && k.r >= q.r - 2 && k.u >= q.u - 2) && x + bt / 2 > k.l && x - bt / 2 < k.r && y + h / 2 > k.o && y - h / 2 < k.u).length;
-      const kandidaten = w.frei ? [[0, 0, 0], [0, -1, .5], [0, 1, .5], [.6, 0, 1], [-.6, 0, 1]].map(([dx, dy, p]) => [w.orte[0][0] + dx * bt, w.orte[0][1] + dy * h, p])
-        : [...(q ? drin ? [[...w.mitte, -3], ...(q.eckig ? [[q.l + bt / 2 + .4 * gr, q.o + .72 * h, -2], [w.mitte[0], q.o + .72 * h, -1.9], [q.r - bt / 2 - .4 * gr, q.o + .72 * h, -1.8], [q.l + bt / 2 + .4 * gr, q.u - .72 * h, -1.7], [w.mitte[0], q.u - .72 * h, -1.6], [q.l + bt / 2 + .4 * gr, w.mitte[1], -1.5], [q.r - bt / 2 - .4 * gr, w.mitte[1], -1.4]] : [])] : [] : bt < w.innen ? [[...w.mitte, -3]] : []), ...w.orte.flatMap((q, n) => [[0, -1], [0, 1], [1, 0], [-1, 0], [.8, -.9], [-.8, -.9], [.8, .9], [-.8, .9]].flatMap(([dx, dy]) => [1, 1.7].map(v => [q[0] + dx * (bt / 2 + .5 * gr * v), q[1] + dy * h * .85 * v, n * .6 + v])))];
-      for (const [px, py, preis] of kandidaten) {
-        const x = klemme(px, m.l + bt / 2 + 2, m.r - bt / 2 - 2), y = klemme(py, oben + h / 2, m.u - h / 2);
-        const k = preis + Math.hypot(x - px, y - py) / gr + 1.6 * hin.filter(([a, b]) => Math.abs(a - x) < bt / 2 + (q ? 1 : 3) && Math.abs(b - y) < h * .52).length + 30 * vergeben.filter(v => Math.abs(v[0] - x) < (v[2] + bt) / 2 + 3 && Math.abs(v[1] - y) < (v[3] + h) / 2).length + (w.frei ? 0 : 9 * fremd(x, y));
-        if (k < wenig) { wenig = k; best = [x, y]; }
-      }
-      vergeben.push([...best, bt, h]); stelleText(t, ...best, gr * mal, 'middle', m.r - m.l); await schreibe(t, still, eile(w.t.text.length, 9, 60, 170));
-    }
+    await beschrifte(woerter, hin, flaechen, m, oben, gr, still);
   },
   async matrixprodukt(g, f, still) {
     g.stellen = {};
@@ -464,6 +504,12 @@ function legeBrett(r, still) {
   const fertig = ablauf(520, still, t => setzen(t < 1 ? 1 - Math.exp(-7.5 * t) * (Math.cos(8 * t) + .75 * Math.sin(8 * t)) : 1));
   return [k, fertig];
 }
+async function waechst(k, r, still) {  // ein stehendes Brett wird grösser, wenn das Geänderte darauf mehr Platz braucht
+  const von = [+k.dataset.l, +k.dataset.o, +k.dataset.r, +k.dataset.u], bis = [Math.max(Math.min(von[0], r.l - 16), 4), Math.max(Math.min(von[1], r.o - 16), 4), Math.min(Math.max(von[2], r.r + 16), innerWidth - 4), Math.min(Math.max(von[3], r.u + 16), innerHeight - 4)];
+  if (k.classList.contains('weg') || bis.every((v, i) => Math.abs(v - von[i]) < 1)) return;
+  ['l', 'o', 'r', 'u'].forEach((n, i) => { k.dataset[n] = bis[i]; });
+  await ablauf(260, still, t => { const e = 1 - (1 - t) ** 3, [l, o, re, u] = von.map((v, i) => v + (bis[i] - v) * e); Object.assign(k.style, { left: l + 'px', top: o + 'px', width: re - l + 'px', height: u - o + 'px' }); });
+}
 const bretter = () => [...document.querySelectorAll('.brett:not(.weg):not(.fremd)')].map(k => ({ k, l: +k.dataset.l, o: +k.dataset.o, r: +k.dataset.r, u: +k.dataset.u }));
 function platten(formen) {
   // Eine Platte je Gruppe naher Tafel-Formen; was sie berührt (ein Pfeil zwischen zwei Kästen), gehört dazu. Liegt schon eine
@@ -485,7 +531,8 @@ function platten(formen) {
 }
 
 // -- Hervorheben und Unterricht ------------------------------------------------------------------------------------------------
-async function leuchte(g, liste, still, art = '') {  // z2, s1, "2,1", diag oder die id eines Knotens: alles, was sich die Form gemerkt hat
+async function leuchte(g, liste, still, art = '', nah = false) {  // z2, s1, "2,1", diag oder die id eines Knotens: alles, was sich die Form gemerkt hat
+  if (g.modell) return g.modell.hebe(liste, nah);
   for (const h of liste) for (const r of [g.stellen && g.stellen[h]].flat()) {
     if (!r) continue;
     const w = r.rand ? 5 : 0, q = el('rect', { class: `marke ${art}${r.rand ? ' rand' : ''}`, x: r.l - w, y: r.o - w, width: r.r - r.l + 2 * w, height: r.u - r.o + 2 * w, rx: Math.min((r.u - r.o) * .24, 12) + w }); if (r.rand) g.append(q); else g.prepend(q); q.style.transformBox = 'fill-box'; q.style.transformOrigin = 'center';
@@ -507,11 +554,12 @@ async function hebe(ziele, k) {
   // Der Lehrer zeigt, wovon er gerade redet: Die Stelle leuchtet, die vorige verblasst
   const l0 = geleert, u0 = lektionGeleert, still = () => k !== kapitel || l0 !== geleert || u0 !== lektionGeleert;
   for (const e of tafel.querySelectorAll('.gehoben')) { e.classList.add('weg'); setTimeout(() => e.remove(), 240); }
+  for (const g of tafel.children) if (g.modell && !(ziele || []).some(z => z.zoom && z.name === g.dataset.name)) g.modell.hebe([]);  // von einem Teil zum nächsten fliegt er direkt
   for (const z of ziele || []) {
     if (l0 !== geleert || u0 !== lektionGeleert) return;
     const g = [...tafel.children].findLast(e => e.dataset.name === z.name && !e.classList.contains('weg')); if (!g) continue;
     g.classList.remove('ruht'); const r = g.getBBox(); if (!still()) fliege(r.x + r.width + 70, r.y + r.height / 2);
-    if (z.hervor && z.hervor.length) await leuchte(g, z.hervor, still, 'gehoben');
+    if (z.hervor && z.hervor.length) await leuchte(g, z.hervor, still, 'gehoben', !!z.zoom);
     else {
       const ring = el('g', { class: 'gehoben ring' }, g), d = g.mehr || 0;
       await ziehe(ring, rund(r.x - 7 - d, r.y - 6 - d, r.x + r.width + 7 + d / 3, r.y + r.height + 6 + d, 13), still, 320);

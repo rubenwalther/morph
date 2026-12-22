@@ -17,7 +17,8 @@ Say anything in your own words. The fixed commands below run without a model, in
 | "discard" / "no" | "verwerfen" / "nein" | discards the draft |
 | push-to-talk + what should be different, "No, write Tuesday instead of Monday" | "Nein, schreib Dienstag statt Montag" | Claude changes it and shows you the new draft |
 | "Wait a second" | "Warte kurz" | the draft stays open; a countdown stops and then waits for your yes |
-| Pause key, Esc twice, "stop", move the mouse | "Stopp" | stops immediately |
+| Pause key, Esc twice, "stop" | "Stopp" | stops immediately, without a word |
+| move the mouse | | stops it while it clicks, drags or types and during a countdown; otherwise it waits for you |
 
 "Yes" or "okay" alone does not send anything. Morph then tells you what is missing.
 
@@ -27,13 +28,15 @@ Experimental. During a task, start with "Morph, ..." or hold push-to-talk. A sen
 
 | You say | In German | What happens |
 |---|---|---|
-| anything, while it is still working | | it does that right after the current request. Up to five sentences wait; for a sixth it says that it did not get through. A few fixed commands, such as cost, notes or questions about Morph, run at once |
-| "Stop, take the other lecture" / push-to-talk + "No, I meant the other one" | "Stopp, nimm die andere Vorlesung" / "Nein, ich meinte die andere" | stops and starts again with what you said |
+| anything, while it is still working | | Claude hears it with its next step: if it is about the current request, that changes at once; if it is something new, it comes right after. When there is no next step, it is done after the current request. Up to five sentences wait; for a sixth it says that it did not get through. Cards for it wait for your yes. A few fixed commands, such as cost, notes or questions about Morph, run at once |
+| "Faster!" / "Hurry up" | "Schneller!" / "Beeil dich" | keeps going, but thinks as little as possible for five minutes and takes the shortest way. Also works right after a request |
+| "Stop, take the other lecture" / "No, I meant the other one" / "Do it differently" | "Stopp, nimm die andere Vorlesung" / "Nein, ich meinte die andere" / "Mach es anders" | stops and starts again with what you said |
 | "Cancel" / "Never mind" | "Abbrechen" / "Vergiss es" | stops, and drops what was waiting |
 | "Keep going" | "Mach weiter" | goes on with the last request, for example after an error |
 | an answer to a question it asked | | for about 12 seconds you need neither the key nor the wake word |
 | "What can you do?", "Can you listen without the key?", "How do I turn on video mode?", "Which model are you using?", "Why do you always ask?" | "Was kannst du alles?", "Kannst du ohne Taste zuhören?", "Wie stelle ich den Videomodus ein?", "Welches Modell nutzt du?", "Warum fragst du immer?" | answers at once, without a model |
-| push-to-talk + "yes", after it offered something or asked for the key | "Ja" | does it, you do not have to repeat the sentence |
+| "Yes, that's what I meant", after it asked "Did you mean ...?" or "Shall I do that?" | "Ja genau, das meinte ich" | does it; for about 12 seconds you need neither the key nor the wake word, but it has to be a clear yes: "okay" or "right" is not enough. What lets it do more than before, like "always listen" or persistent mode, still needs push-to-talk + "yes" |
+| "No" / "No, I meant ..." | "Nein" / "Nein, ich meinte ..." | leaves it, or Claude gets your sentence as you said it / takes the new one |
 | push-to-talk + "Voice off" / "Voice on" | "Stimme aus" / "Stimme an" | turns its voice off or on, and keeps it that way |
 | "Be quiet" | "Sei still" | only stops what it is saying now |
 
@@ -49,22 +52,42 @@ What waited never runs with a countdown, and after ten minutes it asks first. If
 | "Chrome left and VS Code right", "Arrange the windows side by side" | "Chrome links und VS Code rechts", "Ordne die Fenster nebeneinander" | arranges windows |
 | "Work on the left screen" / "... right ..." / "... main screen" / "Follow the mouse" | "Arbeite auf dem linken Bildschirm" | keeps screenshots, overlay, new programs and pages on that screen |
 | "Read this aloud" | "Lies vor" | reads the selected text aloud |
-| "Wipe that away" | "Wisch weg" | removes all drawings; notes stay |
+| "Wipe that away", "Clear the board" | "Wisch weg", "Alles weg" | removes all drawings; notes stay. If you ask for more ("Wipe the board and draw a car"), Claude does it |
 | "Board bottom right" / "Make the board smaller" / "Board anywhere" | "Tafel unten rechts" / "Tafel kleiner" / "Tafel wo Platz ist" | moves or resizes the board, also in the middle of an explanation; the next boards go there too, until "Board anywhere" or a restart |
 | "Hide my notes" / "Show my notes" | "Merkzettel weg" / "Merkzettel zeigen" | hides or shows your notes, nothing is lost |
 | "Delete my notes" / "Bring back my note" | "Merkzettel löschen", "Einkaufszettel löschen" / "Hol den Zettel zurück" | puts notes away or restores the last one; works without a model, so also when your quota is used up |
 
 A browser window on another screen is not moved: pages open in a new browser window on the chosen screen, or as a tab if the browser already has a window there.
 
-Ask it to draw something and it uses a board: flow charts, cycles and trees, message exchanges, tables, lists, bar and ring charts, timelines, sketches, graphs, formulas (LaTeX, including the ugly ones), matrices, code and arrays. Claude decides what fits; Morph does the layout and the math and looks for a quiet spot on your screen. For example: "Draw the water cycle", "Compare bike, train and car for my commute", "Draw one Newton step for x squared minus 2".
+Ask it to draw something and it uses a board: flow charts, cycles and trees, message exchanges, tables, lists, bar and ring charts, timelines, sketches, 3D models, graphs, formulas (LaTeX, including the ugly ones), matrices, code and arrays. Claude decides what fits; Morph does the layout and the math and looks for a quiet spot on your screen. For example: "Draw the water cycle", "Compare bike, train and car for my commute", "Draw one Newton step for x squared minus 2".
+
+**3D models:** "Show me how a jet engine is built", "Draw a water molecule in 3D", "Cut the Earth open", "Take a ball bearing apart". Claude builds it from simple solids, Morph draws, turns and labels it. While it stands, these work at once and without Claude, with push-to-talk or "Morph, ...":
+
+| You say | In German | What happens |
+|---|---|---|
+| "Turn it around" | "Dreh es" | one full turn |
+| "Turn it slower" / "Turn it much faster" / "Turn it at normal speed" | "Dreh es langsamer" / "Dreh es viel schneller" / "Dreh es normal" | changes the speed, also in the middle of a turn, and keeps it for this model. Right after a turn "Slower" is enough |
+| "Cut it open" / "Take it apart" / "Put it back together" | "Schneid es auf" / "Zieh es auseinander" / "Setz es zusammen" | shows the inside / every part on its own / whole again |
+| "From above", "Show it from the side", "From behind" | "Von oben", "Zeig es von der Seite", "Von hinten" | looks at it from there |
+| "Zoom in on the turbine" / "Zoom out" | "Zoom auf die Turbine" / "Zoom raus" | flies to that part and makes what is in front of it see-through / the whole model again |
+
+Ask back about a part, for example "I didn't get the combustion chamber, explain it again", and the model stays up: Claude flies to that part, adds detail to it or changes it, and goes on explaining there. It does not build the thing again. Morph remembers the last 60 models by their title, also after a restart, so "Show me the jet engine again, but with one shaft more" starts from the one it has. With a new title Claude saves the changed one next to the old one. A model has at most 40 parts.
+
+It is a teaching model, not a construction drawing: proportions are Claude's estimate, and there is no export to CAD.
+
+**The board works like a teacher's board:** ask to change, add or take away one thing, and everything else stays: "Make the box red", "Add salt to the list", "Take the arrow away". Follow-up questions like "And why?" keep the board, and an explanation that belongs to it continues there as long as there is room. "Make the yeast red" works at once and without Claude if exactly one thing on the board has that name. A new topic, another task or "Wipe that away" clears it.
 
 **Teacher mode (experimental):** ask it to explain anything, for example "How does a heat pump work?" or "Explain backpropagation to me". It talks you through it step by step and draws each step while it speaks. What it is talking about stays bright, the rest steps back, and a full board turns to a new page. It ends with a question so you can check whether you got it. It can be wrong like any language model: check numbers and facts that matter. The board stays for about five minutes, so you can answer or ask back. "Stop" ends it at once, "Wipe that away" clears the board.
+
+**Talk over it whenever you like.** Hold push-to-talk (or say "Morph, ...") and it goes quiet in the middle of the sentence. With the wake word this happens as soon as it recognizes its name in what you are saying (only with speech recognition on the graphics card, otherwise after your sentence). While you are speaking to it, it does not start a new sentence either: the text already appears, the voice waits. What you say next replaces the explanation, the board stays, and Claude knows which step you interrupted. "Go on" ("Mach weiter") makes it say that sentence again and continue. A short tap without a word just ends the explanation.
+
+**Try things out in between.** "Turn it around", "Cut it open", "Zoom in on the turbine", "Make the shaft red" or "Board smaller" during a lesson: it stays at this step and leaves the board to you. Say "Go on" ("Weiter") when you are done. After eight quiet seconds it asks once, and a "yes" without the key is enough. After two more minutes without an answer the lesson ends and the board stays.
 
 **Marks on the screen (experimental):** when Morph points at several places one after another, one mark travels from place to place and changes its shape on the way. A mark belongs to the window under it, and to the button or field if Windows reports it. Move the window and the mark goes along. If the window is covered, the mark hides and comes back once the place is free; after half a minute it is gone. If you scroll, resize or switch the tab and Morph can no longer be sure of the place, the mark fades out. "Wipe that away" or "stop" removes all marks.
 
 **Notes:** "Write down milk and bread", then later "add eggs", "tick off the milk" or "take off number two". A note stays at the top right across requests and restarts until you ask to remove it, also when everything on it is ticked off. Up to five notes with 30 entries each. Claude gets the text of your visible notes with every request; of hidden ones it gets only the name and the number of entries.
 
-**Long tasks (experimental, not with the local model):** "Long task: sort my downloads by subject" (German: "Langer Auftrag: ..."), with push-to-talk held or typed. Morph keeps going until everything is done, tries another way when one fails, does not ask questions, and shows its progress on a note. Sending, deleting and everything else that needs your approval still waits for you, always as a card, never as a countdown; what you decline is not asked again. Moving the mouse or "stop" pauses it, "Continue the long task" ("Langer Auftrag weiter") goes on, also after a restart. Limits are under [`[dauer]`](configuration.md#dauer-long-tasks); they do not apply while persistent mode is on.
+**Long tasks (experimental, not with the local model):** "Long task: sort my downloads by subject" (German: "Langer Auftrag: ..."), with push-to-talk held or typed. Morph keeps going until everything is done, tries another way when one fails, does not ask questions, and shows its progress on a note. Sending, deleting and everything else that needs your approval still waits for you, always as a card, never as a countdown; what you decline is not asked again. "Stop" pauses it, moving the mouse only makes it wait, "Continue the long task" ("Langer Auftrag weiter") goes on, also after a restart. Limits are under [`[dauer]`](configuration.md#dauer-long-tasks); they do not apply while persistent mode is on.
 
 You can also circle something with the mouse while you hold push-to-talk and ask "what is this?".
 
@@ -82,7 +105,7 @@ Experimental, not with the local model. Ask in your own words, for example "Show
 
 - "Next", "again", "go back" and "done" work without the key and without the wake word while it runs. Everything else needs one of the two.
 - If you click somewhere else, it says nothing, waits a moment and then looks again from where you are.
-- While it runs, Morph cannot click or type, even if Claude tries. Say "do it for me" (with push-to-talk or "Morph, ...") to end the guide and let it act.
+- While it runs, Morph cannot click or type, even if Claude tries. Say "Do it for me" ("Mach du das") with push-to-talk or "Morph, ..." to let it act; cards still apply.
 - If nothing happens for four minutes, it stops waiting.
 
 ## Persistent mode
@@ -102,7 +125,7 @@ Normally a request ends when Claude stops. In persistent mode Morph starts anoth
 - **You can see it:** the figure flies a figure eight as a line and then stays violet, with color flowing through it, and a label counts the rounds.
 - **It asks as before** when it sends or deletes something. The few steps it takes without a card are listed under [Safety](safety.md#persistent-mode).
 - **It can still give up**, and then says why: after 12 passes without progress, after more than 12 errors in a row, after 500 passes, or at once when waiting does not help (not logged in, no credit, Claude refuses).
-- **Stop it** as always: "stop", the Pause key, Esc twice, or move the mouse. "Continue the long task" picks it up again.
+- **Stop it** as always: "stop", the Pause key or Esc twice. If you need the mouse for a moment, just take it: it waits. "Continue the long task" picks it up again.
 
 ## Folder mode
 
@@ -146,7 +169,9 @@ While Morph watches, a sign on the screen says so and counts the steps. "Stop" a
 | the text in an ordinary field after you changed it (at most 160 characters) | blocked windows, Morph's own windows |
 | what you tell Morph meanwhile, with push-to-talk | scrolling, where you drag something to, pictures of the screen |
 
-Claude turns this into instructions in words and shows the steps on the board. What is different each time (month, file, name) becomes a blank: if you do not say it and it is not on the screen, Morph asks. A workflow is not a macro: no clicks are replayed. Claude looks at the screen, follows the steps and uses quota like any request. Sending and deleting still show a card.
+Claude turns this into instructions in words and shows the steps on the board. What is different each time (month, file, name) becomes a blank: if you do not say it and it is not on the screen, Morph asks. A workflow is not a macro: no clicks are replayed. Claude looks at the screen, follows the steps and uses quota like any request.
+
+**Talked through first, then one yes.** With push-to-talk or typed, "Run the workflow ..." starts with a short run-through: the steps, what it will send or delete, and how it decides. Correct it ("No, only the ones from today") and you get a new one. Hold the key and say "Do it" ("Mach"), and it runs without further cards for exactly what was agreed. At the end it tells you what it sent or deleted. Everything that was not agreed still shows a card ([the limits](safety.md#workflows-and-habits)). With the wake word alone it runs with cards as before.
 
 Teaching, forgetting and bringing back need push-to-talk or typing. Up to 60 workflows with 30 steps each.
 
@@ -203,6 +228,7 @@ It shows exactly what it will write and asks first: once for Claude Code, and se
 
 - What you say with push-to-talk goes to the chat, and the chat answers through Morph's voice. The sign above the figure says which chat is listening.
 - To talk to Morph itself, start with its name ("Morph, open Spotify"), also with the key held. "Stop", "Disconnect from the chat", notes, moving the board, "Wipe that away" and "Go to sleep" go to Morph without the name.
+- If the chat has stopped listening, Morph notices and does what you said itself. If it cannot tell, it asks you first.
 - The chat can also write notes, ask for a screenshot and give Morph a task. For [every screenshot and every task](safety.md#connected-to-a-chat) you see a card.
 
 This is the only way that also works for ordinary chats in the desktop app. Chats in the browser or on the phone cannot be connected. `uv run dirigent connect off` switches it off again.
@@ -227,6 +253,7 @@ This is the only way that also works for ordinary chats in the desktop app. Chat
 | "Switch to the API" / "Use my subscription" / "Go local" | "Schalte auf API" / "Schalte auf Abo" / "Schalte auf lokal" | switches between API, Claude Code and Ollama |
 | "Use the second account" / "Switch to my private account" | "Nimm das Zweitkonto" / "Zurück aufs private Konto" | switches the account (API key or Claude Code folder) |
 | "What did that cost?" | "Was hat das gekostet?" | cost of the last task and of today |
+| "How much quota is left?" | "Wie viel Kontingent habe ich noch?" | how much of the 5-hour window and of the week is used and when each renews, as of the last request on your Claude plan; on the API it tells you the cost |
 
 ## Swarm
 
@@ -243,7 +270,7 @@ This is the only way that also works for ordinary chats in the desktop app. Chat
 |---|---|---|
 | "Payment-word block on" / "Payment-word block off" | "Zahlwörter-Sperre an" / "Zahlwörter-Sperre aus" | blocks or frees windows with payment words in the title ([details](safety.md#payment-words)) |
 | "How much memory is free?" | "Wie viel Speicher ist frei?" | free RAM and NVIDIA GPU memory, and how much Morph uses |
-| "Which microphone?" | "Welches Mikrofon?" | says which microphone Morph listens through and which others are there |
+| "Which microphone?" | "Welches Mikrofon?" | says which microphone Morph listens through, which one Windows uses by default if that is a different one, and which others are there. "Which microphone are you using right now?" works too |
 | "Use the new microphone" / "Use the default microphone" | "Nimm das neue Mikrofon" / "Nimm das Standardmikrofon" | switches; by name too ("Nimm das Mikrofon Rode"), and Morph remembers it |
 | "Stopwatch on" / "Stopwatch off" | "Stoppuhr an" / "Stoppuhr aus" | shows the time from the end of your sentence to the first action |
 | "Video mode on" / "Video mode off" | "Videomodus an" / "Videomodus aus" | makes the figure visible in screen recordings, voice off |
@@ -269,7 +296,7 @@ Morph is a drop of dark liquid. While it listens, rings run to its middle and it
 | golden light | the most expensive model (Fable) is chosen |
 | it splits into two drops that circle and meet again | connected to a Claude chat |
 | the line draws a moon, then it stays blue with a small moon | the quota of your Claude plan is used up; it goes back to normal with the next request that works |
-| a somersault | nothing, it is only moving a little; it does that now and then at rest and while it thinks for long |
+| a somersault | it is still thinking; it does that now and then when an answer takes longer |
 
 When Morph clicks, a soft ring spreads where it clicked, and a drag leaves a short trail. If animations are turned off in Windows, the figure does not fly or somersault, marks jump instead of gliding and the ring stands still.
 

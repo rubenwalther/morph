@@ -98,6 +98,23 @@ def test_ins_eigene_wort_gefallen_zaehlt_als_reden(monkeypatch):
     assert o._a is None and o.redet() and list(o.ins_wort) == [o._nr]
 
 
+@pytest.mark.parametrize("eigene, danach, nur_eigene", [(20, 0, True), (20, 10, False), (0, 3, False)])
+def test_mit_taste_im_nachhall_ist_das_eigene_abschicken_kein_ja(eigene, danach, nur_eigene):
+    """Die Karte sagt laut "... und sagen Sie abschicken". Drückt der Nutzer da schon die Taste, hört er sich selbst mit den Rechten der Taste."""
+    o, hoere = horcht()
+    uhr, gedrueckt, aus = [time.monotonic()], [True], []
+    o._uhr, o.taste, o._weiter = lambda: uhr[0], lambda: gedrueckt[0], lambda ton, taste, eigen=False: aus.append(taste)
+    if eigene:
+        o.toent.set()
+        hoere(LAUT, eigene)
+        o.toent.clear()
+        uhr[0] += 1
+    hoere(LAUT, danach)
+    gedrueckt[0] = False
+    hoere(LEISE, 2)
+    assert aus == [True] and (o._nr in o.lange) is nur_eigene and o.begonnen[o._nr] <= uhr[0]
+
+
 def test_die_eigene_stimme_allein_haelt_nichts_auf():
     o, hoere = horcht()
     o.toent.set()
@@ -157,7 +174,8 @@ AUTOSTART = "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup"
 
 @pytest.mark.parametrize("von, nach, geht", [
     ("Downloads", "Desktop", True), ("Desktop/Fotos", "Pictures/2026", True), ("Downloads", "Documents/Steuern", True),
-    ("Downloads", "OneDrive/Dokumente", True), ("OneDrive - Firma/Desktop", "Downloads", True),
+    ("OneDrive/Desktop", "OneDrive/Dokumente", True), ("OneDrive - Firma/Desktop", "Downloads", True),
+    ("Downloads", "OneDrive/Dokumente", False), ("OneDrive/Desktop", "OneDrive - Firma/Dokumente", False),  # das lädt hoch
     ("Downloads", "OneDrive/Dokumente/Team", False), ("OneDrive/Dokumente/Team", "Downloads", False), ("Downloads", "OneDrive/Projekt", False),
     ("Downloads", AUTOSTART, False), ("Downloads", "AppData/Local", False), ("AppData/Local", "Downloads", False), ("Downloads", ".ssh", False),
     ("Downloads", "Documents/.claude", False), ("Downloads", "Projekte", False), ("Projekte", "Downloads", False), ("../usb", "Downloads", False),
@@ -216,6 +234,22 @@ def test_bleibt_der_fokus_unklar_tippt_er_nicht_blind(monkeypatch):
     monkeypatch.setattr(werkzeuge, "FOKUS_MAX_S", 0.2, raising=False)
     e, getippt, w = tippt("Anna\tgeheim")
     assert e["is_error"] and "Nach Tab" in e["content"] and "geheim" in e["content"] and getippt == ["Anna"] and w.freigabe.fragen == []
+
+
+@pytest.mark.parametrize("nach, kommt", [(4, True), (10**6, False)])
+def test_nach_alt_tab_wartet_er_auf_das_andere_fenster(monkeypatch, nach, kommt):
+    """Bis v7 sah er nach 30 ms einmal hin: Der nächste Text wurde am alten Feld geprüft und landete im neuen Fenster."""
+    from dirigent import werkzeuge
+    monkeypatch.setattr(werkzeuge, "WECHSEL_MAX_S", 0.3, raising=False)
+    w, blicke, neu = werk(), [0], Lage("winword.exe", "Brief 2 - Word", "Seite", "document")
+    alt = Lage("winword.exe", "Brief 1 - Word", "Seite", "document")  # heisst gleich, nur das Fenster ist ein anderes
+
+    def fokus():
+        blicke[0] += 1
+        return neu if blicke[0] > nach else alt
+    w.haende.lage_fokus, w.haende.offen = fokus, []
+    assert not w.runde([at.ruf("key", True, text="alt+Tab")])[0].get("is_error")
+    assert w._letztes_feld == (neu if kommt else None) and (fokus() is neu) is kommt
 
 
 def test_ein_langsames_gewoehnliches_feld_und_text_mit_tabs_gehen_ohne_karte():

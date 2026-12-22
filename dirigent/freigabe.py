@@ -15,7 +15,7 @@ import time
 
 from .pfoertner import TERMINALS
 from .texte import T
-from .weiche import aenderung, bremst, fast_ja, freigabe_wort, norm, unklar
+from .weiche import aenderung, bremst, fast_ja, fragt, freigabe_wort, norm, unklar
 
 # In diesen Programmen ist der Inhalt der Karte Code: feste Breite, damit l, I und 1 unterscheidbar bleiben
 EDITOREN = {"code.exe", "cursor.exe", "devenv.exe", "idea64.exe", "webstorm64.exe", "clion64.exe", "pycharm64.exe"}
@@ -164,9 +164,11 @@ class Freigabe:
         return "fast" if fast_ja(text) else ""
 
     def _nein_gesagt(self) -> bool:
-        """Hat er in der Bedenkzeit "nein" oder "warte" gesagt oder getippt, auch mitten im Satz? Auch ohne Taste, es macht nur sicherer."""
+        """Hat er in der Bedenkzeit "nein" oder "warte" gesagt oder getippt, auch mitten im Satz, oder etwas gefragt ("Passt das?")? Auch ohne Taste,
+        es macht nur sicherer."""
         try:
-            return bremst(self.saetze.get_nowait()[0])
+            text = self.saetze.get_nowait()[0]
+            return bremst(text) or fragt(text)
         except queue.Empty:
             return False
 

@@ -42,6 +42,22 @@ def test_fensterwechsel_waehrend_des_lesens_gibt_nichts(monkeypatch):
     assert uia.feld_fokus() is None
 
 
+@pytest.mark.parametrize("wann", ["schon beim Hinsehen", "erst beim Lesen"])
+def test_wird_das_feld_zum_passwortfeld_ist_das_gemerkte_weg(monkeypatch, wann):
+    """Das Auge-Symbol schliesst sich: feld_fokus() gab dann nichts zurück, und der offen gezeigte Wert blieb gemerkt."""
+    offen, zu = _element("Feld", "hunter2"), _element("Feld", "hunter2", passwort=True)
+    if wann == "erst beim Lesen":
+        gefragt = iter([False])
+        zu.Element = type("E", (), {"CurrentIsPassword": property(lambda self: next(gefragt, True))})()
+    a, pc, _ = aufnahme()
+    jetzt = [_element("Feld", "")]
+    _windows(monkeypatch, lambda: jetzt[0])
+    pc.feld = uia.feld_fokus
+    for jetzt[0] in (jetzt[0], offen, zu):
+        a._feld_blick()
+    assert a._feld is None and "hunter2" not in " ".join(a.ende()) and uia.feld_fokus()[1] == ""
+
+
 def _tippe(feld, wert, typ="edit"):
     a, pc, _ = aufnahme()
     lage = Lage("chrome.exe", "Seite", feld, typ)

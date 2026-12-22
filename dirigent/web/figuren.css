@@ -1,4 +1,6 @@
-/* Morph als Flüssigkeit (morph.js, figuren.js): Dann ruht der gezeichnete Tropfen samt Zubehör ganz, der flüssige Körper macht alles selbst */
-#figur.fluessig>:not(dirigent-morph){display:none!important}
+/* Morph als Flüssigkeit (morph.js, figuren.js): Dann ruht der gezeichnete Tropfen samt Zubehör ganz, der flüssige Körper macht alles selbst. Nur die zwei
+   Schilder (Runde im Persistent-Modus, verbundener Chat) gehören nicht zum Körper: Sie bleiben, und zwar vor ihm */
+#figur.fluessig>:not(dirigent-morph,#anlauf,#chatzeichen){display:none!important}
+#figur.fluessig>:is(#anlauf,#chatzeichen){z-index:1}
 #figur dirigent-morph{position:absolute;inset:0;transition:scale 320ms var(--weich)}
 #figur.klein dirigent-morph{scale:.62}

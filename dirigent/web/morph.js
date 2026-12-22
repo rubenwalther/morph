@@ -1,5 +1,5 @@
 // Morph als Flüssigkeit: derselbe Tropfen mit denselben Zuständen wie in dirigent-blob.js, aber sein Körper ist flüssig.
-// Er bleibt fast immer Tropfen. Er zeigt Veränderungen durch Bewegung: Er zieht sich zur Linie und fliegt eine Bahn (geste), dreht sich ab und zu, und im schnellen Flug wird er zum Strich.
+// Er bleibt fast immer Tropfen. Er zeigt Veränderungen durch Bewegung: Er zieht sich zur Linie und fliegt eine Bahn (geste), dreht sich beim langen Denken, und im schnellen Flug wird er zum Strich.
 //   zustand  idle | listening | thinking | speaking | confirm | stopped | error     level  0..1 Lautstärke     stufe  0..5, wie gründlich er denkt
 //   geste(name)  zur Linie werden und eine Bahn fliegen (BAHN)     dreheDich()  ein Purzelbaum     farbe  Name aus FARBEN     fliesst  Farben ziehen langsam durch ihn (persistent)
 //   licht  ein Zeichen aus Licht im Glas: frage | mond | nichts

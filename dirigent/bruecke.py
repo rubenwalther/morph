@@ -30,7 +30,7 @@ KARTEN_MAX, KARTEN_S = 4, 600.0  # so viele Karten "möchte sich verbinden" in d
 SPAETER_S = 600.0  # niemand hat auf die Karte geantwortet: so lange nicht nochmals fragen
 NEIN_MAX = 3  # so viele Nein zu Bildern und Aufträgen eines Chats in dieser Zeit, dann zeigt er dessen Karten eine Weile nicht mehr
 GETRENNT_S = 60.0  # nach "Trenn dich vom Chat" kommt nicht sofort die nächste Karte
-ARBEITET_S = 600.0  # so lange gilt ein Gespräch weiter, während der Chat an einem Satz arbeitet
+ARBEITET_S = 600.0  # so lange gilt ein Gespräch weiter, während der Chat an einem Satz arbeitet; ob er das wirklich tut, sieht chat.py nach (_kommt_an)
 HERZ_S, TOT_S = 5.0, 16.0  # so oft meldet sich die Brücke, solange ihr Chat zuhört; so lange ohne Zeichen gilt er als zu (Windows beendet sie wortlos)
 GRUND_S = 120.0  # so lange erfährt ein Chat noch, dass der Nutzer Stopp gesagt hat; später wäre es ein altes Stopp
 FASSUNGEN = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
@@ -99,6 +99,20 @@ class Postfach:
         while self.hole(0.0) is not None:
             pass
 
+    def liegt(self, satz: str) -> bool:
+        with self._q.mutex:
+            return satz in self._q.queue
+
+    def zurueck(self, satz: str) -> list[str]:
+        """Alles, was noch daliegt, wenn `satz` darunter ist; sonst nichts."""
+        with self._q.mutex:
+            if satz not in self._q.queue:
+                return []
+            alle = list(self._q.queue)
+            self._q.queue.clear()
+            self._q.not_full.notify_all()
+            return alle
+
 
 def _sauber(wert):
     """Ohne unsichtbare Zeichen: Auf der Karte steht genau das, was danach geschieht."""
@@ -145,6 +159,8 @@ class ChatTor:
         self._karten: list[float] = []
         self._sperre, self._tuer, self._handeln = threading.Lock(), threading.Lock(), threading.Lock()  # _handeln: nie zwei Aktionen zugleich
         self._hoerer, self._wer, self._aktiv_bis = "", "", 0.0
+        self._lauscht = False  # läuft gerade ein `hoere`? Dazwischen arbeitet der Chat, oder er ist fertig und hört gar nicht mehr zu
+        self._orte: dict[str, str] = {}  # Chat -> Ordner, in dem Claude Code ihn führt
 
     # -- Gespräch: Ein Chat hört zu -------------------------------------------------------------------------------------------
     def gespraech(self) -> str:
@@ -168,12 +184,29 @@ class ChatTor:
     def lege(self, text: str, mit_taste: bool) -> bool:
         return bool(self.gespraech()) and self.postfach.lege(text, mit_taste)
 
+    def ort(self) -> str:
+        return self._orte.get(self._hoerer, "")
+
+    def arbeitet(self) -> None:
+        """Er ist nachweislich noch am letzten Satz: Das Gespräch gilt weiter."""
+        self._aktiv_bis = max(self._aktiv_bis, time.monotonic() + ARBEITET_S)
+
+    def zurueck(self, satz: str) -> list[str]:
+        """Diesen Satz holt der Chat nicht mehr: Das Gespräch ist vorbei, und alles, was noch daliegt, kommt zurück. Leer, wenn er ihn doch geholt hat
+        oder eben wieder zuhört."""
+        with self._sperre:
+            if self._lauscht or not (saetze := self.postfach.zurueck(satz)):
+                return []
+            self._hoerer, self._wer = "", ""
+            return saetze
+
     def _beende(self, grund: str, chats) -> None:
         with self._sperre:
             for c in chats:
                 self._grund[c] = (grund, time.monotonic())
             self._hoerer, self._wer = "", ""
-        self.postfach.leere()
+        if grund:  # sonst ging der Chat von selbst: Was er nicht mehr geholt hat, nimmt chat.py zurück
+            self.postfach.leere()
 
     def _nimm_grund(self, chat: str) -> str:
         grund, seit = self._grund.pop(chat, ("", 0.0))
@@ -185,20 +218,22 @@ class ChatTor:
         self._beende("stopp", {c for c, t in self._zuletzt.items() if jetzt - t < 60.0} | ({self._hoerer} if self._hoerer else set()))
 
     def trennen(self) -> bool:
-        """"Trenn dich vom Chat": Jeder Chat braucht wieder ein neues Ja. Ein Nein bleibt. True, wenn einer verbunden war."""
-        ja = [c for c, j in self._ja.items() if j]
+        """"Trenn dich vom Chat": Jeder Chat braucht wieder ein neues Ja, und was gerade für einen läuft, hält an. Ein Nein bleibt. True, wenn einer verbunden war."""
+        if self._handelt:
+            self.halt()
+        ja = [c for c, j in list(self._ja.items()) if j]
         self._beende("getrennt", [self._hoerer] if self._hoerer else [])
         for c in ja:
             del self._ja[c]
             self._spaeter[c] = (self.uhr() + GETRENNT_S, S_GRUND["getrennt"])
         return bool(ja)
 
-    def weg(self, chat: str, name: str = "") -> None:
+    def weg(self, chat: str, name: str = "", zu: bool = False) -> None:
         """Der Chat hat abgebrochen oder ist zu: Was der Nutzer jetzt sagt, darf nicht in einem leeren Postfach verschwinden. name: der abgebrochene
-        Aufruf; war es ein Auftrag, hält Morph ihn an."""
+        Aufruf; war es ein Auftrag, hält Morph ihn an. zu: Das Fenster des Chats ist geschlossen, auch dann."""
         if name in ("", "hoere") and chat and chat == self._hoerer:
             self._beende("", [])
-        if name in MIT_KARTE and chat and chat == self._handelt:
+        if (zu or name in MIT_KARTE) and chat and chat == self._handelt:
             self.halt()
 
     def _hoere(self, arg: dict, chat: str, wer: str) -> str:
@@ -210,18 +245,23 @@ class ChatTor:
             if self._hoerer and self._hoerer != chat:
                 self._grund[self._hoerer] = ("anderer", time.monotonic())
             neu, self._hoerer, self._wer, self._aktiv_bis = self._hoerer != chat, chat, wer, time.monotonic() + warte + 10.0
-            self._nr = nr = self._nr + 1  # ein älteres `hoere` desselben Chats (abgebrochen) nimmt ihm so keinen Satz weg
+            self._lauscht, self._nr = True, self._nr + 1
+            nr = self._nr  # ein älteres `hoere` desselben Chats (abgebrochen) nimmt ihm so keinen Satz weg
         if neu:
             self.postfach.leere()  # was für einen anderen gedacht war
         ende = time.monotonic() + warte
-        while time.monotonic() < ende:
-            if self._hoerer != chat or self._nr != nr or self._tot(chat):
-                return S_GRUND[self._nimm_grund(chat)]
-            if (satz := self.postfach.hole(0.05)) is not None:
-                self._leer[chat], self._aktiv_bis = 0, time.monotonic() + ARBEITET_S
-                self._nein.pop(chat, None)  # er ist da und sagt diesem Chat etwas Neues
-                self._spaeter.pop(chat, None)
-                return f"Der Nutzer sagt: {satz}"
+        try:
+            while time.monotonic() < ende:
+                if self._hoerer != chat or self._nr != nr or self._tot(chat):
+                    return S_GRUND[self._nimm_grund(chat)]
+                if (satz := self.postfach.hole(0.05)) is not None:
+                    self._leer[chat], self._aktiv_bis = 0, time.monotonic() + ARBEITET_S
+                    self._nein.pop(chat, None)  # er ist da und sagt diesem Chat etwas Neues
+                    self._spaeter.pop(chat, None)
+                    return f"Der Nutzer sagt: {satz}"
+        finally:
+            with self._sperre:
+                self._lauscht = self._lauscht and self._nr != nr
         return self._nichts_gehoert(chat)
 
     def _nichts_gehoert(self, chat: str) -> str:
@@ -303,8 +343,9 @@ class ChatTor:
             return self._hoere(arg, chat, wer)
         return self._handle(name, arg, chat, wer) if name in MIT_KARTE else self.griffe[name](arg)
 
-    def rufe(self, name, arg, chat: str = "", chatname: str = "") -> dict:
+    def rufe(self, name, arg, chat: str = "", chatname: str = "", ort: str = "") -> dict:
         """Ein Aufruf eines Chats, Ergebnis in der Form von MCP. Wirft nie: Ein Fehler hier darf den Dienst nicht beenden."""
+        self._orte[chat[:64] or "ohne"] = ort
         try:
             aus, fehler = self._tu(name, arg, chat[:64] or "ohne", kurz(chatname, 40) or "Claude"), False
         except Abgelehnt as e:
@@ -327,11 +368,11 @@ def chat_dienst(tor: ChatTor, protokoll=None):
                 return super().antwort(anfrage)
             p = anfrage.get("params") if isinstance(anfrage.get("params"), dict) else {}
             m = p.get("_meta") if isinstance(p.get("_meta"), dict) else {}
-            chat, wer = str(m.get("morph/chat") or ""), str(m.get("morph/name") or "")
+            chat, wer, ort = (str(m.get(f"morph/{n}") or "") for n in ("chat", "name", "ort"))
             if anfrage.get("method") == "tools/call":
-                return {"jsonrpc": "2.0", "id": anfrage["id"], "result": tor.rufe(p.get("name"), p.get("arguments"), chat, wer)}
+                return {"jsonrpc": "2.0", "id": anfrage["id"], "result": tor.rufe(p.get("name"), p.get("arguments"), chat, wer, ort)}
             if anfrage.get("method") in ("morph/weg", "morph/da"):
-                tor.weg(chat, str(p.get("name") or "")) if anfrage["method"] == "morph/weg" else tor.da(chat)
+                tor.weg(chat, str(p.get("name") or ""), zu=not p.get("name")) if anfrage["method"] == "morph/weg" else tor.da(chat)
                 return {"jsonrpc": "2.0", "id": anfrage["id"], "result": {}}
             return super().antwort(anfrage)
 
@@ -388,6 +429,10 @@ class Bruecke:
     def __init__(self, datei: Path, aus, frist_s: float = 1500.0):
         self.datei, self.aus, self.frist_s = datei, aus, frist_s
         self.chat, self.wer = secrets.token_hex(8), ""  # je Prozess, also je Chat, eine Nummer: Daran hängt das Ja des Nutzers
+        try:
+            self.ort = os.getcwd()  # Claude Code startet seine Server im Ordner der Sitzung: Daran erkennt Morph sie in `claude agents` wieder
+        except OSError:
+            self.ort = ""
         self._sperre, self.faeden, self.offen, self.abgebrochen = threading.Lock(), [], {}, set()
         self._herz: threading.Thread | None = None
 
@@ -399,7 +444,7 @@ class Bruecke:
             self.aus.flush()
 
     def _meta(self) -> dict:
-        return {"_meta": {"morph/chat": self.chat, "morph/name": self.wer}}
+        return {"_meta": {"morph/chat": self.chat, "morph/name": self.wer, "morph/ort": self.ort}}
 
     def _ruf(self, kennung, p: dict) -> None:
         try:

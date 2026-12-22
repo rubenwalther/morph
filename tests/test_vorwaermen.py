@@ -288,7 +288,7 @@ def test_verwerfen_und_ende_raeumen_auf(ersatz, tmp_path):
     h.vorwaermen()
     proc = h._warm.proc
     h.ende()
-    assert proc.poll() is not None and not h.dienst.lebt()
+    assert proc.poll() is not None and warte_bis(lambda: not h.dienst.lebt())  # sein Faden braucht einen Augenblick
 
 
 def test_werkzeug_dienst_nicht_erreicht(ersatz, tmp_path):

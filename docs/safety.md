@@ -17,7 +17,7 @@ It shows a draft card for anything that sends, submits, deletes, commits, pushes
 | said while it was still working | waits, because you may have left |
 | swarm helpers | a 1-second countdown with every model while you are there; waits if you have not used push-to-talk or typed for two minutes, if the swarm was started with the wake word, and in the mode "always listen" |
 
-- **Approve:** **hold the push-to-talk key and say "send it"**, tap the push-to-talk key twice, or type `send it` in the console. "Yes, do it", "go ahead", "ja, mach" and "passt" count too, a mere "yes" or "okay" does not. Nothing counts without the key. After approval you have five seconds to cancel, and it checks that the target is still the same.
+- **Approve:** **hold the push-to-talk key and say "send it"**, tap the push-to-talk key twice, or type `send it` in the console. "Yes, do it", "go ahead", "ja, mach" and "passt" count too, a mere "yes" or "okay" does not. A question is never a yes: "Send it?" or "Is that right?" approves nothing and stops a running countdown. Nothing counts without the key. After approval you have five seconds to cancel, and it checks that the target is still the same. The card must already be on the screen when you press the key, and Morph's own voice never counts, even with the key held.
 - **Discard:** say "discard" or "no". What you say after "no" with the key held goes to Claude as a change to the draft, and the new draft is shown again.
 - **Stop a countdown:** Esc, push-to-talk, the Pause key, moving the mouse, or saying so. Any sentence with "no", "not", "don't", "stop", "wrong" or "cancel" in it counts, also without the key. "Wait" alone and every other sentence Morph hears, short or long, turn it into a card that waits for your yes. Only a clear "go on" or "yes, send it" lets it run. For swarm helpers: Esc, push-to-talk or Pause; the mouse stays yours.
 - **It never runs out while you are speaking.** Morph first finishes hearing the sentence, also if you talk over its own voice, and starts counting only when its own voice is silent. If the talking goes on for more than six seconds, the card waits for your yes. The same goes for the five seconds after your approval; approve a second time and it runs even if someone, or a TV, keeps talking. This needs a microphone that is listening; with the voice off, use Esc, push-to-talk or the mouse. If the microphone stops delivering sound (unplugged, asleep), the card waits for your yes.
@@ -51,7 +51,7 @@ Experimental. [Persistent mode](usage.md#persistent-mode) lifts the limits on ti
 | clicks, Enter and typing in the programs you list under `stumme_programme` in `regeln.toml` (default: the HP Prime calculator), until Morph has typed there | the same in every other program that does not tell Windows what its buttons are |
 | text with a Tab in it: Morph types it field by field, waits until Windows names the next field, and the gatekeeper checks every field on its own. If Windows does not name it, Morph stops typing | starting a program from Explorer, terminals, Windows-key shortcuts, web addresses with query parts |
 
-- **Dragging a file from or to anywhere else** (a web page, a mail, a chat, a program icon, the Recycle Bin, a shared or cloud folder, a USB stick, AppData and Startup, hidden folders, Morph's own folder, any other folder) still shows a card. If OneDrive holds your Desktop, Documents or Pictures, those folders themselves count, but folders inside them ask, because Windows does not say whether one is shared.
+- **Dragging a file from or to anywhere else** (a web page, a mail, a chat, a program icon, the Recycle Bin, a shared or cloud folder, a USB stick, AppData and Startup, hidden folders, Morph's own folder, any other folder) still shows a card. So does everything that goes from your PC into OneDrive, because that is an upload. If OneDrive holds your Desktop, Documents or Pictures, those folders themselves count, but folders inside them ask, because Windows does not say whether one is shared.
 - **The risk:** in a program on that list Morph cannot know what a button does, so it could also press one that deletes something. Add only programs in which that would not hurt.
 - **Turning it on** needs push-to-talk, typing or the tray menu. "Keep trying until you find it" works only with push-to-talk or typed. Turning it off always works and also ends it for the running task: no new round starts. Without the key it goes off for the running task only, and the setting stays, so a video cannot change it.
 - **Once it is on, it applies to every request with push-to-talk or typed.** A sentence without the key (wake word or "always listen") stays an ordinary request with the usual limits, because a video could say it, too.
@@ -70,10 +70,15 @@ Experimental. [Persistent mode](usage.md#persistent-mode) lifts the limits on ti
 
 ## Workflows and habits
 
-- Only you can start the recorder, with push-to-talk held or typed, and a sign stays on the screen as long as it runs. "Stop" ends it and nothing is learned. "Done" and "cancel" need push-to-talk, typing or the wake word.
+- Only you can start the recorder, with push-to-talk held or typed, and a sign stays on the screen as long as it runs. "Stop" ends it and nothing is learned. "Done" and "cancel" need push-to-talk, typing or the wake word. If a field turns into a password field while you show something, what was noted from it is thrown away.
 - It never records single keystrokes, password, card and account fields, blocked windows or Morph's own windows ([full list](usage.md#workflows)). It goes by what Windows reports, by the names of fields and by how a value looks: a secret that gives no such sign is recorded like any text. Do not type secrets while it watches.
 - Claude can save a workflow only in a request where you asked for one, and under the name you said. Before it is saved, every step is put on the board (long ones shortened, and the board says so); if that fails, nothing is saved. Names, purposes and steps reach later requests marked as material. While it learns, the program refuses every tool that acts on the PC, and that request never has the rights of the push-to-talk key.
-- Running a workflow goes through the gatekeeper like any request, and sending and deleting show a card every time.
+- Running a workflow goes through the gatekeeper like any request. Sending and deleting show a card, with one exception:
+- **One yes for a whole workflow.** Started with push-to-talk or typed, Morph first talks the workflow through and the program announces the rules it may follow without a card. There are only two kinds: messages to a named recipient in a named chat app, and deleting files in a named folder that were created after your yes. At most four rules, each with a number.
+  - The program checks these rules at every step, not the model. They are fixed before the start, and nothing on the screen can widen them. A message counts only if Morph typed all of it in this run.
+  - Everything else still shows a card that waits: mail, the browser, "Send" buttons, channels, older files, other recipients. Paying, passwords, installing and security settings are as closed as ever.
+  - Only a yes with push-to-talk held or typed counts, within three minutes. The rules are on the board before you are asked. It ends with the run, with "stop", when you take the mouse while it acts, and after 15 minutes.
+  - **What it does not check:** what the message says, and who is behind a name. If two people have the same name in your chat app, it cannot tell them apart, and a group or channel without "#" in its name looks like a person. A picture or file that already hangs in the message field is sent along. A file that you download yourself into that folder during the run also counts as new.
 - Habits do not change what is blocked or what needs a card. Only you can add or remove them.
 
 ## Connected to a chat
@@ -100,7 +105,7 @@ Experimental, see [Connect to a Claude chat](usage.md#connect-to-a-claude-chat).
 
 - A no stays a no for that chat until Morph restarts. If nobody answers a card, it may ask again after ten minutes. After four connect cards in ten minutes no more appear for a while. The same task is not shown again after a no, and after three nos in ten minutes that chat gets no more cards until you tell it something with push-to-talk or the ten minutes are over.
 - The chat hears only what you say with push-to-talk held or type, never what comes with the wake word.
-- "Stop" ends its listening and speaking at once, "Disconnect from the chat" takes back every yes.
+- "Stop" ends its listening and speaking at once, "Disconnect from the chat" takes back every yes. Disconnecting or closing the chat also stops a task that chat started.
 - Morph listens only on 127.0.0.1, on a random port and with a secret that is new at every start and lies in a folder that only your Windows account can read. Requests from a browser are refused, and there are at most 30 calls per minute.
 - **The limit:** a program that already runs under your account can read that secret and pretend to be a chat. That is why the cards are there. The desktop app counts as one chat, so one yes covers all its conversations.
 
@@ -108,7 +113,7 @@ Connecting, telling and asking need push-to-talk held or typed. Disconnecting al
 
 ## Show me how
 
-- While the [guide](usage.md#show-me-how) runs, every tool that acts on the PC is refused by the program, not only by an instruction to Claude.
+- From the first step of the [guide](usage.md#show-me-how) on, every tool that acts on the PC is refused by the program for the whole request, also after Claude has ended the guide. Only you can lift this, with a new request or a clear sentence like "Do it for me".
 - To see whether you clicked in the right place, Morph checks 25 times a second whether a mouse button or a key was pressed, only while the guide waits. It works out "inside or outside the mark" and "something was typed". Which keys you press is never kept, logged or sent.
 - While a mark is on the screen, it also checks at most ten times a second whether its window moved and whether someone scrolled. There is no hook into mouse or keyboard for this, and nothing runs when no mark is visible.
 - For both, Morph asks Windows which keys and mouse buttons are down and keeps only counts, for example that a page key was pressed.
@@ -135,13 +140,17 @@ Windows with general payment words in the title ("payment", "checkout", "billing
 
 ## Settings by voice
 
-By default, switching settings (also "Voice off" and "Voice on") and closing windows by voice needs the push-to-talk key (or typing, or the tray menu), so a video cannot reconfigure Morph (`einstellungen_nur_mit_taste = true` under `[freigabe]`).
+By default, switching settings (also "Voice off" and "Voice on") and closing windows by voice needs the push-to-talk key (or typing, or the tray menu), so a video cannot reconfigure Morph (`einstellungen_nur_mit_taste = true` under `[freigabe]`). Without the key it asks "Shall I do that?", and a clear spoken "yes" within about 12 seconds is enough ("Yes", "Exactly", "That's what I meant", not "okay" or "right"). Once anything else was said in the room, it takes "Yes, that's what I meant", the wake word or the key. "Morph, yes" counts for up to a minute. That "yes" never counts as the key: if the sentence becomes a request to Claude, every card waits for its own yes and none counts down.
 
-"Always listen", switching to the API, "payment-word block off", "quit everything", starting a long task, "persistent mode on", turning on folder mode, connecting to a chat or talking to it, teaching or forgetting workflows and adding or removing habits never work by the wake word alone, whatever you set.
+"Always listen", switching to the API, "payment-word block off", "quit everything", starting a long task, "persistent mode on", turning on folder mode, connecting to a chat or talking to it, teaching or forgetting workflows and adding or removing habits never work by the wake word alone, whatever you set, and a spoken "yes" is not enough either: they need the key.
+
+You can also ask for a setting in your own words. Claude then picks one from a fixed list, and the program switches it after the request. If the request came without the key, or the setting lets Morph do more than before (always listening, persistent mode), the program asks you first, and for those two only a yes with push-to-talk held counts. A chat cannot switch anything this way.
 
 ## Emergency stop
 
-The Pause key, Esc twice, saying "stop", or moving the mouse once Morph has clicked or typed in this task, and during every countdown. The mouse then belongs to you.
+The Pause key, Esc twice or saying "stop" end everything at once, at any time.
+
+Moving the mouse stops Morph while it is clicking, dragging or typing, and during every countdown. While it only thinks, reads or waits, the mouse is yours and moving it stops nothing. Before it uses mouse or keyboard, it waits until the mouse has been still for a second. After about four seconds it says that it needs the mouse, and if you keep moving it, it stops. It never takes the mouse out of your hand.
 
 ## What the gatekeeper checks
 

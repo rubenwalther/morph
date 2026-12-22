@@ -150,7 +150,8 @@ def test_claude_hat_kein_werkzeug_dafuer():
     assert not any(w in n for n in namen for w in ("beend", "ausschalt", "exit", "quit", "stopp", "neustart"))
     einstellung = next(w for w in werkzeuge.EIGENE if w["name"] == "einstellung")
     assert set(einstellung["input_schema"]["properties"]["wert"]["enum"]) == {"opus", "sonnet", "haiku", "abo", "api", "lokal", "privat",
-                                                                            werkzeuge.ZWEITKONTO}
+                                                                            werkzeuge.ZWEITKONTO, *werkzeuge.UMSTELLEN}
+    assert not any(w in s.lower() for s in werkzeuge.UMSTELLEN for w in ("beend", "stopp", "neustart"))
     assert "Sich selbst beenden oder ausschalten können Sie nicht" in SYSTEM
 
 

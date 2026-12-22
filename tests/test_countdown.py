@@ -407,3 +407,18 @@ def test_das_ohr_meldet_reden_bis_der_satz_da_ist(monkeypatch):
     assert text == "warte" and o.redet()  # erkannt, aber das Hauptprogramm hat ihn noch nicht verteilt
     o.saetze.task_done()
     assert not o.redet()
+
+
+@pytest.mark.parametrize("satz", ["Abschicken?", "Send it?", "Passt das?", "Gut so?", "Okay?", "Ja?", "Löschen?", "Und das geht an Tom?", "Schick das ab? Oder"])
+def test_eine_frage_ist_nie_ein_ja_und_haelt_alles_an(satz):
+    """War ein Fehler: "Abschicken?" galt als Ja, und "Passt das?" liess den Countdown weiterlaufen."""
+    from dirigent.weiche import freigabe_wort, ja_zum_angebot
+    assert freigabe_wort(satz, "Datei löschen") != "ja" and not ja_zum_angebot(satz)
+    ja, _, f, _ = karte([(0.1, satz, False)])
+    assert ja is False and f.gewartet  # die Karte steht jetzt und wartet auf ein Ja
+    assert karte([(0.1, "abschicken", True), (0.4, satz, False)], warten_s=3, bedenkzeit=True)[0] is False
+
+
+def test_abschicken_mit_fragezeichen_verwirft_die_karte_nicht():
+    """Die Erkennung hört manchmal eine Frage, wo keine war: Er sagt, was fehlt, und das nächste "abschicken" gilt."""
+    assert karte([(0.1, "Abschicken?", True), (0.5, "Abschicken.", True)], warten_s=3, bedenkzeit=True)[0] is True

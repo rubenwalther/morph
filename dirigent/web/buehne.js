@@ -9,7 +9,7 @@ let ziel = { x: sanft.x, y: sanft.y }, zustand = 'idle', laeuft = false, vorige 
 let arbeit = Promise.resolve(), kapitel = 0, heimweg = 0, blasenUhr = 0, schlaeft = false;
 const HALTEN_MS = 60000;  // Zeichnungen verblassen nach einer Minute, wenn der Dirigent nichts anderes sagt
 const uhren = new Map();  // Element -> seine Uhr; beim Wischen gelöscht, sonst hielte die Uhr die Zeichnung bis zu 24 Stunden im Speicher
-function verblassen(e, ms) { uhren.set(e, setTimeout(() => { uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); setTimeout(() => e.remove(), 300); }, ms || HALTEN_MS)); }
+function verblassen(e, ms) { e.bis = performance.now() + (ms || HALTEN_MS); uhren.set(e, setTimeout(() => { uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); setTimeout(() => e.remove(), 300); }, ms || HALTEN_MS)); }
 // Flächen, die Blase und Figur nicht verdecken sollen: seine Zeichnungen, ihre Schilder und die Kreise des Nutzers
 function hindernisse() {
   return [...tafel.querySelectorAll('g:not(.weg):not(.fremd):not(.zeiger)'), ...document.querySelectorAll('.brett:not(.weg):not(.fremd), .schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da, #zettel:not(.aus) .zettelkarte:not(.weg)')]
@@ -253,35 +253,59 @@ function glatt(p) {
   for (let i = 1; i < p.length - 1; i++) d += `Q${p[i][0].toFixed(1)},${p[i][1].toFixed(1)} ${((p[i][0] + p[i + 1][0]) / 2).toFixed(1)},${((p[i][1] + p[i + 1][1]) / 2).toFixed(1)}`;
   return d + `L${p.at(-1)[0].toFixed(1)},${p.at(-1)[1].toFixed(1)}`;
 }
+// Jede Zeichnung hat eine Nummer (werkzeuge.py): So geht oder ändert sich eine einzelne, und der Rest bleibt stehen, auch was gerade erst entsteht
+const gestrichen = new Set(), gezeichnete = () => [...tafel.children, ...document.querySelectorAll('.schild')].filter(e => !e.classList.contains('weg')), vonNr = nrn => gezeichnete().filter(e => nrn.includes(e.dataset.nr));
+function raeume(alt) {
+  for (const e of alt) { clearTimeout(uhren.get(e)); uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); }
+  setTimeout(() => alt.forEach(e => e.remove()), 300);
+}
+function nimm(nrn) { for (const n of nrn) gestrichen.add(n); const alt = vonNr(nrn); raeume(alt); leereBretter(alt.map(e => e.brett)); }
+function leereBretter(liste) { const da = gezeichnete(); raeume([...new Set(liste)].filter(b => b && !b.classList.contains('weg') && !da.some(e => e.brett === b))); }  // ein Brett ohne Tinte darauf geht mit
+function halte(e, ms) {  // mindestens noch so lange; nie kürzer, und was gar nicht verblasst, bleibt so
+  if (!e || !uhren.has(e)) return; if (e.bis < performance.now() + ms) { clearTimeout(uhren.get(e)); verblassen(e, ms); } if (e.brett) halte(e.brett, ms);
+}
+function grundVon(f) {  // auf welchem Brett eine Zeichnung steht
+  const p = f.punkte && f.form === 'freihand' ? f.punkte : [[f.x, f.y], [f.x2 ?? f.x, f.y2 ?? f.y]], mitte = k => (Math.min(...p.map(q => q[k])) + Math.max(...p.map(q => q[k]))) / 2, [x, y] = seite(mitte(0), mitte(1)), b = bretter().findLast(b => b.l <= x && x <= b.r && b.o <= y && y <= b.u); return b && b.k; }
 async function zeichne(formen, halten, bleibt, k, lektion, l0 = geleert, u0 = lektionGeleert, sofort = false) {  // l0, u0: Stand beim Auftrag, nicht erst wenn die Reihe daran ist
   // k: das Kapitel beim Auftrag. Wischt ein neuer Auftrag vorher (kapitel++), bricht eine flüchtige Zeichnung ab; eine, die
   // stehen bleiben soll, wird sofort fertig gezeichnet, ohne Figur.
   // Ein neuer Auftrag macht Stehenbleibendes sofort fertig; "wisch weg" bricht es ab, sonst käme es nach dem Wischen zurück
   const neu = [], wo = schirmName(), vorbei = () => l0 !== geleert || (lektion && u0 !== lektionGeleert), still = () => sofort || k !== kapitel || vorbei(), aus = () => vorbei() || (!sofort && still() && !bleibt); clearTimeout(heimweg);
-  const markiere = e => { e.dataset.schirm = wo; if (bleibt) e.classList.add('bleibt'); if (lektion) { e.classList.add('lektion'); if (e.classList.contains('brett')) punkteReihe(e); } };
+  const markiere = e => { e.dataset.schirm = wo; e.gruppe = neu; if (bleibt) e.classList.add('bleibt'); if (lektion) { e.classList.add('lektion'); if (e.classList.contains('brett')) punkteReihe(e); } };
   if (aus()) return;
-  for (const r of platten(formen)) {  // Matrizen und Formeln liegen auf einer matten Platte, sonst sind sie über einer Webseite nicht lesbar
+  formen = formen.filter(f => !gestrichen.has(f.nr)); const vorgaenger = new Map(formen.filter(f => f.ersetzt).map(f => [f, vonNr([f.ersetzt])]).filter(([, l]) => l.length));
+  for (const [f, l] of vorgaenger) { const b = l.find(e => e.brett); if (b && TAFEL[f.form] && f.form !== 'tafel') await waechst(b.brett, feld(f), still); }  // braucht das Geänderte mehr Platz, wächst sein Brett mit, statt dass ein zweites kommt
+  for (const r of platten(formen.filter(f => f.form !== 'tafel' || !vorgaenger.has(f)))) {  // Matrizen und Formeln liegen auf einer matten Platte, sonst sind sie über einer Webseite nicht lesbar
     const [k, fertig] = legeBrett(r, still); markiere(k); verblassen(k, halten); neu.push(k); if (!lektion) frischesBrett = k;
     if (!ruhig && !still()) await warte(230); else await fertig;
   }
   for (const [nr, f] of formen.entries()) {
     if (aus()) return;
+    if (gestrichen.has(f.nr)) continue;  // inzwischen einzeln weggenommen
+    // Geändertes wechselt weich an seiner Stelle, ohne dass alles nochmals geschrieben wird: Was gleich blieb, steht dabei still. Modell und Produkt haben ihren eigenen Aufbau
+    const alt = vorgaenger.get(f) || [], tausch = alt.length > 0 && f.form !== 'modell' && f.form !== 'matrixprodukt';
+    if (alt.length && !tausch) raeume(alt);
     if (f.form !== 'text') {
-      const g = el('g', { class: f.farbe ? 'f-' + f.farbe : '' });
-      markiere(g); tafel.append(g); verblassen(g, halten); neu.push(g); if (f.name) g.dataset.name = f.name; if (f.form === 'tafel') g.classList.add('kopf');
-      if (TAFEL[f.form]) { await TAFEL[f.form](g, f, still); if (f.hervor && f.hervor.length) await leuchte(g, f.hervor, still); }
-      else await ziehe(g, weg(f, nr + 1), still, formen.some(q => TAFEL[q.form]) ? 260 : undefined);  // auf der Tafel zügig von Form zu Form
+      const g = el('g', { class: f.farbe ? 'f-' + f.farbe : '' }), hier = () => tausch || still() || g.classList.contains('weg'), vor = alt.findLast(e => e.parentNode === tafel);
+      markiere(g); if (vor) vor.after(g); else tafel.append(g); verblassen(g, halten); neu.push(g); if (f.name) g.dataset.name = f.name; if (f.nr) g.dataset.nr = f.nr; if (f.form === 'tafel') g.classList.add('kopf');
+      if ((g.brett = grundVon(f))) { halte(g.brett, halten); if (!unterricht) frischesBrett = g.brett; }  // der Grund bleibt so lange wie das Letzte, was darauf kommt, und der Satz steht unter ihm
+      if (tausch) g.classList.add('kommt');
+      if (TAFEL[f.form]) { await TAFEL[f.form](g, f, hier); if (f.hervor && f.hervor.length && !f.zoom) await leuchte(g, f.hervor, hier); }  // von nahem ist es schon hervorgehoben
+      else await ziehe(g, weg(f, nr + 1), hier, formen.some(q => TAFEL[q.form]) ? 260 : undefined);  // auf der Tafel zügig von Form zu Form
+      if (tausch) { g.getBoundingClientRect(); g.classList.remove('kommt'); }
     }
+    if (tausch) { raeume(alt); if (!ruhig && !still()) await warte(260); }
     if (aus()) return;
+    if (gestrichen.has(f.nr)) continue;
     if (f.text && !TAFEL[f.form]) {
-      const s = document.createElement('div'); s.className = 'schild'; s.textContent = f.text; markiere(s); document.body.append(s);
+      const s = document.createElement('div'); s.className = 'schild'; s.textContent = f.text; markiere(s); if (f.nr) s.dataset.nr = f.nr; s.brett = grundVon(f); document.body.append(s);
       const [x, y] = seite(f.x, f.y), [x2, y2] = f.x2 === undefined ? [x, y] : seite(f.x2, f.y2);
       const oben = Math.min(y, y2) - s.offsetHeight - 18, tx = f.form === 'pfeil' ? x : Math.min(x, x2), ty = f.form === 'pfeil' ? y + (y < y2 ? -40 : 12) : f.form === 'text' ? y : oben;
       s.style.left = klemme(tx, 8, innerWidth - s.offsetWidth - 8) + 'px'; s.style.top = klemme(ty < 8 ? Math.max(y, y2) + 18 : ty, 8, innerHeight - s.offsetHeight - 8) + 'px';
       s.classList.add('da'); verblassen(s, halten); neu.push(s);
     }
   }
-  stift();
+  stift(); if (formen.some(f => gestrichen.has(f.nr))) leereBretter(neu.filter(e => e.classList.contains('brett')));
   if (sofort && blase.classList.contains('da')) legeDaneben(blase, true);
   if (sofort || !still()) nebenZeichnung(neu);
   if (zustand === 'idle') heim();
@@ -294,8 +318,7 @@ function wische(nur) {
   if (!nur) markenWeg();  // Marken gehen sonst nur, wenn haften.py es sagt: Eine soll zur nächsten Stelle gleiten können
   const alt = [...tafel.children, ...document.querySelectorAll('.schild, .brett')].filter(e => !e.classList.contains('zeiger')).filter(e =>
     !nur || (nur === 'alle' && !e.classList.contains('nutzer')) || (nur === 'lektion' && e.classList.contains('lektion')) || (nur !== 'lektion' && nur !== 'alle' && ((nur === 'nutzer') === e.classList.contains('nutzer') && !(nur === 'dirigent' && e.classList.contains('bleibt')))));
-  for (const e of alt) { clearTimeout(uhren.get(e)); uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); }
-  setTimeout(() => alt.forEach(e => e.remove()), 300);
+  raeume(alt);
 }
 
 // -- Umkreisen: Der Nutzer zeichnet mit der Maus, solange die Sprechtaste gehalten ist -------------------------------------
@@ -434,7 +457,10 @@ const tu = {
   unterricht: d => { schrittNr = { n: 0, von: 0 }; fokus(false); setzeUnterricht(d.an); },
   schritt: d => { schrittNr = { n: +d.n || 0, von: Math.min(+d.von || 0, 12) }; reihe(() => { punkteReihe(); fokus(!!d.fokus); }); },
   hebe: d => { const k = kapitel; reihe(() => hebe(d.ziele, k)); },
-  wischen: d => wische(d && d.nur),
+  raum: d => reihe(async () => { const g = [...tafel.children].findLast(e => e.modell && !e.classList.contains('weg')); if (!g) return; if (d.dauer_ms) for (const e of g.classList.contains('lektion') ? document.querySelectorAll('.lektion') : g.gruppe) if (uhren.has(e)) { clearTimeout(uhren.get(e)); verblassen(e, d.dauer_ms); }
+    if (d.drehe) await g.modell.drehe(d.tempo); else if (d.zoom) g.modell.zoom(d.zoom); else if (d.aendern) { await g.modell.aendere(d.aendern); if (d.hervor) g.modell.hebe(d.hervor); } }),  // das Modell auf der Tafel drehen, aufschneiden, zerlegen
+  wischen: d => d && Array.isArray(d.nrn) ? nimm(d.nrn) : wische(d && d.nur),  // nrn: nur diese, alles andere bleibt und wird fertig
+  halte: d => { for (const e of vonNr(Object.keys(d.zeiten || {}))) halte(e, d.zeiten[e.dataset.nr]); },  // an der Tafel wird weitergearbeitet: Sie verblasst als Ganzes
   zettel: d => zeigeZettel(d),
   persistent: d => { figur.classList.toggle('persistent', !!d.an); const a = $('anlauf'); a.textContent = d.text || ''; a.classList.toggle('da', !!d.an && !!d.text); },  // andere Farbe und kreisende Funken: Hier wird ohne Grenze gearbeitet
   chat: d => { const a = $('chatzeichen'); a.classList.toggle('da', !!d.an); if (d.an) a.textContent = d.text || ''; },  // verbunden mit einem Claude-Chat oder einer hört zu

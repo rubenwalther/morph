@@ -16,6 +16,8 @@
 **Talking while it works, follow-up questions**
 
 - New, only tested on Linux with fakes and never run on Windows: sentences kept for later, changes to a draft by voice, answering without the wake word, and the answers about itself.
+- Hearing its name in the middle of your sentence has only been tested with a simulated microphone. With loudspeakers it also searches what it said itself for its name; if it just said its own name, it waits for your whole sentence.
+- Whether what you said meanwhile changes the current request or comes after it is Claude's decision. While it is still thinking about its first step, it cannot hear you yet; "Stop, ..." and "No, ..." work at any time.
 - For about 12 seconds after a question of its own, Morph takes the next sentence as the answer. A television can fill that gap. It then has the same rights as a sentence with the wake word: every card waits for your key.
 
 **Drawing and teacher mode**
@@ -23,6 +25,7 @@
 - The board and the experimental teacher mode have been tested in Chromium on Linux with five screen sizes and 80 everyday and university questions, answered by Claude Sonnet 5.6 with Morph's own instructions. They have not been tested on Windows yet.
 - Formulas are typeset by Morph itself, not by a LaTeX engine: fractions, roots, sums, limits, accents, `cases`, matrices and `aligned` work, rare commands appear as plain words. Letters the handwriting font does not have (Greek, for example) come from a Windows font.
 - What is on the board comes from a language model and can be wrong. Morph checks only what it calculates itself (matrix products, graphs from an expression).
+- Flying to a part of a 3D model has only been seen with software rendering on Linux. Without a graphics card the model does not fly there, the part only lights up. Whether Claude reuses a model or builds a new one is its decision; "take the same model" helps.
 - Notes are saved as plain text in `merkzettel.json` in the data folder, the goal and steps of the last long task in `langer_auftrag.json`. Do not put passwords there.
 - Long tasks are experimental and have only been tested with a simulated model. Claude itself reports what is done; Morph does not check whether that is true. This also goes for persistent mode.
 - The limits of a long task (time, passes and cost under `[dauer]`) are checked before every pass. A pass that is already running finishes, and "Continue the long task" starts them anew. Whether the PC stays awake during a long task has not been confirmed yet; a closed lid always puts it to sleep.
@@ -39,6 +42,7 @@ All of this is new and experimental. So far there are only automated tests on Li
 - Folder mode searches by words, not by meaning: a question in other words than the files use may find nothing. Scanned pages without text cannot be searched, only looked at.
 - For Word, Markdown, text and code files, the "page" Morph names is a section it cut itself, not a printed page. Old `.doc` and `.ppt` files and Excel files are not read.
 - "Read this folder" asks Explorer for the path; with several tabs open it only knows the name and searches the usual places. That search ends after four seconds. A folder somewhere else: type its path, or set `wurzeln` under [`[ordner]`](configuration.md#ordner-folder-mode).
+- The one yes for a workflow has never run on Windows. If a chat app names its message field differently than expected, you get the usual card. The same goes for folders inside OneDrive.
 - Workflows are instructions for the model, not macros. Claude can take a different path from one time to the next, and every run costs as much as an ordinary request.
 - The recorder spots secrets by the field's name and the look of the value. It may leave out a harmless value (a field named "Account" or "Card"), and it may record a secret that gives no sign, such as a shown password in a field without a name.
 - The recorder knows only what Windows says about a click. In programs without named buttons it notes "a place without a name", and Claude has to work out the rest from what you say.

@@ -26,6 +26,7 @@ These are in the data folder `%LOCALAPPDATA%\Dirigent`, as plain text and not en
 | File | What is in it |
 |---|---|
 | `merkzettel.json` | your notes, also the last ones you put away |
+| `modelle.json` | the last 60 3D models it built. With every request Claude gets the titles of the last twelve, the part names of the last four and the measurements of the model that is still on the board, and a whole model when it reuses one. |
 | `langer_auftrag.json` | goal and steps of the last long task or persistent request |
 | `ablaeufe.json` | your workflows, also the last ones you removed |
 | `gewohnheiten.json` | your habits |

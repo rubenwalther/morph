@@ -20,6 +20,7 @@ from .verbinden import Sitzung, kurz
 AUSWAHL_S = 60.0  # so lange gilt "den zweiten" als Antwort auf "Welcher Chat?"
 LISTE_S = 180.0  # so lange gilt "verbinde dich mit dem zweiten Chat" für die zuletzt vorgelesene Liste
 ANTWORT_S = 300.0  # so lange wartet er auf die Antwort eines Chats
+GLEICH_S, NACHSEHEN_S, ABHOLEN_S = 1.0, 15.0, 20.0  # ein Chat, der zuhört, holt einen Satz sofort; arbeitet er noch, so oft nachsehen; sonst so lange warten
 WARTEND_MAX = 3  # so viele Nachrichten dürfen gleichzeitig auf Antwort warten; jede hält einen kleinen Claude Code offen
 VORLESEN_MAX = 700  # Zeichen; der Rest steht im Chat
 BOTE_MODELL = "claude-haiku-5-5"  # er schreibt nur ab
@@ -111,8 +112,64 @@ class Chat:
         from .weiche import ohne_weckwort
         if ohne_weckwort(text, self.d.k["ohr"]["weckwoerter"]) is not None:  # "Morph, ..." gilt Morph selbst
             return False
-        self.d.blase(T("chat.an_chat" if self.tor.lege(text, mit_taste) else "chat.voll"))
+        an = self.tor.lege(text, mit_taste)
+        self.d.blase(T("chat.an_chat" if an else "chat.voll"))
+        if an:
+            self._faden(self._kommt_an, text.strip())
         return True
+
+    def _kommt_an(self, satz: str) -> None:
+        """Holt der Chat diesen Satz auch? Hört er zu, sofort; arbeitet er noch am letzten, danach. Ist er fertig, ohne wieder zuzuhören, sagt er das
+        niemandem, und früher verschwand hier zehn Minuten lang jeder Satz. Darum weiss es Claude Code: Ist der Chat dort nicht mehr beschäftigt, macht
+        Morph den Satz selbst. Kennt Claude Code ihn nicht (Desktop-App), wartet er kurz und fragt dann."""
+        stopp, tor = getattr(threading.current_thread(), "stopp", self._stopp), self.tor
+
+        def geholt(s: float) -> bool:
+            ende = time.monotonic() + s
+            while tor.postfach.liegt(satz):
+                if stopp.wait(0.05):
+                    return True
+                if time.monotonic() >= ende:
+                    return False
+            return True
+        if geholt(GLEICH_S):
+            return
+        while (zustand := self._zustand()) == "busy":
+            tor.arbeitet()
+            if geholt(NACHSEHEN_S):
+                return
+        if not zustand and geholt(ABHOLEN_S) or not (rest := tor.zurueck(satz)) or stopp.is_set():
+            return
+        self.zeigen()
+        self.d.protokoll.schreibe("chat", was="hoert_nicht_mehr", sicher=bool(zustand))
+        if zustand:
+            self.d.blase(T("chat.selbst"))
+            for s in rest:
+                self.d.alltag.vormerken(s, True)
+        else:
+            self._antworte(T("chat.hoert_nicht"))
+            self.d.alltag.vormerken(" ".join(rest), True, erst_fragen=True)
+
+    def _zustand(self) -> str:
+        """Der Chat, der zuletzt zuhörte: "busy" (er arbeitet), "idle" (er ist fertig oder zu) oder "" (nicht zu erfahren). Mehrere im selben Ordner: Solange
+        einer davon arbeitet, könnte er es sein."""
+        import os
+        from . import verbinden as v
+        from .abo import finde_claude, umgebung
+        if not self.tor.gespraech():
+            return "idle"
+        ort, claude, env = self.tor.ort(), finde_claude(), umgebung(self.d.k["gehirn"].get("konto", "privat"))
+        if not ort or not claude:
+            return ""
+        if tuple(claude) not in self._neu_genug:
+            if not v.kennt_schalter(claude, env):
+                return ""
+            self._neu_genug.add(tuple(claude))
+
+        def gleich(o) -> bool:
+            return isinstance(o, str) and os.path.normcase(os.path.realpath(o)) == os.path.normcase(os.path.realpath(ort))
+        da = {str(e.get("status")) for e in v.laufende(claude, env).values() if gleich(e.get("cwd"))}
+        return "busy" if "busy" in da else "idle" if da == {"idle"} else ""
 
     def _gewaehlt(self, text: str, mit_taste: bool) -> bool:
         from .verbinden import antwort_auf_frage

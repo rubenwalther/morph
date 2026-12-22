@@ -29,12 +29,13 @@ THEMEN: dict[str, tuple[tuple[str, ...], str, str]] = {
     "sprache": (("sprache",), r"(?:(?:auf\s+)?(?:englisch|deutsch)\s+(?:sprechen|reden|antworten)|speak\s+(?:english|german))", r"(?:sprache|language|englisch|deutsch|english|german)"),
     "arbeitsschirm": (("arbeitsschirm",), r"(?:auf\s+(?:dem|einem|meinem)\s+(?:anderen|bestimmten|linken|rechten|zweiten)\s+(?:bildschirm|monitor)\s+arbeiten|work\s+on\s+(?:the\s+|my\s+)?(?:other|left|right|second)\s+(?:screen|monitor))", ""),
     "tafel": (("tafel",), "", r"(?:tafel|whiteboard|board)"),
+    "raum": (("raum",), r"(?:3\s?d(?:[\s-]?(?:modelle?|models?))?|(?:modelle?|models?)\s+in\s+3\s?d|räumliche\s+modelle?)", ""),
     "zettel": (("zettel",), r"(?:merkzettel)", r"(?:zettel|notizen|notes?)"),
     "zahlwoerter": (("zahlwoerter",), r"(?:zahlwörter(?:\s?sperre)?|payment\s?words?(?:\s+block)?)", ""),
     "schlaf": (("schlaf", "weiter"), r"(?:nicht\s+mehr\s+zuhören|aufhören\s+zuzuhören|stop\s+listening)", ""),
     "mikrofon": (("mikrofon", "schlaf"), r"(?:(?:ein\s+|das\s+)?(?:anderes|neues?|anderen?)\s+mikrofon(?:\s+(?:nehmen|benutzen|wechseln))?|(?:another|a\s+new|other|the\s+new)\s+microphone)", r"(?:mikrofon|microphone|headset)"),
     "stimme": (("stimme", "still"), r"(?:deine\s+(?:stimme|sprachausgabe)|dich\s+stumm|your\s+voice|mute\s+you)", r"(?:stimme|sprachausgabe|voice)"),
-    "kosten": (("kosten",), "", r"(?:kosten|costs?)"),
+    "kosten": (("kosten", "kontingent"), r"(?:mein\s+kontingent|my\s+quota)", r"(?:kosten|costs?|kontingent|quota)"),
     "speicher": (("speicher",), "", r"(?:arbeitsspeicher|memory)"),
     "schwarm": (("schwarm", "schwarm_zu", "schwarm_weg", "schwarm_modell"), r"(?:schwarm|swarm)", r"(?:helfer|helpers)"),
     "fenster": (("oeffnen", "schliessen", "anordnen", "ordnen"), r"(?:(?:die\s+)?fenster\s+(?:anordnen|ordnen)|programme\s+(?:öffnen|schliessen)(?:\s+und\s+schliessen)?|arrange\s+windows|open\s+(?:and\s+close\s+)?(?:programs|apps))", ""),
@@ -46,12 +47,14 @@ THEMEN: dict[str, tuple[tuple[str, ...], str, str]] = {
     "taste": ((), r"(?:sprechtaste|push\s+to\s+talk(?:\s+key)?)", ""),
 }
 # Diese Befehle erklären sich selbst: nach ihnen fragt niemand
-OHNE_THEMA = frozenset({"frei", "leer", "mehrere", "hilfe", "stand", "warum", "dank", "dran"})
+OHNE_THEMA = frozenset({"frei", "leer", "mehrere", "hilfe", "stand", "warum", "version", "dank", "dran"})
 # Was er gleich selbst tun kann, wenn der Nutzer mit der Sprechtaste "ja" sagt: (einschalten, ausschalten)
 ANGEBOTE = {"ohr": ("Hör immer zu", "Nur noch auf das Weckwort"), "persistent": ("Persistent-Modus an", "Persistent-Modus aus"),
             "videomodus": ("Videomodus an", "Videomodus aus"), "stoppuhr": ("Stoppuhr an", "Stoppuhr aus"), "schnell": ("Schnellmodus an", "Schnellmodus aus"),
             "stimme": ("Stimme an", "Stimme aus"), "schlaf": ("Schlaf", "Schlaf")}
 
+VERSION = re.compile(r"^(?:(?:welche|was\s+für\s+eine|which|what)\s+version\s+(?:bist|hast|läuft|nutzt|are|do|is)(?:\s+(?:du|gerade|von\s+dir|you|have|running|on|this))*|(?:was|gibt\s+es)(?:\s+(?:ist|gibt\s+es|denn|bei\s+dir|etwas|an\s+dir|alles))*\s+(?:neu(?:es)?|neuerungen)(?:\s+(?:bei\s+dir|an\s+dir))?|"
+                     r"was\s+(?:hat\s+sich|wurde)(?:\s+alles)?\s+(?:bei|an)\s+dir(?:\s+alles)?\s+(?:geändert|verändert|verbessert)|was\s+(?:hat\s+sich|wurde)(?:\s+alles)?\s+(?:geändert|verändert|verbessert)\s+(?:bei|an)\s+dir|what\s?(?:s|\s+is)\s+new(?:\s+(?:with\s+you|in\s+this\s+version))?|what\s+(?:has\s+)?changed\s+(?:with|about|in)\s+you|(?:deine|your)\s+version)$")
 _FRAGT = re.compile(r"^(?:und\s+|aber\s+)?(?:kann|kannst|könntest|wie|wo|wofür|was|gibt|hast|geht|muss|how|where|can|could|is|do|does|what)\b")
 # Diese Wörter dürfen neben dem Thema stehen; bleibt etwas übrig, ist es ein Auftrag ("Wie stelle ich im Word die Sprache um")
 _DRUMHERUM = frozenset("""und aber kann kannst könntest wie wo wofür was gibt hast geht muss man ich du sie es mir mich dich dir ihnen auch so etwas eine einen einem ein der die das den dem deine deinen
@@ -94,11 +97,13 @@ def thema(t: str) -> tuple[str, str] | None:
 
 
 def frage(t: str) -> tuple[str, tuple[str, ...]] | None:
-    """("hilfe", (Thema, an/aus)), ("stand", ()), ("warum", ()) oder None."""
+    """("hilfe", (Thema, an/aus)), ("stand", ()), ("warum", ()), ("version", ()) oder None."""
     if ALLES.match(t):
         return "hilfe", ("", "an")
     if WARUM.match(t):
         return "warum", ()
     if STAND.match(t):
         return "stand", ()
+    if VERSION.match(t):
+        return "version", ()
     return ("hilfe", treffer) if (treffer := thema(t)) else None

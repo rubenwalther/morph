@@ -48,6 +48,24 @@ def fuehrwort(text: str, ohne_taste: bool = False) -> str:
     return next((art for art, worte in _WORTE.items() for w in (t, kern) if w in worte and (not ohne_taste or w in OHNE_TASTE)), "")
 
 
+# "Mach du das": Nur so gibt der Nutzer mitten in der Führung das Handeln ab. Halbsatz für Halbsatz, damit "Ich kann das nicht, mach du das" gilt
+# und "Mach du das nicht" nie. Im Zweifel nein: Dann sagt Claude ihm, welcher Satz genügt.
+_TU = r"(?:machs?|mache|tue?|übernimm|erledige?|klicke?|drücke?|tippe?|schreibe?|fülle?|wähle?|schicke?)"
+_SELBST = re.compile(
+    rf"\b{_TU} (?:(?:das|es|den rest|hier|bitte|doch|mal|halt|jetzt|einfach|lieber) ){{0,3}}du\b|\b{_TU}\b.*\b(?:für mich|selbst|selber)\b|^(?:(?:ja|ok|okay|gut|dann|bitte|komm) )*übernimm\b"
+    r"|\b(?:(?:kannst|könntest|würdest|magst) du|du (?:kannst|darfst|sollst))\b.*\b(?:machen|tun|übernehmen|erledigen|\w*klicken|\w*drücken|\w*tippen|\w*füllen|\w*schreiben|\w*schicken)\b"
+    r"|^(?:bitte )?(?:machst|übernimmst|erledigst|klickst) du (?:das|es|den|die)\b|\bdass du (?:das|es)\b.*\b(?:machst|tust|übernimmst|erledigst)\b"
+    r"|\byou (?:just |please )?(?:do|click|type|take over|handle|finish)\b|\bdo (?:it|that|this) (?:yourself|for me)\b|\btake over\b"
+    r"|\b(?:click|type|press|fill|finish|handle|send)\b.*\bfor me\b|\bgo ahead and (?:do|click|type|press|fill|finish|send)\b")
+_DOCH_NICHT = re.compile(r"\b(?:nicht|nichts|nie|niemals|ohne|nein|kein\w*|ich|wir|wie|was|warum|wo|wenn|nochmals?|noch (?:ein)?mal|zeig\w*|erklär\w*|not|nothing|no|without|(?:don|can|won|shouldn|mustn) t|never|i|we|do you|did you|when|if|how|what|why|where|again|show|explain)\b")
+
+
+def soll_selbst(text: str) -> bool:
+    """Sagt der Nutzer, dass Morph es selbst tun soll?"""
+    from .weiche import norm
+    return any(_SELBST.search(t) and not _DOCH_NICHT.search(t) for t in (norm(re.sub(r"[’']", " ", s)) for s in re.split(r"[,.;:!?]+", text)))
+
+
 ERGEBNIS = {
     "geklickt": "Der Nutzer hat auf die markierte Stelle geklickt.",
     "getippt": "Der Nutzer hat getippt und ist damit wohl fertig.",
@@ -74,6 +92,7 @@ class Fuehrung:
     def __init__(self, marken, sende, mund, stopp, uhr=time.monotonic, schlafe=time.sleep):
         self.marken, self.sende, self.mund, self.stopp, self.uhr, self.schlafe = marken, sende, mund, stopp, uhr, schlafe
         self.an = False  # läuft eine Führung? Dann handelt Morph nicht selbst (werkzeuge.py)
+        self.nur_zeigen = False  # ab dem ersten Schritt für den ganzen Auftrag, auch nach `fertig`: Nur ein Satz des Nutzers hebt es auf, nie Claude
         self.wartet = False  # wartet er gerade auf den Nutzer? Dann ruht die Figur, statt zu rechnen
         self.marke = ""
         self._post: queue.Queue = queue.Queue()  # was der Nutzer währenddessen sagt
@@ -100,7 +119,7 @@ class Fuehrung:
     # -- ein Schritt ----------------------------------------------------------------------------------------------------------------------------------
     def schritt(self, satz: str, form: dict | None, warte: str = "klick", titel: str = "") -> str:
         """Zeigt, spricht, wartet. Gibt, was Claude wissen muss. form: die Stelle in echten Pixeln, None ohne Marke."""
-        self.an = True
+        self.an = self.nur_zeigen = True
         if (gesagt := self._gesagt()) is not None:  # während Claude überlegte, hat der Nutzer etwas gefragt: Das geht vor
             return self._antwort(*gesagt)
         welt = self.marken.welt
@@ -221,8 +240,11 @@ class Fuehrung:
             return SCHLUSS
         if wort != "frage":
             return ERGEBNIS[wort] + SEHEN
-        return (f"Der Nutzer sagt: \"{text.strip()[:400]}\". Antworten Sie darauf im satz des nächsten `fuehre` (dieselbe Stelle oder eine bessere). Will er, dass Sie es "
-                "selbst tun, zuerst `fuehre` mit fertig: true, dann handeln Sie.")
+        if soll_selbst(text):
+            self.nur_zeigen = False
+            return f"Der Nutzer sagt: \"{text.strip()[:400]}\". Er will, dass Sie es selbst tun: zuerst `fuehre` mit fertig: true, dann handeln Sie."
+        return (f"Der Nutzer sagt: \"{text.strip()[:400]}\". Antworten Sie darauf im satz des nächsten `fuehre` (dieselbe Stelle oder eine bessere). Selbst handeln Sie erst, "
+                "wenn er das ausdrücklich sagt, etwa \"Mach du das\".")
 
     def _sprich(self, satz: str) -> None:
         if satz:

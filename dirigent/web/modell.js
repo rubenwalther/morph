@@ -1,0 +1,416 @@
+// Räumliche Modelle auf der Tafel: ein paar Grundkörper werden zu einem Triebwerk, einer Zelle oder einem Molekül. Gezeichnet wird wie auf
+// einer technischen Zeichnung, mit klaren Kanten und weichem Licht. Aufgeschnitten sieht man das Innere, zerlegt liegt jedes Teil für sich.
+// Welche Körper es gibt, prüft dirigent/tafel.py. Eigene Netze und eigene Shader, keine Bibliothek. Nach dem Aufbau schwingt das Modell
+// eine Weile hin und her und bleibt dann stehen: Dann rechnet hier nichts mehr. Diese Datei steht nach tafel.js im selben Modul.
+const V = {
+  dazu: (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s], weg: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], mal: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+  punkt: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], kreuz: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], lang: a => Math.hypot(...a),
+  eins: a => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; },
+  quer: a => { const h = Math.abs(a[1]) < .9 ? [0, 1, 0] : [1, 0, 0], x = V.eins(V.kreuz(h, a)); return [x, V.kreuz(a, x)]; },
+  drehe: (p, um, w) => { const c = Math.cos(w), s = Math.sin(w), k = V.kreuz(um, p), d = V.punkt(um, p) * (1 - c); return [p[0] * c + k[0] * s + um[0] * d, p[1] * c + k[1] * s + um[1] * d, p[2] * c + k[2] * s + um[2] * d]; },
+};
+class Netz {  // Ecken mit Normalen nach aussen; die Dreiecke richten sich nach ihnen (der Schnitt zählt Vorder- und Rückseiten)
+  constructor() { this.p = []; this.n = []; this.i = []; }
+  ecke(p, n) { this.p.push(p); this.n.push(n); return this.p.length - 1; }
+  dreieck(a, b, c) {
+    const [p, q, r] = [this.p[a], this.p[b], this.p[c]], k = V.kreuz(V.weg(q, p), V.weg(r, p)); if (V.lang(k) < 1e-12) return;
+    this.i.push(...(V.punkt(k, V.dazu(V.dazu(this.n[a], this.n[b]), this.n[c])) < 0 ? [a, c, b] : [a, b, c]));
+  }
+  viereck(a, b, c, d) { this.dreieck(a, b, c); this.dreieck(a, c, d); }
+  flaeche(punkte, n) { const e = punkte.map(p => this.ecke(p, n)); for (let i = 1; i < e.length - 1; i++) this.dreieck(e[0], e[i], e[i + 1]); }
+}
+const KOERPER = {
+  dreh(m, a, b, profil, rund = 56) {  // Drehkörper: profil ist ein Zug [Weg auf der Achse, Radius], aussen entlang und innen zurück
+    const u = V.eins(V.weg(b, a)), [x, y] = V.quer(u), z = profil.filter((q, i) => !i || Math.hypot(q[0] - profil[i - 1][0], q[1] - profil[i - 1][1]) > 1e-9);
+    const norm = z.slice(1).map((q, i) => { const dt = q[0] - z[i][0], dr = q[1] - z[i][1], l = Math.hypot(dt, dr); return [-dr / l, dt / l]; }), glatt = (p, q) => q && p[0] * q[0] + p[1] * q[1] > .78, zu = Math.hypot(z[0][0] - z.at(-1)[0], z[0][1] - z.at(-1)[1]) < 1e-9;
+    const misch = (p, q) => { if (!glatt(p, q)) return p; const s = [p[0] + q[0], p[1] + q[1]], l = Math.hypot(...s); return [s[0] / l, s[1] / l]; };
+    norm.forEach((n, i) => {
+      const enden = [[z[i], misch(n, norm[i - 1] || (zu && norm.at(-1)))], [z[i + 1], misch(n, norm[i + 1] || (zu && norm[0]))]];
+      const ringe = enden.map(([[t, r], [nt, nr]]) => Array.from({ length: rund + 1 }, (_, j) => { const w = j / rund * Math.PI * 2, rad = V.dazu(V.mal(x, Math.cos(w)), y, Math.sin(w)); return m.ecke(V.dazu(V.dazu(a, u, t), rad, r), V.dazu(V.mal(u, nt), rad, nr)); }));
+      for (let j = 0; j < rund; j++) m.viereck(ringe[0][j], ringe[0][j + 1], ringe[1][j + 1], ringe[1][j]);
+    });
+  },
+  quader(m, t) {
+    const [a, b] = t.punkte, l = a.map((v, i) => Math.min(v, b[i])), h = a.map((v, i) => Math.max(v, b[i]));
+    for (let k = 0; k < 3; k++) for (const s of [0, 1]) { const n = [0, 0, 0], u = (k + 1) % 3, v = (k + 2) % 3; n[k] = s ? 1 : -1; m.flaeche([[0, 0], [1, 0], [1, 1], [0, 1]].map(([p, q]) => { const e = []; e[k] = s ? h[k] : l[k]; e[u] = p ? h[u] : l[u]; e[v] = q ? h[v] : l[v]; return e; }), n); }
+  },
+  kugel(m, t) {  // mit einem Punkt auf der Achse und r2 (halbe Länge dort) ein Ellipsoid, etwa eine Linse
+    const [a, b] = t.punkte, u = b && V.lang(V.weg(b, a)) > 1e-9 ? V.eins(V.weg(b, a)) : [0, 1, 0], r = t.r, h = b && t.r2 || r; KOERPER.dreh(m, V.dazu(a, u, -h), V.dazu(a, u, h), Array.from({ length: 29 }, (_, i) => [h - h * Math.cos(i / 28 * Math.PI), r * Math.sin(i / 28 * Math.PI)]), 48);
+  },
+  zylinder(m, t) { const [a, b] = t.punkte, l = V.lang(V.weg(b, a)), r2 = t.r2 ?? t.r, i = Math.min(t.innen || 0, t.r * .98), i2 = Math.min(t.innen || 0, r2 * .98); KOERPER.dreh(m, a, b, [[0, i], [0, t.r], [l, r2], [l, i2], ...(i ? [[0, i]] : [])]); },
+  drehkoerper(m, t) {  // profil in Anteilen der Achse; innen: überall gleich dicke Wand
+    const [a, b] = t.punkte, l = V.lang(V.weg(b, a)), aussen = t.profil.map(([s, r]) => [s * l, r]), d = t.dicke;
+    KOERPER.dreh(m, a, b, d ? [...aussen, ...aussen.map(([s, r]) => [s, Math.max(r - d, 0)]).reverse(), aussen[0]] : [[aussen[0][0], 0], ...aussen, [aussen.at(-1)[0], 0]]);
+  },
+  ring(m, t) { const [a, b = V.dazu(a, [0, 0, 1])] = t.punkte, u = V.eins(V.weg(b, a)), r2 = t.r2 || t.r * .15; KOERPER.dreh(m, V.dazu(a, u, -r2), V.dazu(a, u, r2), Array.from({ length: 21 }, (_, i) => [r2 - r2 * Math.cos(i / 10 * Math.PI), t.r + r2 * Math.sin(i / 10 * Math.PI)]), 64); },
+  platte(m, t) {  // ebenes Vieleck mit Dicke
+    const p = t.punkte.filter((q, i, l) => V.lang(V.weg(q, l[(i + 1) % l.length])) > 1e-9), n = V.eins(p.reduce((s, q, i) => V.dazu(s, V.kreuz(q, p[(i + 1) % p.length])), [0, 0, 0])), [x, y] = V.quer(n), eben = p.map(q => [V.punkt(q, x), V.punkt(q, y)]), h = t.dicke / 2;
+    const fl = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), dreiecke = [], rest = p.map((_, i) => i);  // Ohren abschneiden
+    for (let wache = 0; rest.length > 2 && wache < 400; wache++) {
+      const i = rest.findIndex((v, k) => { const a = rest.at(k - 1), b = rest[(k + 1) % rest.length]; return fl(eben[a], eben[v], eben[b]) > 1e-12 && !rest.some(q => q !== a && q !== v && q !== b && fl(eben[a], eben[v], eben[q]) >= 0 && fl(eben[v], eben[b], eben[q]) >= 0 && fl(eben[b], eben[a], eben[q]) >= 0); }), k = i < 0 ? 0 : i;
+      dreiecke.push([rest.at(k - 1), rest[k], rest[(k + 1) % rest.length]]); rest.splice(k, 1);
+    }
+    for (const s of [1, -1]) { const nn = V.mal(n, s), e = p.map(q => m.ecke(V.dazu(q, n, s * h), nn)); for (const d of dreiecke) m.dreieck(...d.map(i => e[i])); }
+    p.forEach((q, i) => { const w = p[(i + 1) % p.length]; m.flaeche([V.dazu(q, n, -h), V.dazu(w, n, -h), V.dazu(w, n, h), V.dazu(q, n, h)], V.eins(V.kreuz(V.weg(w, q), n))); });
+  },
+  schlauch(m, weg, radius, rund = 16) {  // ein Kreis fährt einen Weg entlang, ohne sich zu verdrehen; radius(i) darf sich ändern
+    const roh = weg.map((_, i) => V.weg(weg[Math.min(i + 1, weg.length - 1)], weg[Math.max(i - 1, 0)])), ringe = []; let u0 = V.eins(roh.find(r => V.lang(r) > 1e-9) || [1, 0, 0]);
+    const richtung = roh.map(r => u0 = V.lang(r) > 1e-9 ? V.eins(r) : u0); let [x, y] = V.quer(richtung[0]);  // geht es genau denselben Weg zurück, gilt die bisherige Richtung
+    weg.forEach((p, i) => {
+      const u = richtung[i], q = V.dazu(x, u, -V.punkt(x, u)); if (V.lang(q) > .05) { x = V.eins(q); y = V.kreuz(u, x); } else { y = V.eins(V.dazu(y, u, -V.punkt(y, u))); x = V.kreuz(y, u); }  // biegt der Weg genau in x hinein, führt y den Kreis weiter: Sonst bliebe von ihm nur ein Punkt
+      ringe.push(Array.from({ length: rund + 1 }, (_, j) => { const w = j / rund * Math.PI * 2, r = V.dazu(V.mal(x, Math.cos(w)), y, Math.sin(w)); return m.ecke(V.dazu(p, r, radius), r); })); });
+    for (let i = 1; i < ringe.length; i++) for (let j = 0; j < rund; j++) m.viereck(ringe[i - 1][j], ringe[i - 1][j + 1], ringe[i][j + 1], ringe[i][j]);
+    for (const [i, s] of [[0, -1], [weg.length - 1, 1]]) m.flaeche(ringe[i].slice(0, -1).map(e => m.p[e]), V.mal(richtung[i], s));
+  },
+  rohr(m, t) {  // durch alle Punkte, geschwungen
+    const p = t.punkte, weg = p.length < 3 ? p : p.slice(1).flatMap((_, i) => { const [a, b, c, d] = [p[i - 1] || p[i], p[i], p[i + 1], p[i + 2] || p[i + 1]]; return Array.from({ length: 12 }, (_, k) => { const s = k / 12; return [0, 1, 2].map(j => .5 * (2 * b[j] + (c[j] - a[j]) * s + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * s * s + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * s ** 3)); }); }).concat([p.at(-1)]);
+    KOERPER.schlauch(m, weg, t.r);
+  },
+  feder(m, t) { const [a, b] = t.punkte, u = V.eins(V.weg(b, a)), l = V.lang(V.weg(b, a)), [x, y] = V.quer(u), n = Math.round(t.anzahl * 20), w0 = (t.winkel || 0) * Math.PI / 180; KOERPER.schlauch(m, Array.from({ length: n + 1 }, (_, i) => { const w = w0 + i / 20 * Math.PI * 2; return V.dazu(V.dazu(V.dazu(a, u, l * i / n), x, t.r * Math.cos(w)), y, t.r * Math.sin(w)); }), t.r2 || t.r * .12, 10); },
+  schaufeln(m, t) {  // Kranz aus verwundenen Blättern von r bis r2, so tief wie die Achse lang ist
+    const [a, b] = t.punkte, u = V.eins(V.weg(b, a)), l = V.lang(V.weg(b, a)), mitte = V.dazu(a, u, l / 2), [x, y] = V.quer(u), n = t.anzahl, d = Math.min(l * .16, t.r2 * 1.2 / n), dreh = (t.winkel ?? 30) * Math.PI / 180;
+    for (let k = 0; k < n; k++) {
+      const w = k / n * Math.PI * 2, rad = V.dazu(V.mal(x, Math.cos(w)), y, Math.sin(w)), tan = V.kreuz(u, rad), st = [];
+      for (let i = 0; i <= 5; i++) { const s = i / 5, ww = dreh * (.6 + .8 * s), lang = V.dazu(V.mal(u, Math.cos(ww)), tan, Math.sin(ww)), quer = V.kreuz(rad, lang), o = V.dazu(mitte, rad, t.r + (t.r2 - t.r) * s), hb = l / 2 / Math.max(Math.cos(dreh), .5) * (.8 + .2 * Math.sin(s * Math.PI)); st.push({ e: [[-hb, -d / 2], [hb, -d / 2], [hb, d / 2], [-hb, d / 2]].map(([p, q]) => V.dazu(V.dazu(o, lang, p), quer, q)), lang, quer }); }
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) { const [p, q] = [st[i], st[i + 1]], nn = s => [V.mal(s.quer, -1), s.lang, s.quer, V.mal(s.lang, -1)][j], e = [m.ecke(p.e[j], nn(p)), m.ecke(p.e[(j + 1) % 4], nn(p)), m.ecke(q.e[(j + 1) % 4], nn(q)), m.ecke(q.e[j], nn(q))]; m.viereck(...e); }
+      m.flaeche(st[0].e, V.mal(rad, -1)); m.flaeche(st[5].e, rad);
+    }
+  },
+  zahnrad(m, t) {  // r ist der Teilkreis; r2 grösser als r: ein Hohlrad, dessen Zähne nach innen stehen
+    const [a, b] = t.punkte, u = V.eins(V.weg(b, a)), [x, y] = V.quer(u), n = t.anzahl, modul = 2 * t.r / n, hohl = t.r2 > t.r, rand = Math.max(t.r2, t.r + 1.2 * modul), w0 = (t.winkel || 0) * Math.PI / 180, zahn = hohl ? -1 : 1, aussen = [], innen = [];
+    for (let k = 0; k < n; k++) for (const [s, h] of [[.0, -1.1], [.14, -1.1], [.27, -1.1], [.38, .95], [.62, .95], [.73, -1.1], [.86, -1.1]]) { const w = w0 + (k + s) / n * Math.PI * 2, z = [w, t.r + zahn * h * modul], glatt = [w, hohl ? rand : Math.min(t.innen || 0, t.r - 1.3 * modul)]; aussen.push(hohl ? glatt : z); innen.push(hohl ? z : glatt); }
+    const ort = ([w, r], e) => V.dazu(V.dazu(e, x, r * Math.cos(w)), y, r * Math.sin(w));
+    aussen.forEach((p, i) => {
+      const q = aussen[(i + 1) % aussen.length], pi = innen[i], qi = innen[(i + 1) % innen.length];
+      for (const [e, s] of [[a, -1], [b, 1]]) m.flaeche([ort(p, e), ort(q, e), ort(qi, e), ort(pi, e)], V.mal(u, s));
+      for (const [v, w, s] of [[p, q, 1], [pi, qi, -1]]) if (v[1] > 1e-9) m.flaeche([ort(v, a), ort(w, a), ort(w, b), ort(v, b)], V.mal(V.eins(V.kreuz(V.weg(ort(w, a), ort(v, a)), u)), s));
+    });
+  },
+  linie(m, t) { KOERPER.schlauch(m, t.punkte, t.r, 8); },
+  pfeil(m, t) { const b = t.punkte.at(-1), a = t.punkte.at(-2), u = V.eins(V.weg(b, a)), k = Math.min(t.r * 9, V.lang(V.weg(b, a)) * .5); KOERPER.schlauch(m, [...t.punkte.slice(0, -1), V.dazu(b, u, -k * .9)], t.r, 8); KOERPER.dreh(m, V.dazu(b, u, -k), b, [[0, 0], [0, t.r * 3.4], [k, 0]], 20); },
+};
+function geeicht(teile) {  // sehr grosse und sehr kleine Modelle auf eine Grösse, mit der die Grafikkarte rechnen kann (halbe Genauigkeit endet bei 65504); gezeichnet sieht es gleich aus
+  const ecken = teile.flatMap(t => [...t.punkte, ...(t.schritt ? t.punkte.map(p => V.dazu(p, t.schritt, t.mal - 1)) : [])]), dick = Math.max(0, ...teile.flatMap(t => [t.r || 0, t.r2 || 0, ...(t.profil || []).map(p => p[1])]));
+  const l = [0, 1, 2].map(k => Math.min(...ecken.map(p => p[k]))), h = [0, 1, 2].map(k => Math.max(...ecken.map(p => p[k]))), halb = V.lang(V.weg(h, l)) / 2 + dick, mitte = V.mal(V.dazu(l, h), .5); if (!(halb > 1000 || halb < 2 && halb > 0)) return teile;
+  const s = 50 / halb, ort = p => V.mal(V.weg(p, mitte), s); return teile.map(t => ({ ...t, punkte: t.punkte.map(ort), ...(t.um ? { um: t.um.map(ort) } : {}), ...(t.schritt ? { schritt: V.mal(t.schritt, s) } : {}), ...(t.profil ? { profil: t.profil.map(([a, r]) => [a, r * s]) } : {}), ...Object.fromEntries(['r', 'r2', 'innen', 'dicke'].filter(k => t[k]).map(k => [k, t[k] * s])) }));
+}
+function koerper(t) {  // ein Teil samt Wiederholungen: mal in schritt nebeneinander oder um eine Achse herum
+  const m = new Netz(); KOERPER[t.art](m, t); const n = t.mal || 1, p0 = m.p, n0 = m.n, i0 = m.i; if (n < 2) return m;
+  const aus = new Netz(), um = t.um && V.eins(V.weg(t.um[1], t.um[0]));
+  for (let k = 0; k < n; k++) { const w = k / n * Math.PI * 2, ab = aus.p.length; p0.forEach((p, i) => aus.ecke(um ? V.dazu(V.drehe(V.weg(p, t.um[0]), um, w), t.um[0]) : V.dazu(p, t.schritt, k), um ? V.drehe(n0[i], um, w) : n0[i])); for (const i of i0) aus.i.push(ab + i); }
+  return aus;
+}
+
+// Zwei Durchgänge: Der erste legt für jeden Bildpunkt Farbe, Richtung, Tiefe und Teilnummer ab, der zweite macht daraus Licht und Kanten.
+const KOPF3 = `#version 300 es
+precision highp float;`, LAGE3 = `
+uniform mat3 uR; uniform vec3 uM, uC, uO, uK; uniform float uS, uTeil, uRang;`, KEIL3 = `
+uniform vec3 uD, uZ; uniform int uSchnitt;
+vec2 spanne(float q, float d, float q0) { return abs(d) < 1e-6 ? (q > q0 ? vec2(-1e9, 1e9) : vec2(1., -1.)) : d < 0. ? vec2(-1e9, (q0 - q) / d) : vec2((q0 - q) / d, 1e9); }
+vec3 keil(vec3 p) { vec2 z = spanne(p.z, uD.z, uZ.z); if (uSchnitt == 1) return vec3(z, 0.); vec2 y = spanne(p.y, uD.y, uZ.y); return vec3(max(z.x, y.x), min(z.y, y.y), y.y < z.y ? 1. : 0.); }`;
+const SHADER3 = {
+  koerper: [`${KOPF3}${LAGE3}
+in vec3 aP, aN; out vec3 vP, vN; out float vT;
+void main() { vec3 v = uR * ((aP - uC) * uS + uC + uO - uM); vP = aP; vN = uR * aN; vT = v.z; gl_Position = vec4(v * uK * vec3(1., 1., -1.), 1.); }`, `${KOPF3}${KEIL3}
+uniform vec4 uFarbe; uniform float uTeil; uniform int uZaehlt; in vec3 vP, vN; in float vT; layout(location = 0) out vec4 a; layout(location = 1) out vec4 b;
+void main() {
+  if (uSchnitt > 0 && vP.z > uZ.z && (uSchnitt == 1 || vP.y > uZ.y)) discard;
+  if (uZaehlt == 1) { vec3 k = keil(vP); if (k.x >= k.y || k.y > 0.) discard; }
+  a = uFarbe; b = vec4(normalize(vN).xy, vT, uTeil);
+}`],
+  deckel: [`${KOPF3}
+in vec2 aQ; out vec2 vQ; void main() { vQ = aQ; gl_Position = vec4(aQ, 0., 1.); }`, `${KOPF3}${LAGE3}${KEIL3}
+uniform vec4 uFarbe; in vec2 vQ; layout(location = 0) out vec4 a; layout(location = 1) out vec4 b;
+void main() {
+  vec3 m = (transpose(uR) * vec3(vQ / uK.xy, 0.) + uM - uO - uC) / uS + uC, k = keil(m); if (k.x >= k.y) discard;
+  float t = (uR * ((m + k.y * uD - uC) * uS + uC + uO - uM)).z; gl_FragDepth = -t * uK.z * .5 + .5 - uRang * 2e-6;
+  a = uFarbe; b = vec4((uR * (k.z > .5 ? vec3(0., 1., 0.) : vec3(0., 0., 1.))).xy, t, uTeil + .5);
+}`],
+  licht: [`${KOPF3}
+in vec2 aQ; void main() { gl_Position = vec4(aQ, 0., 1.); }`, `${KOPF3}
+uniform sampler2D uA, uB, uVorn; uniform float uFein, uTief, uGlas; out vec4 aus;
+void main() {
+  ivec2 o = ivec2(gl_FragCoord.xy), gr = textureSize(uB, 0) - 1; vec4 g = texelFetch(uB, o, 0), vorn = g; ivec2 wo = o; float kante = 0.;
+  int e = int(uFein);
+  for (int i = 0; i < 8; i++) {
+    ivec2 d = ivec2(i == 0 || i == 4 || i == 5 ? -e : i == 1 || i == 6 || i == 7 ? e : 0, i == 2 || i == 4 || i == 6 ? -e : i == 3 || i == 5 || i == 7 ? e : 0); if (i > 3) d = d * 7 / 10;
+    ivec2 q = clamp(o + d, ivec2(0), gr); vec4 h = texelFetch(uB, q, 0), k = texelFetch(uB, clamp(o - d, ivec2(0), gr), 0);
+    if (abs(h.w - g.w) > .2) kante = 1.;
+    else if (g.w > 0.) {
+      vec3 n = vec3(g.xy, sqrt(max(0., 1. - dot(g.xy, g.xy)))), m = vec3(h.xy, sqrt(max(0., 1. - dot(h.xy, h.xy)))); kante = max(kante, smoothstep(.12, .4, 1. - dot(n, m)) * .7);
+      if (abs(k.w - g.w) < .2) kante = max(kante, smoothstep(.5, 1.2, abs(h.z + k.z - 2. * g.z) * uTief));
+    }
+    if (h.w > 0. && (vorn.w <= 0. || h.z > vorn.z + .02 / uTief && abs(h.w - g.w) > .2)) { vorn = h; wo = q; }
+  }
+  if (vorn.w <= 0.) discard;
+  if (uGlas > 0.) { vec4 v = texelFetch(uVorn, wo, 0); if (v.w > 0. && v.z > vorn.z) discard; }
+  vec4 f = texelFetch(uA, wo, 0); vec3 n = vec3(g.xy, sqrt(max(0., 1. - dot(g.xy, g.xy)))), c = f.rgb; float an = step(.001, g.w), deckel = step(.25, fract(g.w)) * an;
+  float hell = pow(dot(n, normalize(vec3(-.45, .7, .6))) * .5 + .5, 1.7), rand = pow(1. - n.z, 2.5), glanz = pow(max(dot(n, normalize(vec3(-.3, .5, 1.1))), 0.), 60.);
+  vec3 innen = c * (.13 + .55 * hell + .16 * rand) + glanz * .22, schraffe = c * (.34 + .2 * smoothstep(.2, .5, abs(fract((gl_FragCoord.x + gl_FragCoord.y) / (uFein * 9.)) - .5) * 2.));
+  vec3 farbe = mix(mix(innen, schraffe, deckel), c * 1.02 + .05, kante); float deckt = uGlas > 0. ? max(an * (.10 + .5 * rand + glanz * .4), kante * .8) : max(an, kante);
+  farbe = mix(farbe * .26 + vec3(.02, .022, .026), farbe, f.a); aus = vec4(farbe, 1.) * deckt * (uGlas > 0. ? mix(.4, 1., f.a) : 1.);
+}`],
+};
+let verluste3 = [], maler3;  // eine einzige Grafikfläche für alle Modelle: Der Browser gibt sonst irgendwann die der Figur auf
+function maler() {
+  if (maler3 !== undefined) return maler3;
+  const c = document.createElement('canvas'), gl = c.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true, powerPreference: 'low-power' });
+  if (gl && gl.isContextLost()) return null;  // gerade kein Glück: dieses Bild ohne, das nächste versucht es wieder
+  if (!gl || !gl.getExtension('EXT_color_buffer_float')) return maler3 = null;
+  const bau = ([v, f]) => {
+    const p = gl.createProgram(); for (const [art, text] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const s = gl.createShader(art); gl.shaderSource(s, text); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
+    gl.bindAttribLocation(p, 0, 'aP'); gl.bindAttribLocation(p, 1, 'aN'); if (v.includes('aQ')) gl.bindAttribLocation(p, 0, 'aQ'); gl.linkProgram(p);
+    return { p, u: new Proxy({}, { get: (o, k) => o[k] ??= gl.getUniformLocation(p, k) }) };
+  };
+  try { maler3 = { c, gl, ...Object.fromEntries(Object.entries(SHADER3).map(([k, s]) => [k, bau(s)])), b: 0, h: 0 }; } catch (e) { console.log('Modell ohne Grafikkarte: ' + e); return maler3 = null; }
+  const q = gl.createBuffer(); maler3.quad = gl.createVertexArray(); gl.bindVertexArray(maler3.quad); gl.bindBuffer(gl.ARRAY_BUFFER, q); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  c.addEventListener('webglcontextlost', () => {  // das nächste Bild baut neu; verliert die Grafikkarte sie immer wieder, bleibt es beim Standbild, statt in jedem Bild neu zu bauen
+    const jetzt = performance.now(); verluste3 = [...verluste3.filter(v => jetzt - v < 60000), jetzt]; if (maler3 && maler3.c === c) maler3 = verluste3.length > 2 ? null : undefined;
+  });
+  return maler3;
+}
+function flaeche3(M, b, h) {  // zwei Lagen: Festes und Gläsernes. Sie wächst nur: Stehen zwei Modelle da, bauten sie sonst bei jedem Bild neu
+  if (M.b >= b && M.h >= h) return; const { gl } = M; b = Math.max(b, M.b); h = Math.max(h, M.h); M.c.width = M.b = b; M.c.height = M.h = h;
+  for (const l of M.lagen || []) { gl.deleteTexture(l.a); gl.deleteTexture(l.b); gl.deleteRenderbuffer(l.t); gl.deleteFramebuffer(l.f); }
+  M.lagen = [0, 1].map(() => {
+    const f = gl.createFramebuffer(), tex = (art, n) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, art, b, h); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + n, gl.TEXTURE_2D, t, 0); return t; };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f); const a = tex(gl.RGBA8, 0), bb = tex(gl.RGBA16F, 1), t = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, t); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, b, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, t);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); return { f, a, b: bb, t };
+  });
+}
+// Ist ein Modell von der Tafel weg, gibt es seinen Speicher sofort zurück, mit dem letzten gehen auch die grossen Bildflächen
+const wache3 = new MutationObserver(l => {
+  for (const m of l) for (const e of m.removedNodes) if (e.modell) e.modell.frei();
+  if (maler3 && maler3.b > 1 && ![...tafel.children].some(e => e.modell)) { maler3.b = maler3.h = 0; flaeche3(maler3, 1, 1); }
+});
+const FARBE3 = { mint: [.247, .89, .8], gelb: [1, .7, .23], rot: [1, .36, .42], blau: [.49, .74, 1], weiss: [.87, .9, .93] };
+const matrix3 = (dreh, neig) => { const [c, s, d, e] = [Math.cos(dreh), Math.sin(dreh), Math.cos(neig), Math.sin(neig)]; return [[c, 0, s], [e * s, d, -e * c], [-d * s, e, d * c]]; };  // Zeilen: rechts, oben, zum Betrachter
+class Modell {
+  constructor(f) {
+    this.f = f; this.schnitt = f.schnitt === 'halb' ? 1 : f.schnitt === 'viertel' ? 2 : 0;
+    const mass = geeicht(f.teile); this.echt = mass === f.teile;
+    this.teile = f.teile.map((t, i) => {
+      const m = koerper(mass[i]), l = [1e9, 1e9, 1e9], h = [-1e9, -1e9, -1e9]; for (const p of m.p) for (const k of [0, 1, 2]) { l[k] = Math.min(l[k], p[k]); h[k] = Math.max(h[k], p[k]); }
+      return { t, m, l, h, nr: i + 1, mitte: V.mal(V.dazu(l, h), .5), weit: V.lang(V.weg(h, l)), farbe: FARBE3[t.farbe || f.farbe || 'mint'], versatz: [0, 0, 0], da: 1, hell: 1, soll: 1, ganz: !this.schnitt || t.ganz || t.art === 'linie' || t.art === 'pfeil' };
+    });
+    const echt = this.teile.some(t => !t.ganz) ? this.teile.filter(t => !t.ganz) : this.teile, eck = (l, k, g) => Math[g](...l.map(t => t[g === 'min' ? 'l' : 'h'][k]));
+    const raum = t => [0, 1, 2].reduce((s, k) => s * (t.h[k] - t.l[k] + 1e-6), 1); [...this.teile].sort((a, b) => raum(b) - raum(a) || a.nr - b.nr).forEach((t, i) => { t.rang = i + 1; });  // wo Schnittflächen ineinanderliegen, gehört die kleinere nach vorn, egal in welcher Reihenfolge Claude die Teile nennt
+    this.achse = [0, 1, 2].map(k => (eck(echt, k, 'min') + eck(echt, k, 'max')) / 2);  // hier liegt der Schnitt
+    if (f.zerlegt) {  // Die Teile reihen sich entlang der längsten Achse auf. Wird das zu lang, liegen die Hüllen in einer eigenen Reihe über dem, was in ihnen steckt; Pfeile zeigten nur noch ins Leere
+      const fest = this.teile.filter(t => t.t.art !== 'pfeil' && t.t.art !== 'linie'); if (fest.length) this.teile = fest;
+      const lang = [0, 1, 2].map(k => eck(this.teile, k, 'max') - eck(this.teile, k, 'min')), k = lang.indexOf(Math.max(...lang)), luft = lang[k] * .07, hoch = k === 1 ? 0 : 1, [q, r] = [0, 1, 2].filter(i => i !== k), summe = this.teile.reduce((s, t) => s + t.h[k] - t.l[k] + luft, 0);
+      const huelle = t => this.teile.some(v => v !== t && v.l[k] < t.h[k] && v.h[k] > t.l[k] && [q, r].every(i => v.l[i] > t.l[i] + 1e-6 && v.h[i] < t.h[i] - 1e-6));
+      let reihen = [this.teile]; if (summe > lang[k] * 1.7) reihen = [this.teile.filter(huelle), this.teile.filter(t => !huelle(t))].filter(l => l.length);
+      const dick = reihen.map(l => [Math.min(...l.map(t => t.l[hoch])), Math.max(...l.map(t => t.h[hoch]))]);
+      for (const [n, l] of reihen.entries()) {
+        const breite = l.reduce((s, t) => s + t.h[k] - t.l[k] + luft, -luft); let ort = this.achse[k] - breite / 2;
+        for (const t of [...l].sort((a, b) => a.mitte[k] - b.mitte[k] || a.weit - b.weit)) { t.versatz[k] = ort - t.l[k]; ort += t.h[k] - t.l[k] + luft; if (reihen.length > 1 && !n) t.versatz[hoch] = dick[1][1] - dick[0][0] + luft * 1.5; }
+      }
+    }
+    const l = [0, 1, 2].map(k => Math.min(...this.teile.map(t => t.l[k] + t.versatz[k]))), h = [0, 1, 2].map(k => Math.max(...this.teile.map(t => t.h[k] + t.versatz[k])));
+    this.zu = [0, 1, 2].map(k => (eck(this.teile, k, 'min') + eck(this.teile, k, 'max')) / 2);  // die Mitte, wenn es zusammengesetzt ist
+    this.mitte = this.wo = V.mal(V.dazu(l, h), .5); this.lupe = 1; this.dreh = f.blick[0] * Math.PI / 180; this.neig = f.blick[1] * Math.PI / 180; this.radius = V.lang(V.weg(h, l)) / 2 || 1;
+    const masse3 = lagen => { let x = 1e-6, y = 1e-6; for (const w of lagen) { const R = matrix3(this.dreh + w, this.neig); for (const t of this.teile) for (let i = 0; i < t.m.p.length; i += 3) { const p = V.weg(V.dazu(t.m.p[i], t.versatz), this.mitte); x = Math.max(x, Math.abs(V.punkt(R[0], p))); y = Math.max(y, Math.abs(V.punkt(R[1], p))); } } return [x, y]; };
+    this.umfang = () => {
+    this.halb = masse3([-SCHWUNG, 0, SCHWUNG]);  // so gross, dass es auch beim Schwingen hineinpasst; am Anfang steht es schräger und darum etwas weiter weg
+    const a = masse3([-ANFANG, -ANFANG / 2]); this.fern = Math.min(1, this.halb[0] / a[0], this.halb[1] / a[1]); }; this.umfang();
+    this.rundumMass = () => { const a = masse3(Array.from({ length: 12 }, (_, i) => i / 6 * Math.PI)); return Math.min(1, this.halb[0] / a[0], this.halb[1] / a[1]); }; this.reihe = [...this.teile].sort((a, b) => b.weit - a.weit);
+  }
+  puffer(M) {  // Netze zur Grafikkarte, je Grafikfläche einmal
+    if (this.bei === M) return; this.bei = M; const { gl } = M;
+    for (const t of this.teile) { t.vao = gl.createVertexArray(); gl.bindVertexArray(t.vao); t.puffer = []; for (const [i, w] of [t.m.p, t.m.n].entries()) { const b = gl.createBuffer(); t.puffer.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(w.flat()), gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); } const e = gl.createBuffer(); t.puffer.push(e); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(t.m.i), gl.STATIC_DRAW); }
+  }
+  frei() { const M = this.bei; if (!M || M !== maler3) return; for (const t of this.teile) { M.gl.deleteVertexArray(t.vao); t.puffer.forEach(b => M.gl.deleteBuffer(b)); } this.bei = null; }
+  male(M, b, h, dreh, durch = this.durch) {  // durch: Teile, die gerade durchsichtig sind, weil sie vor dem Vergrösserten liegen
+    const glasig = t => !(this.fest && this.fest.has(t)) && (!!t.t.glas || !!durch && durch.has(t));
+  // zeichnet in die gemeinsame Fläche; mal: Bildpunkte je Einheit
+    const { gl } = M; flaeche3(M, b, h); this.puffer(M);
+    const R = this.R = matrix3(dreh, this.neig), mal = this.mal = Math.min(b / 2 / this.halb[0], h / 2 / this.halb[1]) * .96 * (this.nah ?? 1) * this.lupe, K = [2 * mal / b, 2 * mal / h, 1 / (2.4 * this.radius)], spalten = [0, 1, 2].flatMap(s => R.map(z => z[s])), glas = this.reihe.some(glasig);
+    const setze = (P, t) => { gl.useProgram(P.p); gl.uniformMatrix3fv(P.u.uR, false, spalten); gl.uniform3fv(P.u.uM, this.wo); gl.uniform3fv(P.u.uK, K); gl.uniform3fv(P.u.uD, V.mal(R[2], -1)); gl.uniform3fv(P.u.uZ, this.achse); gl.uniform1i(P.u.uSchnitt, t.ganz ? 0 : this.schnitt); gl.uniform3fv(P.u.uC, t.mitte); gl.uniform3fv(P.u.uO, V.mal(t.versatz, this.offen ?? 1)); gl.uniform1f(P.u.uS, Math.max(t.da, 1e-3)); gl.uniform4f(P.u.uFarbe, ...t.farbe, t.hell); gl.uniform1f(P.u.uTeil, t.nr); gl.uniform1f(P.u.uRang, t.rang); };
+    gl.viewport(0, 0, b, h); gl.disable(gl.BLEND);
+    for (const [n, lage] of M.lagen.entries()) {
+      if (n && !glas) break; gl.bindFramebuffer(gl.FRAMEBUFFER, lage.f); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.stencilMask(255); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); gl.clearBufferfv(gl.COLOR, 1, [0, 0, 0, 0]); gl.clearBufferfi(gl.DEPTH_STENCIL, 0, 1, 0); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+      for (const t of this.reihe) {
+        if (glasig(t) !== !!n || t.da < .01) continue;
+        setze(M.koerper, t); gl.uniform1i(M.koerper.u.uZaehlt, 0); gl.bindVertexArray(t.vao); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.drawElements(gl.TRIANGLES, t.m.i.length, gl.UNSIGNED_INT, 0); gl.disable(gl.CULL_FACE);
+        if (t.ganz) continue;  // Schnittfläche: Wo hinter dem Schnitt mehr Rück- als Vorderseiten liegen, steckt der Schnitt im Körper
+        gl.uniform1i(M.koerper.u.uZaehlt, 1); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.colorMask(false, false, false, false); gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.ALWAYS, 0, 255); gl.stencilOpSeparate(gl.BACK, gl.KEEP, gl.KEEP, gl.INCR_WRAP); gl.stencilOpSeparate(gl.FRONT, gl.KEEP, gl.KEEP, gl.DECR_WRAP); gl.drawElements(gl.TRIANGLES, t.m.i.length, gl.UNSIGNED_INT, 0);
+        setze(M.deckel, t); gl.bindVertexArray(M.quad); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.stencilFunc(gl.NOTEQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.ZERO, gl.ZERO); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.STENCIL_TEST);
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(M.licht.p); gl.bindVertexArray(M.quad); gl.uniform1f(M.licht.u.uFein, Math.max(1, Math.round(this.fein))); gl.uniform1f(M.licht.u.uTief, mal / this.fein / 3);
+    for (const [n, lage] of M.lagen.entries()) { if (n && !glas) break; [lage.a, lage.b, M.lagen[0].b].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); }); ['uA', 'uB', 'uVorn'].forEach((u, i) => gl.uniform1i(M.licht.u[u], i)); gl.uniform1f(M.licht.u.uGlas, n); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  }
+  drehHin(M) {  // Claude sagt meist nicht, von wo man schaut: ein paar Lagen ansehen und die nehmen, in der am wenigsten Teile verdeckt sind
+    const zuerst = this.dreh; let best = Infinity, lage = zuerst;
+    for (const d of [0, -.22, .22, -.42, .42, .9]) { this.dreh = zuerst + d; this.stellen(M); const n = this.teile.filter(t => t.verdeckt).length + Math.abs(d) * .4; if (n < best) { best = n; lage = this.dreh; } if (n <= Math.abs(d) * .4 && !d) break; }
+    this.dreh = lage; this.stellen(M);
+  }
+  stellen(M) {  // Wohin zeigt der Name eines Teils? Auf einen Punkt, den man wirklich sieht, möglichst in der Mitte seines sichtbaren Stücks
+    const b = 260, h = klemme(Math.round(b * this.halb[1] / this.halb[0]), 40, 400), { gl } = M; this.fein = 1; this.male(M, b, h, this.dreh); const daten = new Float32Array(b * h * 4), alle = new Map(), glas = this.reihe.some(t => t.t.glas || this.durch && this.durch.has(t));
+    for (const n of glas ? [0, 1] : [0]) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, M.lagen[n].f); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, b, h, gl.RGBA, gl.FLOAT, daten);
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < b - 1; x++) { const i = (y * b + x) * 4, nr = Math.floor(daten[i + 3]); if (!nr || [4, -4, 4 * b, -4 * b].some(d => Math.floor(daten[i + 3 + d]) !== nr)) continue; if (!alle.has(nr)) alle.set(nr, []); alle.get(nr).push([x, y, daten[i + 2]]); }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    for (const t of this.teile) {
+      const p = alle.get(t.nr); t.verdeckt = !p || p.length < 6; if (!p) { t.ort = V.dazu(t.mitte, t.versatz); continue; }
+      const mx = p.reduce((s, q) => s + q[0], 0) / p.length, my = p.reduce((s, q) => s + q[1], 0) / p.length, q = p.reduce((a, c) => Math.hypot(c[0] - mx, c[1] - my) < Math.hypot(a[0] - mx, a[1] - my) ? c : a), v = [(q[0] + .5 - b / 2) / this.mal, (q[1] + .5 - h / 2) / this.mal, q[2]];
+      t.ort = [0, 1, 2].map(k => this.R[0][k] * v[0] + this.R[1][k] * v[1] + this.R[2][k] * v[2] + this.wo[k]);
+    }
+  }
+  nahe(M, nrn, dreh = this.dreh) {  // Von nahem: Was gehört dazu, wie weit heran, und was liegt davor? Ändert noch nichts am Bild
+    const kasten = t => [t.l, t.h].map(e => V.dazu(e, t.versatz)), ziel = this.teile.filter(t => nrn.includes(t.nr)); if (!ziel.length) return null;
+    const [l, h] = ['min', 'max'].map((g, i) => [0, 1, 2].map(k => Math[g](...ziel.map(t => kasten(t)[i][k])))), rand = V.lang(V.weg(h, l)) * .06;
+    const drin = t => { const [a, b] = kasten(t); return [0, 1, 2].reduce((s, k) => s * Math.max(0, Math.min(b[k], h[k] + rand) - Math.max(a[k], l[k] - rand) + 1e-6) / (b[k] - a[k] + 1e-6), 1) > .5; };
+    const dabei = new Set(this.teile.filter(t => ziel.includes(t) || drin(t)));
+    // Worin steckt es? Düsen ohne ihre Brennkammer schwebten im Leeren: Das kleinste Teil darum herum bleibt sichtbar, wenn es nicht viel grösser ist
+    const raum = (a, b) => [0, 1, 2].reduce((s, k) => s * Math.max(b[k] - a[k], 0), 1), eigen = raum(l, h), wirt = this.teile.filter(t => { if (dabei.has(t) || !t.t.text) return false; const [a, b] = kasten(t); return eigen > raum(a, b) * .15 && raum(a.map((v, k) => Math.max(v, l[k])), b.map((v, k) => Math.min(v, h[k]))) > eigen * .3; }).sort((a, b) => raum(...kasten(a)) - raum(...kasten(b)))[0];
+    const wo = V.mal(V.dazu(l, h), .5), R = matrix3(dreh, this.neig), halb = [1e-6, 1e-6];
+    for (const t of ziel) for (let i = 0; i < t.m.p.length; i += 3) { const p = V.weg(V.dazu(t.m.p[i], t.versatz), wo); for (const k of [0, 1]) halb[k] = Math.max(halb[k], Math.abs(V.punkt(R[k], p))); }
+    const lupe = klemme(Math.min(this.halb[0] / halb[0], this.halb[1] / halb[1]) * .72, 1, 7), durch = new Set(), jetzt = [this.wo, this.lupe, this.durch, this.fein, this.nah], zuvor = this.teile.map(t => [t.ort, t.verdeckt]);
+    // Wer verdeckt es? Nur das Ziel zeichnen, dann alles, und vergleichen; was davor liegt, wird Glas, und dahinter wird nochmals nachgesehen
+    const b = 200, hh = klemme(Math.round(b * this.halb[1] / this.halb[0]), 40, 320), da = this.teile.map(t => t.da), { gl } = M, lies = () => { this.male(M, b, hh, dreh, durch); const d = new Float32Array(b * hh * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, M.lagen[0].f); gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(0, 0, b, hh, gl.RGBA, gl.FLOAT, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return Array.from({ length: b * hh }, (_, i) => Math.floor(d[i * 4 + 3])); };
+    this.wo = wo; this.lupe = lupe; this.nah = 1; this.fein = 1;
+    this.fest = dabei;  // auch ein gläsernes Ziel (eine Linse) hat hier eine Fläche: Sonst fände sich nie, was davor liegt
+    for (const t of this.teile) t.da = dabei.has(t) ? 1 : 0; const frei = lies().map((n, i) => n ? i : -1).filter(i => i >= 0); this.teile.forEach(t => { t.da = 1; });
+    for (let runde = 0; runde < 5 && frei.length; runde++) {
+      const vor = new Map(), bild = lies(); for (const i of frei) { const n = bild[i]; if (n) vor.set(n, (vor.get(n) || 0) + 1); }
+      const neu = this.teile.filter(t => !dabei.has(t) && !durch.has(t) && !t.t.glas && (vor.get(t.nr) || 0) > frei.length * .04); if (!neu.length) break; for (const t of neu) durch.add(t);
+    }
+    this.fest = null; this.durch = durch; this.stellen(M); const orte = this.teile.map(t => [t.ort, t.verdeckt]);
+    this.teile.forEach((t, i) => { t.da = da[i]; [t.ort, t.verdeckt] = zuvor[i]; }); [this.wo, this.lupe, this.durch, this.fein, this.nah] = jetzt;
+    return { wo, lupe, durch, dabei, wirt, orte };
+  }
+  bild(ort, dreh) { const R = matrix3(dreh, this.neig), p = V.weg(ort, this.wo); return [V.punkt(R[0], p), -V.punkt(R[1], p)]; }
+  notbild(k, b, h) {  // ohne Grafikkarte: Dreiecke von hinten nach vorn, ein Standbild ohne Schnitt
+    const R = matrix3(this.dreh, this.neig), mal = Math.min(b / 2 / this.halb[0], h / 2 / this.halb[1]) * .96, alle = [];
+    for (const t of this.teile) for (let i = 0; i < t.m.i.length; i += 3) { const e = [0, 1, 2].map(j => { const p = V.weg(V.dazu(t.m.p[t.m.i[i + j]], t.versatz), this.mitte); return R.map(z => V.punkt(z, p)); }), n = V.eins(V.kreuz(V.weg(e[1], e[0]), V.weg(e[2], e[0]))); if (n[2] > 0) alle.push([e, n, t]); }
+    alle.sort((a, c) => a[0][0][2] + a[0][1][2] + a[0][2][2] - c[0][0][2] - c[0][1][2] - c[0][2][2]);
+    for (const [e, n, t] of alle) { const l = .2 + .6 * (V.punkt(n, V.eins([-.45, .7, .6])) * .5 + .5) ** 1.7; k.fillStyle = k.strokeStyle = `rgba(${t.farbe.map(c => Math.round(c * l * 255))},${t.t.glas ? .25 : 1})`; k.beginPath(); e.forEach((p, i) => k[i ? 'lineTo' : 'moveTo'](b / 2 + p[0] * mal, h / 2 - p[1] * mal)); k.closePath(); k.fill(); k.stroke(); }
+    this.mal = mal; for (const t of this.teile) t.ort = V.dazu(t.mitte, t.versatz);
+  }
+}
+const weich3 = u => u * u * (3 - 2 * u), SCHWUNG = .3, SCHWUNG_S = 9, ANFANG = .9, RUNDE_MS = 6500;  // so weit und so lange schwingt es hin und her
+let zuletzt3 = null;  // wie das letzte Modell stand, als es von der Tafel ging
+Object.assign(TAFEL, { async modell(g, f, still, vorher) {  // vorher: Dasselbe Modell steht schon und wird nur anders gezeigt
+  if (!vorher && f.steht) { const alt = [...tafel.children].findLast(e => e !== g && e.modell && e.modell.stand().titel === f.steht); vorher = alt ? alt.modell.stand() : zuletzt3 && zuletzt3.titel === f.steht ? zuletzt3 : undefined; }
+  const m = masse(f, g, 34), oben = await ueberschrift(g, f, m, vorher ? () => true : still); if (!g.isConnected) return;  // inzwischen einzeln weggenommen oder verblasst
+  const o = new Modell(f), M = maler(), sofort = still(); if (M) { if (f.blick_frei) o.drehHin(M); else o.stellen(M); o.umfang(); }
+  const namen = o.teile.filter(t => t.t.text).map(t => ({ t, el: schrift(g, t.t.text, 'bunt hof') })), gr = klemme(m.gr * (namen.length > 12 ? .72 : namen.length > 7 ? .85 : 1), Math.min(m.gr, 12 * gross()), m.gr), breiten = namen.map(n => breit(n.el) * gr);
+  for (const n of namen) { n.c = el('g', { class: 'f-' + (n.t.t.farbe || f.farbe || 'mint') }, g); n.c.append(n.el); n.el.style.opacity = 0; }
+  const spalte = namen.length ? Math.min(Math.max(...breiten) + 1.4 * gr, m.b * .3) : .3 * gr, links = namen.length > 2 || !namen.length ? spalte : .3 * gr, x0 = m.x + links, bb = Math.max(m.b - links - spalte, 40), hh = Math.max(m.y + m.h - oben - .4 * gr, 40), y0 = oben + .1 * gr, mal = Math.min(bb / 2 / o.halb[0], hh / 2 / o.halb[1]) * .96, mx = x0 + bb / 2, my = y0 + hh / 2;
+  const halter = el('foreignObject', { x: x0, y: y0, width: bb, height: hh }, g), c = document.createElement('canvas'), dichte = Math.min(devicePixelRatio || 1, 2), k = c.getContext('2d'); g.prepend(halter);
+  c.width = Math.round(bb * dichte); c.height = Math.round(hh * dichte); Object.assign(c.style, { width: bb + 'px', height: hh + 'px', display: 'block' }); halter.append(c);
+  const ueber = Math.min(2, 2400 / Math.max(c.width, c.height)), b = Math.round(c.width * ueber), h = Math.round(c.height * ueber);
+  o.fein = Math.max(1, dichte * ueber * .8); if (!M) o.notbild(k, c.width, c.height);
+  // Namen links und rechts, in der Reihenfolge ihrer Teile: So kreuzen sich die Bezugslinien nicht
+  const ort = t => { const [x, y] = o.bild(t.ort, o.dreh); return [mx + x * mal, my + y * mal]; }, passen = Math.max(1, Math.floor(hh / (1.3 * gr))), seiten = [[], []];
+  for (const n of [...namen].sort((a, d) => Math.abs(ort(d.t)[0] - mx) - Math.abs(ort(a.t)[0] - mx))) { const s = links < gr || ort(n.t)[0] >= mx ? 1 : 0; seiten[links >= gr && (seiten[s].length >= passen || seiten[s].length > seiten[1 - s].length + 2) ? 1 - s : s].push(n); }
+  for (const [s, l] of seiten.entries()) {
+    l.sort((a, d) => ort(a.t)[1] - ort(d.t)[1]); const schritt = Math.min(1.45 * gr, hh / Math.max(l.length, 1)); let y = y0 + .6 * gr;
+    for (const n of l) { n.s = s; n.y = y = Math.max(y, ort(n.t)[1]); y += schritt; } y = y0 + hh - .6 * gr; for (const n of [...l].reverse()) { n.y = Math.min(n.y, y); y = n.y - schritt; }
+    for (const n of l) { n.y0 = n.y; n.x = s ? x0 + bb + .55 * gr : x0 - .55 * gr; stelleText(n.el, n.x, n.y, gr, s ? 'start' : 'end', spalte - .8 * gr); n.faden = ['k', 's'].map(q => el('path', { class: q + ' bezug' }, n.c)); n.punkt = el('circle', { class: 'ziel', r: Math.max(3.4, .17 * gr) }, n.c); n.c.append(n.el); n.auf = 0; }
+  }
+  let starr = !M;  // ohne Grafikkarte steht das Bild, dann stehen auch die Namen
+  const zeig = dreh => {
+    if (!g.isConnected) return;  // von der Tafel weg: nichts mehr auf die Grafikkarte legen, sonst bliebe es dort liegen
+    const A = starr ? null : maler();  // ging die Grafikfläche verloren, baut dieses Bild eine neue
+    if (A) {
+      const [d0, d1] = [o.durchVon, o.durch].map(d => d || new Set()), w = d0.size === d1.size && [...d0].every(t => d1.has(t)) ? 1 : o.glas ?? 1, lege = (durch, deckt, art) => { o.male(A, b, h, dreh, durch); if (A.gl.isContextLost()) return; if (art === 'copy') k.clearRect(0, 0, c.width, c.height); k.globalAlpha = deckt; k.globalCompositeOperation = art === 'copy' ? 'source-over' : art; k.imageSmoothingQuality = 'high'; k.drawImage(A.c, 0, A.h - h, b, h, 0, 0, c.width, c.height); k.globalAlpha = 1; k.globalCompositeOperation = 'source-over'; };
+      if (w >= 1) lege(o.durch, 1, 'copy'); else { lege(d0, 1 - w, 'copy'); if (w > 0) lege(o.durch, w, 'lighter'); }  // Hüllen vor dem Teil werden weich zu Glas
+    }
+    else { if (!starr) { starr = true; ohneLupe(); k.clearRect(0, 0, c.width, c.height); o.notbild(k, c.width, c.height); } dreh = o.dreh; }
+    o.jetzt = dreh; const gross = mal * (o.nah ?? 1) * o.lupe;
+    for (const n of namen) {
+      const [x, y] = o.bild(n.t.ort, dreh), zx = mx + x * gross, zy = my + y * gross, ax = n.x + (n.s ? -1 : 1) * .25 * gr, bx = n.x + (n.s ? -1 : 1) * .9 * gr, d = `M${ax.toFixed(1)},${n.y.toFixed(1)}L${bx.toFixed(1)},${n.y.toFixed(1)}L${zx.toFixed(1)},${zy.toFixed(1)}`;
+      const auf = n.auf * (n.t.sicht ?? 1) * klemme(n.t.da * 1.4 - .4, 0, 1); for (const q of n.faden) { q.setAttribute('d', d); q.style.opacity = auf * (n.t.hell * .6 + .2) * (n.t.verdeckt ? .5 : 1); } n.punkt.setAttribute('cx', zx); n.punkt.setAttribute('cy', zy); n.punkt.style.opacity = auf * n.t.hell; n.el.style.opacity = auf * (.25 + .75 * n.t.hell);
+    }
+  };
+  let laeuft = 0, zaeh = 0, tot = false, runde = -1e9, lang = RUNDE_MS / (f.tempo || 1), ab = performance.now(), bis = ab + (sofort ? 0 : f.dreht === false ? 0 : 28000), vor = 0, gebaut = sofort || ruhig || !!vorher;
+  const takt = jetzt => {
+    laeuft = 0; if (tot) return; if (!g.isConnected) { o.frei(); return; } const dt = Math.min((jetzt - vor) / 1000, .1); vor = jetzt; let unruhig = false; if (dt > .07 && ++zaeh === 12) bis = Math.min(bis, jetzt + 3000);  // zu langsam für eine weiche Bewegung: dann lieber ruhig stehen
+    for (const t of o.teile) { const d = t.soll - t.hell; if (Math.abs(d) > .004) { t.hell += d * Math.min(1, dt * 7); unruhig = true; } else t.hell = t.soll; }
+    if (wachs) {  // was neu dazukommt, wächst an seinen Platz, nachdem er herangeflogen ist
+      let fertig = true; dazu3.forEach((t, i) => { const q = klemme((jetzt - wachs - i * 260) / 520, 0, 1); t.da = q >= 1 ? 1 : 1 - Math.exp(-6.5 * q) * Math.cos(9 * q); fertig &&= q >= 1; }); if (fertig) wachs = 0; else unruhig = true;
+    }
+    if (flug) { const p = klemme((jetzt - flug.ab) / flug.lang, 0, 1); fliegt(p); if (p >= 1) { flug.fertig(); flug = null; } else unruhig = true; }
+    const rest = klemme((bis - jetzt) / 3000, 0, 1), an = klemme((jetzt - ab) / 1500, 0, 1), huelle = ruhig ? 0 : weich3(rest) * weich3(an), schwung = SCHWUNG * Math.sin((jetzt - ab) / 1000 / SCHWUNG_S * Math.PI * 2) * huelle; const r = klemme((jetzt - runde) / lang, 0, 1), bogen = Math.sin(r * Math.PI);  // einmal ganz herum, dabei etwas weiter weg und die Namen blasser
+    if (r < 1) o.nah = 1 - (1 - o.rundum) * Math.min(1, bogen * 1.6); else if (o.rundum) { o.nah = 1; o.rundum = 0; } for (const n of namen) if (gebaut) n.auf = r < 1 ? 1 - .9 * Math.min(1, bogen * 2) : 1;
+    zeig(o.dreh + schwung + (r < 1 ? weich3(r) * Math.PI * 2 : 0));
+    if (!gebaut || r < 1 || rest > 0 && !ruhig && !starr || unruhig) laeuft = requestAnimationFrame(takt);
+  };
+  // Die Lupe: Er fliegt zu einem Teil hin, der Rest tritt zurück, und was davor liegt, wird durchsichtig. nrn leer: wieder ganz zu sehen
+  let flug = null, tiefe = 0, wachs = 0; const ganz = o.teile.map(t => [t.ort, t.verdeckt]), rahmen3 = w => { const r = 'transparent, #000 ' + (7 * w).toFixed(2) + '%, #000 ' + (100 - 7 * w).toFixed(2) + '%, transparent'; Object.assign(c.style, w > .01 ? { maskImage: `linear-gradient(90deg, ${r}), linear-gradient(${r})`, maskComposite: 'intersect' } : { maskImage: '', maskComposite: '' }); };
+  const ohneLupe = () => {  // die Grafikkarte ist weg: Das Standbild zeigt immer das Ganze, dann müssen auch die Namen dorthin zeigen
+    flug = null; tiefe = f.zoom = 0; o.wo = o.mitte; o.lupe = o.nah = 1; rahmen3(0); for (const t of o.teile) { t.sicht = t.hell = t.soll = 1; t.verdeckt = false; } for (const n of namen) { n.y = n.y0; n.el.style.translate = ''; }
+  };
+  const fliegt = p => {
+    const w = weich3(p), { von, nach } = flug; o.lupe = von.lupe * (nach.lupe / von.lupe) ** w; const s = Math.abs(nach.lupe / von.lupe - 1) < .02 ? 1 - w : (1 / o.lupe - 1 / nach.lupe) / (1 / von.lupe - 1 / nach.lupe);  // so läuft das Teil gerade auf die Mitte zu
+    o.wo = V.dazu(nach.wo, V.mal(V.weg(von.wo, nach.wo), s)); o.glas = w; tiefe = von.tiefe + (nach.tiefe - von.tiefe) * w; rahmen3(tiefe);
+    o.teile.forEach((t, i) => { t.ort = V.dazu(V.mal(von.orte[i][0], 1 - w), V.mal(nach.orte[i][0], w)); t.verdeckt = (w < .5 ? von : nach).orte[i][1]; t.sicht = von.sicht[i] + (nach.sicht[i] - von.sicht[i]) * w; });
+    namen.forEach((n, i) => { n.y = von.y[i] + (nach.y[i] - von.y[i]) * w; n.el.style.translate = `0 ${(n.y - n.y0).toFixed(2)}px`; });
+  };
+  const lupe = (nrn, gleich) => {
+    if (!g.isConnected) return false;
+    const M = !starr && maler(), n = nrn.length && M ? o.nahe(M, nrn) : null; if (!n && !tiefe && !flug || !M) return !!n;
+    const von = { wo: o.wo, lupe: o.lupe, tiefe, orte: o.teile.map(t => [t.ort, t.verdeckt]), sicht: o.teile.map(t => t.sicht ?? 1), y: namen.map(n => n.y) };
+    const nach = n ? { ...n, tiefe: 1, sicht: o.teile.map(t => n.dabei.has(t) || t === n.wirt ? 1 : 0) } : { wo: o.mitte, lupe: 1, durch: new Set(), tiefe: 0, orte: ganz, sicht: o.teile.map(() => 1) };
+    nach.y = namen.map(n => n.y0);
+    if (n) for (const s of [0, 1]) {  // die Namen, die bleiben, rücken neben ihre Teile, in deren Reihenfolge: So kreuzen sich die Linien nicht
+      const R = matrix3(o.dreh, o.neig), hoch = q => klemme(my - V.punkt(R[1], V.weg(nach.orte[o.teile.indexOf(q.t)][0], n.wo)) * mal * n.lupe, y0 + .6 * gr, y0 + hh - .6 * gr), da = namen.filter(q => q.s === s && nach.sicht[o.teile.indexOf(q.t)]).sort((a, b) => hoch(a) - hoch(b));
+      const schritt = Math.min(1.45 * gr, hh / Math.max(da.length, 1)); let y = y0 + .6 * gr; for (const q of da) { q.y1 = y = Math.max(y, hoch(q)); y += schritt; } y = y0 + hh - .6 * gr; for (const q of [...da].reverse()) { q.y1 = Math.min(q.y1, y); y = q.y1 - schritt; nach.y[namen.indexOf(q)] = q.y1; }
+    }
+    o.durchVon = o.durch; o.durch = nach.durch; for (const t of o.teile) t.soll = !n || n.dabei.has(t) ? 1 : t === n.wirt ? .75 : .22;
+    flug = { von, nach, ab: performance.now(), lang: 1100, fertig: () => { o.durchVon = o.durch; } };
+    if (gleich || ruhig) { fliegt(1); flug.fertig(); flug = null; for (const t of o.teile) t.hell = t.soll; zeig(o.dreh); } else los();
+    return true;
+  };
+  const los = () => { if (!laeuft) { vor = performance.now(); laeuft = requestAnimationFrame(takt); } };
+  wache3.observe(tafel, { childList: true });
+  const stand = () => ({ titel: f.text, dreh: o.jetzt ?? o.dreh, neig: o.neig, zerlegt: f.zerlegt, mal: mal * o.lupe, wo: o.wo, echt: o.echt, teile: new Set(f.teile.map(t => JSON.stringify(t))), nah: f.zoom || 0 });
+  g.modell = {
+    frei: () => { zuletzt3 = stand(); o.frei(); }, stand,
+    zoom: nrn => { f.zoom = nrn[0] || 0; lupe(nrn); },
+    drehe: tempo => { if (starr) return;
+      if (tempo) { const jetzt = performance.now(), r = (jetzt - runde) / lang; f.tempo = tempo; lang = RUNDE_MS / tempo; if (r < 1 && !ruhig) { runde = jetzt - r * lang; return; } }  // mitten in der Runde: von dort im neuen Tempo weiter
+      if (ruhig) { o.dreh += Math.PI / 2; zeig(o.dreh); return; }  // ohne Bewegung: eine Vierteldrehung weiter
+      if (tiefe && f.zoom && maler()) { o.durch = new Set(o.durch); for (const w of [1, 2, 3, 4, 5]) for (const t of o.nahe(maler(), [f.zoom], o.dreh + w * Math.PI / 3)?.durch || []) o.durch.add(t); o.durchVon = o.durch; }  // von nahem: Was auf der Runde davor käme, ist durchsichtig
+      o.rundum = tiefe ? .8 : Math.max(.3, o.rundumMass()); runde = performance.now(); los(); },
+    aendere: async d => {
+      const k0 = kapitel, l0 = geleert, u0 = lektionGeleert; still = () => k0 !== kapitel || l0 !== geleert || u0 !== lektionGeleert;  // ein Zuruf ist neu: auch nach Stopp oder Umzug bewegt sich der Umbau
+      tot = true; cancelAnimationFrame(laeuft); laeuft = 0; const w0 = o.jetzt ?? o.dreh, blass = (p, ab) => { for (const n of namen) n.auf = Math.min(n.auf, Math.max(0, 1 - ab * p)); };  // ab hier bewegt nur noch der Umbau: Zwei zugleich zittern
+      if (d.zerlegt && tiefe && !starr && !ruhig && lupe([])) { await ablauf(900, still, p => { if (flug) fliegt(p); zeig(w0); }); flug = null; o.durchVon = o.durch; f.zoom = 0; }  // erst zurück zum Ganzen, dann auseinander
+      if (f.zerlegt && d.zerlegt === false && !starr && !ruhig) { const von = o.wo, zu = tiefe ? von : o.zu; await ablauf(600, still, p => { const w = weich3(p); o.offen = 1 - w; o.wo = V.dazu(von, V.weg(zu, von), w); blass(p, 4); zeig(w0); }); }  // der Blick geht mit, sonst rutschte es dabei unten aus der Tafel
+      else if ((d.blick || d.zerlegt && !f.zerlegt) && !starr && !ruhig) await ablauf(160, still, p => { blass(p, 1); zeig(w0); });  // die Namen treten zurück, bevor es sich dreht, und kommen danach wieder
+      if (!g.isConnected) return;
+      o.frei(); g.replaceChildren(); await TAFEL.modell(g, { ...f, ...d }, still, stand());  // von dort weiter, wo es gerade steht, auch mitten in der Runde
+    }, hebe: (liste, nah) => {  // das Genannte bleibt hell, der Rest tritt zurück, und es dreht sich noch einmal ein Stück
+    const w = liste.map(x => String(x).toLowerCase()), treffer = t => w.includes((t.t.text || '').toLowerCase()) || w.includes('z' + t.nr), eins = o.teile.some(treffer), nrn = nah ? o.teile.filter(treffer).map(t => t.nr) : [];
+    f.zoom = nrn[0] || 0; if (lupe(nrn) && nrn.length) { ab = performance.now(); bis = ab + 14000; return; }
+    for (const t of o.teile) t.soll = !eins || treffer(t) ? 1 : .22; if (ruhig) for (const t of o.teile) t.hell = t.soll; else if (eins && bis < performance.now()) { ab = performance.now(); bis = ab + 12000; } los();
+  } };
+  const neue = vorher && vorher.teile ? o.teile.filter(t => !vorher.teile.has(JSON.stringify(t.t))) : [], dazu3 = neue.length < o.teile.length ? neue : [];
+  if (dazu3.length && M && !ruhig && !sofort) { for (const t of dazu3) t.da = 0; }
+  if (vorher && vorher.nah && M && !sofort && o.teile.some(t => t.nr === vorher.nah)) lupe([vorher.nah], true);  // er war nahe dran und bleibt es beim Umbau
+  if (vorher) for (const n of namen) n.el.style.clipPath = 'none';
+  if (vorher && M && !ruhig) {  // aus der alten Lage in die neue, und auseinander, falls es das jetzt soll
+    const ziel = [o.dreh, o.neig], auf = f.zerlegt && !vorher.zerlegt, um = ziel[0] - vorher.dreh, von = ziel[0] - Math.atan2(Math.sin(um), Math.cos(um)); o.offen = auf ? 0 : 1;
+    // zerlegt oder mit einem neuen Teil braucht es mehr Platz: Es gleitet in die neue Grösse, statt hineinzuspringen
+    const gleitet = o.echt && vorher.echt && !f.zoom && !vorher.nah, l0 = gleitet ? vorher.mal / mal : 1, rueck = gleitet ? V.weg(vorher.wo, o.mitte) : [0, 0, 0];
+    if (auf || Math.abs(l0 - 1) > .02 || V.lang(rueck) * mal > 3 || Math.abs(ziel[0] - von) + Math.abs(ziel[1] - vorher.neig) > .01) await ablauf(1000, still, p => { const w = weich3(p); o.dreh = von + (ziel[0] - von) * w; o.neig = vorher.neig + (ziel[1] - vorher.neig) * w; if (auf) o.offen = w; o.lupe = l0 ** (1 - w); o.wo = V.dazu(o.mitte, rueck, 1 - w); for (const n of namen) n.auf = klemme(p * 3 - 2, 0, 1); zeig(o.dreh); }); o.offen = o.lupe = 1; o.wo = o.mitte; [o.dreh, o.neig] = ziel;
+  }
+  if (gebaut) { for (const n of namen) { n.auf = 1; n.el.style.clipPath = 'none'; } if (f.zoom || vorher && vorher.nah) lupe(f.zoom ? [f.zoom] : [], sofort); if (dazu3.length && !dazu3[0].da) { wachs = performance.now() + (flug ? 900 : 0); los(); } zeig(o.dreh); if (sofort) return; }
+  else {  // Teil um Teil an seinen Platz, das Modell dreht sich dabei in die richtige Lage
+    const n = o.teile.length, je = klemme(3200 / n, 90, 420), lang = je * n + 420, start = performance.now(), feder = t => 1 - Math.exp(-6.5 * t) * Math.cos(9 * t); if (f.zerlegt) o.offen = 0;
+    for (const t of o.teile) t.da = 0;
+    await ablauf(lang, still, p => {
+      const z = p >= 1 ? 1e9 : performance.now() - start; o.teile.forEach((t, i) => { const q = klemme((z - i * je) / 520, 0, 1); t.da = q >= 1 ? 1 : q <= 0 ? 0 : feder(q); });
+      const w = p >= 1 ? 1 : weich3(p); o.dazu = -ANFANG * (1 - w); o.nah = o.fern + (1 - o.fern) * w; zeig(o.dreh + o.dazu); const t = o.teile[Math.min(n - 1, Math.floor(z / je))], [x, y] = o.bild(V.dazu(t.mitte, t.versatz, o.offen ?? 1), o.dreh + o.dazu); if (p < 1) fuehre(mx + x * mal * o.nah, my + y * mal * o.nah, still);
+    });
+    if (f.zerlegt) await ablauf(900, still, p => { o.offen = weich3(p); zeig(o.dreh); });
+    o.offen = 1; o.dazu = 0; for (const n of namen) { await ablauf(110, still, p => { n.auf = p; zeig(o.dreh); }); await schreibe(n.el, still, eile(n.t.t.text.length, 8, 50, 140)); n.auf = 1; }
+    gebaut = true; ab = performance.now(); if (bis > 0) bis = ab + (f.dreht === false ? 0 : 28000); if (f.zoom) lupe([f.zoom]);
+  }
+  los();
+} });

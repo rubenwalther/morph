@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import windows as w
 from .pfoertner import ADRESSFELD, Lage, glatt, geschuetzt
@@ -149,16 +149,20 @@ def lage_fokus() -> Lage:
 
 
 def feld_fokus() -> tuple[Lage, str] | None:
-    """Das gerade benutzte Eingabefeld und was darin steht. Nur während der Nutzer einen Ablauf vormacht (ablaeufe.Aufnahme), und nie bei
-    Passwort- und Kartenfeldern."""
+    """Das gerade benutzte Eingabefeld und was darin steht. Nur während der Nutzer einen Ablauf vormacht (ablaeufe.Aufnahme). Passwort- und
+    Kartenfelder kommen ohne Inhalt zurück: Die Aufnahme verwirft dann, was sie sich aus demselben Feld gemerkt hat, als es noch offen war."""
     hwnd = w.user32.GetForegroundWindow()
     lage, c = _fokus(hwnd)  # nur einmal fragen: Lage und Wert müssen vom selben Element sein
-    if c is None or lage.typ not in ("edit", "combobox") or not lage.lesbar or geschuetzt(lage):
+    if c is None or lage.typ not in ("edit", "combobox") or not lage.lesbar:
         return None
+    if geschuetzt(lage):
+        return lage, ""
     try:
         wert = _wert(c)[:400]
+        if _passwort(c):  # beim Lesen verdeckt worden (das Auge-Symbol)
+            return replace(lage, passwort=True), ""
         # inzwischen ein anderes Fenster vorn oder das Feld verdeckt geworden: dann passt der Titel nicht mehr
-        return (lage, wert) if not _passwort(c) and w.user32.GetForegroundWindow() == hwnd else None
+        return (lage, wert) if w.user32.GetForegroundWindow() == hwnd else None
     except Exception:
         return None
 

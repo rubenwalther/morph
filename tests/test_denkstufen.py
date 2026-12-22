@@ -33,7 +33,7 @@ def test_zettel_ohne_claude(satz, teile):
     assert (b.art, b.teile) == ("zettel", teile)
 
 
-@pytest.mark.parametrize("satz", ["Lösch die Datei Zettel.docx", "Schreib auf den Zettel Milch", "Nimm den Zettel und schreib Milch drauf", "Alles weg"])
+@pytest.mark.parametrize("satz", ["Lösch die Datei Zettel.docx", "Schreib auf den Zettel Milch", "Nimm den Zettel und schreib Milch drauf"])
 def test_kein_zettelbefehl(satz):
     assert verstehe(satz).art == "frei"
 

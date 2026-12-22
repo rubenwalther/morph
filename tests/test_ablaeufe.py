@@ -236,8 +236,12 @@ def test_ausfuehren_merken_und_unbekannte():
     d.ablaeufe.setze("Rechnung ablegen", schritte=["Outlook öffnen"], angaben=["Monat"])
     d._satz("Mach den Ablauf Rechnung ablegen für Oktober", True)
     d.arbeit.join(5)
-    text, durfte = d.gegeben[-1]
-    assert "1. Outlook öffnen" in text and "für Oktober" in text and not durfte and d.ablaeufe.alle["rechnung ablegen"]["gelaufen"] == 1
+    text, durfte = d.gegeben[-1]  # mit Taste zuerst nur der Plan (tests/test_erlaubnis.py)
+    assert "1. Outlook öffnen" in text and "für Oktober" in text and "nichts ausführen" in text and not durfte and d.ablaeufe.alle["rechnung ablegen"]["gelaufen"] == 0
+    d._satz("Mach", True)
+    d.arbeit.join(5)
+    text, durfte = d.gegeben.pop()
+    assert "1. Outlook öffnen" in text and "für Oktober" in text and "nichts ausführen" not in text and not durfte and d.ablaeufe.alle["rechnung ablegen"]["gelaufen"] == 1
     d._satz("Ablauf einer Vorlesung planen", True)
     d.arbeit.join(5)
     assert d.gegeben[-1][0] == "Ablauf einer Vorlesung planen"

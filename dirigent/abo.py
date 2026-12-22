@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import json
+import math
 import os
 import queue
 import secrets
@@ -31,8 +32,10 @@ import time
 from pathlib import Path
 
 from .hirn import SYSTEM, Ergebnis, sprachzeile, system_fuer, tempo
-from .texte import sprache
+from .texte import T, sprache
 from .mcp_dienst import McpDienst
+from .protokoll import stelle
+from .satzstrom import ohne_denken
 
 ZEITGRENZE_S = 300  # bei gründlichem Denken doppelt so lang; Wartezeit auf die Karte des Nutzers und den Schwarm zählt nicht mit
 QUITTUNG_S = 8.0  # so lange darf ein vorgewärmter Claude Code nach der Nachricht ganz stumm bleiben, dann läuft es kalt
@@ -44,6 +47,9 @@ EFFORT = ("low", "medium", "high", "xhigh", "max")
 # (realtime streaming input)" und "--replay-user-messages  Re-emit user messages from stdin back on stdout for acknowledgment
 # (only works with --input-format=stream-json and --output-format=stream-json)". Die Quittung zeigt, dass er die Nachricht hat.
 STROM = ("--input-format", "stream-json", "--replay-user-messages")
+# "--include-partial-messages  Include partial message chunks as they arrive": so spricht er den ersten Satz, während Claude noch schreibt
+# (satzstrom.py). Form unter Linux mit Claude Code nachgesehen (22.12.): {"type": "stream_event", "event": {"type": "content_block_delta", ...}}
+TEILE = "--include-partial-messages"
 WEG_AUS_UMGEBUNG = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL")
 ABO_ZUSATZ = """
 
@@ -54,14 +60,14 @@ Hier auf dem Abo-Weg
 
 
 def befehl(claude: list[str], modell: str, systemdatei: Path, mcpdatei: Path, gruendlichkeit: str | None = None,
-           strom: bool = False) -> list[str]:
+           strom: bool = False, teile: bool = False) -> list[str]:
     """gruendlichkeit aus [gehirn] geht als --effort mit; Unbekanntes lässt die Option weg (dann gilt die Vorgabe von Claude Code).
     strom: für den vorgewärmten Prozess, der seinen Auftrag als JSON-Zeile über stdin bekommt (sonst alles gleich)."""
     return [*claude, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
             "--mcp-config", str(mcpdatei), "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__dirigent__*",
             "--permission-mode", "dontAsk", "--system-prompt-file", str(systemdatei), "--model", modell,
             *(["--effort", gruendlichkeit] if gruendlichkeit in EFFORT else []),
-            *(STROM if strom else ())]
+            *(STROM if strom else ()), *((TEILE,) if teile else ())]
 
 
 def nachricht(text: str, bild: bytes | None = None) -> str:
@@ -95,6 +101,11 @@ def effort_unbekannt(fehler: str) -> bool:
     """Ältere Fassungen von Claude Code kennen --effort nicht und brechen mit 'unknown option' ab."""
     f = fehler.lower()
     return "effort" in f and any(w in f for w in ("unknown option", "unknown argument", "unrecognized"))
+
+
+def teile_unbekannt(fehler: str) -> bool:
+    f = fehler.lower()
+    return TEILE.lstrip("-") in f and any(w in f for w in ("unknown option", "unknown argument", "unrecognized"))
 
 
 def strom_unbekannt(fehler: str) -> bool:
@@ -198,13 +209,61 @@ class Prozess:
             self.mcpdatei.unlink(missing_ok=True)
 
 
+# -- "Wie viel Kontingent habe ich noch?" ------------------------------------------------------------------------------------------
+FENSTER = {"five_hour": ("five_hour", "5h"), "seven_day": ("seven_day", "7d", "weekly")}  # so heissen sie bei Claude Code; das Zweite ist geraten
+
+
+def _zahl(wert) -> float | None:
+    return float(wert) if isinstance(wert, (int, float)) and not isinstance(wert, bool) and math.isfinite(wert) else None
+
+
+def _zeitpunkt(wert) -> float | None:
+    """Unix-Zeit in Sekunden oder Millisekunden."""
+    s = _zahl(wert)
+    return None if s is None or s <= 0 else s / 1000 if s > 1e11 else s
+
+
+def _neu_ab(wert, jetzt: float) -> str:
+    """" (neu ab 18:30 Uhr)" in Ortszeit, ab einem halben Tag mit Wochentag; "" ohne brauchbare Angabe."""
+    s = _zeitpunkt(wert)
+    if s is None or not jetzt < s < jetzt + 30 * 86400:
+        return ""
+    ort = dt.datetime.fromtimestamp(s)
+    wann = T("kontingent.uhr", uhr=f"{ort:%H:%M}") if s - jetzt < 43200 else T("kontingent.tag", tag=T("kontingent.tage").split("|")[ort.weekday()], uhr=f"{ort:%H:%M}")
+    return T("kontingent.neu", wann=wann)
+
+
+def kontingent_satz(stand, jetzt: float | None = None) -> str:
+    """Ein Satz aus dem letzten rate_limit_event. Die Felder gehören Claude Code und dürfen fehlen oder anders aussehen: Dann sagt er weniger, nie Falsches."""
+    jetzt = time.time() if jetzt is None else jetzt
+    if not isinstance(stand, dict) or not stand:
+        return T("kontingent.unbekannt")
+    bis, teile = _zeitpunkt(stand.get("resetsAt")), []
+    leer = stand.get("status") == "rejected"
+    if leer and (bis is None or bis > jetzt):
+        return T("kontingent.leer", neu=_neu_ab(bis, jetzt))
+    alle = stand.get("unifiedWindows")
+    if not isinstance(alle, dict):  # nur das Fenster, das gerade zählt
+        alle = {str(stand.get("rateLimitType")): stand}
+    for name, namen in FENSTER.items():
+        fenster = next((alle[n] for n in namen if isinstance(alle.get(n), dict)), {})
+        bis, anteil = _zeitpunkt(fenster.get("resetsAt")), _zahl(fenster.get("utilization"))
+        if bis is not None and bis <= jetzt:
+            teile.append(T(f"kontingent.{name}.erneuert"))
+        elif anteil is not None and anteil >= 0:
+            prozent = anteil if anteil > 2 else anteil * 100  # Claude Code meldet 0.01 für 1 Prozent
+            teile.append(T(f"kontingent.{name}", n=max(round(prozent), 1) if prozent else 0, neu=_neu_ab(bis, jetzt)))
+    return T("kontingent.satz", teile=", ".join(teile)) if teile else T("kontingent.ohne_zahl" if str(stand.get("status")).startswith("allowed") else "kontingent.unbekannt")
+
+
 class Lauf:
     """Wertet die stream-json-Zeilen eines Laufs aus."""
 
-    def __init__(self, melde, denken=None, start: float | None = None, server: str = "dirigent"):
+    def __init__(self, melde, denken=None, start: float | None = None, server: str = "dirigent", strom=None, kontingent=None):
         self.melde, self.ende, self.werkzeuge, self.texte, self.denken = melde, None, 0, [], denken
         self.start, self.start_s, self.erstes_s = time.monotonic() if start is None else start, None, None
         self.server, self.mcp_kaputt = server, False
+        self.strom, self.kontingent = strom, kontingent  # satzstrom.Satzstrom; bekommt, was Claude Code über das Abo-Kontingent meldet
 
     def zeile(self, roh: str, t: float | None = None) -> None:
         """t: wann die Zeile kam. Was schon im Leerlauf kam (vorgewärmt), zählt mit 0 Sekunden."""
@@ -221,6 +280,11 @@ class Lauf:
             for s in e.get("mcp_servers") or []:  # erreicht Claude Code den Werkzeug-Dienst nicht, hätte es keine Werkzeuge
                 if isinstance(s, dict) and s.get("name") == self.server and s.get("status") == "failed":
                     self.mcp_kaputt = True
+        if e.get("type") == "stream_event":
+            self._teil(e.get("event"))
+            return
+        if e.get("type") == "rate_limit_event" and self.kontingent:
+            self.kontingent(e.get("rate_limit_info"))
         if self.erstes_s is None and e.get("type") == "assistant":
             self.erstes_s = seit
         if e.get("type") == "assistant":
@@ -232,13 +296,26 @@ class Lauf:
                     if isinstance(b, dict) and b.get("type") == "thinking" and b.get("thinking"):
                         self.denken(b["thinking"])
             self.werkzeuge += len(rufe)
-            satz = " ".join(t for t in texte if t)
+            satz = ohne_denken(" ".join(t for t in texte if t))
             if satz:
                 self.texte.append(satz)
-                if rufe:  # Zwischenstand vor einer Aktion in die Blase
+                if rufe and not (self.strom is not None and self.strom.spricht_davon):  # Zwischenstand vor einer Aktion in die Blase; hört man ihn, steht er schon da
                     self.melde(satz)
         elif e.get("type") == "result":
             self.ende = e
+
+    def _teil(self, t) -> None:
+        """Ein Stück der Antwort, während sie entsteht. Unbekanntes übergehen: Der ganze Text kommt danach ohnehin."""
+        if self.strom is None or not isinstance(t, dict):
+            return
+        if t.get("type") == "message_start":
+            self.strom.nachricht()
+        elif t.get("type") == "content_block_start" and (t.get("content_block") or {}).get("type") == "tool_use":
+            self.strom.aktion()
+        elif t.get("type") == "content_block_start":
+            self.strom.stueck(" ")  # zwei Textblöcke sind zwei Sätze
+        elif t.get("type") == "content_block_delta" and (t.get("delta") or {}).get("type") == "text_delta":
+            self.strom.stueck(str(t["delta"].get("text") or ""))
 
 
 class _Nochmals(Exception):
@@ -258,6 +335,9 @@ class AboHirn:
         self.claude = claude
         self.dienst = dienst or McpDienst(werkzeuge, protokoll, max_aufrufe=2 * konfig["gehirn"]["max_runden"]).start()
         self.verlauf: list[tuple[float, str, str]] = []
+        self.strom = None  # satzstrom.Satzstrom: spricht, während Claude noch schreibt
+        self.kontingent = None  # bekommt nach jedem Auftrag den Stand des Abos
+        self.ohne_teile = False  # gesetzt, wenn diese Fassung von Claude Code --include-partial-messages nicht kennt
         self.ohne_effort = False  # gesetzt, wenn diese Fassung von Claude Code --effort nicht kennt
         self.ohne_strom = False  # gesetzt, wenn Vorwärmen mit dieser Fassung nicht geht: dann wie früher
         self.ohne_bild = False  # gesetzt, wenn Claude Code das erste Bild in der Nachricht nicht annimmt: Vorwärmen bleibt
@@ -288,6 +368,8 @@ class AboHirn:
             teile.append(zeichnungen)
         if (wissen := getattr(self.werkzeuge, "wissen_text", lambda: "")()):
             teile.append(wissen)
+        if (zuruf := getattr(self.werkzeuge, "zuruf_text", lambda: "")()):
+            teile.append(zuruf)
         if (schirm := getattr(self.werkzeuge, "arbeitsschirm_text", lambda: "")()):
             teile.append(schirm)
         if markierung:
@@ -307,12 +389,12 @@ class AboHirn:
 
     # -- Prozesse: vorgewärmt oder kalt ---------------------------------------------------------------------------------
     def _gruendlichkeit(self) -> str | None:
-        return None if self.ohne_effort else self.k["gehirn"].get("gruendlichkeit")
+        return None if self.ohne_effort else "low" if getattr(self.werkzeuge, "eilig", lambda: False)() else self.k["gehirn"].get("gruendlichkeit")
 
     def _schluessel(self, claude: list[str], gruendlichkeit: str | None) -> tuple:
         """Was ein vorgewärmter Prozess mit dem Auftrag gemeinsam haben muss. Ändert sich eines, wird er verworfen."""
         return (tuple(claude), self.k["gehirn"]["modell"], self.k["gehirn"].get("konto", "privat"),
-                gruendlichkeit if gruendlichkeit in EFFORT else None, self.dienst.url, self.dienst.token, getattr(self.sitzung, "id", None))
+                gruendlichkeit if gruendlichkeit in EFFORT else None, self.ohne_teile, self.dienst.url, self.dienst.token, getattr(self.sitzung, "id", None))
 
     def _starte(self, claude: list[str], gruendlichkeit: str | None, strom: bool) -> Prozess:
         mcpdatei = self.daten / f"mcp-{os.getpid()}-{secrets.token_hex(4)}.json"  # je Prozess eine: der vorgewärmte lebt länger
@@ -322,7 +404,7 @@ class AboHirn:
         except OSError:
             pass
         try:
-            ruf = befehl(claude, self.k["gehirn"]["modell"], self.systemdatei, mcpdatei, gruendlichkeit, strom)
+            ruf = befehl(claude, self.k["gehirn"]["modell"], self.systemdatei, mcpdatei, gruendlichkeit, strom, not self.ohne_teile and self.strom is not None)
             if self.sitzung is not None:
                 from .verbinden import zweig
                 ruf = zweig(ruf, self.sitzung)
@@ -389,7 +471,9 @@ class AboHirn:
         tot = not w.lebt()
         fehler = w.fehlertext(1.0) if tot else ""
         w.ende()
-        if tot and strom_unbekannt(fehler):
+        if tot and teile_unbekannt(fehler):
+            self.ohne_teile = True
+        elif tot and strom_unbekannt(fehler):
             self.ohne_strom = True  # diese Fassung kann es nicht: ab jetzt wie früher
         self.protokoll.schreibe("vorwaermen_weg", grund="beendet" if tot else "veraltet", fehler=fehler[-200:])
         return None
@@ -433,7 +517,7 @@ class AboHirn:
         self.werkzeuge.neuer_auftrag()
         gruendlichkeit = self._gruendlichkeit()
         zeitgrenze = ZEITGRENZE_S * {"high": 2, "xhigh": 3, "max": 4}.get(gruendlichkeit, 1)
-        lauf = Lauf(self.melde, getattr(self, "denken", None), start=start, server=self.dienst.name)
+        lauf = Lauf(self.melde, getattr(self, "denken", None), start=start, server=self.dienst.name, strom=self.strom, kontingent=self.kontingent)
         info = {"vorgewaermt": False, "bereit_s": 0.0}
 
         def ende(art: str, satz: str) -> Ergebnis:
@@ -460,7 +544,7 @@ class AboHirn:
         except _Nochmals:
             raise
         except Exception as e:  # nie still enden: jeder Ausgang wird gesagt
-            self.protokoll.schreibe("programmfehler", grund=repr(e)[:300], wo="abo")
+            self.protokoll.schreibe("programmfehler", grund=repr(e)[:300], wo="abo", stelle=stelle(e))
             self._nachlauf("Programmfehler")
             return ende("fehler", f"Auf dem Abo-Weg ist ein Programmfehler passiert ({type(e).__name__}), ich habe angehalten. "
                                   "Details im Protokoll.")
@@ -486,8 +570,12 @@ class AboHirn:
             eingabe = self._prompt(text, markierung)
         grund = self._lies(p, eingabe, lauf, start, zeitgrenze)
         fehler = p.fehlertext(3.0 if lauf.ende is None else 0.2)
-        nichts_getan = lauf.ende is None and lauf.werkzeuge == 0 and lauf.erstes_s is None
+        nichts_getan = lauf.ende is None and lauf.werkzeuge == 0 and lauf.erstes_s is None and not (lauf.strom is not None and lauf.strom.schon)  # sonst sagte er es zweimal
 
+        if nichts_getan and not self.ohne_teile and teile_unbekannt(fehler):
+            self.ohne_teile = True  # ältere Fassung: Dann spricht er wie früher erst am Schluss
+            self.protokoll.schreibe("zusatz_weg", name="teile", grund=fehler[-200:])
+            raise _Nochmals("kalt")
         if p.strom and nichts_getan and grund in ("", "stumm"):
             # Der vorgewärmte Claude Code hat die Nachricht nicht angenommen: einmal kalt, wie früher. Nie nach einem Werkzeug.
             # War ein Bild dabei, liegt es zuerst am Bild: ab jetzt ohne Bild, das Vorwärmen bleibt.
@@ -537,7 +625,7 @@ class AboHirn:
                             "Claude Code ist nicht angemeldet. Im Terminal claude starten und /login wählen.")
             return ende("fehler", f"Claude Code brach ab, ohne fertig zu werden: {fehler.strip()[-160:] or 'ohne Meldung'}")
         if r.get("subtype") == "success" and not r.get("is_error"):
-            return ende("fertig", (r.get("result") or "").strip() or (lauf.texte[-1] if lauf.texte else "Erledigt."))
+            return ende("fertig", ohne_denken(r.get("result") or "") or (lauf.texte[-1] if lauf.texte else "") or "Erledigt.")
         self.protokoll.schreibe("abo_fehler", rc=p.proc.returncode, grund=str(r.get("subtype")) + " " + str(r.get("result") or "")[:300])
         if self.sitzung is not None and (satz := self._zweig_fehler(str(r.get("result") or "") + str(r.get("errors") or "") + fehler)):
             return ende("fehler", satz)

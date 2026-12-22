@@ -124,6 +124,7 @@ html,body{
 .brett.lektion.weg{scale:1;translate:-40px 0}  /* umblättern */
 .brett.fremd{display:none}
 #tafel .duenn{stroke-width:2;stroke:var(--matt)}
+#tafel .s.bezug{stroke-width:1.5;opacity:.85} #tafel .k.bezug{stroke-width:4} #tafel .ziel{fill:currentColor;stroke:rgb(29,30,34);stroke-width:2}  /* Bezugslinie vom Wort zu seinem Teil, mit Punkt am Ende */
 #tafel .klein{fill:var(--matt)}
 #tafel .hof{paint-order:stroke;stroke:rgb(29,30,34);stroke-width:5px;stroke-linejoin:round}  /* Zahlen und Namen bleiben auf einer Linie lesbar */
 #tafel .t-gelb{fill:var(--bern)} #tafel .t-blau{fill:var(--blau)} #tafel .t-mint{fill:var(--mint)}
@@ -176,7 +177,7 @@ html,body{
 #tafel .f-rot .s{stroke:var(--rot)} #tafel .f-rot .bunt{fill:var(--rot-text)}
 #tafel .f-blau .s{stroke:var(--blau)} #tafel .f-blau .bunt{fill:var(--blau)}
 #tafel .f-weiss .s{stroke:var(--tinte)} #tafel .f-mint .bunt{fill:var(--mint)}
-#tafel g.weg{opacity:0}
+#tafel g.weg,#tafel g.kommt{opacity:0}
 #tafel g.fremd,.schild.fremd{display:none}
 
 /* Zeichenflaeche & Aufnahme-Rand */

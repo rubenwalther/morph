@@ -20,6 +20,14 @@ def kuerzen(daten: dict, debug: bool = False) -> dict:
     return aus
 
 
+def stelle(e: BaseException) -> str:
+    """Datei und Zeile, an der ein Fehler entstand: ohne sie sagt "list index out of range" nichts."""
+    tb, wo = e.__traceback__, ""
+    while tb is not None:
+        wo, tb = f"{Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno} {tb.tb_frame.f_code.co_name}", tb.tb_next
+    return wo
+
+
 class Protokoll:
     def __init__(self, datei: Path | None, echo=None):
         self.datei, self._sperre, self.zeilen, self.echo = datei, threading.Lock(), [], echo

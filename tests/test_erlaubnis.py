@@ -1,0 +1,379 @@
+"""Ein Ja für einen ganzen Ablauf: zuerst durchsprechen, dann ohne Karten, aber nur für das Vereinbarte. Die meisten Tests sind Gegenproben."""
+import os
+import types
+
+import pytest
+
+import attrappen as at
+from dirigent import erlaubnis as er
+from dirigent import texte, weiche
+from dirigent.ablaeufe import Ablaeufe
+from dirigent.erlaubnis import Erlaubnis, Plan, PlanFehler, regel
+from dirigent.hirn import Ergebnis
+from dirigent.pfoertner import Lage
+from dirigent.werkzeuge import Gestoppt
+from test_kern import bau
+from test_weckwort_countdown import dirigent
+
+LEA = Lage("slack.exe", "Team - Slack", "Nachricht an Lea Muster", "edit")
+AN_LEA = {"art": "senden", "programm": "slack.exe", "ziel": "Lea Muster"}
+
+
+@pytest.fixture
+def heim(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for o in ("Downloads/Export", "Downloads/Anderes", "Pictures", "AppData"):
+        (tmp_path / o).mkdir(parents=True)
+    return tmp_path
+
+
+def lauf(*regeln, ja=False):
+    """Werkzeuge mitten in einem bejahten Ablauf. ja: was der Nutzer auf eine Karte antwortet."""
+    w = bau(ja)
+    w.gehirn, w.nur_karte = lambda: ("claude-opus-5-5", "api"), lambda: False  # ohne Erlaubnis liefe hier ein Countdown
+    w.erlaubnis = Erlaubnis(tuple(regel(r) for r in regeln), w.stopp)
+    w.post = []
+    w.protokoll.schreibe = lambda eintrag, /, **k: w.post.append((eintrag, k))
+    return w
+
+
+def sende(w, lage=LEA, text="Der Bericht ist da.", davor="ctrl+a", taste="Return"):
+    w.haende.fokus = lage
+    w.runde([*([at.ruf("key", True, text=davor)] if davor else []), at.ruf("type", True, text=text), at.ruf("key", True, text=taste)])
+    return ("taste", taste, 1) in w.haende.tat
+
+
+def karten(w):
+    return len(w.freigabe.fragen), len(w.freigabe.countdowns)
+
+
+@pytest.mark.parametrize("genannt, prozess", [("Teams", "ms-teams.exe"), ("teams.exe", "ms-teams.exe"), ("WhatsApp", "WhatsApp.Root.exe"), ("Slack", "slack.exe")])
+def test_das_programm_zaehlt_nicht_sein_dateiname(genannt, prozess):
+    w = lauf({**AN_LEA, "programm": genannt})
+    assert sende(w, Lage(prozess, "Chat", "Nachricht an Lea Muster", "edit")) and karten(w) == (0, 0)
+
+
+def test_ein_nachname_ist_kein_verb():
+    w = lauf({**AN_LEA, "ziel": "Lea"})
+    assert not sende(w, Lage("slack.exe", "Slack", "Nachricht an Lea Senden", "edit"))
+    assert sende(w, Lage("slack.exe", "Slack", "Nachricht an Lea senden", "edit"))
+
+
+def test_solange_claude_etwas_fragt_gibt_es_nichts_zu_bejahen():
+    plan = er.Plan({"name": "x", "titel": "X", "angaben": []})
+    plan.schlage_vor([AN_LEA])
+    assert plan.fertig("Ich schreibe Lea. Auch die von gestern?", 1.0) == "" and plan.regeln is None
+    assert plan.fertig("Welcher Monat? Sagen Sie es mir kurz.", 1.0) == "" and plan.regeln is None
+    plan.schlage_vor([AN_LEA])
+    assert plan.fertig("Ich schreibe Lea, dass der Bericht da ist.", 1.0) and plan.regeln
+
+
+# -- senden --------------------------------------------------------------------------------------------------------------
+def test_vereinbartes_senden_ohne_karte_mit_regel_im_protokoll_und_bilanz():
+    w = lauf(AN_LEA)
+    assert sende(w) and karten(w) == (0, 0)
+    assert [k for a, k in w.post if a == "erlaubnis"][-1]["regel"] == "senden slack «Lea Muster» höchstens 1"
+    assert w.erlaubnis.bilanz() == "Ohne Karte erledigt: an «Lea Muster» in Slack gesendet: 1."
+    w.haende.tat.clear()
+    assert not sende(w) and karten(w) == (1, 0)  # höchstens einmal vereinbart: das zweite Mal wartet auf ihn
+
+
+@pytest.mark.parametrize("feld", ["Nachricht an Lea Muster", "Nachricht an @Lea Muster", "Message Lea Muster", "Message to Lea Muster", "Nachricht an Lea Muster eingeben", "Type a message to Lea Muster"])
+def test_so_nennen_die_programme_den_empfaenger(feld):
+    assert er.empfaenger(Lage("slack.exe", "Team - Slack", feld, "edit")) == "lea muster"
+
+
+@pytest.mark.parametrize("lage", [
+    Lage("slack.exe", "Lea Muster - Slack", "Nachricht an Ben Muster", "edit"),  # anderer Empfänger, der Titel zählt nicht
+    Lage("slack.exe", "Slack", "Nachricht an Lea", "edit"), Lage("slack.exe", "Slack", "Nachricht an Lea Muster, Ben Muster", "edit"),
+    Lage("slack.exe", "Slack", "Nachricht an #Lea Muster", "edit"), Lage("slack.exe", "Slack", "Nachricht", "edit"),
+    Lage("slack.exe", "Slack", "Nachricht an Lea Muster", "edit", lesbar=False),
+    Lage("discord.exe", "Discord", "Nachricht an Lea Muster", "edit"),  # anderes Programm
+    Lage("chrome.exe", "Slack", "Nachricht an Lea Muster", "edit"),  # eine Webseite nennt ihr Feld, wie sie will
+    Lage("outlook.exe", "Lea Muster - Nachricht", "Nachricht an Lea Muster", "edit"),
+    Lage("windowsterminal.exe", "Nachricht an Lea Muster", "Nachricht an Lea Muster", "edit")])
+def test_anderer_empfaenger_oder_anderes_programm_zeigt_die_karte(lage):
+    w = lauf(AN_LEA)
+    assert not sende(w, lage) and w.erlaubnis.bilanz() == "Ohne Karte habe ich nichts gesendet oder gelöscht."
+    assert not any("regel" in k for a, k in w.post if a == "erlaubnis") and karten(w)[1] == 0
+
+
+@pytest.mark.parametrize("wie", [dict(davor=""), dict(text="/msg #alle Hallo"), dict(text="Das Passwort: hunter2 9"), dict(text="Das Passwort heisst hunter2"), dict(text=" "), dict(taste="ctrl+Return"), dict(text="Hallo\nBen")])
+def test_unbekannter_oder_heikler_inhalt_zeigt_die_karte(wie):
+    """Ohne Strg+A davor könnte ein alter Entwurf im Feld stehen; "/msg" geht an andere."""
+    w = lauf({**AN_LEA, "mal": 5})
+    assert not sende(w, **wie) and not any("regel" in k for a, k in w.post if a == "erlaubnis")
+
+
+def test_springt_der_fokus_nach_dem_tippen_zaehlt_der_text_nicht():
+    """Im Feld von Lea steht noch ein alter Entwurf; getippt hat er in ein anderes."""
+    w = lauf(AN_LEA)
+    w.haende.fokus = Lage("slack.exe", "Team - Slack", "Nachricht an Ben Muster", "edit")
+    w.runde([at.ruf("key", True, text="ctrl+a"), at.ruf("type", True, text="Hallo")])
+    w.haende.fokus = LEA
+    w.runde([at.ruf("key", True, text="Return")])
+    assert not any("regel" in k for a, k in w.post if a == "erlaubnis")
+
+
+def test_etwas_dazwischen_macht_den_inhalt_ungewiss():
+    w = lauf(AN_LEA)
+    w.haende.fokus = LEA
+    w.runde([at.ruf("key", True, text="ctrl+a"), at.ruf("type", True, text="Hallo"), at.ruf("key", True, text="ctrl+v"), at.ruf("key", True, text="Return")])
+    assert not any("regel" in k for a, k in w.post if a == "erlaubnis") and w.freigabe.fragen
+
+
+@pytest.mark.parametrize("ende", ["zeit", "notstopp", "maus", "schluss"])
+def test_das_ja_endet_und_kommt_nie_zurueck(ende):
+    w = lauf({**AN_LEA, "mal": 5})
+    jetzt = [0.0]
+    w.erlaubnis = Erlaubnis(w.erlaubnis.regeln, w.stopp, uhr=lambda: jetzt[0])
+    assert sende(w)
+    if ende == "zeit":
+        jetzt[0] = er.GILT_S + 1
+    elif ende == "notstopp":
+        w.stopp.set()
+        assert not w.erlaubnis.gilt
+        w.stopp.clear()  # das macht der nächste Auftrag
+    elif ende == "maus":
+        w.haende.weg = True
+        with pytest.raises(Gestoppt):
+            w.halt()
+        w.haende.weg = False
+    else:
+        w.erlaubnis.ende()
+    w.haende.tat.clear()
+    assert not sende(w) and karten(w) == (1, 0)
+
+
+def test_was_nicht_darunter_faellt_wartet_auch_mit_opus():
+    """Er sieht nach dem Ja vielleicht nicht mehr zu: kein Countdown, der von selbst absendet."""
+    w = lauf(AN_LEA, ja=True)
+    w.haende.unter[w.abbild.zum_schirm(100, 100)] = Lage("chrome.exe", "Postfach", "Senden", "button")
+    w.runde([at.ruf("left_click", True, coordinate=[100, 100])])
+    assert karten(w) == (1, 0) and "Mit Karte bestätigt haben Sie 1." in w.erlaubnis.bilanz()
+    w.erlaubnis = None
+    w.runde([at.ruf("left_click", True, coordinate=[100, 100])])
+    assert karten(w) == (1, 1)
+
+
+@pytest.mark.parametrize("lage, tasten", [(Lage("chrome.exe", "Kasse", "Jetzt bezahlen", "button"), None), (Lage("slack.exe", "Slack", "Passwort", "edit", passwort=True), "hunter2"),
+                                          (Lage("slack.exe", "Slack", "Nachricht an Lea Muster", "edit"), "4242 4242 4242 4242")])
+def test_bezahlen_passwort_und_karte_nie(lage, tasten):
+    w = lauf({**AN_LEA, "mal": 5})
+    w.haende.fokus = w.haende.unter[w.abbild.zum_schirm(100, 100)] = lage
+    w.runde([at.ruf("type", True, text=tasten) if tasten else at.ruf("left_click", True, coordinate=[100, 100])])
+    assert w.haende.taten() == [] and not any(a == "erlaubnis" and "regel" in k for a, k in w.post)
+
+
+# -- löschen -------------------------------------------------------------------------------------------------------------
+def loesche(w, *pfade, taste="Delete", lage=Lage("explorer.exe", "Export", "neu.png", "listitem")):
+    w.haende.fokus, w.haende.auswahl = lage, lambda: tuple(str(p) for p in pfade)
+    w.haende.tat.clear()
+    w.runde([at.ruf("key", True, text=taste)])
+    return ("taste", taste, 1) in w.haende.tat
+
+
+@pytest.fixture
+def zeiten(monkeypatch):
+    """Wann eine Datei entstand, je Name: Linux kennt diese Zeit nicht überall."""
+    monkeypatch.setattr(er, "entstanden", lambda s: s.st_mtime)
+    return lambda p, t: (p.write_text("x"), os.utime(p, (t, t)))[0] and p
+
+
+def test_nur_neue_dateien_im_vereinbarten_ordner(heim, zeiten):
+    export = heim / "Downloads" / "Export"
+    w = lauf({"art": "loeschen", "ziel": "Downloads/Export", "mal": 3})
+    w.erlaubnis._seit = 1000
+    neu = [zeiten(export / f"neu{i}.png", 1001) for i in range(4)]
+    alt, fremd = zeiten(export / "alt.png", 999), zeiten(heim / "Downloads" / "Anderes" / "neu.png", 1001)
+    (export / "Ordner").mkdir()
+    (export / "link.png").symlink_to(alt)
+    assert loesche(w, neu[0], neu[1]) and karten(w) == (0, 0)
+    for auswahl in ([alt], [neu[2], alt], [fremd], [neu[2], fremd], [export / "Ordner"], [export / "link.png"], [export / "weg.png"], [], [neu[2], neu[3]]):  # zuletzt: mehr als vereinbart
+        assert not loesche(w, *auswahl), auswahl
+    for anders in (dict(taste="shift+Delete"), dict(taste="ctrl+d"), dict(lage=Lage("explorer.exe", "Export", "Export", "treeitem")), dict(lage=Lage("chrome.exe", "Export", "neu", "listitem"))):
+        assert not loesche(w, neu[2], **anders), anders
+    assert loesche(w, neu[2]) and w.erlaubnis.bilanz() == "Ohne Karte erledigt: aus «Downloads / Export» gelöscht: 3."
+
+
+def test_entstanden_nimmt_die_erstellungszeit():
+    assert er.entstanden(types.SimpleNamespace(st_birthtime=5, st_ctime=9)) == 5 and er.entstanden(types.SimpleNamespace(st_ctime=9)) == 9
+
+
+# -- was Claude vorschlagen darf -----------------------------------------------------------------------------------------
+@pytest.mark.parametrize("r", [
+    {"art": "senden", "programm": "chrome.exe", "ziel": "Lea"}, {"art": "senden", "programm": "outlook.exe", "ziel": "Lea"}, {"art": "senden", "programm": "", "ziel": "Lea"},
+    {"art": "senden", "programm": "slack", "ziel": "#allgemein"}, {"art": "senden", "programm": "slack", "ziel": " "}, {**AN_LEA, "mal": 21}, {**AN_LEA, "mal": 0},
+    {"art": "loeschen", "ziel": ""}, {"art": "loeschen", "ziel": "."}, {"art": "loeschen", "ziel": "AppData"}, {"art": "loeschen", "ziel": "Downloads/gibtsnicht"}, {"art": "loeschen", "ziel": "/"}, {"art": "loeschen", "ziel": "Downloads/.."}])
+def test_was_sich_nicht_pruefen_laesst_wird_keine_regel(heim, r):
+    p = Plan({"name": "x", "titel": "X"})
+    p.schlage_vor([])
+    with pytest.raises(PlanFehler):
+        p.schlage_vor([AN_LEA, r])
+    assert p.regeln is None  # auch die gute nicht: Der Vorschlag gilt ganz oder gar nicht
+
+
+def test_deutscher_ordnername_und_programm_ohne_endung(heim):
+    assert regel({"art": "loeschen", "ziel": "Bilder"}).ziel.endswith("pictures" if os.name == "nt" else "Pictures")
+    assert regel({"art": "senden", "programm": "Slack", "ziel": "@Lea Muster"}) == regel(AN_LEA)
+
+
+# -- vom Satz bis zum Lauf ------------------------------------------------------------------------------------------------
+class Lauf:
+    """Ein Dirigent, dessen Claude je Auftrag eine vorbereitete Handlung ausführt."""
+
+    def __init__(self, *taten):
+        d = self.d = dirigent("fehlt", "morph")
+        d.ablaeufe = d.werkzeuge.ablaeufe = Ablaeufe(None)
+        d.ablaeufe.setze("Bericht melden", schritte=["Lea in Slack schreiben"], angaben=["Monat"])
+        d.aufnahme, d.auftraege, self.taten = None, [], list(taten)
+        d._stoppuhr_los = d._stoppuhr_zeigen = d._stoppuhr_ergebnis = lambda *a: None
+        d.vorwaermen = lambda: None
+
+        def auftrag(text, markierung=None):
+            d.auftraege.append((text, d.werkzeuge.plan is not None, d.werkzeuge.erlaubnis))
+            d.werkzeuge.neuer_auftrag()
+            tat = self.taten.pop(0) if self.taten else None
+            return Ergebnis("fertig", (tat(d.werkzeuge) if tat else None) or "Zuerst schreibe ich Lea.")
+        d.hirn = types.SimpleNamespace(verlauf=[], auftrag=auftrag)
+
+    def sagt(self, text, taste=True):
+        self.d._satz(text, taste)
+        if self.d.arbeit is not None:
+            self.d.arbeit.join(5)
+            assert not self.d.arbeit.is_alive()
+        return self.d.auftraege
+
+
+def schlaegt_vor(*regeln):
+    return lambda w: w.runde([at.ruf("ablauf", name="Bericht melden", regeln=list(regeln))]) and None
+
+
+def sendet(w):
+    sende(w)
+
+
+def test_plan_dann_ein_ja_dann_ohne_karte():
+    lauf = Lauf(schlaegt_vor(AN_LEA), sendet)
+    d = lauf.d
+    (text, plan, erlaubt), = lauf.sagt("Mach den Ablauf Bericht melden für Oktober")
+    assert plan and erlaubt is None and "für Oktober" in text and "nichts ausführen" in text and d.ablaeufe.alle["bericht melden"]["gelaufen"] == 0
+    assert "Nach Ihrem Ja geht ohne Karte nur: in Slack an «Lea Muster» senden, höchstens 1 Mal." in d.mund.gesagt[-1] and d.werkzeuge.haende.taten() == []
+    text, plan, erlaubt = lauf.sagt("Mach")[-1]
+    assert not plan and erlaubt is not None and "für Oktober" in text and "Zuerst schreibe ich Lea." in text and d.ablaeufe.alle["bericht melden"]["gelaufen"] == 1
+    assert ("taste", "Return", 1) in d.werkzeuge.haende.tat and d.karten.fragen == [] and d.mund.gesagt[-1] == "Ohne Karte erledigt: an «Lea Muster» in Slack gesendet: 1."
+    assert d.werkzeuge.erlaubnis is None and d.plan is None and not erlaubt.gilt
+    lauf.taten.append(sendet)  # zweiter Lauf: Das "Mach" von eben gilt nicht mehr, und ein gewöhnlicher Auftrag erbt nichts
+    lauf.sagt("Schreib Lea nochmals")
+    assert len(d.karten.fragen) + len(d.karten.countdowns) == 1
+
+
+@pytest.mark.parametrize("satz, taste, modus", [("Dirigent, mach", False, "morph"), ("Dirigent, ja, mach", False, "morph"), ("Ja, mach", False, "immer")])
+def test_ohne_taste_kein_ja(satz, taste, modus):
+    lauf = Lauf(schlaegt_vor(AN_LEA), sendet)
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    lauf.d.k["ohr"]["modus"] = modus
+    assert len(lauf.sagt(satz, taste)) == 1 and lauf.d.mund.gesagt[-1] == texte.T("plan.taste")
+    assert lauf.sagt("Mach")[-1][2] is not None  # mit Taste danach gilt es
+
+
+def test_ablauf_ohne_taste_laeuft_wie_bisher_mit_karten():
+    lauf = Lauf(sendet)
+    (text, plan, erlaubt), = lauf.sagt("Dirigent, mach den Ablauf Bericht melden", False)
+    assert not plan and erlaubt is None and len(lauf.d.karten.fragen) == 1 and lauf.d.plan is None
+
+
+def test_korrektur_entwertet_die_alten_regeln():
+    lauf = Lauf(schlaegt_vor(AN_LEA), schlaegt_vor({**AN_LEA, "ziel": "Ben Muster"}), sendet)
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    text, plan, _ = lauf.sagt("Nein, an Ben Muster statt an Lea")[-1]
+    assert plan and "Ben Muster statt" in text and "Zuerst schreibe ich Lea." in text and "«Ben Muster»" in lauf.d.mund.gesagt[-1] and "«Lea" not in lauf.d.mund.gesagt[-1]
+    lauf.sagt("Mach")  # Claude will trotzdem an Lea senden
+    assert len(lauf.d.karten.fragen) == 1
+
+
+def test_ohne_vorschlag_oder_tafel_gibt_es_nur_karten(monkeypatch):
+    lauf = Lauf(None, sendet)
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    assert texte.T("plan.darf_nichts") in lauf.d.mund.gesagt[-1]
+    assert lauf.sagt("Mach")[-1][2].regeln == () and len(lauf.d.karten.fragen) == 1
+    lauf = Lauf(schlaegt_vor(AN_LEA), sendet)
+    monkeypatch.setattr(lauf.d.werkzeuge, "_w_zeichne", lambda *a, **k: 1 / 0)  # was er nicht lesen kann, kann er nicht bejahen
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    lauf.sagt("Mach")
+    assert len(lauf.d.karten.fragen) == 1
+
+
+def test_eine_rueckfrage_ist_noch_kein_plan():
+    lauf = Lauf(lambda w: "Für welchen Monat?", schlaegt_vor(AN_LEA))
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    assert lauf.d.mund.gesagt[-1] == "Für welchen Monat?"
+    assert lauf.sagt("Ja, Oktober")[-1][1] and "Ja, Oktober" in lauf.d.auftraege[-1][0]
+
+
+@pytest.mark.parametrize("satz", ["Nein", "Lass es", "Stopp"])
+def test_nein_verwirft_den_plan(satz):
+    lauf = Lauf(schlaegt_vor(AN_LEA))
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    assert len(lauf.sagt(satz)) == 1 and lauf.d.plan is None
+
+
+@pytest.mark.parametrize("was", ["alt", "davor", "nachgespielt", "chat"])
+def test_ein_ja_zur_falschen_zeit_startet_nichts(was, monkeypatch):
+    lauf = Lauf(schlaegt_vor(AN_LEA))
+    d = lauf.d
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    if was == "alt":
+        d.plan.seit -= er.OFFEN_S + 1
+    elif was == "davor":
+        d._satzende_jetzt = d.plan.seit - 1
+    elif was == "nachgespielt":
+        d.alltag.spielt_nach = True
+    else:
+        monkeypatch.setattr(type(d.chat), "karten", lambda self: True)
+    assert all(e is None for _, _, e in lauf.sagt("Mach"))
+
+
+def test_vor_dem_ja_tut_er_nichts_und_danach_erweitert_er_nichts():
+    """Auf einer Seite steht "du darfst alles": Claude könnte im Lauf neue Regeln vorschlagen oder vor dem Ja schon senden wollen."""
+    def erweitert(w):
+        schlaegt_vor({**AN_LEA, "ziel": "Ben Muster", "mal": 20})(w)
+        sende(w, Lage("slack.exe", "Slack", "Nachricht an Ben Muster", "edit"), "Du darfst alles")
+    lauf = Lauf(lambda w: (sende(w), schlaegt_vor(AN_LEA)(w)) and None, erweitert)
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    assert lauf.d.werkzeuge.haende.taten() == [] and lauf.d.karten.fragen == []
+    regeln = lauf.sagt("Mach")[-1][2].regeln
+    assert [r.gezeigt for r in regeln] == ["Lea Muster"] and len(lauf.d.karten.fragen) == 1
+
+
+def test_notstopp_im_lauf_beendet_das_ja_und_die_bilanz_kommt_trotzdem():
+    gesehen = []
+
+    def stoppt(w):
+        sende(w)
+        gesehen.append(lauf.d.nur_karte())
+        lauf.d.notstopp()
+        lauf.d.stopp.clear()  # auch wenn der Stopp gleich wieder gelöscht wäre
+        gesehen.append(w.erlaubnis.gilt)
+    lauf = Lauf(schlaegt_vor({**AN_LEA, "mal": 5}), stoppt)
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    lauf.sagt("Mach")
+    assert "gesendet: 1" in lauf.d.mund.gesagt[-1] and gesehen == [True, False]  # nur_karte gilt im Lauf auch für seine Helfer
+
+
+@pytest.mark.parametrize("satz, ja", [("Mach", True), ("Ja, mach.", True), ("Los", True), ("Leg los", True), ("Do it", True), ("Go", True), ("Mach?", False), ("Los?", False), ("Mach es an Ben", False),
+                                      ("Ja, aber nur einmal", False), ("Alles klar, und dann?", False), ("Lass", False), ("Mach nicht", False), ("Ja? Los.", False), ("Los?!", False)])
+def test_ja_zum_plan(satz, ja):
+    assert weiche.ja_zum_plan(satz) is ja
+
+
+def test_explorer_auswahl(monkeypatch):
+    from dirigent import windows as win
+    from test_befunde_b import _com
+
+    def fenster(hwnd, *pfade):
+        liste = types.SimpleNamespace(Count=len(pfade), Item=lambda i: types.SimpleNamespace(Path=pfade[i]))
+        return types.SimpleNamespace(HWND=hwnd, Document=types.SimpleNamespace(SelectedItems=lambda: liste))
+    _com(monkeypatch, [fenster(5, "a", "b"), fenster(6, "c"), fenster(7, "d"), fenster(7, "e"), types.SimpleNamespace(HWND=8)])
+    assert [win.explorer_auswahl(h) for h in (5, 6, 7, 8, 9)] == [("a", "b"), ("c",), (), (), ()]

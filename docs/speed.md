@@ -33,6 +33,7 @@ It starts while you are still talking.
 | **Ends the sentence sooner** | without push-to-talk, after 0.45 s of silence instead of 0.8 s, when the transcript covers everything and does not end on a word like "and" or "the" |
 | **Takes the first screenshot early** | while you are still talking; used if the screen has not changed and it is at most 2 s old |
 | **Claude Code is already running** | the next process is started and waiting before you speak |
+| **Talks while Claude is still writing** | each sentence goes to the voice as soon as the next one begins, and the sound for the next sentence is made while you hear the current one. The speech bubble shows a sentence when you hear it. Not with the local model or an older Claude Code. |
 | **Waits for readiness** | goes on as soon as a window, a page title or the screen is ready, not after fixed seconds |
 | **Pastes text** | 20 characters or more go through the clipboard instead of key by key; your clipboard is restored |
 | **Fixed commands** | "Open Spotify" or "Chrome left and VS Code right" run without a model |

@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 from . import __version__
+from .protokoll import stelle
 from .werkzeuge import EIGENE, EIGENE_NAMEN, MITGLIEDER, NUR_DIRIGENT, Gestoppt
 
 KASTEN = tuple(n for n, f in MITGLIEDER.items() if "gesperrt" not in f)
@@ -246,7 +247,7 @@ class McpDienst:
                 return self._fehler(f"Angehalten: {e}. Nicht weitermachen.")
             except Exception as e:  # nie den Dienst sterben lassen
                 if self.protokoll:
-                    self.protokoll.schreibe("programmfehler", grund=repr(e)[:300])
+                    self.protokoll.schreibe("programmfehler", grund=repr(e)[:300], stelle=stelle(e))
                 return self._fehler(f"Programmfehler: {type(e).__name__}")
             finally:
                 self.aktiv -= 1

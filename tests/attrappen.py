@@ -27,6 +27,7 @@ class Haende:
         self.weg = False
         self.tat.append(("bereit",))
     def bereit(self): self.tat.append(("bereit",))
+    def blick(self): pass
     def cursor(self): return self.maus
     def bewege(self, x, y): self.tat.append(("bewege", x, y))
     def klick(self, x, y, art, tasten): self.tat.append((art, x, y, tasten))

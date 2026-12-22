@@ -271,7 +271,8 @@ def test_das_ohr_wird_nie_aufgehalten(d):
     for i in range(3):
         d.satz(f"Sag dem Chat, Nummer {i} bitte", True)
     assert time.monotonic() - start < 0.5 and warte(lambda: len(d.gesendet) == 3)
-    assert "warten schon mehrere" in sage(d, "Sag dem Chat, noch eine")
+    d.satz("Sag dem Chat, noch eine", True)
+    assert warte(lambda: any("warten schon mehrere" in s for s in d.mund.gesagt)), d.mund.gesagt
     d.chat.stopp()
 
 
@@ -478,3 +479,59 @@ def test_ueber_das_weckwort_bietet_er_das_verbinden_nur_an(d):
 def test_er_weiss_dass_er_sich_verbinden_kann(d):
     from dirigent.weiche import verstehe
     assert verstehe("Kannst du dich mit einem Claude-Chat verbinden").art in ("hilfe", "chat")
+
+
+# -- Ein Chat, der nicht mehr zuhört (22.12.) ----------------------------------------------------------------------------------------
+def nach_einem_satz(d, monkeypatch, zustand):
+    """Der Chat hat einen Satz geholt und seither nichts mehr von sich hören lassen. zustand: was `claude agents` von ihm sagt."""
+    from dirigent import chat as c
+    monkeypatch.setattr(c, "GLEICH_S", 0.1)
+    monkeypatch.setattr(c, "NACHSEHEN_S", 0.2)
+    monkeypatch.setattr(c, "ABHOLEN_S", 0.3)
+    d.zustand = zustand
+    monkeypatch.setattr(v, "laufende", lambda claude, env=None: {A: {"cwd": "/arbeit/uni", "status": d.zustand}, B: {"cwd": "/woanders", "status": "busy"}} if d.zustand else {})
+    aus = []
+    f = threading.Thread(target=lambda: aus.append(d.chat.tor.rufe("hoere", {"warte_s": 100}, "c1", "claude-code", "/arbeit/uni")), daemon=True)
+    f.start()
+    assert warte(d.chat.tor.gespraech)
+    d.satz("Mach Aufgabe drei", True)
+    f.join(3)
+    assert "Aufgabe drei" in str(aus[0])
+
+
+def test_hoert_der_chat_nicht_mehr_zu_macht_er_es_selbst(chat, monkeypatch):
+    """War ein Fehler: Nach dem letzten Satz gingen zehn Minuten lang alle Sätze an einen Chat, der längst fertig war."""
+    d = chat
+    nach_einem_satz(d, monkeypatch, "idle")
+    d.satz("Wie spät ist es", True)
+    assert warte(lambda: [t for t, _ in d.hirn.gesehen] == ["Wie spät ist es"]) and d.chat.tor.gespraech() == ""
+    d.satz("Und das Wetter", True)
+    assert warte(lambda: [t for t, _ in d.hirn.gesehen][1:] == ["Und das Wetter"])
+
+
+def test_arbeitet_der_chat_noch_wartet_der_satz_auf_ihn(chat, monkeypatch):
+    d = chat
+    nach_einem_satz(d, monkeypatch, "busy")
+    d.satz("und danach Aufgabe vier", True)
+    time.sleep(0.8)
+    assert d.hirn.gesehen == [] and d.chat.tor.gespraech()
+    assert "Aufgabe vier" in str(d.chat.tor.rufe("hoere", {"warte_s": 5}, "c1", "claude-code", "/arbeit/uni"))
+    d.satz("und noch Aufgabe fünf", True)
+    time.sleep(0.3)
+    d.zustand = "idle"  # fertig, ohne nochmals zuzuhören
+    assert warte(lambda: [t for t, _ in d.hirn.gesehen] == ["und noch Aufgabe fünf"])
+
+
+def test_weiss_er_es_nicht_fragt_er_zuerst(chat, monkeypatch):
+    d = chat
+    nach_einem_satz(d, monkeypatch, "")
+    d.satz("Lösch den Absatz", True)
+    assert warte(lambda: "Lösch den Absatz" in "".join(d.mund.gesagt)) and d.hirn.gesehen == []
+    d.satz("Ja", True)
+    assert warte(lambda: [t for t, _ in d.hirn.gesehen] == ["Lösch den Absatz"])
+
+
+def test_die_bruecke_nennt_ihren_ordner(tmp_path, monkeypatch):
+    import io
+    monkeypatch.chdir(tmp_path)
+    assert br.Bruecke(tmp_path / "x.json", io.StringIO())._meta()["_meta"]["morph/ort"] == str(tmp_path)

@@ -1,6 +1,6 @@
 [project]
 name = "dirigent"
-version = "0.1.0"
+version = "0.8.0"
 description = "Morph: a voice-controlled desktop agent for Windows that sees the screen and acts with Claude."
 readme = "README.md"
 license = "MIT"

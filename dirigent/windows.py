@@ -371,8 +371,8 @@ def alle_fenster(ohne_pids: set[int] = frozenset(), ohne_titel: bool = False) ->
     return aus
 
 
-def explorer_pfad(hwnd) -> str:
-    """Der Ordner, den dieses Explorer-Fenster gerade zeigt; '' wenn Windows es nicht sagt oder mehrere Tabs offen sind (dann gilt der Titel)."""
+def _explorer(hwnd, lies) -> list:
+    """lies(tab) für jeden Tab dieses Explorer-Fensters; None steht für einen, der sich nicht lesen lässt. [] wenn Windows nichts sagt."""
     try:
         import comtypes
         import comtypes.client
@@ -383,7 +383,7 @@ def explorer_pfad(hwnd) -> str:
             eigen = False
         try:
             fenster = comtypes.client.CreateObject("Shell.Application", dynamic=True).Windows()
-            pfade = set()
+            aus = []
             for i in range(fenster.Count):  # einzeln: Ein fremdes, störrisches Fenster verdirbt nicht die ganze Antwort
                 try:
                     f = fenster.Item(i)
@@ -392,15 +392,31 @@ def explorer_pfad(hwnd) -> str:
                 except Exception:
                     continue
                 try:
-                    pfade.add(str(f.Document.Folder.Self.Path))
+                    aus.append(lies(f))
                 except Exception:
-                    pfade.add("")  # ein Tab dieses Fensters ohne lesbaren Ordner: mehrdeutig
+                    aus.append(None)
+            return aus
         finally:
             if eigen:
                 comtypes.CoUninitialize()
-        return next(iter(pfade)) if len(pfade) == 1 and os.path.isdir(next(iter(pfade))) else ""
     except Exception:
-        return ""
+        return []
+
+
+def explorer_pfad(hwnd) -> str:
+    """Der Ordner, den dieses Explorer-Fenster gerade zeigt; '' wenn Windows es nicht sagt oder mehrere Tabs offen sind (dann gilt der Titel)."""
+    pfade = {p or "" for p in _explorer(hwnd, lambda f: str(f.Document.Folder.Self.Path))}
+    return next(iter(pfade)) if len(pfade) == 1 and os.path.isdir(next(iter(pfade))) else ""
+
+
+def explorer_auswahl(hwnd) -> tuple[str, ...]:
+    """Die ganzen Pfade von allem, was in diesem Explorer-Fenster gewählt ist; () wenn Windows es nicht sicher sagt. Bei mehreren Tabs ist unklar,
+    welcher vorn ist."""
+    def gewaehlt(f) -> tuple[str, ...]:
+        liste = f.Document.SelectedItems()
+        return tuple(str(liste.Item(i).Path) for i in range(liste.Count))
+    tabs = _explorer(hwnd, gewaehlt)
+    return tabs[0] or () if len(tabs) == 1 else ()
 
 
 def wach_halten(an: bool) -> bool:
@@ -560,7 +576,9 @@ def maus_absolut(x: int, y: int, flaeche: tuple[int, int, int, int]) -> tuple[in
 
 
 class Hand:
-    """Bewegt Maus und Tastatur. `verboten` sind die eigenen Tasten des Nutzers."""
+    """Bewegt Maus und Tastatur. `verboten` sind die eigenen Tasten des Nutzers. Wem die Maus gehört: Bewegt der Nutzer sie während einer Handlung (ab maus_merken
+    oder der eigenen Bewegung bis loslassen), ist das `uebernommen`, und er hält an. Dazwischen zählt nur `bewegt_vor`: Dann wartet er auf Ruhe."""
+    ZITTERN = 4  # Pixel, die eine liegende Maus von selbst wandert
 
     def __init__(self, sprechen: str, stopp: str, duldung: int = 24, sprechtaste=None):
         self.sprechen, self.duldung = sprechen, duldung
@@ -568,6 +586,28 @@ class Hand:
         # Die Tasten des Nutzers. rctrl und pause kann er ohnehin nicht senden (nicht in VK); eine F-Taste als Sprechtaste schon.
         self.verboten = {ABFRAGE[sprechen], ABFRAGE[stopp]}
         self.zuletzt: tuple[int, int] | None = None
+        self._genommen = False  # mitten in seiner Bewegung griff der Nutzer zu; gilt bis loslassen
+        self._gesehen: tuple[int, int] | None = None  # wo die Maus beim letzten Blick stand
+        self._bewegt = -1e9  # wann der Nutzer sie zuletzt bewegt hat
+        self._eigene = threading.RLock()  # gehalten, solange er sie selbst bewegt: Das ist nie der Nutzer
+
+    def blick(self) -> None:
+        """Alle paar Millisekunden aus der Tastenschleife: Hat der Nutzer die Maus bewegt? Hält nie auf."""
+        if not self._eigene.acquire(blocking=False):
+            return
+        try:
+            ort = self.cursor()
+            if self._gesehen is None:
+                self._gesehen = ort
+            elif max(abs(ort[0] - self._gesehen[0]), abs(ort[1] - self._gesehen[1])) > self.ZITTERN:
+                self._gesehen, self._bewegt = ort, time.monotonic()
+        finally:
+            self._eigene.release()
+
+    def bewegt_vor(self) -> float:
+        """Vor wie vielen Sekunden der Nutzer die Maus zuletzt bewegt hat."""
+        self.blick()
+        return time.monotonic() - self._bewegt
 
     def cursor(self) -> tuple[int, int]:
         p = POINT()
@@ -575,17 +615,19 @@ class Hand:
         return p.x, p.y
 
     def loslassen(self) -> None:
-        """Vor einem Auftrag: ab jetzt zählt die neue Stelle."""
-        self.zuletzt = None
+        """Vor einem Auftrag und nach jeder Handlung: Die Maus gehört wieder der Nutzer, und wo sie steht, zählt nicht mehr."""
+        self.zuletzt, self._genommen = None, False
 
     def maus_merken(self) -> None:
-        """Vor einem Countdown und vor dem ersten Tastendruck eines Auftrags: Bewegt der Nutzer die Maus ab jetzt, gehört sie ihm.
+        """Vor einem Countdown und vor jeder Handlung mit Maus oder Tastatur: Bewegt der Nutzer die Maus ab jetzt, gehört sie ihm.
         Sonst zählte eine Bewegung erst, nachdem der Dirigent die Maus selbst einmal bewegt hat."""
         if self.zuletzt is None:
             self.zuletzt = self.cursor()
 
     def uebernommen(self) -> bool:
-        """Ab der ersten eigenen Bewegung oder ab maus_merken: Steht die Maus jetzt woanders, hat der Nutzer sie genommen."""
+        """Ab der ersten eigenen Bewegung oder ab maus_merken, bis loslassen: Steht die Maus jetzt woanders, hat der Nutzer sie genommen."""
+        if self._genommen:
+            return True
         if self.zuletzt is None:
             return False
         x, y = self.cursor()
@@ -600,6 +642,16 @@ class Hand:
             time.sleep(0.02)
 
     def bewege(self, x: int, y: int) -> None:
+        with self._eigene:
+            if self.uebernommen():  # er griff im letzten Augenblick zu: nicht aus der Hand nehmen
+                self._genommen = True
+                raise OSError("Der Nutzer bewegt die Maus")
+            try:
+                self._bewege(x, y)
+            finally:
+                self._gesehen = self.cursor()
+
+    def _bewege(self, x: int, y: int) -> None:
         fl = tuple(user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
         dx, dy = maus_absolut(x, y, fl)
         _sende([_maus(0x0001 | 0x8000 | 0x4000, dx, dy)])
@@ -610,6 +662,8 @@ class Hand:
             time.sleep(0.01)
             cx, cy = self.cursor()
         if abs(cx - x) > 2 or abs(cy - y) > 2:
+            time.sleep(0.03)
+            self.zuletzt, self._genommen = (cx, cy), self._genommen or self.cursor() != (cx, cy)  # wandert sie weiter, ist es dem Nutzer, sonst Windows
             raise OSError(f"Maus landete bei {cx},{cy} statt {x},{y}")
         self.zuletzt = (cx, cy)
 
@@ -623,11 +677,23 @@ class Hand:
         _sende([_taste(c) for c in halten] + [_maus(f) for _ in range(mal) for f in (ab, auf)] + [_taste(c, True) for c in reversed(halten)])
 
     def ziehe(self, x0: int, y0: int, x1: int, y1: int) -> None:
+        """Greift der Nutzer mitten im Ziehen zu, bricht er es mit Escape ab, bevor er loslässt: Sonst fiele die Datei dorthin, wo die Maus gerade ist."""
         self.bewege(x0, y0)
         _sende([_maus(0x0002)])
+        weg_x = weg_y = 0  # zusammengezählt: Jeder Schritt holt die Maus zurück, eine langsame Hand fiele sonst nie auf
         try:
             for i in range(1, 13):
                 self.bewege(x0 + (x1 - x0) * i // 12, y0 + (y1 - y0) * i // 12)
+                time.sleep(0.01)
+                x, y = self.cursor()
+                weg_x, weg_y = weg_x + x - self.zuletzt[0], weg_y + y - self.zuletzt[1]
+                if max(abs(weg_x), abs(weg_y)) > self.ZITTERN:
+                    self._genommen = True
+                    raise OSError("Beim Ziehen bewegte der Nutzer die Maus, abgebrochen")
+        except OSError:
+            _sende([_taste(27), _taste(27, True)])
+            time.sleep(0.02)  # das Programm muss Escape sehen, solange die Taste der Maus noch unten ist
+            raise
         finally:
             _sende([_maus(0x0004)])
 

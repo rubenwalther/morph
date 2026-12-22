@@ -494,9 +494,16 @@ def _nutzerordner(pfad: str) -> bool:
         not any(t.startswith(".") or GETEILT.search(t) or PAPIERKORB.search(t) for t in teile) and not (echt + os.sep).lower().startswith(os.path.realpath(WURZEL).lower() + os.sep)
 
 
+def _wolke(pfad: str) -> str:
+    """Der OneDrive-Ordner, in dem dieser Pfad wirklich liegt ("onedrive", "onedrive - firma"), sonst leer."""
+    erster = os.path.relpath(os.path.realpath(pfad), os.path.realpath(os.path.expanduser("~"))).lower().split(os.sep)[0]
+    return erster if erster.startswith("onedrive") else ""
+
+
 def eigener_ordner(von: str, nach: str, lage: Lage) -> bool:
     """Kommt die Datei sicher aus einem gewöhnlichen Ordner des Nutzers und landet in einem? von und nach: was die beiden Explorer-Fenster zeigen.
-    Der Name im Fenster genügt nicht: Windows zeigt "Google Chrome" ohne .lnk, und "Abgaben" kann mit anderen geteilt sein."""
+    Der Name im Fenster genügt nicht: Windows zeigt "Google Chrome" ohne .lnk, und "Abgaben" kann mit anderen geteilt sein. Nach OneDrive verschieben
+    heisst hochladen, auch in einen gewöhnlichen Ordner: nur innerhalb desselben OneDrive ohne Karte."""
     if not von or not nach:
         return False
     ziel = nach
@@ -507,7 +514,7 @@ def eigener_ordner(von: str, nach: str, lage: Lage) -> bool:
         ziel = os.path.join(nach, gleiche[0])
     elif lage.typ not in ("list", "pane"):
         return False
-    return _nutzerordner(von) and _nutzerordner(ziel) and os.path.realpath(ziel) != os.path.realpath(von)
+    return _nutzerordner(von) and _nutzerordner(ziel) and os.path.realpath(ziel) != os.path.realpath(von) and _wolke(ziel) in ("", _wolke(von))
 
 
 def _stummes_programm(prozess: str, regeln: Regeln, daten: dict | None) -> bool:

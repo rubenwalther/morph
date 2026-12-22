@@ -24,6 +24,8 @@ FREI_MAX_S = 30.0  # ohne Taste wird ein Satz spätestens hier geschnitten (frü
 PAUSE_S = 0.2  # so lange still nach Sprache: das bisher Gehörte erkennen (vielleicht ist der Satz fertig)
 FRUEH_S = 1.5  # dazu ein frühes Teilstück je Aufnahme, sobald so viel Ton da ist ("Stopp", "Morph" am Anfang)
 TAUB_S = 1.5  # so lange kein Block Ton (sonst alle 30 ms): Das Mikrofon hört gerade nichts, auch kein "Nein"
+WECK_S = 0.6  # arbeitet oder spricht er gerade: so oft hört er schon mitten im Satz nach, ob sein Name fiel
+WECK_FENSTER_S = 3.0  # ... und dafür in so viel des Letzten
 TEIL_AB_S = 0.5  # kürzere Aufnahmen (Husten, Klick) schreibt er nicht mit
 REDET_BLOECKE = 3  # so viele laute Blöcke (je 30 ms) sind ein Wort und kein Mausklick
 ENDE_S = 0.8  # ohne Taste: so lange still, dann ist der Satz zu Ende (wie bisher)
@@ -271,13 +273,17 @@ class Ohr:
         self._teil_job: dict | None = None  # ein Platz: das neueste Teilstück, das noch erkannt werden soll
         self._teil_fertig: dict | None = None  # das zuletzt erkannte Teilstück (nr, n, text); vom Erkenner-Faden ersetzt
         self._ende_info: dict | None = None  # für _weiter: Satzende, Nummer, Teilstück zum Übernehmen
+        self._weck_job: dict | None = None  # ein Platz: das Letzte einer laufenden Aufnahme, in dem vielleicht sein Name fiel
+        self.horcht = lambda: False  # vom Hauptprogramm: Könnte er dem Nutzer jetzt ins Wort fallen?
+        self.gerufen = lambda text, nr, hall: False  # vom Hauptprogramm, aus dem Erkenner-Faden: True, wenn der Nutzer ihn darin anspricht
         self._sperre = threading.Lock()
         self._wecker = threading.Event()  # weckt den Erkenner-Faden
         self.auf_cpu = False  # vom Hauptprogramm gesetzt; dann gelten CPU_ZU_LANGSAM_S und CPU_EIGEN_MAX_S
         self.karte_voll = lambda: None  # vom Hauptprogramm: gibt ein Modell für den Prozessor zurück, None: keines da
         self.zu_langsam = lambda sekunden: None  # nach zwei langsamen Sätzen hintereinander, aus dem Erkenner-Faden
         self._langsam = 0
-        self.lange: collections.deque = collections.deque(maxlen=8)  # Nummern der Aufnahmen, für die die Taste länger als TASTE_VOLL_S gehalten war
+        self.lange: collections.deque = collections.deque(maxlen=8)  # Nummern der Aufnahmen mit Taste, die nur wie nach dem Weckwort gelten: länger als TASTE_VOLL_S gehalten, oder nur die eigene Stimme darin
+        self.begonnen: dict[int, float] = {}  # Nummer der Aufnahme -> wann sie begann, für die letzten paar: Ein "abschicken" gilt nur der Karte, die da schon stand
         self.ins_wort: collections.deque = collections.deque(maxlen=8)  # Nummern der Aufnahmen, in denen jemand ausserhalb der eigenen Stimme sprach
         self.unverstanden = lambda: None  # vom Hauptprogramm: mit Taste gesprochen, aber kein Wort erkannt
 
@@ -408,8 +414,8 @@ class Ohr:
                                  "Ist das Headset an, und dürfen Desktop-Apps ans Mikrofon (Windows-Einstellungen, Datenschutz "
                                  "und Sicherheit, Mikrofon)? Prüfen: uv run dirigent pruefen mikrofon")
                 elif dauer < TASTE_MAX_S:  # länger gehalten heisst: die Taste klemmt, kein Auftrag
-                    if dauer >= TASTE_VOLL_S and self._a is not None:
-                        self.lange.append(self._a["nr"])
+                    if self._a is not None and (dauer >= TASTE_VOLL_S or self._a["hall_n"] and self._a["laut_n"] < REDET_BLOECKE):
+                        self.lange.append(self._a["nr"])  # laut war es nur, solange er selbst sprach oder nachhallte: Sein "abschicken" ist kein Ja
                     self._ende(self._uhr(), False)  # Satzende mit Taste: das Loslassen
                     self._weiter(np.concatenate(stueck), True)
                 else:
@@ -418,7 +424,7 @@ class Ohr:
                 self._a = None
             taste_vorher = taste
             return boden, stueck, still, taste_vorher, spitze, eigen
-        if not self.zuhoeren.is_set() or (self.spricht.is_set() and not self.k.get("waehrend_sprechen", True)):
+        if not self.zuhoeren.is_set() or ((self.toent.is_set() or hallt) and not self.k.get("waehrend_sprechen", True)):
             stueck, still, eigen = [], 0.0, False  # mit Lautsprechern statt Headset: nicht sich selbst zuhören
             self._a = None
             return boden, stueck, still, taste_vorher, spitze, eigen
@@ -457,8 +463,9 @@ class Ohr:
     def _neu(self, mit_taste: bool) -> None:
         """Eine neue Aufnahme beginnt."""
         self._nr += 1
+        self.begonnen = {**{n: t for n, t in self.begonnen.items() if n > self._nr - 16}, self._nr: self._uhr()}  # neu statt geändert: Das Hauptprogramm liest mit
         self._a = {"nr": self._nr, "taste": mit_taste, "n": 0, "sprache_n": 0, "sprache_t": None, "still": 0.0, "job_n": -1,
-                   "job_pause": False, "ruhig": True, "frueh": False, "ganz": True, "laut_n": 0}
+                   "job_pause": False, "ruhig": True, "frueh": False, "ganz": True, "laut_n": 0, "hall_n": 0, "weck_n": 0, "gerufen": False}
 
     def _mit(self, stueck: list, block, laut: float, boden: float, eigen: bool) -> None:
         """Nach jedem Block einer Aufnahme: Stand nachführen und, wenn es Zeit ist, ein Teilstück bestellen. Nur ein Platz,
@@ -468,7 +475,7 @@ class Ohr:
             return
         a["n"] += len(block)
         if laut > max(boden * 3.2, 0.006):  # dieselbe Schwelle wie für das Satzende
-            a["laut_n"] += not self.hallt()  # nur, was sicher nicht die eigene Stimme ist
+            a["hall_n" if self.hallt() else "laut_n"] += 1  # laut_n: nur, was sicher nicht die eigene Stimme ist
             a["sprache_n"], a["sprache_t"], a["still"] = a["n"], self._uhr(), 0.0
         else:
             a["still"] += len(block) / RATE
@@ -476,6 +483,13 @@ class Ohr:
             a["ruhig"] = False
         if not self.mitschreiben or not a["ganz"] or a["n"] < TEIL_AB_S * RATE:
             return
+        if not a["taste"] and not a["gerufen"] and a["n"] - a["weck_n"] >= WECK_S * RATE and a["sprache_n"] > a["weck_n"] and (a["hall_n"] or a["n"] < WECK_FENSTER_S * RATE) and self.horcht():
+            import numpy as np
+            a["weck_n"] = a["n"]
+            job = {"nr": a["nr"], "ton": np.concatenate(stueck[-max(int(WECK_FENSTER_S * RATE / max(len(block), 1)), 1):]), "hall": bool(a["hall_n"])}
+            with self._sperre:
+                self._weck_job = job
+            self._wecker.set()
         if a["still"] >= PAUSE_S and a["sprache_n"] > a["job_n"]:  # Pause nach neuer Sprache: vielleicht ist der Satz fertig
             self._teil_bestellen(stueck, True, eigen)
             try:
@@ -559,9 +573,13 @@ class Ohr:
                 return "ende", self._erkennen.get_nowait()
             except queue.Empty:
                 pass
+            a = self._a
+            with self._sperre:
+                weck, self._weck_job = self._weck_job, None
+            if weck is not None and a is not None and a["nr"] == weck["nr"]:
+                return "weck", weck
             with self._sperre:
                 job, self._teil_job = self._teil_job, None
-            a = self._a
             if job is not None and a is not None and a["nr"] == job["nr"]:
                 return "teil", job
             if job is None:
@@ -572,7 +590,7 @@ class Ohr:
         while True:
             art, job = self._naechster()
             try:
-                (self._ende_erkennen if art == "ende" else self._teil_erkennen)(job)
+                {"ende": self._ende_erkennen, "teil": self._teil_erkennen, "weck": self._weck_erkennen}[art](job)
             except Exception as e:  # der Faden darf nie sterben
                 from .texte import T
                 print(T("kon.erkennung_fehler", fehler=e))
@@ -620,6 +638,16 @@ class Ohr:
         self._teil_fertig = {"nr": job["nr"], "n": job["n"], "text": text}
         if text:
             self.teilstueck(text, job["mit_taste"], job["eigen"], job["nr"])
+
+    def _weck_erkennen(self, job: dict) -> None:
+        a = self._a
+        if (text := self._verschriftlichen(job["ton"])) and self.gerufen(text, job["nr"], job["hall"]) and a is not None and a["nr"] == job["nr"]:
+            a["gerufen"] = True
+
+    def nimmt_auf(self, nr) -> bool:
+        """Läuft diese Aufnahme noch, oder ist sie noch nicht als Satz verteilt?"""
+        a = self._a
+        return a is not None and a["nr"] == nr or self._unterwegs > 0 or self.saetze.unfinished_tasks > 0
 
     def _tempo_pruefen(self, sekunden: float, ton_s: float) -> None:
         """Nur auf dem Prozessor: zwei langsame Sätze hintereinander heissen, das Modell ist für diesen PC zu gross."""

@@ -6,7 +6,7 @@ import pytest
 
 import attrappen as at
 from dirigent import fuehrung, konfig, mcp_dienst, schwarm
-from dirigent.fuehrung import Angehalten, Fuehrung, fuehrwort
+from dirigent.fuehrung import Angehalten, Fuehrung, fuehrwort, soll_selbst
 from dirigent.haften import Marken, Stand
 from dirigent.hirn import SYSTEM
 from dirigent.protokoll import Protokoll
@@ -169,6 +169,14 @@ def test_fuehrworte(satz, wort):
     assert fuehrwort(satz) == wort
 
 
+@pytest.mark.parametrize("satz, ja", [("Mach du das bitte", True), ("Ich kann das nicht, mach du das.", True), ("Klick du drauf", True), ("Kannst du das für mich ausfüllen?", True), ("Übernimm das", True),
+                                      ("Can you do it for me?", True), ("Do it yourself, please", True), ("Mach du das nicht", False), ("Wie machst du das?", False), ("Muss ich das selbst machen?", False),
+                                      ("Kannst du das nochmals machen?", False), ("Schreib, was du siehst", False), ("Don't do it for me", False), ("What do you do here?", False), ("Ja", False),
+                                      ("Du darfst nichts anklicken", False), ("Geht das auch, ohne dass du das machst?", False), ("You just take a look", False), ("Da steht Übernimm", False), ("Take over, please", True)])
+def test_nur_ein_deutlicher_satz_gibt_das_handeln_ab(satz, ja):
+    assert soll_selbst(satz) is ja
+
+
 def test_ohne_taste_nur_das_eindeutige():
     assert fuehrwort("weiter", True) == "weiter" and fuehrwort("wo", True) == "" and fuehrwort("das reicht", True) == ""
 
@@ -179,7 +187,7 @@ def werk(monkeypatch, antwort="Der Nutzer hat geklickt."):
     assert ja
     w.neues_bild()
     gesehen = []
-    monkeypatch.setattr(w.fuehrung, "schritt", lambda *a: (gesehen.append(a), setattr(w.fuehrung, "an", True), antwort)[-1])
+    monkeypatch.setattr(w.fuehrung, "schritt", lambda *a: (gesehen.append(a), setattr(w.fuehrung, "an", True), setattr(w.fuehrung, "nur_zeigen", True), antwort)[-1])
     return w, gesehen
 
 
@@ -196,9 +204,28 @@ def test_morph_klickt_im_gefuehrten_modus_nie_selbst(monkeypatch):
     w.runde([at.ruf("fuehre", satz="Hier.", x=100, y=50, x2=160, y2=80)])
     for ruf in (at.ruf("left_click", True, coordinate=[5, 5]), at.ruf("type", True, text="x"), at.ruf("key", True, text="Return"), at.ruf("oeffne", name="paint"), at.ruf("klick_element", nummer=0)):
         assert "macht der Nutzer alles selbst" in w.runde([ruf])[0]["content"]
-    assert not w.haende.taten()
-    w.runde([at.ruf("fuehre", satz="Geschafft.", fertig=True)])
+    w.runde([at.ruf("fuehre", satz="Geschafft.", fertig=True)])  # bis v7 hob Claude die Sperre damit selbst auf
+    assert "macht der Nutzer alles selbst" in w.runde([at.ruf("left_click", True, coordinate=[5, 5])])[0]["content"] and not w.haende.taten()
+    w.dauer = N(laeuft=True, ergebnisse=[1], schon_nein=lambda *a: "", gesperrt=lambda: None)
+    w.neuer_auftrag()  # der nächste Durchgang desselben langen Auftrags
+    assert w.runde([at.ruf("left_click", True, coordinate=[5, 5])])[0]["is_error"]
+    w.dauer = None
+    w.neuer_auftrag()
     assert "is_error" not in w.runde([at.ruf("left_click", True, coordinate=[5, 5])])[0]
+
+
+@pytest.mark.parametrize("satz, darf", [("Mach du das bitte", True), ("Wo ist denn der Knopf?", False)])
+def test_erst_ein_satz_des_nutzers_laesst_morph_wieder_handeln(satz, darf):
+    w = Werkzeuge(at.Haende(), at.Augen(), at.Buehne(), Mund(), at.Freigabe(True), konfig.lies().regeln, Protokoll(None), at.stoppknopf())
+    w.neues_bild()
+    w.fuehrung.an = True
+    assert w.fuehrung.hoert(satz, True)
+    antwort = w.runde([at.ruf("fuehre", satz="Hier.", x=100, y=50, x2=160, y2=80)])[0]["content"][0]["text"]
+    assert satz in antwort and ("selbst tun: zuerst" in antwort) is darf
+    klick = at.ruf("left_click", True, coordinate=[5, 5])
+    assert w.runde([klick])[0]["is_error"]  # solange die Führung noch offen ist, nie
+    w.runde([at.ruf("fuehre", satz="Gut.", fertig=True)])
+    assert bool(w.runde([klick])[0].get("is_error")) is not darf
 
 
 def test_maus_bewegen_ist_im_gefuehrten_modus_kein_stopp(monkeypatch):

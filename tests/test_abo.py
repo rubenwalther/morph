@@ -256,3 +256,23 @@ def test_effort_unbekannt_nur_bei_dieser_meldung():
     assert abo.effort_unbekannt("error: unknown option '--effort'")
     assert not abo.effort_unbekannt("Invalid API key · Please run /login") and not abo.effort_unbekannt("unknown option '--foo'")
 
+
+# -- "Wie viel Kontingent habe ich noch?" (22.12.) -----------------------------------------------------------------------------------
+def test_kontingent_in_einem_satz():
+    import datetime as dt
+    jetzt = dt.datetime(2026, 12, 22, 16, 0).timestamp()
+    in2h, do = dt.datetime(2026, 12, 22, 18, 30).timestamp(), dt.datetime(2026, 12, 24, 9, 0).timestamp()
+    stand = {"status": "allowed", "resetsAt": in2h, "rateLimitType": "five_hour",
+             "unifiedWindows": {"five_hour": {"utilization": 0.01, "resetsAt": in2h, "status": "allowed"}, "seven_day": {"utilization": 0.4, "resetsAt": do}}}
+    assert abo.kontingent_satz(stand, jetzt) == "Stand nach dem letzten Auftrag: 1 Prozent vom 5-Stunden-Fenster verbraucht (neu ab 18:30 Uhr), 40 Prozent von der Woche verbraucht (neu ab Donnerstag 09:00 Uhr)."
+    spaeter = abo.kontingent_satz(stand, in2h + 60)
+    assert "seither erneuert" in spaeter and "1 Prozent" not in spaeter  # eine alte Zahl wäre falsch
+    assert "aufgebraucht (neu ab 18:30 Uhr)" in abo.kontingent_satz({"status": "rejected", "resetsAt": in2h}, jetzt)
+
+
+@pytest.mark.parametrize("stand", [None, {}, [1], "x", {"status": None}, {"status": ["x"], "rateLimitType": {}, "resetsAt": 1e300}, {"unifiedWindows": [1]}, {"unifiedWindows": {"five_hour": None, "seven_day": 3}},
+                                   {"unifiedWindows": {"five_hour": {"utilization": "viel", "resetsAt": "morgen"}, "seven_day": {"utilization": float("nan"), "resetsAt": float("inf")}}},
+                                   {"unifiedWindows": {"five_hour": {"utilization": True, "resetsAt": -5}}}, {"status": "allowed_warning"}])
+def test_kontingent_mit_fremden_feldern_stuerzt_nie_ab(stand):
+    satz = abo.kontingent_satz(stand)
+    assert satz.endswith(".") and "Prozent" not in satz and ("nach dem nächsten Auftrag" in satz or "noch Kontingent da" in satz)

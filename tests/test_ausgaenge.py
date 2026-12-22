@@ -103,7 +103,7 @@ def test_ohr_bleibt_aus_wenn_es_aus_sein_soll(wie):
 def test_stopp_sagt_den_wirklichen_grund(grund, satz):
     d = dirigent()
     lauf(d, Ergebnis("gestoppt", grund))
-    assert d.mund.gesagt[-1] == satz
+    assert d.mund.gesagt[-1:] == ([] if grund == "Notstopp" else [satz])  # Stopp sagte er selbst: still
     assert ereignisse(d, "auftrag")[-1]["grund"] == satz
 
 
@@ -122,17 +122,16 @@ def test_karte_nach_dem_auftrag_geht_zu():
     assert d.stopp.is_set() and ereignisse(d, "karte_nach_auftrag")
 
 
-def test_waehrend_eines_auftrags_wird_gesprochen_nicht_nur_geblendet():
+def test_was_waehrend_eines_auftrags_kommt_zeigt_die_blase_ohne_ansage():
     d = dirigent()
     los = threading.Event()
     d.hirn = N(auftrag=lambda text, markierung=None: (los.wait(3), Ergebnis("fertig", "Erledigt."))[1])
     d.auftrag("Schreib einen langen Text")
     d._satz("Öffne auch noch Spotify", True)
     d._satz("Und dann den Kalender", True)
-    gesagt = [s for s in d.mund.gesagt if "noch am letzten Auftrag" in s]
-    assert len(gesagt) == 1 and "stopp" not in gesagt[0].lower() and "halt" not in gesagt[0].lower()
+    assert d.mund.gesagt == []
     assert len(ereignisse(d, "vorgemerkt")) == 2  # und beide kommen danach dran (test_alltag.py)
-    assert sum(1 for p in d.buehne.post if p.get("text", "").startswith("Ich bin noch dran")) == 2
+    assert sum(1 for p in d.buehne.post if p.get("text", "").startswith("Verstanden: ")) == 2
     los.set()
     d.arbeit.join(3)
 
@@ -145,9 +144,9 @@ def test_im_modus_immer_ohne_weckwort_nur_die_blase():
     d.hirn = N(auftrag=lambda text, markierung=None: (los.wait(3), Ergebnis("fertig", "Erledigt."))[1])
     d.auftrag("Schreib einen langen Text")
     d._satz("Und dann das Wetter für morgen", False)
-    assert not [s for s in d.mund.gesagt if "noch am letzten Auftrag" in s] and ereignisse(d, "ignoriert")
+    assert d.mund.gesagt == [] and ereignisse(d, "ignoriert") and not ereignisse(d, "vorgemerkt")
     d._satz("Morph, öffne noch Spotify", False)
-    assert [s for s in d.mund.gesagt if "noch am letzten Auftrag" in s]
+    assert ereignisse(d, "vorgemerkt")
     los.set()
     d.arbeit.join(3)
 

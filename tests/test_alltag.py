@@ -129,7 +129,8 @@ def antwort(t): return at.antwort(at.text(t))
                                              ("Spotify starten bitte", "spotify"), ("Can you open Word please?", "word")])
 def test_programm_oeffnen(bau, satz, geoeffnet):
     d = sagen(bau(), satz)
-    assert d.apps.auf == [geoeffnet] and not d.claude.auftraege and d.mund.gesagt
+    assert d.apps.auf == [geoeffnet] and not d.claude.auftraege
+    assert not d.mund.gesagt and any(p.get("text") for p in d.buehne.post if p["art"] == "sage")  # er sieht es ja: nur die Blase
 
 
 @pytest.mark.parametrize("satz", ["Öffne Word, nein, Excel", "Öffne Word und schreib einen Brief", "Such im Browser nach Rekursion", "Schreib eine Mail an Tim", "Kannst du mir helfen?",
@@ -197,14 +198,44 @@ def test_stimme_aus_und_wieder_an(bau):
 
 # -- 3. Ohne Taste: einmal "ja" statt alles nochmals ----------------------------------------------------------------------------
 @pytest.mark.parametrize("satz, geschehen", [
-    ("Morph, nimm Opus", lambda d: "opus" in d.k["gehirn"]["modell"]), ("Morph, hör immer zu", lambda d: d.immer()), ("Morph, schliess den Editor", lambda d: d.zu == [3]),
-    ("Morph, Persistent-Modus an", lambda d: konfig.persistent(d.k)), ("Morph, langer Auftrag: sortier die Downloads", lambda d: d.claude.auftraege)])
+    ("Morph, hör immer zu", lambda d: d.immer()), ("Morph, Persistent-Modus an", lambda d: konfig.persistent(d.k)), ("Morph, langer Auftrag: sortier die Downloads", lambda d: d.claude.auftraege)])
 def test_nur_mit_taste_dann_genuegt_ja(bau, satz, geschehen):
     d = sagen(bau(), satz, taste=False)
     assert not geschehen(d) and "Sprechtaste" in d.mund.gesagt[0] and "«ja»" in d.mund.gesagt[0]
     sagen(d, "Morph, ja", taste=False)  # ohne Taste gilt es nie, das könnte ein Video sein
     assert not geschehen(d) and "Sprechtaste halten" in d.mund.gesagt[-1]
     assert geschehen(sagen(d, "Ja"))
+
+
+@pytest.mark.parametrize("satz, geschehen", [
+    ("Morph, nimm Opus", lambda d: "opus" in d.k["gehirn"]["modell"]), ("Morph, schliess den Editor", lambda d: d.zu == [3]), ("Morph, Stimme aus", lambda d: d.mund.an is False)])
+def test_nur_umstellen_da_genuegt_ein_gesprochenes_ja(bau, satz, geschehen):
+    d = sagen(bau(), satz, taste=False)
+    assert not geschehen(d) and "Soll ich das tun?" in d.mund.gesagt[0]
+    d.alltag.stimme_fertig()
+    sagen(d, "Hast du das Brot gekauft?", "Und die Milch", taste=False)  # Gespräch im Zimmer: weder Ja noch Nein, er wartet weiter
+    assert not geschehen(d) and not d.claude.auftraege
+    assert geschehen(sagen(d, "Ja genau, das meinte ich", taste=False)) and not d.claude.auftraege
+
+
+def test_ein_nein_auf_seine_frage(bau):
+    d = sagen(bau(), "Morph, nimm Opus", taste=False)
+    d.alltag.stimme_fertig()
+    vorher = d.k["gehirn"]["modell"]
+    sagen(d, "Nein", taste=False)
+    assert d.mund.gesagt[-1] == "Gut." and d.k["gehirn"]["modell"] == vorher and not d.claude.auftraege
+    sagen(d, "Morph, nimm Opus", taste=False)
+    d.alltag.stimme_fertig()
+    assert "sonnet" in sagen(d, "Nein, ich meinte nimm Sonnet", "Ja", taste=False).k["gehirn"]["modell"] or "sonnet" in d.k["gehirn"]["modell"]
+
+
+def test_nach_zwoelf_sekunden_braucht_das_ja_wieder_seinen_namen(bau):
+    d = sagen(bau(), "Morph, nimm Opus", taste=False)
+    d.alltag.stimme_fertig()
+    d.alltag.frage_bis = d._wach_bis = time.monotonic() - 1
+    vorher = d.k["gehirn"]["modell"]
+    assert sagen(d, "Ja", taste=False).k["gehirn"]["modell"] == vorher
+    assert "opus" in sagen(d, "Morph, ja", taste=False).k["gehirn"]["modell"]
 
 
 def test_ein_angebot_gilt_nur_fuer_den_naechsten_satz(bau):
@@ -217,6 +248,9 @@ def test_ein_angebot_gilt_nur_fuer_den_naechsten_satz(bau):
 def waehrend(d, *saetze, taste=True, erster="Fass die Vorlesung zusammen"):
     d.claude.warte = threading.Event()
     d.satz(erster, True)
+    ende = time.monotonic() + 3
+    while not d.claude.auftraege and time.monotonic() < ende:  # erst, wenn er wirklich daran arbeitet
+        time.sleep(0.005)
     for s in saetze:
         d.satz(s, taste)
     mitten = list(d.mund.gesagt)
@@ -228,7 +262,7 @@ def waehrend(d, *saetze, taste=True, erster="Fass die Vorlesung zusammen"):
 def test_saetze_waehrend_der_arbeit_gehen_nicht_verloren(bau):
     d = bau()
     mitten = waehrend(d, "Öffne danach Spotify", "Und such das Skript von Analysis")
-    assert mitten == ["Ich arbeite noch am letzten Auftrag, das mache ich gleich danach."] and "danach: Öffne danach Spotify" in blasen(d)
+    assert mitten == [] and "Verstanden: Öffne danach Spotify" in blasen(d)  # zeigen, nicht ansagen
     assert d.claude.auftraege == ["Fass die Vorlesung zusammen", "Öffne danach Spotify", "Und such das Skript von Analysis"]
 
 
@@ -248,7 +282,7 @@ def test_waehrenddessen_im_modus_immer_ohne_weckwort(bau):
 def test_mitten_drin_korrigiert(bau, satz):
     d = bau()
     waehrend(d, satz)
-    assert d.claude.auftraege == ["Fass die Vorlesung zusammen", satz] and "Erledigt." == d.mund.gesagt[-1] and "Angehalten." in d.mund.gesagt
+    assert d.claude.auftraege == ["Fass die Vorlesung zusammen", satz] and d.mund.gesagt == ["Erledigt."]  # kein "Angehalten" dazwischen
 
 
 @pytest.mark.parametrize("satz", ["Stopp", "Abbrechen", "Vergiss es"])
@@ -511,3 +545,71 @@ def test_die_anweisung_nennt_nur_saetze_die_gehen():
     for satz in re.findall(r'"([^"]+)"', zeile):
         assert weiche.verstehe(ganz.get(satz, satz), KENNT, ["morph"]).art != "frei", satz
     assert len(zeile) < 1700  # sie geht mit jedem Auftrag mit
+
+
+def test_von_oben_meint_nur_dann_das_modell_wenn_eines_steht(bau):
+    d = bau()
+    sagen(d, "Von oben")
+    assert d.claude.auftraege == ["Von oben"]
+    d.werkzeuge._w_zeichne([{"form": "modell", "text": "Kugel", "teile": [{"art": "kugel", "punkte": [[0, 0, 0]], "r": 5}]}], dauer_s=300)
+    sagen(d, "Von oben", "Dreh es")
+    assert d.claude.auftraege == ["Von oben"] and [{k: v for k, v in p.items() if k != "dauer_ms"} for p in d.buehne.post if p["art"] == "raum"] == [{"art": "raum", "aendern": {"blick": [0.0, 80.0], "blick_frei": False}}, {"art": "raum", "drehe": True}]
+
+
+def test_wieder_zu_meint_ein_ganzes_modell_nicht(bau):
+    d = bau()
+    sagen(d, "Hallo")  # danach steht das Bild, auf dem gezeichnet wird
+    d.werkzeuge._w_zeichne([{"form": "modell", "text": "Kugel", "teile": [{"art": "kugel", "punkte": [[0, 0, 0]], "r": 5}]}], dauer_s=300, bleiben=True)
+    sagen(d, "Mach es wieder zu")
+    assert d.claude.auftraege == ["Hallo", "Mach es wieder zu"]
+    sagen(d, "Schneid es auf", "Mach es wieder zu")
+    assert [p["aendern"]["schnitt"] for p in d.buehne.post if p["art"] == "raum"] == ["viertel", ""] and len(d.claude.auftraege) == 2
+
+
+def test_ein_gesprochenes_ja_gibt_einem_auftrag_nie_die_rechte_der_taste(bau):
+    d, rechte = bau(opus=True), []
+    auftrag = d.hirn.auftrag
+    d.hirn.auftrag = lambda t, **k: (rechte.append((d._auftrag_mit_taste, d.nur_karte(), d._anwesend())), auftrag(t, **k))[1]
+    sagen(d, "Morph, schliess Word", taste=False)  # Word ist nicht offen: Der Satz geht nach dem Ja an Claude
+    d.alltag.stimme_fertig()
+    sagen(d, "Ja genau, das meinte ich", taste=False)
+    assert d.claude.auftraege == ["schliess Word"] and rechte == [(False, True, False)]  # jede Karte wartet, keine zählt herunter
+
+
+def test_im_modus_immer_gilt_ein_ja_ohne_taste_auch_nur_zwoelf_sekunden(bau):
+    d = sagen(bau(modus="immer"), "Nimm Opus", taste=False)
+    d.alltag.stimme_fertig()
+    d.alltag.frage_bis = d._wach_bis = time.monotonic() - 1
+    vorher = d.k["gehirn"]["modell"]
+    assert sagen(d, "Ja", taste=False).k["gehirn"]["modell"] == vorher and "Sprechtaste" in d.mund.gesagt[-1]
+    assert "opus" in sagen(d, "Ja").k["gehirn"]["modell"]
+
+
+def test_ein_ja_waehrend_der_arbeit_gilt_danach_ohne_zweite_frage(bau):
+    d = bau()
+    d.claude.warte = threading.Event()
+    d.satz("Such die Folien", True)
+    d.satz("Wie stelle ich den Videomodus ein?", True)
+    d.alltag.stimme_fertig()
+    d.satz("Ja", False)
+    assert [(v[1], v[2]) for v in d.alltag.vorgemerkt] == [("Videomodus an", False)]
+    d.claude.warte.set()
+    fertig(d)
+    assert (d.k.werte.get("buehne") or {}).get("videomodus") is True and not any("Soll ich das tun?" in s for s in d.mund.gesagt)
+
+
+@pytest.mark.parametrize("satz", ["Wie viel Kontingent habe ich noch?", "How much quota is left?"])
+def test_kontingent_ohne_claude_auch_waehrend_er_arbeitet(bau, satz):
+    d = sagen(bau(), satz)
+    assert "über die API kostete" in d.mund.gesagt[-1]
+    d.weg = "abo"
+    assert "nach dem nächsten Auftrag" in sagen(d, satz).mund.gesagt[-1]
+    d._kontingent_merken({"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.25}}})
+    assert "25 Prozent" in sagen(d, satz).mund.gesagt[-1] and not d.claude.auftraege
+    d.claude.warte = threading.Event()
+    d.auftrag("Lies die Seite")
+    n = len(d.mund.gesagt)
+    d.satz(satz, True)
+    assert len(d.mund.gesagt) > n and not d.alltag.vorgemerkt
+    d.claude.warte.set()
+    fertig(d)

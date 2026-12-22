@@ -170,14 +170,14 @@ def test_nicht_jeder_satz_mit_mikrofon_wechselt_es(satz, art):
     assert verstehe(satz).art == art
 
 
-def test_still_stoert_portaudio_nur_wenn_etwas_toent(monkeypatch):
+def test_still_fasst_portaudio_nie_selbst_an(monkeypatch):
+    """Nur der Faden, der spielt, hält die Wiedergabe an: Zwei Fäden am selben Strom rissen das Programm mit."""
     monkeypatch.setitem(sys.modules, "sounddevice", t := Ton())
     m = mund.Mund("", None, N(reicht=lambda n: False), an=False)
     m.still()
-    assert t.gestoppt == 0  # vielleicht liest gerade jemand die Geräte neu ein
     m.toent.set()
     m.still()
-    assert t.gestoppt == 1
+    assert t.gestoppt == 0
 
 
 # -- Countdown und Karten ------------------------------------------------------------------------------------------------------------
@@ -245,13 +245,14 @@ def test_in_der_bedenkzeit_zaehlt_ein_nein_auch_im_nachhall_bei_hoer_immer_zu():
 
 def test_ein_abschicken_von_vorher_gilt_nicht_der_neuen_karte():
     """Auf einem langsamen Prozessor kommt der Satz zur alten Karte erst an, wenn schon die nächste dasteht."""
-    for frueher, ja in ((1.0, False), (0.0, True)):
+    for frueher, ja, begonnen in ((1.0, False, None), (0.0, True, None), (0.0, False, 1.0), (0.0, True, 0.0)):  # begonnen: Die Taste war schon gedrückt, als die Karte kam
         d = dirigent()
         aus, d.freigabe = [], (f := Freigabe(at.Buehne(), d.mund, d.freigabe_post, lambda: False, threading.Event(), 0.6, 0.2, Protokoll(None)))
         faden = threading.Thread(target=lambda: aus.append(f.frage("Löschen", "Explorer", "x")))
         faden.start()
         time.sleep(0.1)
-        d.satz("abschicken", True, satzende=time.monotonic() - frueher)
+        d.ohr.begonnen = {} if begonnen is None else {7: time.monotonic() - begonnen}
+        d.satz("abschicken", True, satzende=time.monotonic() - frueher, nr=7)
         faden.join(4)
         assert aus == [ja]
 
