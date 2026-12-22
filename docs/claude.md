@@ -43,6 +43,10 @@ claude -p --output-format stream-json --verbose --no-session-persistence
 | `--permission-mode dontAsk` | nothing is prompted; a tool that is not allowed above is refused |
 | `--input-format stream-json --replay-user-messages` | only for the process started in advance |
 
+While Morph is [connected to a chat](usage.md#connect-to-a-claude-chat), it adds `--resume <id> --fork-session --system-prompt-snapshot off`: a copy of the chat that is not saved, with Morph's own instructions instead of the chat's. Nothing is started in advance then.
+
+To [tell or ask a chat](usage.md#connect-to-a-claude-chat) something, Morph starts one more, short-lived Claude Code that delivers the message. Its only tools are `ListAgents` and `SendMessage`, and it runs on Haiku. It counts toward your Claude plan, also while Morph itself uses the API.
+
 Morph never uses `bypassPermissions` or `--dangerously-skip-permissions`. Swarm helpers on this path start Claude Code the same way, with only their own browser tools (`dirigent/schwarm_cli.py`).
 
 ## A second account

@@ -133,14 +133,14 @@ def test_passwort_und_kartendaten_bleiben_verboten(fokus, text):
 
 
 def test_zeilenumbruch_im_chat_fragt_und_bleibt_enter():
-    w = bau(ja=True, fokus=Lage("slack.exe", "Slack", "Nachricht an Ethan", "edit"))
+    w = bau(ja=True, fokus=Lage("slack.exe", "Slack", "Nachricht an Tom", "edit"))
     e = tippe(w, LANG + "\n")
     assert not e.get("is_error") and len(w.freigabe.fragen) == 1  # Enter sendet: Karte wie beim Tippen
     assert w.haende.taten() == [("ablage_lesen",), ("ablage", LANG), ("taste", "ctrl+v", 1), ("tippe", "\n")]
 
 
 def test_zeilenumbruch_im_chat_ohne_ja_nichts():
-    w = bau(ja=False, fokus=Lage("slack.exe", "Slack", "Nachricht an Ethan", "edit"))
+    w = bau(ja=False, fokus=Lage("slack.exe", "Slack", "Nachricht an Tom", "edit"))
     assert tippe(w, LANG + "\n")["is_error"] and w.haende.taten() == []
 
 

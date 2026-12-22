@@ -103,7 +103,7 @@ def test_ein_fehler_laesst_die_letzte_erklaerung_stehen():
 def test_am_bildschirm_erklaeren_braucht_keine_tafel():
     w = bau()
     w.runde([at.ruf("erklaere", schritte=[{"satz": "Hier.", "formen": [{"form": "kreis", "x": 10, "y": 10, "x2": 90, "y2": 50}]}], frage=FRAGE)])
-    assert [f["form"] for p in w.buehne.post if p["art"] == "zeichne" for f in p["formen"]] == ["kreis"]
+    assert [f["form"] for p in w.buehne.post if p["art"] == "marken" for f in p["setze"]] == ["kreis"] and not any(p["art"] == "zeichne" for p in w.buehne.post)
 
 
 def test_ueber_die_api_schliesst_er_mit_der_frage(tmp_path):

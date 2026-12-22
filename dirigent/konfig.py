@@ -224,6 +224,13 @@ def persistent(k) -> bool:
     return isinstance(teil, dict) and teil.get("immer") is True
 
 
+def verbinden_an(k) -> bool:
+    """[verbinden] an: Claude-Chats auf diesem PC dürfen Morph über die Brücke erreichen (bruecke.py). Nur ein ausdrückliches true: Sonst horcht nichts."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("verbinden")
+    return isinstance(teil, dict) and teil.get("an") is True
+
+
 def zahlwoerter_sperre(k) -> bool:
     """[pfoertner] zahlwoerter: Fenster mit allgemeinen Zahlwörtern im Titel (payment, checkout, bezahlen ...) sperren.
     Vorgabe true; nur ein ausdrückliches false schaltet es ab, jeder andere Wert (auch ein Tippfehler) lässt es an. Banken,

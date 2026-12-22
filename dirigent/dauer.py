@@ -28,6 +28,7 @@ WARTE_S = (5, 20, 60)  # nach einem Fehler (Netz, Überlast), dann nochmals
 KARTEN_MAX = 5  # so viele Nein, dann fragt er in diesem Auftrag nicht mehr
 NOCHMALS_S = 600  # blieb eine Karte ohne Antwort, fragt er frühestens nach so langer Zeit nochmals
 NOCHMALS_MAX = 3  # und höchstens so oft dasselbe
+AUF_JA_MAX = 6  # so oft wartet er ohne Fortschritt, bis er eine Karte nochmals zeigen darf: höchstens eine Stunde
 OFFEN_MAX = 3  # so viele Karten ohne Antwort in NOCHMALS_S: Es ist wohl niemand da, die nächste kommt erst später
 ZETTEL = EIGEN
 # Persistent-Modus ("Persistent-Modus an"): jeder Auftrag läuft so, ohne Grenze für Zeit, Durchgänge und Kosten je Auftrag
@@ -97,6 +98,9 @@ class Dauerauftrag:
         self.staerker = lambda an: None  # vom Hauptprogramm: für diesen Auftrag eine Stufe gründlicher (True) oder zurück (False)
         self.zeige_durchgang = lambda nr, usd: None  # vom Hauptprogramm: für das Schild an der Figur
         self.melde_warten = lambda sekunden: None  # vom Hauptprogramm: sagt, dass er auf neues Kontingent wartet
+        self.melde_karte = lambda sekunden: None  # vom Hauptprogramm: sagt, dass er wartet, bis er eine Freigabe nochmals zeigen darf
+        self._am_nutzer = False  # hing in diesem Durchgang etwas am Nutzer (gesperrt, abgelehnt, nicht beantwortet)?
+        self._frei_ab: float | None = None  # und darf eine Karte ohne Antwort später nochmals gezeigt werden: ab wann
         self._hinweis = ""  # was der nächste Durchgang zusätzlich wissen muss
         self.ergebnisse: list = []  # die Ergebnisse der Durchgänge, für die Abrechnung
         self.stand = Stand()
@@ -119,10 +123,19 @@ class Dauerauftrag:
             return f"Noch nicht fertig: {len(s.offen)} Schritte sind offen. Weitermachen oder in wartet schreiben."
         return "OK, notiert. " + ("Schliessen Sie mit einem Satz, was herausgekommen ist." if s.fertig else "Weiter mit dem nächsten Schritt.")
 
+    def gesperrt(self) -> None:
+        """Der Pförtner hat etwas ganz gesperrt: Sagt Claude das danach, ist es kein Aufgeben."""
+        self._am_nutzer = True
+
     def schon_nein(self, aktion: str, ziel: str) -> str:
         """Vor jeder Karte: Grund, warum nicht nochmals gefragt wird; leer heisst fragen."""
         if not self.laeuft:
             return ""
+        grund = self._schon_nein(aktion, ziel)
+        self._am_nutzer = self._am_nutzer or bool(grund)
+        return grund
+
+    def _schon_nein(self, aktion: str, ziel: str) -> str:
         with self._sperre:
             if [aktion, ziel] in self.stand.nein:
                 return "Das hat der Nutzer in diesem langen Auftrag schon nicht freigegeben"
@@ -132,15 +145,20 @@ class Dauerauftrag:
             if len(zeiten) >= NOCHMALS_MAX:
                 return f"Darauf hat der Nutzer {NOCHMALS_MAX} Mal nicht geantwortet"
             if zeiten and jetzt - zeiten[-1] < NOCHMALS_S:
+                self._merke_frei(zeiten[-1])
                 return f"Darauf hat der Nutzer noch nicht geantwortet, frühestens in {self._minuten(zeiten[-1] - jetzt)} Minuten darf es nochmals gefragt werden"
             neu = sorted(t for liste in self._still.values() for t in liste if jetzt - t < NOCHMALS_S)
             if len(neu) >= OFFEN_MAX:
+                self._merke_frei(neu[0])
                 return f"Der Nutzer ist wohl nicht da, frühestens in {self._minuten(neu[0] - jetzt)} Minuten wieder fragen"
         return ""
 
     @staticmethod
     def _minuten(rest: float) -> int:
         return max(1, round((rest + NOCHMALS_S) / 60 + 0.4))
+
+    def _merke_frei(self, gefragt: float) -> None:
+        self._frei_ab = min(gefragt + NOCHMALS_S, self._frei_ab if self._frei_ab is not None else gefragt + NOCHMALS_S)
 
     def abgelehnt(self, aktion: str, ziel: str) -> bool:
         """Hat der Nutzer genau das in diesem Auftrag schon abgelehnt? Dann gilt sein Nein auch für Harmloses."""
@@ -152,8 +170,12 @@ class Dauerauftrag:
         if not self.laeuft or grund == "stopp" or self.stopp.is_set():
             return
         with self._sperre:
+            self._am_nutzer = True
             if grund == "zeit":
-                self._still.setdefault((aktion, ziel), []).append(self.uhr())
+                zeiten = self._still.setdefault((aktion, ziel), [])
+                zeiten.append(self.uhr())
+                if len(zeiten) < NOCHMALS_MAX:
+                    self._merke_frei(zeiten[-1])
             elif [aktion, ziel] not in self.stand.nein:
                 self.stand.nein.append([aktion, ziel])
                 self._sichere()
@@ -161,7 +183,7 @@ class Dauerauftrag:
     # -- ablaufen ------------------------------------------------------------------------------------------------------
     def lauf(self, ziel: str = "", weiter: bool = False, modus: bool = False) -> tuple[str, str]:
         """(art, Satz) wie das Ergebnis eines Auftrags: fertig, gestoppt, grenze, fehler."""
-        zuvor = self.pausiert() if modus else None  # ein angehaltener langer Auftrag überlebt, was dazwischen kommt
+        zuvor = self.pausiert() if modus and not weiter else None  # ein angehaltener langer Auftrag überlebt, was dazwischen kommt
         if weiter:
             if not (alt := self.pausiert()):
                 return "fehler", T("dauer.keiner")
@@ -173,7 +195,8 @@ class Dauerauftrag:
         self._gemeldet = False
         self._still = {}  # auch bei "weiter": Der Nutzer ist wieder da
         start, usd, fehler, still, abdruck, letzter = self.uhr(), 0.0, 0, 0, self.stand.abdruck(), ""
-        nachgehakt, gewartet, self.ergebnisse, self._hinweis = 0, 0, [], ""
+        nachgehakt, gewartet, auf_ja, self.ergebnisse, self._hinweis = 0, 0, 0, [], ""
+        frei = modus and self.grenzenlos()
         try:
             self.laeuft, self.modus = True, modus
             tag = self.ausgegeben() if self.ausgegeben else 0.0
@@ -181,9 +204,12 @@ class Dauerauftrag:
             for nr in itertools.count(1):
                 if nr > (NOTBREMSE if self.grenzenlos() else self.durchgaenge):
                     return "grenze", self._offen_satz(T("dauer.durchgaenge", n=nr - 1))
+                if nr > 1 and frei and not self.grenzenlos():  # ausgeschaltet, während er wartete
+                    return "grenze", self._offen_satz(T("persistent.aus"))
                 if nr > 1 and (grund := self._grenze(start, usd)):  # vor jedem Durchgang, auch nach einem Fehler
                     return "grenze", self._offen_satz(grund)
                 prompt, self._hinweis = self.prompt(nr, letzter), ""
+                self._am_nutzer, self._frei_ab = False, None
                 self.zeige_durchgang(nr, usd)
                 e = self.auftrag(prompt)
                 self.ergebnisse.append(e)
@@ -196,6 +222,8 @@ class Dauerauftrag:
                     return self._ende(e.text)
                 if e.art == "abgelehnt":
                     return "fehler", e.text
+                if frei and not self.grenzenlos():  # "Persistent-Modus aus" mitten in der Arbeit: ab jetzt ein gewöhnlicher Auftrag, und der endet hier
+                    return e.art, self._offen_satz(e.text) if self.stand.offen else e.text
                 if e.art == "grenze" and not e.runden:  # die Kostengrenze des Tages: ein neuer Durchgang ändert daran nichts
                     return "grenze", e.text
                 if e.art == "fehler" and "Kontingent ist gerade aufgebraucht" in e.text and self.grenzenlos():  # kommt von selbst wieder
@@ -216,7 +244,7 @@ class Dauerauftrag:
                     continue
                 fehler, letzter = 0, e.text
                 if modus and e.art == "fertig" and not self._gemeldet:  # eine Frage oder ein Handgriff: fertig, ausser er hört mit einer Rückfrage auf
-                    if nachgehakt >= 2 or not gibt_auf(e.text) or self.frage_erlaubt():
+                    if nachgehakt >= 2 or not gibt_auf(e.text) or self.frage_erlaubt() or self._am_nutzer:  # "Das Passwort kann ich nicht eingeben" ist dann die richtige Antwort
                         return "fertig", e.text
                     nachgehakt += 1
                     self._hinweis = "Ist etwas gesperrt oder abgelehnt, schliessen Sie genau so. Sonst nicht zurückfragen und nicht aufgeben, sondern einen anderen Weg nehmen."
@@ -224,13 +252,23 @@ class Dauerauftrag:
                 if e.art == "fertig" and not self._gemeldet and not (weiter and self.stand.offen):  # nie `stand` benutzt: Dann gilt sein Schluss, sonst täte er alles nochmals
                     return "fertig", e.text
                 still = still + 1 if self.stand.abdruck() == abdruck else 0
+                auf_ja = auf_ja if still else 0
                 abdruck = self.stand.abdruck()
                 if (self.stand.erledigt or self.stand.wartet) and not self.stand.offen:  # nichts mehr offen, nur das Fertig fehlt
                     return self._ende(e.text)
+                if still and self._frei_ab is not None and auf_ja < AUF_JA_MAX:  # es fehlt nur seine Antwort auf eine Karte: warten statt Umwege suchen
+                    still, auf_ja, rest = still - 1, auf_ja + 1, self._frei_ab - self.uhr()
+                    self._hinweis = "Auf eine Freigabe kam noch keine Antwort. Sie dürfen jetzt nochmals danach fragen, auf demselben Weg."
+                    if rest > 0:
+                        self.melde_karte(rest)
+                        if self._warte(rest):
+                            return "gestoppt", "Notstopp"
+                    continue
                 if still >= (genug := STELLE_MODUS if self.grenzenlos() else AUF_DER_STELLE):
                     return "grenze", self._offen_satz(T("dauer.stelle", n=genug))
                 if still and self.grenzenlos():
-                    self._hinweis = f"Seit {still} Durchgängen kam nichts voran. Lassen Sie den bisherigen Weg ganz sein und nehmen Sie einen grundsätzlich anderen."
+                    self._hinweis = f"Seit {still} Durchgängen kam nichts voran. Lassen Sie den bisherigen Weg ganz sein und nehmen Sie einen grundsätzlich anderen." + \
+                        (" Das gilt nie für Gesperrtes oder nicht Freigegebenes: Das kommt in wartet." if self._am_nutzer else "")
                     if still in STAERKER_NACH:
                         self.staerker(True)
         finally:
@@ -286,7 +324,12 @@ class Dauerauftrag:
         return " ".join(x for x in (grund, "" if not n else T("dauer.offen_eins") if n == 1 else T("dauer.offen", n=n), T("dauer.weiter_geht")) if x)
 
     def _warte(self, s: float) -> bool:
-        return self.stopp.wait(s)
+        """True bei Notstopp. Geht der Persistent-Modus dabei aus, ist das Warten sofort zu Ende."""
+        an, ende = self.grenzenlos(), time.monotonic() + s
+        while (rest := ende - time.monotonic()) > 0 and self.grenzenlos() == an:
+            if self.stopp.wait(min(rest, 0.5)):
+                break
+        return self.stopp.is_set()
 
     def _zeige(self) -> None:
         s = self.stand

@@ -9,6 +9,8 @@
  *
  * Method
  *   flow(vx, vy)   px per second while something moves the element: the drop stretches, trails and lands softly
+ *   zeige(x, y)    the drop grows a tip in that direction (it points at something); without arguments it is round again
+ *   attribute zeichen = frage | mond: a small sign of light inside the glass (waits for a yes | rests)
  *
  * Look: the r2 shapes, highlights, gradients and colours (24 cubic segments per contour, clockwise,
  * start at 12 o'clock). Motion: dt based springs (maxDt 0.05 s), velocity kept on retarget, so every
@@ -83,6 +85,7 @@ const K_OUT = [1400, 75], K_IN = [240, 31];   // inner signals: leave fast, arri
 const K_AMB = [120, 22];                // ambient loop weights
 const K_FLOW = spring(0.38, 0.34);      // flight: follows the speed, sloshes forward once or twice on landing
 const K_SQ = spring(0.55, 0.26);        // anticipation: a short crouch before growing, a short rise before flattening
+const K_TIP = spring(0.62, 0.42);         // Fingerzeig: wächst mit einem kleinen Nachgeben
 const TALL = {};                        // height of each state's contour, decides the direction of the anticipation
 const P_BREATH = 4.8, BREATH = [0.011, 0.017], DONE_S = 0.9;
 const BASE = 94;                        // the drop stands on this line
@@ -148,11 +151,18 @@ export function makeVoice(seed = 7, { gain = 1, span = 240, start = 0.1, phrase 
 }
 
 /* ------------------------------------------------------------------ markup (r2 layers) */
-const TOKENS = ':host{display:inline-block;line-height:0;--dg-ink:#0D1015;--dg-ink-2:#161B22;--dg-ink-3:#232A34;--dg-line:#E6EDF5;--dg-rim:#C9D4E0;--dg-shade:#04060A;--dg-accent:#3FE3CC;--dg-accent-hi:#CFFFF7;--dg-accent-lo:#168A7C;--dg-amber:#FFB23F;--dg-amber-hi:#FFE6BF;--dg-red:#FF4B5C;--dg-red-hi:#FFD0D5;--dg-grey:#8B95A3;--dg-grey-lo:#4A5361}svg{display:block;overflow:visible;transform-origin:50% 73.4%}';
+const TOKENS = ':host{display:inline-block;line-height:0;--dg-ink:#0D1015;--dg-ink-2:#161B22;--dg-ink-3:#232A34;--dg-line:#E6EDF5;--dg-rim:#C9D4E0;--dg-shade:#04060A;--dg-accent:#3FE3CC;--dg-accent-hi:#CFFFF7;--dg-accent-lo:#168A7C;--dg-amber:#FFB23F;--dg-amber-hi:#FFE6BF;--dg-red:#FF4B5C;--dg-red-hi:#FFD0D5;--dg-grey:#8B95A3;--dg-grey-lo:#4A5361}svg{display:block;overflow:visible;transform-origin:50% 73.4%}'
+  // Zeichen aus Licht im Glas: ausgeblendet sind sie ganz weg und kosten im Leerlauf nichts
+  + '.zeichen{display:none}:host([zeichen=frage]) .z-frage,:host([zeichen=mond]) .z-mond{display:inline;animation:zeichen .5s .16s both}'
+  + '@keyframes zeichen{from{opacity:0}}@media (prefers-reduced-motion:reduce){.zeichen{animation:none!important}}';
 const OCT = 'points="80.72,63.13 70.93,72.92 57.07,72.92 47.28,63.13 47.28,49.27 57.07,39.48 70.93,39.48 80.72,49.27"';
 const OCT2 = 'points="79.89,62.78 70.58,72.09 57.42,72.09 48.11,62.78 48.11,49.62 57.42,40.31 70.58,40.31 79.89,49.62"';
 function markup(u) {
   const U = (id) => `url(#${u}-${id})`, S = `href="#${u}-shape"`, C = `clip-path="url(#${u}-clip)"`;
+  // wie die Welle beim Sprechen: ein heller Faden mit einem weichen Schein darunter
+  const faden = (klasse, d, farbe) => `<g class="zeichen ${klasse}" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" stroke="var(--dg-${farbe})" stroke-opacity=".34" stroke-width="7"/><path d="${d}" stroke="var(--dg-${farbe}-hi)" stroke-width="2.7"/></g>`;
+  const FRAGE = 'M57.6 62.2C57.6 57.9 60.4 55.6 64.1 55.6C67.9 55.6 70.6 58 70.6 61.3C70.6 66 64.2 66.2 64.2 71.4M64.2 77.2V77.3';
+  const MOND = 'M68.4 50.2A10.4 10.4 0 1 0 76.2 62.6A8.6 8.6 0 0 1 68.4 50.2Z';
   const tintEdge = (t, e) => `<use ${S} fill="${U(t)}"/><use ${S} fill="none" stroke="${U(e)}" stroke-width="1.25"/>`;
   return `<svg viewBox="0 0 128 128" role="img" aria-label="Dirigent"><defs>${R2.defs.replaceAll('dg-r2-', u + '-')}
 <path id="${u}-shape" vector-effect="non-scaling-stroke"/><path id="${u}-hl"/>
@@ -165,12 +175,12 @@ function markup(u) {
 <use ${S} fill="${U('glass')}"/>
 <use class="rim" ${S} fill="none" stroke="${U('rim')}" stroke-width="1.05"/>
 <g ${C}><use href="#${u}-hl" fill="${U('spec')}"/></g>
-<g class="L" data-s="idle" opacity="0">${tintEdge('t-idle', 'e-mint')}<g ${C}><g class="M"><g class="drift" opacity=".8"><ellipse cx="64" cy="83" rx="25" ry="9.5" fill="${U('lamp')}"/></g><ellipse class="donerip" cx="64" cy="82" rx="40" ry="8.5" fill="none" stroke="${U('ripple')}" stroke-width="1.3" vector-effect="non-scaling-stroke" opacity="0"/></g></g><use class="done" ${S} fill="none" stroke="var(--dg-accent-hi)" stroke-width="1.7" opacity="0"/></g>
+<g class="L" data-s="idle" opacity="0">${tintEdge('t-idle', 'e-mint')}<g ${C}><g class="M"><g class="drift" opacity=".8"><ellipse cx="64" cy="83" rx="25" ry="9.5" fill="${U('lamp')}"/></g><ellipse class="donerip" cx="64" cy="82" rx="40" ry="8.5" fill="none" stroke="${U('ripple')}" stroke-width="1.3" vector-effect="non-scaling-stroke" opacity="0"/>${faden('z-mond', MOND, 'accent')}</g></g><use class="done" ${S} fill="none" stroke="var(--dg-accent-hi)" stroke-width="1.7" opacity="0"/></g>
 <g class="L" data-s="listening" opacity="0">${tintEdge('t-listen', 'e-mint')}<g ${C}><g class="M"><g class="sig rings" opacity="0"><g class="pull"><ellipse class="ring" cx="64" cy="77" rx="36" ry="7.2" fill="none" stroke="var(--dg-accent-hi)" stroke-opacity="0.8" stroke-width="1.2" vector-effect="non-scaling-stroke"/><ellipse class="ring" cx="64" cy="77" rx="36" ry="7.2" fill="none" stroke="var(--dg-accent-hi)" stroke-opacity="0.8" stroke-width="1.2" vector-effect="non-scaling-stroke"/></g></g><ellipse class="lcore" cx="64" cy="78.5" rx="17" ry="4.2" fill="${U('lamp')}"/></g></g></g>
 <g class="L" data-s="thinking" opacity="0">${tintEdge('t-think', 'e-mint')}<g ${C}><g class="M"><g class="orbit"><ellipse cx="64" cy="63" rx="20" ry="14.5" fill="${U('lamp-soft')}"/></g></g></g></g>
 <g class="L" data-s="speaking" opacity="0">${tintEdge('t-speak', 'e-mint')}<g ${C}><g class="M"><ellipse class="score" cx="64" cy="84" rx="34" ry="7.5" fill="${U('lamp')}"/><g class="sig speak" opacity="0"><g class="wake"><ellipse class="rip" cx="64" cy="82" rx="40" ry="8.5" fill="none" stroke="${U('ripple')}" stroke-width="1.3" vector-effect="non-scaling-stroke"/><ellipse class="rip" cx="64" cy="82" rx="40" ry="8.5" fill="none" stroke="${U('ripple')}" stroke-width="1.3" vector-effect="non-scaling-stroke"/></g></g></g>
 <g class="sig speak2" opacity="0"><path class="wglow" fill="none" stroke="${U('wg')}" stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke"/><path class="wline" fill="none" stroke="${U('wv')}" stroke-width="1.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/></g></g></g>
-<g class="L" data-s="confirm" opacity="0">${tintEdge('t-amber', 'e-amber')}<g ${C}><g class="M"><ellipse class="held" cx="64" cy="89" rx="30" ry="5.2" fill="${U('lamp-amber')}" opacity=".9"/></g></g></g>
+<g class="L" data-s="confirm" opacity="0">${tintEdge('t-amber', 'e-amber')}<g ${C}><g class="M"><ellipse class="held" cx="64" cy="89" rx="30" ry="5.2" fill="${U('lamp-amber')}" opacity=".9"/>${faden('z-frage', FRAGE, 'amber')}</g></g></g>
 <g class="L" data-s="stopped" opacity="0"><use ${S} fill="${U('grey')}"/><use ${S} fill="none" stroke="var(--dg-grey-lo)" stroke-width="1.1"/><g ${C}><use href="#${u}-hl" fill="${U('spec')}" fill-opacity=".28"/></g><ellipse class="signshadow" cx="64" cy="78.2" rx="17" ry="2.6" fill="${U('shadow')}" fill-opacity=".9" opacity="0"/></g>
 <g class="L" data-s="error" opacity="0">${tintEdge('t-red', 'e-red')}<g ${C}><g class="M"><ellipse cx="64" cy="83" rx="26" ry="7" fill="${U('lamp-red')}"/></g></g><use class="flash" ${S} fill="var(--dg-red)" fill-opacity=".55" opacity="0"/></g>
 </svg>`;
@@ -231,6 +241,12 @@ export class DirigentBlob extends HTMLElement {
     if (mx === s.mx.t && my === s.my.t) return;
     s.mx.to(mx); s.my.to(my); this._wakeUp();
   }
+  zeige(x = 0, y = 0) {  // ein Fingerzeig aus dem Tropfen selbst: Er bleibt, wer er ist, und braucht keine Hand
+    const l = Math.hypot(x, y), s = this._s;
+    s.zx.to(l > 1 ? x / l : 0); s.zy.to(l > 1 ? y / l : 0);
+    if (this.reduced) { s.zx.snap(); s.zy.snap(); }
+    this._wakeUp();
+  }
   get motion() { return this._motion; }
   set motion(v) { this.setAttribute('motion', v); }
   get timescale() { return this._ts; }
@@ -251,7 +267,7 @@ export class DirigentBlob extends HTMLElement {
     const S = (x, k = K_SHAPE) => new Spring(x, k[0], k[1]);
     this._s = {
       shY: S(SHADOW.idle[0]), shX: S(SHADOW.idle[1]), shO: S(SHADOW.idle[2]),
-      rot: S(0, K_ROT), jolt: S(0, K_JOLT), mx: S(0, K_FLOW), my: S(0, K_FLOW), sq: S(0, K_SQ),
+      rot: S(0, K_ROT), jolt: S(0, K_JOLT), mx: S(0, K_FLOW), my: S(0, K_FLOW), sq: S(0, K_SQ), zx: S(0, K_TIP), zy: S(0, K_TIP),
       rings: S(0, K_OUT), speak: S(0, K_OUT), sign: S(0, K_OUT), sY: S(6, K_SHAPE), sS: S(0.8, K_SHAPE),
       aIdle: S(1, K_AMB), aListen: S(0, K_AMB), aThink: S(0, K_AMB), aSpeak: S(0, K_AMB), aConfirm: S(0, K_AMB),
     };
@@ -393,6 +409,8 @@ export class DirigentBlob extends HTMLElement {
     const M = mat.mul(rig, mat.mul(lvl, turn)), Mh = mat.mul(rig, lvl);
     for (let i = 0; i < F; i += 2) { const x = X[i], y = X[i + 1]; P[i] = M[0] * x + M[2] * y + M[4]; P[i + 1] = M[1] * x + M[3] * y + M[5]; }
     if (fm > 0.004) this._stretch(P, F, fx, fy, fm);
+    const zx = s.zx.x, zy = s.zy.x, zm = Math.min(Math.hypot(zx, zy), 1.15);
+    if (zm > 0.01) this._spitze(P, F, zx, zy, zm);
     let d = 'M' + f2(P[0]) + ' ' + f2(P[1]);
     for (let i = 0; i < N; i++) { const a = i * 6, b = ((i + 1) % N) * 6; d += 'C' + f2(P[a + 2]) + ' ' + f2(P[a + 3]) + ' ' + f2(P[a + 4]) + ' ' + f2(P[a + 5]) + ' ' + f2(P[b]) + ' ' + f2(P[b + 1]); }
     this._attr(this._shapeEl, 'd', d + 'Z');
@@ -474,6 +492,16 @@ export class DirigentBlob extends HTMLElement {
       A[i] = cx + a * ux - p * uy; A[i + 1] = cy + a * uy + p * ux;
     }
   }
+  // Fingerzeig: Der Tropfen wird runder und läuft zum Ziel hin in eine weiche Spitze aus. Vom Mittelpunkt aus gerechnet, sonst
+  // bekäme der flache Boden eine Kante und die Spitze sähe je nach Richtung anders aus
+  _spitze(A, n, zx, zy, m) {
+    const w0 = Math.atan2(zy, zx), cx = 64, cy = 64;
+    for (let i = 0; i < n; i += 2) {
+      const dx = A[i] - cx, dy = A[i + 1] - cy, r = Math.hypot(dx, dy) || 1, w = Math.atan2(dy, dx) - w0, t = Math.abs(Math.atan2(Math.sin(w), Math.cos(w)));
+      const q = (r + (33.5 - r) * 0.72 * m + m * (10 * Math.exp(-((t / 0.72) ** 2)) + 13 * Math.exp(-((t / 0.3) ** 2)))) / r;
+      A[i] = cx + dx * q; A[i + 1] = cy + dy * q;
+    }
+  }
   _waveRender(P, y0, y1, ws, red) {
     // live contour bounds after the transform
     let a = 1e9, b = -1e9; for (let j = 1; j < F; j += 6) { a = Math.min(a, P[j]); b = Math.max(b, P[j]); }
@@ -528,5 +556,6 @@ export class DirigentBlob extends HTMLElement {
   }
 }
 
+DirigentBlob.umriss = R2.shape;   // morph.js formt denselben Körper aus denselben Umrissen
 if (typeof customElements !== 'undefined' && !customElements.get('dirigent-blob')) customElements.define('dirigent-blob', DirigentBlob);
 if (typeof window !== 'undefined') window.DirigentBlobKit = { makeVoice, LABEL_DE, STATES, clock };

@@ -12,7 +12,8 @@ from test_kern import bau
 
 
 @pytest.fixture
-def uni(tmp_path):
+def uni(tmp_path, monkeypatch):
+    monkeypatch.setattr(om, "NIE_WURZEL", om.NIE_WURZEL - {t.lower() for t in tmp_path.parts})  # unter Windows liegt tmp_path in AppData
     a = tmp_path / "Uni" / "Analysis II"
     (a / "Serien").mkdir(parents=True)
     (a / "skript.md").write_text("# Eigenwerte\n\nEin Eigenwert $\\lambda$ der Matrix $A$ erfüllt $A v = \\lambda v$. Wir schreiben $E_\\lambda$ für den Eigenraum.\n\n" + "Fülltext über Integrale und Reihen. " * 80, encoding="utf-8")
@@ -26,7 +27,7 @@ def uni(tmp_path):
 
 
 @pytest.mark.parametrize("satz, teile", [
-    ("Ordner-Modus Analysis zwei", ("an", "Analysis zwei")), ("Nimm nur den Ordner SPCA", ("an", "SPCA")), ("Lies diesen Ordner", ("an", "")), ("Folder mode Linear Algebra", ("an", "Linear Algebra")),
+    ("Ordner-Modus Analysis zwei", ("an", "Analysis zwei")), ("Nimm nur den Ordner Physik", ("an", "Physik")), ("Lies diesen Ordner", ("an", "")), ("Folder mode Linear Algebra", ("an", "Linear Algebra")),
     ("Ordner-Modus aus", ("aus", "")), ("Folder mode off", ("aus", "")), ("Ordner-Modus", ("stand", ""))])
 def test_befehle(satz, teile):
     b = verstehe(satz)
@@ -183,3 +184,11 @@ def test_stopp_beendet_das_einlesen(uni):
 def test_dateien_mit_geheimem_werden_nie_gelesen(name):
     from dirigent.ordner import NIE_DATEI
     assert NIE_DATEI.search(name) and not any(NIE_DATEI.search(n) for n in ("Serie 3.pdf", "Pinguine.txt", "Tangente.md", "Login­seite Entwurf.docx".replace("\u00ad", "n"), "Spinor.tex", "Kapitel 4.pdf"))
+
+
+def test_er_sagt_welche_dateien_er_wegen_des_namens_nicht_geoeffnet_hat(uni):
+    a = uni / "Uni" / "Analysis II"
+    (a / "Tokenisierung.txt").write_text("harmlos", encoding="utf-8")
+    o = Ordner(None)
+    o.an(a, sofort=True)
+    assert "Tokenisierung.txt" in o.uebersicht() and not o.suche("harmlos")

@@ -28,7 +28,7 @@ def _text(t, n: int = TEXT_MAX) -> str:
 
 
 def _name(t) -> str:
-    return _text(t, 30).lower()
+    return _text(t, 30).lower().replace("<", "‹").replace(">", "›")  # der Name steht in jedem Auftrag im Merkzettel-Block
 
 
 class Merkzettel:

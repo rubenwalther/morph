@@ -169,7 +169,7 @@ class Sprechtaste:
     """Die Sprechtaste, mit Schutz gegen eine klemmende Taste: länger als `klemmt_nach` Sekunden am Stück gilt sie
     als nicht gedrückt, bis sie einmal losgelassen wurde."""
 
-    def __init__(self, name: str, klemmt_nach: float = 20.0, lese=None):
+    def __init__(self, name: str, klemmt_nach: float = 46.0, lese=None):
         self.name, self.klemmt_nach, self._lese = name, klemmt_nach, lese
         self.seit: float | None = None
         self.klemmt = False
@@ -376,12 +376,28 @@ def explorer_pfad(hwnd) -> str:
     try:
         import comtypes
         import comtypes.client
-        comtypes.CoInitialize()
+        try:
+            comtypes.CoInitialize()
+            eigen = True
+        except OSError:  # der Faden ist schon anders angemeldet (RPC_E_CHANGED_MODE): geht trotzdem, dann aber nicht abmelden
+            eigen = False
         try:
             fenster = comtypes.client.CreateObject("Shell.Application", dynamic=True).Windows()
-            pfade = {str(f.Document.Folder.Self.Path) for f in (fenster.Item(i) for i in range(fenster.Count)) if f is not None and int(f.HWND) == int(hwnd)}
+            pfade = set()
+            for i in range(fenster.Count):  # einzeln: Ein fremdes, störrisches Fenster verdirbt nicht die ganze Antwort
+                try:
+                    f = fenster.Item(i)
+                    if f is None or int(f.HWND) != int(hwnd):
+                        continue
+                except Exception:
+                    continue
+                try:
+                    pfade.add(str(f.Document.Folder.Self.Path))
+                except Exception:
+                    pfade.add("")  # ein Tab dieses Fensters ohne lesbaren Ordner: mehrdeutig
         finally:
-            comtypes.CoUninitialize()
+            if eigen:
+                comtypes.CoUninitialize()
         return next(iter(pfade)) if len(pfade) == 1 and os.path.isdir(next(iter(pfade))) else ""
     except Exception:
         return ""

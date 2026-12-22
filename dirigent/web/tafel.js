@@ -13,13 +13,14 @@ async function ablauf(dauer, still, bild) {
 }
 const spitze = document.createElement('div'); spitze.id = 'spitze'; spitze.setAttribute('aria-hidden', 'true'); document.body.append(spitze);
 function stift(x, y) {  // wo die Tinte gerade fliesst; ohne Angabe: Stift weg
+  if (x === undefined) loslassen();
   spitze.classList.toggle('an', x !== undefined && !ruhig); klein(); if (x !== undefined) spitze.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
 }
-const fuehre = (x, y, still) => { if (!still()) { stift(x, y); fliege(x + 40, y + 40); } };  // Stift und Figur gehen mit
+const fuehre = (x, y, still) => { if (!still()) { stift(x, y); fuehrt(x, y, x + 40, y + 40); } };  // Stift und Figur gehen mit
 async function ziehe(g, d, still, dauer, klasse = '') {
   const striche = ['k', 's'].map(c => el('path', { d, class: `${c} ${klasse}` }, g)), lang = striche[0].getTotalLength(), fein = dauer !== undefined;
   for (const p of striche) { p.style.strokeDasharray = lang; p.style.strokeDashoffset = lang; }
-  if (!ruhig && !still() && !fein) { const a = striche[0].getPointAtLength(0); fliege(a.x + 40, a.y + 40); await warte(170); }
+  if (!ruhig && !still() && !fein) { const a = striche[0].getPointAtLength(0); fuehrt(a.x, a.y, a.x + 40, a.y + 40); await warte(170); }
   await ablauf(fein ? dauer : klemme(lang * .75, 260, 950), still, t => {
     const e = t < .5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2;
     for (const p of striche) p.style.strokeDashoffset = lang * (1 - e);
@@ -52,7 +53,7 @@ async function schreibeAlle(texte, still, dauer) {  // mehrere Texte einer Zeile
   await ablauf(dauer, still, p => {
     const x = l + (r - l) * p;
     texte.forEach((t, i) => { const n = q[i].width ? (x - q[i].x) / q[i].width : 1; t.style.clipPath = p >= 1 || n >= 1 ? 'none' : `inset(-40% ${(100 - 110 * Math.max(n, 0)).toFixed(1)}% -40% -10%)`; });
-    if (!still()) { stift(x, o + h * (.55 + .16 * Math.sin(p * (r - l) / 5))); fliege(x + 40, o + h + 30); }
+    if (!still()) { const y = o + h * (.55 + .16 * Math.sin(p * (r - l) / 5)); stift(x, y); fuehrt(x, y, x + 40, o + h + 30); }
   });
 }
 const eile = (n, je, a, b) => klemme(n * je, a, b);

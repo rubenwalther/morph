@@ -4,6 +4,7 @@ Datei"), und nach 3 s ohne Abbruch wäre es sonst ausgeführt. Vorgabe an; nur e
 import queue
 import sys
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace as N
 
@@ -110,7 +111,8 @@ def test_ein_satz_waehrend_des_auftrags_aendert_nichts():
     d.hirn = N(auftrag=langsam)
     d.satz("Dirigent, schick die Mail", False)
     assert gestartet.wait(5)
-    d.satz("Und noch etwas", True)  # "Ich bin noch dran"
+    d.satz("Und noch etwas", True)  # vorgemerkt; hier zählt nur der laufende Auftrag
+    d.alltag.gestoppt()
     weiter.set()
     d.arbeit.join(5)
     assert (len(d.karten.fragen), len(d.karten.countdowns)) == (1, 0)
@@ -126,7 +128,7 @@ def test_hoer_immer_zu_bleibt_karte_auch_mit_false():
 def test_schwarm_helfer_ebenso(einstellung, mit_taste, soll):
     d = dirigent(einstellung)
     d.freigabe, d.hand = at.Freigabe(True), at.Haende()
-    d._auftrag_mit_taste = mit_taste
+    d._auftrag_mit_taste, d._zuletzt_da = mit_taste, time.monotonic()  # der Nutzer ist da (sonst wartet die Karte immer: tests/test_befunde_ac.py)
     assert d._schwarm_frage("Helfer 1: Klick auf «Senden»", "form.example", "Kontakt") is True
     assert (len(d.freigabe.fragen), len(d.freigabe.countdowns)) == ((1, 0) if soll == "karte" else (0, 1))
 

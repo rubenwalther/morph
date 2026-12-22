@@ -132,28 +132,33 @@ def lage_bei(x: int, y: int) -> Lage:
     return _lage(c, hwnd)
 
 
-def lage_fokus() -> Lage:
-    hwnd = w.user32.GetForegroundWindow()
+def _fokus(hwnd) -> tuple[Lage, object]:
     if hwnd in EIGENE_HWNDS:
-        return KONSOLE
+        return KONSOLE, None
     if _pid(hwnd) in APP_PIDS | EIGENE_PIDS:  # über die Prozessnummer: das eigene Fenster heisst python.exe
-        return APP
+        return APP, None
     try:
         c = _auto().GetFocusedControl()
     except Exception:
         c = None
-    return _lage(c, hwnd)
+    return _lage(c, hwnd), c
+
+
+def lage_fokus() -> Lage:
+    return _fokus(w.user32.GetForegroundWindow())[0]
 
 
 def feld_fokus() -> tuple[Lage, str] | None:
     """Das gerade benutzte Eingabefeld und was darin steht. Nur während der Nutzer einen Ablauf vormacht (ablaeufe.Aufnahme), und nie bei
     Passwort- und Kartenfeldern."""
-    lage = lage_fokus()
-    if lage.typ not in ("edit", "combobox") or not lage.lesbar or geschuetzt(lage):
+    hwnd = w.user32.GetForegroundWindow()
+    lage, c = _fokus(hwnd)  # nur einmal fragen: Lage und Wert müssen vom selben Element sein
+    if c is None or lage.typ not in ("edit", "combobox") or not lage.lesbar or geschuetzt(lage):
         return None
     try:
-        c = _auto().GetFocusedControl()
-        return (lage, _wert(c)[:400]) if c is not None and not _passwort(c) else None
+        wert = _wert(c)[:400]
+        # inzwischen ein anderes Fenster vorn oder das Feld verdeckt geworden: dann passt der Titel nicht mehr
+        return (lage, wert) if not _passwort(c) and w.user32.GetForegroundWindow() == hwnd else None
     except Exception:
         return None
 

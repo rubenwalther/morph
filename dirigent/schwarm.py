@@ -892,9 +892,10 @@ class Leiter:
         if any(s.mein.is_set() for s in list(eigene.values())):  # einer räumt gerade ab: erst sehen, ob das genügt
             return 0
         nr = max((n for n, s in list(eigene.items()) if not s.mein.is_set()), default=0)
-        if nr:
-            eigene[nr].mein.set()
-            self.protokoll.schreibe("schwarm_speicher", nr=nr)
+        if (letzter := eigene.get(nr)) is None:  # keiner da, oder er wurde eben selbst fertig
+            return 0
+        letzter.mein.set()
+        self.protokoll.schreibe("schwarm_speicher", nr=nr)
         return nr
 
     def aufraeumen(self) -> bool:

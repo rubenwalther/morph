@@ -131,7 +131,7 @@ def test_waehrend_eines_auftrags_wird_gesprochen_nicht_nur_geblendet():
     d._satz("Und dann den Kalender", True)
     gesagt = [s for s in d.mund.gesagt if "noch am letzten Auftrag" in s]
     assert len(gesagt) == 1 and "stopp" not in gesagt[0].lower() and "halt" not in gesagt[0].lower()
-    assert len(ereignisse(d, "ignoriert")) == 2
+    assert len(ereignisse(d, "vorgemerkt")) == 2  # und beide kommen danach dran (test_alltag.py)
     assert sum(1 for p in d.buehne.post if p.get("text", "").startswith("Ich bin noch dran")) == 2
     los.set()
     d.arbeit.join(3)
@@ -170,19 +170,19 @@ def test_weg_wechsel_verwirft_den_vorgewaermten(tmp_path, monkeypatch):
 def test_zu_lange_taste_wird_gesagt():
     d = dirigent()
     d._verworfen(21.0)
-    assert "19 Sekunden" in d.mund.gesagt[-1] and ereignisse(d, "ignoriert")[-1]["grund"] == "Sprechtaste zu lange gehalten"
+    assert "45 Sekunden" in d.mund.gesagt[-1] and ereignisse(d, "ignoriert")[-1]["grund"] == "Sprechtaste zu lange gehalten"
     d.mund.gesagt.clear()
     d.sprechtaste.klemmt = True  # dann sagt es die Tastenschleife (klemmende Taste), nicht zweimal
     d._verworfen(20.1)
     assert d.mund.gesagt == []
 
 
-def test_taste_15_sekunden_warnt_in_der_blase():
+def test_taste_40_sekunden_warnt_in_der_blase():
     d = dirigent()
-    d.sprechtaste.seit = time.monotonic() - 16
+    d.sprechtaste.seit = time.monotonic() - 41
     d._taste_lange_pruefen(True)
     d._taste_lange_pruefen(True)
-    assert sum(1 for p in d.buehne.post if "Noch 4 Sekunden" in p.get("text", "")) == 1
+    assert sum(1 for p in d.buehne.post if "Noch 5 Sekunden" in p.get("text", "")) == 1
 
 
 def test_stilles_mikrofon_wird_gesagt_und_neu_gestartet():
@@ -229,10 +229,10 @@ def ohr_mit(bloecke, taste=None, **kw):
 
 def test_ohr_zu_lange_taste_ist_nie_still():
     verworfen = []
-    o, gesehen = ohr_mit([(0.05, True)] * (20 * 16000 // 480) + [(0.05, False)] * 2, verworfen=verworfen.append)
+    o, gesehen = ohr_mit([(0.05, True)] * (46 * 16000 // 480) + [(0.05, False)] * 2, verworfen=verworfen.append)
     with pytest.raises(SystemExit):
         o._schleife()
-    assert gesehen == [] and len(verworfen) == 1 and verworfen[0] >= 19
+    assert gesehen == [] and len(verworfen) == 1 and verworfen[0] >= 44
 
 
 def test_ohr_ueberlebt_einen_fehler_im_block():
@@ -450,3 +450,22 @@ def test_dienst_neuer_auftrag_wartet_nie_ewig():
     assert d.neuer_auftrag(warte_s=0.2) is False and time.monotonic() - t < 1
     d._sperre.release()
     assert d.neuer_auftrag(warte_s=0.2) is True
+
+
+@pytest.mark.parametrize("sekunden, lang", [(10, False), (18, False), (25, True), (44, True)])
+def test_lange_diktieren_geht_aber_ohne_die_rechte_der_taste(sekunden, lang):
+    o, gesehen = ohr_mit([(0.05, True)] * (sekunden * 16000 // 480) + [(0.05, False)] * 2)
+    with pytest.raises(SystemExit):
+        o._schleife()
+    assert gesehen == [(pytest.approx(sekunden, abs=0.2), True)] and bool(o.lange) is lang
+
+
+def test_ein_langer_satz_kann_nie_eine_karte_freigeben():
+    import inspect
+    from dirigent.__main__ import Dirigent
+    assert "in self.ohr.lange" in inspect.getsource(Dirigent.los)
+    d = dirigent()
+    d.freigabe, gelegt = N(offen=True), []
+    d.freigabe_post = N(put=gelegt.append)
+    d._satz("Morph, abschicken", False)  # so kommt er aus los()
+    assert gelegt and gelegt[0][1] is False

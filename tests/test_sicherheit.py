@@ -109,7 +109,7 @@ def schwarm_dirigent(**quellen):
     d.stopp, d.hand = threading.Event(), EchteHand()
     d.freigabe = Freigabe(d.buehne, d.mund, queue.Queue(), quellen.get("taste", lambda: False), d.stopp, 1, 1, Protokoll(None),
                           esc=quellen.get("esc", lambda: False))
-    d._auftrag_mit_taste = True
+    d._auftrag_mit_taste, d._zuletzt_da = True, time.monotonic()  # eben mit Taste gesprochen, er ist da
     return d
 
 

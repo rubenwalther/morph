@@ -13,6 +13,8 @@ import re
 import threading
 import urllib.request
 
+from .mikrofon import SPERRE
+
 ZEICHEN = re.compile(r"https?://\S+|\[\d+\]|[*_#`>|]")
 
 
@@ -102,7 +104,7 @@ class Mund:
 
     def sage(self, text: str) -> None:
         text = zum_hoeren(text)
-        if text and self.an and self.stumm:
+        if text and (self.stumm or not self.an):  # auch bei [mund] an = false: Was er sagen würde, zeigt die Sprechblase
             try:
                 self.bei_stumm(text)
             except Exception:
@@ -119,6 +121,8 @@ class Mund:
                 self._post.get_nowait()
             except queue.Empty:
                 break
+        if not self.toent.is_set():  # nichts zu hören: Vielleicht liest PortAudio gerade die Mikrofone neu ein, dann stürzte es ab
+            return
         try:
             import sounddevice as sd
             sd.stop()
@@ -168,8 +172,9 @@ class Mund:
         import sounddevice as sd
         if self._still.is_set():
             return
-        sd.play(ton, rate)
-        self._toent(True)
+        with SPERRE:  # nie, während PortAudio die Mikrofone neu einliest
+            sd.play(ton, rate)
+            self._toent(True)
         try:
             schritt = rate // 20
             for i in range(0, len(ton), schritt):  # Pegel für die Figur, 20 Mal pro Sekunde

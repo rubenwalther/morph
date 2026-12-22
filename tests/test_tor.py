@@ -46,7 +46,7 @@ def test_jeder_name_des_werkzeugkastens_ist_dem_pfoertner_bekannt():
     ihn umgehen. Was ohne Pförtner läuft, steht hier ausdrücklich, mit Grund."""
     ohne = {"screenshot": "nur Bild", "zoom": "nur Bild", "cursor_position": "nur lesen", "wait": "nur warten",
             "warte_bis": "nur warten und Bild", "fenster_liste": "nur lesen", "bildschirm": "nur Bild",
-            "vorlesen": "Lautsprecher", "zeichne": "eigene Bühne", "erklaere": "eigene Bühne", "zeige": "eigene Bühne", "wische": "eigene Bühne",
+            "vorlesen": "Lautsprecher", "zeichne": "eigene Bühne", "erklaere": "eigene Bühne", "fuehre": "eigene Bühne, wartet auf den Nutzer und handelt nie (test_fuehrung)", "zeige": "eigene Bühne", "wische": "eigene Bühne",
             "merkzettel": "eigene Bühne und eigene Datei", "stand": "notiert nur, wie weit ein langer Auftrag ist",
                 "ordner": "liest nur, was der Nutzer mit dem Ordner-Modus freigab (test_ordner)", "ablauf": "notiert nur, und nur wenn der Nutzer es verlangt (test_ablaeufe)",
             "freigabe": "ist selbst die Karte", "einstellung": "stellt den Dirigenten um, kein PC", "schwarm": "eigener Pförtner je Helfer",

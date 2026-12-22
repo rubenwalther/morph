@@ -33,6 +33,8 @@ NIE_DATEI = re.compile(r"passw|kennwort|secret|geheim|credential|zugangsdaten|lo
 DATEIEN_MAX, SEITEN_MAX, GROSS_MAX, ZEICHEN_JE_SEITE = 1500, 8000, 80_000_000, 6000
 PDF_FRIST_S, BILD_FRIST_S = 90, 25
 WURZELN = ("~/Desktop", "~/Documents", "~/Downloads", "~/OneDrive", "~/OneDrive/Desktop", "~/OneDrive/Documents", "~/OneDrive/Dokumente")
+NIE_WURZEL = {"appdata", "$recycle.bin", "programdata"}  # auch nicht als genannter Pfad
+NIE_OBEN = {"windows", "program files", "program files (x86)"}  # nur direkt unter dem Laufwerk: ein Fach "Windows" darf so heissen
 TREFFER = 6
 ZAHLEN = {"eins": "1", "zwei": "2", "drei": "3", "vier": "4", "fünf": "5", "one": "1", "two": "2", "three": "3", "four": "4", "i": "1", "ii": "2", "iii": "3", "iv": "4"}
 
@@ -49,9 +51,15 @@ def _worte(name: str) -> list[str]:
 
 def finde(name: str, wurzeln, tiefe: int = 4, frist_s: float = 4.0) -> list[Path]:
     """Die Ordner, die der Nutzer so nennt, der beste zuerst; mehrere nur, wenn sie gleich gut passen. "Analysis zwei" ist "Analysis II"."""
-    if re.match(r"^([A-Za-z]:[\\/]|[\\/~])", name.strip()):
-        p = Path(name.strip().strip('"')).expanduser()
-        return [p] if p.is_dir() else []
+    roh = name.strip().strip('"')
+    if re.match(r"^([A-Za-z]:[\\/]|[\\/~])", roh):
+        if re.match(r"[\\/]{2}", roh):  # \\server\freigabe: schon das Nachsehen meldet Windows dort an
+            return []
+        p = Path(roh).expanduser()
+        if not p.is_dir():
+            return []
+        teile = [t.lower() for t in p.resolve().parts[1:]]
+        return [] if not teile or teile[0] in NIE_OBEN or any(t.startswith(".") or t in NIE_WURZEL for t in teile) else [p]
     soll = _worte(name)
     if not soll:
         return []
@@ -80,12 +88,15 @@ def finde(name: str, wurzeln, tiefe: int = 4, frist_s: float = 4.0) -> list[Path
 
 
 # -- lesen --------------------------------------------------------------------------------------------------------------------
-def dateien(ordner: Path) -> list[Path]:
+def dateien(ordner: Path, ausgelassen: list[str] | None = None) -> list[Path]:
+    """ausgelassen: hier kommen die Namen dazu, die nach Passwörtern klingen. Der Nutzer soll erfahren, dass "Tokenisierung.txt" fehlt."""
     aus, wurzel = [], ordner.resolve()
     for ort, unter, namen in os.walk(ordner, followlinks=False):
         unter[:] = sorted(u for u in unter if not u.startswith(".") and u.lower() not in NIE_ORDNER and not NIE_DATEI.search(u))
         for n in sorted(namen):
             p = Path(ort) / n
+            if ausgelassen is not None and p.suffix.lower() in ARTEN and NIE_DATEI.search(n):
+                ausgelassen.append(n)
             try:
                 if p.suffix.lower() in ARTEN and not n.startswith((".", "~$")) and not NIE_DATEI.search(n) and p.resolve().is_relative_to(wurzel) and 0 < p.stat().st_size <= GROSS_MAX:
                     aus.append(p)
@@ -118,7 +129,7 @@ def _aus_zip(datei: Path, muster: str) -> list[tuple[str, bytes]]:
 
 
 def _xml_absaetze(roh: bytes, absatz: str, text: str) -> str:
-    if b"<!DOCTYPE" in roh[:2000] or b"<!ENTITY" in roh:
+    if b"\0" in roh or b"<!DOCTYPE" in roh or b"<!ENTITY" in roh:  # Nullbytes: UTF-16, darin fände die Suche nichts (Office schreibt UTF-8)
         raise OrdnerFehler("unerwartetes XML")
     return "\n".join("".join(t.text or "" for t in p.iter(text)) for p in ElementTree.fromstring(roh).iter(absatz))
 
@@ -225,6 +236,7 @@ class Ordner:
         self._laenge = 0
         self.dateien: dict[str, int] = {}  # Datei -> Seiten
         self.nicht: dict[str, str] = {}  # Datei -> warum nicht
+        self.ausgelassen: list[str] = []  # wegen ihres Namens nie geöffnet
         self.fertig = False
 
     @property
@@ -240,11 +252,11 @@ class Ordner:
             self._lauf += 1
             lauf = self._lauf
             self._leeren()
-            self.pfad = Path(pfad)
+            self.pfad = pfad = Path(pfad)
         if sofort:
-            self._einlesen(lauf)
+            self._einlesen(lauf, pfad)
         else:
-            threading.Thread(target=self._einlesen, args=(lauf,), daemon=True, name="ordner").start()
+            threading.Thread(target=self._einlesen, args=(lauf, pfad), daemon=True, name="ordner").start()
 
     def halt(self) -> None:
         """"Stopp" beim Einlesen: Was schon gelesen ist, bleibt durchsuchbar."""
@@ -259,18 +271,24 @@ class Ordner:
             self.pfad = None
             self._leeren()
 
-    def _cache(self) -> Path | None:
-        return self.daten / "ordner" / (hashlib.sha256(str(self.pfad).lower().encode()).hexdigest()[:20] + ".json") if self.daten else None
+    def _cache(self, pfad: Path) -> Path | None:
+        return self.daten / "ordner" / (hashlib.sha256(str(pfad).lower().encode()).hexdigest()[:20] + ".json") if self.daten else None
 
-    def _einlesen(self, lauf: int) -> None:
-        start, pfad, cache = time.monotonic(), self.pfad, self._cache()
+    def _einlesen(self, lauf: int, pfad: Path) -> None:  # pfad als Argument: aus() kann ihn inzwischen geleert haben
+        start, cache = time.monotonic(), self._cache(pfad)
         try:
             alt = json.loads(cache.read_text(encoding="utf-8")) if cache and cache.exists() else {}
             alt = alt if isinstance(alt, dict) else {}
         except (OSError, ValueError):
             alt = {}
         neu = {}
-        for p in dateien(pfad):
+        ausgelassen: list[str] = []
+        gefunden = dateien(pfad, ausgelassen)
+        with self._sperre:
+            if lauf != self._lauf:
+                return
+            self.ausgelassen = ausgelassen
+        for p in gefunden:
             if lauf != self._lauf:
                 return  # inzwischen aus oder ein anderer Ordner
             rel = p.relative_to(pfad).as_posix()
@@ -299,7 +317,10 @@ class Ordner:
                     veraltet.unlink()  # nur der eigene Zwischenspeicher, nie eine Datei des Nutzers
             except (OSError, ValueError):
                 pass
-        self.fertig = True
+        with self._sperre:  # zusammen: Ein alter Lauf darf den neuen nicht als gelesen melden
+            if lauf != self._lauf:
+                return
+            self.fertig = True
         if self.protokoll:
             self.protokoll.schreibe("ordner_gelesen", dateien=len(self.dateien), seiten=len(self.seiten), nicht=len(self.nicht), sekunden=round(time.monotonic() - start, 1))
         self.melde(True, self)
@@ -340,7 +361,7 @@ class Ordner:
         if len(t) <= gross:
             return t
         stellen = [m.start() for m in re.finditer(r"[^\W_]{2,}", t) if _wortstamm(m[0].lower()) in set(_marken(frage))]
-        start = max(range(0, len(t) - gross + 1, 100), key=lambda a: sum(a <= s < a + gross for s in stellen))
+        start = max([*range(0, len(t) - gross, 100), len(t) - gross], key=lambda a: sum(a <= s < a + gross for s in stellen))
         return ("… " if start else "") + t[start:start + gross] + " …"
 
     # -- für Claude ------------------------------------------------------------------------------------------------------------
@@ -362,7 +383,8 @@ class Ordner:
             zeilen = [f"- {d} ({n} {'Seite' if n == 1 else 'Seiten'})" for d, n in list(self.dateien.items())[:60]]
             leer = [d for d in self.dateien if d.lower().endswith(".pdf") and not any(t.strip() for r, _, t in self.seiten if r == d)]
             return f"Ordner '{self.name}'" + ("" if self.fertig else ", wird noch gelesen") + ":\n" + "\n".join(zeilen) + (f"\n… und {len(self.dateien) - 60} weitere" if len(self.dateien) > 60 else "") + \
-                (f"\nOhne Text, wohl eingescannt (nur als Bild ansehen): {', '.join(leer[:12])}" if leer else "") + (f"\nNicht lesbar: {', '.join(list(self.nicht)[:12])}" if self.nicht else "")
+                (f"\nOhne Text, wohl eingescannt (nur als Bild ansehen): {', '.join(leer[:12])}" if leer else "") + (f"\nNicht lesbar: {', '.join(list(self.nicht)[:12])}" if self.nicht else "") + \
+                (f"\nNicht geöffnet, weil der Name nach Passwörtern oder Codes klingt: {', '.join(self.ausgelassen[:12])}" if self.ausgelassen else "")
 
     def ergebnis(self, frage: str) -> str:
         treffer = self.suche(frage)

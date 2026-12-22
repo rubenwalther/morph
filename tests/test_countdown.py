@@ -86,8 +86,8 @@ def test_nein_gesprochen_oder_getippt_bricht_ab(satz, mit_taste):
     assert ja is False and dauer < 0.6 and p.antworten()[0]["wort"] == "abgebrochen"
 
 
-def test_anderes_gerede_bricht_nicht_ab():
-    ja, _, _, _, p, _, _ = lauf([("abschicken", False, 0), ("und dann hat sie gesagt, wir treffen uns morgen um acht", False, 0)], sekunden=0.8)
+def test_ein_ja_und_rauschen_halten_nicht_auf():
+    ja, _, _, _, p, _, _ = lauf([("abschicken", False, 0), ("Untertitel im Auftrag des ZDF", False, 0)], sekunden=0.8)
     assert ja is True and p.antworten() == [{"wort": "countdown", "taste": ""}]
 
 
@@ -118,7 +118,7 @@ def test_opus_zaehlt_herunter_statt_zu_warten(weg):
     w = bau(OPUS, weg)
     e = senden(w)
     assert not e[0].get("is_error") and w.freigabe.fragen == [] and len(w.freigabe.countdowns) == 1
-    assert w.freigabe.countdowns[0][0] == "Klick" and "Senden" in w.freigabe.countdowns[0][2]
+    assert w.freigabe.countdowns[0][0] == "Klick auf «Senden»" and "Senden" in w.freigabe.countdowns[0][2]
     assert [t[0] for t in w.haende.taten()] == ["left_click"]
 
 
@@ -291,7 +291,7 @@ def test_hauptprogramm_setzt_die_sperre():
     assert "self.werkzeuge.nur_karte = self.nur_karte" in quelle
 
 
-@pytest.mark.parametrize("satz", ["Nein, schreib Dienstag statt Montag", "nee", "Lass das", "Ich will das doch nicht senden, da fehlt noch etwas", "Please do not send this one out to everybody yet", "Wait, that is the wrong file"])
+@pytest.mark.parametrize("satz", ["Nein, schreib Dienstag statt Montag", "nee", "Lass das", "Ich will das doch nicht senden, da fehlt noch etwas", "Please do not send this one out to everybody yet", "No, that is the wrong file"])
 @pytest.mark.parametrize("mit_taste", [True, False])
 def test_ein_nein_im_langen_satz_haelt_den_countdown_an(satz, mit_taste):
     """Bis v5 ging die Mail trotzdem hinaus: Gezählt haben nur kurze Sätze aus einer Liste."""
@@ -344,8 +344,8 @@ def test_ein_warte_in_der_letzten_sekunde_kommt_noch_an():
     assert any("Sie sprechen" in str(p.get("hinweis")) for p in b.post)
 
 
-def test_redet_jemand_ueber_etwas_anderes_geht_es_danach_weiter():
-    ja, dauer, _, _ = karte([(1.0, "und dann hat sie gesagt, wir treffen uns morgen um acht", False)], redet_von_bis(0.3, 1.0))
+def test_kam_nur_rauschen_an_geht_es_danach_weiter():
+    ja, dauer, _, _ = karte([(1.0, "Untertitel im Auftrag des ZDF", False)], redet_von_bis(0.3, 1.0))
     assert ja is True and 1.2 < dauer < 1.8
 
 
@@ -368,7 +368,7 @@ def test_das_haelt_sofort_an(satz):
     assert ja is False and dauer < 0.5 and not f.gewartet
 
 
-@pytest.mark.parametrize("satz", ["Ja", "Okay gut", "Passt", "Danke", "Ja mach das", "Lass es laufen", "Vielen Dank."])
+@pytest.mark.parametrize("satz", ["Ja", "Okay gut", "Passt", "Danke", "Ja mach das", "Lass es laufen", "Mach weiter", "Ja, schick das ab", "Go on", "Vielen Dank."])
 def test_zustimmung_haelt_nicht_auf(satz):
     assert karte([(0.1, satz, False)])[0] is True
 
@@ -404,4 +404,6 @@ def test_das_ohr_meldet_reden_bis_der_satz_da_ist(monkeypatch):
     frei.set()
     text = o.saetze.get(timeout=3)[0]
     time.sleep(0.1)
-    assert text == "warte" and not o.redet()
+    assert text == "warte" and o.redet()  # erkannt, aber das Hauptprogramm hat ihn noch nicht verteilt
+    o.saetze.task_done()
+    assert not o.redet()

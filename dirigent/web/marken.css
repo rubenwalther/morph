@@ -1,0 +1,48 @@
+/* Marken, die gleiten und haften, kleine Bewegungen beim Handeln und die Figur je Modus (marken.js). Kommt nach buehne.css. */
+#tafel .zeiger{transition:opacity 180ms var(--weich);transform-box:fill-box;transform-origin:center}
+#tafel .zeiger .s{transition:stroke 320ms var(--weich)}
+#tafel .zeiger.leise{opacity:.34}
+#tafel .zeiger.leise .k{stroke-width:4}
+#tafel .zeiger.leise .s{stroke-width:2.4}
+#tafel .zeiger.fort,#tafel .zeiger.weg{opacity:0;transition-duration:120ms}
+.schild.zeiger{transition:opacity 160ms var(--weich),visibility 0s linear 160ms,translate 160ms var(--weich)}
+.schild.zeiger.da{transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder),left 180ms var(--weich),top 180ms var(--weich)}
+.schild.zeiger.fort{opacity:0;visibility:hidden}
+
+/* Wo Morph klickt: eine weiche Welle. Nur transform und opacity, das rechnet die Grafikkarte */
+.welle{
+  position:fixed;z-index:2;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;pointer-events:none;box-sizing:border-box;
+  border:3px solid #a9f7ea;background:radial-gradient(circle,rgba(63,227,204,.4),rgba(63,227,204,.12) 62%,transparent 74%);
+  box-shadow:0 0 0 1.5px rgba(8,60,56,.42),inset 0 0 0 1px rgba(8,60,56,.24);
+}
+#tafel .zug{fill:none;stroke:var(--mint);stroke-width:7;stroke-linecap:round;stroke-opacity:.5}
+#tafel .zug.rand{stroke:rgba(8,12,18,.4);stroke-width:10}
+
+/* -- Figur je Modus: Die Figur bleibt sie selbst, dazu kommt etwas Kleines. Ausgeschaltet ist es ganz weg (display), dann kostet es nichts -- */
+.zubehoer.hinten{z-index:-1}
+.zubehoer{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;display:none;transition:scale 320ms var(--feder)}
+#figur.klein .zubehoer,#figur.klein #helfer{scale:.6}
+/* Ordner-Modus: Der Tropfen sitzt in einer offenen Mappe, ein Blatt schaut heraus */
+#figur.ordner .zubehoer{display:block;animation:zubehoer-da 420ms var(--feder) both}
+@keyframes zubehoer-da{from{opacity:0;transform:translateY(7px)}}
+/* Schwarm: so viele kleine Tropfen, wie Helfer arbeiten. Sie hüpfen der Reihe nach */
+#helfer{position:absolute;inset:0;pointer-events:none;display:none;transition:scale 320ms var(--feder)}
+#figur.schwarm #helfer{display:block}
+#helfer i{
+  position:absolute;width:26px;height:26px;margin:-22px 0 0 -13px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 26'%3E%3Cdefs%3E%3CradialGradient id='g' cx='.42' cy='.34' r='.8'%3E%3Cstop stop-color='%232b3440'/%3E%3Cstop offset='.7' stop-color='%2310161d'/%3E%3Cstop offset='1' stop-color='%23161b22'/%3E%3C/radialGradient%3E%3CradialGradient id='l'%3E%3Cstop stop-color='%23cffff7' stop-opacity='.95'/%3E%3Cstop offset='.4' stop-color='%233fe3cc' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%233fe3cc' stop-opacity='0'/%3E%3C/radialGradient%3E%3ClinearGradient id='r' x2='0' y2='1'%3E%3Cstop stop-color='%23c9d4e0' stop-opacity='.5'/%3E%3Cstop offset='.6' stop-color='%233fe3cc' stop-opacity='.7'/%3E%3Cstop offset='1' stop-color='%23cffff7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cellipse cx='13' cy='22.6' rx='8' ry='1.6' fill='%2304060a' fill-opacity='.34'/%3E%3Cpath d='M13 4.5C18.4 4.5 22 8.6 22 14.4C22 19.6 19 21.8 13 21.8C7 21.8 4 19.6 4 14.4C4 8.6 7.6 4.5 13 4.5Z' fill='url(%23g)' stroke='url(%23r)' stroke-width='.9'/%3E%3Cellipse cx='13' cy='18.3' rx='6.2' ry='2.8' fill='url(%23l)'/%3E%3Cpath d='M6.6 11.2C7.4 8.6 9 7 11.2 6.4' fill='none' stroke='%23fff' stroke-opacity='.85' stroke-width='1.2' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  animation:helfer-da 360ms var(--feder) backwards,huepfen 2.4s 400ms infinite;will-change:transform;
+}
+#helfer i:nth-child(1){left:107px;top:92px}
+#helfer i:nth-child(2){left:13px;top:92px;animation-delay:60ms,1s}
+#helfer i:nth-child(3){left:89px;top:104px;scale:.86;animation-delay:120ms,1.6s}
+#helfer i:nth-child(4){left:32px;top:104px;scale:.86;animation-delay:180ms,2.2s}
+#helfer i.weg{display:none}
+@keyframes helfer-da{from{opacity:0;translate:0 -14px}}  /* nicht transform: Zwei Animationen darauf, und Chromium rechnet das Hüpfen im Hauptfaden */
+@keyframes huepfen{0%,34%,100%{transform:none}8%{transform:scale(1.08,.9)}18%{transform:translateY(-8px) scale(.96,1.05)}28%{transform:scale(1.05,.94)}}
+/* Im Persistent-Modus wird auch das Zubehör violett: eine Farbe, eine Aussage */
+#figur.persistent .zubehoer,#figur.persistent #helfer{filter:hue-rotate(95deg)}
+/* Kontingent leer: Mondlicht statt Mint, die Funken ruhen auch */
+#figur.ruht dirigent-blob{--dg-accent:#7F9BD6;--dg-accent-hi:#DCE6FF;--dg-accent-lo:#33477A}
+#figur.ruht #glut{opacity:0;visibility:hidden}
+@media (prefers-reduced-motion:reduce){#figur .zubehoer,#helfer i{animation:none!important}}

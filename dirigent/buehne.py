@@ -64,7 +64,8 @@ def lies_antwort_zeile(zeile: str) -> dict | None:
 def seite() -> str:
     def lies(name): return (WEB / name).read_text(encoding="utf-8")
     html = lies("buehne.html")
-    for marke, name in (("/*CSS*/", "buehne.css"), ("/*BLOB*/", "dirigent-blob.js"), ("/*TAFEL*/", "tafel.js"), ("/*BUEHNE*/", "buehne.js")):
+    for marke, name in (("/*CSS*/", "buehne.css"), ("/*MARKEN_CSS*/", "marken.css"), ("/*FIGUREN_CSS*/", "figuren.css"), ("/*BLOB*/", "dirigent-blob.js"), ("/*MORPH*/", "morph.js"), ("/*TAFEL*/", "tafel.js"),
+                         ("/*BUEHNE*/", "buehne.js"), ("/*MARKEN*/", "marken.js"), ("/*FIGUREN*/", "figuren.js")):
         html = html.replace(marke, lies(name).replace("</script", "<\\/script"))
     for marke, name in (("{{HAND}}", "PatrickHand-latin.woff2"), ("{{HAND_EXT}}", "PatrickHand-latin-ext.woff2")):  # die Seite darf nichts laden
         html = html.replace(marke, "data:font/woff2;base64," + base64.b64encode((WEB / name).read_bytes()).decode())

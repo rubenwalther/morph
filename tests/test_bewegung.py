@@ -6,7 +6,7 @@ WEB = konfig.WURZEL / "dirigent" / "web"
 
 def test_flug_verformt_den_tropfen_und_die_blase_sucht_ihren_platz_nur_einmal():
     js, figur = ((WEB / n).read_text(encoding="utf-8") for n in ("buehne.js", "dirigent-blob.js"))
-    assert "blob.flow(sanft.vx, sanft.vy)" in js and "flow(vx, vy)" in figur and "if (this.reduced) return;" in figur
+    assert "leib.flow(sanft.vx, sanft.vy)" in js and "let leib = blob" in js and "flow(vx, vy)" in figur and "if (this.reduced) return;" in figur
     takt = js[js.index("function takt("):js.index("function setze()")]
     assert "legeDaneben" not in takt and "getBoundingClientRect" not in takt  # sonst springt die Blase im Flug und es ruckelt
 

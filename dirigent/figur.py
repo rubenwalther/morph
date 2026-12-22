@@ -6,6 +6,7 @@ Der Zustand wird nirgends mehr gesetzt und vergessen. Er folgt aus dem, was gera
   error      0.8 Sekunden nach einem Fehler
   speaking   genau solange die Stimme tönt (nie ohne Ton)
   stopped    1.5 Sekunden nach einem Notstopp
+  idle       im geführten Modus, solange er auf den Klick des Nutzers wartet, und bei leerem Kontingent
   thinking   solange ein Auftrag läuft, die Erkennung einen Satz mit Taste schreibt oder die Stimme sich vorbereitet
   listening  8 Sekunden nach "Morph" allein, danach nicht mehr
   stopped    solange er schläft ("schlaf")
@@ -38,6 +39,7 @@ class Figur:
         self.wach_bis = self.fehler_bis = self.halt_bis = 0.0
         self.schlaeft = False
         self.laedt = False
+        self.wartet = lambda: False  # vom Hauptprogramm: Der Auftrag läuft, aber der Nutzer (oder die Uhr) ist dran
         self.zuletzt: str | None = None
         self._sperre = threading.Lock()
 
@@ -77,6 +79,8 @@ class Figur:
             return "speaking"
         if jetzt < self.halt_bis:
             return "stopped"
+        if _ja(self.wartet):
+            return "idle"
         if self.laedt or _ja(self.auftrag) or _ja(self.bereitet):
             return "thinking"
         if jetzt < self.wach_bis:

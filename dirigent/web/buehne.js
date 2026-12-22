@@ -2,6 +2,7 @@
 // Alle Befehle kommen in echten Pixeln; hier wird auf Seitenpixel umgerechnet. Text geht nur über textContent hinein.
 const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
 const figur = $('figur'), blob = figur.querySelector('dirigent-blob'), blase = $('blase'), karte = $('karte'), tafel = $('tafel');
+let leib = blob, griff = null;  // leib: wer die Bewegung bekommt. figuren.js setzt den flüssigen Körper ein, wenn die Grafikkarte mitmacht
 const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let schirm = { links: 0, oben: 0 }, sanft = { x: innerWidth - 110, y: innerHeight - 130, vx: 0, vy: 0 };
 let ziel = { x: sanft.x, y: sanft.y }, zustand = 'idle', laeuft = false, vorige = 0, maus = { x: -999, y: -999 };
@@ -11,8 +12,8 @@ const uhren = new Map();  // Element -> seine Uhr; beim Wischen gelöscht, sonst
 function verblassen(e, ms) { uhren.set(e, setTimeout(() => { uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); setTimeout(() => e.remove(), 300); }, ms || HALTEN_MS)); }
 // Flächen, die Blase und Figur nicht verdecken sollen: seine Zeichnungen, ihre Schilder und die Kreise des Nutzers
 function hindernisse() {
-  return [...tafel.querySelectorAll('g:not(.weg):not(.fremd)'), ...document.querySelectorAll('.brett:not(.weg):not(.fremd), .schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da, #zettel:not(.aus) .zettelkarte:not(.weg)')]
-    .map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+  return [...tafel.querySelectorAll('g:not(.weg):not(.fremd):not(.zeiger)'), ...document.querySelectorAll('.brett:not(.weg):not(.fremd), .schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da, #zettel:not(.aus) .zettelkarte:not(.weg)')]
+    .map(e => e.getBoundingClientRect()).concat(markenZiele()).filter(r => r.width > 0 && r.height > 0);
 }
 function ueberdeckt(l, o, b, h, hin) {
   return hin.reduce((s, r) => s + Math.max(0, Math.min(l + b, r.right) - Math.max(l, r.left)) * Math.max(0, Math.min(o + h, r.bottom) - Math.max(o, r.top)), 0);
@@ -31,14 +32,16 @@ const warte = ms => new Promise(r => setTimeout(r, ms));
 
 function takt(jetzt) {
   const dt = Math.min((jetzt - vorige) / 1000 || .016, .034); vorige = jetzt;
-  for (let i = 0; i < 2; i++) {            // gedämpfte Feder, kurzes Überschwingen
+  if (griff) {                             // er zeichnet: Seine Spitze bleibt auf der Tinte, nur der Weg zum nächsten Strich ist weich
+    const s = Math.exp(-dt * 38); griff.dx *= s; griff.dy *= s; sanft = { x: griff.x + griff.dx, y: griff.y + griff.dy, vx: 0, vy: 0 };
+  } else for (let i = 0; i < 2; i++) {     // gedämpfte Feder, kurzes Überschwingen
     const h = dt / 2;
     sanft.vx += ((ziel.x - sanft.x) * 190 - sanft.vx * 22) * h; sanft.vy += ((ziel.y - sanft.y) * 190 - sanft.vy * 22) * h;
     sanft.x += sanft.vx * h; sanft.y += sanft.vy * h;
   }
-  laeuft = Math.hypot(ziel.x - sanft.x, ziel.y - sanft.y) > .3 || Math.hypot(sanft.vx, sanft.vy) > 3;
-  if (!laeuft) { sanft.x = ziel.x; sanft.y = ziel.y; sanft.vx = sanft.vy = 0; }
-  blob.flow(sanft.vx, sanft.vy);  // der Tropfen zieht sich im Flug in die Länge und schwappt beim Landen
+  laeuft = griff ? Math.hypot(griff.dx, griff.dy) > .3 : Math.hypot(ziel.x - sanft.x, ziel.y - sanft.y) > .3 || Math.hypot(sanft.vx, sanft.vy) > 3;
+  if (!laeuft && !griff) { sanft.x = ziel.x; sanft.y = ziel.y; sanft.vx = sanft.vy = 0; }
+  leib.flow(sanft.vx, sanft.vy);  // der Tropfen zieht sich im Flug in die Länge und schwappt beim Landen
   const folgt = folge(dt);
   setze(); zeichneSpur(jetzt);
   laeuft = laeuft || folgt;
@@ -141,7 +144,7 @@ function freierPlatz(plaetze) {  // der erste Platz, an dem die Figur nichts ver
   }
   return best;
 }
-let zuletztGelegt = 0;
+let zuletztGelegt = 0, zeigtAuf = '';  // zeigtAuf: Nummer der Marke, auf die die Figur gerade mit ihrer Spitze zeigt (marken.js)
 function fliege(x, y) {
   const neu = { x: klemme(x, 56, innerWidth - 56), y: klemme(y, 56, innerHeight - 56) };
   const dx = neu.x - sanft.x, dy = neu.y - sanft.y, weit = Math.hypot(dx, dy), sprung = Math.hypot(neu.x - ziel.x, neu.y - ziel.y);
@@ -156,12 +159,20 @@ function fliege(x, y) {
   anstossen();
 }
 // Neben das Ziel, nicht darauf: man muss sehen, worum es geht.
+const SPITZE = [-50, 44], KLEIN = .62;  // beim Zeichnen: so weit reicht seine Spitze ab der Mitte (Seitenpixel bei voller Grösse), und so klein ist er dabei (figuren.css)
+function fuehrt(x, y, nx, ny) {  // die Tinte fliesst bei x, y. Der alte Tropfen schwebt daneben (nx, ny), der flüssige hat die Spitze darauf
+  if (leib === blob || ruhig) return fliege(nx, ny);
+  const zx = x - SPITZE[0] * KLEIN, zy = y - SPITZE[1] * KLEIN; if (!griff) leib.zeige(...SPITZE);
+  if (!griff || Math.hypot(zx - griff.x, zy - griff.y) > 28) griff = { dx: sanft.x - zx, dy: sanft.y - zy };
+  griff.x = zx; griff.y = zy; ziel = { x: zx, y: zy }; sanft.x = zx + griff.dx; sanft.y = zy + griff.dy; setze(); anstossen();
+}
+function loslassen() { if (griff) { griff = null; leib.zeige(); } }
 function daneben(x, y) { fliege(x + (x > innerWidth - 170 ? -90 : 90), y + (y > innerHeight - 170 ? -72 : 72)); }
 // Ruheplatz: der Rand in der Nähe der letzten Arbeit, weg von der Maus.
 function heim(sofort) {
   clearTimeout(heimweg);
   heimweg = setTimeout(() => {
-    if (zustand !== 'idle') return;
+    if (zustand !== 'idle' || zeigtAuf) return;  // im geführten Modus bleibt sie neben ihrer Marke
     const rand = 100, plaetze = [];
     for (const fx of [rand, innerWidth - rand]) for (const fy of [.3, .55, .8]) plaetze.push([fx, innerHeight * fy]);
     const wert = ([x, y]) => Math.hypot(x - sanft.x, y - sanft.y) + (Math.hypot(x - maus.x, y - maus.y) < 320 ? 5000 : 0);
@@ -180,7 +191,7 @@ function worte(text) {
   const teile = String(text).match(/\S+\s*/g) || [], takt = Math.min(34, 620 / Math.max(teile.length, 1));
   blase.replaceChildren(...teile.map((w, i) => { const s = document.createElement('span'); s.textContent = w; s.style.animationDelay = Math.round(i * takt) + 'ms'; return s; }));
 }
-function sage(text, rot) {
+function sage(text, rot, haelt) {  // haelt: bleibt stehen, bis etwas Neues kommt (geführter Modus: Der Nutzer liest, während er sucht)
   clearTimeout(blasenUhr);
   const teile = text && String(text).length > 140 ? stuecke(text) : [text];
   const zeige = i => {
@@ -189,7 +200,7 @@ function sage(text, rot) {
     if (anders || !offen) worte(t || ''); blase.classList.toggle('rot', !!rot); blase.classList.toggle('da', !!t && !karte.classList.contains('da'));
     if (blase.classList.contains('da')) legeDaneben(blase, !offen);
     if (!t) return;
-    const dauer = unterricht && i + 1 === teile.length ? 60000 : teile.length > 1 ? Math.max(2400, t.length * 60) : Math.max(3500, t.length * 85);
+    const dauer = haelt && i + 1 === teile.length ? 900000 : unterricht && i + 1 === teile.length ? 60000 : teile.length > 1 ? Math.max(2400, t.length * 60) : Math.max(3500, t.length * 85);
     blasenUhr = setTimeout(() => (i + 1 < teile.length ? zeige(i + 1) : blase.classList.remove('da')), dauer);
   };
   zeige(0);
@@ -280,7 +291,8 @@ function wische(nur) {
   if (!nur || nur === 'alle') geleert++; else if (nur === 'lektion') lektionGeleert++;
   // nur: "alle" (alles ausser Umkreisungen des Nutzers, etwa wenn die Tafel umzieht), "dirigent" (seine flüchtigen Zeichnungen; was stehen bleiben soll, bleibt), "nutzer" (Umkreisungen des Nutzers) oder leer (alles)
   if (nur !== 'nutzer') { kapitel++; arbeit = Promise.resolve(); stift(); }
-  const alt = [...tafel.children, ...document.querySelectorAll('.schild, .brett')].filter(e =>
+  if (!nur) markenWeg();  // Marken gehen sonst nur, wenn haften.py es sagt: Eine soll zur nächsten Stelle gleiten können
+  const alt = [...tafel.children, ...document.querySelectorAll('.schild, .brett')].filter(e => !e.classList.contains('zeiger')).filter(e =>
     !nur || (nur === 'alle' && !e.classList.contains('nutzer')) || (nur === 'lektion' && e.classList.contains('lektion')) || (nur !== 'lektion' && nur !== 'alle' && ((nur === 'nutzer') === e.classList.contains('nutzer') && !(nur === 'dirigent' && e.classList.contains('bleibt')))));
   for (const e of alt) { clearTimeout(uhren.get(e)); uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); }
   setTimeout(() => alt.forEach(e => e.remove()), 300);
@@ -411,12 +423,12 @@ function stoppuhr(d) {
 
 const reihe = f => { arbeit = arbeit.then(f).catch(e => console.warn('Zeichnung', e)); };  // eine kaputte Form hält die nächsten nicht auf
 const tu = {
-  schirm: d => { schirm = d; nurHier(); zeigeArbeit(); sanft.x = klemme(sanft.x, 56, innerWidth - 56); sanft.y = klemme(sanft.y, 56, innerHeight - 56); fliege(sanft.x, sanft.y); if (zustand === 'idle') heim(true); },
+  schirm: d => { schirm = d; nurHier(); markenNeu(); zeigeArbeit(); sanft.x = klemme(sanft.x, 56, innerWidth - 56); sanft.y = klemme(sanft.y, 56, innerHeight - 56); fliege(sanft.x, sanft.y); if (zustand === 'idle') heim(true); },
   // Den Zustand bestimmt das Hauptprogramm (dirigent/figur.py) und schickt jede Änderung; hier wird nichts selbst zurückgesetzt.
   zustand: d => { setzeZustand(d.zustand); if (d.wort !== undefined) sage(d.wort, d.zustand === 'error' || d.zustand === 'stopped'); },
-  pegel: d => { blob.level = d.wert; },
+  pegel: d => { leib.level = d.wert; },
   flieg: d => reihe(() => { daneben(...seite(d.x, d.y)); if (d.text) sage(d.text); if (zustand === 'idle') heim(); }),
-  sage: d => sage(d.text, d.rot),
+  sage: d => sage(d.text, d.rot, d.haelt),
   zeichne: d => { const k = kapitel, l = geleert, u = lektionGeleert; reihe(() => zeichne(d.formen, d.dauer_ms, !!d.bleibt, k, !!d.lektion, l, u, !!d.sofort)); },
   anhalten: () => { kapitel++; stift(); },  // Notstopp: was schon unterwegs ist, steht sofort fertig da
   unterricht: d => { schrittNr = { n: 0, von: 0 }; fokus(false); setzeUnterricht(d.an); },
@@ -425,6 +437,7 @@ const tu = {
   wischen: d => wische(d && d.nur),
   zettel: d => zeigeZettel(d),
   persistent: d => { figur.classList.toggle('persistent', !!d.an); const a = $('anlauf'); a.textContent = d.text || ''; a.classList.toggle('da', !!d.an && !!d.text); },  // andere Farbe und kreisende Funken: Hier wird ohne Grenze gearbeitet
+  chat: d => { const a = $('chatzeichen'); a.classList.toggle('da', !!d.an); if (d.an) a.textContent = d.text || ''; },  // verbunden mit einem Claude-Chat oder einer hört zu
   aufnahme: d => { const a = $('aufnahme'); a.classList.toggle('da', !!d.an); if (d.an) a.textContent = d.text || ''; },  // solange der Nutzer etwas vormacht: gross und nicht zu übersehen
   umkreisen: d => zeichenmodus(d.an),
   nutzer_strich: nutzerStrich,
@@ -432,10 +445,10 @@ const tu = {
     $('ka').textContent = d.aktion; $('kz').textContent = d.ziel; $('ki').textContent = d.inhalt; $('ki').classList.toggle('fest', !!d.fest); betont($('kh'), d.hinweis, d.tasten);
     const b = $('kb'); b.style.transition = 'none'; b.style.transform = 'scaleX(0)';
     if (d.sekunden) { b.style.transform = 'scaleX(1)'; b.offsetWidth; b.style.transition = `transform ${d.sekunden}s linear`; b.style.transform = 'scaleX(0)'; }
-    const offen = karte.classList.contains('da'); blase.classList.remove('da'); karte.classList.add('da'); setzeZustand('confirm');
+    const offen = karte.classList.contains('da'); blase.classList.remove('da'); karte.classList.add('da'); setzeZustand('confirm'); zeichen(d.sekunden ? '' : 'frage');  // beim Countdown braucht es kein Ja
     legeDaneben(karte, !offen); fliege(innerWidth - 110, innerHeight * .6);
   },
-  karte_weg: () => { karte.classList.remove('da'); },  // den Zustand danach schickt das Hauptprogramm
+  karte_weg: () => { karte.classList.remove('da'); zeichen(''); },  // den Zustand danach schickt das Hauptprogramm
   maus: d => { const [x, y] = seite(d.x, d.y); maus = { x, y }; if (zustand === 'idle' && !laeuft && Math.hypot(x - sanft.x, y - sanft.y) < 92) heim(true); },
   chips: d => chips(d.chips),
   arbeit: setzeArbeit,

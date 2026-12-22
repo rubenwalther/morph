@@ -108,7 +108,7 @@ KENNT = {"spotify", "chrome", "vs code", "leetcode"}.__contains__
 @pytest.mark.parametrize("satz,art,teile", [
     ("Öffne Spotify.", "oeffnen", ("spotify",)), ("Mach mal Chrome auf", "oeffnen", ("chrome",)),
     ("Chrome links und VS Code rechts", "anordnen", ("chrome", "vs code")), ("Stopp!", "stopp", ()),
-    ("Lies das vor", "vorlesen", ()), ("Öffne Spotify und spiel Jazz", "frei", ()), ("Öffne die Mail von Ethan", "frei", ()),
+    ("Lies das vor", "vorlesen", ()), ("Öffne Spotify und spiel Jazz", "frei", ()), ("Öffne die Mail von Tom", "frei", ()),
     ("Stopp die Musik", "frei", ()), ("", "leer", ()), ("Mach weiter", "weiter", ())])
 def test_weiche(satz, art, teile):
     b = weiche.verstehe(satz, KENNT)
@@ -382,7 +382,7 @@ def test_pfoertner_neon(aktion, daten, lage, soll):
 
 
 def test_gleich_beachtet_titel():
-    assert not Lage("chrome.exe", "Gmail: an Ethan", "Senden", "button").gleich(Lage("chrome.exe", "Gmail: an Chef", "Senden", "button"))
+    assert not Lage("chrome.exe", "Gmail: an Tom", "Senden", "button").gleich(Lage("chrome.exe", "Gmail: an Chef", "Senden", "button"))
 
 
 def test_gesperrte_programme_weder_oeffnen_noch_holen():
@@ -549,7 +549,7 @@ def test_pfoertner_einsatz(aktion, daten, lage, soll):
 
 @pytest.mark.parametrize("satz,art,teile", [
     ("Lese vor.", "vorlesen", ()), ("Lies mal vor", "vorlesen", ()), ("Kannst du das vorlesen?", "vorlesen", ()),
-    ("lies mir das bitte vor", "vorlesen", ()), ("Lies die Mail von Ethan vor und antworte ihm", "frei", ()),
+    ("lies mir das bitte vor", "vorlesen", ()), ("Lies die Mail von Tom vor und antworte ihm", "frei", ()),
     ("Was hat das gekostet?", "kosten", ()), ("Wie viel hat das bisher gekostet", "kosten", ()), ("Kosten", "kosten", ()),
     ("Wie viel kostet ein iPhone?", "frei", ()), ("Schalte auf Abo", "weg", ("abo",)), ("Wechsle zur API!", "weg", ("api",)),
     ("Schalte das Licht aus", "frei", ()), ("lese vorr", "vorlesen", ())])
@@ -632,7 +632,7 @@ def test_ohr_verwirft_aufnahme_einer_klemmenden_taste():
     o = ohr.Ohr(None, {"immer_zuhoeren": False, "mikrofon": "", "sprache": "de"}, lambda: taste["an"])
     gesehen = []
     o._weiter = lambda ton, mit, *eigen: gesehen.append(len(ton))
-    bloecke = [True] * (21 * 16000 // 480) + [False] * 3
+    bloecke = [True] * (46 * 16000 // 480) + [False] * 3
     def naechster():
         if not bloecke:
             raise SystemExit
@@ -837,7 +837,7 @@ def test_abo_zweitkonto_eigener_ordner(monkeypatch):
 def test_zeichnungen_mit_dauer_und_liste(tmp_path):
     w = bau()
     w.runde([at.ruf("zeichne", formen=[{"form": "kreis", "x": 10, "y": 10, "x2": 90, "y2": 50, "text": "Newton-Schritt"}], dauer_s=300)])
-    post = [p for p in w.buehne.post if p["art"] == "zeichne"][-1]
+    post = [p for p in w.buehne.post if p["art"] == "marken"][-1]  # zeigt auf eine Stelle: haftet dort (haften.py)
     assert post["dauer_ms"] == 300000 and "kreis bei 10,10 bis 90,50 mit Schild 'Newton-Schritt'" in w.zeichnungen_text()
     k = at.Klient(at.antwort(at.text("Das ist der Startwert.")))
     hirn(tmp_path, k, w).auftrag("Und was ist das?", markierung=(0, 0, 200, 200))

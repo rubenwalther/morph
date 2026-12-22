@@ -77,6 +77,9 @@ usd = 5.0                         # höchstens so viel Guthaben je langem Auftra
 [ordner]                          # Ordner-Modus ("Ordner-Modus Analysis"): wo er nach Ordnern sucht; leer heisst Desktop, Dokumente, Downloads und OneDrive
 wurzeln = []                      # eigene Orte, etwa ["D:/Uni", "~/Documents"]
 
+[verbinden]                       # Claude-Chats benutzen Morph (experimentell); einrichten mit: uv run dirigent verbinden
+an = false                        # true: Chats auf diesem PC erreichen Morph über 127.0.0.1, mit Token und Karte; "Trenn dich vom Chat" beendet es
+
 [pfoertner]
 zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... im Titel sperren; "Zahlwörter-Sperre aus" gibt sie frei
                                   # (Banken, Zahlungsdienste und Felder für Karten, Konten und Passwörter bleiben immer gesperrt)

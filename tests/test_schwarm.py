@@ -650,7 +650,7 @@ def test_helfer_freigabe_zaehlt_eine_sekunde(tmp_path, modell):
     d.k["gehirn"]["modell"] = modell
     d.freigabe, d.hand = at.Freigabe(True), at.Haende()
     d.werkzeuge = at.N(countdown_gilt=lambda: False)
-    d._auftrag_mit_taste = True  # mit gehaltener Sprechtaste (Weckwort: tests/test_countdown.py)
+    d._auftrag_mit_taste, d._zuletzt_da = True, time.monotonic()  # eben mit gehaltener Sprechtaste (Weckwort: tests/test_countdown.py)
     assert d._schwarm_frage("Helfer 1: Klick auf «Senden»", "form.example", "Kontakt") is True
     assert (len(d.freigabe.countdowns), len(d.freigabe.fragen), d.freigabe.sekunden) == (1, 0, 1.0)
     assert ("bereit",) in d.hand.tat  # loslassen: die Mausbewegung während der Karte ist keine Übernahme

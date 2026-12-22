@@ -44,6 +44,8 @@ What it does:
 - **Shows and draws:** points at things on your screen, circles them and explains them.
 - **Board:** formulas (LaTeX), matrices, graphs, tables, lists, bar charts, timelines, diagrams, sketches and code, on a dark board over your screen. It looks for free space itself, or you say "Board bottom right" or "Make the board smaller", also in the middle of an explanation.
 - **Teacher mode (experimental):** ask "How does a heat pump work?" and it explains step by step, one spoken sentence per step while the drawing appears. At the end it asks you a question.
+- **Shows you how (experimental):** "Show me how to export a PDF" marks the place, waits until you clicked there yourself, and glides on to the next one.
+- **Marks that stay put (experimental):** a mark on your screen moves along with its window, hides while covered and fades when Morph is no longer sure of the place.
 - **Notes:** "Write down milk and bread", later "tick off the milk". A note stays on the screen across requests and restarts. "Delete my notes" works without a model, so also when your Claude quota is used up.
 - **Paints:** puts whole pictures into Paint, Word or a chat in one step.
 - **Browser swarm (experimental):** up to four helpers research in parallel.
@@ -52,6 +54,8 @@ What it does:
 - **Folder mode (experimental):** "Folder mode Linear Algebra" answers from that folder only, in its terms and notation, and names file and page.
 - **Learns workflows (experimental):** say "Watch me: file an invoice", show it, say "done". Later: "Run the workflow file an invoice for October".
 - **Habits (experimental):** "From now on always answer in one sentence".
+- **Connects to a Claude chat (experimental):** with push-to-talk, "Connect to the chat", and it knows what your Claude Code chat knows. "Ask the chat how far it is" talks to it. After `uv run dirigent connect`, a chat can also [speak and listen through Morph](docs/usage.md#connect-to-a-claude-chat).
+- **Everyday things (experimental):** what you say during a task is done afterwards, a card can be approved in your own words ("yes, do it"), Morph answers questions about itself, and "Voice off" mutes it ([details](docs/usage.md#while-it-works-and-between-requests)).
 
 How it works:
 
@@ -63,7 +67,7 @@ How it works:
 - **Watches memory:** checks free RAM and NVIDIA GPU memory before it starts something big, starts fewer swarm helpers when space is short, and unloads the local model when memory gets low. `uv run dirigent check memory` is a stress test for your PC.
 - **English and German.**
 
-The board, teacher mode, notes, long tasks, persistent mode, folder mode and workflows need Claude, not the local model. They, habits and the memory check are new and not systematically tested on Windows yet; nobody has used persistent mode, folder mode, workflows or habits there so far ([known limits](docs/known-limits.md)).
+The board, teacher mode, "Show me how", notes, long tasks, persistent mode, folder mode and workflows need Claude, not the local model. The board, teacher mode, notes, long tasks and the memory check are not systematically tested on Windows yet. Persistent mode, folder mode, workflows, habits, "Show me how", the moving marks, the figure's new looks, the chat connection and the everyday things have not been run on Windows at all ([known limits](docs/known-limits.md)).
 
 Morph controls your mouse and keyboard. Read [what protects you and what does not](docs/safety.md) before you rely on it.
 

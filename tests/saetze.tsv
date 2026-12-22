@@ -1,5 +1,63 @@
 # Was Leute wirklich sagen, und was daraus werden soll: Satz, Befehl (frei: geht an Claude), erstes Stück des Befehls (-: egal).
 # Kommt ein Satz falsch an, gehört er hierher, dann wird er repariert und bleibt es.
+# Alltag: kurz angebunden, höflich gefragt, Fragen nach ihm selbst (alltag, hilfe.py), und falsche Freunde, die Aufträge bleiben
+Danke	dank	-
+Super, danke dir	dank	-
+Thank you so much	dank	-
+Danke Tim in der Mail für die Folien	frei	-
+Sei still	still	-
+Hör auf zu reden	still	-
+Shut up	still	-
+Sei so gut und öffne die Mail	frei	-
+Vergiss es	lassen	-
+Brich das ab	lassen	-
+Never mind	lassen	-
+Vergiss nicht die Mail an Tim	frei	-
+Stimme aus	stimme	aus
+Mach deine Stimme wieder an	stimme	an
+Voice off	stimme	aus
+Mach die Stimme im Video leiser	frei	-
+Stimme dem Vorschlag im Chat zu	frei	-
+Was kannst du alles?	hilfe	-
+What can you do?	hilfe	-
+Welche Befehle gibt es?	hilfe	-
+Welche Befehle gibt es in Git?	frei	-
+Was kannst du mir über Rekursion sagen?	frei	-
+Kannst du mir helfen?	frei	-
+Hilfe bei Aufgabe 3	frei	-
+Kannst du immer zuhören?	hilfe	ohr
+Can you listen without the key?	hilfe	ohr
+Kannst du mir beim Zuhören der Vorlesung helfen?	frei	-
+Wie stelle ich den Videomodus ein?	hilfe	videomodus
+Wie schalte ich deine Stimme aus?	hilfe	stimme
+Wie schalte ich das Mikrofon aus?	frei	-
+Wie stelle ich im Word die Sprache um?	frei	-
+Was ist eine API?	frei	-
+Was ist ein Workflow?	frei	-
+Was heisst Schwarm auf Englisch?	frei	-
+Warum fragst du immer?	warum	-
+Frag nicht jedes Mal	warum	-
+Warum fragst du nicht Tim?	frei	-
+Welches Modell benutzt du gerade?	stand	-
+Welches Modell passt zu diesen Daten?	frei	-
+Bist du noch da?	dran	-
+Kannst du den Persistent-Modus anmachen?	persistent	an
+Könntest du den Videomodus ausschalten	videomodus	aus
+Kannst du das Licht im Bild ausschalten	frei	-
+Kannst du die Kamera in Zoom anmachen	frei	-
+Kannst du Spotify starten	oeffnen	spotify
+Word öffnen bitte	oeffnen	word
+Die Übung von gestern öffnen	frei	-
+Mach Chrome links und VS Code rechts	anordnen	chrome
+Mikrofon aus	schlaf	-
+Nicht mehr zuhören	schlaf	-
+Wach auf	weiter	-
+Weck mich um sieben	frei	-
+Zeig meine Notizen	zettel	an
+Zeig meine Notizen aus der Vorlesung	frei	-
+Wie viel habe ich heute ausgegeben	kosten	-
+Wie viel habe ich im Migros ausgegeben	frei	-
+# Denken, Modell und alles Weitere
 Denk mehr nach	denken	+1
 Denk mal mehr nach bitte	denken	+1
 Also denk jetzt ein bisschen mehr nach	denken	+1
@@ -174,12 +232,12 @@ Beende den Persistent Modus	persistent	aus
 Disable persistence mode	persistent	aus
 Kein Persistent Modus mehr	persistent	aus
 Was heisst persistent	frei	-
-Was ist der Persistent Modus	frei	-
+Was ist der Persistent Modus	hilfe	persistent
 Erklär mir den Persistent Mode	frei	-
 Wie viel kostet der Persistent Modus	frei	-
 What does persistent mean	frei	-
-Is persistent mode on	frei	-
-Ist der Persistent Modus an	frei	-
+Is persistent mode on	stand	-
+Ist der Persistent Modus an	stand	-
 Schreib in die Mail dass ich persistent bin	frei	-
 Turn on dark mode	frei	-
 Mach den Flugmodus an	frei	-
@@ -216,15 +274,15 @@ Wie viel Speicherplatz ist auf meiner Festplatte frei	frei	-
 Wie viel RAM braucht Photoshop	frei	-
 Ordner-Modus Analysis	ordner	an
 Ordner Modus Analysis	ordner	an
-Ordnermodus SPCA	ordner	an
+Ordnermodus Physik	ordner	an
 Ordner Modus an für Lineare Algebra	ordner	an
 Mach den Ordnermodus an mit dem Ordner Numerik	ordner	an
 Nimm nur den Ordner Analysis	ordner	an
-Benutz nur noch den Ordner SPCA	ordner	an
+Benutz nur noch den Ordner Physik	ordner	an
 Arbeite mit dem Ordner Physik	ordner	an
 Lies den Ordner Analysis ein	ordner	an
 Folder mode Linear Algebra	ordner	an
-Use only the folder SPCA	ordner	an
+Use only the folder Physik	ordner	an
 Learn the folder Physics	ordner	an
 Lern diesen Ordner	ordner	an
 Ordner Modus aus	ordner	aus
@@ -241,8 +299,8 @@ Such den Ordner mit den Fotos	frei	-
 Öffne den Ordner Downloads	frei	-
 Erstell einen neuen Ordner Analysis	frei	-
 Lösch den Ordner nicht	frei	-
-Was ist der Ordner Modus	frei	-
-Wie funktioniert der Ordner Modus	frei	-
+Was ist der Ordner Modus	hilfe	ordner
+Wie funktioniert der Ordner Modus	hilfe	ordner
 Lies den Ordner nicht, nur die Datei	frei	-
 Nimm den Ordner Fotos und verschieb ihn auf den Stick	frei	-
 Use the folder structure from last semester for the new one	frei	-
@@ -638,3 +696,159 @@ Put on Don't Stop Me Now	dranbleiben	False
 Lösch den Satz gib nicht auf	dranbleiben	False
 Such weiter, egal wie lange es dauert	dranbleiben	True
 Lass nicht locker, bis du es hast	dranbleiben	True
+# Verbinden mit einem Claude-Chat
+Verbinde dich mit dem Chat	chat	an
+Morph, verbinde dich mit dem Chat	chat	an
+Verbinde dich bitte mit dem Chat	chat	an
+Verbinde dich mit dem Claude-Chat	chat	an
+Verbinde dich mit Claude Code	chat	an
+Verbinde dich mit dem Physik-Chat	chat	an
+Verbinde dich mit dem Chat über Physik	chat	an
+Verbinde dich mit dem Chat zum Thema Lineare Algebra	chat	an
+Verbinde dich mit dem zweiten Chat	chat	an
+Verbinde dich mit dem letzten Chat	chat	an
+Verbinde dich mit meiner Claude Sitzung	chat	an
+Kannst du dich mit dem Chat verbinden?	chat	an
+Dich mit dem Chat verbinden	chat	an
+Stell eine Verbindung zum Chat her	chat	an
+Klink dich in den Chat ein	chat	an
+Verbinde dich mit dem Chat und sag mir, was wir zuletzt entschieden haben	chat	an
+Connect to the chat	chat	an
+Morph, connect to the chat please	chat	an
+Connect yourself to my Claude chat	chat	an
+Connect to the physics chat	chat	an
+Connect to the chat about linear algebra	chat	an
+Can you connect to the chat	chat	an
+Connect to the second chat	chat	an
+Connect to Claude Code	chat	an
+Connect dich mit dem Chat	chat	an
+Verbinde dich mit dieser Claude-Instanz	chat	an
+Trenn dich vom Chat	chat	aus
+Trenne dich bitte wieder vom Chat	chat	aus
+Trenn dich vom Claude-Chat	chat	aus
+Trenn die Verbindung zum Chat	chat	aus
+Chat trennen	chat	aus
+Verbindung zum Chat trennen	chat	aus
+Trenn dich	chat	aus
+Disconnect from the chat	chat	aus
+Disconnect from the Claude chat please	chat	aus
+Welche Chats sind offen?	chat	liste
+Welche Chats laufen gerade	chat	liste
+Welche Claude Chats gibt es	chat	liste
+Zeig mir die offenen Chats	chat	liste
+Welche Claude-Sitzungen laufen	chat	liste
+Which chats are open?	chat	liste
+Show me the open chats	chat	liste
+What Claude sessions are running	chat	liste
+Bist du mit dem Chat verbunden?	chat	stand
+Mit welchem Chat bist du verbunden	chat	stand
+Are you connected to the chat?	chat	stand
+Sag dem Chat, er soll auch die Tests laufen lassen	chat	sag
+Sag dem Chat er soll auf Opus wechseln	chat	sag
+Sag dem Physik-Chat, Aufgabe drei stimmt	chat	sag
+Sag bitte dem Chat, dass ich in zehn Minuten zurück bin	chat	sag
+Morph, sag dem Chat: stopp	chat	sag
+Frag den Chat, wie weit er ist	chat	frag
+Frage den Chat ob die Tests grün sind	chat	frag
+Frag mal den Claude Chat, was noch fehlt	chat	frag
+Frag den zweiten Chat, ob er fertig ist	chat	frag
+Tell the chat to run the tests as well	chat	sag
+Tell the chat that problem three is correct	chat	sag
+Ask the chat how far it is	chat	frag
+Ask the physics chat what is left	chat	frag
+# Klingt ähnlich, ist aber ein gewöhnlicher Auftrag
+Schreib Anna, sie soll sich mit dem Chat verbinden	frei	-
+Was ist ein Chat?	frei	-
+Öffne den Chat	frei	-
+Open the chat	frei	-
+What is a chat session	frei	-
+Verbinde dich mit dem WLAN	frei	-
+Verbinde dich mit dem VPN der Uni	frei	-
+Verbinde den Drucker	frei	-
+Connect to the printer	frei	-
+Connect to the wifi	frei	-
+Verbinde dich mit dem WhatsApp Chat	frei	-
+Verbinde dich mit dem Teams-Chat	frei	-
+Verbinde dich mit dem Chat von Anna	frei	-
+Verbinde dich mit dem Chat mit Mama	frei	-
+Connect to the Zoom chat	frei	-
+Connect me to the support chat	frei	-
+Connect to the chat with Anna	frei	-
+Sag Anna, sie soll in den Chat schauen	frei	-
+Sag mir, was im Chat steht	frei	-
+Sag den Leuten im Chat hallo	frei	-
+Sag dem Chat auf Twitch, dass ich gleich live bin	frei	-
+Sag dem Kollegen im Chat, dass ich später komme	frei	-
+Schreib in den Chat, dass ich später komme	frei	-
+Schreib das in den Chat	frei	-
+Frag ChatGPT, was eine Matrix ist	frei	-
+Frag Chat GPT was eine Matrix ist	frei	-
+Frag Anna im Chat, ob sie kommt	frei	-
+Tell Anna in the chat that I am late	frei	-
+Tell the chat team that I am late	frei	-
+Ask the group chat who is coming	frei	-
+Ask everyone in the chat if they are ready	frei	-
+Wie viele Chats habe ich auf WhatsApp	frei	-
+Welche Chats sind in Teams offen	frei	-
+Welche Sitzungen habe ich heute	frei	-
+Which sessions are open at the conference	frei	-
+Trenn die Verbindung zum VPN	frei	-
+Trenn das WLAN	frei	-
+Disconnect the Bluetooth headset	frei	-
+Lösch den Chat	frei	-
+Fass den Chat zusammen	frei	-
+Summarize the chat	frei	-
+Scroll im Chat nach oben	frei	-
+Erklär mir, wie man zwei Chats verbindet	frei	-
+Wie verbinde ich mich mit dem Chat	frei	-
+Übersetz verbinde dich mit dem Chat ins Englische	frei	-
+Schreib eine Mail mit dem Satz: Verbinde dich mit dem Chat	frei	-
+Verbindung zum Teams Chat trennen	frei	-
+Connect the chat to Notion	frei	-
+Verbinde Excel mit dem Chat	frei	-
+Verbinde dich mit Claudia	frei	-
+Frag den Chatbot der SBB	frei	-
+Verbinde dich mit meinem Handy und öffne den Chat	frei	-
+# Geführter Modus: Anfangen tut ihn Claude, darum frei. Die Worte während der Führung prüft fuehrwort (nur der ganze Satz)
+Zeig mir, wie das geht	frei	-
+Zeig mir wie ich ein PDF exportiere	frei	-
+Zeig mir, wo ich klicken muss	frei	-
+Zeig mir, wie es weitergeht	frei	-
+Führ mich durch die Einstellungen	frei	-
+Wie mache ich in Excel ein Diagramm, zeig es mir Schritt für Schritt	frei	-
+Show me how to export a PDF	frei	-
+Show me how that works	frei	-
+Show me where to click	frei	-
+Walk me through the settings	frei	-
+Zeig mir den Weg zum Bahnhof	frei	-
+Zeig mir, was morgen ansteht	frei	-
+Zeig mir ein Video, wie man Brot backt	frei	-
+Show me the way to the station	frei	-
+Show me how much that costs in dollars	frei	-
+Zurück	frei	-
+Zurück zum Anfang	frei	-
+Nochmal	frei	-
+Next step	frei	-
+Kreis das ein	frei	-
+Markier mir den Fehler	frei	-
+weiter	fuehrwort	weiter
+Okay, weiter	fuehrwort	weiter
+Und jetzt weiter bitte	fuehrwort	weiter
+Hab ich	fuehrwort	weiter
+Next, please	fuehrwort	weiter
+Done	fuehrwort	weiter
+Einen Schritt zurück bitte	fuehrwort	zurück
+Go back	fuehrwort	zurück
+Nochmal bitte	fuehrwort	nochmal
+Wie bitte?	fuehrwort	nochmal
+Where exactly?	fuehrwort	nochmal
+Das reicht	fuehrwort	schluss
+That's enough	fuehrwort	schluss
+Weiter unten ist noch ein Knopf	fuehrwort	keines
+Mach weiter Lärm	fuehrwort	keines
+Schreib ihm, dass ich zurück bin	fuehrwort	keines
+Geh zurück zur letzten Folie	fuehrwort	keines
+Zeig mir das nochmal in gross	fuehrwort	keines
+Next time I want to do it myself	fuehrwort	keines
+Wo ist die Datei	fuehrwort	keines
+Das reicht nicht	fuehrwort	keines

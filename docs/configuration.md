@@ -75,13 +75,13 @@ They apply to the API, not to Claude Code ([details](claude.md#costs)). The dail
 | `modell` | `"large-v3-turbo"` | speech model on an NVIDIA GPU |
 | `modell_cpu` | `"small"` | speech model without an NVIDIA GPU |
 | `mitschreiben` | `true` | transcribes while you speak (NVIDIA GPU only) |
-| `mikrofon` | `""` | part of the microphone's name; empty uses the default microphone |
+| `mikrofon` | `""` | part of the microphone's name; empty follows the default microphone of Windows, also when you plug in another one while Morph runs |
 
 ## `[mund]`: speaking
 
 | Key | Default | Meaning |
 |---|---|---|
-| `an` | `true` | `false` turns the voice off |
+| `an` | `true` | `false` turns the voice off, the speech bubble then shows what it would say; "Voice off" and "Voice on" change this line |
 | `stimme` | `"de-DE-Chirp3-HD-Algenib"` | Google Chirp voice, only with a Google key; follows the language |
 | `zeichen_je_monat` | `400000` | most characters per month for the Chirp voice |
 | `piper` | `"de_DE-thorsten-high"` | Piper voice, only if Piper is installed |
@@ -144,6 +144,16 @@ wurzeln = ["~/Documents", "D:/Lectures"]
 ```
 
 More: [Folder mode](usage.md#folder-mode).
+
+## `[verbinden]`: connect to a Claude chat
+
+Experimental and optional.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `an` | `false` | `true`: Claude chats on this PC can reach Morph ([way 3](usage.md#connect-to-a-claude-chat)). `uv run dirigent connect` switches it on, `uv run dirigent connect off` switches it off. |
+
+While it is `false`, Morph does not open anything for other programs. Connecting to a chat by voice (ways 1 and 2) works without it.
 
 ## `[pfoertner]`: gatekeeper
 

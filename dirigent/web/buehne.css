@@ -248,6 +248,11 @@ html,body{
   color:#E4DAFF;font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);font-variant-numeric:tabular-nums;opacity:0;transition:opacity .25s var(--weich)}
 #anlauf.da{opacity:1}
 @keyframes kreisen{to{rotate:360deg}}
+/* Verbunden mit einem Claude-Chat: kleines Schild über der Figur (der Anlauf im Persistent-Modus steht darunter), blau: Mint, Violett, Bernstein und Rot heissen schon etwas */
+#chatzeichen{position:absolute;left:50%;bottom:calc(100% - 10px);translate:-50% 0;display:flex;align-items:center;gap:6px;max-width:200px;white-space:nowrap;padding:3px 10px;border-radius:var(--r-pille);background:rgba(24,25,28,.92);border:1px solid rgba(122,184,255,.5);
+  color:#DCEBFF;font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);opacity:0;transition:opacity .25s var(--weich)}
+#chatzeichen::before{content:"";flex:none;width:8px;height:7px;border-radius:3px 3px 3px 0;background:#7AB8FF}
+#chatzeichen.da{opacity:1}
 
 /* Schwebende Glasflaechen: Sprechblase & Entwurfskarte mit einheitlicher Zunge & Naehe */
 #blase,#karte{

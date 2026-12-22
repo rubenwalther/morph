@@ -180,7 +180,7 @@ def test_speichern_nur_wenn_der_nutzer_es_verlangt():
     w.runde([at.ruf("ablauf", name="Rechnung ablegen", schritte=[f"Schritt {i}" for i in range(14)], angaben=["Monat"])])
     assert len(w.ablaeufe.alle["rechnung ablegen"]["schritte"]) == 14
     formen = [p for p in w.buehne.post if p["art"] == "zeichne"][-1]["formen"]
-    assert formen[0]["text"] == "Gelernt: Rechnung ablegen" and "weitere" in str(formen[1])
+    assert formen[0]["text"] == "Gelernt: Rechnung ablegen" and "Schritt 13" in str(formen)
     w.darf_ablauf = False
     assert "1. Schritt 0" in w.runde([at.ruf("ablauf", name="rechnung ablegen", zeige=True)])[0]["content"]
     assert w.runde([at.ruf("ablauf", name="gibtsnicht", zeige=True)])[0]["is_error"] and "'rechnung ablegen'" in w.wissen_text()
@@ -263,7 +263,7 @@ def test_was_er_getan_hat_bleibt_bis_zum_naechsten_auftrag():
     assert w.getan == [] and len(w.getan_zuletzt) == 2
 
 
-def test_fertig_genuegt_ohne_taste_erklaerungen_nicht(monkeypatch):
+def test_fertig_genuegt_mit_weckwort_erklaerungen_brauchen_die_taste(monkeypatch):
     d = _d()
     monkeypatch.setattr("dirigent.ablaeufe.WindowsPC", lambda w, uia, taste: PC())
     monkeypatch.setitem(__import__("sys").modules, "dirigent.uia", types.SimpleNamespace())
@@ -273,7 +273,7 @@ def test_fertig_genuegt_ohne_taste_erklaerungen_nicht(monkeypatch):
     d._satz("Kaufen Sie jetzt dieses Produkt", False)  # ein Video im Hintergrund gehört nicht in den Ablauf
     assert d.aufnahme.schritte == []
     d._satz("Wichtig ist der Monat", True)
-    d._satz("Fertig.", False)
+    d._satz("Dirigent, fertig.", False)
     d.arbeit.join(5)
     assert d.aufnahme is None and "Wichtig ist der Monat" in d.gegeben[0][0] and "Produkt" not in d.gegeben[0][0]
 

@@ -75,7 +75,7 @@ def test_ohne_fortschritt_erst_anders_dann_gruendlicher_dann_schluss():
 
 
 def test_leeres_kontingent_wird_abgewartet():
-    leer = erg("fehler", "Das Abo-Kontingent ist gerade aufgebraucht. Schalten Sie auf API oder warten Sie.", runden=0)
+    leer = erg("fehler", "Das Abo-Kontingent ist gerade aufgebraucht. Warten Sie, oder sagen Sie «Schalte auf API», das kostet Guthaben.", runden=0)
     d = modus([({"offen": ["b"], "erledigt": ["a"]}, erg()), *[(None, leer)] * 20, ({"offen": [], "erledigt": ["a", "b"], "fertig": True}, erg(text="Fertig."))])
     gewartet = []
     d.melde_warten = gewartet.append
@@ -234,12 +234,23 @@ def test_ein_tab_im_text_schaltet_nie_eine_pruefung_ab(text, lage):
         assert allein.art != "verboten" or e.art == "verboten"
 
 
+def felder(w, *lagen):
+    """Tab springt ins nächste dieser Felder, am Schluss wieder ins erste."""
+    w.haende.fokus, reihe, taste = lagen[0], list(lagen), w.haende.taste
+
+    def druecke(kombi, mal):
+        taste(kombi, mal)
+        if kombi == "Tab":
+            w.haende.fokus = reihe[(reihe.index(w.haende.fokus) + 1) % len(reihe)]
+    w.haende.taste = druecke
+
+
 def test_im_modus_tippt_er_feld_fuer_feld():
     w = werk()
     w.beharrlich = lambda: True
-    w.haende.fokus = Lage("excel.exe", "Mappe1", "A1", "edit")
+    felder(w, *(Lage("excel.exe", "Mappe1", z, "edit") for z in ("A1", "B1", "C1")))
     w.runde([at.ruf("type", True, text="Name\tBetrag\t12")])
-    assert w.freigabe.fragen == [] and [t for t in w.haende.taten() if t[0] in ("tippe", "taste")][0][1] == "Name"
+    assert w.freigabe.fragen == [] and [t[1] for t in w.haende.taten() if t[0] in ("tippe", "taste")] == ["Name", "Tab", "Betrag", "Tab", "12"]
 
 
 @pytest.mark.parametrize("prozess", ["wechat.exe", "steam.exe", "filezilla.exe", "unbekannt.exe"])
@@ -355,7 +366,7 @@ def test_stopp_gilt_auch_zwischen_zwei_feldern():
     from dirigent.werkzeuge import Gestoppt
     w = werk()
     w.beharrlich = lambda: True
-    w.haende.fokus = Lage("excel.exe", "Mappe1", "A1", "edit")
+    felder(w, *(Lage("excel.exe", "Mappe1", z, "edit") for z in ("A1", "B1")))
     n = []
 
     def halt():

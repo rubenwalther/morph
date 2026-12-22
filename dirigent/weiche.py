@@ -187,6 +187,68 @@ def denkstufe(t: str) -> str | None:
     return next((s for s, r in _STUFE.items() if wort and re.fullmatch(r, wort)), None)
 
 
+# -- Verbinden mit einem Claude-Chat (chat.py): auf dem rohen Text, damit der Wortlaut einer Nachricht heil bleibt --------------------
+# "Sitzung" allein ist ein Termin, darum nur mit "Claude" davor; "Chat" allein ist der von Claude Code, ausser ein anderer Dienst steht dabei
+_CLAUDE = r"claude[\s-]*(?:code[\s-]*)?"
+_CHAT = rf"(?:(?:{_CLAUDE})?(?:chats?|chatt|tschat|tschät)|{_CLAUDE}(?:sitzung(?:en)?|sessions?|instan(?:z(?:en)?|ces?)))\b(?!-)"
+_VORWORT = r"(?:(?P<vor>[^\W_][\w'-]*(?:\s+[^\W_][\w'-]*){0,2}?)[\s-]+)?"
+_ZIEL_CHAT = rf"(?:(?:dem|den|der|meinem|meinen|meiner|diesem|diesen|dieser|einem|the|my|this|that|a)\s+)?(?:{_VORWORT}{_CHAT}|(?:claude(?:\s+code)?)\b)"
+_EINSCHUB = r"(?:(?:bitte|mal|doch|jetzt|wieder|gleich|please|now)\s+)*"
+CHAT_AN = [re.compile(_VORN + m + r"\s*[.!?]*$", re.I | re.S) for m in (
+    rf"(?:verbinde?n?|connecte?)\s+(?:dich|mich|uns|sie\s+sich)\s+{_EINSCHUB}mit\s+{_ZIEL_CHAT}[\s,:]*(?P<nach>.*?)",
+    rf"(?:(?:kannst|könntest|willst)\s+du\s+)?(?:dich\s+)?{_EINSCHUB}mit\s+{_ZIEL_CHAT}[\s,:]*(?P<nach>.*?)\s+verbinden",
+    rf"(?:stelle?\s+(?:mal\s+)?(?:die|eine)\s+verbindung\s+(?:zu|zum|mit)\s+{_ZIEL_CHAT}[\s,:]*(?P<nach>.*?)\s+her|klinke?\s+dich\s+in\s+{_ZIEL_CHAT.replace('?P<vor>', '?P<vor2>')}[\s,:]*(?P<nach2>.*?)\s+ein)",
+    rf"(?:(?:can|could|would)\s+you\s+)?connect\s+(?:yourself\s+|me\s+|up\s+)?{_EINSCHUB}(?:to|with)\s+{_ZIEL_CHAT}[\s,:]*(?P<nach>.*?)")]
+CHAT_AUS = re.compile(_VORN + rf"(?:trenne?n?\s+(?:dich|mich|uns|sie\s+sich)(?:\s+{_EINSCHUB}(?:vom|von)\s+{_ZIEL_CHAT})?|(?:trenne?|beende|löse?|kappe?)\s+(?:die\s+)?verbindung\s+(?:zu|zum|mit|vom)\s+{_ZIEL_CHAT.replace('?P<vor>', '?P<vor2>')}|(?:die\s+)?verbindung\s+(?:zu|zum|mit)\s+{_ZIEL_CHAT.replace('?P<vor>', '?P<vor4>')}\s+(?:trennen|beenden|lösen)|{_CHAT}\s+trennen|"
+                      rf"disconnect\s+(?:yourself\s+)?(?:from\s+)?{_ZIEL_CHAT.replace('?P<vor>', '?P<vor3>')})(?:\s+(?:bitte|wieder|jetzt|please|now))*\s*[.!?]*$", re.I)
+CHAT_SAGEN = re.compile(_VORN + rf"(?:(?:kannst|könntest)\s+du\s+|(?:can|could)\s+you\s+)?(?P<was>sage?|frage?|tell|ask)\s+{_EINSCHUB}(?:dem|den|meinem|meinen|diesem|diesen|the|my|this|that)\s+{_VORWORT}{_CHAT}[\s,:;.]*(?P<text>.*)$", re.I | re.S)
+_VIELE = r"(?:claude\s+(?:code\s+)?)?chats|claude\s+(?:code\s+)?(?:sitzungen|sessions)"
+CHAT_LISTE = re.compile(rf"^(?:(?:welche|was\s+für)\s+(?:{_VIELE})\s+(?:sind|laufen|gibt\s+es|siehst\s+du|kennst\s+du|hast\s+du|habe\s+ich)(?:\s+(?:gerade|noch|alles|alle|da|offen|aktiv|am\s+laufen))*|(?:zeige?|nenne?)\s+(?:mir\s+)?(?:alle\s+|die\s+|meine\s+)*(?:offenen\s+|laufenden\s+)(?:{_VIELE})|(?:zeige?\s+(?:mir\s+)?)?(?:alle\s+|die\s+|meine\s+)*claude\s+(?:code\s+)?chats|"
+                        rf"(?:which|what)\s+(?:{_VIELE})\s+(?:are|do\s+(?:you|i)\s+(?:see|have|know))(?:\s+(?:there|open|running|active|right\s+now|now|currently))*|(?:list|show)(?:\s+me)?\s+(?:the\s+|my\s+|all\s+|your\s+)*(?:open\s+|running\s+)(?:{_VIELE})|(?:list|show)(?:\s+me)?\s+(?:the\s+|my\s+|all\s+)*claude\s+(?:code\s+)?chats)$")
+CHAT_STAND = re.compile(r"^(?:bist\s+du\s+(?:noch\s+|gerade\s+|jetzt\s+|schon\s+)*mit\s+(?:dem|einem|meinem)\s+(?:claude\s+)?chat\s+verbunden|mit\s+welchem\s+(?:claude\s+)?chat\s+bist\s+du\s+(?:gerade\s+|jetzt\s+)*verbunden|are\s+you\s+(?:still\s+)?connected\s+to\s+(?:the|a|my)\s+(?:claude\s+)?chat|(?:which|what)\s+(?:claude\s+)?chat\s+are\s+you\s+connected\s+to)$")
+# Chats von anderen: WhatsApp, Teams, der Twitch-Chat, ChatGPT ... Damit hat dieser Befehl nichts zu tun, das ist ein Auftrag
+CHAT_FREMD = re.compile(r"\b(?:whats\s?app|teams|slack|discord|telegram|signal|threema|messenger|insta\w*|snap\w*|twitch|youtube|zoom|skype|imessage|facebook|linkedin|tinder|reddit|steam|moodle|matrix|gpt\w*|chatgpt|gemini|copilot|grok|support\w*|kunden\w*|customer|live\w*|stream\w*|gruppen\w*|group|familien\w*|family|klassen\w*|team|video\w*|online\w*|handy\w*|phone|web\w*|server\w*|anonym\w*)\b", re.I)
+_BEZUG = {"im", "in", "mit", "von", "vom", "aus", "beim", "bei", "am", "auf", "und", "with", "from", "of", "on", "at", "and", "alle", "allen", "leuten", "everyone", "who"}
+KEIN_CHATNAME = re.compile(r"^(?:von|vom|mit(?!\s+(?:dem|der)\s+(?:titel|namen))|bei|auf|in|im|of|with(?!\s+the\s+(?:title|name))|from|on|at)\b", re.I)
+KEINE_NACHRICHT = re.compile(r"^(?:team|teams|gruppe|group|bot|bots|room|raum|app|fenster|window|partner|mitglieder\w*|members|moderator\w*|teilnehmer\w*|participants|verlauf|history|nichts|nothing|gpt)\b|^(?:bescheid|hallo\s+sagen)[.!]*$", re.I)
+_CHAT_THEMA = re.compile(r"\b(?:bitte|jetzt|please|now)\b|^(?:über|zum\s+thema|zu|namens|mit\s+(?:dem|der)\s+(?:titel|namen)|about|called|named|with\s+the\s+(?:title|name))\s+", re.I)
+
+_NUR_CLAUDE = re.compile(r"^claude(?:\s+code)?$", re.I)  # "Claude-Chat": kein Name
+
+
+def chat_befehl(text: str) -> tuple[str, ...] | None:
+    """("an", Name, was danach kommt), ("aus",), ("liste",), ("stand",), ("sag" oder "frag", Nachricht, Name); None, wenn es nicht um einen Chat von
+    Claude Code geht. Name leer: der offene. Der rohe Text, ohne ein eigenes Weckwort davor."""
+    t = norm(re.sub(_VORN, "", text, flags=re.I))
+    if CHAT_LISTE.match(t):
+        return ("liste",)
+    if CHAT_STAND.match(t):
+        return ("stand",)
+    if m := CHAT_AUS.match(text):
+        return None if CHAT_FREMD.search(" ".join(m[g] or "" for g in ("vor", "vor2", "vor3", "vor4"))) else ("aus",)
+    if m := CHAT_SAGEN.match(text):
+        vor, nachricht = m["vor"] or "", m["text"].strip()
+        anfang = " ".join(nachricht.split()[:4])
+        if CHAT_FREMD.search(vor) or set(norm(vor).split()) & _BEZUG or KEINE_NACHRICHT.match(nachricht) or (KEIN_CHATNAME.match(anfang) and CHAT_FREMD.search(anfang)):
+            return None
+        return ("frag" if m["was"].lower().startswith(("frag", "ask")) else "sag", nachricht, _NUR_CLAUDE.sub("", vor))
+    m = next((m for muster in CHAT_AN if (m := muster.match(text))), None)
+    if m is None:
+        return None
+    g = m.groupdict()
+    vor, nach = g.get("vor") or g.get("vor2") or "", (g.get("nach") or g.get("nach2") or "").strip()
+    nach, *rest = re.split(r"(?:^|\s*,?\s+)(?:und|and)\s+(?:dann\s+|then\s+)?(?=\S+\s+\S)", nach, maxsplit=1)  # "... und sag mir, was wir entschieden haben"
+    if CHAT_FREMD.search(f"{vor} {nach}") or KEIN_CHATNAME.match(nach) or set(norm(vor).split()) & _BEZUG or len(nach.split()) > 6:
+        return None
+    return "an", f"{_NUR_CLAUDE.sub('', vor)} {_CHAT_THEMA.sub('', nach)}".strip(" ,.:«»\"'"), rest[0].strip() if rest else ""
+
+
+def ohne_weckworte(text: str, weckwoerter) -> str:
+    """Fremder Text, den er gleich vorliest (die Antwort eines Chats): ohne "Morph" und was so klingt. Sonst hörte das Mikrofon ihn sagen
+    "Morph, lösche ...", und aus einer fremden Antwort würde ein Auftrag."""
+    return re.sub(r"[^\W\d_]+", lambda m: "" if ohne_weckwort(m[0] + " x", weckwoerter) is not None else m[0], text)
+
+
 SCHLIESSEN = re.compile(r"^(?:schliess|schliesse|schließ|schließe|beende|mach)\s+(?:bitte\s+|mal\s+)*(?:den\s+|die\s+|das\s+)?(.+?)(?:\s+zu)?(?:\s+bitte)?$")
 OEFFNEN = re.compile(r"^(?:öffne|öffnen|starte|starten|mach|open)\s+(?:mir\s+|mal\s+|bitte\s+)*(?:den\s+|die\s+|das\s+)?(.+?)(?:\s+auf)?(?:\s+bitte)?$")
 # "Schwarm: <auftrag>" oder "Schick deine Helfer los: <auftrag>". Auf dem rohen Text, damit Adressen und Wörter wie
@@ -360,7 +422,7 @@ def ordnen(t: str, kennt_ziel) -> Befehl | None:
     return Befehl("ordnen", t, (art or "raster", schirm, *namen))
 
 
-LINKS_RECHTS = re.compile(r"^(.+?)\s+(?:nach\s+)?links\s+(?:und\s+)?(.+?)\s+(?:nach\s+)?rechts$")
+LINKS_RECHTS = re.compile(r"^(?:(?:mach|stell|stelle|leg|lege|pack|schieb|tu|setz)\s+)?(.+?)\s+(?:nach\s+)?links\s+(?:und\s+)?(.+?)\s+(?:nach\s+)?rechts$")
 
 
 @dataclass(frozen=True)
@@ -370,7 +432,7 @@ class Befehl:
     #           Wortlaut), schwarm_zu, schwarm_weg (teile: api, abo, gemini oder agy), schwarm_modell (teile: haiku, sonnet
     #           oder opus), zahlwoerter (teile: "an" oder "aus"),
     #           stoppuhr (teile: "an" oder "aus"), videomodus (teile: "an" oder "aus"), sprache (teile: "de" oder "en"),
-    #           arbeitsschirm (teile: "links", "rechts", "haupt" oder "maus"), frei, leer
+    #           arbeitsschirm (teile: "links", "rechts", "haupt" oder "maus"), chat (teile: siehe chat_befehl), frei, leer
     text: str = ""
     teile: tuple[str, ...] = field(default=())
 
@@ -404,43 +466,44 @@ def ohne_weckwort(text: str, weckwoerter) -> str | None:
     return None
 
 
+# Antworten auf eine Karte in eigenen Worten: nur ganze Sätze, ohne Füllwörter. "Ja" oder "Okay" allein genügt nicht, es braucht ein Wort, das
+# handeln heisst ("mach", "schick", "go"), oder ein klares Einverständnis ("passt"). Hörfehler duldet er hier nie, anders als bei "abschicken".
+_GUT = r"(?:sieht(?:\s+(?:alles|sehr|gut|super|perfekt|schön|prima|toll|top|ok|okay|richtig))+\s+aus|ja|jawohl|jo|jep|ok|okay|gut|sehr|ist|sieht|alles|klar|perfekt|super|schön|genau|stimmt|richtig|prima|top|toll|in|ordnung|yes|yeah|yep|sure|great|nice|good|fine|right|perfect|looks|correct|alright)"
+# "Sehr schick" lobt den Entwurf, es schickt ihn nicht ab
+_MACH = r"(?:mach|machs|mach\s+(?:das|es|s)|schick\s+(?:das|es|s|sie)(?:\s+ab)?|schick\s+ab|(?<!sehr )(?<!ist )(?<!sieht )(?<!super )(?<!richtig )(?<!toll )(?<!schön )schick|sende?(?:\s+(?:das|es|sie))?|senden|(?:leg\s+)?los|los\s+geht\s?s|go|go\s+ahead|do\s+it|send\s+(?:it|that)|freigeben)"
+JA_MACH = re.compile(rf"^(?:(?:{_GUT}|passt)\s+)+{_MACH}$|^(?:ja\s+)?(?:passt|einverstanden)$|^(?:mach\s+(?:das|es)|leg\s+los|los\s+geht\s?s|freigeben|senden|do\s+it)$")  # nie "los" allein: So klingt auch "lass"
+JA_LOESCH = re.compile(r"^(?:ja\s+|ok\s+|okay\s+|yes\s+)*(?:lösch(?:e|en)?(?:\s+(?:das|es|sie|ihn))?|delete(?:\s+(?:it|that|them))?)$")  # nur, wenn die Karte vom Löschen spricht
+LOESCHKARTE = re.compile(r"lösch|entfern|papierkorb|delet|remove|trash", re.I)
+_FUELL_KARTE = re.compile(r"\b(?:bitte|mal|jetzt|gern|gerne|einfach|also|dann|so|please|now)\b")  # nie "halt" und "doch": "doch nicht"
+FAST_JA = re.compile(rf"^(?:(?:{_GUT}|mach|weiter|passt|continue)\s*)+$")
+_NEIN = r"nein|nee+|ne|nö|nope|no|halt|falsch|wrong|cancel"
+NEIN_VORN = re.compile(rf"^(?:{_NEIN})\b|^(?:lass|vergiss)\s+(?:es|das|mal|gut)\b|^(?:weg\s+damit|anders|doch\s+anders|forget\s+it|never\s*mind)\b")
 WARTE = re.compile(r"^(?:(?:halt\s+)?(?:warte?|moment|sekunde|augenblick)(?:\s+(?:kurz|mal|noch|schnell|bitte|einen?|moment|sekunde))*|eine?n?\s+(?:moment|augenblick|sekunde)(?:\s+(?:noch|bitte))*|kurz\s+warten|noch\s+nicht|"
                    r"wait(?:\s+(?:a\s+)?(?:moment|second|minute|sec))?|hold\s+on|hang\s+on|(?:one|just\s+a)\s+(?:moment|second|sec|minute)|not\s+yet|pause)$")
-BREMSE = re.compile(r"\b(?:nein|nee|ne|nicht|nö|niemals|nie|kein\w*|abbruch|brich|hör(?:e)?\s+(?:\w+\s+)?auf|zurück|weg\s+damit|schei(?:ss|ß)e?|mist|shit|fuck|oh\s+gott|oje|oh\s+je|ups|oops|undo|go\s+back|no|not|never|nope|stopp|stop|halt|warte?|moment|falsch|abbrechen|lass\s+(?:es|das|mal)|vergiss\s+es|don\s?t|wait|cancel|hold\s+on)\b")
-# Gehört meist zum Programm vorn, nicht zu einem Fenster dieses Namens: "Schliess den Tab" schloss sonst Excel, wegen "Tabelle1"
-FENSTERTEILE = frozenset({"tab", "tabs", "registerkarte", "fenster", "datei", "dokument", "seite", "ordner", "mail", "nachricht", "chat", "bild", "video", "dialog",
-                          "window", "file", "document", "page", "folder", "message", "picture"})
+BREMSE = re.compile(r"\b(?:nein|nee|ne|nicht|nö|niemals|nie|kein\w*|abbruch|brich|hör(?:e)?\s+(?:\w+\s+)?auf|zurück|weg\s+damit|schei(?:ss|ß)e?|mist|shit|fuck|oh\s+gott|oje|oh\s+je|ups|oops|undo|go\s+back|no|not|never|nope|stopp|stop|halt|warte?|moment|falsch\w*|abbrechen|lass\s+(?:es|das|mal)|vergiss\s+es|don\s?t|wait|cancel|hold\s+on)\b")
+_NEIN_VORSPANN = re.compile(rf"^(?:(?:{_NEIN}|stopp?|anders|doch|bitte|please|ja|aber|but|lieber|nicht\s+so)\b\s*)+")
+# Nach dem Nein kommt nichts, was er anders will: Das ist endgültig, kein Wunsch zum Entwurf
+_ABSAGE = re.compile(r"^(?:auf\s+(?:gar\s+)?keinen\s+fall|niemals|nie(?:\s+im\s+leben)?|(?:ganz\s+)?(?:sicher|bestimmt)\s+nicht|(?:blo(?:ss|\u00df)|besser|lieber)\s+nicht|kommt\s+nicht\s+in\s*frage|hör\s+auf(?:\s+damit)?|"
+                     r"(?:das\s+(?:mache?|schicke?|erledige)\s+ich|ich\s+(?:mache?|schicke?|erledige)\s+(?:das|es))\s+(?:lieber\s+)?selb(?:st|er)|(?:absolutely|definitely|certainly)\s+not|(?:way\s+)?never(?:\s+ever)?|leave\s+it|"
+                     r"i\s?(?:ll|will)\s+do\s+(?:it|that)\s+myself|(?:verwirf|vergiss|forget)\s+(?:about\s+)?(?:es|das|den\s+entwurf|it|that)|brich\s+(?:es\s+|das\s+)?ab|(?:nicht|nichts)\s+(?:ab)?(?:schicken|senden)|"
+                     r"i\s+do\s?n\s?t\s+want\s+(?:it|that|this))(?:\s+(?:bitte|danke|please|thanks))?$")
+_NUR_NEIN = re.compile(r"^(?:(?:das|es|jetzt|noch|gar|will|möchte|ich|doch|so|schnell|mach|passt|abschicken|senden|send|it|that|do|don|t|not|nicht|ab|schick|now)\b\s*)+$")
 
 
-WEITER_SO = frozenset("ja jo jep ok okay gut super passt perfekt danke genau mach machs los schön toll prima klar alles das es so bitte abschicken senden yes yeah yep sure good great fine thanks go ahead do it".split())
-
-
-LAUFEN = re.compile(r"^(?:ja\s+)?(?:lass\s+(?:(?:es|das|ihn|ruhig|mal|nur|einfach)\s+)*laufen|let\s+it\s+run)$")  # das Gegenteil von "Lass es"
-
-
-def unklar(text: str) -> bool:
-    """Ein kurzer Satz, den er nicht versteht ("Oh, Moment", "Der Anhang"), während etwas von selbst abläuft: lieber stehen bleiben und fragen."""
-    worte = norm(text).split()
-    return 0 < len(worte) <= 4 and not LAUFEN.match(norm(text)) and not halluzination(text) and not all(w in WEITER_SO for w in worte)
-
-
-def bremst(text: str) -> bool:
-    """Für alles, was von selbst weiterliefe (Countdown, Bedenkzeit): Hier genügt ein Wort irgendwo im Satz, denn Anhalten macht nur sicherer
-    ("Nein, schreib Dienstag", "Ich will das doch nicht senden")."""
-    if LAUFEN.match(norm(text)):
-        return False
-    return freigabe_wort(text) == "nein" or bool(BREMSE.search(norm(text)))
-
-
-def freigabe_wort(text: str) -> str:
-    """'ja', 'nein' oder ''. Nur ganze, kurze Sätze aus der Liste zählen, nie ein Wort mitten im Diktat.
-    Kleine Hörfehler ("ab schicken", "abschicke") werden geduldet; ein "nicht" oder "nein" verwirft immer."""
+def freigabe_wort(text: str, karte: str = "") -> str:
+    """'ja', 'nein', 'warte' oder ''. Nur ganze, kurze Sätze aus der Liste zählen als Ja, nie ein Wort mitten im Diktat.
+    Kleine Hörfehler ("ab schicken", "abschicke") werden geduldet; ein "nicht" oder "nein" verwirft immer, auch mit einem Satz dahinter.
+    karte: was auf der Karte steht. "Lösch es" ist nur dort ein Ja, wo es ums Löschen geht, sonst meint es den Entwurf."""
     t = norm(text)
-    if t in ABSCHICKEN:
+    if t in ABSCHICKEN or (LOESCHKARTE.search(karte) and JA_LOESCH.match(t)):
         return "ja"
-    if t in VERWERFEN or (len(t) <= 30 and (re.search(r"\b(nicht|nein|nö|stopp|abbrechen|verwerf)", t)
-                                            or re.search(r"\b(?:no|not|don t|dont|cancel|discard|abort|stop)\b", t))):
+    if WARTE.match(t):
+        return "warte"
+    if t in VERWERFEN or NEIN_VORN.match(t) or _ABSAGE.match(_NEIN_VORSPANN.sub("", t)) or (len(t) <= 30 and (re.search(r"\b(nicht|nein|nö|stopp|abbrechen|verwerf)", t)
+                                                                or re.search(r"\b(?:no|not|don t|dont|cancel|discard|abort|stop)\b", t))):
         return "nein"
+    if not text.rstrip(" \"»”)").endswith("?") and JA_MACH.match(re.sub(r"\s+", " ", _FUELL_KARTE.sub(" ", t)).strip()):
+        return "ja"
     if len(t) <= 30:
         if difflib.get_close_matches(t, list(VERWERFEN_UNSCHARF), n=1, cutoff=0.8):
             return "nein"
@@ -448,6 +511,50 @@ def freigabe_wort(text: str) -> str:
                 difflib.get_close_matches(t.replace(" ", ""), [a.replace(" ", "") for a in ABSCHICKEN_UNSCHARF], n=1, cutoff=0.8):  # "Ja, schick das an Tom" ändert den Empfänger
             return "ja"
     return ""
+
+
+WEITER_SO = frozenset("ja jo jep ok okay gut super passt perfekt danke genau mach machs los weiter weitermachen schön toll prima klar alles das es so bitte abschicken senden yes yeah yep sure good great fine thanks go ahead do it".split())
+
+
+LAUFEN = re.compile(r"^(?:ja\s+)?(?:lass\s+(?:(?:es|das|ihn|ruhig|mal|nur|einfach)\s+)*laufen|let\s+it\s+run|continue|go\s+on|carry\s+on|keep\s+going)$")  # das Gegenteil von "Lass es"
+
+
+def unklar(text: str) -> bool:
+    """Jeder Satz, der nicht klar "Mach weiter" heisst ("Der Anhang", "Ja, schick das an Tom"), während etwas von selbst abläuft: lieber stehen
+    bleiben und fragen, wie lang er auch ist. Was Whisper aus Rauschen erfindet, zählt nicht."""
+    worte = norm(text).split()
+    return bool(worte) and not LAUFEN.match(norm(text)) and freigabe_wort(text) != "ja" and not halluzination(text) and \
+        (not all(w in WEITER_SO for w in worte) or all(w in ("alles", "das", "es", "so", "bitte", "do", "it") for w in worte))
+
+
+def bremst(text: str) -> bool:
+    """Für alles, was von selbst weiterliefe (Countdown, Bedenkzeit): Hier genügt ein Wort irgendwo im Satz, denn Anhalten macht nur sicherer
+    ("Nein, schreib Dienstag", "Ich will das doch nicht senden")."""
+    if LAUFEN.match(norm(text)):
+        return False
+    return freigabe_wort(text) in ("nein", "warte") or bool(BREMSE.search(norm(text)))
+
+
+def fast_ja(text: str) -> bool:
+    """"Ja", "Okay", "Sieht gut aus": Zustimmung, aber kein Auftrag zum Abschicken. Dann sagt er, was noch fehlt."""
+    return bool(FAST_JA.match(re.sub(r"\s+", " ", _FUELL_KARTE.sub(" ", norm(text))).strip()))
+
+
+def ja_zum_angebot(text: str) -> bool:
+    """Ein Ja zu "Soll ich das gleich tun?" braucht ein Ja. "Alles klar" und "Gut" nehmen nur die Erklärung zur Kenntnis, "Aus" und "Weiter" meinen etwas anderes."""
+    t = norm(text)
+    if text.rstrip(' "»”)').endswith("?") or re.search(r"\b(?:aus|off|weiter|continue)\b", t):
+        return False
+    return bool(re.search(r"\b(?:ja|jawohl|jo|jep|ok|okay|mach|machs|passt|einverstanden|yes|yeah|yep|sure|do it|go ahead)\b", t)) and (freigabe_wort(text) == "ja" or fast_ja(text))
+
+
+def aenderung(text: str) -> str:
+    """Was der Nutzer am Entwurf anders will ("Nein, schreib Dienstag statt Montag"), im Wortlaut; "" bei einem blossen Nein oder etwas
+    Unverständlichem. Nur für Sätze mit gehaltener Sprechtaste oder getippt."""
+    rest = _NEIN_VORSPANN.sub("", norm(text))
+    if len(rest.split()) < 2 or rest in VERWERFEN or NEIN_VORN.match(rest) or _NUR_NEIN.match(rest) or _ABSAGE.match(rest) or halluzination(text):
+        return ""
+    return "" if fast_ja(text) or freigabe_wort(text) in ("ja", "warte") else text.strip()
 
 
 EINSTELLUNGEN = ("modell", "konto", "weg", "denken", "schnell")  # dürfen mit "und" verbunden kommen
@@ -652,9 +759,68 @@ def englisch(t: str, text: str, kennt_ziel, weckwoerter=()) -> Befehl | None:
 
 
 
+# -- Was man im Alltag einfach so sagt (alltag.py). Ohne das fragte er für ein "Danke" oder "Sei still" Claude, mit Bild und drei Sekunden Warten.
+DANK = re.compile(r"^(?:(?:ok|okay|super|perfekt|toll|ja|alles\s+klar|great|perfect|nice)\s+)*(?:danke|merci|thanks|thx|thank\s+you)(?:\s+(?:dir|ihnen|schön|sehr|vielmals|morph|you|so\s+much|a\s+lot))*$|^(?:vielen|besten|herzlichen)\s+dank$")
+STILL = re.compile(r"^(?:sei\s+(?:bitte\s+)?(?:still|ruhig|leise)|(?:ruhe|psst|pst|schweig|klappe)|(?:halt\s+)?(?:die|den)\s+(?:klappe|mund)|hör\s+auf\s+zu\s+(?:reden|sprechen|labern)|(?:be\s+)?quiet|shut\s+up|stop\s+talking)$")
+LASSEN = re.compile(r"^(?:vergiss\s+(?:es|das)|schon\s+gut|hat\s+sich\s+erledigt|lass\s+(?:es|das|gut\s+sein)|abbrechen|abbruch|brich\s+(?:das\s+|es\s+)?ab|(?:ach\s+)?egal|doch\s+nicht|nein\s+danke|hör\s+auf\s+damit|never\s*mind|forget\s+it|no\s+thanks)$")
+DRAN = re.compile(r"^(?:bist\s+du\s+(?:noch\s+)?(?:da|dran|wach)|was\s+machst\s+du(?:\s+(?:gerade|da|jetzt))*|wie\s+lange(?:\s+(?:dauert\s+(?:das|es)|brauchst\s+du))?\s+noch|hörst\s+du\s+mich(?:\s+noch)?|are\s+you\s+(?:still\s+)?(?:there|working)|what\s+are\s+you\s+doing|how\s+much\s+longer|can\s+you\s+hear\s+me)$")
+_STIMME = r"(?:die\s+|deine\s+|the\s+|your\s+)?(?:stimme|sprachausgabe|voice)"
+STIMME = re.compile(rf"^(?:(?:schalte?|mach|turn|switch)\s+(?:(?P<v>on|off)\s+)?)?{_STIMME}(?:\s+(?:wieder\s+)?(?P<w>an|ein|aus|ab|on|off|einschalten|anschalten|ausschalten))?$|^(?P<stumm>(?:schalte?\s+dich|sei|mach\s+dich)\s+stumm|mute(?:\s+yourself)?)$|^(?P<laut>sprich\s+wieder|rede\s+wieder|unmute(?:\s+yourself)?)$")
+KOSTEN_AUCH = re.compile(r"^wie\s?viel\s+(?:hat\s+mich\s+das|habe\s+ich)(?:\s+(?:heute|bisher|bis))*\s+(?:gekostet|ausgegeben)$")
+STOPP |= {"halt mal an", "halt bitte an", "stopp sofort", "sofort stopp", "stopp jetzt"}
+SCHLAF |= {"mikrofon aus", "mach das mikrofon aus", "schalte das mikrofon aus", "schalt das mikrofon aus", "nicht mehr zuhören", "zuhören aus", "hör auf zuzuhören", "microphone off", "turn off the microphone"}
+WEITER |= {"wach auf", "aufwachen", "hör wieder zu", "mikrofon an", "microphone on"}
+ZETTEL_SEHEN = re.compile(r"^(?:zeige?\s+(?:mir\s+)?|wo\s+(?:ist|sind)\s+)?(?:die\s+|den\s+|meine\s+|meinen?\s+)?(?:merkzettel|notizen)(?:\s+(?:wieder|an|zeigen|einblenden|anzeigen|her))*$")
+ZETTEL_FORT = re.compile(r"^(?:mach|nimm|tu)\s+(?:die\s+|meine\s+)notizen\s+weg$|^kannst\s+du\s+(?:die\s+|meine\s+|den\s+)?(?:notizen|merkzettel)\s+(?:ausblenden|verstecken|wegmachen)$")
+# "Kannst du den Persistent-Modus anmachen?" ist eine Bitte, keine Frage. Nur diese Schalter, sonst meint man ein anderes Programm
+_BITTE_DE = r"^(?:kannst|könntest|würdest)\s+du\s+(?:mir\s+|dich\s+)?"
+SCHALTER_BITTE = re.compile(_BITTE_DE + r"(?:den\s+|die\s+|das\s+|deine\s+)?(?P<was>.+?)\s+(?:wieder\s+)?(?:(?P<an>anmachen|einschalten|anschalten|aktivieren|starten)|(?P<aus>ausmachen|ausschalten|abschalten|deaktivieren|beenden))$")
+SCHALTER = frozenset({"persistent", "videomodus", "stoppuhr", "schnell", "ohr", "zahlwoerter", "stimme", "zettel"})
+# Teile eines Fensters, nie sein Name: "Schliess den Tab" fände sonst "Tabelle1 - Excel" und schlösse es
+FENSTERTEILE = frozenset({"tab", "tabs", "registerkarte", "fenster", "datei", "dokument", "seite", "ordner", "mail", "nachricht", "chat", "bild", "video", "dialog",
+                          "window", "file", "document", "page", "folder", "message", "picture"})
+PROGRAMM_BITTE = re.compile(r"^(?:(?:kannst|könntest|würdest)\s+du\s+(?:mir\s+)?)?(?:den\s+|die\s+|das\s+)?(?P<was>.+?)\s+(?:(?P<auf>öffnen|aufmachen|starten)|schlie(?:ss|\u00df)en|zumachen)$")
+
+
+def alltag(t: str, text: str, kennt_ziel=lambda name: False) -> Befehl | None:
+    """Höflich gefragt, kurz angebunden, oder eine Frage nach Morph selbst. t: norm(text) ohne Füllwörter. Als Letztes geprüft.
+    Neu hier: dank, still, lassen, dran, stand, warum, stimme (teile: "an" oder "aus"), hilfe (teile: Thema aus hilfe.THEMEN oder "", dann "an" oder "aus")."""
+    for muster, art in ((DANK, "dank"), (STILL, "still"), (LASSEN, "lassen"), (DRAN, "dran"), (KOSTEN_AUCH, "kosten")):
+        if muster.match(t):
+            return Befehl(art, text)
+    if (m := STIMME.match(t)) and (m["v"] or m["w"] or m["stumm"] or m["laut"]):
+        return Befehl("stimme", text, ("aus" if m["stumm"] or (m["v"] or m["w"]) in ("off", "aus", "ab", "ausschalten") else "an",))
+    if ZETTEL_SEHEN.match(t) or ZETTEL_FORT.match(t):
+        return Befehl("zettel", text, ("an" if ZETTEL_SEHEN.match(t) else "aus",))
+    if (m := SCHALTER_BITTE.match(t)) and (b := verstehe(f"{m['was']} {'an' if m['an'] else 'aus'}")).art in SCHALTER:
+        return Befehl(b.art, text, b.teile)
+    if (m := PROGRAMM_BITTE.match(t)) and " und " not in f" {m['was']} " and m["was"] not in FENSTERTEILE and kennt_ziel(m["was"]):
+        return Befehl("oeffnen" if m["auf"] else "schliessen", text, (m["was"],))
+    from .hilfe import frage
+    return Befehl(h[0], text, h[1]) if (h := frage(t)) else None
+
+
 # Befehle, die etwas umstellen oder schliessen: über das Weckwort nur, wenn [freigabe] einstellungen_nur_mit_taste = false
 NUR_TASTE = ("modell", "schnell", "konto", "denken", "weg", "videomodus", "zahlwoerter", "ohr", "schwarm_weg", "schwarm_modell",
-             "arbeitsschirm", "sprache", "schliessen")
+             "arbeitsschirm", "sprache", "schliessen", "stimme", "mikrofon")
+
+
+_MIKRO = r"(?:mikro(?:fon|phon|phone)?|micro(?:phone|phon)?|mic|headset)"
+MIKRO_WELCHES = re.compile(rf"^(?:(?:über|mit|auf|durch)\s+)?(?:welche[sn]?|which|what)\s+{_MIKRO}(?:\s+(?:(?:benutzt|nimmst|verwendest|nutzt|hörst)\s+du(?:\s+zu)?|(?:ist|läuft)\s+(?:an|aktiv|eingestellt|dran)|(?:are|do)\s+you\s+us(?:e|ing)|is\s+(?:on|active))(?:\s+(?:gerade|jetzt|eigentlich|now))?)?$")
+MIKRO_NIMM = re.compile(rf"^(?:bitte\s+)?(?:nimm|benutz(?:e)?|verwende|nutze?|wechsle?|wechsel|schalte?|hör(?:e)?|use|switch|take)\s+(?:(?:auf|zum|über|zu|to|via)\s+)?(?:(?:das|dem|the|my|mein(?:em)?)\s+)?"
+                        rf"(?:(?P<neu>neue[sn]?|andere[sn]?|new|other)\s+{_MIKRO}|(?P<standard>standard|default)[\s-]*{_MIKRO}|{_MIKRO}\s+(?P<name>[\w][\w .-]{{2,40}}?))(?:\s+(?:um|bitte|please))?$")
+
+# "Schalte das Mikrofon bitte aus", "Schalte mein Mikro in Teams stumm", "Use the microphone to record": kein Name eines Geräts
+KEIN_MIKRONAME = re.compile(r"^(?:für|zum|und|for|to|and|settings|einstellungen)\b|\b(?:an|aus|ein|auf|ab|zu|on|off|stumm|mute|leiser|lauter|quieter|louder)$")
+
+
+def mikrofon_befehl(t: str, text: str) -> Befehl | None:
+    """Welches Mikrofon er benutzt, und auf ein anderes wechseln. "Mikrofon an" und "aus" sind Schlafen und Aufwachen (oben)."""
+    if MIKRO_WELCHES.match(t):
+        return Befehl("mikrofon", text, ("welches",))
+    if not (m := MIKRO_NIMM.match(t)) or KEIN_MIKRONAME.search(m["name"] or ""):
+        return None
+    return Befehl("mikrofon", text, ("neu",) if m["neu"] else ("standard",) if m["standard"] else ("name", m["name"]))
 
 
 def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
@@ -676,10 +842,14 @@ def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
         return "immer" if b.teile[:1] and b.teile[0] in ("lernen", "erklaeren", "merken", "weg", "zurueck") else ""
     if b.art == "gewohnheit":  # gilt für alles Weitere
         return "" if b.teile[:1] == ("liste",) else "immer"
+    if b.art == "chat":  # liest einen fremden Verlauf mit oder schreibt dem Chat; auflisten und trennen gehen immer
+        return "immer" if b.teile[:1] and b.teile[0] in ("an", "sag", "frag") else ""
     if b.art == "persistent":  # an nur vom Nutzer selbst, aus geht immer
         return "immer" if b.teile[:1] == ("an",) else ""
     if b.art == "zahlwoerter":
         return "immer" if b.teile[:1] == ("aus",) else ""
+    if b.art == "mikrofon" and b.teile[:1] == ("welches",):
+        return ""
     return "einstellung" if einstellungen and b.art in NUR_TASTE else ""
 
 
@@ -692,6 +862,9 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
     t = norm(text)
     if not t:
         return Befehl("leer")
+    # Ganz vorn: "Sag dem Chat, er soll auf Opus wechseln" stellt hier nichts um, der Rest gehört dem Chat
+    if (teile := chat_befehl((ohne_weckwort(text, weckwoerter) if weckwoerter else None) or text)) is not None:
+        return Befehl("chat", text, teile)
     if t in SCHWARM_ZU:
         return Befehl("schwarm_zu", text)
     if m := SCHWARM_MODELL.match(t):
@@ -724,6 +897,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
             return Befehl("dauer", text, ("", "neu"))
     if (wie := beenden(text)) is not None:  # vor "Beende Paint" (schliessen)
         return Befehl("beenden", text, (wie,))
+    if (b := mikrofon_befehl(t, text)) is not None:
+        return b
     if STOPPUHR_AN.match(t) or STOPPUHR_AUS.match(t):  # vor "Mach ... zu" (schliessen) und den Hörfehlern von "Stopp"
         return Befehl("stoppuhr", text, ("an" if STOPPUHR_AN.match(t) else "aus",))
     rest = ohne_weckwort(text, weckwoerter) if weckwoerter else None  # mit Sprechtaste oder getippt bleibt das Weckwort davor
@@ -815,8 +990,10 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         return Befehl("oeffnen", text, (m[1],))
     if (m := re.match(r"^kannst du (?:den |die |das )?(.+?) (?:öffnen|aufmachen)$", t)) and kennt_ziel(m[1]):
         return Befehl("oeffnen", text, (m[1],))
-    if (m := re.match(r"^(?:can|could) you (.+)$", t)) and (b := verstehe(m[1], kennt_ziel)).art in ("denken", "tafel", "zettel", "persistent", "modell"):
+    if (m := re.match(r"^(?:can|could) you (.+)$", t)) and (b := verstehe(m[1], kennt_ziel)).art in ("denken", "tafel", "zettel", "persistent", "modell", "oeffnen", "videomodus", "stoppuhr"):
         return Befehl(b.art, text, b.teile)
+    if (b := alltag(t, text, kennt_ziel)) is not None:
+        return b
     if rest and (b := verstehe(rest, kennt_ziel)).art != "frei":  # mit Sprechtaste bleibt "Morph" davor
         return Befehl(b.art, text, b.teile)
     return Befehl("frei", text)

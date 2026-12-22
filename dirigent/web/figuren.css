@@ -1,0 +1,4 @@
+/* Morph als Flüssigkeit (morph.js, figuren.js): Dann ruht der gezeichnete Tropfen samt Zubehör ganz, der flüssige Körper macht alles selbst */
+#figur.fluessig>:not(dirigent-morph){display:none!important}
+#figur dirigent-morph{position:absolute;inset:0;transition:scale 320ms var(--weich)}
+#figur.klein dirigent-morph{scale:.62}

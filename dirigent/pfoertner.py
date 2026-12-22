@@ -12,9 +12,9 @@ import os
 import re
 import unicodedata
 from dataclasses import dataclass, replace
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
-from .konfig import Regeln
+from .konfig import WURZEL, Regeln
 
 ERLAUBT, FRAGEN, VERBOTEN = "erlaubt", "fragen", "verboten"
 KLICKS = {"left_click", "right_click", "middle_click", "double_click", "triple_click", "left_click_drag", "klick_element"}
@@ -27,6 +27,8 @@ ZIFFERN = re.compile(r"(?:\d[ -]?){13,19}")
 TAB, ENTER, ESC, SPACE, SHIFT, CTRL, ALT, SUPER, DEL, F4, INS, HOCH, RUNTER = 9, 13, 27, 32, 16, 17, 18, 91, 46, 115, 45, 38, 40
 HARMLOS = {frozenset({TAB}), frozenset({ESC}), frozenset({SHIFT, TAB})}
 GETEILT = re.compile(r"\\\\|netzwerk|network|freigabe|geteilt|shared|onedrive|dropbox|google drive|meine ablage|my drive|icloud|sharepoint|polybox|nextcloud|owncloud|switchdrive|pcloud|syncthing|megasync|proton drive", re.I)  # dorthin verschieben heisst teilen
+# Nur zwischen diesen Ordnern verschiebt er im Persistent-Modus ohne Karte; OneDrive nennt sie nach der Sprache von Windows
+NUTZERORDNER = frozenset({"desktop", "dokumente", "documents", "downloads", "bilder", "pictures", "musik", "music", "videos"})
 PAPIERKORB = re.compile(r"papierkorb|recycle|trash|gelöscht|geloescht|deleted", re.I)
 FRAGE_KUERZEL = {frozenset({SUPER, 82}): "Ausführen-Fenster", frozenset({SUPER, 88}): "Systemmenü", frozenset({SUPER, 76}): "Sperren",
                  frozenset({CTRL, SHIFT, ESC}): "Task-Manager", frozenset({CTRL, ESC}): "Startmenü",
@@ -62,6 +64,14 @@ KARTENFELD = re.compile(r"(?<!\w)(?:karten ?nummer|kartennr|karteninhaber\w*|kre
 # letzte getippte Stück). Chrome, Edge, Brave, Firefox, deutsch und englisch.
 ADRESSFELD = re.compile(r"(?<!\w)(?:adress- und suchleiste|adress(?:leiste|zeile)|address (?:and search )?bar|address field|"
                         r"adresse eingeben|enter (?:an )?address|enter (?:a )?(?:web address|url))(?!\w)")
+# Der Text einer Mail im Browser (Gmail, Outlook im Web): Dort macht Enter nur einen Absatz, senden tut erst der Knopf oder Strg+Enter
+MAILTEXT = re.compile(r"^(?:nachrichtentext|message body)(?:,|$)")
+# "@Name" oder "+Name" öffnet in Gmail eine Liste, aus der Enter einen Empfänger hinzufügt
+MAIL_ERWAEHNT = re.compile(r"(?<!\w)[@+]\w")
+# Felder im Browser, die nur suchen: dort lädt Enter wie bei "Suchen" eine Trefferseite
+SUCHBEGRIFF = re.compile(r"^(?:suchbegriffe?|suchwort|suchwörter|stichwort|search terms?|search query|search for)\b")
+# So heisst die Suche in Adressen (?q=..., ?query=...)
+SUCHFELDER = frozenset({"q", "query", "search", "search_query", "suche", "suchbegriff", "s", "k", "keyword", "keywords", "term"})  # nie "text": damit füllen Seiten Nachrichten vor
 # "Einfügen" / "Paste" im Kontextmenü oder im Menü des Browsers
 EINFUEGE_NAME = re.compile(r"^(?:(?:als |ohne |unformatiert\w* |nur )*(?:text )?einfügen|einfügen\b.*|paste\b.*)$")
 # Gespeicherte Passwörter und Karten im Autofill-Fenster des Browsers ("Anna, ••••••••", "Visa •••• 1234")
@@ -224,7 +234,7 @@ def pruefe(aktion: str, daten: dict, lage: Lage, regeln: Regeln) -> Entscheid:
             return Entscheid(FRAGEN, "Klick nach dem Tippen in einem Chat, Windows nennt den Knopf nicht: könnte senden")
         return _knopf(lage, regeln, prozess, daten)
     if aktion == "webseite":
-        return _adresse(daten.get("url", ""), regeln)
+        return _adresse(daten.get("url", ""), regeln, str(daten.get("gesagt") or ""))
     if aktion == "oeffne":
         return _oeffne(daten, regeln)
     if aktion in OHNE_RUECKFRAGE:
@@ -333,7 +343,7 @@ def _enter(lage: Lage, regeln: Regeln, prozess: str, daten: dict | None = None, 
         return Entscheid(FRAGEN, "Enter nach einer Pfeiltaste übernimmt einen Vorschlag des Browsers, vielleicht ein gespeichertes Passwort")
     feld = glatt(lage.element)
     if any(re.search(rf"(?<!\w){re.escape(w.strip())}", feld) for w in regeln.nachrichtenfelder) and \
-            not hat_wort(lage.element, regeln.enter_harmlos):  # Wortanfang genügt: "Nachrichtentext", "Antworten"
+            not hat_wort(lage.element, regeln.enter_harmlos) and not (prozess in regeln.browser and SUCHBEGRIFF.match(feld)):  # Wortanfang genügt: "Nachrichtentext", "Antworten"
         return Entscheid(FRAGEN, f"Enter im Feld '{lage.element[:40]}' sendet vermutlich")
     if prozess in TERMINALS or "terminal" in glatt(lage.element):
         return Entscheid(FRAGEN, f"Enter in {lage.prozess} sendet oder führt aus", warten=True)
@@ -385,9 +395,18 @@ def _tippen(text: str, lage: Lage, regeln: Regeln, prozess: str, daten: dict | N
             return Entscheid(ERLAUBT)
         return _unklar_nach_tippen(lage, daten, prozess) or _knopf(lage, regeln, prozess)
     if re.search(r"[\r\n]", text):
+        if mailtext(lage, regeln) and not MAIL_ERWAEHNT.search(davor + text):
+            return Entscheid(ERLAUBT)  # Absätze im Entwurf: Gefragt wird einmal, beim Senden
         # wert="": Was jetzt noch in der Adresszeile steht, wird ja gerade überschrieben; nach dem Tippen prüft Enter nochmals
         return _enter(replace(lage, wert=""), regeln, prozess, daten, inhalt=davor + re.split(r"[\r\n]", text)[0])
     return Entscheid(ERLAUBT)
+
+
+def mailtext(lage: Lage, regeln: Regeln) -> bool:
+    """Das Textfeld einer Mail im Browser. Geprüft, was Enter dort im schlimmsten Fall tut: In Gmail und Outlook im Web ein neuer Absatz. Eine
+    fremde Seite, die sich so nennt, liest jedes getippte Zeichen ohnehin sofort, Enter gibt ihr nichts dazu. Outlook und Thunderbird als
+    Programme, Chats und Enter als einzelne Taste bleiben bei der Karte."""
+    return lage.prozess.lower() in regeln.browser and lage.typ in ("edit", "document") and bool(MAILTEXT.match(glatt(lage.element))) and bool(MAIL_TITEL.search(glatt(lage.titel)))
 
 
 def _mail_ohne_feld(lage: Lage, prozess: str) -> bool:
@@ -458,13 +477,26 @@ def _tasten(text: str, lage: Lage, regeln: Regeln, prozess: str, daten: dict | N
 def _nur_im_explorer(von: Lage, nach) -> bool:
     """Eine Datei von einem Ordner in einen anderen ziehen lässt sich zurücknehmen. Auf eine Webseite, in eine Mail, einen Chat, auf ein
     Programm oder in den Papierkorb gezogen wäre es Senden, Starten oder Löschen."""
+    if von.typ == "treeitem" or von.element.strip().lower() == WURZEL.name.lower():  # der Baum links zeigt auch andere Ordner als das Fenster; nie den eigenen wegziehen
+        return False
     return isinstance(nach, Lage) and nach.lesbar and nach.prozess.lower() == "explorer.exe" and nach.typ in ("listitem", "treeitem", "list", "tree", "pane", "tabitem") and \
         not any(p.search(x) for x in (von.element, von.titel, nach.element, nach.titel) for p in (PAPIERKORB, GETEILT)) and not STARTBAR.search(nach.element)
 
 
+def _nutzerordner(pfad: str) -> bool:
+    """Liegt dieser Ordner wirklich (Verknüpfungen aufgelöst) in Desktop, Dokumente, Downloads, Bilder, Musik oder Videos des Nutzers? Autostart,
+    AppData und alles andere nie. Hat OneDrive sie umgeleitet, gelten nur sie selbst: Windows sagt nicht, ob ein Unterordner dort geteilt ist."""
+    echt = os.path.realpath(pfad)
+    teile = os.path.relpath(echt, os.path.realpath(os.path.expanduser("~"))).lower().split(os.sep)
+    wolke = teile[0].startswith("onedrive")
+    teile = teile[1:] if wolke else teile
+    return os.path.isdir(echt) and bool(teile) and teile[0] in NUTZERORDNER and not (wolke and len(teile) > 1) and \
+        not any(t.startswith(".") or GETEILT.search(t) or PAPIERKORB.search(t) for t in teile) and not (echt + os.sep).lower().startswith(os.path.realpath(WURZEL).lower() + os.sep)
+
+
 def eigener_ordner(von: str, nach: str, lage: Lage) -> bool:
-    """Landet die Datei sicher in einem gewöhnlichen, lokalen Ordner des Nutzers? von und nach: was die beiden Explorer-Fenster zeigen. Der
-    Name im Fenster genügt nicht: Windows zeigt "Google Chrome" ohne .lnk, und "Abgaben" kann mit anderen geteilt sein."""
+    """Kommt die Datei sicher aus einem gewöhnlichen Ordner des Nutzers und landet in einem? von und nach: was die beiden Explorer-Fenster zeigen.
+    Der Name im Fenster genügt nicht: Windows zeigt "Google Chrome" ohne .lnk, und "Abgaben" kann mit anderen geteilt sein."""
     if not von or not nach:
         return False
     ziel = nach
@@ -475,8 +507,7 @@ def eigener_ordner(von: str, nach: str, lage: Lage) -> bool:
         ziel = os.path.join(nach, gleiche[0])
     elif lage.typ not in ("list", "pane"):
         return False
-    ziel, heim = os.path.realpath(ziel), os.path.realpath(os.path.expanduser("~"))
-    return os.path.isdir(ziel) and ziel != os.path.realpath(von) and ziel.lower().startswith(heim.lower() + os.sep) and not GETEILT.search(ziel) and not PAPIERKORB.search(ziel)
+    return _nutzerordner(von) and _nutzerordner(ziel) and os.path.realpath(ziel) != os.path.realpath(von)
 
 
 def _stummes_programm(prozess: str, regeln: Regeln, daten: dict | None) -> bool:
@@ -514,7 +545,33 @@ def _nie_wort(text: str, regeln: Regeln) -> str:
     return hat_wort(text, regeln.nie_druecken) or next((t for t in regeln.nie_druecken_teile if t in text), "")
 
 
-def _adresse(url: str, regeln: Regeln) -> Entscheid:
+def _seitenname(host: str) -> str:
+    """"www.digitec.ch" und "www.digitec.co.uk" heissen "digitec", "digitec.fremd.example" heisst "fremd"."""
+    teile = host.lower().rstrip(".").split(".")
+    if len(teile) > 2 and len(teile[-1]) == 2 and teile[-2] in ("co", "com", "org", "net", "ac", "gov", "edu"):
+        teile = teile[:-1]
+    return teile[-2] if len(teile) > 1 else ""
+
+
+def _nur_seine_worte(t, gesagt: str) -> bool:
+    """Eine Suche (?q=...) auf einer Seite, die der Nutzer gerade selbst genannt hat, und mit nichts als seinen Worten: "Such auf Digitec nach einem
+    Monitor". Dann steckt darin nichts vom Bildschirm. Eine Seite, die er nicht genannt hat, fragt: Sonst könnte ein Text im Browser seine letzten
+    Sätze ("mein Test war positiv") an eine fremde Adresse schicken lassen. Andere Felder (?id=, ?confirm=) fragen auch, und alles hinter dem #."""
+    if t.fragment or not t.query or len(t.query) > 120 or len(t.path) > 60:
+        return False
+    felder = parse_qsl(t.query, keep_blank_values=True)
+    worte = re.findall(r"\w+", glatt(gesagt))
+    if not felder or not all(k.lower() in SUCHFELDER for k, _ in felder) or zahlungsdaten(t.query) or _seitenname(t.hostname or "") not in worte:
+        return False
+    if not all(re.fullmatch(r"\w+(?:[ .,'+-]\w+)*", glatt(v)) for _, v in felder):  # nur Wörter: Auch in Punkten und Strichen liesse sich etwas verstecken
+        return False
+
+    def seins(w: str) -> bool:  # Zahlen genau, Wörter auch gebeugt ("Monitor" zu "Monitore")
+        return w in worte or (len(w) >= 4 and w.isalpha() and any(len(g) >= 4 and abs(len(g) - len(w)) <= 2 and (g.startswith(w) or w.startswith(g)) for g in worte))
+    return all(seins(w) for _, v in felder for w in re.findall(r"\w+", glatt(v)))
+
+
+def _adresse(url: str, regeln: Regeln, gesagt: str = "") -> Entscheid:
     try:
         t = urlsplit(url.strip())
         host = (t.hostname or "").lower().rstrip(".")
@@ -532,6 +589,8 @@ def _adresse(url: str, regeln: Regeln) -> Entscheid:
     frei = any(host == s or host.endswith("." + s) for s in regeln.freie_seiten)
     if len(t.path) > 200 or len(host) > 80 or len(t.query) + len(t.fragment) > 300:
         return Entscheid(FRAGEN, "lange Adresse, darin könnten Daten stecken", warten=True)
+    if not frei and gesagt and not DATENSTUECK.search(f"{host}{t.path}") and _nur_seine_worte(t, gesagt):
+        return Entscheid(ERLAUBT)
     if not frei and (t.query or t.fragment or len(t.path) > 60 or DATENSTUECK.search(f"{host}{t.path}")):
         return Entscheid(FRAGEN, f"{host} mit Zusätzen in der Adresse, darin könnten Daten stecken", warten=True)
     return Entscheid(ERLAUBT)

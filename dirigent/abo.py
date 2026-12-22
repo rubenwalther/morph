@@ -261,6 +261,7 @@ class AboHirn:
         self.ohne_effort = False  # gesetzt, wenn diese Fassung von Claude Code --effort nicht kennt
         self.ohne_strom = False  # gesetzt, wenn Vorwärmen mit dieser Fassung nicht geht: dann wie früher
         self.ohne_bild = False  # gesetzt, wenn Claude Code das erste Bild in der Nachricht nicht annimmt: Vorwärmen bleibt
+        self.sitzung = None  # verbunden mit einem Claude-Chat (verbinden.Sitzung): Jeder Auftrag zweigt ihn frisch ab
         self.uhr = time.monotonic
         self._dienst_erneuern = False  # Claude Code erreichte den Dienst nicht: vor dem nächsten Auftrag ein neuer
         self._warm: Prozess | None = None
@@ -293,8 +294,16 @@ class AboHirn:
             from .markierung import zusatz_text
             teile.append(zusatz_text(markierung, self.werkzeuge.augen.schirm(), getattr(self.werkzeuge.augen, "bild_tokens", None)))
         teile += sprachzeile(sprache())
+        if self.sitzung is not None:
+            from .verbinden import hinweis
+            teile.append(hinweis(self.sitzung))
         teile.append(f"Auftrag: {text}")
         return "\n".join(teile)
+
+    def verbinde(self, sitzung) -> None:
+        """Ab jetzt mit dem Verlauf dieses Chats antworten; None: wieder ohne."""
+        self.sitzung = sitzung
+        self.verwerfen()  # der vorgewärmte kennt ihn nicht (oder kennt ihn noch)
 
     # -- Prozesse: vorgewärmt oder kalt ---------------------------------------------------------------------------------
     def _gruendlichkeit(self) -> str | None:
@@ -303,7 +312,7 @@ class AboHirn:
     def _schluessel(self, claude: list[str], gruendlichkeit: str | None) -> tuple:
         """Was ein vorgewärmter Prozess mit dem Auftrag gemeinsam haben muss. Ändert sich eines, wird er verworfen."""
         return (tuple(claude), self.k["gehirn"]["modell"], self.k["gehirn"].get("konto", "privat"),
-                gruendlichkeit if gruendlichkeit in EFFORT else None, self.dienst.url, self.dienst.token)
+                gruendlichkeit if gruendlichkeit in EFFORT else None, self.dienst.url, self.dienst.token, getattr(self.sitzung, "id", None))
 
     def _starte(self, claude: list[str], gruendlichkeit: str | None, strom: bool) -> Prozess:
         mcpdatei = self.daten / f"mcp-{os.getpid()}-{secrets.token_hex(4)}.json"  # je Prozess eine: der vorgewärmte lebt länger
@@ -313,11 +322,14 @@ class AboHirn:
         except OSError:
             pass
         try:
-            proc = subprocess.Popen(befehl(claude, self.k["gehirn"]["modell"], self.systemdatei, mcpdatei, gruendlichkeit, strom),
-                                    cwd=self.daten, env=umgebung(self.k["gehirn"].get("konto", "privat")),
+            ruf = befehl(claude, self.k["gehirn"]["modell"], self.systemdatei, mcpdatei, gruendlichkeit, strom)
+            if self.sitzung is not None:
+                from .verbinden import zweig
+                ruf = zweig(ruf, self.sitzung)
+            proc = subprocess.Popen(ruf, cwd=self.daten, env=umgebung(self.k["gehirn"].get("konto", "privat")),
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                     encoding="utf-8", errors="replace", creationflags=0x08000000 if sys.platform == "win32" else 0)
-        except OSError:
+        except (OSError, ValueError):
             mcpdatei.unlink(missing_ok=True)
             raise
         return Prozess(proc, mcpdatei, self._schluessel(claude, gruendlichkeit), strom, self.uhr)
@@ -327,6 +339,8 @@ class AboHirn:
         dann auf seine Nachricht; eine Runde mit Claude beginnt laut Hilfe erst mit ihr (am PC ungeprüft, siehe oben).
         Gibt True, wenn einer bereitsteht. Aus mit [gehirn] vorwaermen = false."""
         if self.ohne_strom or not self.k["gehirn"].get("vorwaermen", True):
+            return False
+        if self.sitzung is not None:  # er läse den Verlauf schon jetzt, und das Neueste aus dem Chat fehlte
             return False
         claude = self.claude or finde_claude()
         if not claude or not self.dienst.lebt():
@@ -514,6 +528,8 @@ class AboHirn:
                 raise _Nochmals("ohne_effort")
             self._nachlauf("ohne Ergebnis")
             self.protokoll.schreibe("abo_fehler", rc=p.proc.returncode, grund=fehler)
+            if self.sitzung is not None and (satz := self._zweig_fehler(fehler)):
+                return ende("fehler", satz)
             if any(w in fehler.lower() for w in ("login", "log in", "not logged", "anmeld", "authenticat", "oauth", "api key")):
                 from .konfig import ZWEITKONTO, ZWEITKONTO_NAME
                 zweit = self.k["gehirn"].get("konto") == ZWEITKONTO
@@ -523,14 +539,21 @@ class AboHirn:
         if r.get("subtype") == "success" and not r.get("is_error"):
             return ende("fertig", (r.get("result") or "").strip() or (lauf.texte[-1] if lauf.texte else "Erledigt."))
         self.protokoll.schreibe("abo_fehler", rc=p.proc.returncode, grund=str(r.get("subtype")) + " " + str(r.get("result") or "")[:300])
+        if self.sitzung is not None and (satz := self._zweig_fehler(str(r.get("result") or "") + str(r.get("errors") or "") + fehler)):
+            return ende("fehler", satz)
         if "max_turns" in str(r.get("subtype")):
             return ende("grenze", "Ich habe aufgehört, weil Claude Code zu viele Schritte gebraucht hat.")
         if any(w in str(r.get("result")).lower() for w in ("limit", "usage")):
-            return ende("fehler", "Das Abo-Kontingent ist gerade aufgebraucht. Schalten Sie auf API oder warten Sie.")
+            return ende("fehler", "Das Abo-Kontingent ist gerade aufgebraucht. Warten Sie, oder sagen Sie «Schalte auf API», das kostet Guthaben.")
         grund = str(r.get("result") or r.get("subtype") or "").strip()
         if any(w in grund.lower() for w in ("login", "log in", "api key", "authenticat")):
             return ende("fehler", "Claude Code ist mit diesem Konto nicht angemeldet: " + grund[:120])
         return ende("fehler", f"Claude Code meldet: {grund[:160] or 'Fehler ohne Text'}")
+
+    @staticmethod
+    def _zweig_fehler(meldung: str) -> str:
+        from .verbinden import zweig_fehler
+        return zweig_fehler(meldung)
 
     def _erstes_bild(self) -> bytes | None:
         """Das erste Bild für die Nachricht (vorab gemacht oder jetzt), Zeit zählt als Bildschirmfotos. Setzt werkzeuge.abbild,
