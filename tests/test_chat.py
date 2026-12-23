@@ -118,9 +118,9 @@ def test_mehrere_mit_nummer_oder_namen(d):
 def test_nach_der_rueckfrage_bleibt_ein_gewoehnlicher_satz_ein_auftrag(d):
     d.liste[1].laeuft = True
     sage(d, "Verbinde dich mit dem Chat")
-    d.satz("Wie spät ist es", True)
+    d.satz("Wie hoch ist der Eiger", True)
     d.arbeit.join(3)
-    assert d.hirn.gesehen == [("Wie spät ist es", None)]
+    assert d.hirn.gesehen == [("Wie hoch ist der Eiger", None)]
     assert "Sprechtaste" in sage(d, "Morph, den zweiten", taste=False) and d.chat.sitzung is None  # ohne Taste kann es ein Video sein
     d.satz("keinen", True)
     assert d.chat._frage is None and d.chat.sitzung is None
@@ -330,7 +330,7 @@ def test_sprich_zettel_bild(chat):
 def test_auftrag_geht_den_gewoehnlichen_weg_ohne_countdown_und_persistent(chat, monkeypatch):
     d = chat
     gesehen = []
-    monkeypatch.setattr(type(d), "_an_hirn", lambda self, text, m=None: gesehen.append((text, self.nur_karte(), self._auftrag_mit_taste, self._einmal_persistent)) or Ergebnis("fertig", "Spotify ist offen."))
+    monkeypatch.setattr(type(d), "_an_hirn", lambda self, text, m=None: gesehen.append((text, self.nur_karte(), self._auftrag_mit_taste, self._soll_dranbleiben)) or Ergebnis("fertig", "Spotify ist offen."))
     d.k["freigabe"]["countdown_nur_mit_taste"], d.immer, d._mit_taste_jetzt = False, lambda: False, True
     r = d.ruf("auftrag", text="Such so lange, bis du Spotify findest")
     assert (r.fehler, r.text) == (False, "Spotify ist offen.") and gesehen == [("Such so lange, bis du Spotify findest", True, False, False)]
@@ -375,9 +375,9 @@ def test_was_der_nutzer_sagt_geht_an_den_chat_der_zuhoert(chat):
     assert zeichen(d)[-1] == (True, "claude-code hört zu")
     d.satz("Morph, mach das Fenster klein", False)  # Weckwort: gilt Morph
     d.arbeit.join(3)
-    d.satz("Morph, wie spät ist es", True)  # auch mit Taste, wenn "Morph" davor steht
+    d.satz("Morph, wie hoch ist der Eiger", True)  # auch mit Taste, wenn "Morph" davor steht
     d.arbeit.join(3)
-    assert [t for t, _ in d.hirn.gesehen] == ["mach das Fenster klein", "Morph, wie spät ist es"] and f.is_alive()
+    assert [t for t, _ in d.hirn.gesehen] == ["mach das Fenster klein", "Morph, wie hoch ist der Eiger"] and f.is_alive()
     d.satz("Nimm Opus für Aufgabe drei", True)
     f.join(3)
     assert aus[0].text == "Der Nutzer sagt: Nimm Opus für Aufgabe drei" and len(d.hirn.gesehen) == 2 and d.k["gehirn"]["modell"] != "claude-opus-5-5"
@@ -395,9 +395,9 @@ def test_stopp_und_trennen_lassen_den_chat_nicht_haengen(chat, satz, wort):
     d.satz(satz, True)
     f.join(3)
     assert time.monotonic() - start < 1.0 and wort in aus[0].text and d.chat.tor.gespraech() == ""
-    d.satz("Wie spät ist es", True)
+    d.satz("Wie hoch ist der Eiger", True)
     d.arbeit.join(3)
-    assert d.hirn.gesehen[-1][0] == "Wie spät ist es"
+    assert d.hirn.gesehen[-1][0] == "Wie hoch ist der Eiger"
 
 
 def test_beim_beenden_ist_alles_zu(chat):
@@ -503,8 +503,8 @@ def test_hoert_der_chat_nicht_mehr_zu_macht_er_es_selbst(chat, monkeypatch):
     """War ein Fehler: Nach dem letzten Satz gingen zehn Minuten lang alle Sätze an einen Chat, der längst fertig war."""
     d = chat
     nach_einem_satz(d, monkeypatch, "idle")
-    d.satz("Wie spät ist es", True)
-    assert warte(lambda: [t for t, _ in d.hirn.gesehen] == ["Wie spät ist es"]) and d.chat.tor.gespraech() == ""
+    d.satz("Wie hoch ist der Eiger", True)
+    assert warte(lambda: [t for t, _ in d.hirn.gesehen] == ["Wie hoch ist der Eiger"]) and d.chat.tor.gespraech() == ""
     d.satz("Und das Wetter", True)
     assert warte(lambda: [t for t, _ in d.hirn.gesehen][1:] == ["Und das Wetter"])
 

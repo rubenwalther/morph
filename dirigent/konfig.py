@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -62,11 +63,16 @@ class Konfig:
         return self.werte[teil]
 
 
+# Die Fenster von Morph selbst (Konsole, Protokoll): immer gesperrt, auch mit einer älteren regeln.toml, die ein Update nie ersetzt
+EIGENE_TITEL = ("morph läuft", "morph: protokoll", "morph: log")
+
+
 def lies_regeln(pfad: Path) -> Regeln:
     roh = tomllib.loads(pfad.read_text(encoding="utf-8"))
     fehlt = [n for n in REGEL_LISTEN if not isinstance(roh.get(n), list) or not roh[n]]
     if fehlt:  # eine leere Sperrliste ist nie Absicht
         raise KonfigFehler(f"regeln.toml: fehlt oder leer: {', '.join(fehlt)}")
+    roh["gesperrte_titel"] += [t for t in EIGENE_TITEL if t not in roh["gesperrte_titel"]]
     stumm = roh.get("stumme_programme")
     return Regeln(**{n: tuple(str(x).lower() for x in roh[n]) for n in REGEL_LISTEN}, stumme_programme=tuple(str(x).lower() for x in stumm) if isinstance(stumm, list) else ())
 
@@ -130,23 +136,47 @@ def lies(wurzel: Path = WURZEL) -> Konfig:
     return Konfig(roh, lies_regeln(wurzel / "regeln.toml"))
 
 
+_MERKEN = threading.Lock()  # lesen, ändern und schreiben gehören zusammen: Umgestellt wird aus mehreren Fäden
+_ALTER_WERT = r"""(?:"[^"\n]*"|'[^'\n]*'|[^\s"'#\[{][^\s#]*)"""  # auch von Hand anders geschrieben: tempo = 1.2, modell='...'
+
+
 def merke(datei: Path, tabelle: str, schluessel: str, wert) -> bool:
     """Ändert einen Wert in einer Tabelle von einstellungen.toml, Kommentare bleiben. Fehlt die Zeile oder die ganze Tabelle
-    (ältere Datei, die ein Update nie ersetzt), wird sie angelegt."""
-    import re
-    s = datei.read_text(encoding="utf-8")
-    kopf = re.search(rf"(?m)^\[{re.escape(tabelle)}\][ \t]*(?:#.*)?$", s)  # auch mit Kommentar dahinter ("[schwarm]   # ...")
+    (ältere Datei, die ein Update nie ersetzt), wird sie angelegt. False: Die Datei liesse sich danach nicht mehr lesen, dann bleibt sie, wie sie war."""
     roh = ("true" if wert else "false") if isinstance(wert, bool) else '"' + re.sub(r'["\\\n]', "", str(wert)) + '"'
-    if not kopf:
-        datei.write_text(s.rstrip("\n") + f"\n\n[{tabelle}]\n{schluessel} = {roh}\n", encoding="utf-8")
-        return True
-    ende = re.search(r"(?m)^\[", s[kopf.end():])
-    bis = kopf.end() + (ende.start() if ende else len(s) - kopf.end())
-    teil, n = re.subn(rf'(?m)^{re.escape(schluessel)} = (?:"[^"\n]*"|true|false)', f"{schluessel} = {roh}", s[kopf.end():bis], count=1)
-    if not n:  # Zeile fehlt (ältere einstellungen.toml): direkt unter der Tabelle anlegen
-        teil = f"\n{schluessel} = {roh}" + s[kopf.end():bis]
-    datei.write_text(s[:kopf.end()] + teil + s[bis:], encoding="utf-8")
+    with _MERKEN:
+        s = datei.read_text(encoding="utf-8")
+        kopf = re.search(rf"(?m)^[ \t]*\[[ \t]*{re.escape(tabelle)}[ \t]*\][ \t]*(?:#.*)?$", s)  # auch mit Kommentar dahinter ("[schwarm]   # ...")
+        if not kopf:
+            neu = s.rstrip("\n") + f"\n\n[{tabelle}]\n{schluessel} = {roh}\n"
+        else:
+            ende = re.search(r"(?m)^(?:\[|[ \t]+\[[ \t]*[A-Za-z_])", s[kopf.end():])  # eingerückt nur mit Namen: Sonst ist es ein Teil einer Liste
+            bis = kopf.end() + (ende.start() if ende else len(s) - kopf.end())
+            teil, n = re.subn(rf"(?m)^[ \t]*{re.escape(schluessel)}[ \t]*=[ \t]*{_ALTER_WERT}", f"{schluessel} = {roh}", s[kopf.end():bis], count=1)
+            if not n:  # Zeile fehlt (ältere einstellungen.toml): direkt unter der Tabelle anlegen
+                teil = f"\n{schluessel} = {roh}" + s[kopf.end():bis]
+            neu = s[:kopf.end()] + teil + s[bis:]
+        try:
+            tomllib.loads(neu)
+        except tomllib.TOMLDecodeError:
+            return False
+        _schreibe_ganz(datei, neu)
     return True
+
+
+def _schreibe_ganz(datei: Path, text: str) -> None:
+    """Zuerst daneben, dann tauschen: Bei voller Platte oder einem Absturz mittendrin bleibt die alte Datei ganz, sonst startete er nie wieder."""
+    neben = datei.with_name(datei.name + ".neu")
+    try:
+        neben.write_text(text, encoding="utf-8")
+    except OSError:
+        neben.unlink(missing_ok=True)
+        raise
+    try:
+        os.replace(neben, datei)
+    except PermissionError:  # Windows: Ein anderes Programm hält sie gerade offen. Schreiben geht dann meist trotzdem
+        datei.write_text(text, encoding="utf-8")
+        neben.unlink(missing_ok=True)
 
 
 SPRACHEN = ("de", "en")  # Deutsch und Englisch, beide ganz: Erkennung, Ansagen, Bühne, Menü, Anweisung an Claude
@@ -182,6 +212,17 @@ def video_untertitel(k) -> bool:
     return isinstance(teil, dict) and teil.get("videomodus") is True and teil.get("video_untertitel") is not False
 
 
+AUSSEHEN = ("dunkel", "hell", "klassisch")
+
+
+def aussehen(k) -> str:
+    """[buehne] aussehen: "dunkel" (Vorgabe), "hell" oder "klassisch" (die Tafel mit Handschrift wie bis v8). Unbekanntes gilt als "dunkel"."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("buehne")
+    wert = str(teil.get("aussehen") or "").strip().lower() if isinstance(teil, dict) else ""
+    return wert if wert in AUSSEHEN else "dunkel"
+
+
 SCHIRM_WAHL = ("maus", "haupt", "links", "rechts")
 
 
@@ -215,6 +256,14 @@ def einstellungen_nur_mit_taste(k) -> bool:
     werte = k.werte if isinstance(k, Konfig) else (k or {})
     teil = werte.get("freigabe")
     return not (isinstance(teil, dict) and teil.get("einstellungen_nur_mit_taste") is False)
+
+
+def ja_ohne_taste(k) -> bool:
+    """[freigabe] ja_ohne_taste: "Morph, mach es trotzdem" gibt eine wartende Karte auch ohne Sprechtaste frei, solange am PC nichts läuft, was reden könnte (ton.py). Nie für
+    Löschen, Terminals, Installieren und Programmstarts, nie für Karten von Chats, Helfern und Vorgemerktem. Nur ein ausdrückliches true: Jemand im Zimmer könnte es auch sagen."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("freigabe")
+    return isinstance(teil, dict) and teil.get("ja_ohne_taste") is True
 
 
 def persistent(k) -> bool:

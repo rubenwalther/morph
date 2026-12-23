@@ -10,7 +10,12 @@ Protokoll). Ohne Bestätigung in FRIST_S: kein Foto, Fehler, Videomodus aus (sic
 
 Ausgeblendet wird über dieselbe Affinität wie im normalen Modus, nicht über die Deckkraft: Die Bühne ist ein durchsichtiges
 Fenster mit eigener Alpha-Ebene, und SetLayeredWindowAttributes darauf kann den Hintergrund deckend machen. So ist das Foto im
-Videomodus genau so entstanden wie jedes Foto im normalen Modus. UNGEPRÜFT UNTER WINDOWS (Affinität 0, DwmFlush, Dauer).
+Videomodus genau so entstanden wie jedes Foto im normalen Modus. Am PC gelaufen (Protokoll bis 22.12.2026): In 1103 Fotos kam jedes "unsichtbar"
+rechtzeitig, meist nach 31 ms, spätestens nach 141 ms. UNGEPRÜFT UNTER WINDOWS ist nur mit_buehne ("Prüf dich", Prüfung kopie).
+
+Umgeschaltet wird sofort, auch mitten in einem Auftrag: Läuft gerade ein Foto, wartet das Umschalten, bis es fertig ist (und
+umgekehrt), nie beides zugleich. Das Gegenstück zum Ausblenden ist mit_buehne: Für genau ein Foto ist die Bühne sichtbar, damit
+Claude seine Zeichnungen ansehen und kopieren kann (Werkzeug ausschnitt).
 """
 from __future__ import annotations
 
@@ -19,6 +24,8 @@ import threading
 import time
 
 FRIST_S = 0.3  # so lange wartet ein Foto höchstens auf "unsichtbar"
+FOTO_FRIST_S = 1.5  # so lange auf "sichtbar": Dafür malt die Seite zuerst einen Grund unter die Zeichnung
+START_S = 15.0  # so lange darf die Bühne beim Start laden
 
 
 class BuehneSichtbar(OSError):
@@ -33,8 +40,10 @@ class Vorhang:
         self.buehne, self.protokoll, self.weg, self.uhr, self.frist_s = buehne, protokoll, weg, uhr, frist_s
         self.an = False
         self.unsicher = False  # die Bühne kann gerade in Fotos sichtbar sein: Videomodus an oder sein Ende unbestätigt
-        self._sperre = threading.RLock()  # ein Foto nach dem anderen; im selben Faden verschachtelt nur einmal ausblenden
+        self._sperre = threading.RLock()  # ein Foto nach dem anderen, und nie umschalten, solange eines entsteht; im selben Faden verschachtelt nur einmal ausblenden
         self._tiefe = 0
+        self._zeigt = False  # gerade entsteht ein Foto MIT Bühne
+        self._geschaltet = 0
 
     def _schreibe(self, art: str, **felder) -> None:
         if self.protokoll is not None:
@@ -58,30 +67,50 @@ class Vorhang:
             self.unsicher = False
         return ok
 
-    def schalten(self, an: bool, frist_s: float | None = None) -> bool:
-        """Videomodus an oder aus. True, wenn die Bühne es bestätigt hat. Ohne Bestätigung beim Einschalten bleibt er aus."""
-        if an:
-            if not self._lebt():
-                self._schreibe("videomodus", an=False, grund="keine Bühne")
-                return False
-            self.unsicher, self.an = True, True  # schon vor der Antwort: ab jetzt jedes Foto nur mit Bestätigung
-            antwort = self.buehne.frage({"art": "videomodus", "an": True}, self.frist_s if frist_s is None else frist_s)
-            if not self._ok(antwort):
-                self.an = False
-                self._zurueck()
-                self._schreibe("videomodus", an=False, grund="keine Antwort" if antwort is None else str(antwort.get("grund", "abgelehnt"))[:80])
-                return False
-            self._schreibe("videomodus", an=True)
-            return True
-        self.an = False
-        ok = self._zurueck()
-        self._schreibe("videomodus", an=False, bestaetigt=ok)
-        return ok
+    def schalten(self, an: bool) -> bool:
+        """Videomodus an oder aus. True, wenn die Bühne es bestätigt hat. Ohne Bestätigung beim Einschalten bleibt er aus. Gilt sofort, auch mitten
+        in einem Auftrag: Entsteht gerade ein Foto, ist es zuerst fertig (höchstens Bruchteile einer Sekunde)."""
+        with self._sperre:
+            self._geschaltet += 1
+            if an:
+                if not self._lebt():
+                    self._schreibe("videomodus", an=False, grund="keine Bühne")
+                    return False
+                self.unsicher, self.an = True, True  # schon vor der Antwort: ab jetzt jedes Foto nur mit Bestätigung
+                antwort = self.buehne.frage({"art": "videomodus", "an": True}, self.frist_s)
+                if not self._ok(antwort):
+                    self.an = False
+                    self._zurueck()
+                    self._schreibe("videomodus", an=False, grund=self._grund(antwort))
+                    return False
+                self._schreibe("videomodus", an=True)
+                return True
+            self.an = False
+            ok = self._zurueck()
+            self._schreibe("videomodus", an=False, bestaetigt=ok)
+            return ok
+
+    def beim_start(self, frist_s: float = START_S) -> bool:
+        """Der Videomodus war gemerkt, aber die Bühne lädt noch. Bis sie antwortet, bleibt sie ausgenommen wie sonst auch, und kein Foto wartet auf
+        sie. Schaltet der Nutzer in dieser Zeit selbst, gilt das."""
+        davor = self._geschaltet
+        antwort = self.buehne.frage({"art": "videomodus", "an": False}, frist_s)  # ohne Sperre, und es ändert nichts
+        if not self._ok(antwort):
+            self._schreibe("videomodus", an=False, grund=self._grund(antwort))
+            return False
+        with self._sperre:
+            return davor == self._geschaltet and self.schalten(True)
+
+    @staticmethod
+    def _grund(antwort) -> str:
+        return "keine Antwort" if antwort is None else str(antwort.get("grund", "abgelehnt"))[:80]
 
     @contextlib.contextmanager
     def fuer_foto(self, wofuer: str = "bild"):
         """Um jedes eigene Bildschirmfoto: im Videomodus vorher ausblenden (mit Bestätigung), danach wieder einblenden."""
         with self._sperre:
+            if self._zeigt:
+                raise BuehneSichtbar("Gerade entsteht ein Bild mit Bühne, darum kein gewöhnliches.")
             if self._tiefe or not self.unsicher or not self._lebt():
                 self._tiefe += 1
                 try:
@@ -93,16 +122,17 @@ class Vorhang:
             antwort = self.buehne.frage({"art": "verbergen"}, self.frist_s)
             warte_ms = round((self.uhr() - t0) * 1000)
             if not self._ok(antwort):
-                grund = "keine Antwort" if antwort is None else str(antwort.get("grund", "abgelehnt"))[:80]
+                grund, war_an = self._grund(antwort), self.an
                 self._schreibe("videomodus_fehler", grund=grund, wofuer=wofuer, warte_ms=warte_ms)
                 self.an = False
                 self._zurueck()
                 try:
-                    self.weg(grund)
+                    if war_an:  # sonst war nur ein Foto mit Bühne nicht zu Ende bestätigt
+                        self.weg(grund)
                 except Exception as e:  # das Melden darf den Fehler nie verdecken
                     self._schreibe("videomodus_fehler", grund=f"melden: {e!r}"[:120], wofuer=wofuer)
-                raise BuehneSichtbar("Videomodus: Die Bühne hat das Ausblenden nicht bestätigt. Kein Bild gemacht, der "
-                                     "Videomodus ist jetzt aus. Bitte nochmals versuchen.")
+                raise BuehneSichtbar("Die Bühne hat das Ausblenden nicht bestätigt. Kein Bild gemacht" + (", der Videomodus ist jetzt aus" if war_an else "") +
+                                     ". Bitte nochmals versuchen.")
             if not self.an:
                 self.unsicher = False  # bestätigt ausgenommen und kein "zeigen" danach: wieder sicher
             self._tiefe += 1
@@ -114,3 +144,26 @@ class Vorhang:
                     self.buehne.sende({"art": "zeigen"})
                 self._schreibe("videomodus_blink", videomodus_blink_ms=round((self.uhr() - t0) * 1000), warte_ms=warte_ms,
                                wofuer=wofuer)
+
+    @contextlib.contextmanager
+    def mit_buehne(self, was: dict | None = None, wofuer: str = "ausschnitt"):
+        """Das Gegenstück zu fuer_foto: Für genau ein Foto ist die Bühne sichtbar, danach ist sie wieder wie vorher, auch nach einem Fehler. was: für die
+        Seite, etwa {"nrn": [...]} (buehne.js foto). Gibt ihre Antwort, mit der Lage der Zeichnungen (kasten) in echten Pixeln."""
+        with self._sperre:
+            if self._tiefe or self._zeigt:  # mitten in einem gewöhnlichen Foto wäre sie darauf zu sehen
+                raise OSError("Gerade entsteht ein anderes Bild.")
+            if not self._lebt():
+                raise OSError("Die Bühne läuft nicht, darum gibt es kein Bild der Zeichnungen.")
+            t0, self.unsicher, self._zeigt = self.uhr(), True, True  # ab hier braucht jedes gewöhnliche Foto eine Bestätigung, bis das Ende bestätigt ist
+            try:
+                antwort = self.buehne.frage({"art": "foto", "an": True, **(was or {})}, FOTO_FRIST_S)
+                if not self._ok(antwort):
+                    self._schreibe("buehne_foto_fehler", grund=self._grund(antwort), wofuer=wofuer)
+                    raise OSError(f"Die Bühne liess sich nicht fotografieren: {self._grund(antwort)}.")
+                yield antwort
+            finally:
+                self._zeigt = False
+                ok = self._ok(self.buehne.frage({"art": "foto", "an": False}, self.frist_s))
+                if ok and not self.an:
+                    self.unsicher = False
+                self._schreibe("buehne_foto", ms=round((self.uhr() - t0) * 1000), bestaetigt=ok, wofuer=wofuer)

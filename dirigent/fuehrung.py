@@ -60,10 +60,14 @@ _SELBST = re.compile(
 _DOCH_NICHT = re.compile(r"\b(?:nicht|nichts|nie|niemals|ohne|nein|kein\w*|ich|wir|wie|was|warum|wo|wenn|nochmals?|noch (?:ein)?mal|zeig\w*|erklär\w*|not|nothing|no|without|(?:don|can|won|shouldn|mustn) t|never|i|we|do you|did you|when|if|how|what|why|where|again|show|explain)\b")
 
 
+_NEIN_VORN = re.compile(r"^(?:(?:nein|nee|nei|nö|ne|no|nope|ach|doch|lieber|dann)\s+)+(?=\S)")  # "Nein mach du das", ohne Komma erkannt, ist kein "Mach du das nicht"
+
+
 def soll_selbst(text: str) -> bool:
     """Sagt der Nutzer, dass Morph es selbst tun soll?"""
     from .weiche import norm
-    return any(_SELBST.search(t) and not _DOCH_NICHT.search(t) for t in (norm(re.sub(r"[’']", " ", s)) for s in re.split(r"[,.;:!?]+", text)))
+    teile = (_NEIN_VORN.sub("", norm(re.sub(r"[’']", " ", s))) for s in re.split(r"[,.;:!?]+", text))
+    return any(_SELBST.search(t) and not _DOCH_NICHT.search(t) for t in teile)
 
 
 ERGEBNIS = {
@@ -93,11 +97,42 @@ class Fuehrung:
         self.marken, self.sende, self.mund, self.stopp, self.uhr, self.schlafe = marken, sende, mund, stopp, uhr, schlafe
         self.an = False  # läuft eine Führung? Dann handelt Morph nicht selbst (werkzeuge.py)
         self.nur_zeigen = False  # ab dem ersten Schritt für den ganzen Auftrag, auch nach `fertig`: Nur ein Satz des Nutzers hebt es auf, nie Claude
+        self.gewollt = ""  # was der Satz des Nutzers verlangt (absicht.zeigen_oder_tun): "zeigen", "tun" oder "", dann entscheidet Claude
+        self.uebergibt: dict | None = None  # "Mach du das" mitten im Zeigen: der Schritt, bei dem Morph übernimmt (uebernimm)
+        self.zuletzt = ""  # was er zuletzt zeigte, auch nach dem Auftrag: "Nein, mach du das" meint dann das
         self.wartet = False  # wartet er gerade auf den Nutzer? Dann ruht die Figur, statt zu rechnen
         self.marke = ""
+        self._schritt, self._gezeigt = {"satz": "", "form": None, "warte": "klick"}, False
         self._post: queue.Queue = queue.Queue()  # was der Nutzer währenddessen sagt
         self._satz = ""
         self._geduld, self._geduld_bis = NOCHMALS_S, 0.0  # vorher sieht er nach einem Klick daneben nicht nochmals neu hin
+
+    # -- je Auftrag ---------------------------------------------------------------------------------------------------------------------------------
+    def neuer_auftrag(self, weiter: bool) -> None:
+        """Ein neuer Satz des Nutzers ist ein neuer Auftrag, ein weiterer Durchgang eines langen nicht. Verlangt schon der Satz nur das Zeigen, klickt und tippt Morph
+        von Anfang an nichts, nicht erst ab dem ersten `fuehre`."""
+        self.ende()
+        self._leeren()
+        self.uebergibt = None
+        self.zuletzt = self.zuletzt if weiter or self.gewollt == "tun" else ""
+        self.nur_zeigen = self.nur_zeigen and weiter or self.gewollt == "zeigen"
+
+    def text(self) -> str:
+        """Für Claude, mit dem Auftrag: was das Programm am Satz schon sicher erkannt hat (werkzeuge.wissen_text)."""
+        if self.gewollt == "zeigen":
+            return "Zeigen oder tun: Er will es selbst tun. Nur zeigen, mit `fuehre`, vom jetzigen Bildschirm aus Schritt für Schritt; Klicken, Tippen und Öffnen sperrt das Programm in diesem Auftrag."
+        if self.gewollt == "tun":
+            return "Zeigen oder tun: Er will, dass Sie es tun, nicht zeigen." + (f" Zuletzt hatten Sie ihm gezeigt: «{self.zuletzt}» Meint er das, machen Sie genau dort weiter." if self.zuletzt else "")
+        return ""
+
+    def wechsle(self, wie: str, text: str) -> None:
+        """Mitten im Auftrag: "Lass mich das machen, zeig nur" gilt vor der nächsten Handlung, "Nein, mach du das", bevor der erste Schritt gezeigt ist, beim nächsten `fuehre`."""
+        if wie == "zeigen":
+            self.nur_zeigen = True
+        else:
+            self._post.put(("frage", text))
+            self.nur_zeigen = False
+        self.gewollt = wie
 
     # -- vom Ohr ----------------------------------------------------------------------------------------------------------------------------------
     def hoert(self, text: str, direkt: bool) -> bool:
@@ -120,6 +155,8 @@ class Fuehrung:
     def schritt(self, satz: str, form: dict | None, warte: str = "klick", titel: str = "") -> str:
         """Zeigt, spricht, wartet. Gibt, was Claude wissen muss. form: die Stelle in echten Pixeln, None ohne Marke."""
         self.an = self.nur_zeigen = True
+        self._schritt, self._gezeigt = {"satz": satz.strip()[:300], "form": form, "warte": warte}, False
+        self.zuletzt = self._schritt["satz"] or self.zuletzt
         if (gesagt := self._gesagt()) is not None:  # während Claude überlegte, hat der Nutzer etwas gefragt: Das geht vor
             return self._antwort(*gesagt)
         welt = self.marken.welt
@@ -127,6 +164,7 @@ class Fuehrung:
         self.marke = self.marken.setze([form], 900, fuehrt=True)[0] if form else ""
         if not form:
             self.marken.weg("fluechtig")
+        self._gezeigt = True
         self.sende({"art": "fuehrung", "marke": self.marke})
         if satz.strip():
             self._satz = satz.strip()[:300]
@@ -232,7 +270,9 @@ class Fuehrung:
     def noch_offen(self) -> str:
         """Fragte der Nutzer etwas, während Claude schon schliessen wollte? Dann zuerst das, sonst ginge der Satz still verloren."""
         gesagt = self._gesagt()
-        return self._antwort(*gesagt) if gesagt is not None and gesagt[0] == "frage" else ""
+        text = self._antwort(*gesagt) if gesagt is not None and gesagt[0] == "frage" else ""
+        self.uebergibt = None  # der letzte Schritt ist getan, da gibt es nichts mehr zu klicken
+        return text
 
     def _antwort(self, wort: str, text: str) -> str:
         if wort == "schluss":
@@ -241,8 +281,12 @@ class Fuehrung:
         if wort != "frage":
             return ERGEBNIS[wort] + SEHEN
         if soll_selbst(text):
-            self.nur_zeigen = False
-            return f"Der Nutzer sagt: \"{text.strip()[:400]}\". Er will, dass Sie es selbst tun: zuerst `fuehre` mit fertig: true, dann handeln Sie."
+            form = self.marken.form(self.marke) if self._gezeigt else self._schritt["form"]  # wo sie jetzt steht: Das Fenster kann gewandert oder die Stelle weg sein
+            self.uebergibt = {**self._schritt, "form": form, "text": text.strip()[:400]}
+            self.nur_zeigen, self.gewollt = False, "tun"
+            self.ende()
+            return (f"Der Nutzer sagt: \"{self.uebergibt['text']}\". Er will, dass Sie ab hier alles selbst tun. Die Führung ist zu Ende, kein `fuehre` mehr. Beginnen Sie genau bei dem Schritt, "
+                    f"den Sie eben zeigten (\"{self._schritt['satz']}\"), nicht von vorn.")
         return (f"Der Nutzer sagt: \"{text.strip()[:400]}\". Antworten Sie darauf im satz des nächsten `fuehre` (dieselbe Stelle oder eine bessere). Selbst handeln Sie erst, "
                 "wenn er das ausdrücklich sagt, etwa \"Mach du das\".")
 
@@ -280,3 +324,28 @@ class Fuehrung:
         self._satz, self._geduld, self._geduld_bis = "", NOCHMALS_S, 0.0
         while self._gesagt() is not None:
             pass
+
+
+_ANDERER_KLICK = re.compile(r"doppel|rechtsklick|rechte\w*\s+(?:maustaste|klick)|ziehe?n?\b|double|right[\s-]?click|drag|gedrückt halten|hold", re.I)
+
+
+def uebernimm(w, meldung: str) -> str:
+    """"Nein, mach du das": Den Schritt, der gerade markiert ist, macht das Programm gleich selbst, ohne Claude zu fragen, und Claude geht vom neuen Bild aus weiter. Nur ein
+    gewöhnlicher Klick auf eine eingekreiste Stelle; alles andere beginnt Claude genau dort. Er geht wie jeder Klick durch den Pförtner und bekommt seine Karte. w: Werkzeuge."""
+    from .werkzeuge import FalscheEingabe
+    u, w.fuehrung.uebergibt = w.fuehrung.uebergibt, None
+    if u is None:
+        return meldung
+    w.gesagt.append(u["text"])
+    form = u["form"]
+    if u["warte"] != "klick" or form is None or form.get("form") not in ("kreis", "rahmen") or _ANDERER_KLICK.search(u["satz"]):
+        return meldung
+    links, oben, rechts, unten = kasten(form)
+    try:
+        w._maus_frei()
+        ergebnis = w._klick("left_click", round((links + rechts) / 2), round((oben + unten) / 2), "", {})[0]
+    except (FalscheEingabe, OSError) as e:
+        return f"{meldung} Das Programm wollte dort gleich selbst klicken, das ging nicht: {e}"
+    w._merke_getan("left_click", {}, ergebnis)
+    return (f"Der Nutzer sagt: \"{u['text']}\". Er will, dass Sie ab hier alles selbst tun. Die Führung ist zu Ende, kein `fuehre` mehr. Den Schritt, den Sie eben zeigten (\"{u['satz']}\"), hat das Programm "
+            f"schon getan ({ergebnis}). Machen Sie im neuen Bild mit dem nächsten weiter, nichts von vorn.")

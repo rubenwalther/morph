@@ -10,6 +10,7 @@ const RASTER = 200, FELD = 144, KANTE = -8, BREIT = 256, HOCH = 214, TAU = Math.
 const FARBEN = {  // Licht, helles Licht: eine Farbe, eine Aussage, wie bisher
   mint: [[.247, .89, .8], [.81, 1, .97]], gelb: [[1, .72, .25], [1, .93, .75]], rot: [[1, .33, .35], [1, .82, .8]], grau: [[.36, .42, .5], [.82, .87, .93]],
   violett: [[.62, .47, 1], [.93, .89, 1]], gold: [[.98, .74, .24], [1, .93, .72]], mond: [[.5, .62, .88], [.87, .91, 1]],
+  tief: [[.1, .6, .96], [.7, .92, 1]],  // er denkt gründlicher als sonst: dasselbe Licht, nur tiefer
 };
 const sanft1 = (a, b, x) => { const u = Math.min(Math.max((x - a) / (b - a), 0), 1); return u * u * (3 - 2 * u); }, misch = (a, b, u) => a + (b - a) * u;
 // Bahnen für die kurzen Gesten: Er zieht sich zur Linie und fliegt sie entlang. halt: dort bleibt die Linie kurz liegen (Anfang und Ende als Punktnummer)
@@ -152,7 +153,7 @@ class DirigentMorph extends HTMLElement {
     super(); const s = this.attachShadow({ mode: 'open' }), c = this.leinwand = document.createElement('canvas');
     s.innerHTML = `<style>:host{display:block;pointer-events:none}canvas{position:absolute;left:50%;top:50%;translate:-50% -50%;transform-origin:50% 63%}
       :host([atmet]) canvas{animation:atmen 4.8s ease-in-out infinite}@keyframes atmen{50%{transform:scale(.989,1.017)}}@media (prefers-reduced-motion:reduce){canvas{animation:none!important}}</style>`; s.append(c);
-    Object.assign(this, { zeit: 0, seit: 9, laut: 0, huelle: 0, traeg: 0, pegel: 0, stufe: 0, ruhig: false, zx: 0, zy: 0, laeuft: 0, vorige: 0, name: '', soll: 'idle', wellen: 0, denkt: 0, bunt: 0, lauf: 0, blitz: 0, fliesst: false, _helfer: 0, rolle: null, gedreht: 0, g: null, gr: 1, ringe: 0, ringArt: '', faden: 0, schild: 0, zeichen: '', gemalt: '', zd: 0, fertig: 9 });
+    Object.assign(this, { zeit: 0, seit: 9, ueberlegt: -1, laut: 0, huelle: 0, traeg: 0, pegel: 0, stufe: 0, ruhig: false, zx: 0, zy: 0, laeuft: 0, vorige: 0, name: '', soll: 'idle', wellen: 0, denkt: 0, bunt: 0, lauf: 0, blitz: 0, fliesst: false, _helfer: 0, rolle: null, gedreht: 0, g: null, gr: 1, ringe: 0, ringArt: '', faden: 0, schild: 0, zeichen: '', gemalt: '', zd: 0, fertig: 9 });
     this.a = [...FARBEN.mint[0]]; this.h = [...FARBEN.mint[1]]; this.az = FARBEN.mint; this.W = new Float32Array(8); this.WV = new Float32Array(8); this.wph = [0, 1.7, 4.1]; this.stoesse = []; this.S = new Float32Array(GLIEDER * 3);
     this.f = { m: new Feder(1, .82, .46), hoch: new Feder(1, .34, .4), neig: new Feder(0, .3, .42), mx: new Feder(0, .42, .36), my: new Feder(0, .42, .36), lx: new Feder(64, .8, .5), ly: new Feder(84, .8, .5), hell: new Feder(.8, .9, .35), flach: new Feder(1.55, .9, .4), cx: new Feder(64, .9, .4), cy: new Feder(70, .9, .4), sx: new Feder(0, .62, .34), sy: new Feder(0, .62, .34), boden: new Feder(1, 1, .3), sy2: new Feder(6, .6, .38) };
     this.H = PLATZ.map(() => new Feder(0, .55, .62));
@@ -179,6 +180,7 @@ class DirigentMorph extends HTMLElement {
     if (c.width === b && c.height === h) return; c.width = b; c.height = h; c.style.width = b / dpr + 'px'; c.style.height = h / dpr + 'px'; this.je = 128 / this.gr0 / dpr; this.wach();
   }
   // -- Was er zeigt ----------------------------------------------------------------------------------------------------------------------------------
+  set ueberlegend(an) { this.ueberlegt = an ? (this.ueberlegt >= 0 ? this.ueberlegt : this.zeit) : -1; }  // vom Hauptprogramm (gerade.py)
   get zustand() { return this.soll; }
   set zustand(z) {
     if (!HOEHE[z] || z === this.soll) return; const alt = this.soll; this.soll = z; if (z === 'idle' && (alt === 'thinking' || alt === 'speaking') && !this.ruhig) this.fertig = 0;  // fertig: Der Rand leuchtet einmal auf, ein Ring läuft hinaus
@@ -242,7 +244,7 @@ class DirigentMorph extends HTMLElement {
       }
     }
     if (this.g) { this.g.t += dt * (EIL.has(da) ? 3 : 1); if (this.g.t >= this.g.s) { this.g = null; this.f.hoch.v += 1.1; this.stoss(.7, t); } }
-    if (this.rolle) { this.rolle.t += dt * (EIL.has(da) ? 2.5 : 1); if (this.rolle.t >= this.rolle.s) { this.rolle = null; this.f.hoch.v -= 2; this.stoss(.5, t); } } else if (denkt && this.seit > 5 && t - this.gedreht > 7.5) this.dreheDich();
+    if (this.rolle) { this.rolle.t += dt * (EIL.has(da) ? 2.5 : 1); if (this.rolle.t >= this.rolle.s) { this.rolle = null; this.f.hoch.v -= 2; this.stoss(.5, t); } } else if (denkt && this.ueberlegt >= 0 && t - this.ueberlegt > 5 && this.seit > 2 && t - this.gedreht > 7.5) this.dreheDich();  // nur, wenn er wirklich überlegt: nicht beim Klicken, Zeichnen oder zwischen zwei Sätzen
     const zb = this.fliesst ? 1 : 0; this.bunt = nah(this.bunt, zb, 5); if (this.bunt > .003) this.lauf += dt * (r ? 0 : this.g ? .4 : da === 'thinking' ? .16 : .06); this.blitz *= Math.exp(-dt * 6);
     let farbe = 0; for (let q = 0; q < 3; q++) { const a = this.az[0][q] - this.a[q], b = this.az[1][q] - this.h[q], s = 1 - Math.exp(-dt * 8); this.a[q] += a * s; this.h[q] += b * s; farbe += Math.abs(a) + Math.abs(b); }
     let schwingt = 0; for (let q = 0; q < 8; q++) schwingt += Math.abs(this.W[q]) + Math.abs(this.WV[q]) * .05;

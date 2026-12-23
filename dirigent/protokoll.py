@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import threading
 from pathlib import Path
+
+
+_TEXT_IM_FEHLER = re.compile(r"Unicode\w+Error\('[\w-]+', ")  # danach steht im repr der ganze Text, um den es ging
 
 
 def kuerzen(daten: dict, debug: bool = False) -> dict:
@@ -13,11 +17,18 @@ def kuerzen(daten: dict, debug: bool = False) -> dict:
     for k, v in daten.items():
         if (k in ("text", "inhalt", "antwort") or (k == "gehoert" and not debug)) and isinstance(v, str):
             aus[k + "_laenge"] = len(v)
+        elif isinstance(v, str) and (m := _TEXT_IM_FEHLER.search(v)):
+            aus[k] = f"{v[:m.start()]}{m[0]}...)"[:200]
         elif isinstance(v, str) and len(v) > 200:
             aus[k] = v[:200] + "..."
         else:
             aus[k] = v
     return aus
+
+
+def fuers_protokoll(e: BaseException) -> str:
+    """Der Grund für das Protokoll. Steht in der Meldung etwas, das der Nutzer sagte oder das am Bildschirm stand, trägt der Fehler dafür einen eigenen Satz (e.protokoll)."""
+    return getattr(e, "protokoll", "") or str(e)
 
 
 def stelle(e: BaseException) -> str:
@@ -41,5 +52,8 @@ class Protokoll:
         with self._sperre:
             self.zeilen = (self.zeilen + [zeile])[-500:]
             if self.datei:
-                with self.datei.open("a", encoding="utf-8") as f:
-                    f.write(json.dumps(zeile, ensure_ascii=False, default=str) + "\n")
+                try:
+                    with self.datei.open("a", encoding="utf-8") as f:
+                        f.write(json.dumps(zeile, ensure_ascii=False, default=str) + "\n")
+                except OSError:  # Platte voll oder die Datei ist gesperrt: Ohne Protokoll läuft er weiter, auch der Faden mit dem Notstopp
+                    pass

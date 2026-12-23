@@ -6,17 +6,18 @@ Most settings can be changed by voice or in the tray menu. Everything else is in
 
 ## Names
 
-Morph is the name of the project. "Dirigent" (German for "conductor") was the working name, and the code still uses it.
+Morph is the name of the project. "Dirigent" (German for "conductor") was the working name. The package and the data folder keep it, so that an update finds your settings and notes.
 
 | Name | What it is |
 |---|---|
 | Morph | the project, the figure and the wake word |
-| `dirigent` | the command and the Python package |
-| "Dirigent" | the desktop shortcut and the tray app |
+| "Morph" | the desktop shortcut and the tray app |
+| `morph` | the command, as in `uv run morph start`; the earlier name `dirigent` works, too |
+| `dirigent` | the Python package, and the name your keys have in the Windows Credential Manager |
 | `einstellungen.toml` | your settings (German for "settings") |
 | `regeln.toml` | the safety lists (German for "rules"): blocked windows, programs and sites, and `stumme_programme`, the programs in which [persistent mode](safety.md#persistent-mode) may click without knowing the buttons |
 | `%USERPROFILE%\morph` | the program folder |
-| `%LOCALAPPDATA%\Dirigent` | the data folder: log, cost book, tray app settings, notes, workflows, habits, corrections, text of folders read in folder mode ([details](privacy.md#files-on-your-pc)) |
+| `%LOCALAPPDATA%\Dirigent` | the data folder: log, cost book, tray app settings, notes, workflows, habits, corrections, the folders you allowed and their text ([details](privacy.md#files-on-your-pc)) |
 
 API keys are in none of these files. They are in the Windows Credential Manager.
 
@@ -34,15 +35,17 @@ API keys are in none of these files. They are in the Windows Credential Manager.
 | `weg` | `"api"` | `"api"` (pay per use), `"abo"` (Claude Code with your account) or `"lokal"` (Ollama) |
 | `konto` | `"privat"` | `"privat"` or `"second"` (a second account) |
 | `lokal_modell` | `"qwen2.5vl:3b"` | the Ollama model for `"lokal"` |
-| `modell` | `"claude-sonnet-5-5"` | or `"claude-opus-5-5"` (smarter, about twice the price), `"claude-haiku-5-5"` (very cheap, weaker), `"claude-fable-5-2"` (experimental, twice the price of Opus) |
-| `gruendlichkeit` | `"low"` | thinking effort: `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`; higher is slower and uses more of your quota or credits |
+| `modell` | `"claude-sonnet-5-5"` | or `"claude-opus-5-5"` (smarter, about twice the price), `"claude-opus-5-6"` (the newest Opus; Morph does not know its price yet and counts it on the high side), `"claude-haiku-5-5"` (very cheap, weaker), `"claude-fable-5-2"` (experimental, twice the price of Opus) |
+| `gruendlichkeit` | `"low"` | thinking effort: `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`; higher is slower and uses more of your quota or credits. This is the level for everything; "Think more" raises it only for a while ([Speed](speed.md#thinking-effort)). Simple tasks always use `"low"` |
 | `schnell` | `false` | fast mode, twice the price, Opus only |
 | `bild_nach_aktion` | `true` | sends a new screenshot right after each action |
 | `bild_tokens` | `1600` | size of the screenshots for Claude, 400 to 4784 |
-| `einfuegen_ab` | `20` | pastes text of this length or longer instead of typing it; `0` always types |
+| `einfuegen_ab` | `20` | pastes text of this length or longer instead of typing it; `0` always types, except several lines in chats and web forms, where a typed line break would send |
 | `max_runden` | `40` | most rounds per task |
 | `vorwaermen` | `true` | starts the next Claude Code process in advance |
 | `vorab_bild` | `true` | takes the first screenshot while you are still talking |
+| `vorausdenken` | `true` | Claude Code path: Claude gets the screenshot and the situation while you are still talking, [also when your sentence turns out to be a fixed command](privacy.md#while-you-speak); uses a little more of your quota and keeps a second Claude Code waiting. Needs `vorwaermen` and `vorab_bild` |
+| `mitzeichnen` | `true` | Claude Code path: shows drawings and lessons while Claude is still writing them; `false` shows them when it has finished |
 
 More: [How Morph talks to Claude](claude.md), [Speed](speed.md).
 
@@ -54,13 +57,13 @@ More: [How Morph talks to Claude](claude.md), [Speed](speed.md).
 | `je_tag` | `5.00` | per day |
 | `je_monat` | `40.00` | per month |
 
-They apply to the API, not to Claude Code ([details](claude.md#costs)). The daily and monthly limits also stop a request in persistent mode.
+They apply to the API, not to Claude Code ([details](claude.md#costs)). The daily and monthly limits also stop a task in persistent mode.
 
 ## `[tasten]`: keys
 
 | Key | Default | Meaning |
 |---|---|---|
-| `sprechen` | `"rshift"` | push-to-talk; choose another one with `uv run dirigent hotkey` |
+| `sprechen` | `"rshift"` | push-to-talk; choose another one with `uv run morph hotkey` |
 | `stopp` | `"pause"` | emergency stop; Esc twice always works too |
 
 ## `[ohr]`: listening
@@ -69,12 +72,13 @@ They apply to the API, not to Claude Code ([details](claude.md#costs)). The dail
 |---|---|---|
 | `sprache` | `"en"` | `"en"` English or `"de"` German, for everything it says and shows |
 | `immer_zuhoeren` | `true` | listens for the wake word; `false` uses only the key |
-| `modus` | `"morph"` | `"morph"`: only sentences with the wake word; `"immer"`: every sentence is a request |
+| `modus` | `"morph"` | `"morph"`: only sentences with the wake word; `"immer"`: every sentence is a task |
 | `weckwoerter` | `["morph", "dirigent"]` | the wake words, in lower case |
 | `woerter` | `""` | names the recognition should know, separated by commas |
 | `modell` | `"large-v3-turbo"` | speech model on an NVIDIA GPU |
 | `modell_cpu` | `"small"` | speech model without an NVIDIA GPU |
 | `mitschreiben` | `true` | transcribes while you speak (NVIDIA GPU only) |
+| `zweisprachig` | `true` | recognizes whole sentences in the other language (NVIDIA GPU only); set `false` if German is taken for English or the other way round |
 | `mikrofon` | `""` | part of the microphone's name; empty follows the default microphone of Windows, also when you plug in another one while Morph runs |
 
 ## `[mund]`: speaking
@@ -85,6 +89,9 @@ They apply to the API, not to Claude Code ([details](claude.md#costs)). The dail
 | `stimme` | `"de-DE-Chirp3-HD-Algenib"` | Google Chirp voice, only with a Google key; follows the language |
 | `zeichen_je_monat` | `400000` | most characters per month for the Chirp voice |
 | `piper` | `"de_DE-thorsten-high"` | Piper voice, only if Piper is installed |
+| `stimme_de` | `""` | the voice you chose for German ("Let me hear other voices"); empty: Google with a key, otherwise Piper, otherwise Windows |
+| `stimme_en` | `""` | the same for English |
+| `tempo` | `"1.0"` | how fast it speaks, from 0.65 to 1.6, in quotes; "Speak slower" and "Speak faster" change it |
 
 More: [Voices and languages](voices-and-languages.md).
 
@@ -93,12 +100,13 @@ More: [Voices and languages](voices-and-languages.md).
 | Key | Default | Meaning |
 |---|---|---|
 | `warten_s` | `120` | how long a draft waits for you, in seconds |
-| `bedenkzeit_s` | `5` | how long you can still cancel after "send it" |
-| `countdown_s` | `3` | length of the countdown with Opus |
-| `countdown_nur_mit_taste` | `true` | countdown only for requests with the push-to-talk key or typed ones |
+| `bedenkzeit_s` | `5` | how long you can still cancel after "send it" in long tasks, "always listen" and connected chats; everywhere else it goes ahead at once |
+| `countdown_s` | `3` | length of the countdown; two seconds more with Haiku. What you asked for yourself always takes one second |
+| `countdown_nur_mit_taste` | `true` | countdown only for tasks with the push-to-talk key or typed ones; `false` also lets tasks with the wake word count down, only with Opus |
+| `ja_ohne_taste` | `false` | `true`: "Morph, do it anyway" approves a waiting card without the key, while only music or nothing plays on the PC ([what remains risky](safety.md#approving-without-the-key)) |
 | `einstellungen_nur_mit_taste` | `true` | changing settings and closing windows by voice needs the push-to-talk key |
 
-Read [Safety](safety.md) before you change the last two.
+Read [Safety](safety.md) before you change the last three.
 
 ## `[schwarm]`: browser helpers
 
@@ -119,16 +127,16 @@ More: [Swarm](swarm.md).
 
 ## `[dauer]`: long tasks
 
-Experimental, see [long tasks](usage.md#programs-windows-screen) and [persistent mode](usage.md#persistent-mode). After a limit it stops and tells you what is still open.
+Experimental, see [long tasks](usage.md#long-tasks) and [persistent mode](usage.md#persistent-mode). After a limit it stops and tells you what is still open.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `immer` | `false` | `true`: persistent mode. Every request with push-to-talk or typed runs until it is done, and the three limits below do not apply. "Persistent mode on" and the tray menu change this line. |
-| `minuten` | `60` | time limit in minutes, checked between rounds (at most 480) |
+| `immer` | `false` | `true`: persistent mode. Every task with push-to-talk or typed runs until it is done, and the three limits below do not apply. "Persistent mode on" and the tray menu change this line. |
+| `minuten` | `60` | time limit in minutes, checked between passes (at most 480) |
 | `durchgaenge` | `20` | how many times it starts again (at most 100) |
 | `usd` | `5.0` | cost limit per long task for API credits, swarm helpers included; the limits under `[kosten]` apply as well |
 
-## `[ordner]`: folder mode
+## `[ordner]`: your documents
 
 Experimental and optional.
 
@@ -143,7 +151,7 @@ Your own places replace the default ones. It finds folders inside them, not the 
 wurzeln = ["~/Documents", "D:/Lectures"]
 ```
 
-More: [Folder mode](usage.md#folder-mode).
+More: [Your documents](usage.md#your-documents).
 
 ## `[verbinden]`: connect to a Claude chat
 
@@ -151,7 +159,7 @@ Experimental and optional.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `an` | `false` | `true`: Claude chats on this PC can reach Morph ([way 3](usage.md#connect-to-a-claude-chat)). `uv run dirigent connect` switches it on, `uv run dirigent connect off` switches it off. |
+| `an` | `false` | `true`: Claude chats on this PC can reach Morph ([way 3](usage.md#connect-to-a-claude-chat)). `uv run morph connect` switches it on, `uv run morph connect off` switches it off. |
 
 While it is `false`, Morph does not open anything for other programs. Connecting to a chat by voice (ways 1 and 2) works without it.
 
@@ -161,13 +169,15 @@ While it is `false`, Morph does not open anything for other programs. Connecting
 |---|---|---|
 | `zahlwoerter` | `true` | blocks windows with payment words in the title ([details](safety.md#payment-words)) |
 
-## `[buehne]`: the figure
+## `[buehne]`: the figure and the board
 
 | Key | Default | Meaning |
 |---|---|---|
 | `videomodus` | `false` | shows the figure in screen recordings |
 | `video_stumm` | `true` | no voice in video mode |
 | `video_untertitel` | `true` | shows what you said as a caption in video mode |
+| `aussehen` | `"dunkel"` | how the board, the notes and the cards look: `"dunkel"` (dark), `"hell"` (light) or `"klassisch"` (the handwritten board from before, everything else dark) |
+| `zeiger` | `true` | While Morph moves the mouse, a thin skin of its liquid lies around the pointer; it is gone as soon as you take over. `false`: never |
 
 More: [Video mode](video-mode.md).
 

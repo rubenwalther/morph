@@ -1,5 +1,5 @@
 """Probelauf am PC 21.12. 15:20: verhörte Befehle (Stoppuhr, Videomodus), ein stiller fester Befehl ("Chrome left, notepad
-right."), Videomodus ohne Hinweis stumm, Claude bediente die Uhr-App, und des Nutzers Wunsch fürs Video: auf einem gewählten
+right."), Videomodus ohne Hinweis stumm, Claude bediente die Uhr-App, und fürs Video: auf einem gewählten
 Bildschirm arbeiten (Hauptmonitor rechts, gearbeitet wird links)."""
 import queue
 import sys
@@ -107,7 +107,7 @@ def fenster(hwnd, prozess, titel, l, o, r, u, klein=False):
     return N(hwnd=hwnd, prozess=prozess, titel=titel, links=l, oben=o, rechts=r, unten=u, klein=klein)
 
 
-# des Nutzers PC: links der normale Monitor (nicht der Hauptmonitor), rechts der Ultrawide als Hauptmonitor (Ecke 0, 0)
+# Zwei Bildschirme: links der normale Monitor (nicht der Hauptmonitor), rechts der Ultrawide als Hauptmonitor (Ecke 0, 0)
 ZWEI = [{"bereich": (0, 0, 3440, 1440), "arbeit": (0, 0, 3440, 1392)},
         {"bereich": (-1920, 180, 0, 1260), "arbeit": (-1920, 180, 0, 1212)}]
 DREI = [{"bereich": (0, 0, 3440, 1440), "arbeit": (0, 0, 3440, 1392)},
@@ -153,12 +153,12 @@ def test_jeder_feste_befehl_zeigt_eine_zeile_fest(satz, tmp_path, monkeypatch, c
 def test_videomodus_an_ist_noch_zu_hoeren_dann_stumm(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
     d.fest(weiche.verstehe("Video Modus on.", lambda n: False, WECK))
-    assert d.mund.gesagt and d.mund.gesagt[-1].startswith("Videomodus an") and "stumm" in d.mund.gesagt[-1]
+    assert d.mund.gesagt and d.mund.gesagt[-1].startswith("Aufnahmen wie OBS zeigen") and "stumm" in d.mund.gesagt[-1]
     assert d.mund.stumm is True
     d.fest(weiche.verstehe("Stoppuhr an", lambda n: False, WECK))
-    assert d.mund.gezeigt and d.mund.gesagt[-1].startswith("Videomodus an")  # jetzt nur noch in der Sprechblase
+    assert d.mund.gezeigt and d.mund.gesagt[-1].startswith("Aufnahmen wie OBS zeigen")  # jetzt nur noch in der Sprechblase
     d.fest(weiche.verstehe("Videomodus aus", lambda n: False, WECK))
-    assert d.mund.stumm is False and d.mund.gesagt[-1] == "Videomodus aus."
+    assert d.mund.stumm is False and d.mund.gesagt[-1] == "Gut, Aufnahmen zeigen die Figur nicht mehr."
 
 
 def test_start_im_videomodus_sagt_warum_es_still_ist(tmp_path, monkeypatch, capsys):

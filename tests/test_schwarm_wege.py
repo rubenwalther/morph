@@ -92,7 +92,8 @@ def test_befehl_ohne_eingebaute_werkzeuge_nur_eigene():
     assert argv[argv.index("--tools") + 1] == "" and "--strict-mcp-config" in argv
     assert argv[argv.index("--allowedTools") + 1] == "mcp__helfer__oeffne_url,mcp__helfer__fertig"
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk" and argv[argv.index("--effort") + 1] == "high"
-    assert "--effort" not in cli.befehl(["claude"], "m", Path("s"), Path("m"), ["fertig"], "low")
+    niedrig = cli.befehl(["claude"], "m", Path("s"), Path("m"), ["fertig"], "low")  # bis v8 fehlte es: Dann galt die höhere Vorgabe von Claude Code
+    assert niedrig[niedrig.index("--effort") + 1] == "low" and "--effort" not in cli.befehl(["claude"], "m", Path("s"), Path("m"), ["fertig"], None)
 
 
 def post(d, daten, token=True, kopf=None):

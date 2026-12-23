@@ -72,7 +72,7 @@ def test_jeder_schluessel_hat_deutsch_und_englisch_mit_denselben_platzhaltern():
 def test_englisch_ist_englisch():
     """Kein englischer Text der Tabelle klingt deutsch (Ausnahmen: Befehle und Namen in Anführungszeichen)."""
     for schluessel, (de, en) in texte.TEXTE.items():
-        ohne = re.sub(r"«[^»]*»|'[^']*'|\{\w+\}|einstellungen\.toml|lokal_modell|uv run dirigent \w+ \w+|Dirigent", "", en)
+        ohne = re.sub(r"«[^»]*»|'[^']*'|\{\w+\}|einstellungen\.toml|lokal_modell|uv run morph \w+ \w+|Dirigent", "", en)
         assert not DEUTSCH.search(ohne), (schluessel, en)
 
 
@@ -259,7 +259,7 @@ def test_sprachregel_api():
     assert hirn.system_fuer("de") == hirn.SYSTEM
     en = hirn.system_fuer("en")
     assert en.startswith("Language: The user speaks English. Always answer in English") and en.endswith(hirn.SYSTEM)
-    assert hirn.sprachzeile("de") == [] and "Englisch" in hirn.sprachzeile("en")[0]
+    assert hirn.sprachzeile("de") == ["Antwortsprache: Deutsch"] and "Englisch" in hirn.sprachzeile("en")[0]
 
 
 def test_erste_nachricht_nennt_die_antwortsprache():
@@ -269,7 +269,7 @@ def test_erste_nachricht_nennt_die_antwortsprache():
     texte_de = h._erste_bau("Öffne den Rechner")[-1]["text"]
     texte.setze("en")
     texte_en = h._erste_bau("Open the calculator")[-1]["text"]
-    assert "Antwortsprache" not in texte_de
+    assert "Antwortsprache: Deutsch\nAuftrag: Öffne den Rechner" in texte_de
     assert "Antwortsprache: Englisch (answer in English)\nAuftrag: Open the calculator" in texte_en
 
 
@@ -286,7 +286,7 @@ def test_sprachregel_abo_und_lokal(tmp_path):
     assert "Deutsch, Sie-Form" not in lokal.SYSTEM and "Sprache seines Auftrags" in lokal.SYSTEM
     assert hirn.system_fuer("en", lokal.SYSTEM).startswith("Language: The user speaks English")
     quelle = (konfig.WURZEL / "dirigent" / "lokal.py").read_text(encoding="utf-8")
-    assert '"content": system_fuer(sprache(), SYSTEM)' in quelle
+    assert '"content": system_fuer(grundsprache(), SYSTEM)' in quelle
 
 
 # -- Stimme -------------------------------------------------------------------------------------------------------------------
@@ -328,7 +328,7 @@ def test_stumm_sagt_nichts_und_laesst_an_in_ruhe():
     assert m._post.empty() and m.an is True
     m.stumm = False
     m.sage("Hallo")
-    assert m._post.get_nowait() == (0, "Hallo", "Hallo", None)
+    assert m._post.get_nowait() == (0, "Hallo", "Hallo", None, "de")
 
 
 # -- Das Hauptprogramm auf Englisch: nichts Deutsches zu hören oder zu sehen ------------------------------------------------
@@ -404,7 +404,7 @@ def test_deutsch_bleibt_deutsch(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
     d.fest(weiche.verstehe("Nimm Opus", kennt, WECK))
     d.fest(weiche.verstehe("Stoppuhr an", kennt, WECK))
-    assert d.mund.gesagt == ["Ab jetzt denke ich mit Opus.", "Stoppuhr an. Sie läuft vom Ende Ihres Satzes bis zu meiner ersten Aktion."]
+    assert d.mund.gesagt == ["Ab jetzt denke ich mit Opus 5.5.", "Stoppuhr an. Sie läuft vom Ende Ihres Satzes bis zu meiner ersten Aktion."]
     uhr = [p for p in d.buehne.post if p.get("art") == "stoppuhr"][-1]
     assert uhr["titel"] == "Satzende bis erste Aktion"
 
@@ -441,12 +441,12 @@ def test_videomodus_schaltet_die_stimme_aus_und_wieder_an(tmp_path, monkeypatch)
     d.fest(weiche.verstehe("Videomodus an", kennt, WECK))
     # Probelauf 21.12. 15:20 ("jetzt hör ich nichts mehr"): der Satz dazu ist noch zu hören, danach ist er stumm
     assert d.mund.stumm is True and len(d.mund.gesagt) == 1 and "stumm" in d.mund.gesagt[0]
-    assert any("Videomodus an" in p.get("text", "") for p in d.buehne.post)  # und in der Sprechblase
+    assert any("Aufnahmen wie OBS zeigen" in p.get("text", "") for p in d.buehne.post)  # und in der Sprechblase
     d.mund.gesagt.clear()
     d.fest(weiche.verstehe("Stoppuhr an", kennt, WECK))
     assert d.mund.gesagt == []  # danach nicht mehr zu hören
     d.fest(weiche.verstehe("Videomodus aus", kennt, WECK))
-    assert d.mund.stumm is False and d.mund.gesagt == ["Videomodus aus."]
+    assert d.mund.stumm is False and d.mund.gesagt == [texte.T("video.aus")]
     d.fest(weiche.verstehe("Video mode on", kennt, WECK))
     d._videomodus_weg("keine Bestätigung")  # der Vorhang schaltet ab: die Stimme kommt zurück
     assert d.mund.stumm is False and d.k["mund"]["an"] is True
@@ -456,7 +456,7 @@ def test_videomodus_mit_video_stumm_false_spricht(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
     d.k.werte["buehne"]["video_stumm"] = False
     d.fest(weiche.verstehe("Videomodus an", kennt, WECK))
-    assert d.mund.stumm is False and d.mund.gesagt[-1].startswith("Videomodus an.")
+    assert d.mund.stumm is False and d.mund.gesagt[-1].startswith("Aufnahmen wie OBS zeigen")
     assert konfig.video_stumm({}) is True and konfig.video_stumm({"buehne": {"video_stumm": "nein"}}) is True
 
 
@@ -478,7 +478,7 @@ def test_karte_auf_englisch():
     assert (aktion, inhalt) == ("Click", "Button 'Senden' (sendet)")
     assert f.frage(aktion, "chrome.exe · Bank", inhalt) is False
     karte = [p for p in b.post if p.get("art") == "karte"][0]
-    assert karte["aktion"] == "Click" and karte["inhalt"] == "Button 'Senden' (sendet)"
+    assert karte["aktion"] == "Shall I click here?" and karte["inhalt"] == "Button 'Senden' (sendet)"
     assert karte["hinweis"] == "Tap the right Shift key twice: send. Escape: discard. Or hold the right Shift key and say «send»."
     assert m.gesagt[0] == "Draft ready: Click. Tap the right Shift key twice to send, Escape discards."
     texte.setze("de")
@@ -489,7 +489,7 @@ def test_karte_auf_englisch():
 def test_app_stand_und_menue_auf_englisch():
     werte = {"gehirn": {"weg": "abo", "modell": "claude-opus-5-5", "konto": "privat"},
              "ohr": {"sprache": "en", "weckwoerter": ["morph"], "immer_zuhoeren": True}, "buehne": {"videomodus": True}}
-    assert app.stand_anzeige(werte, True) == "Running: Subscription, Opus, private account, listens for Morph, video mode on"
+    assert app.stand_anzeige(werte, True) == "Running: Subscription, Opus 5.5, private account, listens for Morph, video mode on"
     werte["ohr"]["sprache"] = "de"
     assert app.stand_anzeige(werte, True) == app.stand_text(werte, True)
     for titel, befehle in app.UNTERMENUES:
@@ -568,10 +568,10 @@ def test_inhalt_der_karte_bleibt_wort_fuer_wort():
 
 def test_werkzeuge_uebersetzen_nur_aktion_und_grund():
     quelle = (konfig.WURZEL / "dirigent" / "werkzeuge.py").read_text(encoding="utf-8")
-    assert "was_k, inhalt_k = karte(was, inhalt, e.grund)" in quelle
+    assert "was_k, inhalt_k = self._kartentext(aktion, daten, lage, e, was, inhalt)" in quelle and quelle.count("return karte(") >= 6
     assert 'T("aktion.bild_inhalt", b=b, h=h)' in quelle
     haupt = (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
-    assert 'karte(aktion, "", inhalt) if not aktion.startswith("Tippen") else (karte(aktion, inhalt)[0], inhalt)' in haupt
+    assert 'karte(aktion, "", inhalt) if not was.startswith("Tippen") else (karte(aktion, inhalt)[0], inhalt)' in haupt
 
 
 @pytest.mark.parametrize("satz", BEFEHLE)

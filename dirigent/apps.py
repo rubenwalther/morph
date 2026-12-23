@@ -67,8 +67,8 @@ class Verzeichnis:
             subprocess.Popen(["explorer.exe", ziel])
         else:
             os.startfile(ziel)  # noqa: S606, nur Ziele aus dem eigenen Startmenü
-        from .texte import T
-        return True, T("apps.oeffnet", name=name)
+        from .texte import T, programmname
+        return True, T("apps.oeffnet", name=programmname(name))
 
 
 def _startmenue() -> dict[str, str]:

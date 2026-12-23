@@ -58,7 +58,7 @@ def test_wiederholt_er_den_satz_bekommt_ihn_claude(bau):  # noqa: F811
 def test_zweimal_kleiner_heisst_zweimal(bau):  # noqa: F811
     d = bau()
     sagen(d, "Denk mähr nach", "Denk mähr nach")
-    assert d.k["gehirn"]["gruendlichkeit"] == "high" and not d.claude.auftraege
+    assert d.denktiefe.gilt() == "high" and d.k["gehirn"]["gruendlichkeit"] == "low" and not d.claude.auftraege
 
 
 def test_nach_einem_ja_oder_einer_minute_fragt_er_wieder(bau):  # noqa: F811
@@ -86,7 +86,7 @@ def test_ja_genau_das_meinte_ich_ohne_taste(bau, ja):  # noqa: F811
     assert d.mund.gesagt[-1] == "Meinten Sie «Denk mehr nach»?" and d.k["gehirn"]["gruendlichkeit"] == "low"
     d.alltag.stimme_fertig()
     sagen(d, ja, taste=False)
-    assert d.k["gehirn"]["gruendlichkeit"] != "low" and not d.claude.auftraege
+    assert d.denktiefe.gilt() == "medium" and not d.claude.auftraege
 
 
 def test_nein_heisst_woertlich_gemeint(bau):  # noqa: F811

@@ -363,9 +363,11 @@ def d_mit_datei(tmp_path, monkeypatch):
     return d
 
 
-def test_ausschalten_beendet_auch_den_einmal_modus(d_mit_datei):
+def test_dranbleiben_fuer_einen_auftrag_ist_kein_persistent_modus(d_mit_datei):
     d = d_mit_datei
-    d._einmal_persistent = d._auftrag_mit_taste = True
+    d._soll_dranbleiben = d._auftrag_mit_taste = True
+    assert not d._grenzenlos() and not d.persistent()  # ohne Grenze nur als ausdrücklicher Schalter
+    d.persistent_modus(True)
     assert d._grenzenlos()
     d.persistent_modus(False)
     assert not d._grenzenlos() and d._auftrag_mit_taste

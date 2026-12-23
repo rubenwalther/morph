@@ -140,6 +140,36 @@ def _reihe(formen, breite: float, gross: float = 1.0) -> None:
         y += hoch + LUFT + 6
 
 
+class Fluss:
+    """Eine Tafel, an der Claude noch schreibt (mitzeichnen.py). Was steht, bleibt genau, wo es steht: Das Nächste kommt daneben oder in die nächste
+    Zeile, und die Tafel wächst nach rechts und unten mit, höchstens bis `feld`."""
+
+    def __init__(self, feld, titel: str = "", gross: float = 1.0, fest: bool = False):
+        self.feld, self.gross = list(feld), gross
+        self.x, self.y, self.hoch = feld[0] + 28, feld[1] + (KOPF if titel else 26), 0.0
+        breit = min(feld[0] + max(240, len(titel) * 15 + 150 if titel else 0), feld[2])
+        self.tafel = list(feld) if fest else [feld[0], feld[1], breit, self.y + 26]
+
+    def lege(self, formen: list[dict]) -> list[dict] | None:
+        """Dieselben Formen mit ihrem Platz; None, wenn sie nicht mehr lesbar dazupassen (dann ist nichts geändert)."""
+        vorher, aus = (self.x, self.y, self.hoch, self.tafel), []
+        for f in formen:
+            b, h = (v * self.gross for v in wunsch(f))
+            m = min(1.0, (self.feld[2] - self.feld[0] - 56) / b)
+            b, h = b * m, h * m
+            if self.x > self.feld[0] + 28 and self.x + b > self.feld[2] - 28:
+                self.x, self.y, self.hoch = self.feld[0] + 28, self.y + self.hoch + LUFT + POLSTER, 0.0
+            if m < 0.6 or self.y + h > self.feld[3] - 26:
+                self.x, self.y, self.hoch, self.tafel = vorher
+                return None
+            aus.append(dict(f))
+            oben = self.y + max(self.hoch - h, 0) / 2
+            _setze(aus[-1], (self.x, oben, self.x + b, oben + h))
+            self.x, self.hoch = self.x + b + LUFT + POLSTER, max(self.hoch, h)
+            self.tafel = [*self.tafel[:2], round(max(self.tafel[2], self.x - LUFT - POLSTER + 28)), round(max(self.tafel[3], self.y + self.hoch + 26))]
+        return aus
+
+
 def _auseinander(formen) -> None:
     for _ in range(40):
         ruhig = True

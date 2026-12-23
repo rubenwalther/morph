@@ -206,7 +206,7 @@ def test_morph_klickt_im_gefuehrten_modus_nie_selbst(monkeypatch):
         assert "macht der Nutzer alles selbst" in w.runde([ruf])[0]["content"]
     w.runde([at.ruf("fuehre", satz="Geschafft.", fertig=True)])  # bis v7 hob Claude die Sperre damit selbst auf
     assert "macht der Nutzer alles selbst" in w.runde([at.ruf("left_click", True, coordinate=[5, 5])])[0]["content"] and not w.haende.taten()
-    w.dauer = N(laeuft=True, ergebnisse=[1], schon_nein=lambda *a: "", gesperrt=lambda: None)
+    w.dauer = N(laeuft=True, ergebnisse=[1], weiterer_durchgang=True, schon_nein=lambda *a: "", gesperrt=lambda: None)
     w.neuer_auftrag()  # der nächste Durchgang desselben langen Auftrags
     assert w.runde([at.ruf("left_click", True, coordinate=[5, 5])])[0]["is_error"]
     w.dauer = None
@@ -214,18 +214,16 @@ def test_morph_klickt_im_gefuehrten_modus_nie_selbst(monkeypatch):
     assert "is_error" not in w.runde([at.ruf("left_click", True, coordinate=[5, 5])])[0]
 
 
-@pytest.mark.parametrize("satz, darf", [("Mach du das bitte", True), ("Wo ist denn der Knopf?", False)])
-def test_erst_ein_satz_des_nutzers_laesst_morph_wieder_handeln(satz, darf):
+def test_eine_frage_laesst_morph_nicht_handeln():
     w = Werkzeuge(at.Haende(), at.Augen(), at.Buehne(), Mund(), at.Freigabe(True), konfig.lies().regeln, Protokoll(None), at.stoppknopf())
     w.neues_bild()
     w.fuehrung.an = True
-    assert w.fuehrung.hoert(satz, True)
-    antwort = w.runde([at.ruf("fuehre", satz="Hier.", x=100, y=50, x2=160, y2=80)])[0]["content"][0]["text"]
-    assert satz in antwort and ("selbst tun: zuerst" in antwort) is darf
+    assert w.fuehrung.hoert("Wo ist denn der Knopf?", True)
+    assert "Wo ist denn der Knopf?" in w.runde([at.ruf("fuehre", satz="Hier.", x=100, y=50, x2=160, y2=80)])[0]["content"][0]["text"]
     klick = at.ruf("left_click", True, coordinate=[5, 5])
     assert w.runde([klick])[0]["is_error"]  # solange die Führung noch offen ist, nie
     w.runde([at.ruf("fuehre", satz="Gut.", fertig=True)])
-    assert bool(w.runde([klick])[0].get("is_error")) is not darf
+    assert w.runde([klick])[0]["is_error"] and not w.haende.taten()
 
 
 def test_maus_bewegen_ist_im_gefuehrten_modus_kein_stopp(monkeypatch):

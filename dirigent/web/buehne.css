@@ -1,135 +1,166 @@
-@font-face{font-family:"Morph Hand";src:url({{HAND_EXT}}) format("woff2");unicode-range:U+0100-02BA,U+1E00-1EFF,U+20A0-20AB,U+20AD-20C0,U+2C60-2C7F}
-@font-face{font-family:"Morph Hand";src:url({{HAND}}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215}
+/* Die Bühne: flach und neutral, die Grautöne der Claude-App. Farbe steht nur dort, wo sie etwas heisst: Mint arbeitet, Gelb wartet
+   auf den Nutzer, Rot geht nicht, Magenta gehört ihm. Es gibt keinen Verlauf, keinen Glanz und kein Weichzeichnen dahinter: Das
+   Fenster kann nicht sehen, was unter ihm liegt, und auf einem Laptop kostet es zu viel.
+   Dunkel ist die Vorgabe. Am Wurzelelement stellt data-tafel="hell" alles um und data-tafel="klassisch" nur die Tafel: Die sieht dann aus
+   wie bis v8. Die Schriften stehen am Schluss dieser Datei. */
 :root{
-  /* Farben & Material: getoentes Graphit-Glas ohne backdrop-filter, passend zu Morph */
-  --flaeche:linear-gradient(162deg,rgba(49,60,76,.87),rgba(35,44,57,.89) 52%,rgba(27,34,46,.91));
-  --glanz:
-    radial-gradient(115% 75% at 14% 0%,rgba(212,236,255,.17),rgba(143,216,255,.04) 44%,transparent 70%),
-    linear-gradient(180deg,rgba(235,245,255,.08),rgba(235,245,255,0) 38%,rgba(7,11,17,.14) 100%);
-  --innen:rgba(10,14,21,.44);
-  --tinte:#e6edf5;
-  --matt:#b8c4d4;
-  --inaktiv:#6c7888;
-  --rand:rgba(214,232,252,.22);
-  --rand-oben:rgba(235,246,255,.38);
-  --rand-pille:rgba(220,238,255,.30);
-  --rand-innen:rgba(214,232,252,.11);
-  --kontrast:rgba(8,12,18,.32);
-  --glanz-kante:rgba(235,246,255,.24);
-  --brechung:rgba(6,10,16,.28);
-  --zunge:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='28' viewBox='0 0 12 28'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='rgb(35,44,57)' stop-opacity='.89'/%3E%3Cstop offset='.88' stop-color='rgb(35,44,57)' stop-opacity='.89'/%3E%3Cstop offset='1' stop-color='rgb(35,44,57)' stop-opacity='.78'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(8,12,18)' stroke-opacity='.32' stroke-width='2.4'/%3E%3Cpath d='M12 0h-.5C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28H12Z' fill='url(%23g)'/%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(214,232,252)' stroke-opacity='.24' stroke-width='1'/%3E%3C/svg%3E");
-  --zunge-rot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='28' viewBox='0 0 12 28'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='rgb(35,44,57)' stop-opacity='.89'/%3E%3Cstop offset='.88' stop-color='rgb(35,44,57)' stop-opacity='.89'/%3E%3Cstop offset='1' stop-color='rgb(35,44,57)' stop-opacity='.78'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(8,12,18)' stroke-opacity='.32' stroke-width='2.4'/%3E%3Cpath d='M12 0h-.5C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28H12Z' fill='url(%23g)'/%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(255,75,92)' stroke-opacity='.56' stroke-width='1'/%3E%3C/svg%3E");
+  --grund:#1f1f1f;                       /* grosse Flächen: Tafel, Merkzettel, Stoppuhr */
+  --grund-hoch:#303030;                  /* was darüber schwebt: Karte, Satz, kurze Antwort, Hinweise */
+  --vertieft:rgba(0,0,0,.2);
+  --tinte:rgba(255,255,255,.93);
+  --matt:rgba(255,255,255,.57);
+  --kreis:rgba(255,255,255,.34);         /* leere Kreise, Achsen, was nur angedeutet ist */
+  --haar:rgba(255,255,255,.08);
+  --kante:rgba(255,255,255,.12);
+  --raster:rgba(255,255,255,.055);
+  --taste:rgba(255,255,255,.1);
 
-  /* Semantik */
-  --mint:#3fe3cc;
-  --mint-rahmen:rgba(63,227,204,.84);
-  --tafel-kontrast:rgba(9,18,22,.46);
-  --bern:#ffb23f;
-  --blau:#7dbcff;
-  --bern-schein:rgba(255,178,63,.34);
-  --rot:#ff4b5c;
-  --rot-rand:rgba(255,75,92,.56);
-  --rot-text:#ffd0d5;
+  --mint:#5fd9c6;
+  --bern:#f5b83d;
+  --blau:#85b7ff;
+  --rot:#ff7d7a;
+  --rot-text:#ffb3b0;
+  --grau:#d6d6d6;
+  --gelb:#f5b83d;                        /* als Fläche, darauf steht --auf-gelb */
+  --auf-gelb:#2b1d00;
+  --auf-mint:#06231f;
+  --auf-rot:#2a0504;
   --nutzer:#ff4fd8;
   --nutzer-rand:rgba(255,79,216,.52);
+  --haken:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.9 8.3 7.1 10.5 11.2 5.9' fill='none' stroke='%231f1f1f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
-  /* Abstaende (strikt 4 / 8 / 12 / 16 / 24) */
-  --sp-4:4px;
-  --sp-8:8px;
-  --sp-12:12px;
-  --sp-16:16px;
-  --sp-24:24px;
-  --pad-flaeche:var(--sp-16);
-  --pad-hud:var(--sp-12);
-  --pad-pille:var(--sp-4) var(--sp-12);
-  --nah:var(--sp-12);
-  --weg:calc(var(--nah) + var(--sp-8));
+  --schatten:0 0 0 .75px var(--kante),0 1px 2px rgba(0,0,0,.22),0 12px 36px rgba(0,0,0,.3);
+  --schatten-klein:0 0 0 .75px var(--kante),0 1px 2px rgba(0,0,0,.2),0 6px 18px rgba(0,0,0,.22);
+  --schatten-gross:0 0 0 .75px var(--kante),0 2px 4px rgba(0,0,0,.14),0 24px 60px rgba(0,0,0,.3);
 
-  /* Radien & Rahmen */
-  --r-flaeche:16px;
-  --r-innen:8px;
-  --r-pille:999px;
-  --linie:1px solid var(--rand);
-  --linie-innen:1px solid var(--rand-innen);
+  --sans:"Morph Sans","Segoe UI Variable","Segoe UI",system-ui,sans-serif;  /* Inter (OFL), eingebettet, mit Griechisch und kleinen Ziffern */
+  --mono:"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
+  --hand:var(--sans);
 
-  /* Schatten: Glanzkante + Brechung + Kontrastrand + 2 Ebenen */
-  --schatten:
-    inset 0 1px 0 var(--glanz-kante),
-    inset 0 -1px 0 var(--brechung),
-    0 0 0 1px var(--kontrast),
-    0 2px 4px rgba(8,12,18,.30),
-    0 12px 28px rgba(8,12,18,.18);
-  --schatten-klein:
-    inset 0 1px 0 var(--glanz-kante),
-    inset 0 -1px 0 var(--brechung),
-    0 0 0 1px var(--kontrast),
-    0 1px 3px rgba(8,12,18,.28),
-    0 6px 16px rgba(8,12,18,.14);
-
-  /* Typografie: 4 Groessen, Zeilenhoehen auf 4er-Raster, 2 Gewichte */
-  --sans:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;
-  --mono:"Cascadia Mono",Consolas,monospace;
-  --hand:"Morph Hand","Segoe Print","Segoe UI Symbol",cursive;  /* Patrick Hand (OFL), eingebettet; griechische Buchstaben aus Windows */
-  --w-normal:400;
-  --w-halb:600;
-  --fs-label:12px; --lh-label:16px;
-  --fs-klein:13px; --lh-klein:20px;
-  --fs-text:15px;  --lh-text:20px;
-  --fs-zahl:28px;  --lh-zahl:32px;
-
-  /* Bewegung: Federkurve ein (240 ms), weich & schneller aus (140 ms) */
   --feder:cubic-bezier(.34,1.3,.64,1);
   --weich:cubic-bezier(.2,.8,.2,1);
   --t-ein:240ms;
   --t-ein-op:200ms;
   --t-aus:140ms;
 }
+:root[data-tafel="hell"]{
+  --grund:#fff;
+  --grund-hoch:#fff;
+  --vertieft:rgba(0,0,0,.035);
+  --tinte:rgba(0,0,0,.9);
+  --matt:rgba(0,0,0,.6);
+  --kreis:rgba(0,0,0,.32);
+  --haar:rgba(0,0,0,.08);
+  --kante:rgba(0,0,0,.13);
+  --raster:rgba(0,0,0,.05);
+  --taste:rgba(0,0,0,.055);
+  --mint:#0c7f6e;
+  --bern:#a45f00;
+  --blau:#1f63cc;
+  --rot:#c93636;
+  --rot-text:#b02a2a;
+  --grau:#565656;
+  --gelb:#eea31b;
+  --auf-mint:#fff;
+  --auf-rot:#fff;
+  --haken:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.9 8.3 7.1 10.5 11.2 5.9' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --schatten:0 0 0 .75px var(--kante),0 1px 2px rgba(0,0,0,.06),0 12px 36px rgba(0,0,0,.16);
+  --schatten-klein:0 0 0 .75px var(--kante),0 1px 2px rgba(0,0,0,.05),0 6px 18px rgba(0,0,0,.12);
+  --schatten-gross:0 0 0 .75px var(--kante),0 2px 4px rgba(0,0,0,.05),0 24px 60px rgba(0,0,0,.18);
+}
 
 html,body{
   margin:0;height:100%;overflow:hidden;background:transparent;color:var(--tinte);
-  font:var(--w-normal) var(--fs-text)/var(--lh-text) var(--sans);
-  font-variant-numeric:tabular-nums;
+  font:400 14px/20px var(--sans);  /* Ziffern gleicher Breite nur, wo gezählt wird: Sonst bekommen auch Bindestrich und Leerzeichen Lücken */
   cursor:default;user-select:none;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
 }
 
-/* Gemeinsames Material: alle Glas-Elemente */
-#blase,#karte,#stoppuhr,.chip,.schild,#arbeitsschild{
-  background:var(--glanz),var(--flaeche);
-  border:var(--linie);
-  border-top-color:var(--rand-oben);
-  box-sizing:border-box;
-}
-
-/* Zeichnungen auf der Tafel: kraeftiger Kontrastrand fuer Hell & Dunkel */
-#tafel{position:fixed;inset:0;z-index:1;width:100%;height:100%;overflow:visible}
-#tafel .k{fill:none;stroke:var(--tafel-kontrast);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
-#tafel .s{fill:none;stroke:var(--mint);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
-#tafel .r{fill:none;stroke:var(--nutzer);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+/* == Tafel ================================================================================================================ */
+#tafel{position:fixed;inset:0;z-index:1;width:100%;height:100%;overflow:visible;color:var(--mint)}
 #tafel g{transition:opacity var(--t-aus) var(--weich)}
-#tafel text{font-family:var(--hand);fill:var(--tinte);white-space:pre}
-/* Das Brett liegt als eigenes Element unter der Tinte: weicher Schatten, Punktraster, und beim Schreiben wird es nie neu gemalt */
+#tafel text{font-family:var(--hand);font-weight:400;letter-spacing:-.008em;fill:var(--tinte);white-space:pre}
+/* Das Brett liegt als eigenes Element unter der Tinte: beim Schreiben wird es nie neu gemalt. Es ist deckend, damit nichts durchscheint */
 .brett{
-  position:fixed;z-index:1;box-sizing:border-box;pointer-events:none;border-radius:20px;border:1px solid var(--rand);
-  background:radial-gradient(circle,rgba(255,255,255,.075) 1px,transparent 1.5px) 12px 12px/24px 24px,rgba(29,30,34,.96);
-  box-shadow:0 0 0 .5px rgba(0,0,0,.4),0 2px 6px rgba(0,0,0,.16),0 24px 64px rgba(0,0,0,.34);
+  position:fixed;z-index:1;box-sizing:border-box;pointer-events:none;border-radius:20px;box-shadow:var(--schatten-gross);
+  background:linear-gradient(var(--raster) 1px,transparent 1px) 50% 14px/28px 28px,linear-gradient(90deg,var(--raster) 1px,transparent 1px) 50% 14px/28px 28px,var(--grund);
   transition:opacity 220ms var(--weich),scale 220ms var(--weich),translate 260ms var(--weich);
 }
-/* wie weit die Erklärung ist */
-.brett .schritte{position:absolute;right:20px;top:20px;display:flex;gap:7px}
-.brett .schritte i{width:7px;height:7px;border-radius:9px;background:rgba(255,255,255,.2);transition:background 260ms var(--weich),width 320ms var(--feder)}
-.brett .schritte i.vorbei{background:rgba(63,227,204,.55)}
-.brett .schritte i.jetzt{background:var(--mint);width:20px}
 .brett.weg{opacity:0;scale:.985}
 .brett.lektion.weg{scale:1;translate:-40px 0}  /* umblättern */
 .brett.fremd{display:none}
-#tafel .duenn{stroke-width:2;stroke:var(--matt)}
-#tafel .s.bezug{stroke-width:1.5;opacity:.85} #tafel .k.bezug{stroke-width:4} #tafel .ziel{fill:currentColor;stroke:rgb(29,30,34);stroke-width:2}  /* Bezugslinie vom Wort zu seinem Teil, mit Punkt am Ende */
-#tafel .klein{fill:var(--matt)}
-#tafel .hof{paint-order:stroke;stroke:rgb(29,30,34);stroke-width:5px;stroke-linejoin:round}  /* Zahlen und Namen bleiben auf einer Linie lesbar */
-#tafel .t-gelb{fill:var(--bern)} #tafel .t-blau{fill:var(--blau)} #tafel .t-mint{fill:var(--mint)}
-#tafel .marke.blau{fill:rgba(125,188,255,.18);stroke:var(--blau)}
-#tafel .marke.mint{fill:rgba(63,227,204,.18);stroke:var(--mint)}
+/* wie weit die Erklärung ist */
+.brett .schritte{position:absolute;right:20px;top:20px;display:flex;gap:7px}
+.brett .schritte i{width:6px;height:6px;border-radius:9px;background:var(--kreis);opacity:.55;transition:background 260ms var(--weich),opacity 260ms var(--weich),width 320ms var(--feder)}
+.brett .schritte i.vorbei{background:var(--matt);opacity:1}
+.brett .schritte i.jetzt{background:var(--tinte);opacity:1;width:18px}
+
+/* Striche: .k ist der Rand darunter, .s die Tinte. Auf dem Brett braucht es keinen Rand */
+#tafel .k{fill:none;stroke:transparent;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
+#tafel .s{fill:none;stroke:var(--mint);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+#tafel .r{fill:none;stroke:var(--nutzer);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+/* Direkt auf einem Fenster: immer die hellen Farben mit dunklem Rand, damit man sie auf Weiss und auf Dunkel sieht */
+#tafel :is(.frei,.zeiger){--mint:#5fd9c6;--bern:#f5b83d;--blau:#85b7ff;--rot:#ff7d7a;--grau:#e4e4e4}
+#tafel :is(.frei,.zeiger,.nutzer) .k{stroke:rgba(0,0,0,.42)}
+#tafel :is(.frei,.zeiger) .s{stroke-width:3}
+
+#tafel .titel{fill:var(--tinte);font-weight:500;letter-spacing:-.022em}
+#tafel .klein,#tafel .matt,#tafel .c-matt{fill:var(--matt)}
+#tafel .hof{paint-order:stroke;stroke:var(--grund);stroke-width:5px;stroke-linejoin:round}  /* Zahlen und Namen bleiben auf einer Linie lesbar */
+#tafel .dunkel{fill:var(--grund)}
+#tafel .emoji{font-family:"Segoe UI Emoji","Noto Color Emoji",sans-serif}
+#tafel .code{font-family:"Cascadia Code","Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;font-variant-ligatures:none;letter-spacing:0}
+#tafel .t-gelb,#tafel .c-gelb{fill:var(--bern)} #tafel .t-blau,#tafel .c-blau{fill:var(--blau)} #tafel .t-mint,#tafel .c-mint{fill:var(--mint)}
+
+#tafel .duenn{stroke-width:1.5;stroke:var(--matt)}
+#tafel .fein{stroke-width:1.6;stroke:var(--tinte)}
+#tafel .faden{fill:none;stroke:var(--kreis);stroke-width:2;stroke-dasharray:2 8;stroke-linecap:round}
+#tafel .gestrichelt{stroke-dasharray:7 9}
+#tafel .k.gestrichelt{display:none}
+#tafel .haar{fill:none;stroke:var(--haar);stroke-width:1}
+#tafel .haar.kraeftig{stroke:var(--kreis);stroke-width:1.5}
+#tafel .weg-linie.s{stroke:var(--matt);stroke-width:2.2}
+#tafel .s.bezug{stroke-width:1.25;opacity:.8} #tafel .k.bezug{stroke-width:4} #tafel .ziel{fill:currentColor;stroke:var(--grund);stroke-width:2}  /* Bezugslinie vom Wort zu seinem Teil, mit Punkt am Ende */
+
+#tafel .marke{fill:rgba(245,184,61,.2);stroke:var(--bern);stroke-width:2}
+#tafel .marke.blau{fill:rgba(110,165,255,.18);stroke:var(--blau)}
+#tafel .marke.mint{fill:rgba(60,190,170,.18);stroke:var(--mint)}
+#tafel .marke.rand{fill:rgba(245,184,61,.1);stroke-width:2.25}
+#tafel .punkt{fill:var(--bern)}
+#tafel .gehoben{transition:opacity 220ms var(--weich)} #tafel .gehoben.weg{opacity:0}
+#tafel .gehoben.ring .s{stroke:var(--bern);stroke-width:3}
+
+#tafel .grund{fill:currentColor;fill-opacity:.12;stroke:none}
+#tafel .grund.kraeftig{fill-opacity:.2}
+#tafel .flaeche{fill:var(--tinte);fill-opacity:.055}  /* Code liegt auf einer ruhigen Fläche statt in einem Kasten */
+#tafel .balken{fill:currentColor;fill-opacity:.82}
+#tafel .scheibe{fill:currentColor}
+#tafel .halo{fill:currentColor;fill-opacity:.18}
+#tafel .ring{fill:none;stroke:currentColor}
+
+#tafel .f-mint{color:var(--mint)} #tafel .f-gelb{color:var(--bern)} #tafel .f-rot{color:var(--rot)} #tafel .f-blau{color:var(--blau)} #tafel .f-weiss{color:var(--grau)}
+#tafel .f-mint .bunt{fill:var(--mint)}
+#tafel .f-gelb .s{stroke:var(--bern)} #tafel .f-gelb .bunt{fill:var(--bern)}
+#tafel .f-rot .s{stroke:var(--rot)} #tafel .f-rot .bunt{fill:var(--rot-text)}
+#tafel .f-blau .s{stroke:var(--blau)} #tafel .f-blau .bunt{fill:var(--blau)}
+#tafel .f-weiss .s{stroke:var(--grau)} #tafel .f-weiss .bunt{fill:var(--tinte)}
+
+#tafel g.lektion{transition:opacity 420ms var(--weich),translate 260ms var(--weich)}
+#tafel g.ruht{opacity:.42}
+#tafel g.lektion.weg{translate:-40px 0;transition-duration:240ms}
+#tafel g.weg,#tafel g.kommt{opacity:0}
+#tafel g.fremd,.schild.fremd{display:none}
+
+/* Klassisch: die Tafel wie bis v8, mit Handschrift, Punkten, kräftigeren Strichen und einem Strich unter dem Titel (tafel.js, klassisch). Alles andere bleibt dunkel */
+:root[data-tafel="klassisch"] :is(#tafel,.brett){
+  --hand:"Morph Hand","Morph Sans","Segoe UI Symbol",cursive;--grund:#1d1e22;--tinte:#eceef2;--matt:#a9aeb8;--kreis:rgba(255,255,255,.28);--haar:rgba(255,255,255,.1);
+  --mint:#3fe3cc;--bern:#ffb23f;--blau:#7dbcff;--rot:#ff4b5c;--rot-text:#ffd0d5;--grau:#dfe4ec;
+}
+:root[data-tafel="klassisch"] .brett{background:radial-gradient(circle,rgba(255,255,255,.085) 1px,transparent 1.5px) 12px 12px/24px 24px,var(--grund)}
+:root[data-tafel="klassisch"] .brett .schritte i.vorbei{background:rgba(63,227,204,.55)} :root[data-tafel="klassisch"] .brett .schritte i.jetzt{background:var(--mint)}
+:root[data-tafel="klassisch"] #tafel text{letter-spacing:0} :root[data-tafel="klassisch"] #tafel .titel{font-weight:400;fill:#fff}
+:root[data-tafel="klassisch"] #tafel .s{stroke-width:3.5} :root[data-tafel="klassisch"] #tafel .strich{stroke-width:2.4;stroke-opacity:.8}
+:root[data-tafel="klassisch"] #tafel .fein{stroke:var(--mint);stroke-width:2.2} :root[data-tafel="klassisch"] #tafel .duenn{stroke-width:2} :root[data-tafel="klassisch"] #tafel .s.bezug{stroke-width:1.5}
 
 /* Stiftspitze und Lichtspur: über der Tafel, kein Hindernis für die Sprechblase */
 #spitze{
@@ -138,87 +169,79 @@ html,body{
   transition:opacity 180ms var(--weich);will-change:transform;
 }
 #spitze.an{opacity:1;transition-duration:60ms}
-#spur{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible}
-#spur{color:var(--mint)} #spur.gelb{color:var(--bern)} #spur.rot{color:var(--rot)}
+#spur{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible;color:var(--mint)}
+#spur.gelb{color:var(--gelb)} #spur.rot{color:var(--rot)}
 
-/* Sprechblase: die Wörter kommen nacheinander, wie gesprochen */
-#blase span{animation:wort 240ms var(--weich) both}
-@keyframes wort{from{opacity:0}}
-#tafel .marke{fill:rgba(255,178,63,.2);stroke:var(--bern);stroke-width:2}
-#tafel .punkt{fill:var(--bern)}
-#tafel .gehoben{transition:opacity 220ms var(--weich)} #tafel .gehoben.weg{opacity:0}
-#tafel .gehoben.ring .s{stroke:var(--bern);stroke-width:3}
-#tafel .titel{fill:#fff}
-#tafel .dunkel{fill:#1d1e22}
-#tafel .emoji{font-family:"Segoe UI Emoji","Noto Color Emoji",sans-serif}
-#tafel .fein{stroke-width:2.2}
-#tafel .strich{stroke-width:2.4;stroke:var(--mint);stroke-opacity:.8}
-#tafel .faden{fill:none;stroke:rgba(255,255,255,.26);stroke-width:2;stroke-dasharray:2 8;stroke-linecap:round}
-#tafel .gestrichelt{stroke-dasharray:7 9}
-#tafel .k.gestrichelt{display:none}
-#tafel .code{font-family:"Cascadia Code","Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;font-variant-ligatures:none}
-#tafel .matt,#tafel .c-matt{fill:var(--matt)} #tafel .c-gelb{fill:var(--bern)} #tafel .c-mint{fill:var(--mint)} #tafel .c-blau{fill:var(--blau)}
-#tafel .marke.rand{fill:rgba(255,178,63,.1);stroke-width:2.5}
-#tafel g.lektion{transition:opacity 420ms var(--weich),translate 260ms var(--weich)}
-#tafel g.ruht{opacity:.42}
-#tafel g.lektion.weg{translate:-40px 0;transition-duration:240ms}
-#tafel .haar{fill:none;stroke:rgba(255,255,255,.1);stroke-width:1}
-#tafel .haar.kraeftig{stroke:rgba(63,227,204,.45);stroke-width:1.5}
-#tafel .weg-linie.s{stroke:#aeb6c2;stroke-width:2.6}
-#tafel{color:var(--mint)}
-#tafel .f-mint{color:var(--mint)} #tafel .f-gelb{color:var(--bern)} #tafel .f-rot{color:var(--rot)} #tafel .f-blau{color:var(--blau)} #tafel .f-weiss{color:#dfe4ec}
-#tafel .grund{fill:currentColor;fill-opacity:.1;stroke:none}
-#tafel .grund.kraeftig{fill-opacity:.2}
-#tafel .balken{fill:currentColor;fill-opacity:.82}
-#tafel .scheibe{fill:currentColor}
-#tafel .halo{fill:currentColor;fill-opacity:.18}
-#tafel .ring{fill:none;stroke:currentColor}
-#tafel .f-gelb .s{stroke:var(--bern)} #tafel .f-gelb .bunt{fill:var(--bern)}
-#tafel .f-rot .s{stroke:var(--rot)} #tafel .f-rot .bunt{fill:var(--rot-text)}
-#tafel .f-blau .s{stroke:var(--blau)} #tafel .f-blau .bunt{fill:var(--blau)}
-#tafel .f-weiss .s{stroke:var(--tinte)} #tafel .f-mint .bunt{fill:var(--mint)}
-#tafel g.weg,#tafel g.kommt{opacity:0}
-#tafel g.fremd,.schild.fremd{display:none}
+/* == Satz unter der Tafel und kurze Antwort =============================================================================== */
+#blase{
+  z-index:2;position:fixed;box-sizing:border-box;max-width:320px;padding:13px 18px;border-radius:16px;background:var(--grund-hoch);box-shadow:var(--schatten);
+  color:var(--tinte);font:400 15px/22px var(--sans);letter-spacing:-.006em;overflow-wrap:anywhere;text-wrap:pretty;
+  opacity:0;visibility:hidden;translate:-12px 0;transition:opacity 340ms var(--weich),visibility 0s linear 340ms;
+}
+#blase.da{opacity:1;visibility:visible;transition:opacity 180ms var(--weich),visibility 0s,translate var(--t-ein) var(--weich)}
+#blase.links,#karte.links{translate:12px 0} #blase.oben,#karte.oben{translate:0 12px} #blase.unten,#karte.unten{translate:0 0}  /* näher an die Figur; unter ihr bleibt Platz für ihre Schrift */
+#blase.rot{color:var(--rot-text)}
+/* Kurze Antwort: Ein eigener Grund wächst mit den Wörtern (figuren.js, wachse), jedes Wort wird kurz scharf. Am Schluss blendet alles aus */
+#blase>.grund{position:absolute;inset:0;z-index:-1;border-radius:16px;background:var(--grund-hoch);box-shadow:var(--schatten)}
+#blase.waechst{background:none;box-shadow:none}
+#blase span{animation:wort 380ms var(--weich) both}
+@keyframes wort{from{opacity:0;filter:blur(3px);translate:0 3px}}
+/* Im Unterricht steht der Satz als Bildunterschrift unter der Tafel. Er ist gleich ganz da, und was zu hören ist, wird hell */
+#blase.unterschrift{translate:0 0;max-width:min(640px,80vw);padding:14px 24px;font-size:17px;line-height:25px;letter-spacing:-.012em;text-align:center;text-wrap:balance}
+#blase.unterschrift span{animation-delay:0ms!important;transition:color 260ms var(--weich)}
+#blase.unterschrift.frage{box-shadow:0 0 0 1.75px var(--gelb),var(--schatten)}  /* jetzt sind Sie dran */
+#blase.spricht span{color:var(--matt)}
+#blase.spricht span.gesagt{color:inherit}
 
-/* Zeichenflaeche & Aufnahme-Rand */
-#flaeche{
-  position:fixed;inset:0;z-index:5;display:none;background:rgba(0,0,0,.008);
-  cursor:crosshair;touch-action:none;
-  box-shadow:inset 0 0 0 2px var(--nutzer-rand);
+/* == Karte zur Freigabe =================================================================================================== */
+/* z-index: Sie steht im HTML nach der Karte der Helfer und liegt darum auch über ihr. Nichts darf Aktion, Ziel oder Tasten verdecken */
+#karte{
+  z-index:4;position:fixed;box-sizing:border-box;width:436px;max-width:calc(100vw - 32px);padding:20px 20px 18px;border-radius:18px;
+  background:var(--grund-hoch);box-shadow:var(--schatten);color:var(--tinte);
+  opacity:0;visibility:hidden;scale:.94;translate:-12px 0;transform-origin:0 50%;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),scale var(--t-aus) var(--weich);
 }
-#flaeche.an{display:block}
-#rand{
-  position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;
-  transition:opacity var(--t-ein) var(--weich);
-  box-shadow:inset 0 0 0 2px var(--nutzer-rand),inset 0 0 var(--sp-24) rgba(255,79,216,.14);
+#karte.links{transform-origin:100% 50%} #karte.oben{transform-origin:50% 100%} #karte.unten{transform-origin:50% 0}
+#karte.da{opacity:1;visibility:visible;scale:1;transition:opacity var(--t-ein-op) var(--weich),visibility 0s,scale var(--t-ein) var(--feder)}
+#karte .a{font:500 17px/24px var(--sans);letter-spacing:-.012em;overflow-wrap:anywhere}
+#karte .a::first-letter{text-transform:uppercase}
+#karte .z{margin-top:2px;font:400 13px/20px var(--sans);color:var(--matt);overflow-wrap:anywhere}
+/* Der Entwurf selbst liegt tiefer als Morphs eigene Worte: So sieht man, was von wem ist */
+#karte pre{
+  margin:16px -20px 0;padding:16px 20px;background:var(--vertieft);
+  font:400 15px/23px var(--sans);letter-spacing:-.004em;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
 }
-#rand.an{opacity:1}
-#rand.an.leise{opacity:.3}
+#karte pre.fest{font:400 13.5px/21px var(--mono);letter-spacing:0}  /* Terminal und Code */
+/* Der Hinweis als kleine Tabelle: links, was geschieht, rechts, wie es geht. Die wichtigste Taste ist gelb */
+#karte .h{margin-top:16px;display:grid;grid-template-columns:auto 1fr;column-gap:18px;row-gap:8px;font:400 13.5px/22px var(--sans);color:var(--matt)}
+#karte .h>span{display:contents}
+#karte .h .was{color:var(--tinte);font-weight:500}
+#karte .h .was::first-letter{text-transform:uppercase}
+#karte .h b{color:var(--tinte);font-weight:500}
+#karte .h .wie b{display:inline-block;padding:0 8px;border-radius:6px;background:var(--taste);font-size:12.5px;line-height:22px}
+#karte .h .erst b{background:var(--gelb);color:var(--auf-gelb)}
+#karte .h .ganz{grid-column:1/-1}
+#karte .h>span+span .ganz{margin-top:4px;font-size:13px;line-height:20px}
+#karte .h>span+span .ganz b{color:inherit;font-weight:400}
+#karte .z:empty,#karte pre:empty,#karte .h:empty{display:none}
+#karte .b{display:none}  /* früher ein Balken; jetzt läuft der Rand */
+/* Der gelbe Rand heisst: Morph wartet auf Sie. Läuft etwas von selbst ab, läuft er einmal rundherum aus (figuren.js) */
+#karte .lauf{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#karte .lauf rect{fill:none;stroke:var(--gelb);stroke-width:1.75;x:0;y:0;width:100%;height:100%;rx:18px}
+#karte.zaehlt .lauf rect{stroke-dasharray:100}
+/* Lange Entwürfe: Die Karte wird breiter und bekommt Spalten, damit die Tasten unten immer zu sehen sind */
+#karte.breit{width:620px}
+#karte.zwei{width:min(900px,calc(100vw - 230px))} #karte.zwei pre{columns:2;column-gap:36px;font-size:14px;line-height:21px}
+#karte.drei{width:min(1240px,calc(100vw - 230px))} #karte.drei pre{columns:3;column-gap:32px;font-size:13px;line-height:19px}
+#karte.zwei pre.fest,#karte.drei pre.fest{font-size:12.5px;line-height:18px}
+#karte .rest{display:none;margin:0 -20px;padding:5px 20px;background:var(--gelb);color:var(--auf-gelb);font:500 13px/20px var(--sans)}
+#karte.gekappt .rest{display:block}  /* mehr, als auf den Bildschirm passt: Dann steht da, wie viele Zeichen fehlen */
 
-/* Arbeitsrahmen: Mint-Rahmen mit beidseitigem Kontrastrand */
-#arbeit{
-  position:fixed;z-index:1;display:none;pointer-events:none;box-sizing:border-box;
-  border:2px solid var(--mint-rahmen);border-radius:var(--r-innen);
-  box-shadow:0 0 0 1px var(--kontrast),inset 0 0 0 1px var(--kontrast);
-}
-#arbeit.an{display:block}
-#arbeitsschild{
-  position:absolute;left:-1px;bottom:calc(100% + var(--sp-8));
-  padding:var(--pad-pille);border-radius:var(--r-pille);
-  border-color:var(--rand-pille);border-top-color:var(--rand-oben);
-  box-shadow:var(--schatten-klein);
-  font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);letter-spacing:.02em;
-  color:var(--tinte);white-space:nowrap;pointer-events:none;
-}
-#arbeit.innen #arbeitsschild{top:var(--sp-8);bottom:auto;left:var(--sp-8)}
-
-/* Schilder: Glas-Pille mit hellem Rim-Light und dunklem Aussenkontrast */
+/* == Hinweise ============================================================================================================= */
+/* Schilder an Marken und Zeichnungen */
 .schild{
-  position:fixed;z-index:2;
-  padding:var(--pad-pille);border-radius:var(--r-pille);
-  border-color:var(--rand-pille);border-top-color:var(--rand-oben);
-  box-shadow:var(--schatten-klein);
-  font:var(--w-halb) var(--fs-text)/var(--lh-text) var(--sans);color:var(--tinte);
+  position:fixed;z-index:2;padding:4px 10px;border-radius:9px;background:var(--grund-hoch);box-shadow:var(--schatten-klein);
+  font:500 13px/20px var(--sans);letter-spacing:-.003em;color:var(--tinte);
   white-space:nowrap;opacity:0;visibility:hidden;translate:0 4px;
   transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
 }
@@ -227,12 +250,166 @@ html,body{
   transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
 }
 
-/* Morph-Figur */
-#figur{z-index:3;position:fixed;left:0;top:0;width:120px;height:120px;margin:-60px 0 0 -60px;will-change:transform}
+/* Wo Morph gerade arbeitet: Rahmen und Reiter sind ein Stück */
+#arbeit{
+  position:fixed;z-index:1;display:none;pointer-events:none;box-sizing:border-box;
+  border:2px solid var(--mint);border-radius:0 9px 9px 9px;
+}
+#arbeit.an{display:block}
+#arbeitsschild{
+  position:absolute;left:-2px;bottom:100%;box-sizing:border-box;max-width:calc(100% + 4px);padding:2px 9px 1px;border-radius:7px 7px 0 0;background:var(--mint);color:var(--auf-mint);
+  font:500 12px/18px var(--sans);letter-spacing:-.003em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;
+}
+#arbeit.innen{border-radius:9px 9px 9px 0}  /* über dem Fenster ist kein Platz: Der Reiter sitzt unten links, dort verdeckt er weder Titel noch Adresse */
+#arbeit.innen #arbeitsschild{left:0;bottom:0;border-radius:0 8px 0 0}
 
+/* Helfer: Oben steht jeder mit dem, was er gerade tut, nebeneinander auf einer Karte. Nennt die Nachricht sein Fenster, bekommt es einen Rahmen */
+#chips{
+  z-index:4;position:fixed;top:16px;left:50%;transform:translateX(-50%);box-sizing:border-box;
+  display:flex;flex-wrap:wrap;gap:10px 8px;width:max-content;max-width:min(848px,calc(100vw - 32px));padding:12px 10px;
+  border-radius:16px;background:var(--grund-hoch);box-shadow:var(--schatten);pointer-events:none;
+  opacity:0;visibility:hidden;translate:0 -10px;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+#chips.da{
+  opacity:1;visibility:visible;translate:0 0;
+  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
+}
+.chip{box-sizing:border-box;min-width:132px;max-width:212px;padding:0 10px 0 33px;position:relative}
+.chip b{display:block;font:400 12px/16px var(--sans);color:var(--matt)}
+.chip span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin-top:1px;font:400 13.5px/18px var(--sans);letter-spacing:-.003em;color:var(--tinte)}
+.chip i{
+  position:absolute;left:10px;top:1px;width:13px;height:16px;background:var(--mint);transition:background-color 320ms var(--weich);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 14'%3E%3Cpath d='M5.5.6C6.2 2.6 10.6 6 10.6 9A5.1 4.7 0 0 1 .4 9C.4 6 4.8 2.6 5.5.6Z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+.chip.startet i,.chip.arbeitet i{animation:chippuls 2.4s ease-in-out infinite}
+.chip.wartet i{background:var(--gelb)} .chip.fehler i{background:var(--rot)} .chip.fertig i,.chip.gestoppt i{background:var(--kreis)}
+.chip.fertig span,.chip.gestoppt span{color:var(--matt)} .chip.fehler span{color:var(--rot-text)}
+@keyframes chippuls{50%{opacity:.4}}
+.helferrahmen{
+  position:fixed;z-index:1;box-sizing:border-box;pointer-events:none;border:2px solid var(--mint);border-radius:9px 9px 9px 0;
+  transition:border-color 320ms var(--weich);
+}
+.helferrahmen span{
+  position:absolute;left:0;bottom:0;box-sizing:border-box;max-width:calc(100% - 20px);padding:2px 11px 1px 9px;border-radius:0 8px 0 0;background:var(--mint);color:var(--auf-mint);
+  font:400 12.5px/20px var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color 320ms var(--weich),color 320ms var(--weich);
+}
+.helferrahmen b{font-weight:500;margin-right:7px}
+.helferrahmen.wartet{border-color:var(--gelb)} .helferrahmen.wartet span{background:var(--gelb);color:var(--auf-gelb)}
+.helferrahmen.fehler{border-color:var(--rot)} .helferrahmen.fehler span{background:var(--rot);color:var(--auf-rot)}
+.helferrahmen:is(.fertig,.gestoppt){border-color:transparent} .helferrahmen:is(.fertig,.gestoppt) span{background:var(--grund-hoch);color:var(--matt)}
+
+/* Aufnahme eines Ablaufs: oben in der Mitte, solange Morph zusieht */
+#aufnahme{
+  z-index:7;position:fixed;top:16px;left:50%;translate:-50% -10px;box-sizing:border-box;display:flex;align-items:center;gap:10px;
+  width:max-content;max-width:80vw;padding:8px 14px;border-radius:12px;background:var(--grund-hoch);box-shadow:var(--schatten);pointer-events:none;
+  color:var(--tinte);font:400 13.5px/20px var(--sans);letter-spacing:-.003em;
+  opacity:0;visibility:hidden;transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+#aufnahme.da{opacity:1;visibility:visible;translate:-50% 0;transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder)}
+#aufnahme::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--rot)}
+#aufnahme.da::before{animation:chippuls 1.8s ease-in-out infinite}
+
+/* Untertitel im Videomodus: was der Nutzer gesagt hat (21.12., viele sehen Videos ohne Ton) */
+#prompt{
+  z-index:3;position:fixed;left:50%;bottom:48px;transform:translateX(-50%);max-width:min(900px,70vw);
+  padding:12px 24px;border-radius:16px;background:var(--grund-hoch);box-shadow:var(--schatten);
+  color:var(--tinte);font:400 19px/28px var(--sans);letter-spacing:-.014em;text-align:center;text-wrap:balance;
+  pointer-events:none;opacity:0;visibility:hidden;translate:0 8px;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+#prompt.da{opacity:1;visibility:visible;translate:0 0;transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder)}
+
+/* Stoppuhr */
+#stoppuhr{
+  z-index:4;position:fixed;left:16px;top:50%;transform:translateY(-50%);box-sizing:border-box;
+  width:208px;padding:14px 16px;border-radius:16px;background:var(--grund);box-shadow:var(--schatten);pointer-events:none;
+  font:400 13px/18px var(--sans);color:var(--matt);opacity:0;visibility:hidden;translate:-6px 0;
+  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
+}
+#stoppuhr.da{
+  opacity:1;visibility:visible;translate:0 0;
+  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
+}
+#stoppuhr .t{display:flex;align-items:center;gap:8px;white-space:nowrap}
+#stoppuhr .t::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--kreis)}
+#stoppuhr.laeuft .t::before{background:var(--mint);animation:chippuls 2.4s ease-in-out infinite}
+#stoppuhr .z{margin-top:4px;font:500 28px/34px var(--sans);letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--tinte);white-space:nowrap}
+#stoppuhr.bereit .z{color:var(--matt)}
+#stoppuhr ol{margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--haar);list-style:none}
+#stoppuhr ol:empty{display:none}
+#stoppuhr li{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#stoppuhr li + li{margin-top:8px}
+#stoppuhr li span{flex:1;min-width:0;white-space:normal;overflow-wrap:break-word}
+#stoppuhr li b{flex:none;text-align:right;white-space:nowrap;font-weight:400;font-variant-numeric:tabular-nums;color:var(--tinte)}
+#stoppuhr li.nein b{color:var(--rot)}
+#stoppuhr .m{margin-top:8px;white-space:nowrap}
+#stoppuhr .m:empty{display:none}
+
+/* == Merkzettel =========================================================================================================== */
+/* Rechts oben, über alle Aufträge hinweg. Eine Fläche für alle Listen. Kreis, Punkt und Nummer stehen in derselben Spalte, der Text immer gleich weit rechts */
+#zettel{
+  position:fixed;right:16px;top:16px;z-index:1;box-sizing:border-box;width:clamp(250px,18vw,320px);max-height:84vh;display:flex;flex-direction:column;
+  border-radius:16px;background:var(--grund);box-shadow:var(--schatten);pointer-events:none;transition:opacity 220ms var(--weich),translate 300ms var(--weich);
+}
+#zettel:not(:has(.zettelkarte)){display:none}
+#zettel.aus{opacity:0;translate:28px 0}
+.zettelkarte{flex:none;box-sizing:border-box;padding:15px 18px 16px;color:var(--tinte);overflow:hidden;animation:zettel-da 360ms var(--weich) both;transition:opacity 240ms var(--weich),translate 280ms var(--weich)}
+.zettelkarte+.zettelkarte{border-top:1px solid var(--haar)}
+.zettelkarte.weg{opacity:0;translate:28px 0}
+@keyframes zettel-da{from{opacity:0;transform:translateY(-6px)}}
+.zettelkarte .kopf{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:9px}
+.zettelkarte b{font:500 14px/20px var(--sans);letter-spacing:-.006em;overflow-wrap:anywhere;min-width:0}
+.zettelkarte .kopf span{flex:none;font:400 13px/20px var(--sans);font-variant-numeric:tabular-nums;color:var(--matt)}
+.zettelkarte ol{list-style:none;margin:0;padding:0}
+.zettelkarte li{display:flex;gap:10px;padding:4px 0;font:400 14px/20px var(--sans);letter-spacing:-.004em;overflow-wrap:anywhere;text-wrap:pretty;transition:color 300ms var(--weich)}
+.zettelkarte li span{min-width:0}
+.zettelkarte .ok{color:var(--matt)}
+.zettelkarte i{flex:none;box-sizing:border-box;width:16px;height:16px;margin-top:2px;font-style:normal;text-align:center;transition:background-color 220ms var(--weich),border-color 220ms var(--weich)}
+.haken i{border:1.5px solid var(--kreis);border-radius:50%}
+.haken .ok i{border-color:var(--mint);background:var(--mint) var(--haken) center/16px no-repeat}
+.punkte i::before{content:"";display:block;width:5px;height:5px;margin:5.5px auto 0;border-radius:50%;background:var(--matt)}
+.zahlen i{height:20px;margin-top:0;font-size:13px;line-height:20px;font-variant-numeric:tabular-nums;color:var(--matt)}
+#zettel.voll li{font-size:13px;line-height:18px;padding:2.5px 0}
+#zettel.voll i{width:14px;height:14px} #zettel.voll .zahlen i{height:18px;font-size:12px;line-height:18px}
+#zettel.voll .zettelkarte{padding:12px 16px}
+#zettel.eng li{font-size:12px;line-height:16px;padding:1px 0}
+#zettel.eng i{width:12px;height:12px} #zettel.eng .zahlen i{height:16px;font-size:11px;line-height:16px} #zettel.eng .punkte i::before{margin-top:4px}
+#zettel.eng b{font-size:13px;line-height:18px}
+#zettel.eng .zettelkarte{padding:8px 14px 9px} #zettel.eng .kopf{margin-bottom:4px}
+#zettel.kurz .ok{display:none}
+#zettel.zu{overflow:hidden}
+#zettel.links{right:auto;left:16px}
+#zettel.links.aus,#zettel.links .zettelkarte.weg{translate:-28px 0}
+#zettel.durch:not(.aus){opacity:.14}
+.zettelkarte li{transition:color 300ms var(--weich),opacity 300ms var(--weich)}
+.zettelkarte:has(.dran) li:not(.dran){opacity:.42}  /* er spricht von einem Eintrag: Die anderen treten zurück, wie an der Tafel */
+
+/* == Figur ================================================================================================================ */
+#figur{z-index:3;position:fixed;left:0;top:0;width:120px;height:120px;margin:-60px 0 0 -60px;will-change:transform;--stand:#7d7d7d}
 /* Beim Schreiben und im Unterricht macht sich die Figur klein, damit man die Tafel sieht */
 #figur dirigent-blob{display:block;transition:scale 320ms var(--feder)}
 #figur.klein dirigent-blob{scale:.6}
+
+/* An der Figur steht nur Schrift, nie ein Kasten und nie ein Rand darum: was er gerade macht, darunter der Anlauf im Persistent-Modus, darüber der
+   verbundene Chat. Lesbar hält sie allein ihre Farbe, je nachdem, wie hell es darunter ist (figuren.js, unterlage): blass auf ruhigem Grund, sonst kräftig.
+   Weiss er es nicht, ist es ein mittleres Grau, das auf Weiss und auf Schwarz geht */
+#stand,#anlauf,#chatzeichen{
+  position:absolute;left:50%;pointer-events:none;white-space:nowrap;font:400 12px/16px var(--sans);letter-spacing:.002em;color:var(--stand);transition:color .3s var(--weich);
+}
+#figur[data-grund="hell"]{--stand:#262626}
+#figur[data-grund="dunkel"]{--stand:#f4f4f4}
+#figur.ruhiger-grund[data-grund="hell"]{--stand:#6b6b6b}
+#figur.ruhiger-grund[data-grund="dunkel"]{--stand:#a3a3a3}
+#stand{top:97px;width:0;height:16px}
+#stand span{position:absolute;left:0;top:0;transform:translateX(calc(-50% + var(--ruck,0px)));opacity:0;translate:0 3px;transition:opacity 360ms var(--weich),translate 360ms var(--weich)}
+#stand span.da{opacity:1;translate:0 0}
+#anlauf{top:97px;transform:translateX(calc(-50% + var(--ruck,0px)));font-variant-numeric:tabular-nums;opacity:0;transition:opacity .25s var(--weich),translate .36s var(--weich)}
+#figur.steht #anlauf{translate:0 17px}
+#chatzeichen{bottom:calc(100% - 22px);transform:translateX(calc(-50% + var(--ruck,0px)));display:flex;align-items:center;gap:6px;max-width:200px;overflow:hidden;opacity:0;transition:opacity .25s var(--weich)}
+#chatzeichen::before{content:"";flex:none;width:5px;height:5px;border-radius:50%;background:#5b9bff}
+#anlauf.da,#chatzeichen.da{opacity:1}
+#figur.klein :is(#stand,#anlauf,#chatzeichen){opacity:0;transition:opacity .2s var(--weich)}  /* an der Tafel stünden sie sonst in der Zeichnung */
 
 /* Persistent-Modus: violett statt mint, drei Funken kreisen um die Figur. Man sieht sofort, dass er ohne Grenze arbeitet */
 #figur.persistent dirigent-blob{--dg-accent:#A98BFF;--dg-accent-hi:#EFE6FF;--dg-accent-lo:#6A3FE0}
@@ -245,246 +422,33 @@ html,body{
 #glut i::before{content:"";position:absolute;left:50%;top:4px;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:#EFE6FF;box-shadow:0 0 9px 3px rgba(169,139,255,.85),0 0 20px 6px rgba(169,139,255,.4)}
 #glut i:nth-child(2){animation-duration:6.8s;animation-direction:reverse;scale:.86}#glut i:nth-child(2)::before{width:5px;height:5px;margin-left:-2.5px}
 #glut i:nth-child(3){animation-duration:3.9s;animation-delay:-1.7s;scale:.94}#glut i:nth-child(3)::before{width:4px;height:4px;margin-left:-2px}
-#anlauf{position:absolute;left:50%;top:calc(100% - 6px);translate:-50% 0;white-space:nowrap;padding:3px 10px;border-radius:var(--r-pille);background:rgba(24,25,28,.92);border:1px solid rgba(169,139,255,.5);
-  color:#E4DAFF;font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);font-variant-numeric:tabular-nums;opacity:0;transition:opacity .25s var(--weich)}
-#anlauf.da{opacity:1}
 @keyframes kreisen{to{rotate:360deg}}
-/* Verbunden mit einem Claude-Chat: kleines Schild über der Figur (der Anlauf im Persistent-Modus steht darunter), blau: Mint, Violett, Bernstein und Rot heissen schon etwas */
-#chatzeichen{position:absolute;left:50%;bottom:calc(100% - 10px);translate:-50% 0;display:flex;align-items:center;gap:6px;max-width:200px;white-space:nowrap;padding:3px 10px;border-radius:var(--r-pille);background:rgba(24,25,28,.92);border:1px solid rgba(122,184,255,.5);
-  color:#DCEBFF;font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);opacity:0;transition:opacity .25s var(--weich)}
-#chatzeichen::before{content:"";flex:none;width:8px;height:7px;border-radius:3px 3px 3px 0;background:#7AB8FF}
-#chatzeichen.da{opacity:1}
 
-/* Schwebende Glasflaechen: Sprechblase & Entwurfskarte mit einheitlicher Zunge & Naehe */
-#blase,#karte{
-  z-index:2;position:fixed;
-  padding:var(--pad-flaeche);border-radius:var(--r-flaeche);box-shadow:var(--schatten);
-  opacity:0;visibility:hidden;scale:.84;  /* wächst aus Morph heraus und schlüpft wieder hinein */
-  translate:calc(var(--weg) * -1) 0;transform-origin:0 50%;
-  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich),scale var(--t-aus) var(--weich);
+/* == Zeichenfläche und Rand beim Zuhören ================================================================================== */
+#flaeche{
+  position:fixed;inset:0;z-index:5;display:none;background:rgba(0,0,0,.008);
+  cursor:crosshair;touch-action:none;
+  box-shadow:inset 0 0 0 2px var(--nutzer-rand);
 }
-#blase::before,#karte::before{
-  content:"";position:absolute;left:-12px;top:50%;width:12px;height:28px;margin:-14px 0 0;
-  background:var(--zunge) 0 0/100% 100% no-repeat;pointer-events:none;
+#flaeche.an{display:block}
+#rand{
+  position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;
+  transition:opacity var(--t-ein) var(--weich);
+  box-shadow:inset 0 0 0 2px var(--nutzer-rand),inset 0 0 24px rgba(255,79,216,.14);
 }
-#blase.links,#karte.links{translate:var(--weg) 0;transform-origin:100% 50%}
-#blase.links::before,#karte.links::before{
-  left:auto;right:-12px;top:50%;bottom:auto;margin:-14px 0 0;transform:scaleX(-1);
-}
-#blase.oben,#karte.oben{translate:0 var(--weg);transform-origin:50% 100%}
-#blase.oben::before,#karte.oben::before{
-  left:50%;right:auto;top:auto;bottom:-20px;margin:0 0 0 -6px;transform:rotate(-90deg);
-}
-#blase.unten,#karte.unten{translate:0 calc(var(--weg) * -1);transform-origin:50% 0}
-#blase.unten::before,#karte.unten::before{
-  left:50%;right:auto;top:-20px;bottom:auto;margin:0 0 0 -6px;transform:rotate(90deg);
-}
-
-#blase.da,#karte.da{
-  opacity:1;visibility:visible;scale:1;translate:calc(var(--nah) * -1) 0;
-  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder),scale var(--t-ein) var(--feder);
-}
-#blase.da.links,#karte.da.links{translate:var(--nah) 0}
-#blase.da.oben,#karte.da.oben{translate:0 var(--nah)}
-#blase.da.unten,#karte.da.unten{translate:0 calc(var(--nah) * -1)}
-
-/* Im Unterricht steht der Satz als Bildunterschrift unter der Tafel, ohne Zunge */
-#blase.unterschrift{max-width:min(640px,80vw);padding:var(--sp-12) var(--sp-24);font-size:17px;line-height:24px;text-align:center;text-wrap:balance;translate:0 8px;transform-origin:50% 0}
-#blase.unterschrift.da{translate:0 0}
-#blase.unterschrift::before{display:none}
-#blase.unterschrift.frage{box-shadow:0 0 0 1.5px rgba(255,178,63,.75),var(--schatten,0 18px 50px rgba(0,0,0,.28))}  /* jetzt sind Sie dran */
-
-/* Sprechblase */
-#blase{
-  max-width:344px;
-  font:var(--w-normal) var(--fs-text)/var(--lh-text) var(--sans);color:var(--tinte);
-  overflow-wrap:anywhere;text-wrap:pretty;
-}
-#blase.rot{border-color:var(--rot-rand);border-top-color:var(--rot-rand);color:var(--rot-text)}
-#blase.rot::before{background-image:var(--zunge-rot)}
-
-/* Entwurfskarte: Standard-Glas, Bernstein nur für den Balken .b und die Tastennamen im Hinweis */
-#karte{
-  width:416px;max-width:calc(100vw - var(--sp-16) * 2);
-}
-#karte .a{font:var(--w-halb) var(--fs-text)/var(--lh-text) var(--sans);color:var(--tinte)}
-#karte .z{
-  margin-top:var(--sp-4);
-  font:var(--w-normal) var(--fs-klein)/var(--lh-klein) var(--sans);color:var(--matt);
-  overflow-wrap:anywhere;
-}
-#karte pre{
-  margin:var(--sp-12) 0 0;padding:var(--sp-12);
-  background:var(--innen);border:var(--linie-innen);border-radius:var(--r-innen);
-  box-shadow:inset 0 1px 2px rgba(6,10,16,.28);
-  font:var(--w-normal) var(--fs-text)/var(--lh-text) var(--sans);color:var(--tinte);
-  white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
-}
-#karte pre.fest{font:var(--w-normal) var(--fs-klein)/var(--lh-klein) var(--mono)}  /* Terminal und Code */
-#karte .h{
-  margin-top:var(--sp-12);
-  font:var(--w-normal) var(--fs-klein)/var(--lh-klein) var(--sans);color:var(--tinte);
-}
-#karte .h b{font-weight:var(--w-halb);color:var(--bern)}
-#karte .z:empty,#karte pre:empty,#karte .h:empty{display:none}
-#karte .b{
-  height:2px;margin-top:var(--sp-8);border-radius:var(--r-pille);
-  background:var(--bern);box-shadow:0 0 8px var(--bern-schein);
-  transform-origin:left;transform:scaleX(0);
-}
-
-/* Chips fuer Schwarm-Helfer: einheitliches Glas, Zustand ueber den Punkt */
-#chips{
-  z-index:4;position:fixed;top:var(--sp-16);left:50%;transform:translateX(-50%);
-  display:flex;flex-wrap:wrap;justify-content:center;gap:var(--sp-8);
-  max-width:calc(100vw - var(--sp-16) * 2);pointer-events:none;
-  opacity:0;visibility:hidden;translate:0 -6px;
-  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
-}
-#chips.da{
-  opacity:1;visibility:visible;translate:0 0;
-  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
-}
-.chip{
-  display:flex;align-items:center;gap:var(--sp-8);min-width:0;max-width:360px;
-  padding:var(--pad-pille);border-radius:var(--r-pille);box-shadow:var(--schatten-klein);
-  font:var(--w-normal) var(--fs-klein)/var(--lh-klein) var(--sans);white-space:nowrap;
-}
-.chip i{flex:none;width:6px;height:6px;border-radius:var(--r-pille);background:var(--inaktiv)}
-.chip b{flex:none;font-weight:var(--w-halb);color:var(--tinte)}
-.chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--matt)}
-.chip.startet i,.chip.arbeitet i{background:var(--mint);animation:chippuls 2.4s ease-in-out infinite}
-.chip.fertig i{background:var(--mint)}
-.chip.wartet i{background:var(--bern)}
-.chip.wartet span{color:var(--bern)}
-.chip.fehler i{background:var(--rot)}
-.chip.fehler span{color:var(--rot-text)}
-.chip.gestoppt{opacity:.65}
-.chip.gestoppt i{background:var(--inaktiv)}
-@keyframes chippuls{50%{opacity:.35}}
-
-/* Aufnahme eines Ablaufs: oben in der Mitte, solange Morph zusieht */
-#aufnahme{
-  z-index:7;position:fixed;top:var(--sp-16);left:50%;translate:-50% -10px;display:flex;align-items:center;gap:10px;
-  width:max-content;max-width:80vw;padding:10px 18px;border-radius:var(--r-pille);pointer-events:none;
-  background:rgba(24,25,28,.94);border:1px solid rgba(255,92,92,.55);box-shadow:var(--schatten-klein);
-  color:var(--tinte);font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);
-  opacity:0;visibility:hidden;transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
-}
-#aufnahme.da{opacity:1;visibility:visible;translate:-50% 0;transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder)}
-#aufnahme::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:#ff5c5c;animation:chippuls 1.8s ease-in-out infinite}
-
-/* Stoppuhr: ruhiges, sekundaeres Mess-HUD in gleicher Glas-Familie */
-#stoppuhr{
-  z-index:4;position:fixed;left:var(--sp-16);top:50%;transform:translateY(-50%);
-  width:208px;padding:var(--pad-hud);border-radius:var(--r-flaeche);
-  box-shadow:var(--schatten-klein);pointer-events:none;
-  opacity:0;visibility:hidden;translate:-6px 0;
-  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
-}
-#stoppuhr.da{
-  opacity:.86;visibility:visible;translate:0 0;
-  transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
-}
-#stoppuhr .t{
-  display:flex;align-items:center;gap:var(--sp-8);
-  font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);letter-spacing:.02em;
-  color:var(--matt);white-space:nowrap;
-}
-#stoppuhr .t::before{content:"";flex:none;width:6px;height:6px;border-radius:var(--r-pille);background:var(--inaktiv)}
-#stoppuhr.laeuft .t::before{background:var(--mint);animation:chippuls 2.4s ease-in-out infinite}
-#stoppuhr .z{
-  margin-top:var(--sp-4);
-  font:var(--w-halb) var(--fs-zahl)/var(--lh-zahl) var(--sans);letter-spacing:-.02em;
-  font-variant-numeric:tabular-nums;color:var(--tinte);white-space:nowrap;
-}
-#stoppuhr.bereit .z{color:var(--matt)}
-#stoppuhr ol{
-  margin:var(--sp-8) 0 0;padding:var(--sp-8) 0 0;border-top:var(--linie-innen);
-  list-style:none;font:var(--w-normal) var(--fs-label)/var(--lh-label) var(--sans);
-}
-#stoppuhr ol:empty{display:none}
-#stoppuhr li{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-8)}
-#stoppuhr li + li{margin-top:var(--sp-8)}
-#stoppuhr li span{flex:1;min-width:0;white-space:normal;overflow-wrap:break-word;color:var(--matt)}
-#stoppuhr li b{
-  flex:none;text-align:right;white-space:nowrap;
-  font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);
-  font-variant-numeric:tabular-nums;color:var(--tinte);
-}
-#stoppuhr li.nein b{color:var(--rot)}
-#stoppuhr .m{
-  margin-top:var(--sp-8);
-  font:var(--w-halb) var(--fs-label)/var(--lh-label) var(--sans);letter-spacing:.01em;
-  color:var(--matt);white-space:nowrap;
-}
-#stoppuhr .m:empty{display:none}
+#rand.an{opacity:1}
+#rand.an.leise{opacity:.3}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 
-/* == Runde 4 (21.12.): matt statt glänzend. des Nutzers Urteil: der Glanz wirkt wie altes Windows. Vorbild macOS-Mitteilungen
-   und Windows-11-Flyouts: eine ruhige, fast deckende Fläche, eine feine Haarlinie, ein weicher Schatten, kein Verlauf. == */
-:root{
-  --flaeche:rgba(30,31,35,.9);
-  --glanz:linear-gradient(transparent,transparent);
-  --innen:rgba(255,255,255,.04);
-  --tinte:#eceef2;
-  --matt:#a9aeb8;
-  --rand:rgba(255,255,255,.1);
-  --rand-oben:rgba(255,255,255,.1);
-  --rand-pille:rgba(255,255,255,.12);
-  --rand-innen:rgba(255,255,255,.07);
-  --glanz-kante:transparent;
-  --brechung:transparent;
-  --kontrast:rgba(0,0,0,.22);
-  --schatten:0 0 0 .5px var(--kontrast),0 1px 2px rgba(0,0,0,.18),0 10px 30px rgba(0,0,0,.26);
-  --schatten-klein:0 0 0 .5px var(--kontrast),0 1px 2px rgba(0,0,0,.16),0 6px 18px rgba(0,0,0,.2);
-  --fs-text:14px; --lh-text:20px;
-  --fs-label:12px; --lh-label:16px;
-  --zunge:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='28' viewBox='0 0 12 28'%3E%3Cpath d='M12 0h-.5C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28H12Z' fill='rgb(30,31,35)' fill-opacity='.9'/%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(255,255,255)' stroke-opacity='.10' stroke-width='1'/%3E%3C/svg%3E");
-  --zunge-rot:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='28' viewBox='0 0 12 28'%3E%3Cpath d='M12 0h-.5C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28H12Z' fill='rgb(30,31,35)' fill-opacity='.9'/%3E%3Cpath d='M11.5 0C11.5 6.5 8.8 9.2 5.2 11.4 2.9 12.8 2.9 15.2 5.2 16.6 8.8 18.8 11.5 21.5 11.5 28' fill='none' stroke='rgb(255,75,92)' stroke-opacity='.5' stroke-width='1'/%3E%3C/svg%3E");
-}
-#blase{max-width:320px;font-weight:var(--w-normal);letter-spacing:.005em}
-.schild,#arbeitsschild{font-weight:500;letter-spacing:.01em}
-#tafel .k{stroke:rgba(0,0,0,.28);stroke-width:6}
-#tafel .s{stroke-width:3.5}
+/* == Schriften ============================================================================================================ */
+/* Inter 4 (OFL, Inter-OFL.txt), zugeschnitten auf 400 bis 600, mit Griechisch, kleinen Ziffern und Rechenzeichen. Dieselbe Datei liegt daneben; hier steht sie als
+   Text, weil die Seite nichts nachladen darf. Patrick Hand (OFL) ist die Handschrift der klassischen Tafel, buehne.py setzt sie ein */
+@font-face{font-family:"Morph Hand";src:url({{HAND}}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215}
+@font-face{font-family:"Morph Sans";font-weight:400 600;src:url({{INTER}}) format("woff2")}
 
-/* Untertitel im Videomodus: was der Nutzer gesagt hat (21.12., viele sehen Videos ohne Ton) */
-#prompt{
-  z-index:3;position:fixed;left:50%;bottom:48px;transform:translateX(-50%);max-width:min(900px,70vw);
-  padding:var(--sp-12) var(--sp-24);border-radius:var(--r-flaeche);background:var(--flaeche);border:var(--linie);
-  box-shadow:var(--schatten);color:var(--tinte);font:500 20px/28px var(--sans);text-align:center;text-wrap:balance;
-  pointer-events:none;opacity:0;visibility:hidden;translate:0 8px;
-  transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
-}
-#prompt.da{opacity:1;visibility:visible;translate:0 0;transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder)}
-
-/* Merkzettel: rechts oben, über alle Aufträge hinweg. Abgehaktes wird durchgestrichen und tritt zurück */
-#zettel{position:fixed;right:16px;top:16px;z-index:1;width:clamp(230px,19vw,340px);max-height:84vh;display:flex;flex-direction:column;gap:12px;pointer-events:none;transition:opacity 220ms var(--weich),translate 300ms var(--weich)}
-#zettel.aus{opacity:0;translate:28px 0}
-.zettelkarte{flex:none;box-sizing:border-box;padding:12px 16px 14px;border-radius:18px;border:1px solid var(--rand);background:rgba(29,30,34,.95);color:var(--tinte);overflow:hidden;
-  box-shadow:0 0 0 .5px rgba(0,0,0,.4),0 2px 6px rgba(0,0,0,.14),0 16px 44px rgba(0,0,0,.28);animation:zettel-da 460ms var(--feder) both;transform-origin:100% 0;transition:opacity 240ms var(--weich),translate 280ms var(--weich)}
-.zettelkarte.weg{opacity:0;translate:28px 0}
-@keyframes zettel-da{from{opacity:0;transform:scale(.86) translateY(-10px)}}
-.zettelkarte .kopf{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-bottom:6px;margin-bottom:7px;background:linear-gradient(var(--bern),var(--bern)) 0 100%/100% 2px no-repeat}
-.zettelkarte b{font:400 21px/26px var(--hand);color:#fff}
-.zettelkarte .kopf span{font:500 12px/16px var(--sans);color:var(--matt);font-variant-numeric:tabular-nums}
-.zettelkarte ol{list-style:none;margin:0;padding:0}
-.zettelkarte li{display:flex;gap:10px;font:400 18px/23px var(--hand);padding:2px 0;overflow-wrap:anywhere;transition:color 300ms var(--weich)}
-.zettelkarte i{flex:none;box-sizing:border-box;font-style:normal;transition:background-color 220ms var(--weich),border-color 220ms var(--weich)}
-.haken i{width:16px;height:16px;margin-top:3px;border-radius:50%;border:2px solid var(--mint)}
-.haken .ok i{background:var(--mint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.4 5 8.7 9.4 3.7' fill='none' stroke='%231d1e22' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat}
-.punkte i{width:6px;height:6px;margin:9px 3px 0;border-radius:50%;background:var(--mint)}
-.zahlen i{min-width:16px;color:var(--mint);text-align:right}
-.zettelkarte li span{background:linear-gradient(currentColor,currentColor) 0 54%/0 1.5px no-repeat;transition:background-size 380ms var(--weich)}
-.zettelkarte .ok{color:var(--matt)}
-.zettelkarte .ok span{background-size:100% 1.5px}
-#zettel.voll li{font-size:15.5px;line-height:19px;padding:1px 0}
-#zettel.voll .haken i{width:14px;height:14px;margin-top:2px}
-#zettel.eng li{font-size:13.5px;line-height:16px;padding:0}
-#zettel.eng b{font-size:17px;line-height:21px}
-#zettel.eng .zettelkarte{padding:8px 14px 9px}
-#zettel.eng .haken i{width:12px;height:12px}
-#zettel.kurz .ok{display:none}
-#zettel.zu{overflow:hidden}
-@media (prefers-reduced-motion:reduce){#zettel,.zettelkarte,.zettelkarte *{animation:none;transition:none}}
+/* == Ein Foto mit Bühne (buehne.js foto) ================================================================================== */
+/* Nur was gezeichnet ist, auf deckendem Grund. An der hellen Linie erkennt augen.py (FOTO_LINIE), dass er wirklich auf dem Foto ist: Ihre Farbe nie ändern */
+.fotogrund,.fotolinie{position:fixed;z-index:1;box-sizing:border-box;border:solid rgb(63,227,204);pointer-events:none}
+.fotogrund{background:var(--grund)} :root[data-tafel="klassisch"] .fotogrund{background:#1d1e22} .fotolinie{z-index:99}
+body.foto>:not(#tafel,.brett,.schild,.fotogrund,.fotolinie,#zettel),body.nur>#zettel{opacity:0!important;transition:none!important}

@@ -77,8 +77,7 @@ def _los(d, satz, taste):
 def test_ein_auftrag_bleibt_von_selbst_dran_und_danach_ist_es_wieder_aus():
     d, gesehen = _d([Ergebnis("fertig", "Nicht gefunden."), Ergebnis("fertig", "Da ist es.")], an=False)
     _los(d, "Such die Rechnung, bis du sie findest", True)
-    assert len(gesehen) == 2 and "PERSISTENT-MODUS" in gesehen[0] and not d.persistent() and not konfig.persistent(d.k)
-    assert [p["an"] for p in d.buehne.post if p.get("art") == "persistent"][-1] is False
+    assert len(gesehen) == 2 and "dass Sie dranbleiben" in gesehen[0] and "PERSISTENT" not in str(gesehen) and not d.persistent() and not konfig.persistent(d.k)
     d, gesehen = _d([Ergebnis("fertig", "Nicht gefunden.")], an=False)
     _los(d, "Such die Rechnung, bis du sie findest", False)  # über das Weckwort könnte es auch ein Video gesagt haben
     assert len(gesehen) == 1 and at

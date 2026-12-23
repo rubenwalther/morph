@@ -51,7 +51,7 @@ def saetze() -> dict[str, tuple]:
                 b = verstehe(satz)
                 if b.art == "zettel" and b.teile[0] == "weg":  # "Merkzettel lesen" klingt wie "löschen": Löschen schlägt er nie selbst vor
                     continue
-                if ":" not in satz and len(satz.split()) <= WOERTER_MAX and b.art not in ("frei", "ordner", "ablauf", "oeffnen", "schliessen", "anordnen", "ordnen", "gewohnheit", "dauer", "leer", "chat", "schwarm", "raum"):
+                if ":" not in satz and len(satz.split()) <= WOERTER_MAX and b.art not in ("frei", "ordner", "ablauf", "oeffnen", "schliessen", "anordnen", "ordnen", "gewohnheit", "dauer", "leer", "chat", "schwarm", "raum", "kopie", "sofort"):
                     aus.setdefault(satz, (b.art, b.teile))
     return aus
 

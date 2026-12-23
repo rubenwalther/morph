@@ -8,7 +8,7 @@ import pytest
 import attrappen as at
 from dirigent import tafel, weiche
 from dirigent.modelle import HOECHSTENS, Modelle, beschreibe, finde, meint, nummer
-from dirigent.tafel import TafelFehler
+from dirigent.tafel import MODELL_TEILE, TafelFehler
 from dirigent.werkzeuge import FalscheEingabe
 from test_tor import bau
 
@@ -199,7 +199,7 @@ def test_zuruf_gilt_nur_fuer_ein_teil_das_es_gibt():
 
 
 def test_die_buehne_fliegt_hin_und_macht_verdeckendes_durchsichtig():
-    assert re.search(r"zoom: nrn => \{ f\.zoom = nrn\[0\] \|\| 0; lupe\(nrn\); \}", JS) and "nahe(M, nrn, dreh = this.dreh)" in JS
+    assert re.search(r"zoom: nrn => \{ f\.zoom = nrn\[0\] \|\| 0; f\.mit = nrn\.slice\(1\); lupe\(nrn\); \}", JS) and "nahe(M, nrn, dreh = this.dreh)" in JS
     assert "if (starr) return" in JS and "const M = !starr && maler()" in JS  # ohne Grafikkarte kein Flug
 
 
@@ -222,11 +222,11 @@ def test_titel_und_teile_heissen_wie_auf_der_tafel():
 
 
 def test_zu_viele_teile_sagt_er_statt_sie_wegzulassen():
-    w, teile = bau(), [{**WELLE, "text": f"Rohr {n}"} for n in range(38)]
+    w, teile = bau(), [{**WELLE, "text": f"Rohr {n}"} for n in range(MODELL_TEILE - 2)]
     w._w_zeichne([{**TRIEBWERK, "teile": teile}])
-    with pytest.raises(FalscheEingabe, match="höchstens 40"):
+    with pytest.raises(FalscheEingabe, match=f"höchstens {MODELL_TEILE}"):
         w._w_zeichne([{"form": "modell", "vorlage": "Triebwerk", "teile": [KAMMER, RAD, DUESE]}])
-    assert len(w.modelle.alle["Triebwerk"]["form"]["teile"]) == 38
+    assert len(w.modelle.alle["Triebwerk"]["form"]["teile"]) == MODELL_TEILE - 2
 
 
 def test_ein_verdorbener_eintrag_stoert_die_anderen_nicht(tmp_path):

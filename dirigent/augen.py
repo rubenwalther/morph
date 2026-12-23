@@ -8,6 +8,8 @@ import time
 from .koordinaten import BILD_TOKENS, Abbild
 from .pfoertner import IMMER_GESPERRT, gesperrt
 
+FOTO_LINIE = (63, 227, 204)  # Farbe der Linie um den Grund bei einem Foto seiner Zeichnungen (web/buehne.css .fotolinie)
+GRUND_S = 0.6  # so lange wartet er höchstens, bis dieser Grund auf dem Foto zu sehen ist
 DAUERHOST_S = 30.0  # so lange gilt ein bildschirmgrosses Fenster von TextInputHost als offener Verlauf der Zwischenablage
 
 
@@ -23,6 +25,32 @@ def schwarze_flaechen(fenster, abbild: Abbild, regeln) -> list[tuple[int, int, i
             (x0, y0), (x1, y1) = abbild.zum_bild(l, o), abbild.zum_bild(r, u)
             aus.append((max(x0 - 2, 0), max(y0 - 2, 0), x1 + 2, y1 + 2))
     return aus
+
+
+def grund_da(bgra, breite: int, hoehe: int, rand: int = 0) -> bool:
+    """Liegt die Linie um das ganze Foto? Nur dann ist auch der deckende Grund unter der Zeichnung schon gemalt, und vom Bildschirm schimmert nichts
+    durch. Geprüft wird an sieben Stellen je Seite; eine darf fehlen (ein fremdes Fenster darüber). Bei 125 oder 150 Prozent Skalierung ist die Linie an
+    ihren Rändern weich, darum zählt jedes der vier äussersten Pixel.
+    Auf die genaue Farbe ist kein Verlass: Mit einem Farbprofil oder HDR kommt sie verschoben aufs Foto. Darum gilt, was eine Linie ausmacht: rundum dieselbe
+    Farbe, mint wie FOTO_LINIE (Grün vor Blau, Rot deutlich dahinter), und gleich innerhalb davon (rand Pixel tief) eine andere. So ist auch ein türkiser
+    Hintergrund, auf dem noch gar nichts gemalt ist, keine Linie."""
+    if breite < 12 or hoehe < 12:
+        return False
+
+    def farbe(x: int, y: int) -> tuple[int, int, int]:
+        i = (y * breite + x) * 4
+        return bgra[i + 2], bgra[i + 1], bgra[i]
+
+    def gleich(a, b, weit: int) -> bool:
+        return all(abs(p - q) <= weit for p, q in zip(a, b))
+    anteile = [n / 8 for n in range(1, 8)]
+    seiten = (lambda a, i: (int(breite * a), i), lambda a, i: (int(breite * a), hoehe - 1 - i), lambda a, i: (i, int(hoehe * a)), lambda a, i: (breite - 1 - i, int(hoehe * a)))
+    aussen = [[max((farbe(*wo(a, i)) for i in range(4)), key=lambda f: f[1] - f[0]) for a in anteile] for wo in seiten]  # je Stelle das mintigste Pixel
+    linie = tuple(sorted(f[k] for seite in aussen for f in seite)[14] for k in range(3))
+    if linie[1] - linie[0] < 60 or linie[2] - linie[0] < 40 or linie[2] > linie[1] + 15 or any(sum(gleich(f, linie, 30) for f in seite) < 6 for seite in aussen):
+        return False
+    tief = min(max(rand, 5), min(breite, hoehe) // 2 - 1)
+    return all(sum(not gleich(farbe(*wo(a, tief)), linie, 40) for a in anteile) >= 5 for wo in seiten)
 
 
 def stichprobe(bgra):
@@ -52,6 +80,7 @@ class Augen:
         self.bild_tokens = BILD_TOKENS  # [gehirn] bild_tokens: kleinere Bilder, weniger Tokens und Zeit
         # Um jedes Foto (auch Vergleich und Warten auf Ruhe): im Videomodus blendet das die Bühne dafür aus (videomodus.Vorhang)
         self.vorhang = lambda wofuer="bild": contextlib.nullcontext()
+        self.vorzeigen = None  # das Gegenstück, für ein Foto MIT Bühne (videomodus.Vorhang.mit_buehne)
         # [augen] bildschirm: "maus" (wie bisher), "haupt", "links", "rechts" oder eine
         # Nummer; das Hauptprogramm setzt hier, was gerade gilt. Aufgelöst wird bei jedem Auftrag neu, über die Lage der Monitore.
         self.wahl = lambda: "maus"
@@ -106,6 +135,11 @@ class Augen:
         with self._mss.mss() as s:
             return len(self._schirme(s))
 
+    def alle(self) -> list[tuple[int, int, int, int]]:
+        """Alle Bildschirme als (links, oben, breite, hoehe) in echten Pixeln, in der Reihenfolge ihrer Nummern."""
+        with self._mss.mss() as s:
+            return [(m["left"], m["top"], m["width"], m["height"]) for m in self._schirme(s)]
+
     def zeiger_schirm(self) -> int:
         """Nummer des Bildschirms, auf dem die Maus gerade steht, ohne umzustellen (für das Bild beim Sprechen)."""
         x, y = self.hole_cursor()
@@ -142,11 +176,15 @@ class Augen:
         vorher = self.hole_fenster()
         with self._mss.mss() as s, self.vorhang(wofuer):
             roh = s.grab({"left": abbild.links, "top": abbild.oben, "width": abbild.breite, "height": abbild.hoehe})
-        nachher = self.hole_fenster()  # vorher und nachher: ein Fenster, das dazwischen auf- oder zugeht, ist sicher dabei
-        schwarz = [r for liste in (vorher, nachher) for r in schwarze_flaechen(self._ohne_dauerhost(liste, abbild), abbild, self.regeln)]
+        nachher = self.hole_fenster()
+        schwarz = self._schwarz(abbild, vorher, nachher)
         lage = fensterlage(nachher)
         merkmal = (stichprobe(roh.bgra), lage) if fensterlage(vorher) == lage else None
         return Image.frombytes("RGB", roh.size, roh.bgra, "raw", "BGRX"), schwarz, merkmal
+
+    def _schwarz(self, abbild: Abbild, vorher, nachher) -> list[tuple[int, int, int, int]]:
+        """Vorher und nachher: Ein Fenster, das dazwischen auf- oder zugeht, ist sicher dabei."""
+        return [r for liste in (vorher, nachher) for r in schwarze_flaechen(self._ohne_dauerhost(liste, abbild), abbild, self.regeln)]
 
     @staticmethod
     def _jpeg(bild) -> bytes:
@@ -174,7 +212,19 @@ class Augen:
         stift = ImageDraw.Draw(foto)
         for r in schwarz:
             stift.rectangle(r, fill="black")
+        self._sag_helligkeit(foto, a, Image)
         return self._jpeg(foto), a, merkmal
+
+    hell = None  # vom Hauptprogramm: (Abbild, Werte), nach jedem Foto
+
+    def _sag_helligkeit(self, foto, a: Abbild, Image) -> None:
+        """Wie hell es wo ist, in 16 x 9 Feldern aus dem schon geschwärzten Foto, nie das Bild selbst: Danach richtet sich die Farbe der Schrift an der Figur (web/figuren.js)."""
+        if self.hell is None:
+            return
+        try:
+            self.hell(a, list(foto.convert("L").resize((16, 9), Image.BOX).getdata()))
+        except Exception:  # nur fürs Aussehen
+            pass
 
     def unveraendert(self, nummer: int, abbild: Abbild, merkmal) -> bool:
         """Sieht der Bildschirm noch so aus wie beim vorab gemachten Bild? Gleiche Grösse, gleiche Fensterlage (Fenster,
@@ -191,16 +241,62 @@ class Augen:
         return len(jetzt) == len(probe) and bool((np.abs(jetzt - probe) > 12).mean() < 0.002)
 
     def ausschnitt(self, a: Abbild, bereich) -> bytes:
-        from PIL import Image, ImageDraw
+        from PIL import ImageDraw
         foto, schwarz, _ = self._foto(a, "zoom")
         stift = ImageDraw.Draw(foto)
         for x0, y0, x1, y1 in schwarz:
             (l, o), (r, u) = a.zum_schirm(x0, y0), a.zum_schirm(x1, y1)
             stift.rectangle((l - a.links - 3, o - a.oben - 3, r - a.links + 3, u - a.oben + 3), fill="black")
         (l, o), (r, u) = a.zum_schirm(*bereich[:2]), a.zum_schirm(*bereich[2:])
-        stueck = foto.crop((l - a.links, o - a.oben, max(r - a.links, l - a.links + 1), max(u - a.oben, o - a.oben + 1)))
+        return self._gross(foto.crop((l - a.links, o - a.oben, max(r - a.links, l - a.links + 1), max(u - a.oben, o - a.oben + 1))))
+
+    def _gross(self, stueck) -> bytes:
+        """Ein Ausschnitt für Claude: so gross, dass er ihn gut lesen kann."""
+        from PIL import Image
         faktor = min(1400 / stueck.width, 1000 / stueck.height, 4)
         return self._jpeg(stueck.resize((max(int(stueck.width * faktor), 1), max(int(stueck.height * faktor), 1)), Image.LANCZOS))
+
+    def mit_buehne(self, a: Abbild, nrn: list[str] | None = None, bereich=None, ansehen: bool = False) -> tuple[bytes, tuple[int, int], bool]:
+        """Ein Foto MIT Bühne (Werkzeug ausschnitt). nrn: genau diese Zeichnungen auf deckendem Grund, vom Bildschirm ist nichts darauf. bereich: dieser
+        Teil des Bildschirms (Bildpixel), ohne beides der ganze, jeweils mit den Zeichnungen darüber. Gesperrte Fenster sind immer schwarz.
+        Gibt (Bild, (Breite, Höhe), ob ein Teil schwarz ist): ansehen ein JPEG für Claude, sonst das Format der Zwischenablage. OSError, wenn es nicht geht."""
+        from PIL import Image, ImageDraw
+        if self.vorzeigen is None:
+            raise OSError("Ein Bild mit Zeichnungen gibt es hier nicht.")
+        vorher = self.hole_fenster()
+        with self._mss.mss() as s, self.vorzeigen({"nrn": nrn} if nrn else {}) as da:
+            if nrn:
+                l, o, r, u = da["kasten"]
+            elif bereich is not None:
+                (l, o), (r, u) = a.zum_schirm(*bereich[:2]), a.zum_schirm(*bereich[2:])
+            else:
+                l, o, r, u = a.links, a.oben, a.links + a.breite, a.oben + a.hoehe
+            flaeche, ende = {"left": l, "top": o, "width": max(r - l, 1), "height": max(u - o, 1)}, self.uhr() + GRUND_S
+            while True:
+                roh = s.grab(flaeche)
+                if not nrn or grund_da(roh.bgra, *roh.size, int(da.get("rand") or 0)):
+                    break
+                if self.uhr() > ende:  # lieber keines als eines, durch das der Bildschirm schimmert
+                    raise OSError("Der deckende Grund unter der Zeichnung kam nicht aufs Bild, darum ist keines entstanden.")
+                time.sleep(0.02)
+        foto = Image.frombytes("RGB", roh.size, roh.bgra, "raw", "BGRX")
+        stift, schwarz = ImageDraw.Draw(foto), False
+        for x0, y0, x1, y1 in self._schwarz(a, vorher, self.hole_fenster()):
+            (sl, so), (sr, su) = a.zum_schirm(x0, y0), a.zum_schirm(x1, y1)
+            sl, so, sr, su = sl - l - 3, so - o - 3, sr - l + 3, su - o + 3
+            if sl < roh.size[0] and so < roh.size[1] and sr >= 0 and su >= 0:
+                stift.rectangle((sl, so, sr, su), fill="black")
+                schwarz = True
+        if nrn and (rand := int(da.get("rand") or 0)):  # die Linie gehört nicht aufs Bild
+            foto = foto.crop((rand, rand, foto.width - rand, foto.height - rand))
+        if not ansehen:
+            from .bild import dib_aus_foto
+            return (*dib_aus_foto(foto), schwarz)
+        if nrn or bereich is not None:
+            return self._gross(foto), (foto.width, foto.height), schwarz
+        if foto.size != (a.bild_breite, a.bild_hoehe):  # wie jedes gewöhnliche Bild: Die Koordinaten stimmen
+            foto = foto.resize((a.bild_breite, a.bild_hoehe), Image.LANCZOS, reducing_gap=3.0)
+        return self._jpeg(foto), foto.size, schwarz
 
     def ruhe(self, hoechstens: float = 0.6) -> bool:
         """Wartet, bis sich auf dem Bildschirm nichts mehr bewegt: zwei gleiche Blicke nacheinander, höchstens 0.6 Sekunden

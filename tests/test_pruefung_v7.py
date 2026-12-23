@@ -101,6 +101,8 @@ def test_weckwort_in_der_fuehrung_erbt_nicht_die_taste(bau):
 
 def test_frage_mit_taste_in_der_fuehrung_behaelt_den_countdown(bau):
     d = gefuehrt(bau(opus=True))
+    d.haende.lage_bei = lambda x, y: Lage("chrome.exe", "GitHub", "Commit", "button")  # Senden, das er nicht selbst verlangt, wartet immer (tests/test_ja.py)
+    d.claude.antworten = [antwort("Gut.")]  # den Klick macht das Programm gleich selbst (fuehrung.uebernimm)
     d.satz("Mach du das bitte", True)
     fertig(d)
     assert karten(d)[0].get("sekunden")
@@ -222,12 +224,12 @@ def test_loesch_das_meint_den_entwurf_auch_wenn_darin_vom_loeschen_die_rede_ist(
     d = bau()
     d.haende.lage_fokus = lambda: WHATSAPP
     d.werkzeuge.neues_bild()
-    d.claude.antworten = [at.antwort(at.ruf("type", True, text="Bitte lösch die alte Datei\n")), antwort("Gut.")]
+    d.claude.antworten = [at.antwort(at.ruf("type", True, text="Bitte lösch die alte Datei"), at.ruf("key", True, text="Return")), antwort("Gut.")]
     d.satz("Schreib Tim, er soll die Datei löschen", True)
-    assert bis(lambda: d.freigabe.offen)
+    assert bis(lambda: d.freigabe.offen and "Bitte lösch die alte Datei" in str(d.buehne.post))  # so steht es auf der Karte
     d.satz("Lösch das", True)
     fertig(d)
-    assert not d.haende.taten()
+    assert ("taste", "Return", 1) not in d.haende.taten()
 
 
 @pytest.mark.parametrize("satz", ["Nein, auf keinen Fall", "Nein, niemals", "Nein, ich mach das selbst", "Nein, sicher nicht", "Nein, verwirf es", "No, absolutely not", "No way, never", "No, I don't want that"])

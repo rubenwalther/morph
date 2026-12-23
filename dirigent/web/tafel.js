@@ -2,12 +2,13 @@
 // Was wohin gehört, rechnet dirigent/tafel.py (in Schriftgrössen, geprüft); hier kommt die Tinte. Jede Form bekommt ein Feld x,y bis
 // x2,y2 und passt sich darin ein. `still`: der Auftrag ist überholt, sofort fertig machen. Text geht nur als Text hinein, nie als HTML.
 // Diese Datei wird vor buehne.js in dasselbe Modul gesetzt und benutzt von dort seite, klemme, fliege, warte, glatt, sanft und ruhig.
+const klassisch = () => document.documentElement.dataset.tafel === 'klassisch';  // die Tafel wie bis v8: Handschrift, Kästen von Hand, Strich unter dem Titel
 const el = (art, werte, eltern) => { const e = document.createElementNS('http://www.w3.org/2000/svg', art); for (const k in werte) e.setAttribute(k, werte[k]); if (eltern) eltern.append(e); return e; };
 function feld(f) { const [x, y] = seite(f.x ?? 0, f.y ?? 0), [x2, y2] = seite(f.x2 ?? 0, f.y2 ?? 0); return { l: Math.min(x, x2), o: Math.min(y, y2), r: Math.max(x, x2), u: Math.max(y, y2) }; }
 async function ablauf(dauer, still, bild) {
   const start = performance.now();
   for (let t = 0; t < 1;) {
-    t = dauer > 0 && !ruhig && !still() ? klemme((performance.now() - start) / dauer, 0, 1) : 1;
+    t = dauer > 0 && !ruhig && !zieht && !still() ? klemme((performance.now() - start) / dauer, 0, 1) : 1;
     bild(t); if (t < 1) await new Promise(requestAnimationFrame);
   }
 }
@@ -18,6 +19,7 @@ function stift(x, y) {  // wo die Tinte gerade fliesst; ohne Angabe: Stift weg
 }
 const fuehre = (x, y, still) => { if (!still()) { stift(x, y); fuehrt(x, y, x + 40, y + 40); } };  // Stift und Figur gehen mit
 async function ziehe(g, d, still, dauer, klasse = '') {
+  if (g.parentNode === tafel && !g.brett) g.classList.add('frei');  // direkt auf einem Fenster statt auf der Tafel: helle Farbe mit dunklem Rand
   const striche = ['k', 's'].map(c => el('path', { d, class: `${c} ${klasse}` }, g)), lang = striche[0].getTotalLength(), fein = dauer !== undefined;
   for (const p of striche) { p.style.strokeDasharray = lang; p.style.strokeDashoffset = lang; }
   if (!ruhig && !still() && !fein) { const a = striche[0].getPointAtLength(0); fuehrt(a.x, a.y, a.x + 40, a.y + 40); await warte(170); }
@@ -80,9 +82,10 @@ function rund(l, o, r, u, c = 12) {
   return `M${l + c},${o + 1}L${r - c},${o}Q${r},${o} ${r},${o + c}L${r + 1},${u - c}Q${r},${u} ${r - c},${u}L${l + c},${u + 1}Q${l},${u} ${l},${u - c}L${l - 1},${o + c}Q${l},${o} ${l + c + 8},${o - 1}`;
 }
 async function rahmen(g, l, o, r, u, gr, still, dauer = 170) {  // Kasten mit zartem Grund in seiner Farbe
-  const f = el('rect', { class: 'grund', x: l + 1, y: o + 1, width: Math.max(r - l - 2, 1), height: Math.max(u - o - 2, 1), rx: Math.min(gr * .55, 14) }, g);
+  const f = el('rect', { class: 'grund', x: l + 1, y: o + 1, width: Math.max(r - l - 2, 1), height: Math.max(u - o - 2, 1), rx: klassisch() ? Math.min(gr * .55, 14) : Math.min(gr * .42, 13) }, g);
   if (!ruhig && !still()) f.animate([{ opacity: 0 }, {}], { duration: 320 });
-  await ziehe(g, rund(l, o, r, u, gr * .55), still, dauer);
+  const q = Math.min(gr * .42, 13), ecke = (x, y) => `A${q},${q} 0 0 1 ${x},${y}`;
+  await ziehe(g, klassisch() ? rund(l, o, r, u, gr * .55) : `M${l + q},${o}H${r - q}${ecke(r, o + q)}V${u - q}${ecke(r - q, u)}H${l + q}${ecke(l, u - q)}V${o + q}${ecke(l + q, o)}Z`, still, dauer);
 }
 async function inhalt(g, k, l, o, r, u, gr, still) {  // Symbol und Zeilen, mittig
   const n = k.zeilen.length, hoch = (k.symbol ? 1.75 : 0) + n * 1.3, mx = (l + r) / 2; let y = (o + u) / 2 - hoch * gr / 2;
@@ -233,6 +236,7 @@ const TAFEL = {
   async tafel(g, f, still) {
     if (!f.text) return;
     const r = feld(f), t = schrift(g, f.text, 'titel'), k = klemme((f.kopf || 72) / devicePixelRatio / 72, .7, 2);
+    if (!klassisch()) { stelleText(t, r.l + 26 * k, r.o + 36 * k, 27 * k, 'start', r.r - r.l - 120 * k); await schreibe(t, still, eile(f.text.length, 13, 140, 380)); return; }
     stelleText(t, r.l + 24 * k, r.o + 29 * k, 30 * k, 'start', r.r - r.l - 120 * k); await schreibe(t, still, eile(f.text.length, 13, 140, 380));
     const b = t.getComputedTextLength(); await ziehe(g, `M${r.l + 23 * k},${r.o + 52 * k}Q${r.l + 24 * k + b / 2},${r.o + 48 * k} ${r.l + 30 * k + b},${r.o + 50 * k}`, still, 130, 'strich');
   },
@@ -374,7 +378,7 @@ const TAFEL = {
   async code(g, f, still) {
     const m = masse(f, g, 26), gr = m.gr, zh = 1.45 * gr, farben = [[/^(?:\/\/|#(?!include|define|if|endif)|--).*/, 'matt'], [/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/, 'gelb'], [/^\d[\w.]*/, 'mint'], [/^[A-Za-z_]\w*/, ''], [/^\s+|^./su, '']];
     const worte = new Set('if else elif for while do switch case break continue return def class import from as with in is not and or lambda None True False try except finally raise yield int long short char float double void bool unsigned signed const static struct enum typedef sizeof new delete public private protected final null nullptr true false this self let var function async await export default template typename namespace using include define match fn mut impl pub use select where group order by insert update SELECT FROM WHERE GROUP ORDER BY JOIN ON AS'.split(' '));
-    await rahmen(g, m.x, m.y, m.x + m.b, m.y + m.h, gr, still, 200);
+    if (klassisch()) await rahmen(g, m.x, m.y, m.x + m.b, m.y + m.h, gr, still, 200); else el('rect', { class: 'flaeche', x: m.x, y: m.y, width: m.b, height: m.h, rx: 13 }, g);
     for (const [i, zeile] of f.zeilen.entries()) {
       const y = m.y + .55 * gr + (i + .5) * zh, nr = schrift(g, String(i + 1), 'code matt'); stelleText(nr, m.x + 1.5 * gr, y, gr * .8, 'end'); nr.style.clipPath = 'none';
       merke(g, `z${i + 1}`, m.x + 4, y - zh / 2 + 1, m.x + m.b - 4, y + zh / 2 - 1);

@@ -15,7 +15,7 @@ KENNT = {"spotify", "chrome"}.__contains__
     ("  [fehler, 0 Runden, 2.12 s, Abo] Claude Code meldet einen Fehler", "fehler"), ("  [grenze, 40 Runden] x", "fehler"),
     ("Einstellungen: regeln.toml: fehlt oder leer: x", "fehler"), ("> Öffne YouTube.", "hinweis"),
     ("  · 00:10:01.123 pfoertner: aktion=left_click, art=erlaubt", "hinweis"), ("--- Start: -m dirigent start", "hinweis"),
-    ("  [fertig, 3 Runden, 5.6 s, 0.143 USD] 12 mal 12 ergibt 144.", "normal"), ("Mikrofon: Mikrofon (Logitech PRO X Wirele", "normal"),
+    ("  [fertig, 3 Runden, 5.6 s, 0.143 USD] 12 mal 12 ergibt 144.", "normal"), ("Mikrofon: Mikrofon (Contoso PRO 7 Wirele", "normal"),
     ("Bereit. Erkennung: large-v3-turbo auf der Grafikkarte.", "normal")])
 def test_klasse(zeile, klasse):
     assert app.klasse(zeile) == klasse
@@ -27,13 +27,13 @@ def test_klasse(zeile, klasse):
     ("  [gestoppt, 6 Runden, 19.36 s] Sie haben die Maus", "gestoppt"), ("  [fehler, 0 Runden] Ollama läuft nicht", "fehler"),
     ("  · 00:01:02.000 pfoertner: aktion=key, art=fragen, grund=Enter", "karte"),
     ("  · 00:01:05.000 freigabe_antwort: wort=ja, taste=doppeltipp", "denkt"), ("Traceback (most recent call last):", "fehler"),
-    ("Mikrofon: Mikrofon (Logitech PRO X Wirele", None), ("", None)])
+    ("Mikrofon: Mikrofon (Contoso PRO 7 Wirele", None), ("", None)])
 def test_zustand(zeile, soll):
     assert app.zustand(zeile) == soll
 
 
 @pytest.mark.parametrize("satz,art,teile", [
-    *[(s, "modell", (k.split()[0].lower(),)) for k, s in app.MODELLE.items()],
+    *[(s, "modell", ({"Opus 5.6": "opus56", "Opus 5.5": "opus55"}.get(k, k.split()[0].lower()),)) for k, s in app.MODELLE.items()],
     (app.WEGE["API (Guthaben)"], "weg", ("api",)), (app.WEGE["Abo (Claude Code)"], "weg", ("abo",)),
     (app.WEGE["Lokal (Ollama)"], "weg", ("lokal",)),
     (app.KONTEN["Privat"], "konto", ("privat",)), *[(s, "konto", (konfig.ZWEITKONTO,)) for n, s in app.KONTEN.items() if n != "Privat"],
@@ -69,15 +69,15 @@ def test_finde_uv_rueckfall(monkeypatch):
 def test_verknuepfung():
     ziel, argumente = app.verknuepfung_ziel(r"C:\Users\nutzer\.local\bin\uvw.exe", Path(r"C:\Users\nutzer\dirigent"))
     assert ziel.endswith("uvw.exe") and argumente == r'run --project "C:\Users\nutzer\dirigent" python -m dirigent.app'
-    s = app.ps_verknuepfung("Desktop", ziel, argumente, r"C:\Users\O'Brien\dirigent-pc", r"C:\x\dirigent.ico")
-    assert "GetFolderPath('Desktop')" in s and "'Dirigent.lnk'" in s and "$s.Save()" in s
-    assert r"'C:\Users\O''Brien\dirigent-pc'" in s  # Apostroph im Pfad sauber verdoppelt
+    s = app.ps_verknuepfung("Desktop", ziel, argumente, r"C:\Users\O'Brien\mein-projekt", r"C:\x\dirigent.ico")
+    assert "GetFolderPath('Desktop')" in s and "'Morph.lnk'" in s and "$s.Save()" in s
+    assert r"'C:\Users\O''Brien\mein-projekt'" in s  # Apostroph im Pfad sauber verdoppelt
     assert r"$s.IconLocation = 'C:\x\dirigent.ico,0'" in s
     assert s.count("'") % 2 == 0
     with pytest.raises(ValueError):
         app.ps_verknuepfung("Windows", ziel, argumente, "a", "b")
     weg = app.ps_autostart_weg()
-    assert "GetFolderPath('Startup')" in weg and "'Dirigent.lnk'" in weg and "Remove-Item -LiteralPath $p" in weg
+    assert "GetFolderPath('Startup')" in weg and "'Morph.lnk'" in weg and "Remove-Item -LiteralPath $p" in weg
 
 
 def test_ps_text():
@@ -137,7 +137,7 @@ def test_stand_api_sonnet_privat(tmp_path):
     assert app.stand_text(w, True) == f"Läuft: API, Sonnet, privates Konto, hört auf {wort}"
     assert app.stand_text(w, False).startswith("Aus, beim Start: API, Sonnet")
     assert app.aktive_eintraege(w) == {"Modell": "Sonnet", "Weg": "API (Guthaben)", "Konto": "Privat",
-                                       "Zuhören": "Nur auf das Weckwort", "Video": "Videomodus aus", "Bildschirm": "Wo die Maus ist",
+                                       "Zuhören": "Nur auf das Weckwort", "Video": "Videomodus aus", "Aussehen": "Dunkel", "Bildschirm": "Wo die Maus ist",
                                        "Zahlwörter": "Sperre an (Payment, Checkout ... gesperrt)", "Persistent-Modus": "Aus"}
 
 
@@ -145,9 +145,9 @@ def test_stand_abo_opus_zweitkonto_immer_video(tmp_path):
     """So steht es da, nachdem Stimme oder Claude umgestellt haben (beide schreiben in einstellungen.toml)."""
     w = einstellungen(tmp_path, f'weg = "abo"\nmodell = "claude-opus-5-5"\nkonto = "{konfig.ZWEITKONTO}"', 'modus = "immer"',
                       "videomodus = true")
-    assert app.stand_text(w, True) == f"Läuft: Abo, Opus, {konfig.ZWEITKONTO_NAME}, hört immer zu, Videomodus an"
+    assert app.stand_text(w, True) == f"Läuft: Abo, Opus 5.5, {konfig.ZWEITKONTO_NAME}, hört immer zu, Videomodus an"
     aktiv = app.aktive_eintraege(w)
-    assert aktiv["Modell"] == "Opus" and aktiv["Weg"] == "Abo (Claude Code)" and aktiv["Zuhören"].startswith("Immer")
+    assert aktiv["Modell"] == "Opus 5.5" and aktiv["Weg"] == "Abo (Claude Code)" and aktiv["Zuhören"].startswith("Immer")
     assert aktiv["Video"].startswith("Videomodus an") and aktiv["Konto"] != "Privat" and aktiv["Konto"] in app.KONTEN
 
 
@@ -171,7 +171,7 @@ def test_jedes_untermenue_hat_genau_ein_haekchen():
     for werte in ({}, {"gehirn": {"weg": "abo", "modell": "claude-haiku-5-5", "konto": konfig.ZWEITKONTO},
                        "ohr": {"modus": "immer"}, "buehne": {"videomodus": True}}):
         aktiv = app.aktive_eintraege(werte)
-        assert set(aktiv) == {"Weg", "Konto", "Zuhören", "Video", "Bildschirm", "Zahlwörter", "Persistent-Modus"} | ({"Modell"} if werte else set())
+        assert set(aktiv) == {"Weg", "Konto", "Zuhören", "Video", "Aussehen", "Bildschirm", "Zahlwörter", "Persistent-Modus"} | ({"Modell"} if werte else set())
         for titel, befehle in app.UNTERMENUES:
             assert titel not in aktiv or aktiv[titel] in befehle
 
@@ -184,3 +184,9 @@ def test_menue_liest_den_stand_beim_oeffnen():
     assert "self._beschriften(konfigmodul.sprache(werte))" in teil  # Sprache aus [ohr] sprache, bei jedem Öffnen frisch
     assert "m.aboutToShow.connect(self._menue_auffrischen)" in quelle and "self.a_stand.setEnabled(False)" in quelle
     assert "for titel, befehle in UNTERMENUES:" in quelle and "a.setCheckable(True)" in quelle
+
+
+def test_opus_5_6_steht_mit_seinem_namen_im_menue():
+    werte = {"gehirn": {"weg": "abo", "modell": "claude-opus-5-6"}}
+    assert app.aktive_eintraege(werte)["Modell"] == "Opus 5.6" and "Opus 5.6" in app.stand_text(werte, True)
+    assert app.aktive_eintraege({"gehirn": {"weg": "abo", "modell": "claude-opus-5-5"}})["Modell"] == "Opus 5.5"

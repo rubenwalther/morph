@@ -201,12 +201,10 @@ def test_auch_die_neuen_saetze_brauchen_einmal_die_taste(satz):
     assert not weiche.nur_mit_taste(weiche.verstehe("Freihandmodus aus", KENNT))
 
 
-def test_die_anweisung_an_claude_nennt_die_saetze_die_wirklich_gehen():
-    """"Dafür gibt es keine Einstellung" war falsch: Er muss den richtigen Satz nennen, und der muss stimmen."""
-    import re
-    from dirigent import hirn
-    zeile = next(z for z in Path(hirn.__file__).read_text(encoding="utf-8").splitlines() if "stellt der Nutzer mit festen Sätzen um" in z)
-    for satz, art in [("Hör immer zu", "ohr"), ("Nur noch auf Morph", "ohr"), ("Persistent-Modus an", "persistent"), ("Denk mehr nach", "denken"),
-                      ("Effort auf max", "denken"), ("Tafel unten rechts", "tafel"), ("Videomodus an", "videomodus"), ("Wie viel Speicher ist frei", "speicher"),
-                      ("Always listen", "ohr"), ("Persistent mode on", "persistent"), ("Think more", "denken"), ("Board bottom right", "tafel")]:
-        assert satz in re.findall(r'"([^"]+)"', zeile) and weiche.verstehe(satz, KENNT).art == art, satz
+def test_claude_stellt_um_was_er_frueher_nur_aufzaehlen_konnte():
+    """"Dafür gibt es keine Einstellung" war falsch. Statt einer langen Liste von Sätzen in der Anweisung stellt Claude es selbst um (Werkzeug einstellung), und jeder Satz dort geht."""
+    from dirigent import hirn, werkzeuge
+    for satz, art in [("Hör immer zu", "ohr"), ("Nur noch auf das Weckwort", "ohr"), ("Persistent-Modus an", "persistent"), ("Effort auf max", "denken"), ("Videomodus an", "videomodus"), ("Red nicht so viel", "knapp"),
+                      ("Red wieder normal", "knapp"), ("Auf Englisch umstellen", "sprache"), ("Arbeite auf dem linken Bildschirm", "arbeitsschirm"), ("Folge der Maus", "arbeitsschirm")]:
+        assert weiche.verstehe(satz, KENNT).art == art and weiche.verstehe(werkzeuge.UMSTELLEN[satz], KENNT, ["morph"]).art == art, satz
+    assert "`einstellung` mit was = satz" in hirn.SYSTEM and "Sagen Sie nie, das könnten Sie nicht" in hirn.SYSTEM and "`anleitung`" in hirn.SYSTEM

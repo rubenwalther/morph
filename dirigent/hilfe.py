@@ -15,12 +15,12 @@ _OHNE_TASTE = r"(?:ohne\s+(?:dass\s+ich\s+)?(?:immer\s+)?(?:die\s+|eine\s+)?(?:s
 THEMEN: dict[str, tuple[tuple[str, ...], str, str]] = {
     "ohr": (("ohr",), rf"(?:(?:immer|dauerhaft|dauernd|ständig|permanent|durchgehend|die\s+ganze\s+zeit)\s+(?:zuhören|zuhörst)|zuhören\s+{_OHNE_TASTE}|{_OHNE_TASTE}(?:\s+(?:zuhören|zuhörst|hören|sprechen|reden))?|(?:immer\s+)?die\s+(?:sprech\s?)?taste\s+(?:halten|drücken)|dauerzuhören|freihand{_MODUS}?|hands\s?free{_MODUS}?|always\s+listen(?:ing)?|listen\s+(?:always|all\s+the\s+time|{_OHNE_TASTE}))", ""),
     "persistent": (("persistent",), rf"(?:persist\w*{_MODUS}|persistent|dranbleiben)", ""),
-    "dauer": (("dauer",), r"(?:lange[nrs]?\s+(?:auftrag|aufträge)|long\s+tasks?)", ""),
-    "ordner": (("ordner",), rf"(?:ordner{_MODUS}|folder\s+mode)", ""),
+    "dauer": (("dauer", "bleib"), r"(?:lange[nrs]?\s+(?:auftrag|aufträge)|long\s+tasks?)", ""),
+    "ordner": (("ordner", "unterlagen"), rf"(?:ordner{_MODUS}|folder\s+mode|(?:mit|aus)\s+(?:meinen\s+)?unterlagen\s+(?:lernen|antworten)|(?:from|with)\s+my\s+documents)", ""),
     "ablauf": (("ablauf",), r"(?:(?:ablauf|abläufe|workflows?)\s+(?:beibringen|zeigen|lernen)|(?:etwas|was)\s+(?:beibringen|vormachen)|teach\s+you\s+(?:something|a\s+workflow)|learn\s+workflows?)", r"(?:abläufe|ablauf|workflows?)"),
     "gewohnheit": (("gewohnheit",), r"(?:dir\s+(?:etwas|was|sachen)\s+(?:für\s+immer\s+)?merken|remember\s+(?:things|something))", r"(?:gewohnheit(?:en)?|habits?)"),
     "denken": (("denken",), r"(?:effort|denkaufwand|denkstufe|denktiefe|thinking\s+effort)", r"(?:gründlichkeit|thinking)"),
-    "modell": (("modell",), r"(?:(?:anderes|dein)\s+modell(?:\s+nehmen)?|(?:another|your)\s+model)", r"(?:modelle?|models?)"),
+    "modell": (("modell", "vergleich"), r"(?:(?:anderes|dein)\s+modell(?:\s+nehmen)?|(?:another|your)\s+model)", r"(?:modelle?|models?)"),
     "weg": (("weg",), r"(?:(?:aufs|vom|über\s+das|mein)\s+(?:abo|abonnement)|my\s+subscription)", r"(?:abo|api|lokale\s+modell|subscription|local\s+model)"),
     "konto": (("konto",), r"(?:zweitkonto)", r"(?:(?:anderes?|zweites?|private?s?|second|other)\s+(?:konto|account)|konto|account)"),
     "schnell": (("schnell",), rf"(?:schnell{_MODUS}|schneller?n?\s+modus|fast\s+mode)", ""),
@@ -29,29 +29,35 @@ THEMEN: dict[str, tuple[tuple[str, ...], str, str]] = {
     "sprache": (("sprache",), r"(?:(?:auf\s+)?(?:englisch|deutsch)\s+(?:sprechen|reden|antworten)|speak\s+(?:english|german))", r"(?:sprache|language|englisch|deutsch|english|german)"),
     "arbeitsschirm": (("arbeitsschirm",), r"(?:auf\s+(?:dem|einem|meinem)\s+(?:anderen|bestimmten|linken|rechten|zweiten)\s+(?:bildschirm|monitor)\s+arbeiten|work\s+on\s+(?:the\s+|my\s+)?(?:other|left|right|second)\s+(?:screen|monitor))", ""),
     "tafel": (("tafel",), "", r"(?:tafel|whiteboard|board)"),
+    "aussehen": (("aussehen",), r"(?:(?:helles?|dunkles?|klassisches?|anderes)\s+(?:aussehen|design)|(?:light|dark|classic)\s+(?:look|theme|design))", r"(?:(?:dein\s+)?(?:aussehen|design)|(?:deine\s+)?farben|look|theme)"),
     "raum": (("raum",), r"(?:3\s?d(?:[\s-]?(?:modelle?|models?))?|(?:modelle?|models?)\s+in\s+3\s?d|räumliche\s+modelle?)", ""),
+    "kopie": (("kopie",), r"(?:(?:zeichnung(?:en)?|tafel|modelle?)\s+(?:kopieren|einfügen|ausschneiden)|(?:copy|paste)\s+(?:a\s+|the\s+|your\s+)?(?:drawings?|board|models?))", ""),
     "zettel": (("zettel",), r"(?:merkzettel)", r"(?:zettel|notizen|notes?)"),
     "zahlwoerter": (("zahlwoerter",), r"(?:zahlwörter(?:\s?sperre)?|payment\s?words?(?:\s+block)?)", ""),
     "schlaf": (("schlaf", "weiter"), r"(?:nicht\s+mehr\s+zuhören|aufhören\s+zuzuhören|stop\s+listening)", ""),
     "mikrofon": (("mikrofon", "schlaf"), r"(?:(?:ein\s+|das\s+)?(?:anderes|neues?|anderen?)\s+mikrofon(?:\s+(?:nehmen|benutzen|wechseln))?|(?:another|a\s+new|other|the\s+new)\s+microphone)", r"(?:mikrofon|microphone|headset)"),
-    "stimme": (("stimme", "still"), r"(?:deine\s+(?:stimme|sprachausgabe)|dich\s+stumm|your\s+voice|mute\s+you)", r"(?:stimme|sprachausgabe|voice)"),
+    "stimme": (("stimme", "still", "knapp"), r"(?:deine\s+(?:stimme|sprachausgabe)|dich\s+stumm|your\s+voice|mute\s+you)", r"(?:stimme|sprachausgabe|voice)"),
     "kosten": (("kosten", "kontingent"), r"(?:mein\s+kontingent|my\s+quota)", r"(?:kosten|costs?|kontingent|quota)"),
     "speicher": (("speicher",), "", r"(?:arbeitsspeicher|memory)"),
+    "stimmen": (("stimme",), r"(?:(?:deine\s+)?(?:anderen?|andere[rn]?|verschiedene|bessere)\s+stimmen?|sprechtempo|(?:other|another|different|better)\s+voices?|speaking\s+speed)", ""),
+    "pruefdich": (("pruefdich",), r"(?:dich\s+(?:selbst\s+|selber\s+)?(?:prüfen|testen|checken|überprüfen)|(?:check|test)\s+yourself|selbst\s?(?:test|check)|self\s?(?:test|check))", ""),
     "schwarm": (("schwarm", "schwarm_zu", "schwarm_weg", "schwarm_modell"), r"(?:schwarm|swarm)", r"(?:helfer|helpers)"),
     "fenster": (("oeffnen", "schliessen", "anordnen", "ordnen"), r"(?:(?:die\s+)?fenster\s+(?:anordnen|ordnen)|programme\s+(?:öffnen|schliessen)(?:\s+und\s+schliessen)?|arrange\s+windows|open\s+(?:and\s+close\s+)?(?:programs|apps))", ""),
     "chat": (("chat",), r"(?:(?:mit\s+(?:dem|einem|meinem)\s+(?:claude[\s-]*)?chat\s+)verbinden|connect\s+to\s+(?:the|a|my)\s+(?:claude\s+)?chat)", ""),
+    "sofort": (("sofort",), r"(?:scrollen|(?:die\s+)?tabs?\s+wechseln|(?:die\s+)?lautstärke(?:\s+(?:ändern|einstellen))?|(?:die\s+)?musik\s+(?:pausieren|steuern)|scroll|switch\s+tabs|(?:the\s+)?volume)", ""),
     "vorlesen": (("vorlesen",), r"(?:(?:texte\s+|etwas\s+)vorlesen|read\s+(?:text\s+)?(?:aloud|out\s+loud))", ""),
     "wischen": (("wischen",), "", r"(?:zeichnung(?:en)?|kreise?|drawings?)"),
-    "beenden": (("beenden", "stopp", "lassen"), r"(?:dich\s+(?:selbst\s+)?(?:beenden|ausschalten|anhalten|stoppen|aus|ab)|(?:quit|stop)\s+you)", ""),
+    "beenden": (("beenden", "stopp", "lassen", "eigene"), r"(?:dich\s+(?:selbst\s+)?(?:beenden|ausschalten|anhalten|stoppen|neu\s?starten|aus|ab)|(?:quit|stop)\s+you)", ""),
     "karte": ((), "", r"(?:karten?|entw(?:u|ü)rfe?|freigabe|drafts?)"),
     "taste": ((), r"(?:sprechtaste|push\s+to\s+talk(?:\s+key)?)", ""),
 }
 # Diese Befehle erklären sich selbst: nach ihnen fragt niemand
-OHNE_THEMA = frozenset({"frei", "leer", "mehrere", "hilfe", "stand", "warum", "version", "dank", "dran"})
+OHNE_THEMA = frozenset({"frei", "leer", "mehrere", "hilfe", "stand", "warum", "langsam", "version", "dank", "dran", "zeigdich", "grund", "hier"})
 # Was er gleich selbst tun kann, wenn der Nutzer mit der Sprechtaste "ja" sagt: (einschalten, ausschalten)
 ANGEBOTE = {"ohr": ("Hör immer zu", "Nur noch auf das Weckwort"), "persistent": ("Persistent-Modus an", "Persistent-Modus aus"),
             "videomodus": ("Videomodus an", "Videomodus aus"), "stoppuhr": ("Stoppuhr an", "Stoppuhr aus"), "schnell": ("Schnellmodus an", "Schnellmodus aus"),
-            "stimme": ("Stimme an", "Stimme aus"), "schlaf": ("Schlaf", "Schlaf")}
+            "stimme": ("Stimme an", "Stimme aus"), "schlaf": ("Schlaf", "Schlaf"), "pruefdich": ("Prüf dich", "Prüf dich")}
+ANGEBOTE["stimmen"] = ("Lass mich andere Stimmen hören", "Lass mich andere Stimmen hören")
 
 VERSION = re.compile(r"^(?:(?:welche|was\s+für\s+eine|which|what)\s+version\s+(?:bist|hast|läuft|nutzt|are|do|is)(?:\s+(?:du|gerade|von\s+dir|you|have|running|on|this))*|(?:was|gibt\s+es)(?:\s+(?:ist|gibt\s+es|denn|bei\s+dir|etwas|an\s+dir|alles))*\s+(?:neu(?:es)?|neuerungen)(?:\s+(?:bei\s+dir|an\s+dir))?|"
                      r"was\s+(?:hat\s+sich|wurde)(?:\s+alles)?\s+(?:bei|an)\s+dir(?:\s+alles)?\s+(?:geändert|verändert|verbessert)|was\s+(?:hat\s+sich|wurde)(?:\s+alles)?\s+(?:geändert|verändert|verbessert)\s+(?:bei|an)\s+dir|what\s?(?:s|\s+is)\s+new(?:\s+(?:with\s+you|in\s+this\s+version))?|what\s+(?:has\s+)?changed\s+(?:with|about|in)\s+you|(?:deine|your)\s+version)$")
@@ -81,6 +87,21 @@ WARUM = re.compile(r"^(?:(?:warum|wieso|weshalb)\s+(?:fragst|musst)\s+du(?:\s+(?
                    r"why\s+(?:do\s+you\s+(?:always\s+|keep\s+)?ask(?:ing)?|are\s+you\s+(?:always\s+)?asking)(?:\s+(?:me|every\s+time|again|so\s+often))*|(?:stop|quit)\s+asking(?:\s+me)?|do(?:n\s?t|\s+not)\s+ask(?:\s+me)?\s+(?:every\s+time|again|anymore))$")
 
 
+# "Warum bist du so langsam?": Der Grund kommt aus den eigenen Messungen (tempo.woran). "Warum ist Word so langsam?" ist eine Frage an Claude
+_GERADE = r"(?:\s+(?:heute|gerade|denn|eigentlich|immer|schon|wieder|manchmal|ab\s+und\s+zu|plötzlich|auf\s+einmal|bei\s+dir|today|sometimes|again|right\s+now|all\s+of\s+a\s+sudden))*"
+_WARUM_NUR = r"^(?:(?:und|aber|and|but|hey)\s+)?(?:(?:warum|wieso|weshalb|why)\s+"
+LANGSAM = re.compile(rf"{_WARUM_NUR}(?:(?:bist|warst|arbeitest|denkst|antwortest)\s+du{_GERADE}\s+(?:so|derart|nur\s+so)?\s*(?:ultra\s+|super\s+|extrem\s+)?(?:langsam|lahm|träge|lange){_GERADE}|"
+                     rf"(?:dauert|dauerte|braucht|brauchte|geht|ging)\s+(?:das|es|alles|dies){_GERADE}\s+(?:so|derart)\s+(?:ultra\s+|super\s+|extrem\s+)?(?:lange?|ewig|langsam){_GERADE}|(?:brauchst|brauchtest)\s+du{_GERADE}\s+(?:so\s+)?(?:lange?|ewig){_GERADE}|"
+                     rf"(?:are|were)\s+you{_GERADE}\s+(?:so|this|being\s+so)\s+slow{_GERADE}|(?:is|does|did|was)\s+(?:this|that|it|everything){_GERADE}\s+(?:taking|take)\s+(?:you\s+)?(?:so|this)\s+(?:long|much\s+time){_GERADE}|(?:do|did)\s+you\s+(?:take|need)\s+so\s+long{_GERADE})|"
+                     r"woran\s+liegt\s+es\s+dass\s+(?:du\s+so\s+langsam\s+bist|(?:das|es)\s+so\s+lange\s+(?:dauert|geht)|du\s+so\s+lange\s+brauchst)|was\s+dauert\s+(?:da|denn|hier)?\s*so\s+lange|what\s?(?:s|\s+is)\s+taking\s+(?:you\s+)?so\s+long)$")
+
+
+# "Vergleich die Modelle" allein meint vielleicht die Laptops auf der Webseite: nur seine eigenen
+VERGLEICH = re.compile(r"^(?:(?:vergleiche?|teste?)\s+(?:mal\s+)?(?:alle\s+)?(?:deine|die\s+claude)|(?:miss|messe)\s+(?:mal\s+)?(?:alle\s+)?(?:deine|die(?:\s+claude)?))\s?modelle(?:\s+(?:miteinander|durch))?$|"
+                       r"^welches\s+(?:deiner|von\s+deinen)\s+modellen?\s+ist\s+(?:am\s+schnellsten|das\s+schnellste|schneller)$|"
+                       r"^(?:(?:compare|test|measure|benchmark)\s+(?:all\s+)?(?:of\s+)?your\s+models|which\s+of\s+your\s+models\s+is\s+(?:the\s+)?(?:fastest|faster))$")
+
+
 _AN_IHN = re.compile(r"\b(?:dich|dir|dein\w*|your|yourself|morph|dirigent)\b")
 
 
@@ -97,11 +118,15 @@ def thema(t: str) -> tuple[str, str] | None:
 
 
 def frage(t: str) -> tuple[str, tuple[str, ...]] | None:
-    """("hilfe", (Thema, an/aus)), ("stand", ()), ("warum", ()), ("version", ()) oder None."""
+    """("hilfe", (Thema, an/aus)), ("stand", ()), ("warum", ()), ("langsam", ()), ("version", ()) oder None."""
     if ALLES.match(t):
         return "hilfe", ("", "an")
     if WARUM.match(t):
         return "warum", ()
+    if LANGSAM.match(t):
+        return "langsam", ()
+    if VERGLEICH.match(t):
+        return "vergleich", ()
     if STAND.match(t):
         return "stand", ()
     if VERSION.match(t):

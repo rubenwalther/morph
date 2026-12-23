@@ -125,6 +125,7 @@ class Marken:
 
     def __init__(self, sende, welt=None, protokoll=None, uhr=time.monotonic, faden: bool = True):
         self.sende, self.welt, self.protokoll, self.uhr = sende, welt, protokoll, uhr
+        self.bei_umzug = lambda x, y: None  # schirme.py: Hier liegt jetzt die Mitte einer Marke, deren Fenster gewandert ist, vielleicht auf den anderen Bildschirm
         self._marken: dict[str, Marke] = {}
         self._nr = 0
         self._sperre = threading.RLock()
@@ -360,6 +361,9 @@ class Marken:
                 return
             if m.form != vorher:
                 self._bewegt = jetzt
+                if not m.leise:
+                    l, o, r, u = kasten(m.form)
+                    self.bei_umzug((l + r) / 2, (o + u) / 2)
                 self.sende({"art": "marke_lage", "id": m.id, **{k: m.form[k] for k in ("x", "y", "x2", "y2")}, **({"fluechtig": True} if m.leise else {})})
             if bool(m.fort) != (urteil != "da"):
                 self.sende({"art": "marke_sicht", "id": m.id, "an": urteil == "da"})

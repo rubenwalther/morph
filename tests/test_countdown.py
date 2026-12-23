@@ -54,7 +54,7 @@ def test_ohne_abbruch_wird_nach_ablauf_ausgefuehrt():
     ja, dauer, b, m, p, f, offen = lauf()
     assert ja is True and 1.0 <= dauer < 1.6
     karte = b.post[0]
-    assert karte["art"] == "karte" and karte["sekunden"] == 1.0 and karte["aktion"].startswith("wird ausgeführt in 1 s")
+    assert karte["art"] == "karte" and karte["sekunden"] == 1.0 and karte["aktion"] == "Ich klicke gleich hier"
     assert b.post[-1] == {"art": "karte_weg"} and offen == [True] and not f.offen
     assert p.antworten() == [{"wort": "countdown", "taste": ""}]
     assert m.gesagt == []  # während des Countdowns spricht er nicht, sonst würde ein "nein" ohne Taste überhört
@@ -104,10 +104,12 @@ def bau(modell, weg="api", ja=True):
     w.neues_bild()
     if modell is not None:
         w.gehirn = lambda: (modell, weg)
+    w.gesagt.append("Klick auf Senden")  # verlangt: Was er nicht verlangt hat, wartet beim Senden mit jedem Modell (tests/test_ja.py)
     return w
 
 
 def senden(w, lage=None):
+    w._selbst_n.clear()  # jedes Mal wie ein neuer Auftrag: Einmal verlangt heisst sonst einmal gesendet
     p = w.abbild.zum_schirm(100, 100)
     w.haende.unter[p] = lage or Lage("chrome.exe", "Gmail", "Senden", "button")
     return w.runde([at.ruf("left_click", True, coordinate=[100, 100])])
@@ -118,7 +120,7 @@ def test_opus_zaehlt_herunter_statt_zu_warten(weg):
     w = bau(OPUS, weg)
     e = senden(w)
     assert not e[0].get("is_error") and w.freigabe.fragen == [] and len(w.freigabe.countdowns) == 1
-    assert w.freigabe.countdowns[0][0] == "Klick auf «Senden»" and "Senden" in w.freigabe.countdowns[0][2]
+    assert w.freigabe.countdowns[0][0] == "Klick auf «Senden»" and "Gmail" in w.freigabe.countdowns[0][1]
     assert [t[0] for t in w.haende.taten()] == ["left_click"]
 
 

@@ -426,9 +426,9 @@ def test_gesperrte_seite_wird_geschlossen(tmp_path):
 def test_adresse_mit_zusaetzen_fragt(tmp_path):
     gefragt = []
     k = Klient(skript(at.antwort(at.ruf("oeffne_url", url="https://boese.example/x?d=geheim")), at.antwort(at.ruf("fertig", ergebnis="x"))))
-    h = helfer(tmp_path, k, fragen=lambda *a: gefragt.append(a) or False)
+    h = helfer(tmp_path, k, fragen=lambda *a, **kw: gefragt.append(kw) or False)
     h.lauf()
-    assert gefragt and not h.seite.taten
+    assert gefragt == [{"warten": True}] and not h.seite.taten  # die Karte wartet, kein Countdown
 
 
 def test_seitentext_ist_kein_auftrag_und_fertig_nach_tippen(tmp_path):
@@ -524,10 +524,15 @@ def test_leiter_legt_fenster_hin_und_merkt_sie(tmp_path):
                   threading.Event(), Protokoll(None), fragen=None, buehne=at.Buehne(), haus=haus,
                   schirme=lambda: (ZWEI, (1000, 500), 1.25), platzieren=lambda nr, marke, ziel: gelegt.append((nr, marke, ziel)) or 4242 + nr,
                   ansage=gesagt.append)
+    l.wo = lambda hwnd: (hwnd, 0, hwnd + 800, 600)
     e = l.los("Vergleiche", 2)
     assert e.art == "fertig" and sorted(n for n, _, _ in gelegt) == [1, 2]
-    assert all(m == f"Helfer {n} · Dirigent" and ziel[0] < 0 for n, m, ziel in gelegt)  # anderer Bildschirm, echte Pixel
-    assert haus.marken == {1: "Helfer 1 · Dirigent", 2: "Helfer 2 · Dirigent"}
+    letzte = [p["chips"] for p in l.buehne.post if p["art"] == "chips"][-1]
+    assert [c["fenster"] for c in letzte] == [[4243, 0, 5043, 600], [4244, 0, 5044, 600]]  # der Rahmen steht, wo das Fenster jetzt ist
+    l.wo = lambda hwnd: 1 / 0
+    assert l._rahmen(1) == {}  # nur zum Zeigen: Ein Fehler hält nichts auf
+    assert all(m == f"Helfer {n} · Morph" and ziel[0] < 0 for n, m, ziel in gelegt)  # anderer Bildschirm, echte Pixel
+    assert haus.marken == {1: "Helfer 1 · Morph", 2: "Helfer 2 · Morph"}
     assert haus.plaetze[1] == sw.start_platz(next(z for n, _, z in gelegt if n == 1), 1.25)
     assert sorted(l.fenster_hwnds()) == [4243, 4244]
     # Haiku: je Helfer 15 Cent für alle 20 Runden; höchstens 2 x 15 Cent und Zerlegen und Zusammenfassen mit Sonnet
@@ -656,6 +661,22 @@ def test_helfer_freigabe_zaehlt_eine_sekunde(tmp_path, modell):
     assert ("bereit",) in d.hand.tat  # loslassen: die Mausbewegung während der Karte ist keine Übernahme
     d.freigabe = at.Freigabe(False)  # Escape, Sprechtaste oder Pause: abgebrochen
     assert d._schwarm_frage("Helfer 1: Klick", "x", "y") is False
+
+
+def test_loeschen_wartet_auch_beim_helfer_auf_das_ja(tmp_path):
+    """Das lief bei Helfern nach einer Sekunde von selbst."""
+    d = dirigent(tmp_path)
+    d.freigabe, d.hand = at.Freigabe(True), at.Haende()
+    d.werkzeuge = at.N(countdown_gilt=lambda: False)
+    d._auftrag_mit_taste, d._zuletzt_da = True, time.monotonic()
+    assert d._schwarm_frage("Helfer 1: Klick auf «Endgültig löschen»", "form.example", "Knopf", warten=True) is True
+    assert (len(d.freigabe.countdowns), len(d.freigabe.fragen)) == (0, 1)
+
+
+@pytest.mark.parametrize("name,wartet", [("Konto löschen", True), ("Senden", False)])
+def test_der_helfer_sagt_ob_die_karte_warten_muss(name, wartet):
+    e = sw.pruefe_klick({"name": name, "sichtbar": name, "tag": "button", "typ": "button"}, "Seite", False, R)
+    assert e.art == FRAGEN and e.warten is wartet
 
 
 def test_echter_countdown_eine_sekunde_und_escape():

@@ -49,7 +49,7 @@ def test_rahmen_um_das_fenster_des_klicks_in_echten_pixeln():
     w = bau()
     klick(w, 300)
     assert rahmen(w) == [{"art": "arbeit", "an": True, "links": 0, "oben": 0, "rechts": 1280, "unten": 1392,
-                          "schild": "Dirigent arbeitet hier"}]  # das Schild in der Sprache des Dirigenten (texte.py)
+                          "schild": "Morph arbeitet hier"}]  # das Schild in der Sprache des Dirigenten (texte.py)
     x, y = w.haende.gefragt[-1]
     assert abs(x - 300) <= 2 and abs(y - 500) <= 2  # der echte Punkt des Klicks, nicht der im Bild
 
@@ -124,7 +124,7 @@ def test_nach_dem_auftrag_weg():
 
 def test_buehne_kennt_den_befehl_und_faengt_keine_klicks():
     seite = buehne.seite()
-    assert 'id="arbeit"' in seite and "Dirigent arbeitet hier" in seite and "arbeit: setzeArbeit" in seite
+    assert 'id="arbeit"' in seite and "Morph arbeitet hier" in seite and "arbeit: setzeArbeit" in seite
     css = (konfig.WURZEL / "dirigent" / "web" / "buehne.css").read_text(encoding="utf-8")
     regel = css[css.index("#arbeit{"):css.index("}", css.index("#arbeit{"))]
     assert "pointer-events:none" in regel and "var(--mint" in regel and "animation" not in regel and "transition" not in regel

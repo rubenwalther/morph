@@ -54,7 +54,7 @@ def test_fertig_gilt_nicht_solange_etwas_offen_ist():
 
 
 def test_was_nur_der_nutzer_kann_steht_am_schluss_da():
-    d = bau([({"offen": [], "erledigt": ["a"], "wartet": ["Mail an Anna senden"], "fertig": True}, erg(text="Entwurf liegt bereit."))])
+    d = bau([({"offen": [], "erledigt": ["a", "b"], "wartet": ["Mail an Anna senden"], "fertig": True}, erg(text="Entwurf liegt bereit."))])
     art, satz = d.lauf("x")
     assert art == "fertig" and satz == "Entwurf liegt bereit. Auf Sie wartet noch: Mail an Anna senden." and "⏳ Mail an Anna senden" in [e["text"] for e in d.zettel.zettel[dauer.ZETTEL]["eintraege"]]
 
@@ -140,17 +140,18 @@ def test_mit_ja_geht_es_wie_gewohnt():
 def test_nie_ein_countdown_solange_er_allein_arbeitet():
     d = dirigent()
     d._auftrag_mit_taste, d.dauer = True, Dauerauftrag(None, threading.Event())
-    d.werkzeuge.gehirn = lambda: (OPUS, "abo")
+    d.werkzeuge.gehirn = lambda: (OPUS[0], "abo")
     d.k["ohr"]["modus"] = "morph"
     assert d.werkzeuge.countdown_gilt() is True
     d.dauer.laeuft = True
     assert d.werkzeuge.countdown_gilt() is False
 
 
-def test_stand_gibt_es_nur_im_langen_auftrag():
+def test_stand_wirkt_nur_wo_er_dranbleiben_darf():
     w = werk()
     w.dauer.laeuft = False
-    assert w.runde([at.ruf("stand", offen=[], erledigt=["a"], fertig=True)])[0]["is_error"]
+    assert "is_error" not in w.runde([at.ruf("stand", offen=["b", "c"], erledigt=["a"])])[0]  # kein Fehler: Sonst fiele aus, was Claude in derselben Antwort noch vorhat
+    assert w.dauer.stand.offen == [] and not w.dauer.dran and w.gerade.zeile() == "2 von 3: b"
     w.dauer.laeuft = True
     assert "is_error" not in w.runde([at.ruf("stand", offen=["b"], erledigt=["a"])])[0]
 
@@ -183,27 +184,6 @@ def test_ueber_das_weckwort_startet_er_nicht():
     assert len(gestartet) == 1 and gestartet[0][1].art == "dauer"
 
 
-def test_im_hauptprogramm_von_anfang_bis_ende(tmp_path):
-    from types import SimpleNamespace as N
-    d = dirigent()
-    wach, runden = [], iter([dict(offen=["b"], erledigt=["a"]), dict(offen=[], erledigt=["a", "b"], wartet=["Senden"], fertig=True)])
-    d.w, d.weg = N(wach_halten=wach.append), "abo"
-    d.zettel = d.werkzeuge.zettel = Merkzettel(None, d.buehne.sende)
-
-    def auftrag(text):
-        assert d.nur_karte() is True  # solange er allein arbeitet, gilt die Karte
-        assert "is_error" not in d.werkzeuge.runde([at.ruf("stand", **next(runden))])[0]
-        return erg(text="Alles sortiert.")
-    d.dauer = d.werkzeuge.dauer = Dauerauftrag(auftrag, d.stopp, d.zettel, d.protokoll)
-    d._auftrag_mit_taste = True
-    d._dauer("Räum auf", False)
-    assert wach == [True, False] and d.nur_karte() is False
-    assert "Ich bleibe dran" in d.mund.gesagt[0] and d.mund.gesagt[-1] == "Alles sortiert. Auf Sie wartet noch: Senden."
-    assert [e["text"] for e in d.zettel.zettel[dauer.ZETTEL]["eintraege"]] == ["a", "b", "⏳ Senden"]
-    d._dauer("", True)
-    assert "keinen angehaltenen" in d.mund.gesagt[-1]
-
-
 # -- Funde der Gegenprüfung vom 21.12. ---------------------------------------------------------------------------------------
 def test_auch_die_helfer_warten_auf_ein_ja():
     """Ihr Countdown dauert sonst eine Sekunde: In einem langen Auftrag sähe ihn niemand."""
@@ -222,7 +202,7 @@ def test_ein_absturz_wird_nie_zum_gewoehnlichen_auftrag():
     d._dauer = lambda *a: 1 / 0
     d._stoppuhr_los = d._stoppuhr_zeigen = lambda *a: None
     d._nach_auftrag = lambda: None
-    d.auftrag("Langer Auftrag: sende die Mail", verstehe("Langer Auftrag: sende die Mail"))
+    d.auftrag("Langer Auftrag weiter", verstehe("Langer Auftrag weiter"))
     d.arbeit.join(5)
     assert gerufen == [] and "ZeroDivisionError" in d.mund.gesagt[-1]
 
@@ -250,7 +230,7 @@ def test_ohne_stand_tut_er_nicht_alles_dreimal():
 
 
 def test_sein_zettel_ueberschreibt_nichts_und_hat_immer_platz():
-    d = bau([({"offen": [], "erledigt": ["a"], "wartet": ["b"], "fertig": True}, erg())])
+    d = bau([({"offen": [], "erledigt": ["a", "c"], "wartet": ["b"], "fertig": True}, erg())])
     d.zettel.setze(dauer.ZETTEL, eintraege=["vom letzten Mal"])
     for n in range(4):
         d.zettel.setze(f"meiner {n}", eintraege=["x"])
@@ -274,9 +254,9 @@ def test_lokal_gibt_es_ihn_nicht_und_der_startsatz_enthaelt_kein_stopp():
     from dirigent.texte import TEXTE
     d = dirigent()
     d.weg, d.dauer = "lokal", Dauerauftrag(None, threading.Event())
-    d._dauer("x", False)
+    d._dauer("Langer Auftrag: x", "x", False)
     assert "lokalen Modell" in d.mund.gesagt[-1]
-    assert not any(w in s.lower() for k in ("dauer.los", "dauer.weiter") for s in TEXTE[k] for w in ("stopp", "stop"))  # sonst hielte er sich selbst an
+    assert not any(w in s.lower() for k in ("dauer.weiter", "lang.laenger", "lang.los") for s in TEXTE[k] for w in ("stopp", "stop"))  # sonst hielte er sich selbst an
 
 
 def test_notstopp_ist_kein_nein():

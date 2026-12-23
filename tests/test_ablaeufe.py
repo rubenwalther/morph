@@ -326,7 +326,7 @@ def test_die_erlaubnis_gilt_nur_fuer_diesen_auftrag():
     d = _d()
     d.werkzeuge.darf_ablauf = "Rechnung"
     d.fest = lambda b: (d.gegeben.append(d.werkzeuge.darf_ablauf), True)[1]
-    d.auftrag("Langer Auftrag: x", verstehe("Langer Auftrag: x"))
+    d.auftrag("Langer Auftrag weiter", verstehe("Langer Auftrag weiter"))
     d.arbeit.join(5)
     assert d.gegeben == [False]
 

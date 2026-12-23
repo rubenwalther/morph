@@ -5,8 +5,9 @@
 # What it does: checks for 64-bit Windows 10 version 2004 (build 19041) or newer, installs uv (https://docs.astral.sh/uv/)
 # if it is missing, downloads this repository as a ZIP from GitHub into %USERPROFILE%\morph, runs "uv sync" (with the GPU
 # extra if nvidia-smi is there, and once more without it if that fails), installs Chromium for the swarm, creates the desktop
-# and Start menu shortcut, and at the end asks how Morph should think: [1] an Anthropic API key (typed hidden, stored in
-# the Windows Credential Manager, never in a file), [2] Claude Code with your own Claude account (it only checks that the
+# and Start menu shortcuts "Morph" (they replace your older ones named "Dirigent", also in autostart), and at the end
+# asks how Morph should think: [1] an Anthropic API key (typed hidden, stored in the Windows Credential Manager, never in
+# a file), [2] Claude Code with your own Claude account (it only checks that the
 # program "claude" is installed; it never reads Claude Code's login), [3] a local Ollama model. Press Enter to skip; when
 # PowerShell cannot ask (non-interactive), it only prints the steps. The first start asks the same question if nothing is set.
 # It never needs administrator rights. Running it again updates the code; it never overwrites your
@@ -127,16 +128,22 @@
     # 4. Packages
     Push-Location $Ziel
     try {
-        $extras = @()
-        if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
-            $extras = @("--extra", "gpu")
+        # What you added yourself earlier (the voice Piper, Gemini for the swarm): "uv sync" without it would remove it again
+        $eigene = @()
+        $pakete = Join-Path $Ziel ".venv\Lib\site-packages"
+        if (Test-Path -LiteralPath (Join-Path $pakete "piper")) { $eigene += @("--extra", "piper") }
+        if (Test-Path -LiteralPath (Join-Path $pakete "google\genai")) { $eigene += @("--extra", "gemini") }
+        $extras = $eigene
+        $gpu = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+        if ($gpu) {
+            $extras = @("--extra", "gpu") + $eigene
             Write-Host "NVIDIA GPU found: speech recognition will run on the GPU."
         }
         Schritt "uv sync $($extras -join ' ') (1 to 2 GB the first time, 5 to 15 minutes)"
         uv sync @extras
-        if ($LASTEXITCODE -ne 0 -and $extras.Count -gt 0) {
+        if ($LASTEXITCODE -ne 0 -and $gpu) {
             Halt "The GPU packages did not install (exit $LASTEXITCODE). Trying once without them; speech recognition will use the CPU."
-            uv sync
+            uv sync @eigene
         }
         if ($LASTEXITCODE -ne 0) { throw "uv sync failed (exit $LASTEXITCODE)." }
 
@@ -153,7 +160,7 @@
 
         Schritt "Desktop and Start menu shortcut"
         uv run python -m dirigent.app verknuepfung
-        if ($LASTEXITCODE -ne 0) { Halt "No shortcut. Start with: uv run dirigent start" }
+        if ($LASTEXITCODE -ne 0) { Halt "No shortcut. Start with: uv run morph start" }
     } finally {
         Pop-Location
     }
@@ -175,24 +182,24 @@
     Push-Location $Ziel
     try {
         if ($wahl -eq "1") {
-            uv run dirigent setup api
-            if ($LASTEXITCODE -ne 0) { Halt "No key saved. Later: cd `"$Ziel`"; uv run dirigent setup api (or just start; the first start asks again)." }
+            uv run morph setup api
+            if ($LASTEXITCODE -ne 0) { Halt "No key saved. Later: cd `"$Ziel`"; uv run morph setup api (or just start; the first start asks again)." }
         } elseif ($wahl -eq "2") {
-            uv run dirigent setup claude-code
+            uv run morph setup claude-code
             if ($LASTEXITCODE -ne 0) { Halt "Not set up yet. Do what is written above; the first start asks again." }
         } elseif ($wahl -eq "3") {
-            uv run dirigent setup local
+            uv run morph setup local
             if ($LASTEXITCODE -ne 0) { Halt "Not set up yet. Do what is written above; the first start asks again." }
         } else {
             Write-Host "Next: choose how Morph thinks (or just start it; the first start asks):"
-            Write-Host "  Anthropic API key:              cd `"$Ziel`"; uv run dirigent setup api"
+            Write-Host "  Anthropic API key:              cd `"$Ziel`"; uv run morph setup api"
             Write-Host "  Claude Code with your own login: install Claude Code (irm https://claude.ai/install.ps1 | iex), run 'claude' once"
-            Write-Host "                                   and log in yourself, then: cd `"$Ziel`"; uv run dirigent setup claude-code"
-            Write-Host "  Local Ollama model:             cd `"$Ziel`"; uv run dirigent setup local"
+            Write-Host "                                   and log in yourself, then: cd `"$Ziel`"; uv run morph setup claude-code"
+            Write-Host "  Local Ollama model:             cd `"$Ziel`"; uv run morph setup local"
         }
     } finally {
         Pop-Location
     }
-    Write-Host "Check step by step:  cd `"$Ziel`"; uv run dirigent check"
-    Write-Host "Start: the 'Dirigent' shortcut on the desktop, or  cd `"$Ziel`"; uv run dirigent start"
+    Write-Host "Check step by step:  cd `"$Ziel`"; uv run morph check"
+    Write-Host "Start: the 'Morph' shortcut on the desktop, or  cd `"$Ziel`"; uv run morph start"
 }

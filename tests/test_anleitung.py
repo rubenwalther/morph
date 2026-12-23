@@ -24,8 +24,8 @@ def test_platzhalter_in_befehlen_bleiben_stehen():
 
 def test_er_liest_nach_und_nennt_was_es_gibt():
     w = bau()
-    gut = w.runde([at.ruf("anleitung", abschnitte=["Folder mode", "Folder mode", "gibt es nicht"])])[0]
-    assert not gut.get("is_error") and "Folder mode" in str(gut)
+    gut = w.runde([at.ruf("anleitung", abschnitte=["Your documents", "Your documents", "gibt es nicht"])])[0]
+    assert not gut.get("is_error") and "Your documents" in str(gut)
     schlecht = w.runde([at.ruf("anleitung", abschnitte=["../regeln.toml"])])[0]
     assert schlecht["is_error"] and "Workflows" in str(schlecht)
 

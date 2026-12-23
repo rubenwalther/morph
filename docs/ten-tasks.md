@@ -2,9 +2,9 @@
 
 Everything I asked Morph between "Stopwatch on" and "Stopwatch off" while recording the launch video on 21 December 2026, in order, nothing left out. It shows what Morph does on one machine, not how it compares to anything else.
 
-How it was measured: "Stopwatch on", then each task spoken once; the numbers come from `uv run dirigent report measure`.
+How it was measured: "Stopwatch on", then each task spoken once; the numbers come from `uv run morph report measure`.
 Time to first action: from the end of my sentence (end of speech, or releasing push-to-talk) to the start of the first visible action (for a pure answer: until the answer is complete), as logged in `bis_aktion_s`.
-Task time: from the start of the request until Morph reported it as done.
+Task time: from the start of the task until Morph reported it as done.
 Cost: it ran on my Claude subscription through Claude Code, so no money was charged; the number is the equivalent API price that Claude Code reports, in USD.
 
 Setup: Windows PC with an NVIDIA GPU (8 GB), speech recognition faster-whisper large-v3-turbo on the GPU, Claude Opus 5.5 through Claude Code, video mode on.

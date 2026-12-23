@@ -14,6 +14,7 @@ import threading
 import time
 
 from . import konfig as konfigmodul
+from . import sprachwahl, texte
 from .texte import T
 from .verbinden import Sitzung, kurz
 
@@ -212,7 +213,7 @@ class Chat:
             except Exception as e:  # nie still enden
                 self.d.protokoll.schreibe("programmfehler", grund=type(e).__name__, wo="chat")  # ohne Text: Darin könnte die Nachricht stehen
                 self._antworte(T("programmfehler", name=type(e).__name__))
-        faden = threading.Thread(target=los, daemon=True)
+        faden = threading.Thread(target=texte.mitnehmen(los), daemon=True)
         faden.wahl = self._wahl
         faden.stopp = self._stopp  # der Stand von jetzt: Ein Stopp danach gilt auch, solange er noch sucht
         faden.start()
@@ -354,7 +355,8 @@ class Chat:
         elif stand.antwort is None:
             self._antworte(T("chat.keine_antwort"))
         else:
-            self._vorlesen(T("chat.antwortet", titel=s.titel), stand.antwort, stopp)
+            with sprachwahl.wie_im_text(stand.antwort):  # eine Stimme von "antwortet" bis zum Schluss
+                self._vorlesen(T("chat.antwortet", titel=s.titel), stand.antwort, stopp)
 
     def _vorlesen(self, wer: str, text: str, stopp: threading.Event) -> None:
         """Die Antwort des Chats in Blase und Stimme. Läuft gerade etwas, wartet er damit; nach "Stopp" kommt sie nicht mehr."""
@@ -430,7 +432,8 @@ class Chat:
         if self.d.freigabe.offen:  # solange die Stimme läuft, zählt ein "Nein" ohne Taste nicht: nie in eine Karte hineinreden
             raise Abgelehnt(S_BESETZT)
         self.d.blase(arg["text"])
-        self.d.mund.sage(self._leise(arg["text"]))
+        with sprachwahl.wie_im_text(arg["text"]):
+            self.d.mund.sage(self._leise(arg["text"]))
         return "Gesagt."
 
     def _zettel(self, arg: dict) -> str:
@@ -450,18 +453,23 @@ class Chat:
         jpeg, *_ = augen.vorab(augen.arbeits_schirm())
         return [{"type": "image", "data": base64.b64encode(jpeg).decode(), "mimeType": "image/jpeg"}]
 
+    def auftrag_zu_ende(self) -> None:
+        """Noch im Faden des Auftrags: Gleich danach beginnt vielleicht schon ein Satz des Nutzers, und der ist nicht vom Chat."""
+        self.vom_chat = False
+
     def _auftrag(self, arg: dict) -> str:
         """Der gewöhnliche Weg eines Auftrags, mit Pförtner und Karten, als käme er über das Weckwort: nie ein Countdown, nie Persistent-Modus."""
         from .bruecke import S_BESETZT, S_GRUND, Abgelehnt
         d = self.d
         try:
             with d._satz_sperre:
-                if d.beschaeftigt() or getattr(d, "aufnahme", None) is not None:  # macht der Nutzer etwas vor, landeten Morphs Klicks in seinem Ablauf
+                if d.beschaeftigt() or d.freigabe.offen or getattr(d, "_beendet", False) or getattr(d, "aufnahme", None) is not None:  # offen: die Karte eines anderen Chats; macht der Nutzer etwas vor, landeten Morphs Klicks in seinem Ablauf
                     raise Abgelehnt(S_BESETZT)
                 if d.stopp.is_set():  # nach dem Ja auf der Karte, die ein altes löscht: auftrag() löschte auch dieses
                     raise Abgelehnt(S_GRUND["stopp"])
                 d._mit_taste_jetzt, d._satzende_jetzt, self.vom_chat = False, None, True
-                d.auftrag(arg["text"])
+                with texte.in_sprache(texte.grundsprache()):  # die Worte des Chats, nicht seine: Geantwortet wird in der eingestellten Sprache
+                    d.auftrag(arg["text"])
                 arbeit = d.arbeit
             arbeit.join()
         finally:

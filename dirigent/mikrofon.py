@@ -85,7 +85,7 @@ def gleich(a: str, b: str) -> bool:
 
 
 def finde(gesagt: str, namen) -> str:
-    """Der Name, der am besten zum Gesagten passt ("Aukey", "das Headset"), sonst leer."""
+    """Der Name, der am besten zum Gesagten passt ("Webcam", "das Headset"), sonst leer."""
     worte = [w for w in gesagt.lower().replace("-", " ").split() if len(w) > 2]
     punkte = {n: sum(w in n.lower().replace("-", " ") for w in worte) for n in namen if n}
     bestes = max(punkte, key=punkte.get, default="")

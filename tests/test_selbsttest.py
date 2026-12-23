@@ -1,0 +1,1385 @@
+""""Prüf dich" auf einem nachgebauten Windows-PC: Die echte Hand, die echten Augen, der echte Videomodus und die echten Werkzeuge arbeiten gegen einen
+gespielten Bildschirm, ein gespieltes Testfenster und eine gespielte Zwischenablage. Dann geht darin eines nach dem anderen kaputt: Der Fehler muss mit dem
+richtigen Grund im Bericht stehen, alles andere weiterlaufen, und danach muss es aussehen wie vorher."""
+import contextlib
+import io
+import os
+import queue
+import re
+import sys
+import threading
+import time
+import types
+from concurrent.futures import Future
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import attrappen as at
+from dirigent import abo, ablage, app, augen, buehne, hilfe, konfig, mikrofon, selbsttest as st, testfenster, texte, ton, uia, weiche, windows
+from dirigent.freigabe import Freigabe  # noqa: F401  (wie im Hauptprogramm geladen)
+from dirigent.pfoertner import Lage
+from dirigent.protokoll import Protokoll
+from dirigent.videomodus import Vorhang
+from test_alltag import bau, fertig  # noqa: F401
+
+N = types.SimpleNamespace
+QUELLE = Path(__file__).resolve().parent.parent
+FREMDER_TITEL = "Kündigung an Frau Meier.docx - Word"
+GESAGT = "Schreib meiner Ärztin wegen Dienstag"
+KOPIERT = "Das hat der Nutzer vorhin kopiert"
+
+
+# -- Pillow und mss, so weit augen.py sie braucht (hier nicht installiert) ----------------------------------------------------------------
+class Bild:
+    LANCZOS = 1
+
+    def __init__(self, feld):
+        self.feld, self.size = feld, (feld.shape[1], feld.shape[0])
+        self.width, self.height = self.size
+
+    @classmethod
+    def frombytes(cls, modus, size, daten, *a):
+        return cls(np.frombuffer(daten, np.uint8).reshape(size[1], size[0], 4)[:, :, 2::-1].copy())
+
+    @classmethod
+    def open(cls, puffer): return cls(np.load(puffer))
+
+    def resize(self, size, *a, **kw):
+        ys, xs = (np.arange(n) * alt // n for n, alt in ((size[1], self.size[1]), (size[0], self.size[0])))
+        return Bild(self.feld[ys][:, xs])
+
+    def crop(self, r): return Bild(self.feld[int(r[1]):int(r[3]), int(r[0]):int(r[2])])
+    def convert(self, modus): return Bild(self.feld.mean(axis=2).astype(np.uint8)) if modus == "L" else self
+    def save(self, puffer, *a, **kw): np.save(puffer, self.feld)
+    def __array__(self, dtype=None, copy=None): return self.feld.astype(dtype) if dtype else self.feld
+
+
+class Stift:
+    def __init__(self, bild): self.bild = bild
+
+    def rectangle(self, r, fill):
+        x0, y0, x1, y1 = (max(int(v), 0) for v in r)
+        self.bild.feld[y0:y1 + 1, x0:x1 + 1] = 0
+
+
+# -- Der PC ------------------------------------------------------------------------------------------------------------------------------
+class PC:
+    """Bildschirme (l, o, r, u, Skalierung), ein Testfenster, zwei Bühnen, Maus, Tasten und Zwischenablage. kaputt: was gerade nicht geht."""
+
+    def __init__(self, schirme=((0, 0, 1280, 720, 1.0), (1280, 0, 2720, 900, 1.5))):
+        self.schirme, self.kaputt = schirme, set()
+        self.maus, self.unten, self.gedrueckt = (300, 300), set(), set()
+        self.vorn, self.fenster, self.buehnen = 5, None, []
+        self.ablage, self.folge, self.fremde_klicks = ("text", KOPIERT), 7, []
+        self.hochsurrogat, self.konsole = 0, None
+        self.stirbt_an_3d, self.menue = (), False
+
+    def neue_buehne(self, hueten, dreid):
+        assert hueten is False  # die des Tests startet nie von selbst neu
+        b = Buehne(self)
+        b.dreid = dreid
+        return b
+
+    # -- Bild --
+    def male(self, l, o, b, h):
+        feld = np.zeros((h, b, 4), np.uint8)
+        feld[:, :, :3] = 0 if "schwarz" in self.kaputt else (70, 110, 40)
+
+        def kasten(x, y, x2, y2, farbe):
+            x, y, x2, y2 = (int(v) for v in (x - l, y - o, x2 - l, y2 - o))
+            if x2 > 0 and y2 > 0:
+                feld[max(y, 0):y2, max(x, 0):x2, :3] = farbe
+        f = self.fenster
+        if f is not None and f.offen:
+            kasten(*f.rand, testfenster.GRUND[::-1])
+            for was in ("feld", "passwort", "knopf"):
+                kasten(*f.kasten(was), (255, 255, 255))
+            if "kein_ziel" not in self.kaputt:
+                kasten(*f.kasten("ziel"), testfenster.ZIEL[::-1])
+        for bue in self.buehnen:
+            if bue.foto and bue.zu_sehen():  # für ein Foto mit Bühne: die Linie, darunter deckender Grund, darauf die Tafel mit heller Schrift
+                x, y, x2, y2 = bue.foto
+                kasten(x, y, x2, y2, (204, 227, 63))
+                kasten(x + 3, y + 3, x2 - 3, y2 - 3, testfenster.GRUND[::-1] if "schimmert" in self.kaputt else (34, 30, 29))
+                if "kopie_leer" not in self.kaputt:
+                    kasten(x + 40, y + 40, x2 - 40, y + 60, (230, 235, 235))
+            elif bue.zu_sehen():
+                for form in [*bue.geist, *(f for f in bue.formen if bue.hier(f))]:
+                    if form["form"] == "kreis":  # nur der Strich
+                        for x, x2, y, y2 in ((form["x"], form["x2"], form["y"], form["y"] + 4), (form["x"], form["x2"], form["y2"] - 4, form["y2"]),
+                                             (form["x"], form["x"] + 4, form["y"], form["y2"]), (form["x2"] - 4, form["x2"], form["y"], form["y2"])):
+                            kasten(x, y, x2, y2, (204, 227, 63))
+                    else:
+                        kasten(form["x"], form["y"], form["x2"], form["y2"], (40, 36, 35))
+        return feld
+
+    # -- mss --
+    @property
+    def monitors(self):
+        eins = [{"left": l, "top": o, "width": r - l, "height": u - o} for l, o, r, u, _ in self.schirme]
+        if "falsche_skalierung" in self.kaputt:
+            eins[-1] |= {"width": eins[-1]["width"] * 2 // 3, "height": eins[-1]["height"] * 2 // 3}
+        return [{}, *eins]
+
+    def mss(self): return self
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+    def grab(self, g):
+        b, h = (g["width"], g["height"]) if "falsches_mass" not in self.kaputt else (g["width"], g["height"])
+        return N(bgra=self.male(g["left"], g["top"], b, h).tobytes(), size=(b, h))
+
+    # -- user32 --
+    def SendInput(self, n, feld, groesse):
+        for e in feld:
+            self._maus(e.u.mi) if e.type == 0 else self._taste(e.u.ki)
+        return n
+
+    def _maus(self, m):
+        if m.dwFlags & 0x8000:
+            l, o, b, h = (self.GetSystemMetrics(i) for i in (76, 77, 78, 79))
+            self.maus = l + m.dx * b // 65536, o + m.dy * h // 65536
+        for bit, art in ((0x2, "runter"), (0x4, "hoch")):
+            if m.dwFlags & bit and not (art == "hoch" and "taste_klemmt" in self.kaputt):
+                (self.unten.add if art == "runter" else self.unten.discard)(1)
+                self._ereignis(art)
+
+    def _ereignis(self, art):
+        f = self.fenster
+        if f is None or not f.trifft(*self.maus):
+            self.fremde_klicks.append((art, self.maus))
+            return
+        if "klick_weg" not in self.kaputt:  # daneben: Windows rechnet für das andere Programm auf dem zweiten Bildschirm anders um
+            f.maus(art, self.maus[0] + 25 * ("klick_daneben" in self.kaputt and self.maus[0] >= self.schirme[-1][0]), self.maus[1])
+
+    def _taste(self, k):
+        hoch = bool(k.dwFlags & 2)
+        if k.dwFlags & 4:  # ein Zeichen
+            if not hoch:
+                self._schreibe(bytes((k.wScan & 255, k.wScan >> 8)).decode("utf-16-le", "replace"))
+            return
+        if hoch:
+            self.unten.discard(k.wVk)
+            return
+        if "stopptaste" not in self.kaputt or k.wVk != 19:
+            self.unten.add(k.wVk)
+            self.gedrueckt.add(k.wVk)
+        if k.wVk == 27 and self.menue:
+            self.menue = False
+            return
+        if k.wVk == 13:
+            self._schreibe("\n")
+        elif k.wVk == 27 and self.fenster is not None and "esc" not in self.kaputt:
+            self.fenster.ereignisse.append({"art": "esc"})
+        elif k.wVk == 86 and 17 in self.unten and self.ablage[0] in ("text", "reich"):
+            roh = self.ablage[1] if self.ablage[0] == "text" else self.ablage[1]["text"]
+            self._schreibe(roh.replace("\r\n", "\n"))
+
+    def _schreibe(self, text):
+        if self.konsole is not None and self.vorn == self.konsole.hwnd:
+            return self.konsole.schreibe(text)
+        assert self.fenster is not None and self.vorn == self.fenster.hwnd, "in ein Programm des Nutzers getippt"
+        if "umlaute" in self.kaputt:
+            text = text.replace("ü", "")
+        if self.fenster.fokus == "feld":
+            self.fenster.text += text
+
+    def GetCursorPos(self, p):
+        p._obj.x, p._obj.y = self.maus
+        if "zittern" in self.kaputt:
+            self.maus = (self.maus[0] + (7 if self.maus[0] % 2 else -7), self.maus[1])
+        return 1
+
+    def SetCursorPos(self, x, y):
+        if "zieht_weiter" not in self.kaputt:
+            self.maus = (x, y)
+        return 1
+
+    def GetSystemMetrics(self, i):
+        l, o, r, u = (f(s[k] for s in self.schirme) for k, f in enumerate((min, min, max, max)))
+        return {76: l, 77: o, 78: r - l, 79: u - o}[i]
+
+    def GetAsyncKeyState(self, vk):
+        eben = vk in self.gedrueckt
+        self.gedrueckt.discard(vk)
+        return (0x8000 if vk in self.unten else 0) | (1 if eben else 0)
+
+    def GetForegroundWindow(self): return self.vorn
+
+    def GetGUIThreadInfo(self, faden, info):
+        assert faden == 0  # das vordere Fenster: Ein Konsolenfenster nennt sonst den Faden der PowerShell
+        info._obj.flags = 0x8 if self.menue else 0
+        return 1
+
+    # -- windows.py --
+    def monitore(self): return [{"bereich": (l, o, r, u), "arbeit": (l, o, r, u - 48)} for l, o, r, u, _ in self.schirme]
+
+    def setze_rechteck(self, hwnd, x, y, b, h, nach_oben=True):
+        self.fenster.rand = (x, y, x + b, y + h)
+
+    def rahmen(self, hwnd):
+        l, o, r, u = self.fenster.rand
+        return N(left=l, top=o, right=r, bottom=u)
+
+    def nach_vorn(self, hwnd):
+        if "nicht_vorn" not in self.kaputt:
+            self.vorn = hwnd
+        return self.vorn == hwnd
+
+    # -- ton.py --
+    @contextlib.contextmanager
+    def sitzungen(self):
+        if "ton" in self.kaputt:
+            raise OSError("[WinError -2147221164] Klasse nicht registriert")
+        yield lambda: time.sleep(0.6 if "ton_langsam" in self.kaputt else 0) or [(9, 0.3), *([(os.getpid(), 0.2)] if "ton_taub" not in self.kaputt else [])]
+
+    # -- ablage.py --
+    def lies(self): return self.ablage
+
+    def _hinein(self, art, inhalt):
+        self.ablage, self.folge = (art, inhalt), self.folge + 1
+        return self.folge
+
+    def setze_text(self, text):
+        if "zurueck" in self.kaputt and text == st.DAVOR and self.folge > 8:
+            return self.folge
+        return self._hinein("text", text)
+
+    def setze_reich(self, inhalt): return self._hinein("reich", inhalt)
+    def leere(self): return self._hinein("leer", None)
+    def nummer(self): return self.folge
+
+
+class Fenster:
+    """Statt des eigenen Prozesses (testfenster.Testfenster): dieselben Antworten, mit denen auch das echte Fenster geplant ist."""
+
+    def __init__(self, pc):
+        if "fenster" in pc.kaputt:
+            raise OSError("Das Testfenster antwortet nicht auf «zeige»: qt.qpa.plugin: Could not load x.dll")
+        self.pc, pc.fenster = pc, self
+        self.hwnd, self.offen, self.rand, self.name = 77, True, (100, 100, 1000, 660), ""
+        self.text, self.fokus, self.ereignisse, self.hinweise = "", "feld", [], []
+        self.prozess = N(poll=lambda: None if self.offen else 0)
+
+    @property
+    def dpr(self): return next(s[4] for s in self.pc.schirme if s[0] <= self.rand[0] < s[2])
+
+    def mass(self): return round((self.rand[2] - self.rand[0]) / self.dpr), round((self.rand[3] - self.rand[1]) / self.dpr)
+
+    def kasten(self, was):
+        x, y, b, h = testfenster.plan(*self.mass())[was]
+        return tuple(self.rand[i % 2] + v * self.dpr for i, v in enumerate((x, y, x + b, y + h)))
+
+    def trifft(self, x, y): return self.offen and self.rand[0] <= x < self.rand[2] and self.rand[1] <= y < self.rand[3]
+
+    def maus(self, art, x, y):
+        for was in ("feld", "passwort", "knopf"):
+            l, o, r, u = self.kasten(was)
+            if art == "runter" and l <= x < r and o <= y < u:
+                self.fokus = was
+        self.ereignisse.append({"art": art, "x": (x - self.rand[0]) / self.dpr, "y": (y - self.rand[1]) / self.dpr})
+
+    def zeige(self, hinweis): self.name = testfenster.TITEL
+    def hinweis(self, text): self.hinweise.append(text)
+    def titel(self, text): self.name = text
+    def leere(self): self.text, self.ereignisse = "", []
+
+    def stand(self):
+        b, h = self.mass()
+        return {"dpr": self.dpr, "breite": b, "hoehe": h, "text": self.text, "ereignisse": list(self.ereignisse), **{k: list(v) for k, v in testfenster.plan(b, h).items() if k != "hinweis"}}
+
+    def frage(self, art, frist=4.0):
+        assert art == "ablage"
+        bild = self.pc.ablage[1] if self.pc.ablage[0] == "bild" else None
+        return {"bild": None} if bild is None or "bildablage" in self.pc.kaputt else {"bild": list(bild), "farbe": [250, 4, 168]}
+
+    def ende(self):
+        self.offen = "bleibt_offen" in self.pc.kaputt
+        if self.pc.vorn == self.hwnd:
+            self.pc.vorn = 0
+
+
+class Konsole:
+    """Statt conhost.exe mit einer PowerShell: ein Fenster mit Eingabezeile, und jeder Befehl dauert einen Moment. Wie die echte zeigt sie Getipptes nicht sofort (die erste Eingabe
+    lädt PSReadLine) und dann Zeichen für Zeichen, jede Zeile bis zum Rand mit Leerzeichen gefüllt, darunter die leeren."""
+    hwnd, PROMPT, BREIT, ERSTES_S, ZEICHEN_S = 88, "PS C:\\Windows\\System32>", 60, 0.5, 0.012
+
+    def __init__(self, pc, titel):
+        self.pc, pc.konsole, self.titel, self._schirm, self.zeile, self._gelaufen = pc, self, titel, self.PROMPT + " ", "", []
+        self.offen, self._kommt, self._sperre, self._frei = "konsole" not in pc.kaputt, [], threading.RLock(), 0.0
+
+    def schreibe(self, text):
+        if self.pc.menue or "konsole_taub" in self.pc.kaputt:  # das Fenstermenü schluckt jeden Buchstaben, zu sehen ist nichts davon
+            return
+        with self._sperre:
+            if self._frei == 0.0:
+                self._frei = time.monotonic() + self.ERSTES_S
+            for z in text:
+                self._frei = max(self._frei, time.monotonic()) + self.ZEICHEN_S
+                self._kommt.append((self._frei, z))
+
+    def _zeige(self):
+        """Holt nach, was bis jetzt zu sehen ist."""
+        with self._sperre:
+            while self._kommt and self._kommt[0][0] <= time.monotonic():
+                wann, z = self._kommt.pop(0)
+                self._schirm += z
+                if len(z) > 1:  # eine Ausgabe
+                    continue
+                if z != "\n":
+                    self.zeile += z
+                    continue
+                self._gelaufen.append(self.zeile)
+                self.zeile = ""
+                aus = "git : Die Benennung \"git\" wurde nicht als Name eines Cmdlet erkannt.\n" if "befehl" in self.pc.kaputt else "Dienstag, 22. Dezember 2026\n"
+                self._kommt.insert(0, (wann + 0.12, f"{aus}\n{self.PROMPT} "))
+
+    @property
+    def gelaufen(self):
+        self._zeige()
+        return self._gelaufen
+
+    @property
+    def puffer(self):
+        self._zeige()
+        zeilen = [t for z in self._schirm.split("\n") for t in ([z[i:i + self.BREIT] for i in range(0, len(z), self.BREIT)] or [""])]
+        return "\n".join(z.ljust(self.BREIT) for z in [*zeilen, *[""] * 6])
+
+    def poll(self): return None if self.offen else 0
+    def terminate(self): self.offen = False
+    def schliesse(self): self.offen = "konsole_bleibt" in self.pc.kaputt
+
+    def wait(self, frist):
+        if self.offen:
+            raise st.subprocess.TimeoutExpired("conhost", frist)
+
+
+class Buehne:
+    """Die Seite der Bühne, die das Hauptprogramm sieht."""
+
+    def __init__(self, pc):
+        self.pc, self.video, self.verborgen, self.formen, self.post = pc, False, False, [], []
+        self.foto, self.schirm, self.geist = None, None, []
+        self.pid, self.bei_pid, self.lebendig = {4000 + len(pc.buehnen)}, lambda p: None, "buehne" not in pc.kaputt
+        self.prozess = N(poll=lambda: None if self.lebendig else 1)
+        self.dreid, self.grund, self.jetzt_einfacher = "", "", []
+        self.einfacher = self.jetzt_einfacher.append
+        pc.buehnen.append(self)
+
+    def lebt(self): return self.lebendig
+
+    def hier(self, f):  # wie die Seite: Was auf einen anderen Bildschirm gehört, zeigt sie nicht
+        l, o, b, h = self.schirm or (-9999, -9999, 99999, 99999)
+        return l <= f["x"] < l + b and o <= f["y"] < o + h
+
+    def zu_sehen(self):
+        k = self.pc.kaputt
+        return "buehne_sichtbar" in k or self.foto is not None or (self.video and "video_leer" not in k or "video_bleibt" in k and self.verborgen is None) and not (self.verborgen and "im_foto" not in k)
+
+    def frage(self, b, frist):
+        if not self.lebendig:
+            return None
+        if b["art"] == "messen" and b["ms"] and self.dreid in self.pc.stirbt_an_3d:
+            self.lebendig, self.grund = False, "Prozess beendet, Code 3221225477"
+            return None
+        if b["art"] == "messen":
+            m = {"karte": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU Direct3D11)", "bilder": 150, "ms": 2500, "modell": any(f["form"] == "modell" for f in self.formen), "dreht": True, "ruhig": False}
+            return {"ok": True, "messung": m | self.pc.messung} if hasattr(self.pc, "messung") else {"ok": True, "messung": m}
+        if b["art"] == "foto":
+            if not b["an"]:
+                self.foto = self.foto if "kopie_bleibt" in self.pc.kaputt else None
+                return {"ok": True}
+            f = [f for f in self.formen if "x2" in f]
+            self.foto = [round(v) for v in (min(q["x"] for q in f) - 12, min(q["y"] for q in f) - 12, max(q["x2"] for q in f) + 12, max(q["y2"] for q in f) + 12)]
+            return {"ok": True, "kasten": self.foto, "rand": 5}
+        if b["art"] == "videomodus":
+            self.video, self.verborgen = b["an"], False
+        if b["art"] == "verbergen":
+            if "stumm" in self.pc.kaputt and self is not self.pc.buehnen[0]:
+                return None
+            self.verborgen = True
+        return {"ok": True}
+
+    def sende(self, b):
+        self.post.append(b)
+        if b["art"] == "schirm":
+            neu = tuple(b[k] for k in ("links", "oben", "breite", "hoehe"))
+            if self.schirm not in (None, neu):
+                self.geist = self.formen if "geist" in self.pc.kaputt else [{**f, "x2": f["x"] + 18, "y2": f["y"] + 15} for f in self.formen[:1]] if "rest" in self.pc.kaputt else []
+            self.schirm = self.schirm if self.schirm and "zieht_nicht" in self.pc.kaputt else neu
+        if b["art"] == "zeichne" and "nichts_gezeichnet" not in self.pc.kaputt:
+            self.formen = self.formen + b["formen"]
+        elif b["art"] == "wischen" and "wischt_nicht" not in self.pc.kaputt:
+            self.formen = []
+        elif b["art"] == "zeigen":
+            self.verborgen = False
+
+    def ende(self): self.lebendig = False
+
+
+class Modell:
+    """Statt Whisper: schreibt, was man ihm sagt."""
+    text = "Guten Tag, ich prüfe gerade meine Ohren."
+    sprachen = {"de": 0.97, "en": 0.02}
+
+    def __init__(self):
+        self.model = self.echt = N(detect_language=lambda kodiert: [[(f"<|{k}|>", v) for k, v in self.sprachen.items()]])
+
+    def transcribe(self, ton, **kw):
+        assert ton.dtype == np.float32 and len(ton) > 8000
+        if kw.get("multilingual"):
+            assert len(ton) >= 32000 and self.model is not self.echt and self.model.detect_language(None)[0][0][0] == "<|de|>"
+        return [N(text=self.text, no_speech_prob=0.0)], None
+
+
+class Taste:
+    klemmt = False
+    def __call__(self): return False
+
+
+@pytest.fixture
+def pc(tmp_path, monkeypatch, request):
+    """Der PC und das Hauptprogramm darauf, so weit der Selbsttest es braucht."""
+    p = PC(*getattr(request, "param", ()))
+    monkeypatch.setenv("DIRIGENT_DATEN", str(tmp_path))
+    for n in ("einstellungen.toml", "regeln.toml"):
+        (tmp_path / n).write_text((QUELLE / n).read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(konfig, "WURZEL", tmp_path)
+    bilder = types.ModuleType("PIL")
+    bilder.Image, bilder.ImageDraw = Bild, N(Draw=Stift)
+    for name, modul in (("PIL", bilder), ("PIL.Image", Bild), ("PIL.ImageDraw", bilder.ImageDraw), ("mss", p)):
+        monkeypatch.setitem(sys.modules, name, modul)
+    monkeypatch.setattr(windows, "user32", p, raising=False)
+    for name in ("monitore", "setze_rechteck", "rahmen", "nach_vorn"):
+        monkeypatch.setattr(windows, name, getattr(p, name))
+    monkeypatch.setattr(windows, "titel_von", lambda hwnd: p.fenster.name)
+    monkeypatch.setattr(windows, "alle_fenster", lambda *a, **kw: [windows.Fenster(88, p.konsole.titel, "powershell.exe", 0, 0, 900, 500, False)] if p.konsole and p.konsole.offen else [])
+    monkeypatch.setattr(windows, "schliesse", lambda hwnd: p.konsole.schliesse() if hwnd == 88 else pytest.fail("ein fremdes Fenster geschlossen"))
+    monkeypatch.setattr(st, "eigenes_terminal", lambda titel: Konsole(p, titel))
+    monkeypatch.setattr(windows, "vollbild_spiel", lambda: "spiel" in p.kaputt)
+    for name in ("lies", "setze_text", "setze_reich", "leere", "nummer"):
+        monkeypatch.setattr(ablage, name, getattr(p, name))
+    monkeypatch.setattr(uia, "EIGENE_PIDS", {1})
+    monkeypatch.setattr(uia, "_pid", lambda hwnd: hwnd)
+    monkeypatch.setattr(st, "Testfenster", lambda: Fenster(p))
+    monkeypatch.setattr(buehne, "Buehne", lambda an, protokoll, hueten=True, dreid="": p.neue_buehne(hueten, dreid))
+    monkeypatch.setattr(mikrofon, "da", lambda: ((), "") if "kein_mikro" in p.kaputt else (("Headset (Webcam)", "Realtek"), "Realtek"))
+    monkeypatch.setattr(abo, "finde_claude", lambda: None if "claude" in p.kaputt else [sys.executable, "-c", "print('2.1.353 (Claude Code)')"])
+    monkeypatch.setattr(ton, "windows_sitzungen", p.sitzungen)
+    monkeypatch.setattr(st, "STIMME_S", 0.3)
+    monkeypatch.setattr(st, "ZEICHNEN_S", 0.3)
+    monkeypatch.setattr(st, "RUHE_S", 0.02)
+    monkeypatch.setattr(st, "GEDULD_S", 0.4)
+    monkeypatch.setattr(st, "ZURUECK_S", 0.1)
+    geduldig = st.Pruefstand.warte
+    monkeypatch.setattr(st.Pruefstand, "warte", lambda self, b, s=2.0, takt=0.03: geduldig(self, b, max(0.6, s * 0.35) if s >= 1 else s, takt))
+    monkeypatch.setattr(st.Pruefstand, "schlafe", lambda self, s: geduldig(self, lambda: False, s / 10 if s < 0.05 else 0.1 if s < 0.3 else s * 0.04, 0.005))
+    p.d = hauptprogramm(p, tmp_path)
+    p.ordner = konfig.datenordner()
+    yield p
+    p.aus = True
+    for faden in p.faeden:
+        faden.join(1)
+
+
+def hauptprogramm(p, tmp_path):
+    k = konfig.lies()
+    k["freigabe"]["ja_ohne_taste"] = True
+    k["ohr"]["sprache"], k["gehirn"]["weg"], k["freigabe"]["ja_ohne_taste"] = "de", "abo", True  # in der öffentlichen Fassung ist es aus
+    hand = windows.Hand("rshift", "pause", sprechtaste=Taste())
+    b = Buehne(p)
+    d = N(k=k, w=windows, hand=hand, stopp=threading.Event(), buehne=b, weg="abo", protokoll=Protokoll(None), sprechtaste=Taste(), blasen=[], gesagt=[], notstopps=[])
+    d.vorhang = Vorhang(b, None)
+    fremd = lambda: [windows.Fenster(5, FREMDER_TITEL, "winword.exe", 0, 0, 800, 600, False)]  # noqa: E731
+    test = lambda: [windows.Fenster(77, p.fenster.name, "python.exe", *p.fenster.rand, False)] if p.fenster and p.fenster.offen else []  # noqa: E731
+    eigene = lambda: [windows.Fenster(4000, "Morph Bühne", "python.exe", 0, 0, 1600, 900, False)] if "pid" in p.kaputt else []  # noqa: E731
+    d.augen = augen.Augen(lambda: test() + fremd(), k.regeln, hand.cursor)
+    d.augen.arbeits_schirm = lambda: 0
+
+    def lage(was):
+        if p.konsole and p.vorn == 88:
+            return Lage("powershell.exe", p.konsole.titel, "Textbereich", "document")
+        if "uia" in p.kaputt:
+            return Lage("python.exe", p.fenster.name, lesbar=False)
+        return Lage("python.exe", p.fenster.name, {"feld": testfenster.FELD, "passwort": testfenster.PASSWORT, "knopf": testfenster.KNOPF}.get(was, ""),
+                    {"feld": "edit", "passwort": "edit", "knopf": "button"}.get(was, "pane"), was == "passwort" and "passwort" not in p.kaputt)
+
+    def lage_bei(x, y):
+        return lage(next((w for w in ("feld", "passwort", "knopf") if (q := p.fenster.kasten(w))[0] <= x < q[2] and q[1] <= y < q[3]), ""))
+
+    def suche(name):
+        was = {testfenster.KNOPF: "knopf", testfenster.FELD: "feld", testfenster.PASSWORT: "passwort"}[name]
+        l, o, r, un = map(round, p.fenster.kasten(was))
+        neben = 300 if "suche_daneben" in p.kaputt else 0
+        return None if "suche" in p.kaputt else [uia.Element("button" if was == "knopf" else "edit", name, (l + r) // 2 + neben, (o + un) // 2, (l, o, r, un))]
+
+    def rendern(svg, b, h):
+        from dirigent.bild import pruefe_svg
+        pruefe_svg(svg)
+        return b"DIB", (b, h)
+    d.haende = N(menue_zu=windows.menue_zu, fenster=lambda: eigene() + test() + fremd(), lage_fokus=lambda: lage(p.fenster.fokus), lage_bei=lage_bei, elemente=lambda: [N(name=testfenster.KNOPF)], bild_rendern=rendern,
+                 feld_spur=lambda text: None if "spur" in p.kaputt else uia.Spur((1,), (), "", (0, 0), text in p.fenster.text),
+                 entwuerfe=lambda spuren, x, y: (spuren, []) if "spur_da" in p.kaputt or p.fenster.text and "spur_weg" not in p.kaputt else ([], spuren),
+                 bild_ablegen=lambda dib: p._hinein("bild", (320, 200)), ablage_lesen=p.lies, ablage_setzen=p.setze_text, ablage_leeren=p.leere, ablage_nummer=p.nummer,
+                 ablage_setzen_reich=p.setze_reich, uebernommen=hand.uebernommen, bereit=hand.bereit, bewegt_vor=hand.bewegt_vor, loslassen=hand.loslassen, maus_merken=hand.maus_merken, klick=hand.klick,
+                 suche=suche, feld_text=lambda: None if "feld_text" in p.kaputt else p.fenster.text, lage_vorn=lambda: lage(""),
+                 terminal=lambda: None if "terminal" in p.kaputt or p.vorn != 88 else ((88,), p.konsole.puffer.replace("PS C:", "C:\\x ? ") if "prompt" in p.kaputt else p.konsole.puffer), taste=hand.taste, tippe=hand.tippe, vorn_merken=lambda: p.vorn, vorn_zurueck=lambda hwnd: setattr(p, "vorn", hwnd))
+    d.mund = N(stumm=False, an=True, toent=threading.Event(), spricht=threading.Event(), welche=lambda: "Piper de_DE-thorsten-high",
+               _sperre=threading.Lock(), _toene={}, _sprache=texte.sprache, _ton=lambda satz: (np.zeros(22050, np.int16), 22050))
+
+    def vorbereiten(satz):
+        d.mund._toene[texte.sprache(), satz] = f = Future()
+        f.set_result(d.mund._ton(satz))
+    d.mund.vorbereiten, d.schirm_melden = vorbereiten, lambda: d.blasen.append("schirm")
+    schlange = queue.Queue(maxsize=400)
+    d.ohr = N(_ton=schlange, rate=16000, geraet=lambda: "Headset (Webcam)", erkenner=Modell(), auf_cpu=False, woerter=lambda sp: "")
+
+    def mikro():
+        while not hasattr(p, "aus"):
+            if "mikro_tot" not in p.kaputt and not schlange.full():
+                schlange.put_nowait(np.zeros(480, np.float32) if "mikro_null" in p.kaputt else np.full(480, 0.01, np.float32))
+            with contextlib.suppress(queue.Empty):
+                schlange.get_nowait()
+            time.sleep(0.005)
+    p.faeden = [threading.Thread(target=mikro, daemon=True)]
+    d.wege = {"abo": N(ohne_strom=False, vorwaermen=lambda: True, vorgewaermt=True, _warm=None)}
+    d.werkzeuge, d.alltag, d.angebote = N(gesagt=[GESAGT]), N(), []
+    d.alltag._biete = lambda satz, frage: d.angebote.append((satz, frage))
+
+    def antwort(satz):
+        d.gesagt.append(satz)
+        if "stimme" not in p.kaputt:
+            d.mund.toent.set()
+    d.antwort, d.blase, d._zeig_nur = antwort, d.blasen.append, d.blasen.append
+    d.notstopp = lambda: (d.notstopps.append(1), d.stopp.set())
+    from dirigent.__main__ import Dirigent
+    d.stopptaste = types.MethodType(Dirigent.stopptaste, d)  # die echte: Dazwischen lag sie dem Test einmal im Weg, und die Probe hielt alles an
+
+    def _tasten():  # wie Dirigent._tasten: Die Probe hört nur auf diese Schleife
+        vorher = False
+        while not hasattr(p, "aus"):
+            time.sleep(0.004)
+            hand.blick()
+            stopp = windows.getippt("pause")
+            if stopp and not vorher:  # nur beim Drücken: Bei viel Last blieb die Taste sonst lange genug unten für einen zweiten, echten Stopp
+                d.stopptaste()
+            vorher = stopp
+    p.faeden.append(threading.Thread(target=_tasten, daemon=True))
+    for faden in p.faeden:
+        faden.start()
+    return d
+
+
+def nur(monkeypatch, *namen):
+    monkeypatch.setattr(st, "PRUEFUNGEN", [p for p in st.PRUEFUNGEN if p.name in namen])
+
+
+def laufe(p, *namen):
+    """Nur diese Prüfungen, und danach der Abbau: {Name: Ergebnis}."""
+    u = st.Pruefstand(p.d)
+    p.d.mund.toent.set() if "stimme" not in p.kaputt else p.d.mund.toent.clear()
+    ergebnisse = st.Lauf(u, [q for q in st.PRUEFUNGEN if q.name in namen] if namen else None).los()
+    ergebnisse.append(u.abbau())
+    return {e.name: e for e in ergebnisse}
+
+
+def wie_vorher(p):
+    assert p.ablage == ("text", KOPIERT) and p.vorn == 5 and p.unten == set() and p.fremde_klicks == []
+    assert max(abs(a - b) for a, b in zip(p.maus, (300, 300))) <= 1 and not p.fenster.offen
+    assert p.buehnen[0].formen == [] and p.buehnen[0].post == [] and not any(b.lebendig for b in p.buehnen[1:]) and uia.EIGENE_PIDS == {1}
+
+
+# -- Alles heil ----------------------------------------------------------------------------------------------------------------------------
+# Was der nachgebaute PC kann. Eine neue Prüfung gehört hierher, sobald er auch das kann; bis dahin prüft nur test_jede_pruefung ihren Namen
+NACHGEBAUT = ("stimme", "ton", "ordner", "speicher", "claude", "mikrofon", "erkennung", "zweisprachig", "bild", "sperre", "buehne", "video", "tafel", "kopie", "schirme", "modell",
+              "bildablage", "zittern", "klick", "felder", "tippen", "einfuegen", "entwurf", "folge", "terminal", "ziehen", "stopp")
+
+
+def test_auf_einem_heilen_pc_geht_alles_und_nichts_bleibt_zurueck(pc, monkeypatch):
+    nur(monkeypatch, *NACHGEBAUT)
+    vorher = (konfig.WURZEL / "einstellungen.toml").read_bytes()
+    zeilen = []
+    assert st.pruef_dich(pc.d, sag=zeilen.append) is True
+    e = {x.name: x for x in pc.d.selbsttest}
+    assert set(e) == {*NACHGEBAUT, "aufgeraeumt"}
+    assert {n: x.text for n, x in e.items() if x.stand != st.GEHT} == {}
+    wie_vorher(pc)
+    assert (konfig.WURZEL / "einstellungen.toml").read_bytes() == vorher and pc.d.notstopps == []
+    text = (pc.ordner / st.BERICHT).read_text(encoding="utf-8")
+    assert "Geht nicht: 0." in text and "Videomodus [video]" in text and "screen" not in text and "kon.s." not in text
+    assert {p.name for p in pc.ordner.iterdir()} == {st.BERICHT}  # sonst bleibt nichts liegen
+    assert pc.d.gesagt == [texte.T("kon.s.anfang")] and "eine Minute" in pc.d.gesagt[0]
+    (befehl, frage), = pc.d.angebote  # "Ja" genügt, dann geht der Ordner auf
+    assert frage.startswith("Fertig, alles geht.") and st.BERICHT in frage and weiche.verstehe(befehl).teile == ("zeigen",)
+    assert any("Prüfe mich" in h for h in pc.fenster.hinweise) and any("geht nicht" not in z.lower() for z in zeilen)
+
+
+    # und nichts Privates darin
+    for geheim in (FREMDER_TITEL, "Meier", GESAGT, "Ärztin", KOPIERT, Modell.text, "winword", str(Path.home())):
+        assert geheim not in text, geheim
+
+
+@pytest.mark.parametrize("pc", [(((0, 0, 3440, 1440, 1.0), (-1680, 0, 0, 1050, 1.0)),)], indirect=True)
+def test_breiter_bildschirm_und_ein_zweiter_links_davon(pc, monkeypatch):
+    """Links vom Hauptbildschirm sind die Koordinaten negativ."""
+    nur(monkeypatch, *NACHGEBAUT)
+    st.pruef_dich(pc.d, sag=lambda z: None)
+    assert {x.name: x.text for x in pc.d.selbsttest if x.stand != st.GEHT} == {}
+    wie_vorher(pc)
+
+
+def test_die_echte_buehne_und_die_tafel_des_nutzers_bleiben_unberuehrt(pc):
+    laufe(pc, "buehne", "video", "tafel", "modell")
+    assert pc.buehnen[0].post == [] and len(pc.buehnen) == 2 and pc.buehnen[0].video is False
+
+
+def test_das_eigene_protokoll_unter_dem_testfenster_ist_kein_fehler(pc):
+    """Am 23.12. unter Windows: Sein Protokollfenster lag darunter, auf dem Bild für Claude ist es schwarz, und der Test hielt das für eine Zeichnung."""
+    from dirigent import windows
+    echt = pc.d.augen.hole_fenster
+    def liegt(*r): return lambda: [*echt(), windows.Fenster(99, texte.T("kon.app.titel"), "pythonw.exe", *r, False)]
+    laufe(pc, "bild")
+    l, o, r, u = st.leer(pc.fenster.breite, pc.fenster.hoehe) if hasattr(pc.fenster, "breite") else (450, 100, 1000, 480)
+    pc.d.augen.hole_fenster = liegt((l + r) // 2 - 60, 0, 1280, 720)
+    e = laufe(pc, "sperre", "buehne", "video", "tafel", "kopie")
+    assert {n: x.text for n, x in e.items() if x.stand != st.GEHT and n != "kopie"} == {} and e["kopie"].stand != st.GEHT_NICHT  # die Tafel kann ganz im Schwarzen stehen
+    pc.d.augen.hole_fenster = liegt(0, 0, 1280, 720)
+    e = laufe(pc, "buehne", "video")
+    assert {x.stand for n, x in e.items() if n != "aufgeraeumt"} == {st.AUSGELASSEN} and "Protokoll" in e["buehne"].text
+
+
+def test_liegt_sein_protokollfenster_unter_dem_ziel_ist_der_klick_nicht_kaputt(pc):
+    """Das Ziel sucht er im Bild für Claude. Ist es dort schwarz oder halb schwarz, sagt das nichts über die Maus."""
+    from dirigent import windows
+    echt = pc.d.augen.hole_fenster
+    l, o, r, u = (round(v) for v in (1280 - 210, 720 - 48 - 190, 1280 - 162, 720 - 48 - 142))
+    for kasten in ((l - 40, o - 40, r + 40, u + 40), (l + 30, 0, 1280, 720)):  # ganz darunter, halb darunter
+        pc.d.augen.hole_fenster = lambda kasten=kasten: [*echt(), windows.Fenster(99, texte.T("kon.app.titel"), "pythonw.exe", *kasten, False)]
+        e = laufe(pc, "klick")["klick"]
+        assert e.stand == st.AUSGELASSEN and "Protokoll" in e.text and pc.fremde_klicks == []
+
+
+def test_haengt_die_konsole_steht_im_bericht_was_dort_zu_sehen_ist(pc, monkeypatch):
+    """Am 23.12. sagte der Bericht nur "nichts davon zu sehen". Woran es lag, liess sich daraus nicht erkennen."""
+    from dirigent import folge
+    monkeypatch.setattr(folge, "ECHO_S", 0.5)
+    monkeypatch.setattr(Konsole, "ERSTES_S", 60)
+    e = laufe(pc, "terminal")["terminal"]
+    assert e.stand == st.GEHT_NICHT and "nichts davon zu sehen" in e.text and "zuletzt «PS C:\\Windows\\System32>»" in e.text and "document" in e.text and pc.konsole.gelaufen == []
+
+
+def test_bringt_3d_die_buehne_um_versucht_er_es_einfacher(pc):
+    pc.stirbt_an_3d = ("",)
+    e = laufe(pc, "modell")["modell"]
+    assert e.stand == st.GEHT_NICHT and "(ganz: Prozess beendet, Code 3221225477)" in e.text and "Einfacher gezeichnet geht es" in e.text
+    assert [b.dreid for b in pc.buehnen] == ["", "", "schlicht"] and pc.buehnen[0].jetzt_einfacher == ["schlicht"]
+    pc.buehnen[1:], pc.stirbt_an_3d, pc.buehnen[0].jetzt_einfacher[:] = [], ("", "schlicht"), []
+    e = laufe(pc, "modell")["modell"]
+    assert e.stand == st.GEHT_NICHT and "Als Standbild geht es" in e.text and "; einfacher: Prozess" in e.text and pc.buehnen[0].jetzt_einfacher == ["aus"]
+    pc.buehnen[1:], pc.stirbt_an_3d, pc.buehnen[0].jetzt_einfacher[:] = [], ("", "schlicht", "aus"), []
+    e = laufe(pc, "modell")["modell"]
+    assert "in jeder Fassung" in e.text and "; Standbild: Prozess" in e.text and not pc.buehnen[0].jetzt_einfacher
+    zeilen = [z for z in pc.d.protokoll.zeilen if z["ereignis"] == "selbsttest_3d"]
+    assert [(z["fassung"], z["geht"]) for z in zeilen] == [("voll", False), ("schlicht", True), ("voll", False), ("schlicht", False), ("aus", True), ("voll", False), ("schlicht", False), ("aus", False)]
+
+
+def test_geht_3d_wieder_ganz_zeichnet_er_es_wieder_ganz(pc):
+    """Nach einem Absturz zeichnet er einfacher und merkt es sich. "Prüf dich" versucht es auf einer eigenen Bühne von vorn und nimmt die Vorsicht zurück."""
+    pc.buehnen[0].dreid = "schlicht"
+    e = laufe(pc, "modell")["modell"]
+    assert e.stand == st.GEHT and "Fassung «ganz»" in e.text and pc.buehnen[-1].dreid == "" and pc.buehnen[0].jetzt_einfacher == [""]
+
+
+# -- Eines nach dem anderen geht kaputt -------------------------------------------------------------------------------------------------------
+def modell(**kw): return lambda p: setattr(p, "messung", kw)
+def hirn(**kw): return lambda p: vars(p.d.wege["abo"]).update(kw)
+
+
+FAELLE = [
+    ("stimme", "stimme", "noch kein Ton"),
+    ("mikro_null", "mikrofon", "liefert nur Stille"), ("mikro_tot", "mikrofon", "liefert gar nichts"), ("kein_mikro", "mikrofon", "kennt kein Mikrofon"),
+    ("claude", "claude", "nicht zu finden"),
+    ("schwarz", "bild", "Bildschirm 1: Das Foto ist schwarz"), ("falsche_skalierung", "bild", "Bildschirm 2: Das Foto rechnet mit"),
+    ("buehne_sichtbar", "buehne", "obwohl der Videomodus aus ist"), ("pid", "buehne", "für ein fremdes Fenster"),
+    ("video_leer", "video", "zeigen die Zeichnung auch nach 3 s nicht"), ("im_foto", "video", "auch auf dem Bild für Claude"), ("stumm", "video", "BuehneSichtbar"),
+    ("nichts_gezeichnet", "tafel", "erscheint auch nach"), ("wischt_nicht", "tafel", "noch zu sehen"),
+    ("bildablage", "bildablage", "liest das Bild nicht richtig"),
+    ("zittern", "zittern", "wandert von selbst um"),
+    ("kein_ziel", "klick", "nicht zu finden"), ("klick_weg", "klick", "kam nicht an"), ("klick_daneben", "klick", "Pixel neben der Mitte"),
+    ("uia", "felder", "nennt das Feld mit dem Fokus nicht richtig"), ("passwort", "felder", "Passwortfeld wird nicht erkannt"),
+    ("umlaute", "tippen", "erwartet war 'ü'"), ("umlaute", "einfuegen", "erwartet war 'ü'"), ("zurueck", "einfuegen", "kommt der alte Inhalt der Zwischenablage nicht zurück"),
+    ("esc", "ziehen", "Escape kommt nicht vor dem Loslassen"), ("zieht_weiter", "ziehen", "zieht weiter"), ("taste_klemmt", "ziehen", "kommt im Fenster nicht an"),
+    ("esc", "stopp", "Escape kommt nicht an"), ("stopptaste", "stopp", "greift nicht innert"),
+    ("nicht_vorn", "tippen", "nicht nach vorn"),
+    ("geist", "schirme", "auf beiden Bildschirmen zugleich"), ("rest", "schirme", "bleibt etwas von der Tafel"), ("zieht_nicht", "schirme", "kommt auf dem anderen Bildschirm nicht an"),
+    ("suche", "folge", "sucht nicht selbst"), ("suche_daneben", "folge", "nicht am richtigen Ort"), ("feld_text", "folge", "nennt nicht, was im Feld steht"),
+    ("konsole", "terminal", "ging nicht auf"), ("terminal", "terminal", "nennt Windows den Text darin: nein"), ("prompt", "terminal", "nennt Windows den Text darin: ja"),
+    ("befehl", "terminal", "Der Befehl meldet einen Fehler"),
+    ("ton", "ton", "Klasse nicht registriert"), ("ton_taub", "ton", "keinen Ton von mir"), ("ton_langsam", "ton", "nur noch mit der Sprechtaste"),
+    ("schimmert", "kopie", "schimmert der Bildschirm"), ("kopie_leer", "kopie", "steht nichts"), ("kopie_bleibt", "kopie", "bleibt die Tafel in fremden Aufnahmen"),
+    ("spur", "entwurf", "Feld erkannt: nein"), ("spur_weg", "entwurf", "gilt aber als weg"), ("spur_da", "entwurf", "der Text stehe noch da"),
+]
+
+
+@pytest.mark.parametrize("was, wo, grund", FAELLE, ids=[f"{a}-{b}" for a, b, _ in FAELLE])
+def test_jeder_fehler_steht_mit_grund_und_stelle_im_bericht(pc, was, wo, grund):
+    pc.kaputt.add(was)
+    e = laufe(pc, wo)
+    assert e[wo].stand == st.GEHT_NICHT and grund in e[wo].text, e[wo]
+    assert re.search(r"\w+\.py:\d+ \w+", e[wo].stelle), e[wo].stelle
+    text = st.bericht(list(e.values()), [], st.Saeuberer(), __import__("datetime").datetime.now(), 1.0)
+    assert text.index("GEHT NICHT") < text.index(grund[:20]) and e[wo].stelle.split(" ")[0] in text
+    assert not pc.fremde_klicks and pc.d.notstopps == []
+    if was not in ("taste_klemmt", "zurueck"):
+        assert pc.unten <= {1} - {1} and pc.ablage == ("text", KOPIERT)
+
+
+@pytest.mark.parametrize("wie, wo, grund", [
+    (modell(karte="ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device))"), "modell", "zeichnet nicht die Grafikkarte"), (modell(karte=""), "modell", "zeichnet nicht die Grafikkarte"),
+    (modell(bilder=20), "modell", "ruckelt: 8 Bilder je Sekunde"), (modell(dreht=False), "modell", "dreht sich nicht"), (modell(modell=False), "modell", "steht nicht auf der Tafel"),
+    (hirn(vorgewaermt=False, _warm=N(fehlertext=lambda s: "error: unknown option '--input-format'")), "claude", "unknown option"), (hirn(vorwaermen=lambda: False), "claude", "nicht im Voraus starten")])
+def test_was_gemessen_wird_zaehlt(pc, wie, wo, grund):
+    wie(pc)
+    e = laufe(pc, wo)
+    assert e[wo].stand == st.GEHT_NICHT and grund in e[wo].text
+
+
+def test_ein_gesperrtes_fenster_das_nicht_schwarz_wird(pc, monkeypatch):
+    monkeypatch.setattr(augen, "schwarze_flaechen", lambda *a: [])
+    e = laufe(pc, "sperre")
+    assert e["sperre"].stand == st.GEHT_NICHT and "nicht schwarz" in e["sperre"].text and pc.fenster.name == testfenster.TITEL
+
+
+def test_schlechte_erkennung_nennt_nur_die_zahl(pc):
+    pc.d.ohr.erkenner.text = "Vielen Dank fürs Zuschauen"
+    e = laufe(pc, "erkennung")
+    assert e["erkennung"].stand == st.GEHT_NICHT and "% richtig" in e["erkennung"].text and "Zuschauen" not in e["erkennung"].text
+
+
+def test_die_frage_nach_der_sprache_wird_mit_dem_echten_modell_geprueft(pc):
+    e = laufe(pc, "zweisprachig")["zweisprachig"]
+    modell = pc.d.ohr.erkenner
+    assert e.stand == st.GEHT and "97 % sicher" in e.text and modell.model is modell.echt  # das Ohr hört derweil mit demselben Modell weiter
+    modell.sprachen = {"en": 0.95, "de": 0.03}
+    Modell.transcribe, echt = (lambda self, ton, **kw: ([N(text="", no_speech_prob=0.0)], kw.get("multilingual") and self.model.detect_language(None))), Modell.transcribe
+    try:
+        assert "gilt als die andere (Deutsch 3 %, Englisch 95 %)" in laufe(pc, "zweisprachig")["zweisprachig"].text
+        modell.echt.detect_language = lambda kodiert: 1 / 0
+        e = laufe(pc, "zweisprachig")["zweisprachig"]
+        assert e.stand == st.GEHT_NICHT and "Meldung: ZeroDivisionError" in e.text
+    finally:
+        Modell.transcribe = echt
+    pc.d.ohr.auf_cpu = True
+    assert laufe(pc, "zweisprachig")["zweisprachig"].stand == st.AUSGELASSEN
+
+
+def test_ton_wird_nur_geprueft_wo_ein_ja_ohne_taste_gilt(pc):
+    pc.d.k["freigabe"]["ja_ohne_taste"] = False
+    assert laufe(pc, "ton")["ton"].stand == st.AUSGELASSEN
+    pc.d.k["freigabe"]["ja_ohne_taste"] = True
+    pc.kaputt.add("ton_taub")
+    u = st.Pruefstand(pc.d)
+    pc.d.mund.toent.clear()  # es klingt nichts: Dann ist auch nichts zu hören, und das ist kein Fehler
+    e, = st.Lauf(u, [q for q in st.PRUEFUNGEN if q.name == "ton"]).los()
+    assert e.stand == st.GEHT and "(1)" in e.text
+
+
+def test_mit_einem_bildschirm_bleibt_die_pruefung_fuer_zwei_aus(pc):
+    pc.schirme = pc.schirme[:1]
+    assert laufe(pc, "schirme")["schirme"].stand == st.AUSGELASSEN
+
+
+def test_nach_dem_umzug_steht_alles_wieder_am_alten_ort(pc):
+    e = laufe(pc, "schirme", "modell", "klick")
+    assert {n: x.text for n, x in e.items() if x.stand != st.GEHT} == {}
+    test = pc.buehnen[1]
+    assert test.schirm[:2] == (0, 0) and pc.fenster.rand[2] <= 1280 or pc.fenster.rand[0] == 1280  # das Modell danach steht wieder auf dem Bildschirm, auf dem er arbeitet
+
+
+def test_im_terminal_laufen_nur_die_zwei_befehle_und_es_ist_danach_zu(pc):
+    e = laufe(pc, "terminal")
+    assert e["terminal"].stand == e["aufgeraeumt"].stand == st.GEHT and pc.konsole.gelaufen[0] == "Get-Date" and len(pc.konsole.gelaufen) == 2 and not pc.konsole.offen
+    pc.kaputt.add("konsole_bleibt")  # hört es nicht auf das X, wird es beendet
+    assert laufe(pc, "terminal")["aufgeraeumt"].stand == st.GEHT and not pc.konsole.offen
+
+
+def test_ein_unsichtbares_fenstermenue_schluckt_den_befehl_nicht(pc, monkeypatch):
+    """Am 23.12. unter Windows: Das Fenster kam nur mit einem Druck auf Alt nach vorn, und in der alten Konsole öffnet Alt das Fenstermenü. «Get-Date» ging darin verloren."""
+    echt = pc.nach_vorn
+
+    def mit_alt(hwnd):
+        pc.menue = pc.menue or pc.konsole is not None and hwnd == pc.konsole.hwnd
+        return echt(hwnd)
+    monkeypatch.setattr(windows, "nach_vorn", mit_alt)
+    e = laufe(pc, "terminal")["terminal"]
+    assert e.stand == st.GEHT, e.text
+
+
+def test_kommt_im_terminal_nichts_an_steht_da_welcher_weg_geht(pc):
+    pc.kaputt.add("konsole_taub")
+    e = laufe(pc, "terminal")["terminal"]
+    assert e.stand == st.GEHT_NICHT and "Menü war offen: nein" in e.text and "ein Zeichen nein, eine Taste nein" in e.text
+
+
+def test_kommt_ein_anderes_fenster_nach_vorn_tippt_er_den_befehl_nicht(pc):
+    echt, lies = pc._schreibe, pc.d.haende.terminal
+
+    def terminal():
+        da = lies()
+        if len(pc.konsole.gelaufen) == 1:
+            pc.vorn = 5  # nach dem ersten Befehl holt der Nutzer Word nach vorn
+        return da
+    pc.d.haende.terminal = terminal
+    e = laufe(pc, "terminal")["terminal"]
+    assert e.stand == st.GEHT_NICHT and pc.konsole.gelaufen == ["Get-Date"] and echt and pc.fremde_klicks == []
+
+
+def test_eine_karte_im_test_ist_ein_befund(pc, monkeypatch):
+    from dirigent import befehle
+    monkeypatch.setattr(befehle, "liest", lambda *a: False)
+    e = laufe(pc, "terminal")["terminal"]
+    assert e.stand == st.GEHT_NICHT and "Es kam eine Karte" in e.text and pc.konsole.gelaufen == []
+
+
+@pytest.mark.parametrize("wie", ["hell", "dunkel"])
+def test_die_buehne_des_tests_sieht_aus_wie_die_des_nutzers(pc, wie):
+    """Sonst gälte die Kopie auf hellem Grund als durchsichtig, weil die eigene Bühne dunkel blieb."""
+    pc.d.k.werte["buehne"]["aussehen"] = wie
+    laufe(pc, "buehne")
+    assert {"art": "tafel", "ton": wie} in pc.buehnen[1].post
+
+
+def test_stopp_mitten_im_kopieren_ist_kein_fehler(pc, monkeypatch):
+    """Die Werkzeuge halten mit ihrer eigenen Ausnahme an: Auch das heisst "angehalten" und nicht "geht nicht"."""
+    from dirigent.werkzeuge import Werkzeuge
+    echt = Werkzeuge._mit_buehne
+
+    def mit_buehne(self, *a):
+        pc.d.stopp.set()
+        return echt(self, *a)
+    monkeypatch.setattr(Werkzeuge, "_mit_buehne", mit_buehne)
+    e = laufe(pc, "kopie")["kopie"]
+    assert e.stand == st.AUSGELASSEN and "Angehalten" in e.text
+
+
+def test_kurzes_wird_mit_der_feinen_uhr_gemessen(monkeypatch):
+    """time.monotonic steht unter Windows (Python 3.12) bis zu 15.6 ms still."""
+    monkeypatch.setattr(st, "time", N(monotonic=lambda: 0.0, perf_counter=lambda: 7.005))
+    assert st.ms(7.0) == 5
+    quelle = (QUELLE / "dirigent" / "selbsttest.py").read_text(encoding="utf-8")
+    ab, bis = quelle.index('@pruefung("ton"'), quelle.index("# -- Angaben zum PC")
+    assert "time.monotonic()" not in quelle[ab:bis]
+
+
+def test_das_ohr_hoert_die_eigene_stimme_und_nicht_die_von_windows(pc, monkeypatch):
+    """Mit dem echten Mund: Er legt seine Töne nach Sprache und Satz ab. Suchte der Test nur nach dem Satz, prüfte er still die Windows-Stimme."""
+    from dirigent.mund import Mund
+    m = Mund("", None, N(reicht=lambda n: False), sprache=texte.sprache)
+    m._ton = lambda satz: (np.zeros(22050, np.int16), 22050)
+    monkeypatch.setattr(st, "windows_ton", lambda *a: pytest.fail("Windows-Stimme statt der eigenen"))
+    pc.d.mund = m
+    e = laufe(pc, "erkennung")
+    assert e["erkennung"].stand == st.GEHT and m._toene == {}
+
+
+def test_datenordner_ohne_schreibrecht(pc, monkeypatch):
+    echt = Path.write_text
+
+    def nein(self, *a, **kw):
+        if self.parent == pc.ordner:
+            raise PermissionError(13, "Permission denied", str(self))
+        return echt(self, *a, **kw)
+    monkeypatch.setattr(Path, "write_text", nein)
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(pc.ordner.parent))
+    nur(monkeypatch, "ordner", "speicher")
+    st.pruef_dich(pc.d, sag=lambda z: None)  # gerade dann braucht er den Bericht
+    text = (pc.ordner.parent / st.BERICHT).read_text(encoding="utf-8")
+    assert "Datenordner [ordner]" in text.split("GEHT\n")[0] and "PermissionError" in text and str(pc.ordner.parent / st.BERICHT) in pc.d.angebote[0][1]
+
+
+# -- Abstürze, Hänger, Folgen ------------------------------------------------------------------------------------------------------------------
+def eigene(name, tut, **kw): return st.Pruefung(name, tut, **kw)
+
+
+def test_absturz_und_haenger_halten_die_naechste_nicht_auf(pc):
+    fertig_ = threading.Event()
+
+    def haengt(u):
+        fertig_.wait(20)
+        u.halt()  # wacht er spät auf, fasst er nichts mehr an
+        pc.fremde_klicks.append("zu spät")
+
+    def stuerzt(u): return {}["fehlt"]
+    u = st.Pruefstand(pc.d)
+    t = time.monotonic()
+    a, b, c = st.Lauf(u, [eigene("bild", stuerzt), eigene("tafel", haengt, frist=0.3), eigene("klick", lambda u: "gut")]).los()
+    assert time.monotonic() - t < 3
+    assert a.stand == b.stand == st.GEHT_NICHT and "KeyError" in a.text and "Hängt" in b.text and (c.stand, c.text) == (st.GEHT, "gut")
+    fertig_.set()
+    time.sleep(0.1)
+    assert pc.fremde_klicks == [] and "Hängt" in b.text and b.stand == st.GEHT_NICHT
+
+
+def test_die_stelle_ist_die_im_eigenen_code(pc, monkeypatch):
+    pc.kaputt.add("kaputte_maus")
+    monkeypatch.setattr(windows.Hand, "_bewege", lambda self, x, y: windows.zerlege("quatsch"))
+    e = laufe(pc, "klick")["klick"]
+    assert "Taste 'quatsch' unbekannt" in e.text and re.search(r"selbsttest\.py:\d+ .+ > windows\.py:\d+ zerlege$", e.stelle)
+
+
+def test_bei_knappem_speicher_keine_zweite_buehne(pc, monkeypatch):
+    from dirigent import speicher
+    monkeypatch.setattr(speicher, "messe", lambda: speicher.Messung(0.9, 16, 8))
+    e = laufe(pc, "buehne", "video", "sperre", "speicher")
+    assert e["buehne"].stand == e["video"].stand == st.AUSGELASSEN and len(pc.buehnen) == 1 and e["sperre"].stand == st.GEHT
+    assert e["speicher"].stand == st.GEHT_NICHT and "knapp" in e["speicher"].text
+
+
+@pytest.mark.parametrize("was, folgen", [("fenster", {"sperre", "buehne", "video", "tafel", "modell", "klick", "tippen"}), ("buehne", {"video", "tafel", "modell"})])
+def test_faellt_etwas_grosses_aus_wartet_nicht_jede_pruefung_nochmals_darauf(pc, was, folgen, monkeypatch):
+    pc.kaputt.add(was)
+    echt = st.Pruefstand.warte
+    monkeypatch.setattr(st.Pruefstand, "warte", lambda self, b, s=2.0, takt=0.03: echt(self, b, 0.3 if s > 10 else s, takt))
+    e = laufe(pc, "ordner", "mikrofon", was, *folgen)
+    schlecht = {n for n, x in e.items() if x.stand == st.GEHT_NICHT}
+    assert len(schlecht) == 1 and all(e[n].stand == st.AUSGELASSEN and "Ohne" in e[n].text for n in folgen - schlecht)
+    assert e["ordner"].stand == e["mikrofon"].stand == st.GEHT
+
+
+def test_die_zeit_ist_begrenzt(pc):
+    u = st.Pruefstand(pc.d)
+    e = st.Lauf(u, [eigene("bild", lambda u: time.sleep(0.2)), eigene("tafel", lambda u: "")], gesamt_s=0.1).los()
+    assert [x.stand for x in e] == [st.GEHT, st.AUSGELASSEN] and "Zeit" in e[1].text
+
+
+# -- Der Nutzer geht vor -------------------------------------------------------------------------------------------------------------------------
+def test_stopp_bricht_ab_und_raeumt_auf(pc, monkeypatch):
+    nur(monkeypatch, *(namen := ["bild", "einfuegen", "ziehen", "stopp"]))
+
+    def blase(satz):
+        if "Text einfügen" in satz:  # mitten drin: Die Zwischenablage ist gerade geliehen
+            threading.Timer(0.3, pc.d.stopp.set).start()
+    pc.d.blase = blase
+    monkeypatch.setattr(st, "ANSAGE_S", 0.0)
+    monkeypatch.setattr(st, "ZURUECK_S", 5.0)
+    st.pruef_dich(pc.d, sag=lambda z: None)
+    e = {x.name: x for x in pc.d.selbsttest}
+    assert e["stopp"].stand == e["ziehen"].stand == st.AUSGELASSEN and "Angehalten" in e["ziehen"].text and e["bild"].stand == st.GEHT and len(e) == len(namen) + 1
+    assert pc.ablage == ("text", KOPIERT) and not pc.fenster.offen and pc.unten == set() and pc.d.angebote == [] and len(pc.d.gesagt) == 1
+    assert "angehalten" in (pc.ordner / st.BERICHT).read_text(encoding="utf-8")
+
+
+def test_greift_der_nutzer_zur_maus_wartet_er_und_gibt_beim_zweiten_mal_auf(pc):
+    mal = []
+
+    def tut(u):
+        mal.append(1)
+        pc.maus = (pc.maus[0] + 200, pc.maus[1])
+        u.hand.bewege(50, 50)
+    u = st.Pruefstand(pc.d)
+    a, b = st.Lauf(u, [eigene("klick", tut, hand=True), eigene("tippen", lambda u: "nie", hand=True)]).los()
+    assert len(mal) == 2 and a.stand == b.stand == st.AUSGELASSEN and "in Gebrauch" in a.text
+    maus = pc.maus
+    u.abbau()
+    assert pc.maus == maus  # und sie bleibt, wo er sie hat
+
+
+def test_einmal_an_der_maus_ist_kein_abbruch(pc):
+    mal = []
+
+    def tut(u):
+        mal.append(1)
+        if len(mal) == 1:
+            pc.maus = (pc.maus[0] + 200, pc.maus[1])
+        u.hand.bewege(200, 200)
+        return "ging"
+    e, = st.Lauf(st.Pruefstand(pc.d), [eigene("klick", tut, hand=True)]).los()
+    assert (e.stand, e.text, len(mal)) == (st.GEHT, "ging", 2)
+
+
+def test_springt_ein_anderes_fenster_nach_vorn_tippt_er_nicht_weiter(pc):
+    echt = pc._schreibe
+
+    def schreibe(text):
+        echt(text)
+        if len(pc.fenster.text) == 30:
+            pc.vorn = 5
+    pc._schreibe = schreibe
+    e = laufe(pc, "tippen")["tippen"]
+    assert e.stand == st.GEHT_NICHT and ("anderes Fenster" in e.text or "Assertion" in e.text) and "Meier" not in e.text
+
+
+def test_was_der_nutzer_inzwischen_kopiert_bleibt(pc):
+    def tut(u):
+        u.leihe_ablage()
+        u.meine_nummer = u.ablage.setze_text("eigenes Bild oder Text")
+        pc._hinein("text", "eben vom Nutzer kopiert")
+    st.Lauf(st.Pruefstand(pc.d), [eigene("einfuegen", tut)]).los()
+    assert pc.ablage == ("text", "eben vom Nutzer kopiert")
+
+
+def test_spiel_im_vollbild_wird_nicht_gestoert(pc):
+    pc.kaputt.add("spiel")
+    st.pruef_dich(pc.d)
+    assert "Spiel" in pc.d.gesagt[0] and pc.fenster is None and not (pc.ordner / st.BERICHT).exists()
+
+
+# -- Zwischenablage: genau zurück oder gar nicht anfassen ---------------------------------------------------------------------------------------------
+class Speicher:
+    """kernel32 und user32 für Bilder: Griffe sind Schlüssel in einem Wörterbuch."""
+
+    def __init__(self, formate): self.f = formate  # {(nr, name): bytes oder None}
+    def __enter__(self): return self, self, self
+    def __exit__(self, *a): return False
+    def GetClipboardData(self, nr): return nr if next(v for (n, _), v in self.f.items() if n == nr) else 0
+    def GlobalSize(self, g): return len(self.GlobalLock(g))
+    def GlobalLock(self, g): return next(v for (n, _), v in self.f.items() if n == g)
+    def GlobalUnlock(self, g): pass
+    def string_at(self, ort, n): return ort[:n]
+
+
+@pytest.mark.parametrize("formate, soll", [
+    ({(2, ""): None, (8, ""): b"D" * 90, (17, ""): None, (0xC123, "PNG"): b"png"}, {"dib": b"D" * 90, "dazu": {"PNG": b"png"}}),
+    ({(15, ""): b"Dateien"}, None), ({(8, ""): b"D", (3, ""): b"Metadatei"}, None), ({(8, ""): b"D", (0xC200, "Embedded Object"): None}, None), ({(0xC123, "PNG"): b"png"}, None)])
+def test_ein_kopiertes_bild_ganz_oder_gar_nicht(monkeypatch, formate, soll):
+    monkeypatch.setattr(ablage, "_offen", lambda: Speicher(formate))
+    monkeypatch.setattr(ablage, "_formate", lambda C, u32: list(formate))
+    assert st._bild_sichern(ablage) == soll
+
+
+def test_kopierte_dateien_bleiben_unberuehrt(pc, monkeypatch):
+    pc.ablage = ("anderes", None)
+    monkeypatch.setattr(st, "_bild_sichern", lambda a: None)
+    e = laufe(pc, "einfuegen", "bildablage")
+    assert pc.ablage == ("anderes", None) and pc.folge == 7
+    assert e["einfuegen"].stand == e["bildablage"].stand == st.AUSGELASSEN and "bleibt dort" in e["einfuegen"].text
+
+
+def test_ein_bild_kommt_nach_dem_test_zurueck(pc, monkeypatch):
+    pc.ablage, bild = ("anderes", None), {"dib": b"D" * 90, "dazu": {"PNG": b"png"}}
+    monkeypatch.setattr(st, "_bild_sichern", lambda a: dict(bild, dib=bild["dib"] + b"\0\0") if pc.ablage == ("anderes", None) and pc.folge > 7 else bild)  # Windows rundet auf
+    zurueck = []
+    monkeypatch.setattr(ablage, "setze", lambda nr, roh, privat, dazu: (zurueck.append((nr, roh, privat, dazu)), pc._hinein("anderes", None)))
+    e = laufe(pc, "einfuegen")
+    assert e["einfuegen"].stand == e["aufgeraeumt"].stand == st.GEHT and zurueck == [(8, bild["dib"], True, bild["dazu"])]
+
+
+def test_kommt_etwas_nicht_zurueck_sagt_es_der_bericht(pc, monkeypatch):
+    monkeypatch.setattr(st, "ablage_zurueck", lambda *a: (_ for _ in ()).throw(OSError("Die Zwischenablage ist gerade besetzt.")))
+    pc.kaputt.add("bleibt_offen")
+    e = laufe(pc, "einfuegen")
+    assert e["einfuegen"].stand == st.GEHT and e["aufgeraeumt"].stand == st.GEHT_NICHT
+    assert "gerade besetzt" in e["aufgeraeumt"].text and "Testfenster" in e["aufgeraeumt"].text
+
+
+# -- Der Bericht ----------------------------------------------------------------------------------------------------------------------------------
+def test_saeuberer_nimmt_alles_private_heraus():
+    s = st.Saeuberer([FREMDER_TITEL, GESAGT, "Word", testfenster.TITEL], {"USERNAME": "Mia", "COMPUTERNAME": "MIA-LAPTOP"})
+    # zusammengesetzt, damit hier nichts wie ein echter Schlüssel oder Pfad aussieht
+    laufwerk, zuhause, mail, schluessel, lang = "C:" + "\\Us" + "ers", "/ho" + "me", "mia" + "@example.com", "sk-" + "ant-api03-abcDEF", "abcd1234" * 4
+    t = s(rf"OSError: {laufwerk}\Mia\AppData\x.py und {laufwerk}\\mia Muster\\y, {zuhause}/mia/z, {FREMDER_TITEL.upper()}, {mail}, {schluessel}, AIzaSyA1234567890x, "
+          rf"Bearer abc.def, https://x.ch/?t=1, Mias Headset, MIA-LAPTOP, {GESAGT}, Word und Miami, {lang}, Morph Selbsttest")
+    for weg in ("Mia\\", "mia\\", "Muster", "/mia", "example", "sk-ant", "AIza", "abc.def", "x.ch", "Mias", "LAPTOP", "Meier", "MEIER", "Ärztin", "abcd1234"):
+        assert weg not in t, (weg, t)
+    assert "Word und Miami" in t and "Morph Selbsttest" in t and "~\\AppData" in t
+
+
+def test_ein_fehler_mit_privatem_inhalt_kommt_gesaeubert_an(pc, monkeypatch):
+    def tut(u): raise RuntimeError(f"Fenster '{FREMDER_TITEL}' in {Path.home()}/x, Schlüssel {'sk-' + 'ant-api03-geheim'}")
+    monkeypatch.setattr(st, "PRUEFUNGEN", [eigene("bild", tut)])
+    st.pruef_dich(pc.d, sag=lambda z: None)
+    text = (pc.ordner / st.BERICHT).read_text(encoding="utf-8")
+    assert "RuntimeError: Fenster '[...]' in ~/x, Schlüssel [Schlüssel]" in text
+
+
+def test_der_letzte_bericht_bleibt_daneben(tmp_path):
+    assert st.schreibe("eins", tmp_path) == tmp_path / st.BERICHT
+    st.schreibe("zwei", tmp_path)
+    st.schreibe("drei", tmp_path)
+    assert (tmp_path / st.BERICHT).read_text() == "drei" and (tmp_path / st.VORHER).read_text() == "zwei" and len(list(tmp_path.iterdir())) == 2
+
+
+@pytest.mark.parametrize("nicht, aus, teile", [(0, 0, ["alles geht"]), (0, 1, ["eines liess sich hier nicht prüfen"]), (0, 3, ["3 Dinge liessen"]), (1, 0, ["eines geht nicht: Stimme"]),
+                                               (2, 5, ["2 Dinge gehen nicht: Stimme, Wer macht Ton"]), (6, 0, ["6 Dinge", "und weitere"])])
+def test_am_schluss_ein_zwei_saetze_und_wo_die_datei_liegt(nicht, aus, teile):
+    namen = [p.name for p in st.PRUEFUNGEN]
+    e = [st.Ergebnis(n, st.GEHT_NICHT) for n in namen[:nicht]] + [st.Ergebnis(n, st.AUSGELASSEN) for n in namen[nicht:nicht + aus]] + [st.Ergebnis("video", st.GEHT)]
+    satz = st.schlusssatz(e, Path("/x/Dirigent") / st.BERICHT)
+    assert all(t in satz for t in teile) and satz.endswith(f"{st.BERICHT} im Datenordner.") and satz.count(". ") == 1
+
+
+def test_angaben_fehlt_eine_steht_der_fehler_da(pc, monkeypatch):
+    monkeypatch.setattr(st, "grafikkarten", lambda: "NVIDIA GeForce RTX 4060")
+    monkeypatch.setattr(st, "skalierung", lambda l, o: "150" if l else "100")
+    w = dict(st.angaben(pc.d.k, pc.d, {"claude": "2.1.353", "mikrofon": "Headset (Webcam)", "mikrofon_standard": "Realtek", "zeichnet": "ANGLE (NVIDIA)"}))
+    assert w["Bildschirme"] == "1: 1280x720 bei (0,0), 100 %; 2: 1440x900 bei (1280,0), 150 %" and "ANGLE" in w["Grafikkarte"] and "2.1.353" in w["Denkt über"]
+    assert w["Mikrofon"].startswith("Headset (Webcam); Standard von Windows: Realtek") and re.search(r"Code [0-9a-f]{8}$", w["Fassung"])
+    monkeypatch.setattr(st, "grafikkarten", lambda: 1 / 0)
+    assert "ZeroDivisionError" in dict(st.angaben(pc.d.k, pc.d))["Grafikkarte"]
+    assert len(st.angaben(pc.d.k)) == len(w)  # auch ohne Hauptprogramm (Konsole, Stufe system)
+
+
+def test_code_kennung_ist_auf_beiden_pcs_dieselbe(tmp_path):
+    for name, umbruch in (("a", b"\n"), ("b", b"\r\n")):
+        (tmp_path / name / "web").mkdir(parents=True)
+        (tmp_path / name / "x.py").write_bytes(b"eins" + umbruch + b"zwei")
+        (tmp_path / name / "web" / "y.js").write_bytes(b"drei" + umbruch)
+    a = st.code_kennung(tmp_path / "a")
+    assert a == st.code_kennung(tmp_path / "b")
+    (tmp_path / "b" / "web" / "y.js").write_bytes(b"vier")
+    assert a != st.code_kennung(tmp_path / "b")
+
+
+# -- Texte, Befehle, Menü ------------------------------------------------------------------------------------------------------------------------------
+def test_jede_pruefung_und_jeder_satz_hat_einen_text():
+    quelle = (QUELLE / "dirigent" / "selbsttest.py").read_text(encoding="utf-8")
+    code = quelle.split('"""', 2)[2]
+    schluessel = {k for k in re.findall(r"""["'](kon\.s\.[a-z_.]+)["']""", code)} | {f"kon.s.n.{p.name}" for p in st.PRUEFUNGEN} | {"kon.s.n.aufgeraeumt"}
+    schluessel |= {f"kon.s.a.ohne_{w}" for w in re.findall(r'_einmal\("(\w+)"', code)}
+    assert len(schluessel) > 120 and not {k for k in schluessel if k not in texte.TEXTE}
+    alle = {k for k in texte.TEXTE if k.startswith("kon.s.")}
+    assert not {k for k in alle if k not in schluessel and not re.match(r"kon\.s\.(kopf|w|\w+_name)", k)}  # nichts Verwaistes
+    assert len({p.name for p in st.PRUEFUNGEN}) == len(st.PRUEFUNGEN)
+    assert not [name for name, _ in st.angaben(konfig.lies()) if name.startswith("kon.")]
+
+
+@pytest.mark.parametrize("satz, teil", [("Prüf dich", "los"), ("Check yourself", "los"), (app.PRUEF_DICH, "los"), ("Zeig deinen Prüfbericht", "zeigen"), ("Show your check report", "zeigen")])
+def test_der_satz_geht_in_beiden_sprachen_und_im_menue(satz, teil):
+    b = weiche.verstehe(satz)
+    assert (b.art, b.teile) == ("pruefdich", (teil,)) and weiche.nur_mit_taste(b) == ("einstellung" if teil == "los" else "") and weiche.nur_mit_taste(b, False) == ""
+
+
+def test_im_menue_der_app_und_in_der_hilfe():
+    quelle = Path(app.__file__).read_text(encoding="utf-8")
+    assert 'eintrag(m, "Prüf dich (rund eine Minute)", lambda: self.senden(PRUEF_DICH))' in quelle
+    assert app.menue_text("Prüf dich (rund eine Minute)", "en") == "Check yourself (about a minute)"
+    assert hilfe.ANGEBOTE["pruefdich"][0] == app.PRUEF_DICH
+
+
+def test_vom_satz_bis_zum_selbsttest_ohne_claude(bau, monkeypatch):  # noqa: F811
+    rufe = []
+    monkeypatch.setattr(st, "pruef_dich", lambda d, was, sag: rufe.append((was, d.beschaeftigt())) or True)
+    d = bau()
+    d.satz("Prüf dich", True)
+    fertig(d)
+    assert rufe == [("los", True)] and d.claude.auftraege == []  # als Auftrag: "Stopp" und zweimal Escape gelten
+    d.satz("Morph, prüf dich", False)  # über das Weckwort fragt er zuerst, das kann auch ein Video sagen
+    fertig(d)
+    assert len(rufe) == 1 and "prüf dich»: Soll ich das tun?" in d.mund.gesagt[-1]
+    d.satz("Ja", True)
+    fertig(d)
+    assert len(rufe) == 2
+
+
+def test_stuerzt_der_selbsttest_selbst_ab_geht_nichts_an_claude(pc, monkeypatch):
+    monkeypatch.setattr(st, "Pruefstand", lambda d: 1 / 0)
+    assert st.pruef_dich(pc.d) is True and "ZeroDivisionError" in pc.d.gesagt[-1]
+
+
+def test_an_der_konsole_sagt_der_rueckgabewert_ob_alles_geht(pc, monkeypatch):
+    nur(monkeypatch, "ordner", "bild")
+    d, enden = pc.d, []
+    d.tasten, d.beschaeftigt, d.buehne = lambda: None, lambda: False, N(ende=lambda: enden.append("buehne"))
+    d.wege["abo"].ende = lambda: enden.append("abo")
+    d.auftrag = lambda text, b: (b.art, st.pruef_dich(d, *b.teile, sag=lambda z: None))
+    assert st.an_der_konsole(d) == 0 and enden == ["abo", "buehne"]
+    assert d.angebote == [] and "alles geht" in d.gesagt[-1]  # dort gibt es keine Rückfrage
+    pc.kaputt.add("schwarz")
+    assert st.an_der_konsole(d) == 1
+
+
+def test_zeig_deinen_pruefbericht(pc, monkeypatch):
+    st.pruef_dich(pc.d, "zeigen")
+    assert "noch keinen Bericht" in pc.d.gesagt[-1]
+    (pc.ordner / st.BERICHT).write_text("x")
+    offen = []
+    monkeypatch.setattr(st, "sys", N(platform="win32"))
+    monkeypatch.setattr(st.subprocess, "Popen", offen.append)
+    st.pruef_dich(pc.d, "zeigen")
+    assert offen == [f'explorer /select,"{pc.ordner / st.BERICHT}"'] and st.BERICHT in pc.d.blasen[-1]
+
+
+# -- Testfenster und Bühne: die Seite mit Qt --------------------------------------------------------------------------------------------------------------
+class QtDing:
+    """Nimmt jeden Aufruf an, wie ein Fenster von Qt; was die Tests wissen wollen, steht unten."""
+    def __init__(self, *a): self.masse = (900, 560)
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return lambda *a, **kw: None
+    def width(self): return self.masse[0]
+    def height(self): return self.masse[1]
+    def winId(self): return 4711
+    def devicePixelRatioF(self): return 1.25
+
+
+def qt(monkeypatch):
+    """Gerade so viel PySide6, dass haupt() von Testfenster und Bühne einmal ganz durchläuft: Fehler im Namen fielen sonst erst unter Windows auf."""
+    class Signal:
+        def __init__(self, *arten): self.an = []
+        def connect(self, f): self.an.append(f)
+        def emit(self, *a): [f(*a) for f in self.an]
+
+    class QObject(QtDing):
+        def __init__(self, *a):
+            super().__init__(*a)
+            for name, wert in vars(type(self)).items():
+                if isinstance(wert, Signal):
+                    setattr(self, name, Signal())
+
+    class Anwendung(QtDing):
+        bild = None
+        def __init__(self, *a): self.filter, self.zu, Anwendung.jetzt = [], threading.Event(), self
+        def installEventFilter(self, f): self.filter.append(f)
+        def quit(self): self.zu.set()
+        def exec(self): return 0 if self.zu.wait(10) else 1
+        @staticmethod
+        def clipboard(): return N(image=lambda: Anwendung.bild)
+
+    class QPlainTextEdit(QtDing):
+        def toPlainText(self): return "Grüezi"
+
+    class Uhr(QtDing):
+        def __init__(self): self.timeout = Signal()
+        @staticmethod
+        def singleShot(ms, f): f() if ms < 60_000 else None
+
+    class Seite(QtDing):
+        renderProcessTerminated = Signal()  # noqa: N815 (Qt-Name)
+
+        def runJavaScript(self, js, *mehr):
+            if len(mehr) == 1:
+                raise TypeError("diese Fassung will die Welt")
+            if mehr:
+                mehr[1]('{"bilder": 3, "karte": "RTX"}')
+
+    class Ansicht(QtDing):
+        def __init__(self): self.loadFinished = Signal()
+        def setPage(self, s): self._seite = s
+        def page(self): return self._seite
+        def setHtml(self, html): self.loadFinished.emit(True)
+        def focusProxy(self): return None
+
+    class Aufzaehlung(type):
+        def __getattr__(cls, name): return cls if name[0].isupper() else 0
+        def __or__(cls, andere): return cls
+
+    class Alles(metaclass=Aufzaehlung): pass
+    ereignis = N(Type=N(MouseButtonPress=2, MouseButtonRelease=3, MouseButtonDblClick=4, KeyPress=6))
+    module = {"QtCore": {"QEvent": ereignis, "QObject": QObject, "Qt": N(WindowType=Alles, Key=N(Key_Escape=27), **{n: Alles for n in ("FramelessWindowHint", "WindowStaysOnTopHint", "Tool", "WindowTransparentForInput",
+                         "WindowDoesNotAcceptFocus", "NoDropShadowWindowHint", "WA_TranslucentBackground", "WA_ShowWithoutActivating", "WA_TransparentForMouseEvents")}), "QTimer": Uhr, "Signal": Signal},
+              "QtGui": {"QColor": QtDing, "QPainter": QtDing, "QCursor": N(pos=lambda: N(x=lambda: 1, y=lambda: 2))}, "QtWebEngineCore": {"QWebEnginePage": Seite}, "QtWebEngineWidgets": {"QWebEngineView": Ansicht},
+              "QtWidgets": {"QApplication": Anwendung, "QLabel": QtDing, "QLineEdit": type("L", (QtDing,), {"EchoMode": Alles}), "QPlainTextEdit": QPlainTextEdit, "QPushButton": QtDing, "QWidget": QtDing}}
+    for name, inhalt in module.items():
+        modul = types.ModuleType(f"PySide6.{name}")
+        vars(modul).update(inhalt)
+        monkeypatch.setitem(sys.modules, f"PySide6.{name}", modul)
+    monkeypatch.setitem(sys.modules, "PySide6", types.ModuleType("PySide6"))
+    return Anwendung
+
+
+def spiele(monkeypatch, modul, *zeilen, dazwischen=lambda: None):
+    """haupt() mit diesen Zeilen auf der Eingabe; gibt, was es antwortet."""
+    class Eingabe:
+        def reconfigure(self, **kw): pass
+        def __iter__(self):
+            for z in zeilen:
+                yield __import__("json").dumps(z) + "\n"
+                if z.get("art") == "leere":
+                    dazwischen()
+
+    class Ausgabe(io.StringIO):
+        def reconfigure(self, **kw): pass
+    aus = Ausgabe()
+    monkeypatch.setattr(modul, "sys", N(platform="linux", argv=["x"], stdin=Eingabe(), stdout=aus, stderr=io.StringIO()))
+    monkeypatch.setattr("signal.signal", lambda *a: None)
+    assert modul.haupt() == 0
+    return {d["nr"]: d for d in map(__import__("json").loads, aus.getvalue().splitlines())}
+
+
+def test_das_echte_testfenster_laeuft_einmal_ganz_durch(monkeypatch):
+    anwendung = qt(monkeypatch)
+    anwendung.bild = N(isNull=lambda: False, width=lambda: 320, height=lambda: 200, pixelColor=lambda x, y: N(red=lambda: 255, green=lambda: 0, blue=lambda: 170))
+
+    def klicke():
+        merker, = anwendung.jetzt.filter
+        for art, fenster in ((2, True), (2, False), (6, True), (3, True), (99, True)):  # einmal je Ereignis, nur beim Fenster selbst
+            assert merker.eventFilter(N(isWindowType=lambda f=fenster: f), N(type=lambda a=art: a, position=lambda: N(x=lambda: 12.5, y=lambda: 7), key=lambda: 27)) is False
+    a = spiele(monkeypatch, testfenster, {"art": "zeige", "nr": 1, "titel": "T", "hinweis": "H"}, {"art": "hinweis", "text": "x"}, {"art": "titel", "nr": 2, "titel": "U"}, {"art": "leere", "nr": 3},
+               {"art": "stand", "nr": 4}, {"art": "ablage", "nr": 5}, dazwischen=klicke)
+    assert not [d for d in a.values() if "fehler" in d], a
+    assert a[1]["hwnd"] == 4711 and a[1]["pid"] and a[4]["text"] == "Grüezi" and a[4]["dpr"] == 1.25 and a[4]["ziel"] == [690, 370, 48, 48]
+    assert a[4]["ereignisse"] == [{"art": "runter", "x": 12.5, "y": 7}, {"art": "esc"}, {"art": "hoch", "x": 12.5, "y": 7}]
+    assert a[5]["bild"] == [320, 200] and a[5]["farbe"] == [255, 0, 170]
+
+
+def test_die_echte_buehne_misst_und_meldet_ihre_nummer(monkeypatch, capsys):
+    buehne.melde_nummer()
+    erste = buehne.lies_antwort_zeile(capsys.readouterr().out)
+    assert erste["nr"] == 0 and erste["pid"] == __import__("os").getpid()
+    assert "    melde_nummer()\n    sys.exit(haupt())" in Path(buehne.__file__).read_text(encoding="utf-8")
+    qt(monkeypatch)
+    a = spiele(monkeypatch, buehne, {"art": "messen", "nr": 1, "ms": 500}, {"art": "sage", "text": "x"})
+    assert a[1] == {"art": "antwort", "nr": 1, "ok": True, "messung": {"bilder": 3, "karte": "RTX"}}
+
+
+def test_testfenster_antwortet_immer():
+    f = N(zeige=lambda t, h: 42, stand=lambda: {"dpr": 1.5}, ablage=lambda: 1 / 0, setze_titel=lambda t: None, setze_hinweis=lambda t: None, leere=lambda: None)
+    assert testfenster.bediene(f, '{"art": "zeige", "nr": 1}')["hwnd"] == 42 and testfenster.bediene(f, '{"art": "stand", "nr": 2}') == {"dpr": 1.5, "nr": 2}
+    assert "ZeroDivisionError" in testfenster.bediene(f, '{"art": "ablage", "nr": 3}')["fehler"] and "unbekannt" in testfenster.bediene(f, '{"art": "x", "nr": 4}')["fehler"]
+    assert testfenster.bediene(f, "kaputt") is None and testfenster.bediene(f, "[]") is None and testfenster.bediene(f, '{"art": "leere"}') is None
+
+
+KIND = """
+import json, sys
+sys.path.insert(0, {wurzel!r})
+from types import SimpleNamespace as N
+from dirigent import testfenster as t
+f = N(zeige=lambda a, b: 7, stand=lambda: dict(text="Äö €"), ablage=lambda: 1 / 0, leere=lambda: sys.exit("Qt ist weg"), setze_titel=print, setze_hinweis=print)
+for zeile in sys.stdin:
+    if (a := t.bediene(f, zeile)) is not None:
+        print(json.dumps(a), flush=True)
+"""
+
+
+def test_testfenster_ueber_einen_echten_prozess():
+    f = testfenster.Testfenster([sys.executable, "-c", KIND.format(wurzel=str(QUELLE))])
+    try:
+        f.zeige("Hallo")
+        assert f.hwnd == 7 and f.pid and f.stand()["text"] == "Äö €"
+        with pytest.raises(OSError, match="ZeroDivisionError"):
+            f.frage("ablage")
+        with pytest.raises(OSError, match="Qt ist weg|antwortet nicht"):
+            f.leere()
+    finally:
+        f.ende()
+    assert f.prozess.poll() is not None
+
+
+def test_plan_hat_platz_auf_kleinen_und_grossen_schirmen():
+    for b, h in ((1024, 560), (1280, 640), (1920, 1032), (3440, 1392)):
+        p, (l, o, r, u) = testfenster.plan(b, h), testfenster.leer(b, h)
+        alle = [v for k, v in p.items() if k != "hinweis"]
+        assert all(x >= 0 and y >= 0 and x + bb <= b and y + hh <= h for x, y, bb, hh in alle)
+        assert l > p["feld"][0] + p["feld"][2] and r < p["ziel"][0] and r - l >= 330 and u - o >= 150  # Ziehen und Kreis haben Platz
+
+
+def test_buehne_meldet_ihre_wirkliche_prozessnummer():
+    b = object.__new__(buehne.Buehne)
+    b.protokoll, b._antworten, b._antwort_da, b._pid, b.bei_umkreis, gemeldet = None, {}, threading.Condition(), 0, None, []
+    b.bei_pid, b._schluss = gemeldet.append, True
+    b.prozess = N(pid=11, stdout=['{"art": "antwort", "nr": 0, "pid": 22}\n', '{"art": "antwort", "nr": 3, "ok": true}\n'])
+    assert b.pid == {11}
+    b._leser(b.prozess)
+    assert b.pid == {11, 22} and gemeldet == [22] and b._antworten == {3: {"art": "antwort", "nr": 3, "ok": True}}
+
+
+def test_zittern_faellt_auf_und_eine_bewegte_maus_nicht(pc, monkeypatch):
+    """Wandert die Maus von selbst, darf das nicht als "in Gebrauch" untergehen; bewegt der Nutzer sie, ist es kein Zittern."""
+    assert not next(p for p in st.PRUEFUNGEN if p.name == "zittern").hand
+    orte = iter(range(0, 100_000, 30))
+    monkeypatch.setattr(pc, "GetCursorPos", lambda p: (setattr(p._obj, "x", next(orte)), setattr(p._obj, "y", 5), 1)[-1])
+    e = laufe(pc, "zittern")
+    assert e["zittern"].stand == st.AUSGELASSEN

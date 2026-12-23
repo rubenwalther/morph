@@ -59,7 +59,7 @@ def test_full_hd_bleibt_unveraendert():
     ("type", {"text": "4242 4242 4242 4242"}, Lage("notepad.exe"), VERBOTEN),
     ("type", {"text": "CH93 0076 2011 6238 5295 7"}, Lage("notepad.exe"), VERBOTEN),
     ("type", {"text": "dir\n"}, Lage("WindowsTerminal.exe", "PowerShell"), FRAGEN),
-    ("key", {"text": "Return"}, Lage("slack.exe", "SPH", "Nachricht", "edit"), FRAGEN),
+    ("key", {"text": "Return"}, Lage("slack.exe", "Projektgruppe", "Nachricht", "edit"), FRAGEN),
     ("key", {"text": "Return"}, Lage("chrome.exe", "Neuer Tab", "Adress- und Suchleiste", "edit", wert="wetter bern"), ERLAUBT),
     ("key", {"text": "Return"}, Lage("chrome.exe", "Neuer Tab", "Adress- und Suchleiste", "edit"), FRAGEN),  # Inhalt unbekannt
     ("key", {"text": "Return"}, Lage("chrome.exe", "Gmail", "Nachrichtentext", "edit"), FRAGEN),
@@ -464,7 +464,7 @@ def test_rechner_ohne_startmenue_und_store_liste():
     assert leer.finde("Einstellungen") == ("app", "ms-settings:") and leer.finde("Spotify") is None
 
 
-@pytest.mark.parametrize("roh,kurz", [("Mikrofon (2- Aukey-PC-LM1E Audi", "Aukey-PC-LM1E"), ("Mikrofon (Logitech PRO X Wirele", "Logitech"),
+@pytest.mark.parametrize("roh,kurz", [("Mikrofon (2- Webcam-HD-20X1 Audi", "Webcam-HD-20X1"), ("Mikrofon (Contoso PRO 7 Wirele", "Contoso"),
                                       ("Mikrofon (Steam Streaming Micro", "Steam Streaming"), ("Headset \"x\" \\ y", "Headset")])
 def test_mikrofon_kurzname(roh, kurz):
     from dirigent.ohr import kurzname
@@ -475,8 +475,8 @@ def test_mikrofon_merken(tmp_path):
     from dirigent.ohr import merke_mikrofon
     (tmp_path / "einstellungen.toml").write_text((konfig.WURZEL / "einstellungen.toml").read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "regeln.toml").write_text((konfig.WURZEL / "regeln.toml").read_text(encoding="utf-8"), encoding="utf-8")
-    assert merke_mikrofon(tmp_path / "einstellungen.toml", 'Aukey"-PC')
-    assert konfig.lies(tmp_path)["ohr"]["mikrofon"] == "Aukey-PC"
+    assert merke_mikrofon(tmp_path / "einstellungen.toml", 'Webcam"-HD')
+    assert konfig.lies(tmp_path)["ohr"]["mikrofon"] == "Webcam-HD"
     assert "# leer: Standardmikrofon" in (tmp_path / "einstellungen.toml").read_text(encoding="utf-8")
 
 
@@ -534,7 +534,7 @@ def test_nach_freigabe_kommt_das_ziel_wieder_nach_vorn():
 @pytest.mark.parametrize("aktion,daten,lage,soll", [
     ("key", {"text": "Return"}, Lage("ApplicationFrameHost.exe", "WhatsApp", "Nachricht eingeben", "edit"), FRAGEN),
     ("key", {"text": "Return"}, Lage("unbekannt.exe", "Chat", "Type a message", "edit"), FRAGEN),
-    ("type", {"text": "Ich komme\n"}, Lage("neueapp.exe", "Neue App", "Nachricht an Natanael", "edit"), FRAGEN),
+    ("type", {"text": "Ich komme\n"}, Lage("neueapp.exe", "Neue App", "Nachricht an Tobias", "edit"), FRAGEN),
     ("key", {"text": "Return"}, Lage("WhatsApp.Root.exe", "WhatsApp", "Suche", "edit"), FRAGEN),
     ("key", {"text": "Return"}, Lage("msedgewebview2.exe", "App", "Text", "edit"), FRAGEN),
     ("key", {"text": "Return"}, Lage("chrome.exe", "YouTube", "Suchen", "combobox"), ERLAUBT),
@@ -564,7 +564,7 @@ def test_anweisungen_im_zwischenspeicher_und_abbruch_im_verlauf(tmp_path):
     k = at.Klient(at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), at.antwort(at.text("ok")))
     h = hirn(tmp_path, k, w)
     w.stopp.set()
-    assert h.auftrag("Schreib Natanael").art == "gestoppt"
+    assert h.auftrag("Schreib Tobias").art == "gestoppt"
     w.stopp.clear()
     h.auftrag("mach weiter")
     a = k.anfragen[-1]
@@ -752,7 +752,7 @@ def test_werkzeug_einstellung():
 
 
 @pytest.mark.parametrize("text,lage,soll", [
-    ("alt+F4", Lage("WindowsTerminal.exe", "Dirigent läuft (nicht anfassen)"), VERBOTEN),
+    ("alt+F4", Lage("WindowsTerminal.exe", "Morph läuft (nicht anfassen)"), VERBOTEN),
     ("alt+F4", Lage("WindowsTerminal.exe", "PowerShell"), FRAGEN), ("ctrl+c", Lage("powershell.exe", "PowerShell"), FRAGEN),
     ("ctrl+d", Lage("pwsh.exe", "PowerShell"), FRAGEN), ("Up", Lage("cmd.exe", "Eingabeaufforderung"), ERLAUBT),
     ("alt+F4", Lage("mspaint.exe", "Paint"), ERLAUBT)])
@@ -762,7 +762,7 @@ def test_terminals_geschuetzt(text, lage, soll):
 
 def test_eigenes_fenster_am_titel():
     w = bau()
-    w.haende.fokus = Lage("WindowsTerminal.exe", "Dirigent läuft (nicht anfassen)")
+    w.haende.fokus = Lage("WindowsTerminal.exe", "Morph läuft (nicht anfassen)")
     e = w.runde([at.ruf("key", True, text="alt+F4")])
     assert e[0]["is_error"] and "fenster" in e[0]["content"] and w.haende.taten() == []
 
@@ -803,9 +803,9 @@ def test_mausweg_logik():
 
 def test_eigenes_fenster_vorn_heisst_nicht_gesperrt():
     w = bau()
-    w.haende.vorn = Lage("WindowsTerminal.exe", "Dirigent läuft (nicht anfassen)")
+    w.haende.vorn = Lage("WindowsTerminal.exe", "Morph läuft (nicht anfassen)")
     e = w.runde([at.ruf("elemente")])
-    assert e[0]["is_error"] and "Fenster des Dirigenten" in e[0]["content"] and "gesperrt" not in e[0]["content"]
+    assert e[0]["is_error"] and "Fenster von Morph" in e[0]["content"] and "gesperrt" not in e[0]["content"]
 
 
 @pytest.mark.parametrize("satz,art,teile", [
@@ -887,7 +887,7 @@ def test_denken_befehl(satz, art, teile):
     assert (b.art, b.teile) == (art, teile)
 
 
-@pytest.mark.parametrize("satz,wert,weg", [("Denk gründlich", "high", "abo"), ("Denk schnell", "low", "api"), ("Denk gründlich", "high", "lokal")])
+@pytest.mark.parametrize("satz,wert,weg", [("Denk ab jetzt immer gründlich", "high", "abo"), ("Denk schnell", "low", "api"), ("Denk immer gründlich", "high", "lokal")])
 def test_denken_stellt_um_und_merkt(tmp_path, monkeypatch, satz, wert, weg):
     from dirigent.__main__ import Dirigent
     for name in ("einstellungen.toml", "regeln.toml"):

@@ -48,7 +48,7 @@ def befehl(claude: list[str], modell: str, systemdatei: Path, mcpdatei: Path, na
     return [*claude, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
             "--mcp-config", str(mcpdatei), "--strict-mcp-config", "--tools", "", "--allowedTools", erlaubt,
             "--permission-mode", "dontAsk", "--system-prompt-file", str(systemdatei), "--model", modell,
-            *(["--effort", gruendlichkeit] if gruendlichkeit in abo.EFFORT and gruendlichkeit != "low" else [])]
+            *(["--effort", gruendlichkeit] if gruendlichkeit in abo.EFFORT else [])]  # auch "low": Ohne die Option dächten die Helfer so lange, wie Claude Code es vorgibt
 
 
 def _laufen_lassen(argv: list[str], eingabe: str, cwd: Path, env: dict, stopp, zeitgrenze: float, zeile=None,
@@ -157,7 +157,8 @@ class CliHelfer:
         except FalscheEingabe as e:
             return str(e), True
         except Exception as e:  # Fehler des Browsers: Claude soll neu lesen
-            return f"Browser: {str(e)[:300]}. Mit lies_seite neu ansehen.", True
+            from .schwarm import fremd
+            return f"Browser: {fremd(e, 300)}. Mit lies_seite neu ansehen.", True
 
     def lauf(self):
         from .schwarm import HELFER_SYSTEM, HELFER_WERKZEUGE, HelferErgebnis, kurz

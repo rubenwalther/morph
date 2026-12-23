@@ -1,4 +1,4 @@
-"""Stresstest ("uv run dirigent pruefen speicher"): Wie viel Speicher braucht Morph, und wächst er mit der Zeit?
+"""Stresstest ("uv run morph pruefen speicher"): Wie viel Speicher braucht Morph, und wächst er mit der Zeit?
 
 Vier Belastungen nacheinander, jede mit Messung davor, mittendrin und danach: viele Sätze erkennen, viele Tafeln zeichnen, ein bis vier
 Helferfenster, und das lokale Modell, falls es gewählt ist. Es wird nie absichtlich voll: Wird der Speicher knapp, hört er sofort auf

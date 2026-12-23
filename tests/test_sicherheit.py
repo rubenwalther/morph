@@ -63,6 +63,7 @@ def werkzeuge_mit_hand(countdown_s=1.0, antwort_nach=None):
     f = Freigabe(b, m, queue.Queue(), lambda: False, stopp, 1, 1, Protokoll(None), countdown_s=countdown_s)
     w = Werkzeuge(h, at.Augen(), b, m, f, R, Protokoll(None), stopp)
     w.gehirn = lambda: (OPUS, "api")
+    w.gesagt.append("Schick die Mail ab")
     w.neues_bild()
     return w, hand, h
 
@@ -110,7 +111,7 @@ TIPPE, KLICKE = at.ruf("type", True, text="Welt"), at.ruf("left_click", True, co
 
 @pytest.mark.parametrize("ruf", [TIPPE, KLICKE])
 def test_zwischen_zwei_handlungen_wartet_er_bis_die_maus_ruht(schnell, ruf):
-    """Wunsch vom 22.12.: Solange er nur denkt, bricht eine Bewegung nichts ab. Bis v7 hielt er beim nächsten Schritt an."""
+    """Solange er nur denkt, bricht eine Bewegung nichts ab. Bis v7 hielt er beim nächsten Schritt an."""
     w, hand, h = werkzeuge_mit_hand()
     hand.loslassen()
     w.runde([at.ruf("type", True, text="Hallo")])
@@ -172,6 +173,28 @@ def test_eigene_bewegung_und_zittern_sind_nie_der_nutzer(monkeypatch):
         assert hand.bewegt_vor() > 1000
     hand.ort = (710, 300)
     assert hand.bewegt_vor() < 0.5
+
+
+def test_stopp_gibt_die_maus_mitten_im_ziehen_frei(monkeypatch):
+    """loslassen kommt dann aus einem anderen Faden: Das Ziehen endet sauber, statt mit einem Programmfehler."""
+    from types import SimpleNamespace as N
+    from dirigent import windows as w
+    maus = [(0, 0)]
+    hand = w.Hand("rshift", "pause", sprechtaste=lambda: False)
+    gesendet = []
+
+    def sende(liste):
+        gesendet.extend(e.u.mi.dwFlags for e in liste if e.type == 0)
+
+    def bewege(x, y):
+        maus[0] = (x, y)
+        hand.zuletzt = None if x > 50 else (x, y)
+    monkeypatch.setattr(w, "_sende", sende)
+    monkeypatch.setattr(w, "user32", N(), raising=False)
+    monkeypatch.setattr(hand, "cursor", lambda: maus[0])
+    monkeypatch.setattr(hand, "bewege", bewege)
+    hand.ziehe(0, 0, 120, 0)
+    assert gesendet == [2, 4]  # Taste runter und wieder hoch
 
 
 @pytest.mark.parametrize("zugriff", [False, True])
@@ -267,9 +290,9 @@ def test_kurz_getippte_pause_taste_haelt_an():
 
 # -- Weckwort: was nur mit Sprechtaste, getippt oder im Menü geht ----------------------------------------------------------
 IMMER_GESPERRT = ["Hör immer zu", "Schalte auf API", "Schwarm über die API", "Zahlwörter-Sperre aus", "Schalte auf API und Opus"]
-EINSTELLUNG = ["Videomodus an", "Nimm Opus", "Schalte auf Abo", "Denk gründlich", "Schwarm mit Opus", "Arbeite auf dem linken Bildschirm",
+EINSTELLUNG = ["Videomodus an", "Nimm Opus", "Schalte auf Abo", "Denk ab jetzt immer gründlich", "Schwarm mit Opus", "Arbeite auf dem linken Bildschirm",
                "Switch to English", "Nimm Haiku"]
-FREI = ["Nur noch auf das Weckwort", "Zahlwörter-Sperre an", "Stoppuhr an", "Wisch weg", "Schlaf"]
+FREI = ["Nur noch auf das Weckwort", "Zahlwörter-Sperre an", "Stoppuhr an", "Wisch weg", "Schlaf", "Denk gründlich"]
 
 
 def weck_dirigent(nur_taste):
@@ -366,6 +389,7 @@ def test_konto_wechsel_auf_dem_abo_nimmt_nicht_den_privaten_schluessel_mit(tmp_p
     assert d.klient is None and d.wege["api"].klient is None
     assert "fehlt der Schlüssel" in d.einstellen("weg", "api") and d.weg == "abo"
     assert any(haupt.ZWEIT in z for z in gesagt)  # und welcher fehlt
+    monkeypatch.setattr("dirigent.abo.finde_claude", lambda: None)  # sonst nähmen die Helfer das Abo dieses Kontos
     assert "fehlt der Schlüssel" in d.schwarm("Vergleiche", 2) and d._leiter.auftraege == []
 
 
@@ -598,7 +622,7 @@ def test_wartende_karte_auch_mit_opus(aktion, daten, lage):
 
 @pytest.mark.parametrize("aktion,daten,lage", [
     ("left_click", {}, Lage("chrome.exe", "Gmail", "Senden", "button")), ("key", {"text": "ctrl+Return"}, FELD),
-    ("key", {"text": "Return"}, Lage("slack.exe", "SPH", "Nachricht", "edit")),
+    ("key", {"text": "Return"}, Lage("slack.exe", "Projektgruppe", "Nachricht", "edit")),
     ("key", {"text": "alt+s"}, Lage("OUTLOOK.EXE", "Neue Mail", "Text", "edit"))])
 def test_senden_behaelt_den_countdown(aktion, daten, lage):
     e = pruefe(aktion, daten, lage, R)
@@ -618,6 +642,7 @@ def test_alltag_bleibt_frei(aktion, daten, lage):
 
 def test_werkzeuge_nehmen_die_karte_statt_des_countdowns():
     w = werkzeuge(True, (OPUS, "api"))
+    w.gesagt.append("Schick es ab")
     w.haende.fokus = Lage("explorer.exe", "Dokumente", "brief.docx", "listitem")
     w.runde([at.ruf("key", True, text="Delete")])
     assert len(w.freigabe.fragen) == 1 and w.freigabe.countdowns == []

@@ -1,6 +1,6 @@
 """Windows: Fenster, Maus, Tastatur. Nur ctypes, keine Hooks.
 
-Am PC unter Windows gelaufen (Stand 21.12.2026; geschrieben unter Linux, 20.12.2026). `uv run dirigent pruefen` testet jede
+Am PC unter Windows gelaufen (Stand 21.12.2026; geschrieben unter Linux, 20.12.2026). `uv run morph pruefen` testet jede
 Stufe einzeln.
 Warum keine Hooks: Ein Maus-Hook in Python bremst die Maus im ganzen System. Stattdessen werden nur drei Tasten abgefragt
 (Sprechen, Stopp, Esc), und die Übernahme durch den Nutzer erkennt man daran, dass der Zeiger nicht mehr dort steht, wo der
@@ -64,7 +64,7 @@ VK = {"backspace": 8, "tab": 9, "enter": 13, "return": 13, "kp_enter": 13, "shif
       "pagedown": 34, "page_down": 34, "next": 34, "end": 35, "home": 36, "left": 37, "up": 38, "right": 39, "down": 40,
       "printscreen": 44, "print": 44, "insert": 45, "delete": 46, "del": 46, "entf": 46, "super": 91, "win": 91, "windows": 91,
       "cmd": 91, "meta": 91, "super_l": 91, "menu": 93, "plus": 0x6B, "kp_add": 0x6B, "minus": 0x6D, "kp_subtract": 0x6D, "comma": 0xBC, "period": 0xBE,
-      "volumemute": 173, "volumedown": 174, "volumeup": 175, "playpause": 179, "pause": 19, "numlock": 0x90, "num_lock": 0x90,
+      "volumemute": 173, "volumedown": 174, "volumeup": 175, "playpause": 179, "medianext": 176, "pause": 19, "numlock": 0x90, "num_lock": 0x90,
       "scrolllock": 0x91, "scroll_lock": 0x91, "kp_multiply": 0x6A, "kp_divide": 0x6F, "kp_decimal": 0x6E,
       **{f"kp_{i}": 0x60 + i for i in range(10)},
       **{f"f{i}": 111 + i for i in range(1, 25)}, **{str(i): 48 + i for i in range(10)}, **{chr(97 + i): 65 + i for i in range(26)}}
@@ -292,6 +292,30 @@ def ist_admin() -> bool:
     return bool(shell32.IsUserAnAdmin())
 
 
+_NUR_EINER = None  # der Mutex bleibt offen, solange er läuft; Windows schliesst ihn mit dem Prozess, auch nach einem Absturz
+
+
+def laeuft_schon(warte_s: float = 10.0) -> bool:
+    """Läuft in dieser Anmeldung schon ein Dirigent? Einer, der sich gerade beendet, bekommt dafür Zeit. Im Zweifel nein: Das darf den Start nie verhindern."""
+    global _NUR_EINER
+    ende = time.monotonic() + warte_s
+    try:
+        anlegen = kernel32.CreateMutexW
+        anlegen.restype, anlegen.argtypes = C.c_void_p, [C.c_void_p, C.c_int, C.c_wchar_p]
+        while True:
+            C.set_last_error(0)
+            griff = anlegen(None, 0, "Local\\dirigent-laeuft")
+            if not griff or C.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+                _NUR_EINER = griff
+                return False
+            kernel32.CloseHandle(griff)  # sonst hielte er selbst fest, worauf er wartet
+            if time.monotonic() >= ende:
+                return True
+            time.sleep(0.3)
+    except (AttributeError, OSError, NameError):
+        return False
+
+
 def vollbild_spiel() -> bool:
     z = C.c_int(0)
     return shell32.SHQueryUserNotificationState(C.byref(z)) == 0 and z.value == 3  # QUNS_RUNNING_D3D_FULL_SCREEN
@@ -428,6 +452,28 @@ def wach_halten(an: bool) -> bool:
         return False
 
 
+class _FadenInfo(C.Structure):  # GUITHREADINFO
+    _fields_ = [("cbSize", DWORD), ("flags", DWORD), *((n, C.c_void_p) for n in ("aktiv", "fokus", "fang", "menue", "zieht", "caret")), ("ort", RECT)]
+
+
+def im_menue() -> bool:
+    """Ist im vorderen Fenster gerade die Menüleiste oder das Fenstermenü dran? Dann schluckt es jeden Buchstaben, auch wenn man vom Menü nichts sieht (Konsole)."""
+    try:
+        i = _FadenInfo(cbSize=C.sizeof(_FadenInfo))
+        return bool(user32.GetGUIThreadInfo(0, C.byref(i))) and bool(i.flags & 0x1C)  # GUI_INMENUMODE, GUI_SYSTEMMENUMODE, GUI_POPUPMENUMODE
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def menue_zu() -> bool:
+    """Schliesst ein Menü, in dem das vordere Fenster gerade steckt. True, wenn eines offen war. Sonst drückt er nichts."""
+    if not im_menue():
+        return False
+    _sende([_taste(27), _taste(27, hoch=True)])
+    time.sleep(0.05)
+    return True
+
+
 def nach_vorn(hwnd) -> bool:
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)
@@ -447,11 +493,14 @@ def nach_vorn(hwnd) -> bool:
     time.sleep(0.05)
     if user32.GetForegroundWindow() == hwnd:
         return True
-    # Rückfall: Alt kurz tippen. Kann in alten Programmen die Menüleiste aktivieren, darum nur im Notfall.
+    # Rückfall: Alt kurz tippen. Kann in alten Programmen die Menüleiste aktivieren, darum nur im Notfall, und danach geht sie wieder zu.
     _sende([_taste(18), _taste(18, hoch=True)])
     user32.SetForegroundWindow(hwnd)
     time.sleep(0.05)
-    return user32.GetForegroundWindow() == hwnd
+    if user32.GetForegroundWindow() != hwnd:
+        return False
+    menue_zu()
+    return True
 
 
 def schliesse(hwnd) -> None:
@@ -615,7 +664,7 @@ class Hand:
         return p.x, p.y
 
     def loslassen(self) -> None:
-        """Vor einem Auftrag und nach jeder Handlung: Die Maus gehört wieder der Nutzer, und wo sie steht, zählt nicht mehr."""
+        """Vor einem Auftrag und nach jeder Handlung: Die Maus gehört wieder dem Nutzer, und wo sie steht, zählt nicht mehr."""
         self.zuletzt, self._genommen = None, False
 
     def maus_merken(self) -> None:
@@ -663,7 +712,7 @@ class Hand:
             cx, cy = self.cursor()
         if abs(cx - x) > 2 or abs(cy - y) > 2:
             time.sleep(0.03)
-            self.zuletzt, self._genommen = (cx, cy), self._genommen or self.cursor() != (cx, cy)  # wandert sie weiter, ist es dem Nutzer, sonst Windows
+            self.zuletzt, self._genommen = (cx, cy), self._genommen or self.cursor() != (cx, cy)  # wandert sie weiter, ist es der Nutzer, sonst Windows
             raise OSError(f"Maus landete bei {cx},{cy} statt {x},{y}")
         self.zuletzt = (cx, cy)
 
@@ -686,7 +735,8 @@ class Hand:
                 self.bewege(x0 + (x1 - x0) * i // 12, y0 + (y1 - y0) * i // 12)
                 time.sleep(0.01)
                 x, y = self.cursor()
-                weg_x, weg_y = weg_x + x - self.zuletzt[0], weg_y + y - self.zuletzt[1]
+                soll = self.zuletzt or (x, y)  # None: Ein anderer Faden gab die Maus eben frei (Stopp), das ist keine Bewegung
+                weg_x, weg_y = weg_x + x - soll[0], weg_y + y - soll[1]
                 if max(abs(weg_x), abs(weg_y)) > self.ZITTERN:
                     self._genommen = True
                     raise OSError("Beim Ziehen bewegte der Nutzer die Maus, abgebrochen")

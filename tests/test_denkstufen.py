@@ -12,7 +12,8 @@ from dirigent.zettel import Merkzettel
     ("Denk mehr nach", "+1"), ("Denk noch mehr nach.", "+1"), ("Think more", "+1"), ("Mehr Effort", "+1"), ("Denk weniger nach", "-1"), ("Think less", "-1"),
     ("Denk mittel", "medium"), ("Effort medium", "medium"), ("Stell auf medium", "medium"), ("Effort high", "high"), ("Denk gründlich", "high"),
     ("Denk extra gründlich", "xhigh"), ("Denk auf extra high", "xhigh"), ("Stell den Effort auf Extra High", "xhigh"),
-    ("Denk maximal", "max"), ("Effort auf max", "max"), ("Set effort to max", "max"), ("Denk schnell", "low"), ("Think faster", "low")])
+    ("Denk maximal", "max"), ("Effort auf max", "max"), ("Set effort to max", "max"), ("Denk schnell", "low"), ("Think faster", "low"),
+    ("Denk wieder normal", "normal"), ("Denk wie sonst", "normal"), ("Think normally again", "normal"), ("Think harder from now on", "high")])
 def test_denkstufe(satz, stufe):
     b = verstehe(satz)
     assert (b.art, b.teile) == ("denken", (stufe,))
@@ -121,7 +122,7 @@ def test_unbekannter_zettel_geht_an_claude():
     assert d._zettel_ohne_claude("weg", "ferien") is False and d._zettel_ohne_claude("zurueck", "ferien") is False and list(d.zettel.zettel) == ["uni"]
 
 
-def test_mehr_und_weniger_gehen_je_eine_stufe(tmp_path, monkeypatch):
+def test_mehr_geht_je_eine_stufe_weniger_zurueck_auf_sonst(tmp_path, monkeypatch):
     from dirigent import konfig
     from test_englisch import dirigent
     d = dirigent(tmp_path, monkeypatch)
@@ -130,12 +131,13 @@ def test_mehr_und_weniger_gehen_je_eine_stufe(tmp_path, monkeypatch):
     gesehen = []
     for _ in range(5):
         satz = d.einstellen("gruendlichkeit", "+1")
-        gesehen.append(d.k["gehirn"]["gruendlichkeit"])
+        gesehen.append(d.denktiefe.gilt())
     assert gesehen == ["medium", "high", "xhigh", "max", "max"] and "Mehr geht nicht" in satz
-    assert konfig.lies(tmp_path)["gehirn"]["gruendlichkeit"] == "max"  # bleibt nach dem Neustart
-    for _ in range(5):
-        satz = d.einstellen("gruendlichkeit", "-1")
-    assert d.k["gehirn"]["gruendlichkeit"] == "low" and "Weniger geht nicht" in satz
+    assert konfig.lies(tmp_path)["gehirn"]["gruendlichkeit"] == "low"  # nie gemerkt: Sonst dächte er bei allem so lange
+    satz = d.einstellen("gruendlichkeit", "-1")  # "Effort auf Max", dann "Denk weniger!": wieder wie sonst, nie "gründlicher, Stufe 4"
+    assert d.denktiefe.gilt() is None and "wie sonst" in satz
+    satz = d.einstellen("gruendlichkeit", "-1")
+    assert d.denktiefe.gilt() is None and d.k["gehirn"]["gruendlichkeit"] == "low" and "Weniger geht nicht" in satz
 
 
 def test_modell_ohne_max_denkt_gruendlich_statt_gar_nicht(tmp_path):

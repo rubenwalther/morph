@@ -1,4 +1,4 @@
-# Der Pförtner liest diese Datei beim Start. Der Dirigent kann sie nicht ändern.
+# Der Pförtner liest diese Datei beim Start. Morph kann sie nicht ändern.
 # Alle Listen: klein geschrieben.
 
 # Diese Fenster sieht und bedient er nie. Auf Bildern sind sie schwarz.
@@ -12,7 +12,7 @@ gesperrte_titel = ["bitwarden", "1password", "keepass", "passwort-manager", "pas
   "postfinance", "raiffeisen", "zkb", "zürcher kantonalbank", "kantonalbank", "ubs ", "credit suisse", "migros bank", "bank cler",
   "swissquote", "viseca", "cembra", "swisscard", "neon bank", "yuh", "revolut", "paypal", "twint", "stripe",
   "api keys", "api key", "api-schlüssel", "api-schluessel", "claude console", "google cloud console", "credentials",
-  "zugangsdaten", "anmeldeinformationsverwaltung", "dirigent läuft", "dirigent: protokoll", "dirigent: log",
+  "zugangsdaten", "anmeldeinformationsverwaltung", "morph läuft", "morph: protokoll", "morph: log",
   # Passwortseiten der Browser und die Sicherheitsfenster von Windows, die ihren Namen nur im Titel tragen
   "passwörter — mozilla firefox", "passwords — mozilla firefox", "about:logins", "einstellungen – passwörter", "einstellungen - passwörter",
   "settings – passwords", "settings - passwords", "gespeicherte passwörter", "saved passwords", "windows-sicherheit", "windows security",
@@ -52,7 +52,8 @@ nie_druecken_teile = ["bezahl", "zahlungspflichtig", "zur zahlung", "kaufen", "b
 # Seiten, auf denen er Suchen und Links mit Zusätzen ohne Rückfrage öffnen darf. Bei allen anderen fragt er,
 # sobald eine Adresse ein ? oder # enthält: darin könnten Daten vom Bildschirm stecken.
 freie_seiten = ["google.com", "google.ch", "youtube.com", "wikipedia.org", "github.com", "leetcode.com", "duckduckgo.com",
-  "claude.ai", "stackoverflow.com", "docs.python.org", "maps.google.com", "sbb.ch"]
+  "claude.ai", "stackoverflow.com", "docs.python.org", "maps.google.com", "sbb.ch",
+  "search.brave.com", "wikimedia.org"]
 
 # Bei diesen Wörtern zeigt er zuerst den Entwurf und wartet auf Ihr "abschicken".
 erst_fragen = ["senden", "send", "send now", "abschicken", "absenden", "submit", "einreichen", "abgeben", "post", "posten",

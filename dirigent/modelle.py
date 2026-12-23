@@ -15,9 +15,11 @@ import threading
 import time
 from pathlib import Path
 
-from .tafel import ALIAS, FARBEN, TafelFehler, bereite, sauber, worte
+from . import bewegung
+from .tafel import ALIAS, FARBEN, MODELL_TEILE, TafelFehler, bereite, sauber, worte
+from .zusammen import LAGE, ersetze, fuer_sich, setze
 
-HOECHSTENS, TEILE_MAX = 60, 40
+HOECHSTENS = 60
 BLEIBT = ("form", "text", "teile", "schnitt", "blick", "farbe")  # was zum Modell gehört; Name, Zoom und Zerlegen gelten nur für das eine Bild
 _ARTIKEL = re.compile(r"\b(?:der|die|das|den|dem|des|ein|eine|einen|einer|vom|von|the|a|an|of|modell|model|3d|in)\b")
 
@@ -48,11 +50,27 @@ def nummer(name: str, teile: list) -> int | None:
         return gleich
     if (m := re.fullmatch(r"z(\d{1,2})", str(name).strip().lower())) and 1 <= int(m[1]) <= len(teile):
         return int(m[1]) - 1
-    gemeint = finde(name, [t["text"] for t in teile if t.get("text")])
-    return next((i for i, t in enumerate(teile) if gemeint and t.get("text") == gemeint), None)
+    gemeint = finde(name, teilnamen(teile))
+    return next((i for i, t in enumerate(teile) if gemeint and (t.get("text") == gemeint or gemeint in t.get("gruppe", ()))), None)
 
 
-_RUECKFRAGE = re.compile(r"\b(?:erklär\w*|genauer|näher|versteh\w*|verstanden|(?:dies\w*|das|den|welche\w*) teil\w*|\w*zoome\w*|zoom (?:\w+ )?(?:auf|in|an|zu[mr]?|rein|ran|raus|näher|on|into|out)|innen|wie (?:geht|funktioniert) (?:das|es|er|sie)|"
+def teilnamen(teile: list) -> list[str]:
+    """Alles, was an einem Modell einen Namen hat, auch was genauer ausgebaut ist und aus feineren Teilen besteht."""
+    return list(dict.fromkeys(w for t in teile for w in (*t.get("gruppe", ()), t.get("text")) if w))
+
+
+def nummern(name: str, teile: list) -> list[int]:
+    """Wie nummer, aber alle Teile von etwas, das genauer ausgebaut ist: "Faulturm" sind dann sein Behälter, sein Rührer und seine Pumpe."""
+    namen = [g for t in teile for g in t.get("gruppe", ())]
+    ganz = next((g for g in namen if g.lower() == sauber(name).lower()), None)
+    if ganz is None and (i := nummer(name, teile)) is not None:
+        if finde(name, [w for w in (teile[i].get("text"),) if w]) or re.fullmatch(r"z\d{1,2}", str(name).strip().lower()):
+            return [i]
+        ganz = finde(name, teile[i].get("gruppe", ()))
+    return [i for i, t in enumerate(teile) if ganz and ganz in t.get("gruppe", ())]
+
+
+_RUECKFRAGE = re.compile(r"\b(?:erklär\w*|genauer|näher|versteh\w*|verstanden|(?:dies\w*|das|den|welche\w*) teil\w*|\w*zoome\w*|zoom (?:\w+ )?(?:auf|in|an|zu[mr]?|rein|ran|raus|näher|on|into|out)|innen|detail\w*|wie (?:geht|funktioniert) (?:das|es|er|sie)|"
                          r"explain\w*|closer|(?:this|that|which) part|understand|understood|get it|inside|how does (?:it|this|that))\b")
 
 
@@ -65,7 +83,7 @@ def meint(satz: str, titel: str, namen: list[str]) -> bool:
 
 
 _ZUR_TAFEL = re.compile(  # Worte für die Tafel selbst und Fragen nach dem, was gerade erklärt wurde
-    r"\b(?:tafel|zeichn\w*|skizz\w*|diagramm\w*|schaubild|kästchen|kasten|pfeile?|kreis\w*|zeilen?|spalten?|überschrift|warum|wieso|weshalb|beispiel\w*|stimmt das|noch ?mals?|(?:ergänz|erweiter|beschrift|radier)\w*|"
+    r"\b(?:tafel|zeichn\w*|skizz\w*|diagramm\w*|schaubild|kästchen|kasten|pfeile?|kreis\w*|zeilen?|spalten?|überschrift|warum|wieso|weshalb|beispiel\w*|stimmt das|noch ?mals?|detail\w*|genauer|ausführlicher|schöner|nicer|prettier|(?:ergänz|erweiter|beschrift|radier)\w*|"
     r"was (?:heisst|heißt|bedeutet|meinst)|was ist (?:das|dies\w*|hier)|und (?:was|wie|wo|wer|wenn|dann|jetzt|hier)|"
     r"board|draw\w*|sketch\w*|diagram\w*|box(?:es)?|arrows?|circles?|rows?|columns?|why|example|again|what does|what is (?:that|this|it)|and (?:what|how|where|who|if|then|now))\b", re.I)
 _AENDERN = re.compile(r"\b(?:änder|veränder|korrigier|ersetz|färb|füg|streich|entfern|lösch|wisch|nimm|mach|change|add|remove|erase|delete|replace|correct|edit|make|take)\w*\b", re.I)
@@ -73,14 +91,32 @@ _DARAN = re.compile(r"\b(?:dazu|davon|daran|darauf|hinzu|dort|it|this|that|these
 _ANDERES = re.compile(r"^(?:bitte |jetzt |kannst du |please |can you )*(?:öffne|starte|spiel|schliess|schließ|klick|such|google|schick|send|open|start|play|close|click|search)\w*\b", re.I)
 
 
+# "Öffne Word und füg das Modell ein", "Schneid es aus und lad es hoch": Was er mitnehmen will, darf nicht vorher weggewischt werden
+_KOPIEREN = re.compile(r"\b(?:kopier\w*|(?:ein|hinzu)?füge?n?|(?:aus)?schneide?n?|(?:hoch)?lade?n?|(?:ab)?speicher\w*|druck\w*|copy|paste|insert|upload|attach|cut|save|print)\b", re.I)
+_SCHICKEN = re.compile(r"\b(?:schick|send|leg|pack|häng|put|bild|foto|screenshot|picture)\w*\b", re.I)
+_STEHT_DA = re.compile(r"\b(?:tafel|zeichnung|skizze|(?:3\W?d\W?)?mod(?:ell|el)|diagramm?|schaubild|board|drawing|sketch)\b", re.I)
+
+
 def meint_tafel(satz: str, formen: list[dict]) -> bool:
     """Geht es im neuen Auftrag um das, was auf der Tafel steht ("Und warum?", "Mach das rot", "Was ist mit der Hefe?")? Dann bleibt sie stehen, und
     Claude ergänzt sie. Lieber einmal zu lange stehen lassen als wegwischen, wovon der Nutzer gerade redet."""
     satz = satz.strip()
+    if len(satz.split()) <= 40 and (_KOPIEREN.search(satz) and (_STEHT_DA.search(satz) or _DARAN.search(satz)) or _SCHICKEN.search(satz) and _STEHT_DA.search(satz)):
+        return True
+    if bewegung.meint(satz, formen) or _ANDERS.match(kurz := re.sub(r"[^\w\s]", "", satz).lower().strip()) or _WOHIN.match(kurz):
+        return True
     if len(satz.split()) <= 40 and not _ANDERES.search(satz) and (_ZUR_TAFEL.search(satz) or _AENDERN.search(satz) and _DARAN.search(satz)):
         return True
     return any(meint(satz, f.get("text", ""), [w for w in worte(f) if len(kern(w)) > 3 and len(w.split()) < 5]) for f in formen)
 
+
+# "Kürzer bitte", "Einfacher": So redet man nur über das, was gerade da ist
+_ANDERS = re.compile(r"^(?:(?:bitte|und|etwas|viel|noch|ein|bisschen|a|bit|much|das|es|it|geht|jetzt|now|please|mal|erklär|mach|sag|say|make|explain)\s+)*(?:kürzer|länger|einfacher|knapper|leichter|langsamer|verständlicher|deutlicher|ausführlicher|grösser|größer|kleiner|"
+                     r"shorter|longer|simpler|easier|slower|clearer|bigger|smaller|briefly)(?:\s+(?:bitte|please|erklären|machen))*$")
+
+
+# "Ganz nach unten", "Weiter nach links": Steht eine Tafel da, meint es wohl sie (sofort.gilt gibt den Satz darum an Claude)
+_WOHIN = re.compile(r"^(?:(?:und|jetzt|mach|schieb|es|sie|noch|bitte|ein|bisschen|etwas|weiter|ganz|mehr|a|bit|further|all|the|way|to)\s+)*(?:nach\s+(?:unten|oben|links|rechts)|(?:down|up|left|right))(?:\s+(?:bitte|please))?$")
 
 _ERKLAER = re.compile(r"\b(?:erklär\w*|explain\w*)\b(?:\s+(?:mir|uns|bitte|mal|doch|me|us|to me|please))*", re.I)
 
@@ -110,45 +146,83 @@ class Modelle:
 
     def loese(self, f: dict) -> tuple[dict, dict]:
         """(so wird es gemerkt, so wird es gezeigt). Mit vorlage: das gemerkte Modell, ein Teil mit gleichem text ändert das alte (was
-        nicht genannt ist, bleibt), neue kommen dazu, ohne blendet Teile nur aus."""
+        nicht genannt ist, bleibt), neue kommen dazu, ohne blendet Teile nur aus. Mit statt stehen die teile, für sich gebaut, am Platz der alten.
+        Woran etwas sitzt (an, von, nach), rechnet zusammen.py aus, bevor es gemerkt wird."""
         voll, name = copy.deepcopy(f), None
         voll |= {"text": sauber(voll["text"])} if voll.get("text") else {}  # wie auf der Tafel: So findet er Titel und Teile wieder, wie er sie dort liest
         for t in voll.get("teile", []):
             t |= {"text": sauber(t["text"], 32)} if t.get("text") else {}
-        if (vorlage := voll.pop("vorlage", "")).strip():
+        statt = [n for n in voll.pop("statt", []) if n.strip()] if voll.get("teile") else []
+        neu = set(range(len(voll.get("teile", []))))
+        vorlage = voll.pop("vorlage", "").strip() or (self._mit(statt[0]) if statt else "")
+        if statt and not vorlage:
+            raise TafelFehler("modell: statt ersetzt ein Teil eines gemerkten Modells, und keines hat so ein Teil. vorlage nennen")
+        if vorlage and not statt and len(voll.get("teile", [])) > 2 and not voll.get("ohne") and self.vorlage({"vorlage": vorlage}) is None:
+            vorlage = ""  # ein ganzes neues Modell, und als vorlage ein Name, den es nicht gibt (Opus, 23.12.): Es ist trotzdem alles da
+        if vorlage:
             with self._sperre:
                 name = finde(sauber(vorlage), list(self.alle))
                 if name is None:
                     raise TafelFehler(f"modell: Kein Modell «{vorlage[:40]}» gemerkt. " + (f"Es gibt: {', '.join(self.titel()[:20])}" if self.alle else "Bitte ganz angeben."))
                 alt = copy.deepcopy(self.alle[name]["form"])
-            teile = alt["teile"]
-            for t in voll.get("teile", []):
+            teile, neu = alt["teile"], set()
+            if not statt and len(voll.get("teile", [])) > 2 and voll.get("ohne") and not any(nummern(t.get("text", ""), teile) for t in voll["teile"]):
+                weg = [i for n in voll["ohne"] for i in nummern(n, teile)]
+                if weg and fuer_sich(teile, weg, voll["teile"], nummern):  # "ohne Kläranlage", und dafür ihre Becken um 0 herum: So meint es Haiku, wenn etwas genauer werden soll
+                    statt = voll.pop("ohne")
+            if statt:
+                weg = [nummern(n, teile) for n in statt]
+                if not all(weg):
+                    raise TafelFehler("modell: statt nennt einen text, den kein Teil hat. " + _namen(teile))
+                eigen = [teile[w[0]].get("text") or n for n, w in zip(statt, weg)]
+                gruppe = ", ".join(dict.fromkeys(next((g for g in teile[w[0]].get("gruppe", ()) if kern(n) != kern(e) and nummern(g, teile) == w), e) for n, w, e in zip(statt, weg, eigen)))[:60]
+                teile, neu = ersetze(teile, sorted({i for w in weg for i in w}), voll["teile"], gruppe, nummern)
+                if not voll.get("zerlegt"):  # auseinandergenommen liegen sie nicht mehr beieinander
+                    voll["zoom"] = voll.get("zoom") or gruppe
+            for t in voll.get("teile", []) if not statt else ():
                 gleich = [i for i, a in enumerate(teile) if t.get("text") and str(a.get("text", "")).lower() == str(t["text"]).lower()]
                 if gleich:
-                    alt_teil = teile[gleich[0]]
+                    alt_teil = dict(teile[gleich[0]])
+                    if not t.get("punkte") or _dieselben(t["punkte"], alt_teil.get("punkte", [])):  # abgeschrieben aus der Liste, die er bekam
+                        t.pop("punkte", None)
+                    else:  # Es soll dorthin, ausser er sagt nochmals, woran es sitzt
+                        alt_teil = {k: v for k, v in alt_teil.items() if k not in ("an", "seite", "von", "nach", "enden")}
                     art = lambda x: ALIAS.get(x, x)  # noqa: E731  "kasten" und "quader" sind dasselbe: Was nicht genannt ist, bleibt
                     teile[gleich[0]] = {**alt_teil, **t} if art(t.get("art", alt_teil["art"])) == art(alt_teil["art"]) else {**({"farbe": alt_teil["farbe"]} if "farbe" in alt_teil else {}), **t}
+                    neu |= {gleich[0]} if any(alt_teil.get(k) != teile[gleich[0]].get(k) for k in LAGE) else set()
+                elif not t.get("punkte") and not t.get("von") and not t.get("nach") and (ganze := nummern(t.get("text", ""), teile)):  # "Mach den Faulturm rot", wenn er aus feineren Teilen besteht
+                    for i in ganze:
+                        teile[i] |= {k: t[k] for k in ("farbe", "glas", "ganz") if k in t}
                 elif t not in teile:  # derselbe Aufruf nochmals, nachdem etwas anderes darin falsch war
+                    neu.add(len(teile))
                     teile.append(t)
             voll = {**alt, **{k: v for k, v in voll.items() if k != "teile" and v not in ("", None)}, "teile": teile}
-        if len(voll.get("teile", [])) > TEILE_MAX:  # gezeichnet würden nur die ersten
-            raise TafelFehler(f"modell: höchstens {TEILE_MAX} teile, das wären {len(voll['teile'])}. Als eigenes Modell mit neuem text und ohne, oder nur den Ausschnitt genauer bauen")
+        if len(voll.get("teile", [])) > MODELL_TEILE:  # gezeichnet würden nur die ersten
+            raise TafelFehler(f"modell: höchstens {MODELL_TEILE} teile, das wären {len(voll['teile'])}. Als eigenes Modell mit neuem text und ohne, oder nur den Ausschnitt genauer bauen")
+        setze(voll.get("teile", []), neu, nummern, not statt)
+        if name is not None and (doppelt := [i for i in neu if not voll["teile"][i].get("text") and any(voll["teile"][i] == t for j, t in enumerate(voll["teile"]) if j not in neu)]):
+            voll["teile"] = [t for i, t in enumerate(voll["teile"]) if i not in doppelt]
         if voll.get("schnitt") == "keiner":
             voll["schnitt"] = ""
-        gezeigt = dict(voll)
+        gezeigt = {**voll, "laeuft": bewegung.verlangt(f.get("teile", []))}  # nur, wenn Claude es in diesem Aufruf sagt, nicht jedes Mal, wenn das Modell wieder kommt
         if voll.get("ohne"):
-            weg = {nummer(n, voll.get("teile", [])) for n in voll["ohne"]}
-            if None in weg:
+            weg = [nummern(n, voll.get("teile", [])) for n in voll["ohne"]]
+            if not all(weg):
                 raise TafelFehler("modell: ohne nennt einen text, den kein Teil hat. " + _namen(voll.get("teile", [])))
-            gezeigt["teile"] = [t for i, t in enumerate(voll["teile"]) if i not in weg]
+            gezeigt["teile"] = [t for i, t in enumerate(voll["teile"]) if not any(i in w for w in weg)]
             if name is not None and voll.get("text", name).lower() != name.lower():  # "Elektromotor ohne Gehäuse" ist ein eigenes Modell und hat keines
                 voll["teile"] = copy.deepcopy(gezeigt["teile"])
         if voll.get("zoom"):
-            nr = nummer(voll["zoom"], gezeigt.get("teile", []))
-            if nr is None:
+            nrn = nummern(voll["zoom"], gezeigt.get("teile", []))
+            if not nrn:
                 raise TafelFehler("modell: zoom nennt einen text, den kein Teil hat. " + _namen(gezeigt.get("teile", [])))
-            gezeigt["zoom"] = nr + 1
+            gezeigt |= {"zoom": nrn[0] + 1, "mit": [n + 1 for n in nrn[1:]]}
         return voll, gezeigt
+
+    def _mit(self, teil: str) -> str:
+        """Das zuletzt gebrauchte Modell, in dem es so ein Teil gibt: falls Claude die vorlage zu nennen vergass."""
+        with self._sperre:
+            return next((t for t in self.titel() if nummern(teil, self.alle[t]["form"]["teile"])), "")
 
     def merke(self, voll: dict) -> str:
         """Unter seinem Titel, eine spätere Fassung ersetzt die frühere. "" ohne Titel oder bei einem einzelnen Körper."""
@@ -169,7 +243,7 @@ class Modelle:
         with self._sperre:
             if not self.alle:
                 return ""
-            zeilen = [t + (f" ({', '.join(x['text'] for x in self.alle[t]['form']['teile'] if x.get('text'))[:160]})" if n < 4 else "") for n, t in enumerate(self.titel()[:12])]
+            zeilen = [t + (f" ({', '.join(teilnamen(self.alle[t]['form']['teile']))[:160]})" if n < 4 else "") for n, t in enumerate(self.titel()[:12])]
         return "Gemerkte 3D-Modelle (modell mit vorlage): " + "; ".join(zeilen)
 
     # -- Datei --------------------------------------------------------------------------------------------------------
@@ -203,7 +277,7 @@ def _brauchbar(m) -> dict | None:
     verdorbenen später jeder Auftrag, oder er risse die anderen mit."""
     try:
         f, wann = {k: m["form"][k] for k in BLEIBT if k in m["form"]}, float(m["wann"])
-        if f["form"] != "modell" or not 2 <= len(f["teile"]) <= TEILE_MAX or not all(isinstance(t.get("text", ""), str) for t in f["teile"]) or not isinstance(f.get("text", ""), str):
+        if f["form"] != "modell" or not 2 <= len(f["teile"]) <= MODELL_TEILE or not all(isinstance(w, str) for t in f["teile"] for w in (t.get("text", ""), *t.get("gruppe", ()))) or not isinstance(f.get("text", ""), str):
             return None
         for d in (f, *f["teile"]):
             if "farbe" in d and d["farbe"] not in FARBEN:
@@ -214,12 +288,17 @@ def _brauchbar(m) -> dict | None:
         return None
 
 
+def _dieselben(a: list, b: list) -> bool:
+    return len(a) == len(b) and all(abs(x - y) <= 0.051 for p, q in zip(a, b) for x, y in zip([*p, 0][:3], [*q, 0][:3]))
+
+
 def _namen(teile: list) -> str:
-    return "Teile: " + (", ".join(t["text"] for t in teile if t.get("text")) or "keines beschriftet")
+    return "Teile: " + (", ".join(teilnamen(teile)) or "keines beschriftet")
 
 
-def beschreibe(teile: list) -> str:
-    """Die Teile mit ihren Massen, kurz: So kann Claude an einem Modell weiterbauen, das nicht mehr im Gespräch steht."""
+def beschreibe(teile: list, hoechstens: int = 100_000) -> str:
+    """Die Teile mit ihren Massen, kurz: So kann Claude an einem Modell weiterbauen, das nicht mehr im Gespräch steht. Wird es länger als hoechstens
+    Zeichen, stehen vom Rest nur noch die Namen da."""
     zahl = lambda v: f"{round(float(v), 1):g}"  # noqa: E731
     aus = []
     for i, t in enumerate(teile, 1):
@@ -228,9 +307,16 @@ def beschreibe(teile: list) -> str:
             masse.append("schritt " + " ".join(map(zahl, t["schritt"])))
         if t.get("um"):
             masse.append("um " + " ".join("[" + " ".join(map(zahl, p)) + "]" for p in t["um"]))
+        masse += [f"lauf {t['lauf']}"] if t.get("lauf") else []
+        masse += [f"tempo {zahl(t['tempo'])}"] if t.get("tempo") else []
         masse += ([t["farbe"]] if "farbe" in t else []) + [k for k in ("glas", "ganz") if t.get(k)]
         if t.get("profil"):
             masse.append("profil " + " ".join(f"{zahl(p[0] * 100)}%:{zahl(p[1])}" for p in t["profil"][:6]))
         punkte = [" ".join(map(zahl, p)) for p in t.get("punkte", [])]
-        aus.append(f"z{i} {t.get('text') or '(ohne Namen)'}: {t['art']} [{'] ['.join(punkte[:4])}{' ...' if len(punkte) > 4 else ''}]" + (", " + ", ".join(masse) if masse else ""))
+        masse += [" ".join(f"{k} {t[k]}" for k in ("an", "seite", "von", "nach") if t.get(k))] if any(t.get(k) for k in ("an", "von", "nach")) else []
+        masse += [f"Teil von {t['gruppe'][-1]}"] if t.get("gruppe") else []
+        zeile = f"z{i} {t.get('text') or '(ohne Namen)'}: {t['art']} [{'] ['.join(punkte[:4])}{' ...' if len(punkte) > 4 else ''}]" + (", " + ", ".join(masse) if masse else "")
+        if sum(len(z) + 2 for z in aus) + len(zeile) > hoechstens:
+            return "; ".join(aus) + "; ausserdem " + ", ".join(f"z{n} {u['text']}" for n, u in enumerate(teile[i - 1:], i) if u.get("text"))
+        aus.append(zeile)
     return "; ".join(aus)

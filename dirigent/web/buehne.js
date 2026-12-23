@@ -22,6 +22,23 @@ function ueberdeckt(l, o, b, h, hin) {
 const seite = (x, y) => [(x - schirm.links) / devicePixelRatio, (y - schirm.oben) / devicePixelRatio];
 // Die Bühne liegt immer auf dem Bildschirm, auf dem er gerade arbeitet. Zeichnungen gehören zu ihrem Bildschirm: Wechselt die
 // Bühne, verschwinden sie, bis sie wieder dort liegt (sonst stünde eine Liste plötzlich auf dem anderen Bildschirm).
+// Umzug (buehne.py Umzug): "umzug" blendet alles aus und stellt fertig, was gerade entsteht, noch am alten Ort. Dann bewegt sich das Fenster, "passt"
+// meldet, wenn es Grösse und Skalierung des neuen Bildschirms hat, und "schirm" zeigt, was dorthin gehört.
+let zieht = null;  // solange sie umzieht: wie gross sie vorher war
+function ziehUm(d) {
+  zieht = zieht || [innerWidth, innerHeight]; stift(); document.body.style.opacity = '0';
+  const bild2 = () => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 120); });  // erst wenn das Leere gemalt ist
+  Promise.race([Promise.all([arbeit, bild2()]), warte(1200)]).then(() => melde({ art: 'umzug', nr: d.nr, ok: true }));
+}
+function meldePassend(d) {
+  const passt = () => Math.abs(innerWidth * devicePixelRatio - d.breite) < 4 && Math.abs(innerHeight * devicePixelRatio - d.hoehe) < 6, bis = performance.now() + 700;
+  const sieh = () => { if (passt() || performance.now() > bis) melde({ art: 'passt', nr: d.nr, ok: passt() }); else setTimeout(sieh, 12); }; sieh();
+}
+function angekommen() {  // die Figur steht sofort an der Stelle, an der sie auf dem alten Bildschirm stand, statt herüberzufliegen
+  if (!zieht) return; const [b, h] = zieht; zieht = null; document.body.style.opacity = '';
+  sanft = { x: klemme(sanft.x / b * innerWidth, 56, innerWidth - 56), y: klemme(sanft.y / h * innerHeight, 56, innerHeight - 56), vx: 0, vy: 0 }; ziel = { x: sanft.x, y: sanft.y }; bahn = []; setze();
+  for (const k of lage.keys()) if (k.classList.contains('da')) legeDaneben(k, true);
+}
 const schirmName = () => `${schirm.links},${schirm.oben}`;
 function nurHier() {
   for (const e of [...tafel.children, ...document.querySelectorAll('.schild, .brett')])
@@ -102,9 +119,10 @@ function legeDaneben(k, sofort) {
   k.classList.toggle('unterschrift', !!brett);
   if (brett && !unterricht && brett.u + 24 + k.offsetHeight > innerHeight && brett.o < 24 + k.offsetHeight) { brett = null; k.classList.remove('unterschrift'); }  // weder unten noch oben Platz: neben die Figur
   k.classList.toggle('frage', !!brett && /\?["»”]?\s*$/.test(k.textContent));
-  if (brett) {  // unter die Tafel, sonst darüber; sie fliegt nicht mit
-    const p = lage.get(k), b = p.b = k.offsetWidth, h = p.h = k.offsetHeight, unten = brett.u + 14 + h <= innerHeight - 10;
-    p.x = p.zx = klemme((brett.l + brett.r) / 2 - b / 2, 12, innerWidth - b - 12); p.y = p.zy = klemme(unten ? brett.u + 14 : brett.o - 14 - h, 10, innerHeight - h - 10); p.vx = p.vy = 0; p.seite = -1;
+  if (brett) {  // unter die Tafel, sonst darüber; stehen zwei übereinander, unter oder über beide: Der Satz verdeckt keine. Sie fliegt nicht mit
+    const p = lage.get(k), b = p.b = k.offsetWidth, h = p.h = k.offsetHeight, x = klemme((brett.l + brett.r) / 2 - b / 2, 12, innerWidth - b - 12), alle = bretter(), rand = alle.map(q => ({ left: q.l, right: q.r, top: q.o, bottom: q.u }));
+    const orte = [brett.u + 14, brett.o - 14 - h, Math.max(...alle.map(q => q.u)) + 14, Math.min(...alle.map(q => q.o)) - 14 - h].map(y => klemme(y, 10, innerHeight - h - 10)), wert = orte.map(y => ueberdeckt(x, y, b, h, rand));
+    p.x = p.zx = x; p.y = p.zy = orte[wert.indexOf(Math.min(...wert))]; p.vx = p.vy = 0; p.seite = -1;
     k.classList.remove('links', 'oben', 'unten'); k.style.left = p.x + 'px'; k.style.top = p.y + 'px'; return;
   }
   // Rechts, links, oben oder unten neben der Figur: die Stelle, die am wenigsten von den Zeichnungen verdeckt
@@ -227,7 +245,7 @@ function huepfer(z) { let s = z; return () => (s = (s * 16807) % 2147483647) / 2
 function weg(f, nr) {
   const r = huepfer(nr * 7919 + 11), [x, y] = seite(f.x ?? 0, f.y ?? 0), [x2, y2] = seite(f.x2 ?? 0, f.y2 ?? 0);
   const l = Math.min(x, x2), o = Math.min(y, y2), b = Math.abs(x2 - x), h = Math.abs(y2 - y);
-  if (f.form === 'kreis') {                // wie von Hand: gut eine Umdrehung, leicht verzogen (Der Nutzer mag das Unperfekte, 21.12.)
+  if (f.form === 'kreis') {                // wie von Hand: gut eine Umdrehung, leicht verzogen
     const cx = l + b / 2, cy = o + h / 2, rx = b / 2 + 12, ry = h / 2 + 10, p = [];
     for (let i = 0; i <= 44; i++) { const w = -2.2 + i / 44 * 6.75, q = 1 + i / 44 * .05 + r() * .008; p.push([cx + Math.cos(w) * rx * q, cy + Math.sin(w) * ry * q]); }
     return glatt(p);
@@ -270,8 +288,8 @@ async function zeichne(formen, halten, bleibt, k, lektion, l0 = geleert, u0 = le
   // k: das Kapitel beim Auftrag. Wischt ein neuer Auftrag vorher (kapitel++), bricht eine flüchtige Zeichnung ab; eine, die
   // stehen bleiben soll, wird sofort fertig gezeichnet, ohne Figur.
   // Ein neuer Auftrag macht Stehenbleibendes sofort fertig; "wisch weg" bricht es ab, sonst käme es nach dem Wischen zurück
-  const neu = [], wo = schirmName(), vorbei = () => l0 !== geleert || (lektion && u0 !== lektionGeleert), still = () => sofort || k !== kapitel || vorbei(), aus = () => vorbei() || (!sofort && still() && !bleibt); clearTimeout(heimweg);
-  const markiere = e => { e.dataset.schirm = wo; e.gruppe = neu; if (bleibt) e.classList.add('bleibt'); if (lektion) { e.classList.add('lektion'); if (e.classList.contains('brett')) punkteReihe(e); } };
+  const neu = [], wo = schirmName(), vorbei = () => l0 !== geleert || (lektion && u0 !== lektionGeleert), ueberholt = () => k !== kapitel || vorbei(), still = () => sofort || zieht || ueberholt(), aus = () => vorbei() || (!sofort && ueberholt() && !bleibt); clearTimeout(heimweg);
+  const markiere = e => { e.dataset.schirm = wo; e.classList.toggle('fremd', wo !== schirmName()); e.gruppe = neu; if (bleibt) e.classList.add('bleibt'); if (lektion) { e.classList.add('lektion'); if (e.classList.contains('brett')) punkteReihe(e); } };
   if (aus()) return;
   formen = formen.filter(f => !gestrichen.has(f.nr)); const vorgaenger = new Map(formen.filter(f => f.ersetzt).map(f => [f, vonNr([f.ersetzt])]).filter(([, l]) => l.length));
   for (const [f, l] of vorgaenger) { const b = l.find(e => e.brett); if (b && TAFEL[f.form] && f.form !== 'tafel') await waechst(b.brett, feld(f), still); }  // braucht das Geänderte mehr Platz, wächst sein Brett mit, statt dass ein zweites kommt
@@ -444,9 +462,35 @@ function stoppuhr(d) {
   uhrMedian.textContent = d.median == null ? '' : typeof d.median_text === 'string' ? d.median_text : `Median ${sek(d.median)} (${d.anzahl})`;  // Text in der Sprache: vom Hauptprogramm
 }
 
+// -- Ein Foto MIT Bühne (dirigent/videomodus.py mit_buehne, Werkzeug ausschnitt): nur was gezeichnet ist, ohne Figur, Blase und Karte ---------------------
+// nrn: genau diese Zeichnungen, auf deckendem Grund: Sonst schimmert der Bildschirm durch die Tafel. An der hellen Linie um den Grund erkennt das
+// Hauptprogramm (augen.py), dass er wirklich auf dem Foto ist; sie wird weggeschnitten. kasten: in echten Pixeln ab der Ecke der Bühne.
+const melde = d => console.log('ANTWORT:' + JSON.stringify(d)), FOTO_LUFT = 12, FOTO_LINIE = 3;
+let fotoGrund = [];  // der Grund ganz unten, die Linie ganz oben
+function foto(d) {
+  for (const e of fotoGrund) e.remove(); fotoGrund = [];
+  const an = !!d.an, nur = an && Array.isArray(d.nrn), aus = { art: 'foto', nr: d.nr, ok: true }, dpr = devicePixelRatio;
+  if (nur) {
+    const da = schlaeft ? [] : vonNr(d.nrn), alles = b => gezeichnete().every(e => e.brett !== b || d.nrn.includes(e.dataset.nr));  // steht sonst nichts auf dem Brett, kommt es ganz mit
+    const r = [...new Set(da.map(e => e.brett && alles(e.brett) ? e.brett : e))].map(e => e.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0);
+    if (!r.length) return melde({ ...aus, ok: false, grund: 'nichts da' });
+    const k = [Math.min(...r.map(q => q.left)) - FOTO_LUFT, Math.min(...r.map(q => q.top)) - FOTO_LUFT, Math.max(...r.map(q => q.right)) + FOTO_LUFT, Math.max(...r.map(q => q.bottom)) + FOTO_LUFT]
+      .map((v, i) => Math.round(klemme(v, 0, i % 2 ? innerHeight : innerWidth) * dpr));
+    if (k[2] - k[0] < 30 || k[3] - k[1] < 30) return melde({ ...aus, ok: false, grund: 'nichts da' });
+    fotoGrund = ['fotogrund', 'fotolinie'].map(name => {
+      const e = document.createElement('div'); e.className = name;
+      Object.assign(e.style, { left: k[0] / dpr + 'px', top: k[1] / dpr + 'px', width: (k[2] - k[0]) / dpr + 'px', height: (k[3] - k[1]) / dpr + 'px', borderWidth: FOTO_LINIE + 'px' }); return e;
+    });
+    document.body.prepend(fotoGrund[0]); document.body.append(fotoGrund[1]); aus.kasten = k; aus.rand = Math.ceil(FOTO_LINIE * dpr) + 2;
+  }
+  document.body.classList.toggle('foto', an); document.body.classList.toggle('nur', nur);
+  if (an) requestAnimationFrame(() => requestAnimationFrame(() => melde(aus)));  // erst wenn es gemalt ist
+}
+
 const reihe = f => { arbeit = arbeit.then(f).catch(e => console.warn('Zeichnung', e)); };  // eine kaputte Form hält die nächsten nicht auf
 const tu = {
-  schirm: d => { schirm = d; nurHier(); markenNeu(); zeigeArbeit(); sanft.x = klemme(sanft.x, 56, innerWidth - 56); sanft.y = klemme(sanft.y, 56, innerHeight - 56); fliege(sanft.x, sanft.y); if (zustand === 'idle') heim(true); },
+  umzug: ziehUm, passt: meldePassend,
+  schirm: d => { schirm = d; nurHier(); angekommen(); markenNeu(); zeigeArbeit(); sanft.x = klemme(sanft.x, 56, innerWidth - 56); sanft.y = klemme(sanft.y, 56, innerHeight - 56); fliege(sanft.x, sanft.y); if (zustand === 'idle') heim(true); },
   // Den Zustand bestimmt das Hauptprogramm (dirigent/figur.py) und schickt jede Änderung; hier wird nichts selbst zurückgesetzt.
   zustand: d => { setzeZustand(d.zustand); if (d.wort !== undefined) sage(d.wort, d.zustand === 'error' || d.zustand === 'stopped'); },
   pegel: d => { leib.level = d.wert; },
@@ -457,14 +501,17 @@ const tu = {
   unterricht: d => { schrittNr = { n: 0, von: 0 }; fokus(false); setzeUnterricht(d.an); },
   schritt: d => { schrittNr = { n: +d.n || 0, von: Math.min(+d.von || 0, 12) }; reihe(() => { punkteReihe(); fokus(!!d.fokus); }); },
   hebe: d => { const k = kapitel; reihe(() => hebe(d.ziele, k)); },
-  raum: d => reihe(async () => { const g = [...tafel.children].findLast(e => e.modell && !e.classList.contains('weg')); if (!g) return; if (d.dauer_ms) for (const e of g.classList.contains('lektion') ? document.querySelectorAll('.lektion') : g.gruppe) if (uhren.has(e)) { clearTimeout(uhren.get(e)); verblassen(e, d.dauer_ms); }
+  raum: d => reihe(async () => { const da = [...tafel.children].filter(e => e.modell && !e.classList.contains('weg')), g = da.findLast(e => !e.classList.contains('fremd')) || da.at(-1); if (!g) return; if (d.dauer_ms) for (const e of g.classList.contains('lektion') ? document.querySelectorAll('.lektion') : g.gruppe) if (uhren.has(e)) { clearTimeout(uhren.get(e)); verblassen(e, d.dauer_ms); }
     if (d.drehe) await g.modell.drehe(d.tempo); else if (d.zoom) g.modell.zoom(d.zoom); else if (d.aendern) { await g.modell.aendere(d.aendern); if (d.hervor) g.modell.hebe(d.hervor); } }),  // das Modell auf der Tafel drehen, aufschneiden, zerlegen
   wischen: d => d && Array.isArray(d.nrn) ? nimm(d.nrn) : wische(d && d.nur),  // nrn: nur diese, alles andere bleibt und wird fertig
+  brett: d => reihe(async () => { const e = vonNr([d.nr])[0], r = feld(d); if (e && e.brett) await waechst(e.brett, { l: r.l + 16, o: r.o + 16, r: r.r - 16, u: r.u - 16 }, () => false); }),  // Claude schreibt noch: Die Tafel wächst mit
   halte: d => { for (const e of vonNr(Object.keys(d.zeiten || {}))) halte(e, d.zeiten[e.dataset.nr]); },  // an der Tafel wird weitergearbeitet: Sie verblasst als Ganzes
   zettel: d => zeigeZettel(d),
   persistent: d => { figur.classList.toggle('persistent', !!d.an); const a = $('anlauf'); a.textContent = d.text || ''; a.classList.toggle('da', !!d.an && !!d.text); },  // andere Farbe und kreisende Funken: Hier wird ohne Grenze gearbeitet
   chat: d => { const a = $('chatzeichen'); a.classList.toggle('da', !!d.an); if (d.an) a.textContent = d.text || ''; },  // verbunden mit einem Claude-Chat oder einer hört zu
   aufnahme: d => { const a = $('aufnahme'); a.classList.toggle('da', !!d.an); if (d.an) a.textContent = d.text || ''; },  // solange der Nutzer etwas vormacht: gross und nicht zu übersehen
+  fertig: d => reihe(() => melde({ art: 'fertig', nr: d.nr, ok: true })),  // was bis hierher zu zeichnen war, steht
+  foto: d => foto(d),
   umkreisen: d => zeichenmodus(d.an),
   nutzer_strich: nutzerStrich,
   karte: d => {
@@ -510,14 +557,43 @@ function zeigeZettel(d) {
         p = document.createElement('li'); p.dataset.schluessel = schluessel; const punkt = document.createElement('i'), t = document.createElement('span'); t.textContent = e.text; p.append(punkt, t);
         if (!ruhig) t.animate([{ clipPath: 'inset(-20% 100% -20% 0)' }, { clipPath: 'inset(-20% -5% -20% 0)' }], { duration: Math.min(220 + e.text.length * 9, 700), delay: neuer ? 160 + i * 70 : 0, fill: 'backwards', easing: 'cubic-bezier(.4,0,.3,1)' });
       }
-      p.classList.toggle('ok', !!e.ok); p.firstChild.textContent = z.art === 'zahlen' ? String(i + 1) : ''; return p;
+      p.classList.toggle('ok', !!e.ok); p.classList.toggle('dran', !!e.dran); p.firstChild.textContent = z.art === 'zahlen' ? String(i + 1) : ''; return p;
     }));
   }
-  // Passt nicht alles auf den Schirm: erst kleiner, dann Erledigtes einklappen (die Zahl oben zählt es weiter)
-  zettelbrett.classList.remove('eng', 'kurz', 'zu');
-  for (const stufe of ['eng', 'kurz', 'zu']) if (zettelbrett.scrollHeight > zettelbrett.clientHeight + 2) zettelbrett.classList.add(stufe);
+  zettelFrisch = performance.now() + 2500; zettelbrett.classList.remove('durch'); zettelPlatz();
   if (d.an && zustand === 'idle' && ueberdeckt(sanft.x - 46, sanft.y - 40, 92, 84, da().map(k => k.getBoundingClientRect())) > 0) heim(true);  // sie sitzt nie auf dem Zettel
 }
+// Passt nicht alles auf den Schirm: erst kleiner, dann Erledigtes einklappen (die Zahl oben zählt es weiter)
+function zettelEng() {
+  zettelbrett.classList.remove('eng', 'kurz', 'zu');
+  for (const stufe of ['eng', 'kurz', 'zu']) if (zettelbrett.scrollHeight > zettelbrett.clientHeight + 2) zettelbrett.classList.add(stufe);
+}
+// Er steht nie auf der Tafel: Kommt sie auf seine Seite, geht er auf die andere. Ist auch dort eine, endet er über ihr. Von selbst geht er nicht zurück, das wäre nur Unruhe
+function zettelPlatz() {
+  const leer = zettelbrett.classList.contains('aus') || !zettelbrett.children.length; zettelbrett.style.maxHeight = '';
+  if (leer) return zettelbrett.classList.remove('links');
+  zettelEng();
+  const b = zettelbrett.offsetWidth, h = zettelbrett.offsetHeight, tafeln = bretter().map(q => ({ left: q.l - 10, right: q.r + 10, top: q.o - 10, bottom: q.u + 10 }));
+  const kante = links => links ? 16 : innerWidth - 16 - b, wert = links => ueberdeckt(kante(links), 16, b, h, tafeln); let links = zettelbrett.classList.contains('links');
+  if (wert(!links) < wert(links) * .5) {
+    links = !links; zettelbrett.classList.toggle('links', links);
+    if (!ruhig) zettelbrett.animate([{ opacity: 0, transform: `translateX(${links ? -20 : 20}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  const unten = Math.min(...tafeln.filter(q => q.left < kante(links) + b && q.right > kante(links)).map(q => q.top));
+  if (unten < 16 + h && unten >= 140) { zettelbrett.style.maxHeight = unten - 16 + 'px'; zettelEng(); }
+}
+new MutationObserver(l => { if (l.some(m => [...m.addedNodes].some(e => e.className === 'brett'))) zettelPlatz(); }).observe(document.body, { childList: true });
+new MutationObserver(zettelPlatz).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-u'] });  // eine Tafel wächst
+// Geht die Maus unter ihn, seine oder Morphs, tritt er zurück: Was dort liegt, wird gerade gebraucht. Eben Geändertes bleibt kurz ganz zu sehen
+let zettelFrisch = 0, zettelUhr = 0;
+function zettelMaus() {
+  const q = zettelbrett.getBoundingClientRect(), drauf = maus.x > q.left - 8 && maus.x < q.right + 8 && maus.y > q.top - 8 && maus.y < q.bottom + 8;
+  clearTimeout(zettelUhr);
+  if (drauf && !strich) { if (performance.now() > zettelFrisch) zettelbrett.classList.add('durch'); }
+  else zettelUhr = setTimeout(() => zettelbrett.classList.remove('durch'), 350);
+}
+{ const alt = tu.maus; tu.maus = d => { alt(d); zettelMaus(); }; }
+tu.zettel_wo = d => { const q = zettelbrett.getBoundingClientRect(); melde({ art: 'zettel_wo', nr: d.nr, ok: true, kasten: [q.left, q.top, q.right, q.bottom].map(v => Math.round(v * devicePixelRatio)) }); };  // dorthin zeichnet er dann nicht
 window.befehl = d => { const f = Object.hasOwn(tu, d.art) && tu[d.art]; if (f) f(d); else console.warn('unbekannt', d.art); };
-blob.size = 120; setze(); addEventListener('resize', () => tu.schirm(schirm));
+blob.size = 120; setze(); addEventListener('resize', () => { if (!zieht) tu.schirm(schirm); });
 window.bereit = true;

@@ -2,5 +2,6 @@
    Schilder (Runde im Persistent-Modus, verbundener Chat) gehören nicht zum Körper: Sie bleiben, und zwar vor ihm */
 #figur.fluessig>:not(dirigent-morph,#anlauf,#chatzeichen){display:none!important}
 #figur.fluessig>:is(#anlauf,#chatzeichen){z-index:1}
+#figur.fluessig>#stand{display:block!important;z-index:1}  /* auch die Zeile darunter, was er gerade macht */
 #figur dirigent-morph{position:absolute;inset:0;transition:scale 320ms var(--weich)}
 #figur.klein dirigent-morph{scale:.62}

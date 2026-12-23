@@ -4,15 +4,17 @@
 weg = "api"                       # "api" (Guthaben), "abo" (Claude Code mit Ihrem Abo) oder "lokal" (Ollama); "Schalte auf Abo/API/lokal"
 konto = "privat"                  # "privat" oder "second" (ein zweites Konto: Schlüssel anthropic_second, Claude Code in ~/.claude-second); "Nimm das Zweitkonto"
 lokal_modell = "qwen2.5vl:3b"     # für weg = "lokal"; mit 8 GB Grafikkarte passt das 7b neben der Spracherkennung nicht
-modell = "claude-sonnet-5-5"      # "claude-opus-5-5" klüger und rund doppelt so teuer, "claude-haiku-5-5" sehr billig, schwächer; experimentell für Schweres: "claude-fable-5-2", doppelt so teuer wie Opus
-gruendlichkeit = "low"            # low, medium, high, xhigh, max: höher denkt länger und braucht mehr; "Denk mehr nach" geht eine Stufe hoch
+modell = "claude-sonnet-5-5"      # "claude-opus-5-5" klüger und rund doppelt so teuer, "claude-opus-5-6" das neueste Opus, "claude-haiku-5-5" sehr billig, schwächer; experimentell für Schweres: "claude-fable-5-2", doppelt so teuer wie Opus
+gruendlichkeit = "low"            # low, medium, high, xhigh, max: höher denkt länger und braucht mehr; gilt für alles ("Denk ab jetzt immer gründlich"), "Denk mehr nach" nur für eine Weile
 schnell = false                   # schneller Modus, doppelter Preis, nur Opus
 bild_nach_aktion = true           # nach jeder Aktion gleich ein neues Bild mitschicken (spart eine Runde)
 bild_tokens = 1600                # Grösse der Bildschirmfotos für Claude (400 bis 4784); 3440x1440 wird 1708x715, 1920x1080 wird 1484x835
-einfuegen_ab = 20                 # Text ab so vielen Zeichen über die Zwischenablage einfügen statt tippen; 0 = immer tippen
+einfuegen_ab = 20                 # Text ab so vielen Zeichen über die Zwischenablage einfügen statt tippen; 0 = immer tippen (ausser mehrere Zeilen in Chats: Dort schickte ein getippter Umbruch ab)
 max_runden = 40
 vorwaermen = true                 # Abo: den nächsten Claude Code schon im Leerlauf starten (spart rund 2 s je Auftrag); false = aus
 vorab_bild = true                 # erstes Bild schon beim Sprechen machen und mit dem Auftrag schicken (Abo: spart eine Runde); false = wie früher
+vorausdenken = true               # Abo: Claude bekommt Bild und Lage schon, während Sie noch sprechen, auch wenn der Satz am Schluss ein fester Befehl ist (docs/privacy.md); false = aus
+mitzeichnen = true                # Abo: Was Claude zeichnet oder erklärt, erscheint schon, während er noch schreibt; false = erst am Schluss
 
 [kosten]                          # in USD, harte Grenzen im Programm
 je_auftrag = 1.00
@@ -20,37 +22,44 @@ je_tag = 5.00
 je_monat = 40.00
 
 [tasten]
-sprechen = "rshift"               # halten und sprechen (rechte Umschalttaste); neu wählen: uv run dirigent taste
+sprechen = "rshift"               # halten und sprechen (rechte Umschalttaste); neu wählen: uv run morph taste
 stopp = "pause"                   # Notstopp; zweimal Esc geht auch
 
 [ohr]
 immer_zuhoeren = true             # hört auf das Weckwort ("Morph, ..."). Die Erkennung läuft auf dem PC
 modus = "morph"                   # "morph": nur Sätze mit Weckwort; "immer": jeder Satz ist ein Auftrag ("Hör immer zu" / "Nur noch auf das Weckwort")
-weckwoerter = ["morph", "dirigent"]   # klein geschrieben; jedes davon weckt ihn ("Dirigent, ..." geht also auch)
+weckwoerter = ["morph", "dirigent"]   # klein geschrieben; jedes davon weckt ihn ("Dirigent, ...", der frühere Name, geht also auch)
 woerter = ""                      # Namen, die die Erkennung kennen soll, mit Komma getrennt; leer: eine kurze Vorgabe
 modell = "large-v3-turbo"         # auf der Grafikkarte
 modell_cpu = "small"              # ohne Grafikkarte; "large-v3-turbo" versteht besser, ist aber langsamer
 sprache = "en"                    # language: "en" English or "de" German (Deutsch), for speech recognition, spoken answers,
                                   # the overlay, the tray menu, the console and Claude's replies; fixed commands work in both
 mitschreiben = true               # nur mit Grafikkarte: beim Sprechen schon erkennen (Stopp sofort, Satzende kürzer); false = wie früher
+zweisprachig = true               # nur mit Grafikkarte: ein ganzer Satz in der anderen Sprache wird auch so erkannt; false, falls er Deutsch für Englisch hält
 mikrofon = ""                     # leer: Standardmikrofon; sonst ein Teil des Namens
 
 [mund]
 an = true
-stimme = "de-DE-Chirp3-HD-Algenib"  # nur mit Google-Schlüssel (uv run dirigent schluessel google), sonst Piper oder die Windows-Stimme;
+stimme = "de-DE-Chirp3-HD-Algenib"  # nur mit Google-Schlüssel (uv run morph schluessel google), sonst Piper oder die Windows-Stimme;
                                   # folgt der Sprache (auf Englisch en-US-Chirp3-HD-Algenib)
 zeichen_je_monat = 400000
-piper = "de_DE-thorsten-high"     # lokale Gratis-Stimme, nur nach "uv sync --extra piper" und "uv run dirigent pruefen stimme";
+piper = "de_DE-thorsten-high"     # lokale Gratis-Stimme, nur nach "uv sync --extra piper" und "uv run morph pruefen stimme";
                                   # spricht nur ihre Sprache (de_DE-... nur auf Deutsch). Jede Piper-Stimme geht (Lizenz der Stimme
                                   # selbst prüfen); ohne passende spricht auf Englisch die Windows-Stimme
+stimme_de = ""                    # die gewählte Stimme auf Deutsch ("Lass mich andere Stimmen hören"); leer: Google mit Schlüssel, sonst Piper, sonst Windows
+stimme_en = ""                    # dasselbe auf Englisch ("Let me hear other voices")
+tempo = "1.0"                     # wie schnell er spricht, 0.65 bis 1.6, in Anführungszeichen; "Sprich langsamer" / "Sprich schneller"
 
 [freigabe]
 warten_s = 120                    # so lange gilt ein Entwurf
-bedenkzeit_s = 5                  # so lange können Sie nach "abschicken" noch abbrechen
-countdown_s = 3                   # nur mit Opus: statt zu warten zählt die Karte so lange sichtbar herunter und führt dann aus
+bedenkzeit_s = 5                  # so lange können Sie nach "abschicken" noch abbrechen, wo Sie vielleicht nicht zusehen (langer Auftrag, "Hör immer zu", Chat); sonst geht es gleich los
+countdown_s = 3                   # so lange zählt die Karte sichtbar herunter und führt dann aus (Haiku 2 s länger; was Sie selbst verlangt haben, 1 s)
 countdown_nur_mit_taste = true    # Countdown nur für Aufträge mit gehaltener Sprechtaste oder getippt; über das Weckwort (das auch
                                   # ein Video sagen kann) wartet die Karte auf Ihr "abschicken". false: Countdown auch über das Weckwort.
-                                  # Löschen, Terminals, Programme starten und Adressen mit Zusätzen warten immer, auch mit Opus
+                                  # Löschen, Terminals, Programme starten, Adressen mit Zusätzen und Text nach aussen, den Sie noch
+                                  # nicht gesehen haben, warten immer
+ja_ohne_taste = false             # true: "Morph, mach es trotzdem" gibt eine wartende Karte auch ohne Sprechtaste frei, solange am PC nur Musik oder nichts zu hören ist. Nie
+                                  # beim Löschen, Installieren, Starten und im Terminal. Jemand im Zimmer oder ein Fernseher könnte es auch sagen (docs/safety.md)
 einstellungen_nur_mit_taste = true  # umstellen (Modell, Weg, Konto, Videomodus, Sprache ...) und Fenster schliessen nur mit gehaltener
                                   # Sprechtaste, getippt oder im Menü der App, nie über das Weckwort. false: auch über das Weckwort,
                                   # ausser "Hör immer zu", Umstellen auf die API, "Zahlwörter-Sperre aus" und "Alles beenden"
@@ -77,7 +86,7 @@ usd = 5.0                         # höchstens so viel Guthaben je langem Auftra
 [ordner]                          # Ordner-Modus ("Ordner-Modus Analysis"): wo er nach Ordnern sucht; leer heisst Desktop, Dokumente, Downloads und OneDrive
 wurzeln = []                      # eigene Orte, etwa ["D:/Uni", "~/Documents"]
 
-[verbinden]                       # Claude-Chats benutzen Morph (experimentell); einrichten mit: uv run dirigent verbinden
+[verbinden]                       # Claude-Chats benutzen Morph (experimentell); einrichten mit: uv run morph verbinden
 an = false                        # true: Chats auf diesem PC erreichen Morph über 127.0.0.1, mit Token und Karte; "Trenn dich vom Chat" beendet es
 
 [pfoertner]
@@ -88,6 +97,8 @@ zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... 
 videomodus = false                # true: Bildschirmaufnahmen (OBS, Game Bar) zeigen die Figur; "Video mode on" / "Videomodus an"
 video_stumm = true                # im Videomodus keine Stimme, die Sprechblase zeigt den Text; false: er spricht auch im Video
 video_untertitel = true           # im Videomodus unten zeigen, was Sie gesagt haben (viele sehen Videos ohne Ton)
+aussehen = "dunkel"               # Tafel, Merkzettel und Karte: "dunkel", "hell" oder "klassisch" (die Tafel wie von Hand, sonst dunkel); "Mach die Tafel hell"
+zeiger = true                     # solange er die Maus führt, liegt eine dünne Haut aus seiner Masse um den Zeiger; greifen Sie zu, ist sie weg. false: nie
 
 [augen]                           # which screen it works on
 bildschirm = "maus"               # "maus" (under the mouse), "links", "rechts", "haupt" or a number; "Work on the left screen"

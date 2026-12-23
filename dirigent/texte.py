@@ -1,7 +1,9 @@
-"""Was der Dirigent sagt und zeigt, auf Deutsch und Englisch. Die Sprache kommt aus [ohr] sprache (konfig.sprache).
+"""Was Morph sagt und zeigt, auf Deutsch und Englisch. Grundlage ist [ohr] sprache (konfig.sprache); spricht der Nutzer einen ganzen Satz in
+der anderen Sprache, gilt für diesen Auftrag sie (sprachwahl.py). sprache() sagt, was gerade gilt, und alle fragen nur dort: Sätze (T), Stimme (mund),
+die Antwortsprache für Claude (hirn). Sonst liefe auseinander, was er hört, liest und zur Antwort bekommt.
 
-T("schluessel", wert=...) gibt den Satz in der eingestellten Sprache. Jeder Schlüssel hat beide Sprachen mit denselben
-Platzhaltern (tests/test_englisch.py prüft das). Die Protokolldatei bleibt deutsch; Konsole und Protokollfenster der App folgen der Sprache (Schlüssel "kon.", nur über T).
+T("schluessel", wert=...) gibt den Satz in dieser Sprache. Jeder Schlüssel hat beide Sprachen mit denselben
+Platzhaltern (tests/test_englisch.py prüft das). Die Protokolldatei bleibt deutsch; Konsole und Protokollfenster der App folgen der Einstellung (Schlüssel "kon.", nur über T).
 
 uebersetze(text) übersetzt einen fertigen deutschen Satz aus einem anderen Modul (Schwarm, Pförtner-Gründe, Fehlersätze),
 wenn er genau einer Vorlage hier entspricht; sonst bleibt er, wie er ist. So kommen auch Sätze, die nicht über T laufen,
@@ -11,13 +13,17 @@ Grundsatz: T wirft nie. Ein Fehler hier darf keinen festen Befehl an Claude weit
 """
 from __future__ import annotations
 
+import contextlib
 import re
 import string
+import threading
 
-_SPRACHE = "de"  # Vorgabe wie bisher; das Hauptprogramm setzt beim Start konfig.sprache(k)
+_SPRACHE = "de"  # die Einstellung; Vorgabe wie bisher, das Hauptprogramm setzt beim Start konfig.sprache(k)
+_AUFTRAG: str | None = None  # die Sprache des laufenden Auftrags, für alle Fäden (Werkzeuge, Karte, Stimme, Helfer)
+_HIER = threading.local()  # die Sprache des Satzes, den dieser Faden gerade behandelt; geht vor
 # Platzhalter, deren Wert selbst ein deutscher Text sein kann (ein Betrag, ein Grund, ein Teilsatz)
 TEILSAETZE = {"aktion", "was", "grund", "wann", "je", "dauer", "betrag", "geschaetzt", "max", "reicht", "text"}
-NUR_T = ("taste.", "kon.")  # nur über T, nie über uebersetze: "Rollen" ist eine Taste und eine Aktion auf der Karte; kon.: Konsole
+NUR_T = ("taste.", "kon.", "tat.", "gerade.tut.")  # nur über T, nie über uebersetze: "Rollen" ist eine Taste und eine Aktion auf der Karte; kon.: Konsole
 
 # Schlüssel: (Deutsch, Englisch). Platzhalter in geschweiften Klammern, in beiden Sprachen dieselben.
 TEXTE: dict[str, tuple[str, str]] = {
@@ -37,8 +43,16 @@ TEXTE: dict[str, tuple[str, str]] = {
     "blase.angeordnet": ("{n} Fenster {art}", "{n} windows {art}"),
     "blase.beenden_wie": ("Zum Beenden: {weck} davor oder mit Sprechtaste.",
                           "To quit: say {weck} first, or hold the push-to-talk key."),
+    "buehne.wieder_da": ("Meine Anzeige war weg, jetzt bin ich wieder da.", "My display was gone, now I'm back."),
+    "buehne.kon": ("[Anzeige] Neu gestartet: {grund}.", "[Display] Restarted: {grund}."),
+    "buehne.aus": ("Meine Anzeige stürzt immer wieder ab, ich arbeite ohne Figur weiter. «Zeig dich» versucht es nochmals.", "My display keeps crashing, I'll carry on without the figure. «Show yourself» tries again."),
+    "buehne.dreid.schlicht": ("3D-Modelle zeichne ich ab jetzt einfacher.", "From now on I draw 3D models more simply."),
+    "buehne.dreid.aus": ("3D-Modelle zeige ich ab jetzt als Standbild.", "From now on I show 3D models as a still picture."),
+    "zeigdich.hier": ("Hier bin ich, in der Mitte des Bildschirms mit der Maus. Sehen Sie mich nicht, sagen Sie es nochmals.", "Here I am, in the middle of the screen with the mouse. If you can't see me, say it again."),
+    "zeigdich.neu": ("Ich starte meine Anzeige neu. In ein paar Sekunden bin ich wieder da.", "I'm restarting my display. I'll be back in a few seconds."),
+    "zeigdich.geht_nicht": ("Meine Anzeige startet nicht. Bitte beenden Sie die App und öffnen Sie sie neu.", "My display won't start. Please quit the app and open it again."),
     "blase.noch_dran": ("Ich bin noch dran. 'Stopp' bricht ab.", "Still working. 'Stop' cancels."),
-    "buehne.arbeitet_hier": ("Dirigent arbeitet hier", "Working here"),
+    "buehne.arbeitet_hier": ("Morph arbeitet hier", "Working here"),
     "ordnen.nebeneinander": ("nebeneinander", "side by side"),
     "ordnen.untereinander": ("untereinander", "stacked"),
     "ordnen.drittel": ("in Dritteln", "in thirds"),
@@ -65,13 +79,129 @@ TEXTE: dict[str, tuple[str, str]] = {
     "blase.nichts_verstanden": ("Ich habe nichts verstanden. Bitte nochmals.", "I didn't catch anything. Please say it again."),
     "blase.gern": ("Gern.", "You're welcome."), "blase.still": ("Bin still.", "Quiet."), "blase.okay": ("Okay.", "Okay."),
     "stimme.an": ("Ich spreche wieder.", "I'm speaking again."), "stimme.aus": ("Stimme aus, die Sprechblase zeigt alles. «Stimme an» bringt sie zurück.", "Voice off, the speech bubble shows everything. «Voice on» brings it back."),
-    "dran.da": ("Ja, ich bin da.", "Yes, I'm here."), "dran.arbeit": ("Ja, ich arbeite noch daran, seit {s} Sekunden.", "Yes, still working on it, for {s} seconds."),
+    "dran.da": ("Ja, ich bin da.", "Yes, I'm here."), "dran.nichts": ("Gerade nichts, ich bin bereit.", "Nothing right now, I'm ready."), "dran.arbeit": ("Ja, ich arbeite noch daran, seit {s} Sekunden.", "Yes, still working on it, for {s} seconds."),
+    "gerade.zeile": ("{nr} von {von}: {was}", "{nr} of {von}: {was}"),  # klein unter der Figur
+    "gerade.schritt": ("Schritt {nr} von {von}: {was}. Ich bin seit {zeit} dran.", "Step {nr} of {von}: {was}. I've been at it for {zeit}."),
+    "gerade.eins": ("Gerade: {was}. Ich bin seit {zeit} dran.", "Right now: {was}. I've been at it for {zeit}."),
+    "gerade.auftrag": ("Ich arbeite an «{auftrag}», seit {zeit}.", "I'm working on «{auftrag}», for {zeit}."), "gerade.zuletzt": ("Zuletzt: {tat}.", "Last: {tat}."),
+    # was er eben tut, unter der Figur; was er tippt, steht nie da
+    "gerade.tut.oeffne": ("öffnet {ding}", "opens {ding}"), "gerade.tut.fenster": ("holt {ding}", "gets {ding}"), "gerade.tut.ordne": ("ordnet die Fenster", "arranges the windows"),
+    "gerade.tut.klick": ("klickt auf «{ding}»", "clicks «{ding}»"), "gerade.tut.klick.ohne": ("klickt", "clicks"), "gerade.tut.type": ("tippt", "types"), "gerade.tut.scroll": ("scrollt", "scrolls"),
+    "gerade.tut.zieht": ("verschiebt etwas", "drags something"), "gerade.tut.sieht": ("sieht hin", "looks"), "gerade.tut.liest": ("liest nach", "looks it up"), "gerade.tut.wartet": ("wartet kurz", "waits a moment"),
+    "gerade.tut.zeichne": ("zeichnet", "draws"), "gerade.tut.erklaere": ("erklärt", "explains"), "gerade.tut.bild": ("fügt ein Bild ein", "pastes a picture"), "gerade.tut.merkzettel": ("schreibt auf den Merkzettel", "writes the note"),
+    "gerade.tut.befehl": ("führt einen Befehl aus", "runs a command"), "gerade.tut.schwarm": ("schickt Helfer los", "sends out helpers"), "gerade.tut.gruendlich": ("denkt gründlich nach", "thinks hard"),
+    "gerade.handgriff": ("Ich bin mitten drin, Handgriff {nr} von {von}: {was}.", "I'm in the middle of it, action {nr} of {von}: {was}."),
     "stand.satz": ("Ich denke mit {modell} über {weg}, Denkstufe {stufe} von 5. {hoert}", "I think with {modell} through {weg}, effort level {stufe} of 5. {hoert}"),
     "stand.weg.abo": ("Ihr Abo", "your subscription"), "stand.weg.api": ("die API", "the API"), "stand.weg.lokal": ("das lokale Modell", "the local model"),
     "stand.hoert_immer": ("Ich höre immer zu.", "I listen all the time."), "stand.hoert_weck": ("Ich höre auf {weck} und auf die Sprechtaste.", "I listen for {weck} and the push-to-talk key."),
     "stand.hoert_taste": ("Ich höre nur auf die Sprechtaste.", "I only listen to the push-to-talk key."), "stand.an": ("An sind: {was}.", "Switched on: {was}."),
-    "version.satz": ("Ich bin Version {nr}. Neu sind Modelle in 3D, Skizzen, in denen sich nichts mehr überdeckt, und dass ich in meiner eigenen Anleitung nachlese. Fragen Sie ruhig nach.",
-                     "I am version {nr}. New are 3D models, sketches where nothing overlaps any more, and that I look things up in my own manual. Feel free to ask."),
+    "version.satz": ("Ich bin Version {nr}. Neu ist: Was Sie selbst verlangt haben, frage ich nicht nochmals, meine 3D-Modelle hängen zusammen, und mit Claude Code fange ich schon an, während Sie noch sprechen. Mit «Prüf dich» teste ich mich auf diesem PC. Fragen Sie ruhig nach.",
+                     "I am version {nr}. What's new: I don't ask again about what you asked for yourself, my 3D models hold together, and with Claude Code I start while you are still talking. «Check yourself» tests me on this PC. Feel free to ask."),
+    # -- Tempo (tempo.py): warum es dauert, aus den eigenen Messungen, nie von Claude ------------------------------------------------
+    "denken.jetzt": ("Gut, dabei denke ich gründlicher, Stufe {stufe} von 5. Danach wieder wie sonst.", "All right, I'll think harder about this, level {stufe} of 5. After that as usual."),
+    "sorgfalt.los": ("Gern, dafür nehme ich mir einen Moment mehr Zeit.", "Sure, I'll take a little more time for that."),
+    "denken.normal": ("Gut, ich denke wieder wie sonst.", "All right, back to my usual thinking."),
+    "denken.zurueck": ("Ich denke wieder auf der schnellen Stufe. Gemerkt war noch Stufe {stufe} von 5, die hat jeden Auftrag gebremst. Zurück geht es mit «Denk ab jetzt immer gründlich».",
+                       "I think on the fast level again. Level {stufe} of 5 was still saved, and it slowed down every task. To go back, say «Always think harder»."),
+    "blase.denkt.lange": ("Das ist knifflig, ich überlege noch.", "This one is tricky, still thinking."),
+    "blase.denkt.gruendlich": ("Ich denke gründlich nach, Stufe {stufe} von 5. «Schneller» kürzt ab.", "Thinking hard, level {stufe} of 5. «Faster» cuts it short."),
+    "blase.denkt.zeichnet": ("Ich bereite die Zeichnung vor, gleich steht sie da.", "Preparing the drawing, it's almost there."),
+    "blase.denkt.ueberlast": ("Claude ist gerade überlastet, ich versuche es weiter.", "Claude is overloaded right now, I keep trying."),
+    "blase.denkt.start": ("Claude startet noch.", "Claude is still starting."),
+    "tempo.laeuft.stufe": ("Ich denke gerade auf Stufe {stufe} von 5 nach, seit {s} Sekunden. Soll ich abkürzen?", "I'm thinking on level {stufe} of 5, for {s} seconds now. Shall I cut it short?"),
+    "tempo.laeuft.zeichnen": ("Ich schreibe gerade alle Teile der Zeichnung auf, seit {s} Sekunden. Danach erscheint sie.", "I'm writing down all parts of the drawing, for {s} seconds now. Then it appears."),
+    "tempo.laeuft.schritte": ("Das braucht viele Schritte, bisher {n}, und nach jedem schaue ich neu hin.", "This takes many steps, {n} so far, and I look again after each one."),
+    "tempo.laeuft.denken": ("Claude überlegt noch, seit {s} Sekunden, obwohl ich auf der schnellsten Stufe denke.", "Claude is still thinking, for {s} seconds now, although I'm on the fastest level."),
+    "tempo.stufe": ("Ich dachte auf Stufe {stufe} von 5, allein bis zum ersten Zeichen {s} Sekunden.", "I was thinking on level {stufe} of 5, {s} seconds before the first sign alone."),
+    "tempo.stufe.frage": ("Soll ich wieder normal denken?", "Shall I think normally again?"),
+    "tempo.stufe.vorbei": ("Jetzt denke ich wieder wie sonst.", "Now I think as usual again."),
+    "tempo.denken": ("Claude überlegte {s} Sekunden, obwohl ich auf der schnellsten Stufe denke. Das kommt bei kniffligen Sätzen vor.", "Claude thought for {s} seconds, although I'm on the fastest level. That happens with tricky tasks."),
+    "tempo.zeichnen": ("Das war die Zeichnung: Claude schreibt zuerst alle Teile auf, das brauchte {s} Sekunden.", "That was the drawing: Claude first writes down all its parts, which took {s} seconds."),
+    "tempo.start": ("Claude Code war noch nicht bereit, das Starten brauchte {s} Sekunden.", "Claude Code wasn't ready yet, starting it took {s} seconds."),
+    "tempo.speicher": ("Der Arbeitsspeicher ist knapp, darum halte ich Claude Code nicht bereit. Das Starten brauchte {s} Sekunden; ein paar geschlossene Programme helfen.",
+                       "Memory is tight, so I don't keep Claude Code ready. Starting it took {s} seconds; closing a few programs helps."),
+    "tempo.schritte": ("Es waren {n} Schritte, und nach jedem schaut Claude neu hin, zusammen {s} Sekunden.", "It took {n} steps, and Claude looks again after each one, {s} seconds in total."),
+    "tempo.karte": ("Ich wartete {s} Sekunden auf Ihr Ja.", "I waited {s} seconds for your yes."),
+    "tempo.fenster": ("Ich wartete {s} Sekunden, bis Fenster und Seiten so weit waren.", "I waited {s} seconds for windows and pages to be ready."),
+    "tempo.erkennung": ("Die Spracherkennung brauchte {s} Sekunden, erst dann konnte ich anfangen.", "Speech recognition took {s} seconds, only then could I start."),
+    "tempo.ueberlast": ("Claude war überlastet und nahm meine Anfrage erst beim {n}. Mal an.", "Claude was overloaded and only answered at attempt {n}."),
+    "tempo.normal": ("Der letzte Auftrag lief wie üblich, {s} Sekunden bis zur ersten Handlung.", "The last task ran as usual, {s} seconds to the first action."),
+    "tempo.mittel": ("Üblich sind bei mir {m} Sekunden.", "Usually it's {m} seconds."),
+    "tempo.lokal": ("Ich denke mit dem lokalen Modell auf Ihrem PC, das ist langsamer als Claude.", "I'm thinking with the local model on your PC, which is slower than Claude."),
+    "tempo.lokal.frage": ("Soll ich aufs Abo wechseln?", "Shall I switch to the subscription?"),
+    "tempo.nichts": ("Ich habe seit dem Start noch keinen Auftrag gemessen.", "I haven't measured a task since I started."),
+    # -- Modelle vergleichen (vergleich.py) ----------------------------------------------------------------------------------------
+    "vergleich.los": ("Ich messe {n} kurze Aufträge, das dauert rund {min} Minuten und braucht etwas Kontingent. Ich klicke dabei nichts an. «Stopp» bricht ab.",
+                      "I'm measuring {n} short tasks, that takes about {min} minutes and some of your quota. I won't click anything. «Stop» cancels."),
+    "vergleich.stand": ("Vergleich {nr} von {von}", "Comparison {nr} of {von}"),
+    "vergleich.nur_abo": ("Vergleichen kann ich die Modelle nur über Ihr Abo, mit Claude Code.", "I can only compare the models through your subscription, with Claude Code."),
+    "vergleich.keine_werte": ("Es kam keine Messung zustande: {grund}", "No measurement came about: {grund}"),
+    "vergleich.ohne_sieger": ("Die Tabelle steht da. In keiner Art lag ein Modell immer richtig, {n} Aufträge sind auch wenig.", "The table is up. No model was always right for any kind of task, and {n} tasks is not many."),
+    "vergleich.titel": ("Bis zur ersten Handlung", "Until the first action"),
+    "vergleich.kopf": ("Modell, Stufe|Bedienen|Fragen|Erklären|Zeichnen|richtig|je Auftrag", "Model, level|Operate|Ask|Explain|Draw|correct|per task"),
+    "vergleich.satz": ("Am schnellsten waren {teile}. Es sind nur {n} Aufträge, also ein Anhaltspunkt.", "Fastest were {teile}. That is only {n} tasks, so take it as a hint."),
+    "vergleich.teil.bedienen": ("beim Bedienen {name} mit {s} Sekunden", "{name} for operating with {s} seconds"), "vergleich.teil.fragen": ("bei Fragen {name} mit {s}", "{name} for questions with {s}"),
+    "vergleich.teil.erklaeren": ("beim Erklären {name} mit {s}", "{name} for explaining with {s}"), "vergleich.teil.zeichnen": ("beim Zeichnen {name} mit {s}", "{name} for drawing with {s}"),
+    "kon.b.stufe": (" {modell}, Stufe {stufe} von 5 ({grund}).", " {modell}, level {stufe} of 5 ({grund})."),
+    # -- Sagen, was man will, ohne einen Namen dafür zu kennen (ohnemodi.py) -------------------------------------------------
+    "grund.gedanke": ("Ich habe {was}. Mein Grund dafür: «{grund}».", "I {was}. My reason: «{grund}»."),
+    "grund.verlangt": ("Ich habe {was}, weil Sie das wollten: «{satz}».", "I {was} because you asked for it: «{satz}»."),
+    "grund.fuer": ("Ich habe {was}, für Ihren Auftrag «{satz}». Warum genau so, habe ich nicht festgehalten.", "I {was}, for your task «{satz}». Why exactly that way, I kept no note of."),
+    "grund.ohne": ("Ich habe {was}. Den Grund habe ich nicht festgehalten.", "I {was}. I kept no note of the reason."),
+    "grund.selbst": ("Ich hatte «{satz}» verstanden und das gleich gemacht.", "I understood «{satz}» and did it right away."),
+    "grund.ende": ("Ich habe angehalten, und zwar darum: {grund}", "I stopped, and this is why: {grund}"),
+    "grund.stopp": ("Sie sagten Stopp oder drückten die Pause-Taste.", "You said stop or pressed the Pause key."),
+    "grund.her": ("Das ist {n} Minuten her.", "That was {n} minutes ago."), "grund.und": ("{a} und {b}", "{a} and {b}"),
+    "grund.getan": ("Ich habe {liste}.", "I {liste}."), "grund.getan_viele": ("Das waren {n} Handgriffe. Am Schluss habe ich {liste}.", "That was {n} actions. At the end I {liste}."),
+    "grund.auftrag": ("Das war für «{satz}».", "That was for «{satz}»."),
+    "tat.oeffne": ("{ding} geöffnet", "opened {ding}"), "tat.webseite": ("die Seite {ding} geöffnet", "opened the page {ding}"),
+    "tat.doppelklick": ("doppelt auf «{ding}» geklickt", "double-clicked «{ding}»"), "tat.rechtsklick": ("mit der rechten Taste auf «{ding}» geklickt", "right-clicked «{ding}»"),
+    "tat.doppelklick.ohne": ("auf eine Stelle doppelt geklickt, die Windows nicht benennt", "double-clicked a spot that Windows has no name for"),
+    "tat.rechtsklick.ohne": ("mit der rechten Taste auf eine Stelle geklickt, die Windows nicht benennt", "right-clicked a spot that Windows has no name for"),
+    "tat.klick": ("auf «{ding}» geklickt", "clicked «{ding}»"), "tat.klick.ohne": ("auf eine Stelle geklickt, die Windows nicht benennt", "clicked a spot that Windows has no name for"),
+    "tat.tippen": ("in «{ding}» etwas eingetippt", "typed something into «{ding}»"), "tat.tippen.ohne": ("etwas eingetippt", "typed something"),
+    "tat.taste": ("{ding} gedrückt", "pressed {ding}"), "tat.scroll": ("gescrollt", "scrolled"), "tat.gezogen": ("etwas mit der Maus verschoben", "dragged something with the mouse"),
+    "tat.bild": ("ein Bild eingefügt", "pasted a picture"), "tat.kopiert": ("ein Bild in die Zwischenablage gelegt", "put a picture on the clipboard"), "tat.schwarm": ("die Helfer losgeschickt", "sent out the helpers"),
+    "tat.ordne": ("die Fenster {wie} angeordnet", "arranged the windows {wie}"), "tat.fenster": ("{ding} an einen anderen Platz gelegt", "moved {ding} to another place"),
+    "tat.fenster.vorn": ("{ding} nach vorn geholt", "brought {ding} to the front"), "tat.fenster.links": ("{ding} nach links gelegt", "put {ding} on the left"),
+    "tat.fenster.rechts": ("{ding} nach rechts gelegt", "put {ding} on the right"), "tat.fenster.oben": ("{ding} nach oben gelegt", "put {ding} at the top"),
+    "tat.fenster.unten": ("{ding} nach unten gelegt", "put {ding} at the bottom"), "tat.fenster.maximiert": ("{ding} gross gemacht", "made {ding} full size"), "tat.fenster.minimiert": ("{ding} klein gemacht", "minimized {ding}"),
+    "hier.satz": ("In {programm} zum Beispiel {liste}. Sagen Sie einfach eines davon.", "In {programm}, for example {liste}. Just say one of them."), "hier.oder": ("{a} oder {b}", "{a} or {b}"),
+    "hier.gelernt": ("{name} wie immer", "{name} as always"), "hier.unterlagen": ("Was steht dazu in meinen {name}-Unterlagen", "What do my {name} documents say about this"),
+    "hier.gesperrt": ("Dieses Fenster ist für mich gesperrt, da sehe und tue ich nichts.", "This window is blocked for me, I see and do nothing there."),
+    # je Programmart: Name|Satz|Satz|Satz, jeder zum Sofortsagen
+    "hier.word": ("Word|Verbessere den markierten Absatz|Mach die Überschriften einheitlich|Füg hier eine Tabelle mit drei Spalten ein", "Word|Improve the selected paragraph|Make the headings consistent|Insert a table with three columns here"),
+    "hier.excel": ("Excel|Mach aus diesen Zahlen ein Diagramm|Erklär mir diese Formel|Rechne die Summe dieser Spalte aus", "Excel|Turn these numbers into a chart|Explain this formula|Add up this column"),
+    "hier.powerpoint": ("PowerPoint|Kürze diese Folie auf drei Stichpunkte|Zeichne ein Bild dazu und füg es ein|Zeig mir, wo ich die Übergänge ändere", "PowerPoint|Cut this slide down to three points|Draw a picture for it and paste it in|Show me where I change the transitions"),
+    "hier.pdf": ("diesem PDF|Erklär mir diese Seite|Zeichne mir das an die Tafel|Kreis das Wichtigste ein", "this PDF|Explain this page|Draw that on the board|Circle what matters most"),
+    "hier.mail": ("Ihren Mails|Fass mir diese Mail zusammen|Entwirf eine kurze Antwort|Such die letzte Mail von meinem Professor", "your mail|Summarize this mail|Draft a short reply|Find the last mail from my professor"),
+    "hier.chat": ("diesem Chat|Fass mir die letzten Nachrichten zusammen|Entwirf eine Antwort|Übersetz mir die letzte Nachricht", "this chat|Summarize the last messages|Draft a reply|Translate the last message for me"),
+    "hier.video": ("YouTube|Spul eine Minute vor|Mach das Video gross|Such ein Video zu Eigenwerten", "YouTube|Skip one minute ahead|Make the video full screen|Find a video about eigenvalues"),
+    "hier.browser": ("dieser Seite|Fass mir diese Seite zusammen|Kreis das Wichtigste ein|Vergleich das mit zwei anderen Seiten", "this page|Summarize this page|Circle what matters most|Compare this with two other pages"),
+    "hier.explorer": ("diesem Ordner|Such die neuste Datei|Sortier die Dateien nach Datum|Lies diesen Ordner", "this folder|Find the newest file|Sort the files by date|Read this folder"),
+    "hier.code": ("Ihrem Code|Erklär mir diese Funktion|Was heisst dieser Fehler|Kreis ein, wo der Fehler liegt", "your code|Explain this function|What does this error mean|Circle where the mistake is"),
+    "hier.terminal": ("dem Terminal|Was heisst dieser Fehler|Erklär mir den letzten Befehl|Lass die Tests laufen", "the terminal|What does this error mean|Explain the last command|Run the tests"),
+    "hier.musik": ("Spotify|Spiel etwas Ruhiges|Nächstes Lied|Welches Lied läuft gerade", "Spotify|Play something calm|Next song|Which song is playing"),
+    "hier.paint": ("Paint|Füg ein Bild von einem Haus ein|Mach das Bild halb so gross|Zeig mir, wo ich die Farbe ändere", "Paint|Paste in a picture of a house|Make the picture half the size|Show me where I change the color"),
+    "hier.einstellungen": ("den Einstellungen|Stell die Auflösung um|Schalte den Dunkelmodus ein|Zeig mir, wo ich den Ton ändere", "Settings|Change the resolution|Turn on dark mode|Show me where I change the sound"),
+    "hier.notiz": ("Ihren Notizen|Verbessere die Rechtschreibung|Mach aus diesem Text eine Liste|Erklär mir den markierten Satz", "your notes|Fix the spelling|Turn this text into a list|Explain the selected sentence"),
+    "unterlagen.meinen": ("Meinen Sie den Ordner «{name}» in «{wo}»? Dann lese ich ihn und merke ihn mir.", "Do you mean the folder «{name}» in «{wo}»? Then I'll read it and remember it."),
+    "unterlagen.schaue": ("Ich schaue in «{name}» nach.", "Looking it up in «{name}»."), "unterlagen.suche": ("Ich suche den Ordner «{name}».", "Looking for the folder «{name}»."),
+    "unterlagen.dabei": ("Ich habe «{name}» zur Hand. Womit fangen wir an?", "I have «{name}» at hand. Where do we start?"),
+    "unterlagen.welche": ("Zu welchem Fach? Der Name des Ordners genügt.", "For which subject? The name of the folder is enough."),
+    "unterlagen.welche_davon": ("Welche Unterlagen, {namen}?", "Which documents, {namen}?"),
+    "unterlagen.keine": ("Dann finde ich ihn nicht. Öffnen Sie den Ordner im Explorer und sagen Sie «Lies diesen Ordner».", "Then I can't find it. Open the folder in Explorer and say «Read this folder»."),
+    "unterlagen.vergessen": ("Den Ordner «{name}» habe ich vergessen. Beim nächsten Mal frage ich wieder.", "I forgot the folder «{name}». Next time I'll ask again."),
+    "unterlagen.unbekannt": ("Einen Ordner «{name}» habe ich mir nicht gemerkt.", "I haven't remembered a folder «{name}»."),
+    "ablauf.erkannt": ("{name}, {n} Schritte.", "{name}, {n} steps."), "ablauf.erkannt_eins": ("{name}, ein Schritt.", "{name}, one step."), "ablauf.welcher": ("Welchen Ablauf, {namen}?", "Which workflow, {namen}?"),
+    "merken.frage": ("Das ging jetzt zweimal so. Soll ich mir den Weg merken? Dann genügt nächstes Mal ein Satz.", "That worked the same way twice now. Shall I remember how? Then one sentence is enough next time."),
+    "merken.gleich": ("Ich bin noch an etwas anderem. Sagen Sie danach nochmals «ja».", "I'm still busy with something else. Please say «yes» again afterwards."),
+    "merken.verlauf": ("(soll sich den Weg merken)", "(should remember how it was done)"),
+    "knapp.an": ("Gut, ich fasse mich kürzer.", "All right, I'll keep it shorter."), "knapp.aus": ("Gut, ich erzähle wieder mehr.", "All right, I'll say more again."),
+    "knapp.gewohnheit": ("Wenig reden: höchstens ein kurzer Satz, nur das Ergebnis. Nur Erklärungen, die ich verlange, dürfen länger sein", "Talk little: one short sentence at most, only the result. Only explanations I ask for may be longer"),
+    "eigene.neustart": ("Ich starte neu.", "Restarting."), "eigene.protokoll": ("Hier ist es.", "Here it is."),
+    "eigene.protokoll_hier": ("Das Protokoll ist das Fenster, in dem ich laufe.", "The log is the window I run in."), "eigene.holen": ("Ich hole die neue Fassung und starte dann neu.", "Fetching the new version, then restarting."),
+    "eigene.ohne_app": ("Das geht nur, wenn ich über die App in der Taskleiste laufe.", "That only works when I run through the app in the taskbar."),
     "warum": ("Senden, löschen, anmelden und installieren lässt sich nicht zurücknehmen, darum zeige ich es zuerst.", "Sending, deleting, logging in and installing can't be undone, so I show it first."),
     "warum.immer": ("Solange ich immer zuhöre, warte ich dabei auf Ihr Ja, denn auch ein Video könnte etwas sagen.", "While I listen all the time I wait for your yes, because a video could say something, too."),
     "warum.modell": ("Mit Opus und gehaltener Sprechtaste läuft beim Senden stattdessen ein kurzer Countdown: «Nimm Opus».", "With Opus and the push-to-talk key, sending runs after a short countdown instead: «Use Opus»."),
@@ -80,46 +210,54 @@ TEXTE: dict[str, tuple[str, str]] = {
     "hilfe.alles": ("Ich bediene Ihren PC: Programme öffnen, Mails entwerfen, im Browser suchen, Dateien ordnen, erklären und zeichnen. Sagen Sie es einfach in Ihren Worten. Ein paar feste Sätze zeige ich Ihnen.",
                     "I run your PC: open programs, draft mails, search the web, sort files, explain and draw. Just say it in your own words. Here are a few fixed phrases."),
     "hilfe.titel": ("Das können Sie sagen", "Things you can say"),
-    "hilfe.liste": ("Öffne Spotify|Chrome links und VS Code rechts|Hör immer zu|Persistent-Modus an|Denk mehr nach|Nimm Opus|Ordner-Modus Lineare Algebra|Schau zu: Rechnung ablegen|Merkzettel zeigen|Stopp",
-                    "Open Spotify|Chrome left and VS Code right|Always listen|Persistent mode on|Think more|Use Opus|Folder mode Linear Algebra|Watch me: file an invoice|Show my notes|Stop"),
+    "hilfe.liste": ("Öffne Spotify|Chrome links und VS Code rechts|Hör immer zu|Persistent-Modus an|Denk mehr nach|Nimm Opus|Was steht in meinen Unterlagen zu Eigenwerten|Schau zu: Rechnung ablegen|Merkzettel zeigen|Stopp",
+                    "Open Spotify|Chrome left and VS Code right|Always listen|Persistent mode on|Think more|Use Opus|What do my documents say about eigenvalues|Watch me: file an invoice|Show my notes|Stop"),
     "hilfe.ohr": ("Ohne Taste zuhören, das geht: «Hör immer zu». Zurück mit «Nur noch auf das Weckwort».", "I can listen without the key: «Always listen». Back with «Only listen for the wake word»."),
     "hilfe.persistent": ("An jedem Auftrag dranbleiben, bis er erledigt ist: «Persistent-Modus an», zurück mit «Persistent-Modus aus».", "Keep at every task until it is done: «Persistent mode on», back with «Persistent mode off»."),
-    "hilfe.dauer": ("Für lange Arbeiten: «Langer Auftrag: sortier meine Downloads». Nach einem Halt: «Langer Auftrag weiter».", "For long work: «Long task: sort my downloads». After a pause: «Continue the long task»."),
-    "hilfe.ordner": ("Ich lese einen Ordner ganz, etwa die Folien und PDFs einer Vorlesung, und antworte dann nur daraus, mit Datei und Seite. Sagen Sie «Ordner-Modus Lineare Algebra», oder öffnen Sie ihn und sagen Sie «Lies diesen Ordner». Zurück geht es mit «Ordner-Modus aus».",
-                     "I read a whole folder, for example the slides and PDFs of a lecture, and then answer only from it, with file and page. Say «Folder mode Linear Algebra», or open it and say «Read this folder». Back with «Folder mode off»."),
-    "hilfe.ablauf": ("Sie machen mir etwas einmal vor, zum Beispiel wie Sie eine Rechnung ablegen. Sagen Sie «Schau zu: Rechnung ablegen», tun Sie es wie immer, und sagen Sie am Schluss mit gehaltener Sprechtaste Fertig. Danach genügt «Mach den Ablauf Rechnung ablegen».",
-                     "You show me something once, for example how you file an invoice. Say «Watch me: file an invoice», do it as always, and at the end hold the push-to-talk key and say Done. After that, «Run the workflow file an invoice» is enough."),
+    "hilfe.dauer": ("Sagen Sie einfach, was am Ende da sein soll. Dass es länger dauert, merke ich selbst, und ich bleibe dran. «Bleib dran» gilt dem, was gerade läuft oder eben lief.",
+                    "Just say what should be done at the end. I notice myself that it takes longer, and I keep at it. «Keep at it» is about what is running or just ran."),
+    "hilfe.ordner": ("Ich antworte aus Ihren Unterlagen, etwa den Folien und PDFs einer Vorlesung, mit Datei und Seite. Fragen Sie einfach «Was steht in meinen Unterlagen zu Eigenwerten», oder sagen Sie «Lern mit meinen Unterlagen zu Lineare Algebra». Beim ersten Mal frage ich, ob es der richtige Ordner ist, danach genügt der Satz. Geht es um etwas anderes, lege ich sie von selbst weg.", "I answer from your documents, for example the slides and PDFs of a lecture, with file and page. Just ask «What do my documents say about eigenvalues», or say «Study with my documents on linear algebra». The first time I ask whether it is the right folder, after that the sentence is enough. When you move on to something else, I put them away by myself."),
+    "hilfe.ablauf": ("Sie machen mir etwas einmal vor, zum Beispiel wie Sie eine Rechnung ablegen. Sagen Sie «Schau zu: Rechnung ablegen», tun Sie es wie immer, und sagen Sie am Schluss mit gehaltener Sprechtaste Fertig. Danach genügt «Mach den Ablauf Rechnung ablegen» oder einfach: Leg die Rechnung ab wie immer.",
+                     "You show me something once, for example how you file an invoice. Say «Watch me: file an invoice», do it as always, and at the end hold the push-to-talk key and say Done. After that, «Run the workflow file an invoice» is enough, or simply: file the invoice as always."),
     "hilfe.gewohnheit": ("Für immer merke ich mir etwas mit «Ab jetzt immer: antworte in einem Satz». Was ich weiss, zeigt «Welche Gewohnheiten hast du».", "I remember something for good with «From now on always answer in one sentence». «Show my habits» lists them."),
-    "hilfe.denken": ("Wie gründlich ich denke: «Denk mehr nach», «Denk weniger nach» oder «Effort auf max».", "How hard I think: «Think more», «Think less» or «Set effort to max»."),
-    "hilfe.modell": ("Das Modell wechseln: «Nimm Opus», «Nimm Sonnet» oder «Nimm Haiku».", "Switch the model: «Use Opus», «Use Sonnet» or «Use Haiku»."),
+    "hilfe.denken": ("Wie gründlich ich denke: «Denk mehr nach» oder «Effort auf max» gilt für das, woran wir gerade sind, «Denk ab jetzt immer gründlich» für alles.",
+                     "How hard I think: «Think more» or «Set effort to max» applies to what we are working on, «Always think harder» to everything."),
+    "hilfe.modell": ("Das Modell wechseln: «Nimm Opus», «Nimm Sonnet» oder «Nimm Haiku». Welches wofür am schnellsten ist, misst «Vergleich deine Modelle».",
+                     "Switch the model: «Use Opus», «Use Sonnet» or «Use Haiku». «Compare your models» measures which one is fastest for what."),
     "hilfe.weg": ("Worüber ich denke: «Schalte auf Abo», «Schalte auf API» oder «Schalte auf lokal».", "Where I think: «Use my subscription», «Switch to the API» or «Go local»."),
     "hilfe.konto": ("Das Konto wechseln: «Nimm das Zweitkonto», zurück mit «Zurück aufs private Konto».", "Switch the account: «Use the second account», back with «Switch to my private account»."),
     "hilfe.schnell": ("Schneller antworten, nur mit Opus und doppelt so teuer: «Schnellmodus an».", "Faster answers, Opus only and twice the price: «Fast mode on»."),
-    "hilfe.videomodus": ("Damit Bildschirmaufnahmen die Figur zeigen: «Videomodus an», zurück mit «Videomodus aus».", "To show the figure in screen recordings: «Video mode on», back with «Video mode off»."),
+    "hilfe.videomodus": ("Sagen Sie einfach «Ich nehme jetzt auf», dann zeigen Bildschirmaufnahmen die Figur, und am Schluss «Aufnahme fertig». Dasselbe tun «Videomodus an» und «Videomodus aus».", "Just say «I'm recording now» and screen recordings show the figure, and at the end «Recording is done». «Video mode on» and «Video mode off» do the same."),
     "hilfe.stoppuhr": ("Wie schnell ich bin, zeigt «Stoppuhr an», weg geht sie mit «Stoppuhr aus».", "«Stopwatch on» shows how fast I am, «Stopwatch off» hides it."),
-    "hilfe.sprache": ("Die Sprache wechseln: «Auf Englisch umstellen» oder «Auf Deutsch umstellen».", "Change the language: «Switch to German» or «Switch to English»."),
+    "hilfe.sprache": ("Sagen Sie einen ganzen Satz auf Englisch, antworte ich darauf auf Englisch. Für immer wechseln: «Auf Englisch umstellen» oder «Auf Deutsch umstellen».", "Say a whole sentence in German and I answer that one in German. To change for good: «Switch to German» or «Switch to English»."),
     "hilfe.arbeitsschirm": ("Auf einem bestimmten Bildschirm arbeiten: «Arbeite auf dem linken Bildschirm», zurück mit «Folge der Maus».", "Work on one screen: «Work on the left screen», back with «Follow the mouse»."),
     "hilfe.tafel": ("Die Tafel verschieben: «Tafel unten rechts», «Tafel kleiner» oder «Tafel wo Platz ist».", "Move the board: «Board bottom right», «Make the board smaller» or «Board anywhere»."),
-    "hilfe.raum": ("Lassen Sie sich etwas in 3D zeigen, zum Beispiel den Aufbau eines Triebwerks. Steht das Modell, gehen «Dreh es», «Schneid es auf», «Zieh es auseinander», «Setz es zusammen», «Von oben» und, mit dem Namen eines Teils, «Zoom auf die Turbine».",
-                   "Ask me to show you something in 3D, for example how a jet engine is built. Once it stands, «Turn it around», «Cut it open», «Take it apart», «Put it back together», «From above» and, with the name of a part, «Zoom in on the turbine» work."),
-    "hilfe.zettel": ("Sagen Sie, was ich aufschreiben soll. Dann gehen «Merkzettel zeigen», «Merkzettel weg» und «Merkzettel löschen».", "Tell me what to write down. Then «Show my notes», «Hide my notes» and «Delete my notes» work."),
+    "hilfe.raum": ("Lassen Sie sich etwas in 3D zeigen, zum Beispiel den Aufbau eines Triebwerks. Steht das Modell, gehen «Dreh es», «Lass es laufen», «Schneid es auf», «Zieh es auseinander», «Setz es zusammen», «Von oben» und, mit dem Namen eines Teils, «Zoom auf die Turbine».",
+                   "Ask me to show you something in 3D, for example how a jet engine is built. Once it stands, «Turn it around», «Let it run», «Cut it open», «Take it apart», «Put it back together», «From above» and, with the name of a part, «Zoom in on the turbine» work."),
+    "hilfe.kopie": ("Was ich gezeichnet habe, kopiere ich als Bild: «Kopier die Tafel» oder «Kopier das Modell». Mit «Füg das Modell hier ein» steht es gleich dort, wo Sie gerade schreiben.",
+                    "I can copy what I drew as a picture: «Copy the board» or «Copy the model». «Paste the model here» puts it right where you are writing."),
+    "hilfe.zettel": ("Sagen Sie, was ich aufschreiben soll. Abhaken und Streichen geht sofort, etwa mit Haken bei Milch, und auf Wunsch arbeite ich ihn ab. Dazu gehen «Merkzettel zeigen», «Merkzettel weg» und «Merkzettel löschen».", "Tell me what to write down. Checking off and crossing out works at once, for example check off milk, and I can work through it for you. There is also «Show my notes», «Hide my notes» and «Delete my notes»."),
     "hilfe.zahlwoerter": ("Fenster mit Wörtern wie Payment im Titel sind gesperrt. Frei werden sie mit «Zahlwörter-Sperre aus», Banken und Passwörter bleiben gesperrt.", "Windows with words like Payment in the title are blocked. «Payment-word block off» frees them; banks and passwords stay blocked."),
     "hilfe.schlaf": ("Nicht mehr zuhören: «Schlaf». Die Sprechtaste weckt mich wieder.", "Stop listening: «Go to sleep». The push-to-talk key wakes me again."),
     "hilfe.mikrofon": ("Worüber ich höre, sagt «Welches Mikrofon». Wechseln: «Nimm das neue Mikrofon» oder «Nimm das Standardmikrofon». Gar nicht mehr zuhören: «Schlaf».",
                        "«Which microphone» tells you what I listen through. Switch with «Use the new microphone» or «Use the default microphone». To stop listening: «Go to sleep»."),
-    "hilfe.stimme": ("Meine Stimme: «Stimme aus», zurück mit «Stimme an». Nur gerade jetzt: «Sei still».", "My voice: «Voice off», back with «Voice on». Just for now: «Be quiet»."),
+    "hilfe.aussehen": ("Mein Aussehen: «Mach die Tafel hell», «Mach die Tafel dunkel» oder «Nimm die klassische Tafel» mit Handschrift.", "My look: «Make the board light», «Make the board dark» or «Use the classic board» with handwriting."),
+    "hilfe.stimme": ("Meine Stimme: «Stimme aus», zurück mit «Stimme an». Nur gerade jetzt: «Sei still». Rede ich zu viel: «Red nicht so viel».", "My voice: «Voice off», back with «Voice on». Just for now: «Be quiet». If I talk too much: «Talk less»."),
     "hilfe.kosten": ("Was es kostet, sagt «Was hat das gekostet», und beim Abo «Wie viel Kontingent habe ich noch».", "«What did that cost» tells you the cost, and with a subscription «How much quota is left»."),
     "hilfe.chat": ("Mit einem Chat aus Claude Code weiss ich, was Sie dort besprochen haben: «Verbinde dich mit dem Chat», zurück mit «Trenn dich vom Chat». Etwas ausrichten: «Sag dem Chat, er soll die Tests laufen lassen».",
                    "With a Claude Code chat I know what you discussed there: «Connect to the chat», back with «Disconnect from the chat». To pass something on: «Tell the chat to run the tests»."),
     "hilfe.speicher": ("Wie viel Platz im Arbeitsspeicher ist, sagt «Wie viel Speicher ist frei».", "«How much memory is free» tells you what is left."),
+    "hilfe.pruefdich": ("Ich prüfe rund eine Minute lang auf diesem PC, was geht und was nicht, und schreibe einen Bericht, den Sie weitergeben können: «Prüf dich».",
+                        "I check for about a minute what works on this PC and what doesn't, and write a report you can pass on: «Check yourself»."),
     "hilfe.schwarm": ("Mehrere Seiten gleichzeitig: «Schwarm: vergleiche die Preise von Monitoren». Umstellen mit «Schwarm mit Sonnet» oder «Schwarm übers Abo», Fenster zu mit «Helfer schliessen».",
                       "Several pages at once: «Swarm: compare the prices of monitors». Change it with «Swarm with Sonnet» or «Swarm via subscription», close the windows with «Close the helpers»."),
     "hilfe.fenster": ("Programme und Fenster: «Öffne Spotify», «Schliess Word», «Chrome links und VS Code rechts» oder «Ordne die Fenster nebeneinander».", "Programs and windows: «Open Spotify», «Close Word», «Chrome left and VS Code right» or «Arrange the windows side by side»."),
+    "hilfe.sofort": ("Das geht sofort, ohne Claude: «Geh zu Chrome», «Scroll runter», «Neuer Tab», «Lauter», «Musik pausieren», «Nächstes Lied» und «Wie spät ist es».", "These work at once, without Claude: «Go to Chrome», «Scroll down», «New tab», «Louder», «Pause the music», «Next song» and «What time is it»."),
     "hilfe.vorlesen": ("Text markieren und «Lies vor» sagen.", "Select text and say «Read this aloud»."),
     "hilfe.wischen": ("Zeichnungen nimmt «Wisch weg» weg.", "«Wipe that away» removes drawings."),
-    "hilfe.beenden": ("Anhalten: «Stopp» oder die Pause-Taste. Ganz aus: «Dirigent beenden».", "Halt: «Stop» or the Pause key. Quit: «Morph, quit»."),
-    "hilfe.karte": ("Bei einer Karte halten Sie die Sprechtaste und sagen «ja, mach», «nein» oder, was anders sein soll.", "On a card, hold the push-to-talk key and say «send it», «no» or what should be different."),
-    "hilfe.taste": ("Eine andere Sprechtaste wählen Sie in PowerShell im Programmordner: uv run dirigent taste.", "Choose another push-to-talk key in PowerShell in the program folder: uv run dirigent hotkey."),
+    "hilfe.beenden": ("Anhalten: «Stopp» oder die Pause-Taste. Neu anfangen: «Starte dich neu». Ganz aus: «Morph beenden».", "Halt: «Stop» or the Pause key. Start over: «Restart yourself». Quit: «Morph, quit»."),
+    "hilfe.karte": ("Bei einer Karte halten Sie die Sprechtaste und stimmen zu, sagen «nein» oder, was anders sein soll.", "On a card, hold the push-to-talk key and say «yes», «no» or what should be different."),
+    "hilfe.taste": ("Eine andere Sprechtaste wählen Sie in PowerShell im Programmordner: uv run morph taste.", "Choose another push-to-talk key in PowerShell in the program folder: uv run morph hotkey."),
     # -- Gesprochen: Ablauf ----------------------------------------------------------------------------------------------
     "noch_dran": ("Ich arbeite noch am letzten Auftrag, Ihr Satz ist nicht angekommen.",
                   "I'm still working on the last task, your sentence didn't get through."),
@@ -152,6 +290,29 @@ TEXTE: dict[str, tuple[str, str]] = {
                        "A program error happened ({name}). I stopped and I'm listening again."),
     "beenden": ("Ich beende mich.", "Shutting down."),
     "fenster_gesperrt": ("Dieses Fenster ist gesperrt.", "This window is blocked."),
+    # -- Sofort, ohne Claude (sofort.py) ------------------------------------------------------------------------------------
+    "sofort.uhr": ("Es ist {uhr} Uhr.", "It's {uhr}."),
+    "sofort.tag": ("Heute ist {tag}, der {nr}. {monat} {jahr}.", "Today is {tag}, {monat} {nr}, {jahr}."),
+    "sofort.monate": ("Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember", "January|February|March|April|May|June|July|August|September|October|November|December"),
+    "sofort.runter": ("Runter", "Down"),
+    "sofort.rauf": ("Rauf", "Up"),
+    "sofort.ganz_runter": ("Ganz nach unten", "To the bottom"),
+    "sofort.ganz_rauf": ("Ganz nach oben", "To the top"),
+    "sofort.tab.neu": ("Neuer Tab", "New tab"),
+    "sofort.tab.naechster": ("Nächster Tab", "Next tab"),
+    "sofort.tab.voriger": ("Vorheriger Tab", "Previous tab"),
+    "sofort.tab.zurueck": ("Eine Seite zurück", "Back one page"),
+    "sofort.tab.laden": ("Seite neu geladen", "Page reloaded"),
+    "sofort.lauter": ("Lauter", "Louder"),
+    "sofort.leiser": ("Leiser", "Quieter"),
+    "sofort.ton_aus": ("Ton aus", "Sound off"),
+    "sofort.ton_an": ("Ton an", "Sound on"),
+    "sofort.musik.pause": ("Pause", "Paused"),
+    "sofort.musik.weiter": ("Weiter", "Playing"),
+    "sofort.musik.naechstes": ("Nächstes Lied", "Next song"),
+    "sofort.gross": ("Fenster gross", "Window maximized"),
+    "sofort.klein": ("Fenster minimiert", "Window minimized"),
+    "sofort.vorn": ("{name} ist vorn", "{name} is in front"),
     "keine_markierung": ("Ich finde keine Markierung.", "I can't find any selected text."),
     "markierung.frage": ("Was ist das?", "What is this?"),
     "erledigt": ("Erledigt.", "Done."),
@@ -160,7 +321,7 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kosten.satz": ("Der letzte Auftrag über die API kostete etwa {cent} Cent, heute zusammen {tag} Dollar.",
                     "The last task over the API cost about {cent} cents, {tag} dollars today in total."),
     "kosten.abo": ("Gerade läuft alles über das Abo, das zählt zum Kontingent.",
-                   "Right now everything runs on the subscription, which counts toward its usage limits."),
+                   "Right now everything runs on the subscription, which counts toward your quota."),
     "kosten.lokal": ("Gerade läuft alles lokal, das ist gratis.", "Right now everything runs locally, which is free."),
     # Was das Abo noch hergibt (abo.kontingent_satz). Der Stand ist immer der vom letzten Auftrag: Andere Geräte verbrauchen auch, ohne dass er es erfährt
     "kontingent.unbekannt": ("Den Stand kenne ich erst nach dem nächsten Auftrag über das Abo.", "I'll only know that after the next task on the subscription."),
@@ -172,9 +333,11 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kontingent.ohne_zahl": ("Es ist noch Kontingent da. Wie viel, meldet das Abo gerade nicht.", "There is quota left. The subscription does not say how much right now."),
     "kontingent.uhr": ("{uhr} Uhr", "at {uhr}"), "kontingent.tag": ("{tag} {uhr} Uhr", "on {tag} at {uhr}"),
     "kontingent.tage": ("Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag", "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday"),
-    "schnell.an": ("Schneller Modus an, das kostet mit Opus doppelt.", "Fast mode on, that costs double with Opus."),
-    "schnell.aus": ("Schneller Modus aus.", "Fast mode off."),
+    "schnell.an": ("Schnellmodus an, das kostet mit Opus doppelt.", "Fast mode on, that costs double with Opus."),
+    "schnell.wirkt_nicht": ("Gemerkt, aber der Schnellmodus wirkt nur über die API mit Opus 5.5. Sonst hilft «Denk ab jetzt immer schnell».", "Noted, but fast mode only works through the API with Opus 5.5. Otherwise «Always think fast» helps."),
+    "schnell.aus": ("Schnellmodus aus.", "Fast mode off."),
     "modell": ("Ab jetzt denke ich mit {name}.", "From now on I think with {name}."),
+    "modell.neues_opus": ("Ich denke jetzt mit Opus 5.6. Zurück geht es mit «Nimm {davor}».", "I now think with Opus 5.6. To go back, say «Use {davor}»."),
     "modell.fable": (" Das ist experimentell und kostet doppelt so viel wie Opus.", " That is experimental and costs twice as much as Opus."),
     "denken.gruendlich": ("Ab jetzt denke ich gründlich, das dauert länger.", "From now on I think harder, that takes longer."),
     "denken.schnell": ("Ab jetzt denke ich schnell.", "From now on I think fast."),
@@ -204,7 +367,7 @@ TEXTE: dict[str, tuple[str, str]] = {
                          "Claude Code is missing on this PC for the subscription. The instructions are in the window. "
                          "I'm staying on the API."),
     "weg.abo": ("Ab jetzt über das Abo, das zählt zum Kontingent.",
-                "From now on through the subscription, that counts toward its usage limits."),
+                "From now on through the subscription, that counts toward your quota."),
     "weg.api": ("Ab jetzt über die API mit Guthaben.", "From now on through the API, using credits."),
     "weg.lokal": ("Ab jetzt mit dem lokalen Modell, gratis und langsamer.", "From now on with the local model, free and slower."),
     "ohr.immer": ("Ab jetzt höre ich immer zu, jeder Satz ist ein Auftrag. Der Rand leuchtet magenta. Zurück mit: nur noch auf {weck}.",
@@ -213,11 +376,12 @@ TEXTE: dict[str, tuple[str, str]] = {
     "ohr.weckwort": ("Ab jetzt höre ich nur noch auf {weck}.", "From now on I only listen for {weck}."),
     "video.geht_nicht": ("Der Videomodus geht gerade nicht: Die Figur hat nicht geantwortet. Er bleibt aus.",
                          "Video mode doesn't work right now: the figure didn't answer. It stays off."),
-    "video.an": ("Videomodus an. Aufnahmen wie OBS zeigen jetzt die Figur; bei jedem Bildschirmfoto für Claude blinzelt sie kurz.",
-                 "Video mode on. Recordings like OBS now show the figure; it blinks briefly for every screenshot for Claude."),
-    "video.stumm": (" Ab jetzt bin ich stumm, die Sprechblase zeigt alles. Videomodus aus bringt die Stimme zurück.",
-                    " From now on I'm muted, the speech bubble shows everything. Video mode off brings my voice back."),
-    "video.aus": ("Videomodus aus.", "Video mode off."),
+    "video.an": ("Aufnahmen wie OBS zeigen jetzt die Figur; bei jedem Bildschirmfoto für Claude blinzelt sie kurz.",
+                 "Recordings like OBS now show the figure; it blinks briefly for every screenshot for Claude."),
+    "video.stumm": (" Ab jetzt bin ich stumm, die Sprechblase zeigt alles. Mit «Aufnahme fertig» rede ich wieder.",
+                    " From now on I'm muted, the speech bubble shows everything. After «Recording is done» I talk again."),
+    "video.aus": ("Gut, Aufnahmen zeigen die Figur nicht mehr.", "All right, recordings no longer show the figure."),
+    "video.jetzt_an": ("Aufnahmen zeigen jetzt die Figur.", "Recordings now show the figure."), "video.jetzt_stumm": ("Aufnahmen zeigen jetzt die Figur, und ich bin stumm.", "Recordings now show the figure, and I'm silent."),
     "video.aus_offen": ("Videomodus aus. Die Figur hat es noch nicht bestätigt, Bilder mache ich bis dahin nur mit ihrer Bestätigung.",
                         "Video mode off. The figure hasn't confirmed it yet; until it does, I only take screenshots with its "
                         "confirmation."),
@@ -234,9 +398,14 @@ TEXTE: dict[str, tuple[str, str]] = {
     "anordnen.weg": ("{name} finde ich nicht, ich gebe den Auftrag an Claude.", "I can't find {name}, I'm handing the task to Claude."),
     "fest.geschlossen": ("{name} ist zu.", "{name} is closed."),
     "blase.gewischt": ("Weggewischt", "Wiped"),
-    "zettel.aus": ("Merkzettel ausgeblendet. «Zettel zeigen» holt ihn zurück, «Zettel löschen» legt ihn weg.", "Notes hidden. «Show notes» brings them back, «delete my notes» removes them."),
-    "zettel.weg": ("Der Merkzettel ist weg. «Hol den Zettel zurück» bringt ihn wieder.", "The note is gone. «Bring back my note» restores it."),
-    "zettel.weg_alle": ("Alle {n} Merkzettel sind weg. «Hol den Zettel zurück» bringt sie einzeln wieder.", "All {n} notes are gone. «Bring back my note» restores them one by one."),
+    "kopie.da": ("Kopiert. Strg+V fügt es ein.", "Copied. Ctrl+V pastes it."),
+    "kopie.eingefuegt": ("Eingefügt.", "Pasted."),
+    "kopie.schwarz": ("Ein Teil ist schwarz, dahinter liegt ein gesperrtes Fenster.", "Part of it is black, there is a blocked window behind it."),
+    "kopie.geht_nicht": ("Davon liess sich gerade kein Bild machen.", "I couldn't take a picture of that just now."),
+    "kopie.hier_nicht": ("Hier konnte ich es nicht einfügen.", "I couldn't paste it here."),
+    "zettel.aus": ("Merkzettel ausgeblendet. «Merkzettel zeigen» holt ihn zurück, «Merkzettel löschen» legt ihn weg.", "Notes hidden. «Show my notes» brings them back, «Delete my notes» removes them."),
+    "zettel.weg": ("Der Merkzettel ist weg. «Hol den Merkzettel zurück» bringt ihn wieder.", "The note is gone. «Bring back my note» restores it."),
+    "zettel.weg_alle": ("Alle {n} Merkzettel sind weg. «Hol den Merkzettel zurück» bringt sie einzeln wieder.", "All {n} notes are gone. «Bring back my note» restores them one by one."),
     "stress.start": ("Stresstest. Frei sind {frei} von {ganz} GB. Das dauert ein paar Minuten und kostet nichts.", "Stress test. {frei} of {ganz} GB are free. This takes a few minutes and costs nothing."),
     "stress.hoeren": ("Sätze erkennen", "Recognizing sentences"), "stress.buehne": ("Tafeln zeichnen", "Drawing boards"), "stress.helfer": ("Helferfenster", "Helper windows"), "stress.lokal": ("Lokales Modell", "Local model"),
     "stress.zeile": ("{name}, {n} Mal: Morph vorher {vorher} GB, nachher {nachher} GB, am wenigsten frei {frei} GB.", "{name}, {n} times: Morph before {vorher} GB, after {nachher} GB, lowest free memory {frei} GB."),
@@ -246,15 +415,219 @@ TEXTE: dict[str, tuple[str, str]] = {
     "stress.waechst": ("Wächst weiter, zuletzt um {mb} MB: Das kann ein Leck sein.", "Keeps growing, {mb} MB at the end: this may be a leak."),
     "stress.gut": ("Fertig, nichts wächst weiter. Zahlen in stresstest.json im Datenordner.", "Done, nothing keeps growing. Numbers in stresstest.json in the data folder."),
     "stress.schlecht": ("Fertig, etwas war auffällig (siehe oben). Zahlen in stresstest.json im Datenordner.", "Done, something stood out (see above). Numbers in stresstest.json in the data folder."),
-    "ordner.an": ("Ordner-Modus: Ich lese «{name}» und antworte ab jetzt nur noch daraus.", "Folder mode: I'm reading «{name}» and will answer only from it."),
+    # -- "Prüf dich" (selbsttest.py): was er sagt, und der Bericht. kon.s.n: Namen der Prüfungen, d: gemessen, f: geht nicht, a: ausgelassen, w: Angaben --
+    "kon.s.anfang": ("Ich prüfe mich jetzt rund eine Minute lang selbst, bitte lassen Sie Maus und Tastatur so lange in Ruhe.",
+                     "I'm checking myself now for about a minute, please leave the mouse and keyboard alone until then."),
+    "kon.s.fenster": ("Morph prüft sich selbst. Anhalten: «Stopp» sagen oder die Stopp-Taste drücken ({taste}).", "Morph is checking itself. To halt: say «Stop» or press the stop key ({taste})."),
+    "kon.s.schritt": ("Prüfe mich, {i} von {n}: {name}", "Checking myself, {i} of {n}: {name}"),
+    "kon.s.spiel": ("Gerade läuft ein Spiel im Vollbild. Danach prüfe ich mich gern.", "A full-screen game is running. I'll gladly check myself afterwards."),
+    "kon.s.gestoppt": ("Gestoppt. Was bis dahin geprüft war, steht in {datei}.", "Stopped. What was checked until then is in {datei}."),
+    "kon.s.kaputt": ("Der Selbsttest selbst ist abgebrochen ({name}). Der Grund steht im Protokoll.", "The self-test itself broke off ({name}). The reason is in the log."),
+    "kon.s.alles_gut": ("Fertig, alles geht.", "Done, everything works."),
+    "kon.s.alles_gut_bis": ("Fertig, alles Geprüfte geht, {n} Dinge liessen sich hier nicht prüfen.", "Done, everything checked works, {n} things could not be checked here."),
+    "kon.s.alles_gut_bis_einer": ("Fertig, alles Geprüfte geht, eines liess sich hier nicht prüfen.", "Done, everything checked works, one thing could not be checked here."),
+    "kon.s.eines": ("Fertig, eines geht nicht: {was}.", "Done, one thing does not work: {was}."),
+    "kon.s.einige": ("Fertig, {n} Dinge gehen nicht: {was}.", "Done, {n} things do not work: {was}."),
+    "kon.s.und_mehr": ("und weitere", "and more"),
+    "kon.s.liegt": ("Der Bericht liegt als {datei} im Datenordner.", "The report is {datei} in the data folder."),
+    "kon.s.liegt_in": ("Der Bericht liegt hier: {pfad}.", "The report is here: {pfad}."),
+    "kon.s.oeffnen": ("Soll ich den Ordner öffnen?", "Shall I open the folder?"),
+    "kon.s.befehl_zeigen": ("Zeig deinen Prüfbericht", "Show your check report"),
+    "kon.s.offen": ("Der Ordner ist offen: {datei}", "The folder is open: {datei}"),
+    "kon.s.keiner": ("Es gibt noch keinen Bericht. Sagen Sie zuerst «Prüf dich».", "There is no report yet. Say «Check yourself» first."),
+    "kon.s.satz": ("Guten Tag, ich prüfe gerade meine Ohren.", "Good afternoon, I am testing my hearing."),
+    "kon.s.titel": ("Prüfbericht von Morph", "Check report from Morph"),
+    "kon.s.abgebrochen": ("angehalten", "stopped"),
+    "kon.s.zahl": ("Geht: {geht}. Geht nicht: {nicht}. Ausgelassen: {aus}.", "Works: {geht}. Does not work: {nicht}. Skipped: {aus}."),
+    "kon.s.kopf.geht": ("GEHT", "WORKS"), "kon.s.kopf.geht_nicht": ("GEHT NICHT", "DOES NOT WORK"), "kon.s.kopf.ausgelassen": ("AUSGELASSEN", "SKIPPED"),
+    "kon.s.kopf.angaben": ("ANGABEN", "DETAILS"),
+    "kon.s.stelle": ("Stelle im Code", "Place in the code"),
+    "kon.s.privat": ("In diesem Bericht stehen keine Fenstertitel, keine gesprochenen Sätze und keine Schlüssel. Morph schickt ihn niemandem.",
+                     "This report contains no window titles, no spoken sentences and no keys. Morph sends it to nobody."),
+    "kon.s.ja": ("ja", "yes"), "kon.s.nein": ("nein", "no"), "kon.s.immer": ("hört immer zu", "always listening"), "kon.s.weckwort": ("Weckwort", "wake word"),
+    "kon.s.prozessor": ("auf dem Prozessor", "on the CPU"), "kon.s.karte": ("auf der Grafikkarte", "on the GPU"), "kon.s.zeichnet": ("zeichnet:", "draws:"),
+    "kon.s.fenster_name": ("Testfenster", "test window"), "kon.s.buehne_name": ("Bühne des Tests", "test overlay"),
+    "kon.s.schirm": ("{nr}: {b}x{h} bei ({l},{o}), {prozent} %", "{nr}: {b}x{h} at ({l},{o}), {prozent} %"),
+    "kon.s.ram": ("{ram} GB Arbeitsspeicher, {vram} GB auf der Grafikkarte", "{ram} GB of RAM, {vram} GB on the GPU"),
+    "kon.s.mikrofon": ("{name}; Standard von Windows: {standard}; fest eingestellt: {fest}", "{name}; Windows default: {standard}; set by name: {fest}"),
+    "kon.s.stimme": ("{name}, zu hören: {an}", "{name}, audible: {an}"),
+    "kon.s.einstellungen": ("Sprache {sprache}, {modus}, Videomodus: {video}, Persistent-Modus: {persistent}, Bildschirm: {schirm}, Sprechtaste {taste}, Stopp-Taste {stopp}",
+                            "language {sprache}, {modus}, video mode: {video}, persistent mode: {persistent}, screen: {schirm}, push-to-talk key {taste}, stop key {stopp}"),
+    "kon.s.n.stimme": ("Stimme", "Voice"), "kon.s.n.ordner": ("Datenordner", "Data folder"), "kon.s.n.speicher": ("Speicher", "Memory"), "kon.s.n.claude": ("Claude", "Claude itself"),
+    "kon.s.n.mikrofon": ("Mikrofon", "Microphone"), "kon.s.n.erkennung": ("Spracherkennung", "Speech recognition"), "kon.s.n.bild": ("Bildschirmfoto", "Screenshot"),
+    "kon.s.n.sperre": ("Gesperrte Fenster", "Blocked windows"), "kon.s.n.buehne": ("Figur und Zeichnungen", "Figure and drawings"), "kon.s.n.video": ("Videomodus", "Video mode"),
+    "kon.s.n.tafel": ("Tafel", "Board"), "kon.s.n.modell": ("3D-Modell", "3D model"), "kon.s.n.bildablage": ("Bild in der Zwischenablage", "Picture in the clipboard"),
+    "kon.s.n.zittern": ("Maus in Ruhe", "Mouse at rest"), "kon.s.n.klick": ("Mausklick", "Mouse click"), "kon.s.n.felder": ("Felder erkennen", "Recognizing fields"),
+    "kon.s.n.tippen": ("Tippen", "Typing"), "kon.s.n.einfuegen": ("Text einfügen", "Pasting text"), "kon.s.n.ziehen": ("Ziehen mit der Maus", "Dragging"),
+    "kon.s.n.stopp": ("Escape und Stopp-Taste", "Escape and stop key"), "kon.s.n.aufgeraeumt": ("Danach wie vorher", "Everything back in place"),
+    "kon.s.n.ton": ("Wer macht Ton", "Who makes sound"), "kon.s.n.zweisprachig": ("Deutsch oder Englisch", "German or English"), "kon.s.n.kopie": ("Tafel kopieren", "Copying the board"),
+    "kon.s.n.entwurf": ("Steht der Text noch da", "Is the text still there"), "kon.s.n.schirme": ("Tafel auf den anderen Bildschirm", "Board to the other screen"),
+    "kon.s.n.folge": ("Mehrere Schritte beim Namen", "Several steps by name"), "kon.s.n.terminal": ("Befehle im Terminal", "Commands in the terminal"),
+    "kon.s.a.ein_schirm": ("Es ist nur ein Bildschirm angeschlossen.", "Only one screen is connected."),
+    "kon.s.d.schirme": ("umgezogen in {ms} ms, nie auf beiden zugleich, am alten Ort ist nichts mehr, und kopieren geht auf beiden", "moved in {ms} ms, never on both at once, nothing left behind, and copying works on both"),
+    "kon.s.f.schirme_beide": ("Die Tafel steht {ms} ms nach dem Umzug auf beiden Bildschirmen zugleich.", "The board is on both screens at once, {ms} ms into the move."),
+    "kon.s.f.schirme_nicht": ("Die Tafel kommt auf dem anderen Bildschirm nicht an.", "The board does not arrive on the other screen."),
+    "kon.s.f.schirme_rest": ("Am alten Ort bleibt etwas von der Tafel stehen.", "Something of the board is left in the old place."),
+    "kon.s.d.folge": ("drei Schritte in {ms} ms, ein Knopf beim Namen gefunden in {suche} ms", "three steps in {ms} ms, a button found by name in {suche} ms"),
+    "kon.s.f.folge_suche": ("Windows sucht nicht selbst nach einem Namen. Mehrere Schritte auf einmal gehen dann nur langsam.", "Windows does not search for a name itself. Several steps at once are then slow."),
+    "kon.s.f.folge_fund": ("Der Knopf wird beim Namen nicht am richtigen Ort gefunden ({n} Funde).", "The button is not found by name in the right place ({n} hits)."),
+    "kon.s.f.folge_haelt": ("Die Schritte liefen nicht durch: {grund}", "The steps did not run through: {grund}"),
+    "kon.s.f.folge_klick": ("Der Klick auf den Knopf kam nicht an.", "The click on the button did not arrive."),
+    "kon.s.f.folge_feld": ("Windows nennt nicht, was im Feld steht. Dann merkt er nicht, wenn getippter Text fehlt.", "Windows does not say what the field contains. Missing typed text then goes unnoticed."),
+    "kon.s.f.karte": ("Es kam eine Karte, obwohl es hier nichts zu fragen gibt.", "A card came up although there is nothing to ask here."),
+    "kon.s.d.terminal": ("{n} Befehle in {ms} ms ohne Karte, jeder bis zum Ende abgewartet (eigenes Konsolenfenster, bereit nach {auf} ms, Getipptes zu sehen nach höchstens {echo} s)",
+                         "{n} commands in {ms} ms without a card, each waited for to its end (own console window, ready after {auf} ms, typed text visible after at most {echo} s)"),
+    "kon.s.f.terminal_halt": ("{grund} Drei Sekunden später steht dort zuletzt «{zeile}», der Fokus liegt auf «{typ}».",
+                              "{grund} Three seconds later its last line is «{zeile}», the focus is on «{typ}»."),
+    "kon.s.f.terminal_wege": ("Menü war offen: {menue}. Danach kommt an: ein Zeichen {zeichen}, eine Taste {taste}.", "A menu was open: {menue}. After that arrives: a character {zeichen}, a key {taste}."),
+    "kon.s.f.terminal_auf": ("Das eigene Konsolenfenster ging nicht auf.", "The test's own console window did not open."),
+    "kon.s.f.terminal_vorn": ("Windows holt das eigene Konsolenfenster nicht nach vorn.", "Windows does not bring the test's own console window to the front."),
+    "kon.s.f.terminal_lesen": ("Die leere Eingabezeile ist nicht zu erkennen (nennt Windows den Text darin: {da}). Dann kommt zu jedem Befehl eine Karte.",
+                               "The empty command line cannot be recognized (does Windows give its text: {da}). A card then comes up for every command."),
+    "kon.s.d.ton": ("Windows nennt die Programme, die gerade klingen ({n}), in {ms} ms", "Windows names the programs making sound right now ({n}), in {ms} ms"),
+    "kon.s.f.ton_taub": ("Meine Stimme klingt, aber Windows meldet keinen Ton von mir. Ein Ja ohne Sprechtaste bemerkte dann auch kein Video.",
+                         "My voice is playing, but Windows reports no sound from me. A yes without push-to-talk would not notice a video either."),
+    "kon.s.f.ton_langsam": ("Windows braucht {ms} ms, um zu sagen, wer Ton macht. Dann gilt ein Ja nur noch mit der Sprechtaste.", "Windows takes {ms} ms to say who makes sound. A yes then only counts with push-to-talk."),
+    "kon.s.a.ton_aus": ("Ein Ja ohne Sprechtaste ist nicht eingeschaltet.", "A yes without push-to-talk is not turned on."),
+    "kon.s.d.zweisprachig": ("die Sprache des Satzes erkannt, zu {prozent} % sicher, in {ms} ms", "recognized the language of the sentence, {prozent} % sure, in {ms} ms"),
+    "kon.s.f.zweisprachig": ("Die Frage nach der Sprache geht nicht, englische Sätze kommen dann auf Deutsch an. Meldung: {grund}", "Asking for the language does not work, sentences in the other language then arrive translated. Message: {grund}"),
+    "kon.s.f.zweisprachig_falsch": ("Ein Satz in der eingestellten Sprache gilt als die andere (Deutsch {de} %, Englisch {en} %).", "A sentence in the language you set counts as the other one (German {de} %, English {en} %)."),
+    "kon.s.a.zweisprachig": ("Nach der Sprache fragt er nur auf der Grafikkarte, und nur, wenn es eingeschaltet ist.", "It asks for the language only on the GPU, and only when that is turned on."),
+    "kon.s.d.kopie": ("Bild mit {b}x{h} Pixeln in {ms} ms, danach in fremden Aufnahmen wieder weg", "picture of {b}x{h} pixels in {ms} ms, gone again from other recordings afterwards"),
+    "kon.s.f.kopie_grund": ("Durch die kopierte Tafel schimmert der Bildschirm, oder ein Teil ist schwarz (Grund: {farbe}).", "The screen shows through the copied board, or part of it is black (ground: {farbe})."),
+    "kon.s.f.kopie_leer": ("Auf dem Bild der Tafel steht nichts.", "The picture of the board is empty."),
+    "kon.s.f.kopie_bleibt": ("Nach dem Kopieren bleibt die Tafel in fremden Aufnahmen zu sehen.", "After copying, the board stays visible in other recordings."),
+    "kon.s.d.entwurf": ("merkt, ob das Feld leer ist (Feld gemerkt in {ms} ms)", "notices whether the field is empty (field remembered in {ms} ms)"),
+    "kon.s.f.entwurf_spur": ("Was eben getippt wurde, lässt sich im Feld nicht wiederfinden (Feld erkannt: {was}). Dann kommen nach dem Tippen mehr Karten als nötig.",
+                             "What was just typed cannot be found again in the field (field recognized: {was}). More cards than needed then appear after typing."),
+    "kon.s.f.entwurf_weg": ("Der Text steht noch da, gilt aber als weg. Ein Klick könnte ihn dann ohne Karte abschicken.", "The text is still there but counts as gone. A click could then send it without a card."),
+    "kon.s.f.entwurf_da": ("Das Feld ist leer, aber er meint, der Text stehe noch da. Dann kommen nach dem Tippen mehr Karten als nötig.", "The field is empty, but the text counts as still there. More cards than needed then appear after typing."),
+    "kon.s.d.stimme": ("{name}, erster Ton nach {s} s", "{name}, first sound after {s} s"),
+    "kon.s.d.ordner": ("lässt sich beschreiben, {gb} GB frei", "can be written to, {gb} GB free"),
+    "kon.s.d.speicher": ("{frei} von {ganz} GB frei, Morph belegt {ich} GB.", "{frei} of {ganz} GB free, Morph uses {ich} GB."),
+    "kon.s.d.claude": ("Claude Code {fassung} gefunden", "Claude Code {fassung} found"),
+    "kon.s.d.claude_kalt": ("Claude Code {fassung} gefunden, startet erst mit dem Auftrag", "Claude Code {fassung} found, starts only with the task"),
+    "kon.s.d.claude_warm": ("Claude Code {fassung}, der nächste steht bereit (gestartet in {ms} ms)", "Claude Code {fassung}, the next one is ready (started in {ms} ms)"),
+    "kon.s.d.ollama": ("Ollama läuft mit {modell}", "Ollama is running with {modell}"),
+    "kon.s.d.mikrofon": ("{name} liefert Ton (Lautstärke {laut}, {s} s gehört). Standard von Windows: {standard}", "{name} delivers sound (level {laut}, {s} s heard). Windows default: {standard}"),
+    "kon.s.d.erkennung": ("{ton} s Ton in {s} s erkannt, zu {prozent} % richtig, {wo}", "{ton} s of sound recognized in {s} s, {prozent} % right, {wo}"),
+    "kon.s.d.bild": ("Bildschirm {nr}: {b}x{h} in {ms} ms", "screen {nr}: {b}x{h} in {ms} ms"),
+    "kon.s.d.sperre": ("auf dem Bild schwarz ({ms} ms)", "black in the picture ({ms} ms)"),
+    "kon.s.d.buehne": ("bereit nach {s} s, fehlt auf dem Bild für Claude und in fremden Aufnahmen", "ready after {s} s, missing from Claude's picture and from other recordings"),
+    "kon.s.d.video": ("in fremden Aufnahmen zu sehen nach {an} ms, wieder weg nach {aus} ms, nie auf dem Bild für Claude", "visible in other recordings after {an} ms, gone again after {aus} ms, never in Claude's picture"),
+    "kon.s.d.tafel": ("steht nach {da} ms, weggewischt nach {weg} ms", "up after {da} ms, wiped after {weg} ms"),
+    "kon.s.d.modell": ("Fassung «{fassung}», {bilder} Bilder je Sekunde, gezeichnet von {karte}.", "Version «{fassung}», {bilder} frames per second, drawn by {karte}."),
+    "kon.s.d.ohne_bewegung": ("Animationen sind in Windows aus, darum dreht es sich nicht.", "Animations are turned off in Windows, so it does not turn."),
+    "kon.s.d.bildablage": ("gerechnet in {ms} ms, ein anderes Programm liest es richtig", "rendered in {ms} ms, another program reads it correctly"),
+    "kon.s.d.zittern": ("wandert höchstens {px} Pixel, erlaubt sind {schwelle}", "drifts {px} pixels at most, {schwelle} are allowed"),
+    "kon.s.d.klick": ("Bildschirm {nr} ({prozent} %): {px} Pixel neben der Mitte", "screen {nr} ({prozent} %): {px} pixels off center"),
+    "kon.s.d.felder": ("Feld mit Namen nach {ms} ms, Passwortfeld erkannt, {n} Bedienelemente in {liste} ms", "field with its name after {ms} ms, password field recognized, {n} controls in {liste} ms"),
+    "kon.s.d.tippen": ("{n} Zeichen mit Umlauten und Umbrüchen in {ms} ms", "{n} characters with umlauts and line breaks in {ms} ms"),
+    "kon.s.d.einfuegen": ("{n} Zeichen in {ms} ms am Stück eingefügt, die Zwischenablage war danach wie vorher", "{n} characters pasted at once in {ms} ms, the clipboard was the same afterwards"),
+    "kon.s.d.ziehen": ("losgelassen am richtigen Ort; greift jemand zur Maus, bricht er mit Escape ab, bevor er loslässt", "dropped in the right place; if someone grabs the mouse, it presses Escape before letting go"),
+    "kon.s.d.stopp": ("Escape kommt an, die Stopp-Taste greift mitten im Ziehen nach {ms} ms", "Escape arrives, the stop key takes effect in the middle of a drag after {ms} ms"),
+    "kon.s.d.aufgeraeumt": ("Testfenster zu, Zwischenablage, Maus und Einstellungen wie vorher", "test window closed, clipboard, mouse and settings as before"),
+    "kon.s.f.haengt": ("Hängt, nach {s} s aufgegeben. Es stand bei: {wo}", "Hangs, given up after {s} s. It was at: {wo}"),
+    "kon.s.f.fenster_gross": ("Das Testfenster nimmt auf Bildschirm {nr} nicht die richtige Grösse an.", "The test window does not take the right size on screen {nr}."),
+    "kon.s.f.nicht_vorn": ("Windows holt das Testfenster nicht nach vorn.", "Windows does not bring the test window to the front."),
+    "kon.s.f.fremd_vorn": ("Ein anderes Fenster ist nach vorn gekommen, darum habe ich nichts mehr angefasst.", "Another window came to the front, so I touched nothing more."),
+    "kon.s.f.stimme": ("{name}: Nach {s} s ist noch kein Ton gekommen.", "{name}: no sound after {s} s."),
+    "kon.s.f.ordner": ("Was ich in den Datenordner schreibe, kommt nicht gleich wieder heraus.", "What I write to the data folder does not come back the same."),
+    "kon.s.f.platte": ("Auf der Festplatte sind nur noch {gb} GB frei.", "Only {gb} GB are free on the disk."),
+    "kon.s.f.speicher": ("Der Speicher ist knapp: {text}", "Memory is low: {text}"),
+    "kon.s.f.claude": ("Claude Code ist auf diesem PC nicht zu finden, Morph soll aber darüber denken.", "Claude Code cannot be found on this PC, but Morph is set to think with it."),
+    "kon.s.f.claude_version": ("Claude Code startet nicht (Code {code}).", "Claude Code does not start (code {code})."),
+    "kon.s.f.vorwaermen": ("Claude Code {fassung} lässt sich nicht im Voraus starten, jeder Auftrag beginnt rund 2 s später. Meldung: {grund}",
+                           "Claude Code {fassung} cannot be started in advance, every task begins about 2 s later. Message: {grund}"),
+    "kon.s.f.mikro_keines": ("Windows kennt kein Mikrofon.", "Windows knows no microphone."),
+    "kon.s.f.mikro_leer": ("{name} liefert gar nichts. Ist das Headset an?", "{name} delivers nothing at all. Is the headset on?"),
+    "kon.s.f.mikro_null": ("{name} liefert nur Stille: stummgeschaltet, oder Windows sperrt es (Einstellungen, Datenschutz, Mikrofon).", "{name} delivers only silence: muted, or blocked by Windows (Settings, Privacy, Microphone)."),
+    "kon.s.f.erkennung": ("Ein klar gesprochener Satz kommt nur zu {prozent} % richtig an ({ton} s Ton in {s} s, {wo}).", "A clearly spoken sentence arrives only {prozent} % right ({ton} s of sound in {s} s, {wo})."),
+    "kon.s.f.bild_gross": ("Bildschirm {nr}: Das Bild hat {ist} statt {soll} Pixel.", "Screen {nr}: the picture has {ist} instead of {soll} pixels."),
+    "kon.s.f.bild_schirm": ("Bildschirm {nr}: Das Foto rechnet mit {b}x{h}, Windows meldet eine andere Fläche. Dann liegen auch Klicks daneben.", "Screen {nr}: the screenshot assumes {b}x{h}, Windows reports a different area. Clicks would miss too."),
+    "kon.s.f.bild_schwarz": ("Bildschirm {nr}: Das Foto ist schwarz.", "Screen {nr}: the screenshot is black."),
+    "kon.s.f.sperre_unsichtbar": ("Das Testfenster ist auf dem Foto nicht zu sehen.", "The test window is not visible in the screenshot."),
+    "kon.s.f.sperre_titel": ("Windows meldet den neuen Fenstertitel nicht.", "Windows does not report the new window title."),
+    "kon.s.f.sperre_liste": ("Ein Titel aus der Sperrliste gilt nicht als gesperrt.", "A title from the block list does not count as blocked."),
+    "kon.s.f.sperre": ("Ein gesperrtes Fenster ist auf dem Bild für Claude nicht schwarz.", "A blocked window is not black in Claude's picture."),
+    "kon.s.f.buehne_laedt": ("Die Bühne startet, wird aber in 20 s nicht fertig.", "The overlay starts but is not ready within 20 s."),
+    "kon.s.f.buehne_tot": ("Die Bühne beendet sich gleich nach dem Start.", "The overlay quits right after starting."),
+    "kon.s.f.buehne_in_aufnahme": ("Zeichnungen sind in fremden Aufnahmen zu sehen, obwohl der Videomodus aus ist.", "Drawings are visible in other recordings although video mode is off."),
+    "kon.s.f.buehne_im_foto": ("Zeichnungen sind auf dem Bild für Claude zu sehen.", "Drawings are visible in Claude's picture."),
+    "kon.s.f.buehne_fremd": ("Morph hält die eigene Bühne für ein fremdes Fenster.", "Morph takes its own overlay for another program's window."),
+    "kon.s.f.video_an": ("Der Videomodus lässt sich nicht einschalten.", "Video mode cannot be turned on."),
+    "kon.s.f.video_leer": ("Der Videomodus ist an, aber fremde Aufnahmen zeigen die Zeichnung auch nach 3 s nicht.", "Video mode is on, but other recordings do not show the drawing even after 3 s."),
+    "kon.s.f.video_im_foto": ("Im Videomodus ist die Zeichnung auch auf dem Bild für Claude zu sehen.", "In video mode the drawing is also visible in Claude's picture."),
+    "kon.s.f.video_foto_aus": ("Ein Foto hat den Videomodus ausgeschaltet: Die Bühne meldete das Ausblenden nicht rechtzeitig.", "A screenshot turned video mode off: the overlay did not confirm hiding in time."),
+    "kon.s.f.video_danach": ("Nach einem Foto bleibt die Zeichnung in fremden Aufnahmen weg.", "After a screenshot the drawing stays missing from other recordings."),
+    "kon.s.f.video_aus": ("Nach dem Ausschalten ist die Zeichnung in fremden Aufnahmen noch zu sehen.", "After turning it off, the drawing is still visible in other recordings."),
+    "kon.s.f.nichts_gezeichnet": ("Die Tafel ist leer geblieben.", "The board stayed empty."),
+    "kon.s.f.tafel": ("Die Tafel erscheint auch nach {s} s nicht.", "The board does not appear even after {s} s."),
+    "kon.s.f.wischen": ("Die Tafel ist {s} s nach dem Wischen noch zu sehen.", "The board is still visible {s} s after wiping."),
+    "kon.s.f.modell_absturz": ("Ein 3D-Modell bringt meine Anzeige zum Stillstand, in jeder Fassung ({grund}).", "A 3D model stops my display, in every version ({grund})."),
+    "kon.s.f.modell_schlicht": ("Ein 3D-Modell bringt meine Anzeige zum Stillstand ({grund}). Einfacher gezeichnet geht es, so mache ich es ab jetzt: Es fehlen die Striche, die auf Wellen und in Rohren mitlaufen, und Aufgeschnittenes steht still.",
+                                "A 3D model stops my display ({grund}). Drawn more simply it works, so that is what I do from now on: the marks that move along shafts and pipes are missing, and models that are cut open stand still."),
+    "kon.s.f.modell_aus": ("Ein 3D-Modell bringt meine Anzeige zum Stillstand, auch einfacher gezeichnet ({grund}). Als Standbild geht es, so mache ich es ab jetzt.",
+                           "A 3D model stops my display, even when drawn more simply ({grund}). As a still picture it works, so that is what I do from now on."),
+    "kon.s.dreid.voll": ("ganz", "full"), "kon.s.dreid.schlicht": ("einfacher", "simpler"), "kon.s.dreid.aus": ("Standbild", "still picture"),
+    "kon.s.f.modell_messen": ("Die Bühne misst nichts: {grund}", "The overlay measures nothing: {grund}"),
+    "kon.s.f.modell_weg": ("Das Modell steht nicht auf der Tafel.", "The model is not on the board."),
+    "kon.s.f.modell_karte": ("Das Modell zeichnet nicht die Grafikkarte, sondern: {karte}", "The model is not drawn by the GPU but by: {karte}"),
+    "kon.s.f.modell_steht": ("Das Modell dreht sich nicht ({karte}).", "The model does not turn ({karte})."),
+    "kon.s.f.modell_langsam": ("Das Modell ruckelt: {bilder} Bilder je Sekunde ({karte}).", "The model stutters: {bilder} frames per second ({karte})."),
+    "kon.s.f.bildablage": ("Ein anderes Programm liest das Bild nicht richtig: {ist} statt {soll}.", "Another program does not read the picture correctly: {ist} instead of {soll}."),
+    "kon.s.f.bildfarbe": ("Das Bild kommt mit falschen Farben an.", "The picture arrives with wrong colors."),
+    "kon.s.f.zittern": ("Die Maus wandert von selbst um {px} Pixel, erlaubt sind {schwelle}. Dann meint Morph, jemand bewege sie, und wartet.", "The mouse drifts by {px} pixels on its own, {schwelle} are allowed. Morph then thinks someone is moving it, and waits."),
+    "kon.s.f.klick_ziel": ("Bildschirm {nr}: Das Ziel ist auf dem Foto nicht zu finden.", "Screen {nr}: the target cannot be found in the screenshot."),
+    "kon.s.f.klick_weg": ("Bildschirm {nr}: Der Klick kam nicht an.", "Screen {nr}: the click did not arrive."),
+    "kon.s.f.klick": ("Bildschirm {nr} ({prozent} %): Der Klick landet {px} Pixel neben der Mitte.", "Screen {nr} ({prozent} %): the click lands {px} pixels off center."),
+    "kon.s.f.fokus": ("Windows nennt das Feld mit dem Fokus nicht richtig (Art: {typ}, mit Namen: {name}).", "Windows does not name the focused field correctly (kind: {typ}, with a name: {name})."),
+    "kon.s.f.knopf": ("Windows nennt den Knopf unter der Maus nicht richtig (Art: {typ}).", "Windows does not name the button under the mouse correctly (kind: {typ})."),
+    "kon.s.f.passwort": ("Ein Passwortfeld wird nicht erkannt.", "A password field is not recognized."),
+    "kon.s.f.elemente": ("Der Knopf fehlt in der Liste der Bedienelemente ({n} gefunden).", "The button is missing from the list of controls ({n} found)."),
+    "kon.s.f.text": ("Im Feld steht etwas anderes: ab Zeichen {ab}, erwartet war {zeichen} ({ist} statt {soll} Zeichen).", "The field contains something else: from character {ab}, expected {zeichen} ({ist} instead of {soll} characters)."),
+    "kon.s.f.zurueckgelegt": ("Nach dem Einfügen kommt der alte Inhalt der Zwischenablage nicht zurück.", "After pasting, the old content of the clipboard does not come back."),
+    "kon.s.f.ziehen": ("Ziehen und Loslassen kommt im Fenster nicht an.", "Dragging and dropping does not arrive in the window."),
+    "kon.s.f.ziehen_weit": ("Beim Ziehen kommen {ist} statt {soll} Pixel Weg an.", "A drag arrives with {ist} instead of {soll} pixels of travel."),
+    "kon.s.f.ziehen_weiter": ("Er zieht weiter, obwohl jemand die Maus bewegt.", "It keeps dragging although someone moves the mouse."),
+    "kon.s.f.ziehen_esc": ("Escape kommt nicht vor dem Loslassen an (Reihenfolge: {folge}).", "Escape does not arrive before letting go (order: {folge})."),
+    "kon.s.f.maustaste": ("Die Maustaste blieb unten.", "The mouse button stayed down."),
+    "kon.s.f.esc": ("Escape kommt nicht an.", "Escape does not arrive."),
+    "kon.s.f.stopptaste": ("Die Stopp-Taste ({taste}) greift nicht innert 1.5 s.", "The stop key ({taste}) does not take effect within 1.5 s."),
+    "kon.s.f.ablage_anders": ("Die Zwischenablage ist nicht genau wie vorher.", "The clipboard is not exactly as before."),
+    "kon.s.f.einstellungen": ("Die Einstellungen haben sich während des Tests geändert.", "The settings changed during the test."),
+    "kon.s.f.noch_offen": ("Noch offen: {was}", "Still open: {was}"),
+    "kon.s.f.bericht": ("Der Bericht lässt sich nirgends speichern.", "The report cannot be saved anywhere."),
+    "kon.s.a.gestoppt": ("Angehalten, bevor das dran war.", "Stopped before it was its turn."),
+    "kon.s.a.zeit": ("Die Zeit war um.", "Time was up."),
+    "kon.s.a.maus": ("Die Maus oder die Sprechtaste war in Gebrauch.", "The mouse or the push-to-talk key was in use."),
+    "kon.s.a.stimme": ("Die Stimme ist gerade aus.", "The voice is off right now."),
+    "kon.s.a.claude": ("Claude Code ist nicht installiert, und eingestellt ist die API.", "Claude Code is not installed, and the API is selected."),
+    "kon.s.a.modell": ("Das Sprachmodell liegt noch nicht auf diesem PC, und dafür lade ich nichts herunter.", "The speech model is not on this PC yet, and I don't download anything for this."),
+    "kon.s.a.ton": ("Die Stimme gibt ihren Ton nicht als Daten her: {grund}", "The voice does not hand over its sound as data: {grund}"),
+    "kon.s.a.verdeckt": ("Unter dem Testfenster liegt ein gesperrtes Fenster (mein Protokoll oder ein Passwort-Programm). Auf dem Bild für Claude ist es absichtlich schwarz, darum lässt sich das hier nicht prüfen. Bitte schliessen und nochmals.",
+                         "Under the test window lies a blocked window (my log or a password program). In Claude's picture it is black on purpose, so this can't be checked here. Please close it and try again."),
+    "kon.s.a.speicher": ("Der Arbeitsspeicher ist zu knapp für eine zweite Bühne.", "Memory is too low for a second overlay."),
+    "kon.s.a.ablage": ("In der Zwischenablage liegt etwas, das ich nicht ganz zurücklegen könnte (Dateien, Excel oder Ähnliches). Das bleibt dort.",
+                       "The clipboard holds something I could not put back completely (files, Excel or similar). It stays there."),
+    "kon.s.a.stopptaste": ("Escape kommt an. Die Stopp-Taste schaltet auf diesem PC etwas um, darum drücke ich sie nicht selbst.", "Escape arrives. The stop key toggles something on this PC, so I don't press it myself."),
+    "kon.s.a.ohne_fenster": ("Ohne das Testfenster geht es nicht, und das ging nicht auf.", "This needs the test window, which did not open."),
+    "kon.s.a.ohne_buehne": ("Ohne die Bühne geht es nicht, und die wurde nicht bereit.", "This needs the overlay, which did not get ready."),
+    "kon.s.a.ohne_augen": ("Ohne Bildschirmfotos geht es nicht.", "This needs screenshots."),
+    "kon.s.a.ohne_werkzeuge": ("Ohne die Werkzeuge geht es nicht.", "This needs the tools."),
+    "kon.s.a.ohne_schreibzeug": ("Ohne die Werkzeuge geht es nicht.", "This needs the tools."),
+    "kon.s.w.fassung": ("Fassung", "Version"), "kon.s.w.windows": ("System", "System"), "kon.s.w.grafik": ("Grafikkarte", "GPU"), "kon.s.w.ram": ("Speicher", "Memory"),
+    "kon.s.w.schirme": ("Bildschirme", "Screens"), "kon.s.w.mikrofon": ("Mikrofon", "Microphone"), "kon.s.w.stimme": ("Stimme", "Voice"), "kon.s.w.erkennung": ("Spracherkennung", "Speech recognition"),
+    "kon.s.w.denkt": ("Denkt über", "Thinks with"), "kon.s.w.einstellungen": ("Einstellungen", "Settings"),
+    "ordner.an": ("Ich lese «{name}» und antworte ab jetzt nur noch daraus.", "I'm reading «{name}» and will answer only from it."),
     "ordner.gelesen": ("«{name}» ist gelesen: {dateien} Dateien, {seiten} Seiten.", "I've read «{name}»: {dateien} files, {seiten} pages."),
     "ordner.leer": ("In «{name}» finde ich keine Dateien, die ich lesen kann.", "I can't find any files in «{name}» that I can read."),
-    "ordner.aus": ("Ordner-Modus ist aus.", "Folder mode is off."), "ordner.war_aus": ("Der Ordner-Modus war nicht an.", "Folder mode was not on."),
-    "ordner.stand": ("Der Ordner-Modus ist an, mit «{name}».", "Folder mode is on, with «{name}»."),
-    "ordner.welcher": ("Welchen Ordner? Sagen Sie «Ordner-Modus» und den Namen.", "Which folder? Say «folder mode» and its name."),
+    "ordner.aus": ("Gut, die Unterlagen sind weggelegt.", "All right, the documents are put away."), "ordner.war_aus": ("Es war kein Ordner offen.", "No folder was open."),
+    "ordner.stand": ("Ich antworte gerade aus «{name}».", "I'm answering from «{name}» right now."),
+    "ordner.welcher": ("Welchen Ordner? Fragen Sie zum Beispiel «Was steht in meinen Unterlagen zu Analysis», oder öffnen Sie ihn und sagen Sie «Lies diesen Ordner».", "Which folder? Ask, for example, «What do my documents say about calculus», or open it and say «Read this folder»."),
     "ordner.nicht_gefunden": ("Einen Ordner «{name}» finde ich nicht. Öffnen Sie ihn im Explorer und sagen Sie «Lies diesen Ordner».", "I can't find a folder «{name}». Open it in Explorer and say «read this folder»."),
     "ordner.mehrere": ("Es gibt mehrere: {namen}. Sagen Sie den übergeordneten Ordner dazu.", "There are several: {namen}. Add the name of the parent folder."),
-    "ordner.lokal": ("Der Ordner-Modus geht nur mit Claude, nicht mit dem lokalen Modell.", "Folder mode only works with Claude, not with the local model."),
+    "ordner.lokal": ("Ihre Unterlagen lese ich nur mit Claude, nicht mit dem lokalen Modell.", "I read your documents only with Claude, not with the local model."),
     "ablauf.schau": ("Ich schaue zu. Machen Sie «{name}» vor. Was wichtig ist, sagen Sie mit gehaltener Sprechtaste dazu, und am Schluss ebenso «Fertig».", "I'm watching. Show me «{name}». Hold the push-to-talk key to tell me what matters, and to say «done» at the end."),
     "ablauf.fertig_wie": ("Zum Aufhören die Sprechtaste halten, oder «{weck}, fertig» sagen.", "To finish, hold the push-to-talk key, or say «{weck}, done»."),
     "ablauf.schild": ("Ich schaue zu: {name} · {n} Schritte · «Fertig» oder «Abbrechen»", "Watching: {name} · {n} steps · «Done» or «Cancel»"),
@@ -284,7 +657,7 @@ TEXTE: dict[str, tuple[str, str]] = {
     "gewohnheit.dazu": ("Das merke ich mir für immer.", "I'll remember that for good."), "gewohnheit.voll": ("Mehr kann ich mir nicht merken, zuerst etwas vergessen.", "I can't remember more, forget something first."),
     "gewohnheit.liste": ("Das habe ich mir für immer gemerkt: {liste}", "This is what I remember for good: {liste}"), "gewohnheit.keine": ("Noch nichts. Sagen Sie «Ab jetzt immer» und was ich anders machen soll.", "Nothing yet. Say «from now on always» and what I should do."),
     "gewohnheit.weg": ("Vergessen: {was}", "Forgotten: {was}"), "gewohnheit.unklar": ("Welche? Sagen Sie «Vergiss die Gewohnheit» und die Nummer.", "Which one? Say «forget the habit» and its number."),
-    "persistent.schild": ("bleibt dran · Anlauf {nr}", "keeps going · round {nr}"),
+    "persistent.schild": ("bleibt dran · Durchgang {nr}", "keeps going · pass {nr}"),
     "persistent.an": ("Persistent-Modus ist an. Was Sie mit der Sprechtaste sagen oder tippen, mache ich, bis es erledigt ist, ohne Grenze für Zeit und Kosten. Senden und Löschen zeige ich weiterhin zuerst, wo Windows mir den Knopf nennt. Zuhören ohne Taste ist etwas anderes, das heisst «Hör immer zu».",
                       "Persistent mode is on. Whatever you say with push-to-talk or type, I keep at until it is done, with no limit on time or cost. Sending and deleting I still show you first, wherever Windows tells me what a button does. Listening without the key is a different setting: «always listen»."),
     "persistent.aus": ("Persistent-Modus ist aus.", "Persistent mode is off."),
@@ -347,21 +720,36 @@ TEXTE: dict[str, tuple[str, str]] = {
     "tafel.frei": ("Die nächste Tafel kommt dorthin, wo Platz ist.", "The next board goes where there is room."),
     "tafel.mass": ("So gross bleibt die Tafel.", "The board stays that size."),
     "tafel.mass_naechste": ("Die nächste Tafel bekommt diese Grösse.", "The next board gets that size."),
+    "farbe.statt": ("«{wort}» hat die Tafel nicht, ich nehme {farbe}.", "The board has no «{wort}», I am using {farbe}."),
+    "farbe.rot": ("Rot", "red"), "farbe.blau": ("Blau", "blue"), "farbe.gelb": ("Gelb", "yellow"), "farbe.mint": ("Grün", "green"), "farbe.weiss": ("Weiss", "white"),
     "tafel.oben_links": ("oben links", "at the top left"), "tafel.oben": ("oben", "at the top"), "tafel.oben_rechts": ("oben rechts", "at the top right"),
     "tafel.links": ("links", "on the left"), "tafel.mitte": ("in der Mitte", "in the middle"), "tafel.rechts": ("rechts", "on the right"),
+    "tafel.umgezogen": ("Da ist sie.", "There it is."), "tafel.schon_dort": ("Da steht sie schon.", "It is already there."),
+    "tafel.keine": ("Es steht gerade keine Tafel da.", "There is no board up right now."), "tafel.ein_schirm": ("Diesen Bildschirm finde ich nicht.", "I can't find that screen."),
     "tafel.unten_links": ("unten links", "at the bottom left"), "tafel.unten": ("unten", "at the bottom"), "tafel.unten_rechts": ("unten rechts", "at the bottom right"),
     "zettel.an": ("Hier ist Ihr Merkzettel.", "Here are your notes."),
     "zettel.keiner": ("Sie haben keinen Merkzettel.", "You have no notes."),
-    "dauer.los": ("Ich bleibe dran, bis es erledigt ist. Bewegen Sie die Maus, warte ich kurz.", "I'll stay on it until it's done. If you move the mouse, I wait a moment."),
+    "zettel.haken": ("Abgehakt: {was}", "Checked off: {was}"),
+    "zettel.offen": ("Wieder offen: {was}", "Open again: {was}"),
+    "zettel.streiche": ("Gestrichen: {was}. «Hol das zurück» bringt es wieder.", "Crossed out: {was}. «Bring that back» restores it."),
+    "zettel.zurueck": ("Wieder da: {was}", "Back again: {was}"),
+    "zettel.schritte_gleich": ("Sobald ich mehrere Schritte habe, stehen sie auf dem Merkzettel.", "As soon as I have several steps, they will be on a note."),
+    "zettel.schritte_keine": ("Gerade arbeite ich an nichts mit mehreren Schritten.", "I'm not working on anything with several steps right now."),
+    "lang.los": ("Das dauert etwas, {n} Schritte. Zuerst: {was}.", "This will take a while, {n} steps. First: {was}."),
+    "lang.laenger": ("Das dauert länger, ich bleibe dran.", "This takes longer, I'll keep at it."),
+    "lang.soll_ich": ("Es ist noch nicht alles fertig. Soll ich dranbleiben?", "It isn't all done yet. Shall I keep at it?"),
+    "lang.weiter_geht": ("Mit «Bleib dran» mache ich weiter.", "Say «keep at it» and I'll go on."),
+    "lang.woran": ("Gerade läuft nichts, woran ich bleiben könnte. Sagen Sie mir einfach, was am Ende da sein soll.", "There is nothing running that I could keep at. Just tell me what should be done at the end."),
+    "lang.frage": ("Eine Frage nebenbei: {frage} Ich nehme sonst: {vorauswahl}.", "A quick question: {frage} Otherwise I'll go with: {vorauswahl}."),
+    "blase.bleib": ("Ich bleibe dran.", "I'll keep at it."),
     "dauer.weiter": ("Ich mache dort weiter, wo ich war.", "Picking up where I left off."),
     "dauer.was": ("Was soll ich lange machen? Sagen Sie «Langer Auftrag» und dann, was am Ende da sein soll.", "What should I work on? Say «long task» and then what should be done at the end."),
     "dauer.lokal": ("Lange Aufträge gehen nur mit Claude, nicht mit dem lokalen Modell.", "Long tasks only work with Claude, not with the local model."),
     "dauer.keiner": ("Es gibt keinen angehaltenen langen Auftrag.", "There is no paused long task."),
-    "dauer.angehalten": ("Angehalten. Mit «langer Auftrag weiter» mache ich weiter.", "Paused. Say «continue the long task» and I'll go on."),
-    "dauer.stelle": ("Ich komme nicht weiter, {n} Durchgänge brachten nichts Neues.", "I'm stuck, {n} rounds brought nothing new."),
+    "dauer.stelle": ("Ich komme nicht weiter, {n} Durchgänge brachten nichts Neues.", "I'm stuck, {n} passes brought nothing new."),
     "dauer.zeit": ("Die Zeit für einen langen Auftrag ist um, {n} Minuten.", "Time is up for a long task, {n} minutes."),
     "dauer.kosten": ("Die Kostengrenze für einen langen Auftrag ist erreicht, {n} Dollar.", "The cost limit for a long task is reached, {n} dollars."),
-    "dauer.durchgaenge": ("Nach {n} Durchgängen ist Schluss.", "I stop after {n} rounds."),
+    "dauer.durchgaenge": ("Nach {n} Durchgängen ist Schluss.", "I stop after {n} passes."),
     "dauer.offen": ("Offen sind noch {n} Schritte.", "{n} steps are still open."),
     "dauer.offen_eins": ("Offen ist noch ein Schritt.", "One step is still open."),
     "dauer.weiter_geht": ("Mit «langer Auftrag weiter» mache ich weiter.", "Say «continue the long task» and I'll go on."),
@@ -370,6 +758,7 @@ TEXTE: dict[str, tuple[str, str]] = {
     "dauer.wartet_eins": ("Auf Sie wartet noch: {was}.", "Waiting for you: {was}."),
     "video.start": ("Videomodus an: Ich bin stumm, die Sprechblase zeigt alles. Videomodus aus bringt die Stimme zurück.",
                     "Video mode is on: I'm muted, the speech bubble shows everything. Video mode off brings my voice back."),
+    "aussehen.dunkel": ("Jetzt dunkel.", "Dark now."), "aussehen.hell": ("Jetzt hell.", "Light now."), "aussehen.klassisch": ("Die klassische Tafel.", "The classic board."),
     "sprache.en": ("Ab jetzt spreche ich Englisch.", "From now on I speak English."),
     "sprache.de": ("Ab jetzt spreche ich Deutsch.", "From now on I speak German."),
     # -- Schwarm (aus dem Hauptprogramm) --------------------------------------------------------------------------------
@@ -377,6 +766,7 @@ TEXTE: dict[str, tuple[str, str]] = {
                     "What should the helpers do? For example: Swarm, compare the prices of a monitor on two shopping sites."),
     "schwarm.keine_fenster": ("Es sind keine Helferfenster offen.", "No helper windows are open."),
     "schwarm.fenster_zu": ("Die Helferfenster sind zu.", "The helper windows are closed."),
+    "schwarm.nimmt_abo": ("Für die API fehlt der Schlüssel, darum arbeiten die Helfer mit Ihrem Abo.", "There is no API key, so the helpers work on your subscription."),
     "schwarm.kein_schluessel": ("Für den Schwarm über die API fehlt der Schlüssel. Die Anleitung steht im Fenster. Ohne Schlüssel geht: "
                                 "Schwarm übers Abo.",
                                 "The API key for the swarm is missing. The instructions are in the window. Without a key: "
@@ -414,7 +804,7 @@ TEXTE: dict[str, tuple[str, str]] = {
     "nur_taste.schliessen": ("Fenster schliesse ich nur mit gehaltener Sprechtaste oder getippt, nicht über {weck}.",
                              "I only close windows with the push-to-talk key held or typed, not through {weck}."),
     "nur_taste.chat": ("Das mit dem Chat geht nur mit gehaltener Sprechtaste oder getippt, nicht über {weck}.",
-                       "Connecting to a chat or talking to it only works with push-to-talk or typed, not with {weck}."),
+                       "Connecting to a chat or talking to it only works with the push-to-talk key held or typed, not through {weck}."),
     "nur_taste.beenden": ("Alles beenden geht nur mit gehaltener Sprechtaste, getippt oder im Menü, nicht über {weck}.",
                           "Quitting everything only works with the push-to-talk key held, typed, or in the menu, not through {weck}."),
     "claude.api": ("Achtung, Claude hat auf die bezahlte API umgestellt. Ab dem nächsten Auftrag kostet es Guthaben.",
@@ -431,12 +821,12 @@ TEXTE: dict[str, tuple[str, str]] = {
     "runden.etwa": ("etwa {n}", "about {n}"),
     "schwarm.start_abo": ("Der Schwarm startet mit bis zu {n} Helfern über Ihr Abo, das zählt zum Kontingent und kostet kein Guthaben. "
                           "Jeder Helfer startet Claude Code, das dauert ein paar Sekunden.",
-                          "The swarm starts with up to {n} helpers through your subscription, that counts toward its usage limits "
+                          "The swarm starts with up to {n} helpers through your subscription, that counts toward your quota "
                           "and costs no credits. Each helper starts Claude Code, that takes a few seconds."),
     "schwarm.start_abo_mit": ("Der Schwarm startet mit bis zu {n} Helfern mit {name} über Ihr Abo, das zählt zum Kontingent und kostet "
                               "kein Guthaben. Jeder Helfer startet Claude Code, das dauert ein paar Sekunden.",
-                              "The swarm starts with up to {n} helpers with {name} through your subscription, that counts toward its "
-                              "usage limits and costs no credits. Each helper starts Claude Code, that takes a few seconds."),
+                              "The swarm starts with up to {n} helpers with {name} through your subscription, that counts toward your "
+                              "quota and costs no credits. Each helper starts Claude Code, that takes a few seconds."),
     "schwarm.start_gemini": ("Der Schwarm startet mit bis zu {n} Helfern über die Gemini-API, das kostet Guthaben, geschätzt höchstens "
                              "{max}.",
                              "The swarm starts with up to {n} helpers through the Gemini API, that costs credits, an estimated {max} "
@@ -492,16 +882,16 @@ TEXTE: dict[str, tuple[str, str]] = {
     "schwarm.gemini_nicht": ("Gemini ist hier nicht eingerichtet.", "Gemini isn't set up here."),
     "schwarm.gemini_paket": ("Für Gemini fehlt das Paket am PC. Einmal: uv sync --extra gemini.",
                              "The Gemini package is missing on this PC. Once: uv sync --extra gemini."),
-    "schwarm.gemini_start": ("Gemini lässt sich nicht starten: {grund}. Schlüssel: uv run dirigent schluessel gemini.",
-                             "Gemini can't be started: {grund}. Key: uv run dirigent schluessel gemini."),
+    "schwarm.gemini_start": ("Gemini lässt sich nicht starten: {grund}. Schlüssel: uv run morph schluessel gemini.",
+                             "Gemini can't be started: {grund}. Key: uv run morph schluessel gemini."),
     "schwarm.gemini_lehnt": ("Das lehnt Gemini ab.", "Gemini declines that."),
     "schwarm.playwright": ("Für den Schwarm fehlt Playwright am PC. Einmal: uv sync, dann uv run playwright install chromium.",
                            "Playwright is missing on this PC for the swarm. Once: uv sync, then uv run playwright install chromium."),
     "schwarm.chromium": ("Chromium fehlt am PC. Einmal: uv run playwright install chromium.",
                          "Chromium is missing on this PC. Once: uv run playwright install chromium."),
     "schwarm.browser": ("Das Browserfenster ging nicht auf: {grund}", "The browser window didn't open: {grund}"),
-    "schwarm.api_schluessel": ("Für den Schwarm über die API fehlt der Schlüssel: uv run dirigent schluessel anthropic.",
-                               "The API key for the swarm is missing: uv run dirigent schluessel anthropic."),
+    "schwarm.api_schluessel": ("Für den Schwarm über die API fehlt der Schlüssel: uv run morph schluessel anthropic.",
+                               "The API key for the swarm is missing: uv run morph schluessel anthropic."),
     "schwarm.zu_lang": ("Die Antwort wurde zu lang, abgebrochen.", "The answer got too long, stopped."),
     "chip.denkt": ("denkt nach", "thinking"),
     "chip.wartet": ("wartet auf Ihre Freigabe", "waiting for your approval"),
@@ -520,24 +910,67 @@ TEXTE: dict[str, tuple[str, str]] = {
                       "Tap {taste} twice: send. Escape: discard. Or hold {taste} and say «send»."),
     "karte.bereit": ("Entwurf bereit: {aktion}. Zweimal {taste} tippen schickt ab, Escape verwirft.",
                      "Draft ready: {aktion}. Tap {taste} twice to send, Escape discards."),
+    "karte.hinweis_leicht": ("{taste} halten und «Ja» sagen, oder zweimal kurz tippen: zustimmen. Escape: verwerfen.",
+                             "Hold {taste} and say «yes», or tap it twice: approve. Escape: discard."),
+    "karte.hinweis_name": ("Ohne Taste geht auch «{weck}, mach es trotzdem».", "Without the key, «{weck}, do it anyway» works too."),
+    "karte.ton": ("Da läuft etwas in {programm}. Bitte dafür kurz {taste} halten.", "Something is playing in {programm}. Please hold {taste} for that."),
+    "karte.ton_unklar": ("Ich weiss nicht, ob am PC gerade etwas läuft. Bitte dafür kurz {taste} halten.", "I can't tell whether something is playing on the PC. Please hold {taste} for that."),
+    "karte.angehalten": ("Angehalten. «Ja» sagen: weitermachen. «Nein» sagen oder Escape: verwerfen.", "Paused. Say «yes»: go on. Say «no» or Escape: discard."),
+    "karte.nicht_verstanden_leicht": ("Nicht verstanden. Soll ich?", "I didn't catch that. Shall I?"),
+    "karte.fast_leicht": ("Soll ich? Ich brauche ein klares Wort dazu.", "Shall I? I need a clear word on that."),
+    # Zu hören statt des Satzes auf der Karte: Drückt der Nutzer die Taste, bevor er fertig ist, steht das letzte Wort am Anfang der Aufnahme, und
+    # "abschicken" oder "löschen" wäre dort ein Ja
+    "karte.sage.abschicken": ("Soll das so hinausgehen?", "Is it fine to send like this?"), "karte.sage.loeschen": ("Soll das wirklich weg?", "Shall I really delete this?"),
     "karte.verworfen": ("Verworfen.", "Discarded."),
     "karte.halten": ("Dafür {taste} halten, oder zweimal kurz tippen.", "For that, hold {taste}, or tap it twice."),
     "karte.nicht_verstanden": ("Nicht verstanden. Zweimal {taste} tippen schickt ab, Escape verwirft.",
                                "I didn't catch that. Tap {taste} twice to send, Escape discards."),
     "karte.fast": ("Zum Abschicken «ja, mach» sagen, oder zweimal {taste} tippen.", "To send it, say «send it», or tap {taste} twice."),
     "karte.ich_warte": ("Ich warte.", "I'll wait."),
+    "karte.rest": ("Noch {n} Zeichen, hier nicht zu sehen", "{n} more characters not shown here"),
     "karte.verfallen": ("Entwurf verfallen.", "Draft expired."),
     "karte.wird_ausgefuehrt": ("wird ausgeführt: {aktion}", "running: {aktion}"),
     "karte.taste_bricht_ab": ("Escape oder Sprechtaste bricht ab", "Escape or push-to-talk cancels"),
     "karte.abgebrochen": ("Abgebrochen.", "Cancelled."),
-    "karte.countdown": ("wird ausgeführt in {s} s: {aktion}", "runs in {s} s: {aktion}"),
+    # Der Satz oben auf der Karte (kartensatz): eine Frage, wenn sie wartet, sonst, was gleich geschieht
+    "karte.frage.klick_auf": ("Soll ich auf «{name}» klicken?", "Shall I click «{name}» for you?"), "karte.gleich.klick_auf": ("Ich klicke gleich auf «{name}»", "About to click «{name}»"),
+    "karte.frage.klick": ("Soll ich hier klicken?", "Shall I click here?"), "karte.gleich.klick": ("Ich klicke gleich hier", "About to click here"),
+    "karte.frage.abschicken": ("Soll ich das abschicken?", "Shall I send this?"), "karte.gleich.abschicken": ("Ich schicke das gleich ab", "About to send this"),
+    "karte.frage.loeschen": ("Soll ich das löschen?", "Shall I delete this?"), "karte.gleich.loeschen": ("Ich lösche das gleich", "About to delete this"),
+    "karte.frage.terminal": ("Soll ich das im Terminal ausführen?", "Shall I run this in the terminal?"), "karte.gleich.terminal": ("Ich führe das gleich im Terminal aus", "About to run this in the terminal"),
+    "karte.frage.starten": ("Soll ich dieses Programm starten?", "Shall I start this program?"), "karte.gleich.starten": ("Ich starte gleich dieses Programm", "About to start this program"),
+    "karte.frage.tippen": ("Soll ich das eintippen?", "Shall I type this?"), "karte.gleich.tippen": ("Ich tippe das gleich ein", "About to type this"),
+    "karte.frage.taste": ("Soll ich diese Taste drücken?", "Shall I press this key?"), "karte.gleich.taste": ("Ich drücke gleich diese Taste", "About to press this key"),
+    "karte.frage.ziehen": ("Soll ich das verschieben?", "Shall I move this?"), "karte.gleich.ziehen": ("Ich verschiebe das gleich", "About to move this"),
+    "karte.frage.ablegen": ("Soll ich das hier ablegen?", "Shall I drop it here?"), "karte.gleich.ablegen": ("Ich lege das gleich hier ab", "About to drop it here"),
+    "karte.frage.oeffnen": ("Soll ich das öffnen?", "Shall I open this?"), "karte.gleich.oeffnen": ("Ich öffne das gleich", "About to open this"),
+    "karte.frage.seite": ("Soll ich diese Seite öffnen?", "Shall I open this page?"), "karte.gleich.seite": ("Ich öffne gleich diese Seite", "About to open this page"),
+    "karte.frage.bild": ("Soll ich dieses Bild einfügen?", "Shall I paste this picture?"), "karte.gleich.bild": ("Ich füge gleich dieses Bild ein", "About to paste this picture"),
+    "karte.gleich": ("Gleich: {aktion}", "Next: {aktion}"),
+    "befehl.loescht": ("Das löscht oder überschreibt etwas, beendet etwas oder ändert Windows.", "This deletes, overwrites or ends something, or changes Windows."),
+    "befehl.push": ("Das geht hinaus ins Netz.", "This goes out to the internet."),
+    "befehl.push_was": ("Hinaus gehen {n} Commits nach {wohin}:", "{n} commits go out to {wohin}:"),
+    "befehl.push_nichts": ("Hier gibt es nichts, was nicht schon auf {wohin} ist.", "There is nothing here that isn't already on {wohin}."),
+    "befehl.push_unklar": ("Welche Commits hinausgehen, weiss ich nicht.", "I don't know which commits go out."),
+    "befehl.push_dazu": ("Dazu kommt, was der Commit in dieser Folge festhält.", "Plus what the commit in this list records."),
+    "befehl.hinaus": ("Das schickt etwas hinaus ins Netz.", "This sends something out to the internet."),
+    "befehl.admin": ("Dieses Terminal hat Administratorrechte.", "This terminal has administrator rights."),
+    "befehl.geladen": ("Das führt etwas aus, das aus dem Netz kommt.", "This runs something that comes from the internet."),
+    "befehl.geheim": ("Darin steckt vielleicht ein Schlüssel oder ein Passwort.", "This may contain a key or a password."),
+    "karte.unklar": ("Windows nennt diesen Knopf nicht. Vielleicht schickt er den Text ab.", "Windows doesn't name this button. It might send the text."),
+    "karte.getippt": ("Getippt habe ich:", "I typed:"),
+    "karte.eingefuegt": ("(aus der Zwischenablage eingefügt)", "(pasted from the clipboard)"),
     "karte.hoert_zu": ("Ich warte, Sie sprechen gerade", "I am waiting, you are speaking"),
-    "karte.countdown_hinweis": ("Escape, Sprechtaste, «nein» oder «warte» hält an", "Escape, push-to-talk, «no» or «wait» stops it"),
+    "karte.countdown_hinweis": ("Sie müssen nichts tun. «Nein», Escape oder Sprechtaste hält an.", "You don't have to do anything. «No», Escape or push-to-talk stops it."),
     "karte.sprechtaste": ("die Sprechtaste", "the push-to-talk key"),
     # Was auf der Karte als Aktion steht (werkzeuge._tor); übersetzt mit uebersetze
     "aktion.klick": ("Klick", "Click"),
+    "aktion.terminal": ("Im Terminal ausführen", "Running in the terminal"),
     "aktion.tippen": ("Tippen", "Typing"),
     "aktion.taste": ("Taste", "Key"),
+    "aktion.abschicken": ("Abschicken", "Sending"),
+    "aktion.loeschen": ("Löschen", "Deleting"),
+    "aktion.starten": ("Programm starten", "Starting a program"),
     "aktion.maus": ("Maus", "Mouse"),
     "aktion.rollen": ("Rollen", "Scrolling"),
     "aktion.ziehen": ("Ziehen", "Dragging"),
@@ -548,6 +981,7 @@ TEXTE: dict[str, tuple[str, str]] = {
     "aktion.anordnen": ("Anordnen", "Arranging"),
     "aktion.bild": ("Bild einfügen", "Pasting a picture"),
     "aktion.bild_inhalt": ("Bild {b} x {h} Pixel mit Strg+V", "Picture {b} x {h} pixels with Ctrl+V"),
+    "aktion.schirmbild_inhalt": ("Ausschnitt vom Bildschirm, {b} x {h} Pixel, mit Strg+V", "Part of the screen, {b} x {h} pixels, with Ctrl+V"),
     # Gründe des Pförtners auf der Karte (pfoertner.py); übersetzt mit uebersetze
     "grund.zusatztaste": ("Klick mit Zusatztaste {taste}", "Click with modifier key {taste}"),
     "grund.verschiebt": ("verschiebt Dateien", "moves files"),
@@ -563,12 +997,17 @@ TEXTE: dict[str, tuple[str, str]] = {
     "grund.tab_folge": ("Tab in einer Tastenfolge wechselt das Feld", "Tab in a key sequence moves to another field"),
     "grund.kuerzel": ("Tastenkürzel {kuerzel} ({was})", "Shortcut {kuerzel} ({was})"),
     "grund.loescht": ("löscht Dateien", "deletes files"),
+    "grund.schirmbild": ("fügt ein Bild vom Bildschirm ein", "pastes a picture of the screen"),
     "grund.alt_f4": ("Alt+F4 auf dem Desktop öffnet Herunterfahren", "Alt+F4 on the desktop opens Shut down"),
     "grund.kuerzel_terminal": ("Tastenkürzel {kuerzel} im Terminal", "Shortcut {kuerzel} in the terminal"),
     "grund.strg_enter": ("Strg+Enter sendet oft", "Ctrl+Enter often sends"),
     "grund.was_liegt": ("Windows sagt nicht, was hier liegt", "Windows doesn't say what is here"),
     "grund.knopf": ("Knopf '{name}' ({wort})", "Button '{name}' ({wort})"),
     "grund.knopf_chat": ("Knopf ohne lesbaren Namen in einem Chat-Programm", "Button without a readable name in a chat program"),
+    "grund.gezogen": ("Text ins Terminal gezogen", "text dragged into the terminal"),
+    "grund.steuerzeichen": ("Steuerzeichen im Terminal", "control characters in the terminal"),
+    "grund.rechtsklick": ("Rechtsklick im Terminal fügt die Zwischenablage ein", "A right click in the terminal pastes the clipboard"),
+    "grund.erweiterung": ("installiert eine Erweiterung ({name})", "installs an extension ({name})"),
     "grund.lange_adresse": ("lange Adresse, darin könnten Daten stecken", "long address, it might contain data"),
     "grund.adresse_zusaetze": ("{host} mit Zusätzen in der Adresse, darin könnten Daten stecken",
                                "{host} with extras in the address, they might contain data"),
@@ -589,14 +1028,14 @@ TEXTE: dict[str, tuple[str, str]] = {
     "je.auftrag": ("Auftrag", "task"),
     "je.tag": ("Tag", "day"),
     "je.monat": ("Monat", "month"),
-    "hirn.kein_schluessel": ("Für die API fehlt der Schlüssel. Einmal: uv run dirigent schluessel anthropic.",
-                             "The API key is missing. Once: uv run dirigent schluessel anthropic."),
+    "hirn.kein_schluessel": ("Für die API fehlt der Schlüssel. Einmal: uv run morph schluessel anthropic.",
+                             "The API key is missing. Once: uv run morph schluessel anthropic."),
     "hirn.video": ("Der Videomodus ist aus, weil die Figur sich nicht rechtzeitig für das Bild ausblendete. Bitte nochmals.",
                    "Video mode is off, because the figure didn't hide in time for the screenshot. Please try again."),
-    "hirn.schluessel_falsch": ("Der API-Schlüssel wird nicht angenommen. Neu eingeben: Dirigent ausschalten, dann im Menü "
-                               "Einrichten oder in PowerShell uv run dirigent einrichten api.",
-                               "The API key is not accepted. To enter it again: switch Dirigent off, then use Set up in the tray menu, "
-                               "or uv run dirigent setup api in PowerShell."),
+    "hirn.schluessel_falsch": ("Der API-Schlüssel wird nicht angenommen. Neu eingeben: Morph ausschalten, dann im Menü "
+                               "Einrichten oder in PowerShell uv run morph einrichten api.",
+                               "The API key is not accepted. To enter it again: switch Morph off, then use Set up in the tray menu, "
+                               "or uv run morph setup api in PowerShell."),
     "lokal.aus": ("Ollama läuft nicht. Installieren: winget install Ollama.Ollama, dann: ollama pull {modell}",
                   "Ollama is not running. Install it: winget install Ollama.Ollama, then: ollama pull {modell}"),
     "lokal.modell_fehlt": ("Das Modell fehlt. In PowerShell: ollama pull {modell}", "The model is missing. In PowerShell: ollama pull {modell}"),
@@ -623,7 +1062,7 @@ TEXTE: dict[str, tuple[str, str]] = {
                      "I stopped after {n} actions, because a task may have at most that many. Tell me how to go on."),
     "abo.zeit": ("Ich habe nach {dauer} aufgehört, weil ein Auftrag auf dem Abo nicht länger dauern darf. Ihre Bedenkzeit bei Karten "
                  "zählt nicht mit.",
-                 "I stopped after {dauer}, because a task on the subscription may not take longer. Your time on draft cards "
+                 "I stopped after {dauer}, because a task on the subscription may not take longer. Your time on cards "
                  "doesn't count."),
     "abo.minuten": ("{n} Minuten", "{n} minutes"),
     "abo.sekunden": ("{n} Sekunden", "{n} seconds"),
@@ -637,17 +1076,11 @@ TEXTE: dict[str, tuple[str, str]] = {
     "abo.schritte": ("Ich habe aufgehört, weil Claude Code zu viele Schritte gebraucht hat.",
                      "I stopped, because Claude Code needed too many steps."),
     "abo.kontingent": ("Das Abo-Kontingent ist gerade aufgebraucht. Warten Sie, oder sagen Sie «Schalte auf API», das kostet Guthaben.",
-                       "The subscription's usage limit is used up right now. Wait, or say «Switch to the API», which costs credits."),
+                       "Your quota is used up right now. Wait, or say «Switch to the API», which costs credits."),
     "abo.konto_abgemeldet": ("Claude Code ist mit diesem Konto nicht angemeldet: {grund}",
                              "Claude Code is not logged in with this account: {grund}"),
     "abo.meldet": ("Claude Code meldet: {grund}", "Claude Code reports: {grund}"),
     "abo.ohne_text": ("Fehler ohne Text", "error without text"),
-    "lokal.json": ("Das lokale Modell hat zweimal kein gültiges JSON geliefert.", "The local model returned invalid JSON twice."),
-    "lokal.langsam": ("Das lokale Modell {modell} antwortet zu langsam, über {s} Sekunden. Vermutlich passt es nicht ganz in die "
-                      "Grafikkarte. Kleiner: ollama pull qwen2.5vl:3b, und in einstellungen.toml lokal_modell auf qwen2.5vl:3b.",
-                      "The local model {modell} answers too slowly, over {s} seconds. It probably doesn't fit into the graphics "
-                      "card. Smaller: ollama pull qwen2.5vl:3b, and set lokal_modell to qwen2.5vl:3b in einstellungen.toml."),
-    "lokal.modell_fehlt": ("Das Modell fehlt. In PowerShell: ollama pull {modell}", "The model is missing. In PowerShell: ollama pull {modell}"),
     # -- Programme öffnen (apps.py) ---------------------------------------------------------------------------------------
     "apps.nicht_gefunden": ("'{name}' nicht gefunden. Ähnlich: {aehnlich}. Sonst über das Startmenü.",
                             "'{name}' not found. Similar: {aehnlich}. Otherwise use the Start menu."),
@@ -683,6 +1116,7 @@ TEXTE: dict[str, tuple[str, str]] = {
     "menue.konto": ("Konto", "Account"),
     "menue.zuhoeren": ("Zuhören", "Listening"),
     "menue.video": ("Video", "Video"),
+    "menue.aussehen": ("Aussehen", "Look"), "menue.dunkel": ("Dunkel", "Dark"), "menue.hell": ("Hell", "Light"), "menue.klassisch": ("Klassische Tafel", "Classic board"),
     "menue.bildschirm": ("Bildschirm", "Screen"),
     "menue.schirm_maus": ("Wo die Maus ist", "Where the mouse is"),
     "menue.schirm_links": ("Linker Bildschirm", "Left screen"),
@@ -707,20 +1141,21 @@ TEXTE: dict[str, tuple[str, str]] = {
     "menue.eintippen": ("Eintippen …", "Type a task …"),
     "menue.protokoll": ("Protokoll zeigen", "Show log"),
     "menue.bericht": ("Bericht (letzte 3 Aufträge)", "Report (last 3 tasks)"),
+    "menue.pruefdich": ("Prüf dich (rund eine Minute)", "Check yourself (about a minute)"),
     "menue.debug": ("Debug-Modus", "Debug mode"),
     "menue.holen": ("Neue Fassung holen", "Get new version"),
     "menue.autostart": ("Mit Windows starten", "Start with Windows"),
     "menue.beenden": ("Beenden", "Quit"),
-    "app.eintippen_frage": ("Auftrag oder 'abschicken' / 'verwerfen':", "Task, or 'send' / 'discard':"),
+    "app.eintippen_frage": ("Auftrag oder 'ja' / 'nein' zur Karte:", "Task, or 'yes' / 'no' to a card:"),
     "app.laeuft_nicht": ("Er läuft nicht. Zuerst: Starten.", "It isn't running. First: Start."),
-    "app.abgestuerzt": ("Dirigent abgestürzt", "Dirigent crashed"),
-    "app.zustand.ruht": ("Dirigent: bereit", "Dirigent: ready"),
-    "app.zustand.denkt": ("Dirigent: arbeitet", "Dirigent: working"),
-    "app.zustand.karte": ("Dirigent: wartet auf Freigabe", "Dirigent: waiting for approval"),
-    "app.zustand.fehler": ("Dirigent: Fehler", "Dirigent: error"),
-    "app.zustand.gestoppt": ("Dirigent: angehalten", "Dirigent: stopped"),
-    "app.zustand.aus": ("Dirigent: aus", "Dirigent: off"),
-    "app.zustand.hoert": ("Dirigent: hört zu", "Dirigent: listening"),
+    "app.abgestuerzt": ("Morph abgestürzt", "Morph crashed"),
+    "app.zustand.ruht": ("Morph: bereit", "Morph: ready"),
+    "app.zustand.denkt": ("Morph: arbeitet", "Morph: working"),
+    "app.zustand.karte": ("Morph: wartet auf Freigabe", "Morph: waiting for approval"),
+    "app.zustand.fehler": ("Morph: Fehler", "Morph: error"),
+    "app.zustand.gestoppt": ("Morph: angehalten", "Morph: stopped"),
+    "app.zustand.aus": ("Morph: aus", "Morph: off"),
+    "app.zustand.hoert": ("Morph: hört zu", "Morph: listening"),
     "menue.einrichten": ("Einrichten …", "Set up …"),
     # -- Sätze anderer Module, die in der Konsole stehen (über uebersetze) ----------------------------------------------
     "ohr.gpu": ("{modell} auf der Grafikkarte", "{modell} on the GPU"),
@@ -731,12 +1166,44 @@ TEXTE: dict[str, tuple[str, str]] = {
     "ohr.gpu_geht_nicht": ("Grafikkarte geht nicht ({grund}), nehme den Prozessor", "The GPU does not work ({grund}), using the CPU"),
     "ohr.stille": ("Taste {dauer} s gehalten, aber das Mikrofon lieferte nur Stille (Spitze {spitze}). Ist das Headset an, und dürfen "
                    "Desktop-Apps ans Mikrofon (Windows-Einstellungen, Datenschutz und Sicherheit, Mikrofon)? "
-                   "Prüfen: uv run dirigent pruefen mikrofon",
+                   "Prüfen: uv run morph pruefen mikrofon",
                    "Key held for {dauer} s, but the microphone delivered only silence (peak {spitze}). Is the headset on, and may "
                    "desktop apps use the microphone (Windows settings, Privacy & security, Microphone)? "
-                   "Check: uv run dirigent check mic"),
+                   "Check: uv run morph check mic"),
     "mund.windows_stimme": ("Windows-Stimme (Notlösung)", "Windows voice (fallback)"),
     "mund.lade": ("Lade {datei} ...", "Downloading {datei} ..."),
+    # -- Stimmen hören, wählen und laden (stimmen.py) --------------------------------------------------------------------------
+    "stimme.probe": ("Stimme {nr}. So klinge ich, wenn ich Ihnen etwas erkläre.", "Voice {nr}. This is how I sound when I explain something to you."),
+    "stimme.zahlen": ("eins|zwei|drei|vier", "one|two|three|four"),
+    "stimme.blase": ("Stimme {i} von {n}: {name}", "Voice {i} of {n}: {name}"),
+    "stimme.jetzige": ("{name}, wie jetzt", "{name}, as now"),
+    "stimme.frage": ("Welche Stimme soll ich nehmen?", "Which voice shall I use?"),
+    "stimme.liste": ("{liste}. Zum Beispiel «die zweite» oder «bleib bei deiner».", "{liste}. For example «the second one» or «keep yours»."),
+    "stimme.nur_so_viele": ("Es waren nur {n}.", "There were only {n}."),
+    "stimme.auch": ("Laden kann ich noch {namen}, {mb} MB: Sagen Sie «lade sie».", "I can also download {namen}, {mb} MB: say «download them»."),
+    "stimme.google": ("Mit einem Google-Schlüssel klänge ich deutlich besser, der Befehl dafür steht hier.", "With a Google key I would sound much better; the command for it is shown here."),
+    "stimme.google_wie": ("Deutlich besser klingt Google. Einmal im Terminal: uv run morph schluessel google", "Google sounds much better. Once in the terminal: uv run morph key google"),
+    "stimme.genommen": ("Gut, ab jetzt klinge ich so.", "All right, this is how I sound from now on."),
+    "stimme.bleibt": ("Gut, ich bleibe bei dieser Stimme.", "All right, I'll keep this voice."),
+    "stimme.schon": ("Das ist sie schon.", "That is the one I'm using."),
+    "stimme.unbekannt": ("Eine Stimme namens {name} habe ich nicht. «Lass mich andere Stimmen hören» spielt vor, was da ist.", "I don't have a voice called {name}. «Let me hear other voices» plays what is there."),
+    "stimme.welche_jetzt": ("Ich spreche mit der Stimme {name}. Andere spielt «Lass mich andere Stimmen hören» vor.", "I'm using the voice {name}. «Let me hear other voices» plays you others."),
+    "stimme.gerade_aus": ("Meine Stimme ist gerade aus. Nach «Stimme an» spiele ich Ihnen die anderen vor.", "My voice is off right now. After «Voice on» I can play you the others."),
+    "stimme.nur_eine": ("In dieser Sprache habe ich hier nur eine Stimme.", "I only have one voice here in this language."),
+    "stimme.keine_andere": ("Eine andere Stimme habe ich in dieser Sprache nicht.", "I don't have another voice in this language."),
+    "stimme.und": (" und ", " and "), "stimme.w": (" (Frau)", " (woman)"), "stimme.m": (" (Mann)", " (man)"),
+    "stimme.lade_frage": ("Ich kann {namen} laden, rund {mb} MB, gratis und danach ganz auf Ihrem PC. Soll ich?", "I can download {namen}, about {mb} MB, free, and then entirely on your PC. Shall I?"),
+    "stimme.lade_satz": ("Lade die Stimme {namen}", "Download the voice {namen}"), "stimme.nimm_satz": (" und nimm sie", " and use it"),
+    "stimme.laedt": ("Ich lade {namen}, rund {mb} MB, und melde mich, wenn es so weit ist.", "I'm downloading {namen}, about {mb} MB, and will tell you when it's there."),
+    "stimme.laedt_schon": ("Ich lade gerade schon eine Stimme.", "I'm already downloading a voice."),
+    "stimme.lade_fehler": ("Das Laden hat nicht geklappt: {grund}. Ich bleibe bei meiner Stimme.", "The download did not work: {grund}. I'll keep my voice."),
+    "stimme.grund.netz": ("keine Verbindung", "no connection"), "stimme.grund.fehlt": ("die Stimme gibt es dort nicht mehr", "the voice is no longer there"), "stimme.grund.platz": ("die Festplatte ist voll", "the disk is full"),
+    "stimme.piper_fehlt": ("Für weitere Stimmen fehlt ein Paket. Einmal im Terminal: uv sync --extra piper", "Other voices need one more package. Once in the terminal: uv sync --extra piper"),
+    "stimme.langsamer": ("Gut, ich spreche langsamer.", "All right, I'll speak slower."), "stimme.schneller": ("Gut, ich spreche schneller.", "All right, I'll speak faster."),
+    "stimme.normal": ("Gut, wieder im normalen Tempo.", "All right, back to normal speed."), "stimme.grenze": ("Weiter geht es nicht, sonst versteht man mich schlecht.", "That is as far as it goes, or I'd be hard to understand."),
+    "hilfe.stimmen": ("Andere Stimmen spielt «Lass mich andere Stimmen hören» vor, danach sagen Sie einfach, welche; auch eine Frauenstimme geht. Mein Tempo ändern «Sprich langsamer» und «Sprich schneller».",
+                      "«Let me hear other voices» plays you others, then just say which one; a female voice works too. «Speak slower» and «Speak faster» change my speed."),
+    "menue.stimmen": ("Andere Stimmen anhören", "Hear other voices"),
     # -- Konsole: Start, Prüfleiter, Unterbefehle, Bericht, App-Protokoll (nur über T, siehe NUR_T) -----------------------
     # Die Protokolldatei bleibt deutsch; was Nutzer in der Konsole und im Protokollfenster der App lesen, folgt [ohr] sprache.
     "kon.art.fertig": ("fertig", "done"),
@@ -752,29 +1219,29 @@ TEXTE: dict[str, tuple[str, str]] = {
                         "keyring.delete_password('dirigent','{name}')\"",
                         "Saved in the Windows Credential Manager as 'dirigent/{name}'. To remove it: uv run python -c \"import keyring; "
                         "keyring.delete_password('dirigent','{name}')\""),
-    "kon.anleitung": ("Kein Anthropic-API-Schlüssel. Einmal: uv run dirigent schluessel anthropic",
-                      "No Anthropic API key. Once: uv run dirigent key anthropic"),
-    "kon.start_ohne_schluessel": ("Kein API-Schlüssel. Entweder einmal: uv run dirigent schluessel anthropic\nOder ohne Schlüssel mit "
+    "kon.anleitung": ("Kein Anthropic-API-Schlüssel. Einmal: uv run morph schluessel anthropic",
+                      "No Anthropic API key. Once: uv run morph key anthropic"),
+    "kon.start_ohne_schluessel": ("Kein API-Schlüssel. Entweder einmal: uv run morph schluessel anthropic\nOder ohne Schlüssel mit "
                                   "Claude Code und Ihrem Abo: in einstellungen.toml unter [gehirn] weg = \"abo\" eintragen (Claude Code "
                                   "installiert und angemeldet).",
-                                  "No API key. Either once: uv run dirigent key anthropic\nOr without a key, with Claude Code and your own "
-                                  "Claude account: uv run dirigent setup claude-code (sets weg = \"abo\" under [gehirn]; Claude Code installed "
+                                  "No API key. Either once: uv run morph key anthropic\nOr without a key, with Claude Code and your own "
+                                  "Claude account: uv run morph setup claude-code (sets weg = \"abo\" under [gehirn]; Claude Code installed "
                                   "and logged in)."),
-    "kon.ohne_api": ("Ohne API-Schlüssel, Weg {weg}. Die API und der Schwarm über die API brauchen ihn: uv run dirigent schluessel anthropic",
-                     "No API key, path {weg}. The API and the swarm over the API need one: uv run dirigent key anthropic"),
-    "kon.taste_geht_nicht": ("Sprechtaste '{taste}' geht nicht. Neu wählen: uv run dirigent taste",
-                             "Push-to-talk key '{taste}' does not work. Choose another: uv run dirigent hotkey"),
-    "kon.konto_schluessel": ("  Für das {name} fehlt der API-Schlüssel: uv run dirigent schluessel {zweit}",
-                             "  The API key for the {name} is missing: uv run dirigent key {zweit}"),
+    "kon.ohne_api": ("Ohne API-Schlüssel, Weg {weg}. Die API und der Schwarm über die API brauchen ihn: uv run morph schluessel anthropic",
+                     "No API key, path {weg}. The API and the swarm over the API need one: uv run morph key anthropic"),
+    "kon.taste_geht_nicht": ("Sprechtaste '{taste}' geht nicht. Neu wählen: uv run morph taste",
+                             "Push-to-talk key '{taste}' does not work. Choose another: uv run morph hotkey"),
+    "kon.konto_schluessel": ("  Für das {name} fehlt der API-Schlüssel: uv run morph schluessel {zweit}",
+                             "  The API key for the {name} is missing: uv run morph key {zweit}"),
     "kon.konto_anmelden": ("  {name} für Claude Code einmal anmelden: $env:CLAUDE_CONFIG_DIR=\"$HOME\\.claude-{zweit}\"; claude  (dann /login)",
                            "  Log in the {name} for Claude Code once: $env:CLAUDE_CONFIG_DIR=\"$HOME\\.claude-{zweit}\"; claude  (then /login)"),
     "kon.claude_fehlt": ("  Claude Code fehlt. Einmal in PowerShell: irm https://claude.ai/install.ps1 | iex, dann claude starten und anmelden.",
                          "  Claude Code is missing. Once in PowerShell: irm https://claude.ai/install.ps1 | iex, then start claude and log in."),
     "kon.schwarm_ohne": ("  (ohne Schlüssel: 'Schwarm übers Abo')", "  (without a key: 'Swarm via subscription')"),
     "kon.schwarm_ergebnis": ("  [schwarm {art}, {n} Helfer, {s} s, {usd} USD]", "  [swarm {art}, {n} helpers, {s} s, {usd} USD]"),
-    "kon.gemini_paket": ("  Einmal: {befehl}, dann uv run dirigent schluessel gemini", "  Once: {befehl}, then uv run dirigent key gemini"),
-    "kon.gemini_schluessel": ("  Einmal: uv run dirigent schluessel gemini  (Schlüssel aus Google AI Studio)",
-                              "  Once: uv run dirigent key gemini  (key from Google AI Studio)"),
+    "kon.gemini_paket": ("  Einmal: {befehl}, dann uv run morph schluessel gemini", "  Once: {befehl}, then uv run morph key gemini"),
+    "kon.gemini_schluessel": ("  Einmal: uv run morph schluessel gemini  (Schlüssel aus Google AI Studio)",
+                              "  Once: uv run morph key gemini  (key from Google AI Studio)"),
     "kon.tabelle_fehlt": ("  In einstellungen.toml fehlt [{tabelle}]; die Wahl gilt bis zum Neustart.",
                           "  einstellungen.toml has no [{tabelle}]; the choice holds until the next start."),
     "kon.fest": ("  [fest] {satz}", "  [command] {satz}"),
@@ -790,6 +1257,13 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.beende": ("  [fest] Ich beende mich.", "  [command] Quitting."),
     "kon.beende_alles": ("  [fest] Ich beende mich und die App.", "  [command] Quitting, the tray app too."),
     "kon.fehler": ("Fehler: {fehler}", "Error: {fehler}"),
+    "kon.laeuft_schon": ("Er läuft schon, über die App oder in einem anderen Fenster. Zwei zugleich würden beide hören und klicken. Zuerst den anderen beenden.",
+                         "It is already running, through the app or in another window. Two at once would both listen and click. Quit the other one first."),
+    "kon.kein_sprachmodell": ("Das Sprachmodell liess sich nicht herunterladen ({fehler}). Das braucht er einmal, beim ersten Start. Ist das Internet da? Dann neu starten.",
+                              "The speech model could not be downloaded ({fehler}). It is needed once, at the first start. Is the internet working? Then start again."),
+    "blase.kein_sprachmodell": ("Das Sprachmodell fehlt", "The speech model is missing"),
+    "kon.platte_voll": ("Die Festplatte ist voll, so kann er nicht starten. Bitte etwas Platz schaffen, dann neu starten.",
+                        "The disk is full, so it cannot start. Please free some space, then start again."),
     "kon.admin": ("Bitte nicht als Administrator starten.", "Please do not run it as administrator."),
     "kon.bereit_tippen": ("Bereit. Aufträge eintippen, leer beendet.", "Ready. Type tasks; an empty line quits."),
     "kon.immer_modus": (" und auf jeden Satz (Modus immer, 'Nur noch auf {weck}' schaltet zurück)",
@@ -809,8 +1283,8 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.keine_windows_stimme": ("Stimme: keine Windows-Stimme für '{sprache}' gefunden, spreche mit der Standardstimme",
                                  "Voice: no Windows voice for '{sprache}' found, speaking with the default voice"),
     # Hilfe der Kommandozeile (--help)
-    "kon.h.beschreibung": ("Dirigent: den PC per Stimme steuern. Jeder Befehl hat einen deutschen und einen englischen Namen.",
-                           "Dirigent: control the PC by voice. Every command has an English and a German name."),
+    "kon.h.beschreibung": ("Morph: den PC per Stimme steuern. Jeder Befehl hat einen deutschen und einen englischen Namen.",
+                           "Morph: control the PC by voice. Every command has an English and a German name."),
     "kon.h.befehl": ("Befehl", "command"),
     "kon.h.start": ("normal starten", "start normally"),
     "kon.h.tippen": ("ohne Mikrofon: Aufträge im Fenster eintippen", "without a microphone: type tasks in the window"),
@@ -854,8 +1328,8 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.p.buehne_bild": ("Bild während der Zeichnung: {pfad}. Darauf sollten Figur und Kreis FEHLEN (Claude sieht sie nicht).",
                           "Image during the drawing: {pfad}. Figure and circle should be MISSING on it (Claude does not see them)."),
     "kon.p.mikro_zu": ("  {name}: lässt sich nicht öffnen ({fehler})", "  {name}: cannot be opened ({fehler})"),
-    "kon.p.mikro_sprechen": ("Jetzt fünf Sekunden lang normal sprechen, so wie später mit dem Dirigenten ...",
-                             "Now speak normally for five seconds, as you will later with Dirigent ..."),
+    "kon.p.mikro_sprechen": ("Jetzt fünf Sekunden lang normal sprechen, so wie später mit Morph ...",
+                             "Now speak normally for five seconds, as you will later with Morph ..."),
     "kon.p.mikro_still": ("Kein Mikrofon hat Sprache gehört. Ist das richtige eingesteckt und nicht stumm? Dann nochmals.",
                           "No microphone heard speech. Is the right one plugged in and not muted? Then try again."),
     "kon.p.mikro_eingetragen": ("Am lautesten: {name}. Eingetragen in einstellungen.toml: mikrofon = \"{kurz}\"",
@@ -867,6 +1341,7 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.p.aufnahme": ("Aufnahme läuft, 6 Sekunden ...", "Recording, 6 seconds ..."),
     "kon.p.aufnahme_fertig": ("Aufnahme fertig.", "Recording done."),
     "kon.p.erkannt": ("Erkannt in {s} s: {text}", "Recognized in {s} s: {text}"),
+    "kon.p.erkannt_sprache": ("Mit der Frage, ob Deutsch oder Englisch: {s} s: {text}", "Asking whether it is German or English: {s} s: {text}"),
     "kon.p.gross_vergleich": ("Zum Vergleich das grosse Modell auf dem Prozessor (beim ersten Mal rund 1.6 GB laden) ...",
                               "For comparison, the large model on the CPU (about 1.6 GB to download the first time) ..."),
     "kon.p.gross_erkannt": ("Gross erkannt in {s} s: {text}", "Large model recognized in {s} s: {text}"),
@@ -889,11 +1364,11 @@ TEXTE: dict[str, tuple[str, str]] = {
                            "The Piper voice could not be loaded ({fehler}). Going on with the next voice."),
     "kon.p.stimme": ("Stimme: {name}. Hören Sie zu ...", "Voice: {name}. Listen ..."),
     "kon.p.kein_schluessel_noetig": ("Kein API-Schlüssel; mit [gehirn] weg = \"{weg}\" nicht nötig. Für die API und den Schwarm über die "
-                                     "API: uv run dirigent schluessel anthropic",
+                                     "API: uv run morph schluessel anthropic",
                                      "No API key; not needed with [gehirn] weg = \"{weg}\". For the API and the swarm over the API: "
-                                     "uv run dirigent key anthropic"),
-    "kon.p.kein_schluessel": ("Kein Schlüssel. uv run dirigent schluessel anthropic (oder ohne Schlüssel: [gehirn] weg = \"abo\" mit Claude "
-                              "Code)", "No key. uv run dirigent key anthropic (or without a key: uv run dirigent setup claude-code)"),
+                                     "uv run morph key anthropic"),
+    "kon.p.kein_schluessel": ("Kein Schlüssel. uv run morph schluessel anthropic (oder ohne Schlüssel: [gehirn] weg = \"abo\" mit Claude "
+                              "Code)", "No key. uv run morph key anthropic (or without a key: uv run morph setup claude-code)"),
     "kon.p.schluessel_gilt": ("Schlüssel gilt. {n} Modelle, {modell} {da}.", "Key works. {n} models, {modell} {da}."),
     "kon.p.dabei": ("dabei", "available"),
     "kon.p.fehlt": ("FEHLT", "MISSING"),
@@ -908,8 +1383,8 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.p.werkzeug": ("  Werkzeug {name} (toolset {toolset}): {eingabe}", "  Tool {name} (toolset {toolset}): {eingabe}"),
     "kon.p.ganze_antwort": ("Ganze Antwort: {pfad}. Diese Zeilen zeigen, wie die Werkzeuge wirklich heissen.",
                             "Full answer: {pfad}. These lines show what the tools are really called."),
-    "kon.p.rechner_karte": ("Zeigt er eine Karte, tippen Sie hier abschicken oder verwerfen und Enter.",
-                            "If it shows a card, type send it or discard here and press Enter."),
+    "kon.p.rechner_karte": ("Zeigt er eine Karte, tippen Sie hier ja oder nein und Enter.",
+                            "If it shows a card, type yes or no here and press Enter."),
     "kon.p.rechner_satz": ("Öffne den Rechner und rechne 12 mal 12. Sag mir das Ergebnis.",
                            "Open the calculator and compute 12 times 12. Tell me the result."),
     "kon.p.gesamtzeit": ("Gesamtzeit {s} s. Ergebnis oben; Protokoll in {pfad}", "Total time {s} s. Result above; log in {pfad}"),
@@ -917,17 +1392,17 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.p.nicht_bestanden": ("Stufe {stufe} nicht bestanden. Hier anhalten und die Ausgabe oben lesen.",
                               "Step {stufe} failed. Stop here and read the output above."),
     "kon.p.durch": ("\nDie ersten Stufen sind durch. Weiter einzeln: {weiter}.", "\nThe first steps passed. Next, one at a time: {weiter}."),
-    "kon.p.weiter": ("stimme, uia, probe (etwa 3 Rappen), rechner (etwa 10 bis 30 Rappen)",
-                     "voice, uia, probe (about 3 cents), calculator (about 10 to 30 cents)"),
+    "kon.p.weiter": ("selbst (rund eine Minute, prüft alles ohne Sie), stimme, uia, probe (etwa 3 Rappen), rechner (etwa 10 bis 30 Rappen)",
+                     "self (about a minute, checks everything without you), voice, uia, probe (about 3 cents), calculator (about 10 to 30 cents)"),
     # Sprechtaste wählen
     "kon.t.nur_windows": ("Geht nur unter Windows.", "Works only on Windows."),
     "kon.t.halten": ("Halten Sie jetzt zwei Sekunden die Taste, die Sprechtaste sein soll. Vorschlag: die rechte Umschalttaste.",
                      "Now hold the key you want as push-to-talk for two seconds. Suggestion: the right Shift key."),
     "kon.t.moeglich": ("Möglich: {namen}", "Possible: {namen}"),
     "kon.t.klemmt": ("Klemmt gerade: {namen}", "Stuck right now: {namen}"),
-    "kon.t.ist_jetzt": ("Sprechtaste ist jetzt: {name}. Neu starten mit: uv run dirigent start",
-                        "Push-to-talk is now: {name}. Restart with: uv run dirigent start"),
-    "kon.t.keine": ("Keine passende Taste erkannt. Nochmals: uv run dirigent taste", "No suitable key detected. Again: uv run dirigent hotkey"),
+    "kon.t.ist_jetzt": ("Sprechtaste ist jetzt: {name}. Neu starten mit: uv run morph start",
+                        "Push-to-talk is now: {name}. Restart with: uv run morph start"),
+    "kon.t.keine": ("Keine passende Taste erkannt. Nochmals: uv run morph taste", "No suitable key detected. Again: uv run morph hotkey"),
     # Bericht
     "kon.b.kein_protokoll": ("Noch kein Protokoll.", "No log yet."),
     "kon.b.gebrauch": ("bericht [Zahl] oder bericht messung", "report [number] or report measure"),
@@ -947,7 +1422,8 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.b.zeit": ("Zeit {s} s: {teile}. Am meisten: {meist}.", "Time {s} s: {teile}. Most: {meist}."),
     "kon.b.abo_start": (" Auf dem Abo darin {s} s Start von Claude Code.", " On the subscription, {s} s of that was starting Claude Code."),
     "kon.b.vorgewaermt": (" Claude Code war vorgewärmt.", " Claude Code was pre-warmed."),
-    "kon.b.mit_bild": (" Das erste Bild ging mit dem Auftrag.", " The first image went with the request."),
+    "kon.b.mit_bild": (" Das erste Bildschirmfoto ging mit dem Auftrag.", " The first screenshot went with the task."),
+    "kon.b.voraus": (" Claude hatte schon gelesen, bevor Sie ausgeredet hatten.", " Claude had read ahead before you finished speaking."),
     "kon.b.erstes_werkzeug": (" Erstes Werkzeug: {name}.", " First tool: {name}."),
     "kon.b.vorn": ("Vom Satzende bis zur ersten Aktion {s} s", "From the end of the sentence to the first action {s} s"),
     "kon.b.vorn_antwort": (" (bis zur ersten Antwort von Claude {s} s)", " (to Claude's first answer {s} s)"),
@@ -959,6 +1435,8 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.m.anzahl": ("{kopf}: {n} Aufträge, {fertig} fertig.", "{kopf}: {n} tasks, {fertig} done."),
     "kon.m.median": ("Vom Satzende bis zur ersten Aktion: Median {median} s ({n} Werte, kürzester {min} s, längster {max} s).",
                      "From the end of the sentence to the first action: median {median} s ({n} values, fastest {min} s, slowest {max} s)."),
+    "kon.m.voraus": ("Vorausdenken: {genutzt} von {n} Versuchen genutzt. Bis zur ersten Aktion im Median mit Vorsprung {mit} s, ohne {ohne} s.",
+                     "Reading ahead: {genutzt} of {n} attempts used. Median to the first action with a head start {mit} s, without {ohne} s."),
     "kon.m.kein_wert": ("Vom Satzende bis zur ersten Aktion: kein Wert (getippte Aufträge haben kein Satzende).",
                         "From the end of the sentence to the first action: no value (typed tasks have no end of sentence)."),
     "kon.m.api": ("Kosten je Auftrag über die API (gebucht): im Schnitt {schnitt} USD, Median {median} USD, zusammen {summe} USD ({n} Aufträge).",
@@ -975,33 +1453,34 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.m.ohne_angabe": ("ohne Angabe", "not reported"),
     "kon.m.ohne_satzende": ("ohne Satzende", "no end of sentence"),
     # Protokollfenster der App
-    "kon.app.titel": ("Dirigent: Protokoll", "Dirigent: log"),
+    "kon.app.titel": ("Morph: Protokoll", "Morph: log"),
     "kon.app.suchen": ("Suchen (Enter: nächster Treffer)", "Search (Enter: next match)"),
     "kon.app.stand_lesen": ("Stand wird gelesen …", "Reading the state …"),
     "kon.app.start_fehler": ("Start scheiterte: {fehler}", "Start failed: {fehler}"),
-    "kon.app.beendet": ("--- Dirigent beendet (Code {code})", "--- Dirigent ended (code {code})"),
+    "kon.app.beendet": ("--- Morph beendet (Code {code})", "--- Morph ended (code {code})"),
     "kon.app.auf_befehl": (" auf Ihren Befehl", " on your command"),
     "kon.app.einrichtung": (" (Einrichtung fehlt)", " (setup needed)"),
     "kon.app.senden_fehler": ("Senden scheiterte: {fehler}", "Sending failed: {fehler}"),
     "kon.app.fehler_code": ("Fehler: Code {code}.", "Error: code {code}."),
     "kon.app.autostart_fehler": ("Autostart scheiterte: {fehler}", "Autostart failed: {fehler}"),
     "kon.app.angelegt": ("Angelegt: {pfad}", "Created: {pfad}"),
-    "kon.app.symbol": ("Jetzt den Dirigenten über das Symbol auf dem Desktop oder im Startmenü starten.",
-                       "Now start Dirigent with the icon on the desktop or in the Start menu."),
+    "kon.app.symbol": ("Jetzt Morph über das Symbol auf dem Desktop oder im Startmenü starten.",
+                       "Now start Morph with the icon on the desktop or in the Start menu."),
+    "app.alt": ("Die App in der Taskleiste ist noch die alte Fassung. Bitte einmal Beenden und neu öffnen.", "The app in the taskbar is still the old version. Please quit it once and open it again."),
     "kon.app.laeuft_schon": ("Er läuft schon. Umstellen im Menü unter Weg, oder zuerst Ausschalten.",
                              "It is already running. Switch in the menu under Path, or switch it off first."),
     "kon.app.grund": (" (Grund steht in der Zeile darüber)", " (see the line above)"),
     "kon.mikrofon_gesperrt": ("Kein Mikrofon: Windows gibt keines frei ({fehler}). Einstellungen, Datenschutz und Sicherheit, Mikrofon: "
                               "\"Mikrofonzugriff\" und \"Desktop-Apps den Zugriff auf Ihr Mikrofon erlauben\" einschalten, das Mikrofon "
-                              "anstecken, dann neu starten. Ohne Mikrofon: uv run dirigent start --tippen",
+                              "anstecken, dann neu starten. Ohne Mikrofon: uv run morph start --tippen",
                               "No microphone: Windows does not provide one ({fehler}). Settings, Privacy & security, Microphone: turn on "
                               "\"Microphone access\" and \"Let desktop apps access your microphone\", plug the microphone in, then start again. "
-                              "Without a microphone: uv run dirigent start --type"),
+                              "Without a microphone: uv run morph start --type"),
     "blase.kein_mikrofon": ("Kein Mikrofon. Windows-Einstellungen, Datenschutz, Mikrofon.",
                             "No microphone. Windows settings, Privacy & security, Microphone."),
     "kon.app.nicht_eingerichtet": ("Noch nicht eingerichtet. Im Menü: Einrichten …", "Not set up yet. In the tray menu: Set up …"),
     # Erster Start und "einrichten" (dirigent/einrichten.py): womit er denkt
-    "kon.ein.titel": ("Dirigent einrichten", "Set up Dirigent"),
+    "kon.ein.titel": ("Morph einrichten", "Set up Morph"),
     "kon.ein.grund_api": ("Kein Anthropic-API-Schlüssel gefunden ([gehirn] weg = \"api\").",
                           "No Anthropic API key found ([gehirn] weg = \"api\")."),
     "kon.ein.grund_zweit": ("Für das {name} fehlt der API-Schlüssel {zweit}. Ihr privater Schlüssel wird nie still dafür benutzt. Hier "
@@ -1022,15 +1501,15 @@ TEXTE: dict[str, tuple[str, str]] = {
                              "Claude Code is there but does not start (claude --version failed). Run claude once in PowerShell to see why, "
                              "or install it again: irm https://claude.ai/install.ps1 | iex"),
     "kon.ein.ollama_aus": ("Ollama antwortet nicht. Installieren: winget install Ollama.Ollama, starten, dann in PowerShell: ollama pull "
-                           "{modell}. Danach nochmals 3 wählen (oder: uv run dirigent einrichten local).",
+                           "{modell}. Danach nochmals 3 wählen (oder: uv run morph einrichten local).",
                            "Ollama does not answer. Install it: winget install Ollama.Ollama, start it, then in PowerShell: ollama pull "
-                           "{modell}. Then choose 3 again (or: uv run dirigent setup local)."),
+                           "{modell}. Then choose 3 again (or: uv run morph setup local)."),
     "kon.ein.ollama_modell": ("Ollama läuft, aber das Modell {modell} fehlt. In PowerShell: ollama pull {modell}. Danach nochmals 3 wählen "
-                              "(oder: uv run dirigent einrichten local).",
+                              "(oder: uv run morph einrichten local).",
                               "Ollama is running, but the model {modell} is missing. In PowerShell: ollama pull {modell}. Then choose 3 again "
-                              "(or: uv run dirigent setup local)."),
+                              "(or: uv run morph setup local)."),
     "kon.ein.grund_abo": ("Claude Code nicht gefunden ([gehirn] weg = \"abo\").", "Claude Code was not found ([gehirn] weg = \"abo\")."),
-    "kon.ein.frage": ("Womit soll der Dirigent denken?", "How should Dirigent think?"),
+    "kon.ein.frage": ("Womit soll Morph denken?", "How should Morph think?"),
     "kon.ein.1": ("[1] Anthropic-API-Schlüssel (bezahlt je Auftrag, Schlüssel von console.anthropic.com)",
                   "[1] Anthropic API key (pay per use, key from console.anthropic.com)"),
     "kon.ein.2": ("[2] Claude Code mit Ihrem eigenen Claude-Konto (Sie installieren es und melden sich selbst an)",
@@ -1044,14 +1523,14 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.ein.api_fertig": ("Schlüssel gespeichert (Windows-Tresor, 'dirigent/{name}'). Weg: API.",
                            "Key saved (Windows Credential Manager, 'dirigent/{name}'). Path: API."),
     "kon.ein.api_da": ("Der Schlüssel liegt schon im Windows-Tresor. Weg: API.", "The key is already in the Windows Credential Manager. Path: API."),
-    "kon.ein.api_ohne_konsole": ("Kein Schlüssel im Windows-Tresor. In einem PowerShell-Fenster: uv run dirigent schluessel anthropic",
-                                 "No key in the Windows Credential Manager. In a PowerShell window: uv run dirigent key anthropic"),
+    "kon.ein.api_ohne_konsole": ("Kein Schlüssel im Windows-Tresor. In einem PowerShell-Fenster: uv run morph schluessel anthropic",
+                                 "No key in the Windows Credential Manager. In a PowerShell window: uv run morph key anthropic"),
     "kon.ein.claude_fehlt": ("Claude Code ist nicht installiert (das Programm claude wurde nicht gefunden). Einmal in PowerShell: "
-                             "irm https://claude.ai/install.ps1 | iex\nDann einmal claude starten und sich anmelden, danach den Dirigenten "
-                             "neu starten und 2 wählen (oder: uv run dirigent einrichten claude-code).",
+                             "irm https://claude.ai/install.ps1 | iex\nDann einmal claude starten und sich anmelden, danach Morph "
+                             "neu starten und 2 wählen (oder: uv run morph einrichten claude-code).",
                              "Claude Code is not installed (the program claude was not found). Once in PowerShell: "
-                             "irm https://claude.ai/install.ps1 | iex\nThen start claude once and log in, then start Dirigent again and "
-                             "choose 2 (or: uv run dirigent setup claude-code)."),
+                             "irm https://claude.ai/install.ps1 | iex\nThen start claude once and log in, then start Morph again and "
+                             "choose 2 (or: uv run morph setup claude-code)."),
     "kon.ein.abo_fertig": ("Claude Code gefunden. Weg: Claude Code mit Ihrer eigenen Anmeldung ([gehirn] weg = \"abo\"). Falls noch nicht "
                            "geschehen: einmal claude starten und anmelden. Ob diese Nutzung Ihres Abos erlaubt ist, regeln die Bedingungen von "
                            "Anthropic für Claude Code.",
@@ -1061,17 +1540,17 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.ein.lokal_fertig": ("Ollama läuft mit {modell}. Weg: lokal ([gehirn] weg = \"lokal\"). Viel schwächer und langsamer als Claude.",
                              "Ollama is running with {modell}. Path: local ([gehirn] weg = \"lokal\"). Much weaker and slower than Claude."),
     "kon.ein.ohne_konsole": ("Einrichtung fehlt: {grund} Wählen Sie in der App (Menü: Einrichten …) oder in PowerShell im Programmordner: "
-                             "uv run dirigent einrichten api (oder claude-code, local).",
+                             "uv run morph einrichten api (oder claude-code, local).",
                              "Setup needed: {grund} Choose in the tray app (menu: Set up …) or in PowerShell in the program folder: "
-                             "uv run dirigent setup api (or claude-code, local)."),
-    "kon.ein.abgebrochen": ("Nichts eingerichtet. Später: uv run dirigent einrichten api (oder claude-code, local).",
-                            "Nothing was set up. Later: uv run dirigent setup api (or claude-code, local)."),
+                             "uv run morph setup api (or claude-code, local)."),
+    "kon.ein.abgebrochen": ("Nichts eingerichtet. Später: uv run morph einrichten api (oder claude-code, local).",
+                            "Nothing was set up. Later: uv run morph setup api (or claude-code, local)."),
     # "verbinden": die Brücke bei Claude eintragen
     "kon.v.was": ("Danach können Claude-Chats auf diesem PC durch Morph sprechen, Ihre Sätze mit der Sprechtaste hören, Merkzettel schreiben und um Bildschirmfotos und Aufträge bitten. "
                   "Morph zeigt beim ersten Mal je Chat eine Karte und für jedes Bild und jeden Auftrag eine. Experimentell.",
                   "After this, Claude chats on this PC can speak through Morph, hear what you say with push-to-talk, write notes and ask for screenshots and tasks. "
                   "Morph shows a card the first time for each chat, and one for every screenshot and every task. Experimental."),
-    "kon.v.ohne_konsole": ("Das braucht eine Konsole, in der ich fragen kann: uv run dirigent verbinden", "This needs a console where I can ask: uv run dirigent connect"),
+    "kon.v.ohne_konsole": ("Das braucht eine Konsole, in der ich fragen kann: uv run morph verbinden", "This needs a console where I can ask: uv run morph connect"),
     "kon.v.startet_nicht": ("Die Brücke startet nicht, darum trage ich nichts ein. Probieren Sie es selbst: {befehl}", "The bridge does not start, so I'm not writing anything. Try it yourself: {befehl}"),
     "kon.v.kein_code": ("Claude Code finde ich auf diesem PC nicht, dort trage ich nichts ein.", "I can't find Claude Code on this PC, so nothing is added there."),
     "kon.v.code_zeigen": ("1. Claude Code (Terminal, VS Code, Code-Tab der Desktop-App). Dieser Befehl schreibt den Eintrag «morph» in Ihre Claude-Einstellungen, für alle Ihre Projekte:",
@@ -1090,28 +1569,28 @@ TEXTE: dict[str, tuple[str, str]] = {
     "kon.v.desktop_schon": ("In {pfad} steht Morph schon.", "Morph is already in {pfad}."),
     "kon.v.desktop_nicht": ("{pfad} lasse ich, wie sie ist ({fehler}).", "I'm leaving {pfad} as it is ({fehler})."),
     "kon.v.nichts": ("Nichts eingetragen, nichts eingeschaltet.", "Nothing was added, nothing was switched on."),
-    "kon.v.fertig": ("Eingeschaltet ([verbinden] an = true). Jetzt Morph neu starten, dann im Chat schreiben: Verbinde dich mit Morph. Ausschalten: uv run dirigent verbinden aus",
-                     "Switched on ([verbinden] an = true). Now restart Morph, then write in the chat: Connect to Morph. Switch off: uv run dirigent connect off"),
+    "kon.v.fertig": ("Eingeschaltet ([verbinden] an = true). Jetzt Morph neu starten, dann im Chat schreiben: Verbinde dich mit Morph. Ausschalten: uv run morph verbinden aus",
+                     "Switched on ([verbinden] an = true). Now restart Morph, then write in the chat: Connect to Morph. Switch off: uv run morph connect off"),
     "kon.v.aus": ("Ausgeschaltet, gilt ab dem nächsten Start von Morph. Den Eintrag bei Claude Code entfernt: {befehl}. In der Desktop-App: Einstellungen, Entwickler, Konfiguration bearbeiten, «morph» löschen.",
                   "Switched off, from the next start of Morph. To remove the entry from Claude Code: {befehl}. In the desktop app: Settings, Developer, Edit Config, delete «morph»."),
     "kon.v.entfernen": ("Claude kennt Morph noch. Den Eintrag entfernt: claude mcp remove --scope user morph (Desktop-App: «morph» in claude_desktop_config.json löschen).",
                         "Claude still knows Morph. To remove the entry: claude mcp remove --scope user morph (desktop app: delete «morph» in claude_desktop_config.json)."),
     # "deinstallieren": Verknüpfungen, Tresor, Datenordner
-    "kon.u.plan": ("Das entfernt: die Verknüpfungen 'Dirigent' (Desktop, Startmenü, Autostart), die Schlüssel des Dirigenten im "
+    "kon.u.plan": ("Das entfernt: die Verknüpfungen 'Morph' (Desktop, Startmenü, Autostart), die Schlüssel von Morph im "
                    "Windows-Tresor ({namen}) und den Datenordner {daten} (Protokoll, Kostenbuch, Einstellungen der App). Der Programmordner "
                    "{ordner} bleibt; den Befehl dafür zeigt es am Ende.",
-                   "This removes: the 'Dirigent' shortcuts (desktop, Start menu, autostart), the keys of Dirigent in the Windows Credential "
+                   "This removes: the 'Morph' shortcuts (desktop, Start menu, autostart), the keys of Morph in the Windows Credential "
                    "Manager ({namen}) and the data folder {daten} (log, cost book, tray app settings). The program folder {ordner} stays; "
                    "the command for it is shown at the end."),
     "kon.u.app_zu": ("Zuerst die App ganz beenden (Symbol in der Taskleiste, Beenden), sonst bleiben Dateien im Datenordner offen.",
                      "First quit the tray app completely (taskbar icon, Quit), otherwise files in the data folder stay open."),
     "kon.u.frage": ("Jetzt entfernen? (ja/nein) ", "Remove now? (yes/no) "),
-    "kon.u.nichts": ("Nichts entfernt. Ohne Rückfrage: uv run dirigent deinstallieren --ja", "Nothing was removed. Without asking: uv run dirigent uninstall --yes"),
+    "kon.u.nichts": ("Nichts entfernt. Ohne Rückfrage: uv run morph deinstallieren --ja", "Nothing was removed. Without asking: uv run morph uninstall --yes"),
     "kon.u.verknuepfung": ("Verknüpfung {ordner}: {ergebnis}", "Shortcut {ordner}: {ergebnis}"),
     "kon.u.entfernt": ("entfernt", "removed"),
     "kon.u.war_nicht_da": ("war nicht da", "was not there"),
     "kon.u.schluessel": ("Windows-Tresor: entfernt {namen}", "Credential Manager: removed {namen}"),
-    "kon.u.keine_schluessel": ("Windows-Tresor: keine Schlüssel des Dirigenten gefunden", "Credential Manager: no keys of Dirigent found"),
+    "kon.u.keine_schluessel": ("Windows-Tresor: keine Schlüssel von Morph gefunden", "Credential Manager: no keys of Morph found"),
     "kon.u.daten": ("Datenordner entfernt: {pfad}", "Data folder removed: {pfad}"),
     "kon.u.daten_fehler": ("Datenordner nicht ganz entfernt ({fehler}): {pfad}", "Data folder not completely removed ({fehler}): {pfad}"),
     "kon.u.zum_schluss": ("Zum Schluss den Programmordner selbst entfernen (dieser Prozess kann seinen eigenen Ordner nicht löschen), in "
@@ -1122,29 +1601,95 @@ TEXTE: dict[str, tuple[str, str]] = {
 }
 
 
+def _de_en(sprache) -> str:
+    return "en" if str(sprache or "").lower().startswith("en") else "de"
+
+
 def setze(sprache: str) -> None:
-    """Die Sprache für alles, was dieser Prozess sagt und zeigt: "en" oder "de" (alles andere wie "de")."""
-    global _SPRACHE
-    _SPRACHE = "en" if str(sprache or "").lower().startswith("en") else "de"
+    """Die Einstellung: "en" oder "de" (alles andere wie "de"). Gilt sofort, auch mitten in einem Auftrag."""
+    global _SPRACHE, _AUFTRAG
+    _SPRACHE, _AUFTRAG, _HIER.sprache = _de_en(sprache), None, None
 
 
 def sprache() -> str:
+    """Die Sprache, die gerade gilt: die dieses Satzes, sonst die des laufenden Auftrags, sonst die Einstellung."""
+    return getattr(_HIER, "sprache", None) or _AUFTRAG or _SPRACHE
+
+
+def grundsprache() -> str:
+    """Die Einstellung, unabhängig vom laufenden Auftrag."""
     return _SPRACHE
 
 
+def gewaehlt() -> str | None:
+    """Die Sprache, für die sich jemand schon entschieden hat (dieser Satz oder der laufende Auftrag); None: nur die Einstellung."""
+    return getattr(_HIER, "sprache", None) or _AUFTRAG
+
+
+def fuer_auftrag(sprache: str | None) -> None:
+    """Ab jetzt läuft ein Auftrag in dieser Sprache; None: Er ist zu Ende, es gilt wieder die Einstellung."""
+    global _AUFTRAG
+    _AUFTRAG = _de_en(sprache) if sprache else None
+
+
+def auftrag_wechselt(sprache: str) -> None:
+    """Der laufende Auftrag geht in dieser Sprache weiter. Läuft keiner, ändert sich nichts."""
+    if _AUFTRAG is not None:
+        fuer_auftrag(sprache)
+
+
+def dieser_satz() -> str | None:
+    return getattr(_HIER, "sprache", None)
+
+
+@contextlib.contextmanager
+def in_sprache(sprache: str | None):
+    """Alles, was dieser Faden darin sagt und zeigt, in dieser Sprache. Andere Fäden merken nichts davon."""
+    davor, _HIER.sprache = getattr(_HIER, "sprache", None), _de_en(sprache) if sprache else None
+    try:
+        yield
+    finally:
+        _HIER.sprache = davor
+
+
+def mitnehmen(ruf):
+    """Für einen neuen Faden: Er behält die Sprache des Satzes, der ihn startet."""
+    sp = dieser_satz()
+
+    def los(*a, **kw):
+        with in_sprache(sp):
+            return ruf(*a, **kw)
+    return los
+
+
 def T(schluessel: str, _sprache: str | None = None, **werte) -> str:
-    """Der Satz in der eingestellten Sprache (oder _sprache). Wirft nie: ein unbekannter Schlüssel gibt den Schlüssel zurück,
-    ein fehlender Platzhalter die Vorlage ohne Ersetzung."""
+    """Der Satz in der Sprache, die gerade gilt (oder _sprache); die Konsole ("kon.") bleibt bei der Einstellung. Wirft nie: ein unbekannter
+    Schlüssel gibt den Schlüssel zurück, ein fehlender Platzhalter die Vorlage ohne Ersetzung."""
     paar = TEXTE.get(schluessel)
     if paar is None:
         return schluessel
-    vorlage = paar[1] if (_sprache or _SPRACHE) == "en" else paar[0]
+    vorlage = paar[1] if (_sprache or (_SPRACHE if schluessel.startswith("kon.") else sprache())) == "en" else paar[0]
     if not werte:
         return vorlage
     try:
-        return vorlage.format(**werte)
+        satz = vorlage.format(**werte)
     except (KeyError, IndexError, ValueError):
         return vorlage
+    return _einzahl(satz) if any(str(w) == "1" for w in werte.values()) else satz
+
+
+# "seit 1 Sekunden": Die Vorlagen stehen in der Mehrzahl
+_EINZAHL = {"Sekunden": "Sekunde", "Minuten": "Minute", "Stunden": "Stunde", "Tagen": "Tag", "Schritte": "Schritt", "Zeichen": "Zeichen", "kurze Aufträge": "kurzen Auftrag",
+            "Commits": "Commit", "seconds": "second", "minutes": "minute", "hours": "hour", "days": "day", "steps": "step", "commits": "commit"}
+_EINS = re.compile(rf"(?<![\w.,])1 ({'|'.join(_EINZAHL)})\b")
+_EINS_VERB = (("sind noch 1 ", "ist noch 1 "), ("Es waren 1 ", "Es war 1 "), ("gehen 1 ", "geht 1 "), ("1 step are ", "1 step is "), ("1 commit go ", "1 commit goes "))
+
+
+def _einzahl(satz: str) -> str:
+    satz = _EINS.sub(lambda m: f"1 {_EINZAHL[m[1]]}", satz)
+    for viele, eins in _EINS_VERB:
+        satz = satz.replace(viele, eins)
+    return satz
 
 
 def platzhalter(vorlage: str) -> set[str]:
@@ -1181,7 +1726,7 @@ def uebersetze(text: str, _sprache: str | None = None, nur: tuple[str, ...] | No
     eine Vorlage aus TEXTE (auch mit Platzhaltern, deren Werte bleiben) oder, wenn keine passt, unverändert. Mehrere Sätze
     in einem Text werden einzeln versucht. nur: nur Vorlagen mit diesen Schlüsselanfängen (etwa ("grund.",)), ohne Teilen in
     Sätze. Nie für Inhalt des Nutzers oder von Claude (Text zum Tippen, Entwürfe): der bliebe sonst nicht, wie er ist."""
-    if (_sprache or _SPRACHE) != "en" or not isinstance(text, str) or not text.strip():
+    if (_sprache or sprache()) != "en" or not isinstance(text, str) or not text.strip():
         return text
     if nur is not None:
         paare = [(de, en) for k, (de, en) in TEXTE.items() if k.startswith(nur)]
@@ -1218,7 +1763,41 @@ def karte(aktion: str, inhalt: str, grund: str = "") -> tuple[str, str]:
     return uebersetze(aktion, nur=("aktion.",)), inhalt or uebersetze(grund, nur=("grund.",))
 
 
+def kartensatz(aktion: str, gleich: bool = False, gesprochen: bool = False) -> str:
+    """Aus der Aktion ("Klick auf «Senden»") der Satz oben auf der Karte: "Soll ich auf «Senden» klicken?" oder "Ich klicke gleich auf «Senden»". Was hier
+    keinen eigenen Satz hat (Helfer, Chats, Claudes eigene Karten), bleibt, wie es ist."""
+    if (m := re.fullmatch(re.escape(T("aktion.klick_auf")).replace(re.escape("{name}"), "(?P<name>.+)"), aktion, re.S)):
+        return T(f"karte.{'gleich' if gleich else 'frage'}.klick_auf", name=m["name"])
+    art = next((k.removeprefix("aktion.") for k in TEXTE if k.startswith("aktion.") and T(k) == aktion), "")
+    if gesprochen and f"karte.sage.{art}" in TEXTE:
+        return T(f"karte.sage.{art}")
+    if f"karte.frage.{art}" in TEXTE:
+        return T(f"karte.{'gleich' if gleich else 'frage'}.{art}")
+    return T("karte.gleich", aktion=aktion) if gleich else aktion
+
+
+# Wie die Tasten auf der Tastatur heissen, statt "ctrl+b" oder "Return" (deutsch, englisch); Pfeile und Buchstaben unten
+_TASTEN = {**dict.fromkeys(("ctrl", "control", "strg"), ("Strg", "Ctrl")), "shift": ("Umschalt", "Shift"), "alt": ("Alt", "Alt"), **dict.fromkeys(("super", "win", "windows", "cmd", "meta"), ("Windows", "Windows")),
+           **dict.fromkeys(("return", "enter", "kp_enter"), ("Enter", "Enter")), **dict.fromkeys(("escape", "esc"), ("Escape", "Escape")), "tab": ("Tab", "Tab"), "space": ("Leertaste", "Space"), "backspace": ("Rücktaste", "Backspace"),
+           **dict.fromkeys(("delete", "del", "entf"), ("Entf", "Delete")), "insert": ("Einfg", "Insert"), "home": ("Pos1", "Home"), "end": ("Ende", "End"), **dict.fromkeys(("page_down", "pagedown", "next"), ("Bild ab", "Page Down")),
+           **dict.fromkeys(("page_up", "pageup", "prior"), ("Bild auf", "Page Up")), "up": ("Pfeil hoch", "Up"), "down": ("Pfeil runter", "Down"), "left": ("Pfeil links", "Left"), "right": ("Pfeil rechts", "Right")}
+
+
+def tastenkuerzel(kombi: str) -> str:
+    """"ctrl+shift+b" ist "Strg+Umschalt+B", so wie er es sagt."""
+    en = sprache() == "en"
+    return " ".join("+".join(_TASTEN[t.lower()][en] if t.lower() in _TASTEN else t.upper() if len(t) == 1 or re.fullmatch(r"[fF]\d{1,2}", t) else t for t in folge.split("+") if t) for folge in str(kombi).split())
+
+
+_SCHREIBT_SICH = {"vs": "VS", "onenote": "OneNote", "powerpoint": "PowerPoint", "whatsapp": "WhatsApp", "youtube": "YouTube", "onedrive": "OneDrive", "github": "GitHub", "linkedin": "LinkedIn", "chatgpt": "ChatGPT", "gimp": "GIMP", "obs": "OBS", "vlc": "VLC"}
+
+
+def programmname(name: str) -> str:
+    """Wie ein Programm heisst, das er klein verstanden hat: "vs code" ist "VS Code"."""
+    return " ".join(_SCHREIBT_SICH.get(w.lower()) or w[:1].upper() + w[1:] for w in name.split(" "))
+
+
 def tastenname(taste: str, _sprache: str | None = None) -> str:
     """Name der Sprechtaste in Sätzen ("die rechte Umschalttaste" / "the right Shift key"); unbekannte Tasten gross ("die F8")."""
     name = T(f"taste.{taste}", _sprache) if f"taste.{taste}" in TEXTE else str(taste).upper()
-    return ("the " if (_sprache or _SPRACHE) == "en" else "die ") + name
+    return ("the " if (_sprache or sprache()) == "en" else "die ") + name

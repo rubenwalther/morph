@@ -46,13 +46,27 @@ if modus == "stumm_status":  # eine andere Systemzeile schon im Leerlauf: das is
     print(json.dumps({"type": "system", "subtype": "status"}), flush=True)
 if strom:
     zeile = sys.stdin.readline()
-    if modus in ("stumm", "stumm_status"):
+    while '"control_request"' in zeile:  # die Denkstufe umstellen, wie Claude Code 2.1.353 (dort am 22.12. nachgesehen)
+        r = json.loads(zeile)
+        assert r["request"]["subtype"] == "apply_flag_settings"
+        open(basis + ".stufe", "a").write(r["request"]["settings"]["effortLevel"] + "\n")
+        if modus == "stufe_tot":
+            print("Unknown message type control_request", file=sys.stderr); sys.exit(1)
+        print(json.dumps({"type": "control_response", "response": {"subtype": "error" if modus == "stufe_nein" else "success", "request_id": r["request_id"]}}), flush=True)
+        zeile = sys.stdin.readline()
+    if modus == "langsamer_dienst":  # er arbeitet daran, nur Anthropic antwortet lange nicht
+        print(json.dumps({"type": "system", "subtype": "init", "mcp_servers": []}), flush=True)
+        time.sleep(2)
+    if modus in ("stumm", "stumm_status") or modus == "einmal_stumm" and not os.path.exists(basis + ".war_stumm"):
+        open(basis + ".war_stumm", "w").close()
         time.sleep(60)
     n = json.loads(zeile)
     inhalt = n["message"]["content"]
     assert n["type"] == "user" and n["message"]["role"] == "user" and inhalt[-1]["type"] == "text"
     bilder = [b for b in inhalt if b["type"] == "image"]
     assert all(b["source"]["type"] == "base64" and b["source"]["media_type"] == "image/jpeg" for b in bilder)
+    if modus == "bild_tot" and bilder:
+        print("Could not process image", file=sys.stderr); sys.exit(1)
     if modus == "bild_nein" and bilder:  # eine Fassung, die das Bild nicht annimmt: still, wie bei unbekannter Form
         time.sleep(60)
     prompt = inhalt[-1]["text"]
@@ -192,16 +206,16 @@ def test_zweimal_vorwaermen_bleibt_ein_prozess(ersatz, tmp_path):
     assert len(laeufe(tmp_path)) == 1 and len(list((tmp_path / "abo").glob("mcp-*.json"))) == 1
 
 
-@pytest.mark.parametrize("aenderung", [{"modell": "claude-haiku-5-5"}, {"konto": konfig.ZWEITKONTO}, {"gruendlichkeit": "high"}])
+@pytest.mark.parametrize("aenderung", [{"modell": "claude-haiku-5-5"}, {"konto": konfig.ZWEITKONTO}])
 def test_wechsel_verwirft_den_vorgewaermten(ersatz, tmp_path, aenderung):
     h, _, p = ersatz()
     h.vorwaermen()
-    warm = h._warm
+    warm, davor = h._warm, {k: h.k["gehirn"].get(k, "privat") for k in aenderung}  # vorher merken: h.k ist K selbst
     h.k["gehirn"].update(aenderung)
     try:
         e = h.auftrag("klick")
     finally:
-        h.k["gehirn"].update({k: K["gehirn"].get(k, "privat") for k in aenderung})
+        h.k["gehirn"].update(davor)
     assert e.text == "Geklickt kalt" and warm.proc.poll() is not None  # alter weg, Auftrag lief wie früher
     assert any(z["ereignis"] == "vorwaermen_weg" and z["grund"] == "veraltet" for z in p.zeilen)
 
@@ -229,10 +243,13 @@ def test_stumm_nach_der_nachricht_dann_kalt(ersatz, tmp_path, monkeypatch):
     h.vorwaermen()
     t = time.monotonic()
     e = h.auftrag("klick")
-    # Mit erstem Bild in der Nachricht liegt es zuerst am Bild: ab jetzt ohne Bild, das Vorwärmen bleibt (seit 21.12.)
-    assert e.text == "Geklickt kalt" and h.ohne_bild is True and h.ohne_strom is False and time.monotonic() - t < 8
+    assert e.text == "Geklickt kalt" and time.monotonic() - t < 8 and not h.ohne_bild and not h.ohne_strom  # einmal kann ein Aussetzer sein
     assert [x[0] for x in w.haende.taten()] == ["left_click"]  # genau einmal gehandelt
-    assert any(z["ereignis"] == "vorwaermen_kalt" for z in p.zeilen) and any(z["ereignis"] == "vorab_bild_aus" for z in p.zeilen)
+    assert any(z["ereignis"] == "vorwaermen_kalt" for z in p.zeilen)
+    h.vorwaermen()
+    # Zweimal hintereinander, mit Bild: dann liegt es zuerst am Bild. Ab jetzt ohne Bild, das Vorwärmen bleibt (seit 21.12.)
+    assert h.auftrag("klick").text == "Geklickt kalt" and h.ohne_bild is True and h.ohne_strom is False
+    assert any(z["ereignis"] == "vorab_bild_aus" for z in p.zeilen)
     h.vorwaermen()
     t = time.monotonic()
     e = h.auftrag("klick")  # auch ohne Bild stumm: dann wie früher ohne Vorwärmen
@@ -323,7 +340,7 @@ def test_vorgewaermt_schickt_das_erste_bild_mit(ersatz, tmp_path):
     tempo = next(z for z in p.zeilen if z["ereignis"] == "tempo")
     assert tempo["mit_bild"] is True and tempo["erstes_werkzeug"] == "left_click" and tempo["bis_aktion_s"] >= 0.5
     assert "bis_antwort_s" in tempo
-    assert "Liegt Ihrer Nachricht ein Bild bei" in abo.ABO_ZUSATZ and "mcp__dirigent__screenshot" in abo.ABO_ZUSATZ
+    assert "Liegt dem Auftrag ein Bild bei" in abo.SYSTEM and "kein Bild" in abo.ABO_ZUSATZ and "mcp__dirigent__screenshot" in abo.ABO_ZUSATZ
 
 
 def test_kalt_ohne_bild_und_ohne_hinweis(ersatz, tmp_path):
@@ -340,12 +357,40 @@ def test_ohne_vorab_bild_einstellung(ersatz, tmp_path):
 
 
 def test_nimmt_claude_code_kein_bild_dann_ohne_bild_weiter(ersatz, tmp_path, monkeypatch):
-    """Nimmt diese Fassung von Claude Code das Bild nicht an (keine Quittung), läuft dieser Auftrag einmal kalt, und ab dann
+    """Nimmt diese Fassung von Claude Code das Bild nicht an (zweimal keine Quittung), laufen diese Aufträge kalt, und ab dann
     gehen Aufträge vorgewärmt ohne Bild: Das Vorwärmen bleibt."""
     monkeypatch.setattr(abo, "QUITTUNG_S", 0.8)
     h, w, p = ersatz("bild_nein")
     h.vorwaermen()
+    assert h.auftrag("klick").text == "Geklickt kalt" and not h.ohne_bild
+    h.vorwaermen()
     assert h.auftrag("klick").text == "Geklickt kalt" and h.ohne_bild and not h.ohne_strom
     assert h.vorwaermen()
     assert h.auftrag("klick").text == "Geklickt warm" and prompts(tmp_path)[-1]["bilder"] == []
-    assert [x[0] for x in w.haende.taten()] == ["left_click", "left_click"]
+    assert [x[0] for x in w.haende.taten()] == ["left_click"] * 3
+
+
+def test_starb_er_einmal_am_bild_versucht_er_es_spaeter_wieder(ersatz):
+    """Vorher galt ein einziger Absturz bis zum Neustart: kein erstes Bild und kein Vorausdenken mehr."""
+    h, w, p = ersatz("bild_tot")
+    h.vorwaermen()
+    assert h.auftrag("klick").text == "Geklickt kalt" and h.ohne_bild
+    jetzt = h.uhr()
+    h.uhr = lambda: jetzt + abo.BILD_AUS_S + 1
+    assert not h.ohne_bild
+    h.ohne_bild = True  # wieder: Dann wartet er länger
+    h.uhr = lambda: jetzt + 3 * abo.BILD_AUS_S
+    assert h.ohne_bild
+    h.uhr = lambda: jetzt + 6 * abo.BILD_AUS_S
+    assert not h.ohne_bild
+
+
+def test_nahm_er_das_bild_inzwischen_wieder_zaehlt_der_alte_absturz_nicht_mehr(ersatz, tmp_path):
+    """Sonst kostete der dritte Absturz in einer Woche fast drei Stunden lang das erste Bild, der fünfte einen ganzen Tag."""
+    h, w, p = ersatz()
+    echt, h.ohne_bild = h.uhr, True
+    h.uhr = lambda: echt() + abo.BILD_AUS_S + 1
+    assert h.vorwaermen() and h.auftrag("klick").text == "Geklickt warm" and prompts(tmp_path)[-1]["bilder"]
+    h.ohne_bild = True
+    h.uhr = lambda: echt() + 2 * abo.BILD_AUS_S + 10
+    assert not h.ohne_bild

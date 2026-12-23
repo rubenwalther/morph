@@ -18,6 +18,74 @@ Mach deine Stimme wieder an	stimme	an
 Voice off	stimme	aus
 Mach die Stimme im Video leiser	frei	-
 Stimme dem Vorschlag im Chat zu	frei	-
+# Seine Stimme: andere hören, wechseln, Tempo (stimmen.py). Falsche Freunde: Stimmen in einem Video, bei einer Wahl, im Chor, und "Schneller!", das dem Auftrag gilt
+Lass mich andere Stimmen hören	stimme	hoeren
+Lass mich mal deine anderen Stimmen hören	stimme	hoeren
+Zeig mir andere Stimmen	stimme	hoeren
+Hast du auch noch andere Stimmen?	stimme	hoeren
+Welche Stimmen hast du?	stimme	hoeren
+Nimm eine andere Stimme	stimme	hoeren
+Ich will eine bessere Stimme	stimme	hoeren
+Kannst du deine Stimme ändern?	stimme	hoeren
+Wie ändere ich deine Stimme?	stimme	hoeren
+Sprich mit einer anderen Stimme	stimme	hoeren
+Lass mich englische Stimmen hören	stimme	hoeren
+Let me hear other voices	stimme	hoeren
+What voices do you have?	stimme	hoeren
+Use a different voice	stimme	hoeren
+Change your voice	stimme	hoeren
+Nimm eine Frauenstimme	stimme	frau
+Kannst du bitte eine weibliche Stimme nehmen?	stimme	frau
+Sprich wie eine Frau	stimme	frau
+Use a female voice	stimme	frau
+Nimm eine Männerstimme	stimme	mann
+Use a man's voice	stimme	mann
+Sprich langsamer	stimme	tempo
+Sprich bitte etwas langsamer	stimme	tempo
+Sprich schneller	stimme	tempo
+Red ein bisschen schneller	stimme	tempo
+Kannst du langsamer sprechen?	stimme	tempo
+Du sprichst zu schnell	stimme	tempo
+Red nicht so schnell	stimme	tempo
+Sprich wieder normal schnell	stimme	tempo
+Speak slower	stimme	tempo
+Can you talk a bit faster?	stimme	tempo
+You're talking too fast	stimme	tempo
+Welche Stimme hast du?	stimme	welche
+What voice are you using?	stimme	welche
+Nimm die Stimme Katja	stimme	nimm
+Nimm Kerstin als Stimme	stimme	nimm
+Nimm wieder deine alte Stimme	stimme	nimm
+Lade die Stimme Kerstin	stimme	lade
+Download the voice Linda	stimme	lade
+Schneller!	frei	-
+Mach schneller	frei	-
+Langsamer	frei	-
+Nimm die zweite	frei	-
+Die zweite	frei	-
+Bleib bei deiner	frei	-
+Lass mich die Stimmen im Video hören	frei	-
+Zeig mir andere Stimmen zum Klimawandel	frei	-
+Welche Stimme hat Darth Vader?	frei	-
+Wie viele Stimmen hat die SP bekommen?	frei	-
+Zähl die Stimmen im Chat	frei	-
+Nimm eine Frauenstimme auf	frei	-
+Nimm die Stimme auf	frei	-
+Nimm meine Stimme auf	frei	-
+Mach die Stimme im Video langsamer	frei	-
+Spiel das Video langsamer	frei	-
+Nimm die zweite Stimme im Chor	frei	-
+Gib mir deine Stimme	frei	-
+Es gibt andere Stimmen	frei	-
+Sprich schneller mit dem Kunden	frei	-
+Sprich mit Tim	frei	-
+Schreib ihm, er soll langsamer sprechen	frei	-
+Lade die Stimme von gestern herunter	frei	-
+Use the voice recorder	frei	-
+Play the voice message	frei	-
+Let me hear the voices in the video	frei	-
+Denk schneller	denken	low
+# Weiter mit dem Alltag
 Was kannst du alles?	hilfe	-
 What can you do?	hilfe	-
 Welche Befehle gibt es?	hilfe	-
@@ -141,7 +209,7 @@ Wipe that away	wischen	-
 Erase the drawings	wischen	-
 Alles wegwischen	wischen	-
 Schreib in die Mail, dass die Tafel unten rechts hängt	frei	-
-Die Tafel im Zimmer HG E5 ist kaputt, schreib dem Hausdienst	frei	-
+Die Tafel im Zimmer 12 ist kaputt, schreib dem Hausdienst	frei	-
 Zeichne eine Tafel Schokolade	frei	-
 Wo steht das Board Meeting im Kalender	frei	-
 Schieb das Chrome Fenster nach links	frei	-
@@ -419,6 +487,13 @@ Hör auf meine Mail zu warten und schreib sie neu	frei	-
 Nimm Opus	modell	opus
 Wechsel bitte auf Opus	modell	opus
 Use Opus	modell	opus
+Nimm Opus 5.6	modell	opus56
+Wechsle auf Opus fünf Punkt sechs	modell	opus56
+Switch to Opus 5.6	modell	opus56
+Nimm Opus 5.5	modell	opus55
+Use Opus 5.6	modell	opus56
+Use Opus 5.5	modell	opus55
+Use Opus five point six	modell	opus56
 Switch to Opus	modell	opus
 Nimm mal Sonnet	modell	sonnet
 Schalt auf Sonet	modell	sonnet
@@ -893,3 +968,461 @@ When does my quota reset?	kontingent	-
 Was ist das Limit?	frei	-
 Wie viel Strom habe ich verbraucht?	frei	-
 How much is the plan?	frei	-
+# Seine Zeichnung kopieren und einfügen (kopie), und was so ähnlich klingt
+Kopier die Tafel	kopie	tafel
+Kopier mir mal bitte die Zeichnung	kopie	tafel
+Kopiere dein Modell	kopie	modell
+Kopier das 3D-Modell in die Zwischenablage	kopie	modell
+Mach ein Bild davon	kopie	tafel
+Mach bitte einen Screenshot von der Tafel	kopie	tafel
+Schneid das Modell aus	kopie	modell
+Kannst du die Zeichnung ausschneiden	kopie	tafel
+Füg das Modell hier ein	kopie	modell
+Kannst du die Tafel hier einfügen?	kopie	tafel
+Morph, copy the board	kopie	tafel
+Could you copy the model?	kopie	modell
+Take a screenshot of the board	kopie	tafel
+Put the drawing in here	kopie	tafel
+Schneid das Modell auf	raum	schneide
+Kopier das	frei	-
+Kopier die Tafel in mein Word-Dokument	frei	-
+Kopier die Tabelle	frei	-
+Mach ein Bild von der Katze	frei	-
+Füg das Bild hier ein	frei	-
+Copy the model number	frei	-
+Paste it here	frei	-
+Denk ab jetzt immer gründlich	denken	high
+Always think harder	denken	high
+Denk wieder normal	denken	normal
+Warum bist du so langsam	langsam	-
+Warum dauert das so lange	langsam	-
+Why are you so slow	langsam	-
+Warum ist Word so langsam	frei	-
+Vergleich deine Modelle	vergleich	-
+Compare your models	vergleich	-
+Vergleich die Modelle von BMW und Audi	frei	-
+Vergleich die Modelle	frei	-
+Welches Modell ist am schnellsten	frei	-
+Compare the models	frei	-
+Lass dir ruhig Zeit	denken	high
+Nimm dir Zeit dafür	denken	high
+Take your time	denken	high
+Nimm dir Zeit und zeichne ein Haus	frei	-
+Zeichne es detailreicher	frei	-
+Mach es schöner	frei	-
+# Wie er aussieht ([buehne] aussehen), und falsche Freunde
+Mach die Tafel hell	aussehen	hell
+Mach die Tafel bitte wieder dunkel	aussehen	dunkel
+Mach dich hell	aussehen	hell
+Nimm die klassische Tafel	aussehen	klassisch
+Nimm wieder die alte Tafel	aussehen	klassisch
+Tafel wie früher	aussehen	klassisch
+Dunkles Aussehen	aussehen	dunkel
+Stell das Aussehen auf hell um	aussehen	hell
+Wechsle auf das neue Design	aussehen	dunkel
+Make the board light	aussehen	hell
+Switch to the classic board	aussehen	klassisch
+Use the dark look	aussehen	dunkel
+Kann ich dein Aussehen ändern?	hilfe	aussehen
+Dunkelmodus an	frei	-
+Mach den Bildschirm heller	frei	-
+Mach Windows dunkel	frei	-
+Zeichne eine neue Tafel mit dem Wasserkreislauf	frei	-
+Mach das Bild heller	frei	-
+Tafel unten rechts	tafel	-
+Wipe your screen	wischen	-
+Mach die Zeichnungen weg	wischen	-
+Clear the screen in the terminal	frei	-
+# Das ganze Dokument lesen und Wiederholen: geht an Claude, was "nochmal" meint, klärt nochmal.py
+Fass das Dokument zusammen	frei	-
+Was steht weiter unten?	frei	-
+Lies die ganze Seite	frei	-
+Read the whole page	frei	-
+Summarize this document	frei	-
+Mach das nochmal	frei	-
+Nochmal	frei	-
+Wie vorhin	frei	-
+Dasselbe nochmal, aber mit Chrome	frei	-
+Do that again	frei	-
+# Sagen, was man will, ohne einen Namen dafür zu kennen (absicht.py): zuerst, was so gemeint ist, dann, was nur so klingt
+Warum hast du das gemacht?	grund	-
+Wieso hast du das denn jetzt gemacht	grund	-
+Warum hast du das eben getan	grund	-
+Und warum hast du das so gemacht?	grund	-
+Warum hast du da draufgeklickt	grund	klicken
+Warum hast du Word zugemacht	grund	schliessen
+Warum hast du das Fenster nach links verschoben	grund	legen
+Weshalb hast du Chrome geöffnet	grund	oeffnen
+Why did you do that?	grund	-
+Why did you just do that	grund	-
+Why did you close Word	grund	schliessen
+Why are you doing this	grund	-
+Was hast du gerade gemacht?	grund	was
+Was hast du da gemacht	grund	was
+What did you just do?	grund	was
+Warum hast du aufgehört?	grund	ende
+Why did you stop?	grund	ende
+Morph, warum hast du das gemacht	grund	-
+Warum hast du das nicht gemacht	frei	-
+Warum hast du Tim nicht geschrieben	frei	-
+Warum hast du die Hefe weggelassen	frei	-
+Warum hast du das so gezeichnet	frei	-
+Warum hast du beim zweiten Schritt minus gerechnet	frei	-
+Warum hat er das gemacht	frei	-
+Warum hat Napoleon das gemacht?	frei	-
+Warum macht man das so	frei	-
+Was hast du gestern in der Mail an Tim geschrieben	frei	-
+Was hat der Professor gerade gemacht	frei	-
+Why did they do that	frei	-
+Why did the test stop	frei	-
+Frag Tim, warum er das gemacht hat	frei	-
+Was kannst du hier?	hier	-
+Was kannst du hier alles machen	hier	-
+Was kannst du denn hier so	hier	-
+Wobei kannst du mir hier helfen	hier	-
+Was kannst du in diesem Programm machen	hier	-
+What can you do here?	hier	-
+What can you do in this window	hier	-
+What can you help me with here	hier	-
+Was kannst du mir hier empfehlen	frei	-
+Was kannst du hier sehen	frei	-
+Was kann man hier in Winterthur machen	frei	-
+Was kannst du mir über Zürich sagen	frei	-
+What can you see here	frei	-
+What can you do about this error	frei	-
+Ich nehme jetzt auf	videomodus	an
+Ich nehme auf	videomodus	an
+Ich nehm jetzt auf	videomodus	an
+So, ich nehme jetzt den Bildschirm auf	videomodus	an
+Ich filme das	videomodus	an
+Ich filme das jetzt	videomodus	an
+Ich mache jetzt ein Video davon	videomodus	an
+Die Aufnahme läuft	videomodus	an
+I'm recording now	videomodus	an
+We are filming this	videomodus	an
+Aufnahme fertig	videomodus	aus
+Die Aufnahme ist fertig	videomodus	aus
+Ich bin fertig mit Filmen	videomodus	aus
+Recording is done	videomodus	aus
+I'm done recording	videomodus	aus
+Ich nehme das Paket auf	frei	-
+Ich nehme jetzt den Bus	frei	-
+Ich nehme die Vorlesung auf	frei	-
+Ich nehme das Angebot an	frei	-
+Ich nehme zu	frei	-
+Ich filme morgen die Katze	frei	-
+Ich filme gern Vögel	frei	-
+Nimm das Video auf	frei	-
+Nimm den Ton auf	frei	-
+Wann läuft die Aufnahme im Fernsehen	frei	-
+Die Aufnahme von gestern ist fertig, schneid sie	frei	-
+Ist die Aufnahme fertig?	frei	-
+Schneid die Aufnahme	frei	-
+Start recording in OBS	frei	-
+I'm recording an album next week	frei	-
+Red nicht so viel	knapp	an
+Rede bitte nicht so viel	knapp	an
+Du redest zu viel	knapp	an
+Fass dich kürzer	knapp	an
+Antworte ab jetzt kürzer	knapp	an
+Talk less	knapp	an
+Don't talk so much	knapp	an
+Shorter answers please	knapp	an
+Red wieder normal	knapp	aus
+Du darfst wieder mehr reden	knapp	aus
+Talk normally again	knapp	aus
+Red nicht so viel mit Tim	frei	-
+Fass dich kurz in der Mail an Tim	frei	-
+Fass den Text kürzer	frei	-
+Mach die Antwort an Tim kürzer	frei	-
+Er redet zu viel	frei	-
+Give a shorter answer to question three	frei	-
+Starte dich neu	eigene	neustart
+Starte dich bitte mal neu	eigene	neustart
+Restart yourself	eigene	neustart
+Zeig mir dein Protokoll	eigene	protokoll
+Show me your log	eigene	protokoll
+Öffne das Protokoll	frei	-
+Zeig mir das Protokoll	frei	-
+Show me the log	frei	-
+Starte den PC neu	frei	-
+Starte Word neu	frei	-
+Starte neu	frei	-
+Mach einen Neustart	frei	-
+Restart the server	frei	-
+Zeig mir das Protokoll der Sitzung	frei	-
+Schreib das Protokoll fertig	frei	-
+Show me the log of the server	frei	-
+Hol die neue Fassung vom Bericht	frei	-
+Installier die neue Version	frei	-
+Aktualisiere die Seite	frei	-
+Was steht in meinen Analysis-Unterlagen zur Taylorreihe?	unterlagen	Analysis
+Was steht in meinen Analysis Unterlagen zur Taylor Reihe	unterlagen	Analysis
+Was steht in den Physik-Folien über den Drehimpuls	unterlagen	Physik
+Was steht in meinen Unterlagen zur Taylorreihe	unterlagen	-
+Lern mit meinen Unterlagen zu Analysis	unterlagen	-
+Lern mit mir mit meinen Unterlagen zu Lineare Algebra	unterlagen	-
+Erklär mir das mit meinem Skript	unterlagen	-
+Erklär mir das mit meinem Script	unterlagen	-
+Erkläre mir Eigenwerte mit meinen Folien von Lineare Algebra	unterlagen	-
+Was sagen meine Unterlagen über Cauchyfolgen	unterlagen	-
+Laut meinem Analysis Skript, was ist eine Norm	unterlagen	Analysis
+Such in meinen Unterlagen nach Householder	unterlagen	-
+Frag mich ab mit meinen Unterlagen zu Physik	unterlagen	-
+Schau in meinem Numerik Skript nach, wie man pivotiert	unterlagen	Numerik
+Fass mir das Kapitel aus meinem Skript zusammen	unterlagen	-
+Wie ist die Norm in meinem Skript definiert	unterlagen	-
+What do my documents say about eigenvalues	unterlagen	-
+Explain that with my lecture notes	unterlagen	-
+Study with my documents on linear algebra	unterlagen	-
+What does it say in my physics slides about momentum	unterlagen	physics
+Schick Tim meine Unterlagen zu Analysis	frei	-
+Öffne meine Unterlagen zu Analysis	frei	-
+Öffne das Skript	frei	-
+Druck das Skript aus	frei	-
+Wo sind meine Unterlagen	frei	-
+Lad die Folien von heute herunter	frei	-
+Leg die Unterlagen in den Ordner Steuern	frei	-
+Zeig mir die Folien	frei	-
+Was steht auf den Folien?	frei	-
+Was steht auf dieser Folie	frei	-
+Schreib Tim, dass die Unterlagen fertig sind	frei	-
+Mach Folien aus meinem Skript	frei	-
+Sortier meine Unterlagen nach Datum	frei	-
+Schreib ein Skript in Python, das Dateien umbenennt	frei	-
+Was macht dieses Skript?	frei	-
+Was macht die Funktion im Python-Skript?	frei	-
+Finde den Fehler in meinem Bash Script	frei	-
+Such in Outlook Unterlagen von der Bank	frei	-
+Lass das Script laufen	frei	-
+Open my documents	frei	-
+Send my slides to Tim	frei	-
+Run the script	frei	-
+Write a script that renames files	frei	-
+Vergiss den Ordner Analysis	ordner	vergiss
+Forget the folder Physics	ordner	vergiss
+Vergiss den Ordner in der Tasche nicht	frei	-
+Hör mir die ganze Zeit zu	ohr	immer
+# Wie er aussieht ([buehne] aussehen), und falsche Freunde
+Mach die Tafel hell	aussehen	hell
+Mach die Tafel bitte wieder dunkel	aussehen	dunkel
+Mach dich hell	aussehen	hell
+Nimm die klassische Tafel	aussehen	klassisch
+Nimm wieder die alte Tafel	aussehen	klassisch
+Tafel wie früher	aussehen	klassisch
+Dunkles Aussehen	aussehen	dunkel
+Stell das Aussehen auf hell um	aussehen	hell
+Wechsle auf das neue Design	aussehen	dunkel
+Make the board light	aussehen	hell
+Switch to the classic board	aussehen	klassisch
+Use the dark look	aussehen	dunkel
+Kann ich dein Aussehen ändern?	hilfe	aussehen
+Dunkelmodus an	frei	-
+Mach den Bildschirm heller	frei	-
+Mach Windows dunkel	frei	-
+Zeichne eine neue Tafel mit dem Wasserkreislauf	frei	-
+Mach das Bild heller	frei	-
+Tafel unten rechts	tafel	-
+Wipe your screen	wischen	-
+Mach die Zeichnungen weg	wischen	-
+Clear the screen in the terminal	frei	-
+# Sofort, ohne Claude (sofort.py): nur ganze, eindeutige Sätze. Darunter die falschen Freunde: Sie meinen eine Stelle, ein anderes Programm, die Tafel oder etwas dazu
+Geh zu Chrome	sofort	zu
+Wechsle zu Word	sofort	zu
+Wechsel mal zu Spotify	sofort	zu
+Geh bitte zurück zu Excel	sofort	zu
+Hol Word nach vorn	sofort	zu
+Bring mir Chrome in den Vordergrund	sofort	zu
+Switch to VS Code	sofort	zu
+Go back to Chrome	sofort	zu
+Bring Excel to the front	sofort	zu
+Scroll runter	sofort	rollen
+Scroll mal ein bisschen runter	sofort	rollen
+Scrolle weiter nach unten	sofort	rollen
+Kannst du etwas hochscrollen?	sofort	rollen
+Scroll rauf	sofort	rollen
+Runterscrollen bitte	sofort	rollen
+Scroll down	sofort	rollen
+Scroll up a bit	sofort	rollen
+Can you scroll down a little	sofort	rollen
+Ganz nach unten	sofort	ganz
+Scroll ganz nach oben	sofort	ganz
+Scroll all the way down	sofort	ganz
+Scroll to the top	sofort	ganz
+Neuer Tab	sofort	tab
+Öffne einen neuen Tab	sofort	tab
+Mach mir bitte einen neuen Tab auf	sofort	tab
+Nächster Tab	sofort	tab
+Geh zum nächsten Tab	sofort	tab
+Vorheriger Tab	sofort	tab
+Open a new tab	sofort	tab
+Next tab	sofort	tab
+Seite zurück	sofort	tab
+Geh eine Seite zurück	sofort	tab
+Go back one page	sofort	tab
+Neu laden	sofort	tab
+Lade die Seite neu	sofort	tab
+Reload the page	sofort	tab
+Lauter	sofort	laut
+Mach es etwas leiser	sofort	laut
+Noch lauter bitte	sofort	laut
+Mach den Ton leiser	sofort	laut
+Louder	sofort	laut
+Turn it down	sofort	laut
+Turn up the volume	sofort	laut
+Ton aus	sofort	ton
+Mach den Ton wieder an	sofort	ton
+Schalt den PC stumm	sofort	ton
+Unmute the computer	sofort	ton
+Musik pausieren	sofort	musik
+Pausier bitte das Video	sofort	musik
+Pause the music	sofort	musik
+Spiel die Musik weiter	sofort	musik
+Nächstes Lied	sofort	musik
+Spiel das nächste Lied	sofort	musik
+Skip this song	sofort	musik
+Wie spät ist es?	sofort	uhr
+Wie viel Uhr ist es gerade?	sofort	uhr
+What time is it?	sofort	uhr
+Welcher Tag ist heute?	sofort	tag
+Welches Datum haben wir heute?	sofort	tag
+What day is it today?	sofort	tag
+Mach das Fenster gross	sofort	fenster
+Maximier das Fenster	sofort	fenster
+Minimier das	sofort	fenster
+Minimize the window	sofort	fenster
+Geh zu den Einstellungen	frei	-
+Geh zum nächsten Kapitel	frei	-
+Geh zu Tims Nachricht	frei	-
+Geh zu Chrome und such nach Graz	frei	-
+Wechsle zu Folie drei	frei	-
+Geh zum Kalender	frei	-
+Hol die Datei nach vorn auf den Desktop	frei	-
+Switch to the second slide	frei	-
+Go to the settings	frei	-
+Scroll im PDF bis zur Lösung	frei	-
+Scroll zu Aufgabe drei	frei	-
+Scroll runter bis zum Preis	frei	-
+Scroll nach rechts	frei	-
+Scroll down until you see the price	frei	-
+Ganz runter	frei	-
+Ganz nach unten im Dokument schreibst du meinen Namen	frei	-
+Schliess den Tab	frei	-
+Tab zu	frei	-
+Letzter Tab	frei	-
+Öffne die Rechnung in einem neuen Tab	frei	-
+Neuer Tab mit Google Maps	frei	-
+Seite 3	frei	-
+Letzte Seite	frei	-
+Geh zurück zur letzten Seite	frei	-
+Lade das neu herunter	frei	-
+Seite vor	frei	-
+Pause	frei	-
+Weiter	weiter	-
+Play	frei	-
+Grösser	frei	-
+Kleiner	frei	-
+Höher	frei	-
+Mach die Musik in Spotify leiser	frei	-
+Mach das Video lauter als die Musik	frei	-
+Lauter Fehler hier	frei	-
+Sprich mir den Text lauter vor	frei	-
+Laut und deutlich	frei	-
+Nimm den Ton aus dem Video raus	frei	-
+Ton aus dem Video exportieren	frei	-
+Spiel Musik	frei	-
+Spiel ein Lied von Queen	frei	-
+Such das nächste Lied von Queen	frei	-
+Pausier den Download	frei	-
+Wie spät ist es in Tokio?	frei	-
+Um wie viel Uhr fährt der Zug?	frei	-
+Wie spät fängt die Vorlesung an?	frei	-
+Welcher Tag ist der 24. Dezember?	frei	-
+What time is it in New York?	frei	-
+What day is the exam?	frei	-
+Mach das Fenster grösser	frei	-
+Mach das Bild gross	frei	-
+Minimier die Funktion	frei	-
+Maximiere x mal y	frei	-
+Minimize the cost function	frei	-
+# Ein Tag damit (Nacht vom 23.12.): halbe Sätze, Schlussworte und Rückfragen, wie sie zwischen zwei Aufträgen fallen
+Danke, das war's	dank	-
+Merci vielmal	dank	-
+Got it, thanks	dank	-
+Thank you very much	dank	-
+Danke, das reicht	lassen	-
+Das reicht	lassen	-
+Lass es bleiben	lassen	-
+Doch nicht	lassen	-
+That's enough	lassen	-
+Das reicht nicht	frei	-
+Reicht das Geld bis Ende Monat?	frei	-
+Kannst du bitte aufhören	stopp	-
+Hör bitte auf	stopp	-
+Stopp mal	stopp	-
+Can you please stop	stopp	-
+Kannst du zuhören	frei	-
+Hör jetzt zu	frei	-
+Kannst du aufhören zu blinken	frei	-
+Dauert das noch lange?	dran	-
+Bist du bald fertig?	dran	-
+What are you doing right now?	dran	-
+Are you done yet?	dran	-
+Dauert der Film noch lange?	frei	-
+Zeig den Zettel	zettel	an
+Wo ist mein Zettel?	zettel	an
+Blende den Zettel aus	zettel	aus
+Lies mir den Zettel vor	frei	-
+Kannst du mir die Notizen vorlesen?	frei	-
+Lies mir das mal vor	vorlesen	-
+Was hat das Abendessen gekostet?	frei	-
+Wie viel hat das iPhone gekostet?	frei	-
+How much does this cost?	frei	-
+Was hat mich das heute gekostet?	kosten	-
+How much did that cost me?	kosten	-
+Bleib bitte dran	bleib	-
+Und welcher Tag ist heute?	sofort	tag
+Weisst du, wie spät es ist?	sofort	uhr
+Was für ein Tag ist heute?	sofort	tag
+Scroll noch ein Stück runter	sofort	rollen
+Scroll wieder hoch	sofort	rollen
+Scroll down a bit more	sofort	rollen
+A bit louder	sofort	laut
+Mach das nächste Lied an	sofort	musik
+Mach die Musik aus	sofort	musik
+Stop the music	sofort	musik
+Mach die Musik an	frei	-
+Lern mit mir mit meinen Unterlagen zu Numerik	unterlagen	
+Okay	frei	-
+Warte mal	frei	-
+Dunkel	frei	-
+# Die Sätze aus des Nutzers Video (23.12.), und wie man sie nacheinander sagt
+Zoom in on the turbine	raum	zoom
+Now take it apart	raum	zerlege
+Now zoom in on the turbine	raum	zoom
+Okay, now cut it open	raum	schneide
+Und jetzt zoom auf die Turbine	raum	zoom
+Und jetzt nimm es auseinander	raum	zerlege
+Explain Newton's method	frei	-
+Tell Dana Thursday works	frei	-
+Compare three monitors	frei	-
+Now take the bus to work	frei	-
+Ich sehe dich nicht mehr	zeigdich	-
+Wo bist du? Ich sehe dich nicht mehr.	zeigdich	-
+I can't see you anymore	zeigdich	-
+Wo bist du?	dran	-
+Ich sehe den Knopf nicht	frei	-
+Kannst Du die Tafel auf Weiß wesseln?	aussehen	hell
+Kannst du die Tafel auf Weiss wechseln?	aussehen	hell
+macht die Tafel hell einfach.	aussehen	hell
+Kannst du die Tafel bitte hell machen?	aussehen	hell
+Ich hätte die Tafel lieber dunkel	aussehen	dunkel
+Can you change the board to white?	aussehen	hell
+Could you make the board dark again please	aussehen	dunkel
+Kannst du dein Aussehen auf dunkel umstellen?	aussehen	dunkel
+Mach auf der Tafel den weissen Kasten grösser	frei	-
+Kannst du auf die weisse Tafel schreiben	frei	-
+Ist die Tafel hell	frei	-
+Schreib weiss auf die Tafel	frei	-
+Change the white box on the board	frei	-
+Mach die Tafel weiß	aussehen	hell

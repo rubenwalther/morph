@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import __version__
 from .verbinden import kurz
 
 JE_MINUTE = 30  # Aufrufe aller Chats zusammen
@@ -363,7 +364,7 @@ def chat_dienst(tor: ChatTor, protokoll=None):
     from .mcp_dienst import McpDienst
 
     class ChatDienst(McpDienst):
-        def antwort(self, anfrage):
+        def antwort(self, anfrage, lauf=None):
             if not isinstance(anfrage, dict) or anfrage.get("jsonrpc") != "2.0" or "id" not in anfrage:
                 return super().antwort(anfrage)
             p = anfrage.get("params") if isinstance(anfrage.get("params"), dict) else {}
@@ -481,7 +482,7 @@ class Bruecke:
         self.wer = kurz(info.get("title") or info.get("name"), 40)
         fassung = p.get("protocolVersion")
         return {"protocolVersion": fassung if fassung in FASSUNGEN else "2025-06-18", "capabilities": {"tools": {}},
-                "serverInfo": {"name": "morph", "version": "7"}, "instructions": ANLEITUNG}
+                "serverInfo": {"name": "morph", "version": __version__}, "instructions": ANLEITUNG}
 
     def zeile(self, z: str) -> None:
         try:

@@ -23,8 +23,13 @@ function kastenVon(f) {  // in Seitenpixeln
   return { left: l, top: o, right: r, bottom: u, width: Math.max(r - l, 1), height: Math.max(u - o, 1) };
 }
 
+// Eine Marke gehört zu ihrem Fenster. Liegt das auf dem Bildschirm, auf dem die Bühne gerade nicht ist, ist sie so lange nicht zu sehen, auch ihr Schild nicht:
+// Das wird sonst an den Rand geklemmt und zeigte hier auf nichts
+const woanders = m => { const q = kastenVon(m.form), x = (q.left + q.right) / 2, y = (q.top + q.bottom) / 2; return x < 0 || y < 0 || x > innerWidth || y > innerHeight; };
+function hierOderDort(m) { farbe(m); if (m.schild) m.schild.classList.toggle('fremd', woanders(m)); }
+
 // Für die Platzsuche von Blase und Figur zählt, wo eine Marke hingeht, nicht wo sie gerade fliegt: Sonst läge der Satz am Ende auf dem Ziel
-const markenZiele = () => [...marken.values()].filter(m => !m.fort).map(m => { const q = kastenVon(m.form); return { left: q.left - 16, top: q.top - 16, right: q.right + 16, bottom: q.bottom + 16, width: q.width + 32, height: q.height + 32 }; });
+const markenZiele = () => [...marken.values()].filter(m => !m.fort && !woanders(m)).map(m => { const q = kastenVon(m.form); return { left: q.left - 16, top: q.top - 16, right: q.right + 16, bottom: q.bottom + 16, width: q.width + 32, height: q.height + 32 }; });
 
 // -- Bewegung: eine gedämpfte Feder je Punkt. Kommt mitten im Weg ein neues Ziel, läuft sie mit ihrem Schwung dorthin weiter -----------------
 const unterwegs = new Set(); let wanderZeit = 0, wandert = 0;
@@ -62,7 +67,7 @@ function neueMarke(f, dauer) {
   const m = { id: f.id, nr: (parseInt(String(f.id).slice(1), 10) || 0) % 997 + 1, g: el('g', {}, tafel), form: f, P: null, V: new Float64Array(2 * PUNKTE), K: new Float64Array(PUNKTE), Z: null, pfad: '', fort: false, leise: false, hand: 0, schild: null, uhr: 0 };
   marken.set(m.id, m); farbe(m); frist(m, dauer); return m;
 }
-function farbe(m) { m.g.setAttribute('class', `zeiger${m.form.farbe ? ' f-' + m.form.farbe : ''}${m.leise ? ' leise' : ''}${m.fort ? ' fort' : ''}`); }
+function farbe(m) { m.g.setAttribute('class', `zeiger${m.form.farbe ? ' f-' + m.form.farbe : ''}${m.leise ? ' leise' : ''}${m.fort ? ' fort' : ''}${woanders(m) ? ' fremd' : ''}`); }
 function frist(m, dauer) { clearTimeout(m.uhr); m.uhr = setTimeout(() => loese(m), dauer || HALTEN_MS); }  // Sicherheitsnetz, falls das Hauptprogramm weg ist
 function loese(m, sofort) {  // weg damit: aus der Liste sofort, vom Bildschirm in gut einer Zehntelsekunde
   clearTimeout(m.uhr); unterwegs.delete(m); m.hand++; if (marken.get(m.id) === m) marken.delete(m.id);
@@ -76,13 +81,13 @@ function schildSetzen(m, warteMs) {
   m.schildUhr = setTimeout(() => { s.classList.add('da'); if (blase.classList.contains('da')) legeDaneben(blase); }, warteMs);  // erst wenn die Marke fast da ist
 }
 function schildOrt(m) {
-  const s = m.schild, f = m.form; if (!s) return;
+  const s = m.schild, f = m.form; if (!s) return; s.classList.toggle('fremd', woanders(m));
   const q = kastenVon(f), [x, y] = seite(f.x, f.y), pfeil = f.form === 'pfeil', oben = q.top - s.offsetHeight - 18, ty = pfeil ? y + (y <= q.top + 1 ? -40 : 12) : f.form === 'unterstrich' ? q.bottom + 14 : oben;  // beim Unterstrich darunter: darüber steht, worum es geht
   s.style.left = klemme(pfeil ? x : q.left, 8, innerWidth - s.offsetWidth - 8) + 'px';
   s.style.top = klemme(ty < 8 ? q.bottom + 18 : ty, 8, innerHeight - s.offsetHeight - 8) + 'px';
 }
 const schildNach = m => { if (m.schild) schildOrt(m); else if (m.form.text && !m.leise) schildSetzen(m, 0); };  // auch wenn er beim Zeichnen unterbrochen wurde und das Schild noch fehlt
-const daneben2 = m => { const q = kastenVon(m.form); nebenZeichnung([{ getBoundingClientRect: () => q }]); zeigeHin(); };
+const daneben2 = m => { if (woanders(m)) return zeigeHin(); const q = kastenVon(m.form); nebenZeichnung([{ getBoundingClientRect: () => q }]); zeigeHin(); };
 async function vonHand(m) {  // die erste Marke zeichnet die Figur mit ihrem Stift, wie bisher
   const hand = ++m.hand, still = () => hand !== m.hand; m.pfad = pfadVon(m); m.Z = abtasten(m.pfad, m.form.form); m.P = m.Z.slice();
   await ziehe(m.g, m.pfad, still);
@@ -111,12 +116,12 @@ function markenWeg(ids, sofort) {
   if (ids) return;
   zeigtAuf = ''; zeigeHin(); for (const e of document.querySelectorAll('.welle, #tafel .zug')) e.remove();
 }
-function markenNeu() { for (const m of marken.values()) { if (!m.P || !m.g.children.length) continue; m.hand++; m.pfad = pfadVon(m); m.Z = abtasten(m.pfad, m.form.form); m.P = m.Z.slice(); m.V.fill(0); unterwegs.delete(m); male(m, m.pfad); schildNach(m); } }  // die Bühne liegt auf einem anderen Bildschirm oder ist anders skaliert
+function markenNeu() { for (const m of marken.values()) { if (!m.P || !m.g.children.length) continue; m.hand++; m.pfad = pfadVon(m); m.Z = abtasten(m.pfad, m.form.form); m.P = m.Z.slice(); m.V.fill(0); unterwegs.delete(m); male(m, m.pfad); schildNach(m); hierOderDort(m); } }  // die Bühne liegt auf einem anderen Bildschirm oder ist anders skaliert
 
 // -- Fingerzeig und Bestätigung im geführten Modus ----------------------------------------------------------------------------------------------------
 function zeigeHin() {
   const m = zeigtAuf && marken.get(zeigtAuf); figur.classList.toggle('zeigt', !!m);
-  if (!m || m.fort) return leib.zeige();
+  if (!m || m.fort || woanders(m)) return leib.zeige();
   const q = kastenVon(m.form); leib.zeige(klemme(ziel.x, q.left, q.right) - ziel.x, klemme(ziel.y, q.top, q.bottom) - ziel.y);
 }
 function puls(m) {  // einmal kurz atmen: "hier"
@@ -168,7 +173,7 @@ function modus(d) {
 
 Object.assign(tu, {
   marken: d => { setzeMarken(d).catch(e => console.warn('Marke', e)); },
-  marke_lage: d => { const m = marken.get(d.id); if (!m || !m.P) return; Object.assign(m.form, { x: d.x, y: d.y, x2: d.x2, y2: d.y2 }); m.hand++; for (const p of m.g.children) p.style.strokeDasharray = 'none'; gleite(m, pfadVon(m), FOLGEN_S); schildNach(m); if (!d.fluechtig) daneben2(m); },
+  marke_lage: d => { const m = marken.get(d.id); if (!m || !m.P) return; Object.assign(m.form, { x: d.x, y: d.y, x2: d.x2, y2: d.y2 }); m.hand++; for (const p of m.g.children) p.style.strokeDasharray = 'none'; gleite(m, pfadVon(m), FOLGEN_S); schildNach(m); hierOderDort(m); if (!d.fluechtig) daneben2(m); },
   marke_sicht: d => { const m = marken.get(d.id); if (!m) return; m.fort = !d.an; farbe(m); if (m.schild) m.schild.classList.toggle('fort', m.fort); if (zeigtAuf === m.id) zeigeHin(); },
   marken_weg: d => markenWeg(d.ids, d.sofort),
   fuehrung: d => { zeigtAuf = d.marke || ''; zeigeHin(); if (d.puls) puls(marken.get(zeigtAuf)); if (!zeigtAuf) { blase.classList.remove('da'); if (zustand === 'idle') heim(); } },  // zuerst kommt dies, dann der nächste Satz

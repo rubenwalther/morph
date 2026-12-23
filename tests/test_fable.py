@@ -25,7 +25,7 @@ def test_claude_kann_fable_nicht_selbst_einschalten():
 
 def test_preis_und_menue():
     n = N(input_tokens=1_000_000, output_tokens=1_000_000, cache_read_input_tokens=0, cache_creation_input_tokens=0)
-    assert kosten.preis("claude-fable-5-2", n) == 48 == 2 * kosten.preis(OPUS, n)
+    assert kosten.preis("claude-fable-5-2", n) == 48 == 2 * kosten.preis(OPUS[0], n)
     werte = {"gehirn": {"weg": "api", "modell": "claude-fable-5-2"}}
     assert ", Fable," in app.stand_text(werte, True) and app.aktive_eintraege(werte)["Modell"] == "Fable (experimentell)"
     assert app.menue_text("Fable (experimentell)", "en") == "Fable (experimental)"

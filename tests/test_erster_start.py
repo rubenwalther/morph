@@ -82,7 +82,7 @@ def test_claude_code_das_nicht_startet_gilt_nicht_und_die_wahl_kommt_wieder(ordn
     monkeypatch.setattr(einrichten, "claude_antwortet", lambda b: False)
     tresor, f = Tresor(), Fragen("2", "1", geheim=[SCHLUESSEL])
     assert einrichten.ablauf(f, "api", setzen=tresor.setzen, claude=lambda: ["claude"]) == "api"
-    assert "startet aber nicht" in f.alles() and f.alles().count("Womit soll der Dirigent denken?") == 2
+    assert "startet aber nicht" in f.alles() and f.alles().count("Womit soll Morph denken?") == 2
 
 
 @pytest.mark.parametrize("stand,wort", [("aus", "Ollama antwortet nicht"), ("modell", "das Modell qwen2.5vl:3b fehlt")])

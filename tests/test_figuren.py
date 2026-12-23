@@ -108,7 +108,7 @@ def test_in_ruhe_rechnet_nichts():
 
 
 def test_ohne_grafikkarte_bleibt_der_gezeichnete_tropfen():
-    assert "if (morph.geht)" in JS and "Object.assign(tu, { aussehen: () => {}, geschafft: () => {} })" in JS  # die Nachrichten sind trotzdem bekannt
+    assert "if (morph.geht)" in JS and "Object.assign(tu, { aussehen: () => {}, geschafft: () => {}, denkt: () => {} })" in JS  # die Nachrichten sind trotzdem bekannt
     assert "webglcontextlost" in MORPH and re.search(r"addEventListener\('weg', .*leib = blob", JS) and "let leib = blob" in STAGE
 
 
@@ -138,3 +138,20 @@ def test_auch_ein_abgebrochener_strich_laesst_die_spitze_los():
 def test_die_spitze_wird_beim_zeichnen_nicht_gekuerzt():
     x, y = map(int, re.search(r"SPITZE = \[(-?\d+), (-?\d+)\]", STAGE).groups())
     assert (x * x + y * y) ** .5 <= int(re.search(r"Math\.min\(1, (\d+) / l\)", JS)[1])
+
+
+def test_purzelbaum_nur_beim_ueberlegen():
+    """Er schlug ihn auch, während er klickte, zeichnete oder zwischen zwei Sätzen Luft holte."""
+    from dirigent.gerade import Gerade
+    post = []
+    g = Gerade(post.append)
+    denkt = lambda: [p["an"] for p in post if p["art"] == "denkt"]  # noqa: E731
+    g.beginne("Erklär mir ein Triebwerk")
+    g.tut("screenshot")
+    g.tut("zeichne")
+    g.denkt()
+    g.tut("erklaere")
+    g.ende()
+    assert denkt() == [True, False, True, False]
+    js = (WEB / "morph.js").read_text(encoding="utf-8")
+    assert js.count("this.dreheDich()") == 1 and "denkt && this.ueberlegt >= 0" in js

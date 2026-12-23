@@ -22,11 +22,37 @@ KOERPER = {"quader": 2, "kugel": 1, "zylinder": 2, "drehkoerper": 2, "ring": 1, 
 ECKEN = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
 MATRIX_MAX, PRODUKT_MAX = 12, 4
 ALIAS = {"kasten": "quader", "rechteck": "quader", "kegel": "zylinder", "kreis": "kugel", "punkt": "kugel", "vieleck": "platte", "bogen": "rohr"}  # so darf ein Körper auch heissen
-DREIECKE_MAX = 1_000_000
+DREIECKE_MAX, MODELL_TEILE = 1_000_000, 90  # so viele Teile darf ein Modell haben, wenn einzelne genauer ausgebaut sind
 
 
 class TafelFehler(ValueError):
     pass
+
+
+# -- Umfärben auf Zuruf ("Mach die Hefe rot"), ohne Claude --------------------------------------------------------------------------------
+FARBWORT = {"rot": "rot", "red": "rot", "blau": "blau", "blue": "blau", "gelb": "gelb", "yellow": "gelb", "orange": "gelb", "grün": "mint", "green": "mint", "mint": "mint", "türkis": "mint", "turquoise": "mint", "weiss": "weiss", "weiß": "weiss", "white": "weiss"}
+ERSATZ = {"lila": "blau", "violett": "blau", "purple": "blau", "violet": "blau", "rosa": "rot", "pink": "rot", "magenta": "rot", "braun": "gelb", "brown": "gelb", "gold": "gelb", "grau": "weiss", "gray": "weiss", "grey": "weiss", "silber": "weiss"}  # hat die Tafel nicht: die nächste
+_F, _FUELL, _ART = rf"(?P<f>{'|'.join([*FARBWORT, *ERSATZ])})", r"(?:(?:bitte|mal|doch|jetzt|in|ganz|please|lieber|wieder)\s+)*", r"(?:den|die|das|dem|der|the)"
+_WAS, _ENDE = r"(?P<was>(?!(?:es|das|die|den|ihn|sie|it|this|that|alles|everything)\b)[\wäöüß][\wäöüß ]{1,38}?)", r"(?:\s+(?:an|ein|färben|machen|anmalen|haben|bitte|please|sein|werden))*$"
+_TU = r"(?:(?:mach|mache|färb|färbe|mal|male|make|paint|color|colour|turn)\s+(?:(?:mir|bitte|mal|doch|jetzt)\s+)*|(?:kannst|könntest)\s+du\s+(?:(?:mir|bitte|mal)\s+)*|(?:can|could)\s+you\s+(?:please\s+)?(?:make|paint|color|colour|turn)\s+|ich\s+(?:will|möchte|hätte\s+gern)\s+)"
+FARBSAETZE = tuple(re.compile(m) for m in (
+    rf"^{_TU}(?:(?:{_ART}\s+)?(?:es|das|ding|teil|it|this|that|thing)\s+)?{_FUELL}{_F}\s+{_FUELL}(?:und\s+zwar\s+)?{_ART}\s+{_WAS}(?:\s+(?:bitte|please))*$",  # "Mach das Ding rot, bitte. Den Hefe-Teil."
+    rf"^{_TU}(?:{_ART}\s+)?{_WAS}\s+{_FUELL}{_F}{_ENDE}",
+    rf"^(?:{_ART}\s+)?{_WAS}\s+(?:soll(?:te)?|muss|should|must)\s+(?:be\s+)?{_FUELL}{_F}{_ENDE}",
+    rf"^{_ART}\s+{_WAS}\s+{_FUELL}{_F}{_ENDE}"))
+
+
+def farbwunsch(t: str) -> tuple[str, str, str] | None:
+    """(was, Farbe der Tafel, sein Wort dafür, wenn es sie dort nicht gibt) aus einem Satz (weiche.norm). Ob an der Tafel etwas so heisst, prüft werkzeuge.faerbbar."""
+    if re.search(r"\b(?:war|ist|sind|hat|is|was|are|welche\w*|warum|wieso)\b", t):
+        return None
+    for muster in FARBSAETZE:
+        if m := muster.match(t):
+            was = re.sub(rf"^{_ART}\s+", "", m["was"])
+            if re.search(rf"\b{_ART}\b", was):  # "Schreib Anna, die Hefe soll rot sein"
+                return None
+            return was, FARBWORT.get(m["f"]) or ERSATZ[m["f"]], m["f"] if m["f"] in ERSATZ else ""
+    return None
 
 
 # -- Texte ---------------------------------------------------------------------------------------------------------------
@@ -513,58 +539,74 @@ def _skizze(f: dict, titel: float) -> dict:
     return {"teile": teile, "box": [l, o, b, h], "rand": rand, "titel": titel, "mass": (b * mal + 2 * rand, h * mal + 2 * rand * 0.7 + titel, 23)}
 
 
+def teil(t: dict) -> dict:
+    """Ein Körper eines Modells, geprüft. Fehlt etwas Unwichtiges, nimmt das Programm einen passenden Wert."""
+    art = ALIAS.get(t["art"], t["art"])
+    punkte = [[*map(float, p), 0.0][:3] for p in t.get("punkte", [])[:60] if len(p) in (2, 3)]
+    um, schritt = [[*map(float, p), 0.0][:3] for p in t.get("um", []) if len(p) in (2, 3)], [*map(float, t.get("schritt", [])), 0.0, 0.0, 0.0][:3]
+    zahlen = {k: float(t[k]) for k in ("r", "r2", "innen", "dicke", "winkel") if k in t}
+    if any(not abs(v) < 1e6 for v in [*zahlen.values(), *schritt, *(t[k] for k in ("mal", "anzahl") if k in t), *(v for p in punkte + um for v in p)]):
+        raise TafelFehler("modell: Koordinaten zwischen -100 und 100")
+    if art not in KOERPER:
+        raise TafelFehler(f"modell: {art} gibt es nicht. Möglich: {', '.join(KOERPER)}")
+    if len(punkte) < KOERPER[art]:
+        raise TafelFehler(f"modell: {art} braucht {KOERPER[art]} punkte [x, y, z]")
+    if art not in ("kugel", "ring", "platte") and all(math.dist(p, punkte[0]) < 1e-6 for p in punkte):
+        raise TafelFehler(f"modell: Die punkte von {art} dürfen nicht aufeinander liegen")
+    if art == "quader" and any(abs(a - b) < 1e-6 for a, b in zip(*punkte[:2])):
+        raise TafelFehler("modell: quader braucht zwei gegenüberliegende Ecken, die sich in x, y und z unterscheiden")
+    if art == "platte":  # ohne Fläche bliebe die Tafel leer
+        eck = [[v - w for v, w in zip(p, punkte[0])] for p in punkte]
+        flaeche = [sum(p[i - 2] * q[i - 1] - p[i - 1] * q[i - 2] for p, q in zip(eck, eck[1:])) for i in range(3)]
+        if math.hypot(*flaeche) <= 1e-6 * max(math.hypot(*p) for p in eck) ** 2:
+            raise TafelFehler("modell: Die punkte von platte liegen auf einer Linie, sie muss eine Fläche umranden")
+    if art in ("kugel", "zylinder", "ring", "rohr", "feder", "schaufeln", "zahnrad") and not zahlen.get("r", 0) > 0 and not (art in ("zylinder", "schaufeln") and zahlen.get("r2", 0) > 0):
+        raise TafelFehler(f"modell: {art} braucht r")
+    g = {"art": art, "punkte": punkte if art in ("platte", "rohr", "linie", "pfeil") else punkte[:2], **{k: abs(v) if k != "winkel" else v for k, v in zahlen.items()}}
+    if art == "drehkoerper":
+        profil = [[min(max(float(p[0]), 0.0), 1.0), abs(float(p[1]))] for p in t.get("profil", [])[:40] if len(p) == 2 and all(abs(v) < 1e6 for v in p)]
+        if len(profil) < 2 or max(r for _, r in profil) <= 0:
+            raise TafelFehler("modell: drehkoerper braucht profil [[0, r], ..., [1, r]] entlang der Achse")
+        g["profil"] = profil if profil[0][0] <= profil[-1][0] else profil[::-1]  # von hinten angegeben: Die Bühne stülpte den Körper sonst um
+    g["r"] = g.get("r", 0.0)
+    if art == "ring" and "r2" not in g:  # eine Umlaufbahn ist ein Strich: Dick wie ein Rettungsring verschluckte sie ihren Planeten
+        g |= {"r2": max(g["dicke"] / 2, 0.004 * g["r"])} if g.get("dicke") else {"r2": 0.01 * g["r"]} if re.search(r"bahn|orbit", str(t.get("text", "")), re.I) else {}
+    if art == "schaufeln":
+        g["r"], g["r2"] = sorted((g["r"], g.get("r2", g["r"] * 3)))
+        g["anzahl"] = min(max(int(t.get("anzahl", 12)), 2), 48)
+    if art == "zahnrad":
+        g["anzahl"] = min(max(int(t.get("anzahl", 16)), 6), 80)
+    if art == "feder":
+        g["anzahl"] = min(max(float(t.get("anzahl", 6)), 0.5), 24)
+    text, mal = sauber(t.get("text", ""), 32), min(max(int(t.get("mal", 1)), 1), 60)
+    if mal > 1 and (len(um) == 2 and math.dist(*um) > 1e-6 or any(schritt)):
+        g |= {"mal": mal, **({"um": um} if len(um) == 2 else {"schritt": schritt})}
+    if t.get("lauf") in ("dreht", "pendelt", "fliesst", "steht"):  # wie es sich bewegt, wenn das Modell läuft (bewegung.py)
+        g |= {"lauf": t["lauf"], **({"tempo": min(max(float(t["tempo"]), -20.0), 20.0)} if t.get("tempo") and abs(t["tempo"]) < 1e6 else {}), **({"um": um} if len(um) == 2 and math.dist(*um) > 1e-6 else {})}
+    elif t.get("tempo") and abs(t["tempo"]) < 1e6:
+        g["tempo"] = min(max(float(t["tempo"]), -20.0), 20.0)
+    lage = {k: sauber(t[k], 32) for k in ("an", "seite", "von", "nach") if t.get(k)}  # woran es sitzt: zusammen.py hat es dorthin gerückt
+    return g | {"text": text, **{k: True for k in ("glas", "ganz") if t.get(k) is True}, **({"farbe": t["farbe"]} if t.get("farbe") in FARBEN else {}), **lage, **({"gruppe": t["gruppe"]} if t.get("gruppe") else {})}
+
+
 def _modell(f: dict, titel: float) -> dict:
-    """Ein räumliches Modell aus Grundkörpern. Fehlt etwas Unwichtiges, nimmt das Programm einen passenden Wert."""
+    """Ein räumliches Modell aus Grundkörpern."""
     teile, alle, dreiecke = [], [], 0
-    for t in f.get("teile", [])[:40]:
-        art = ALIAS.get(t["art"], t["art"])
-        punkte = [[*map(float, p), 0.0][:3] for p in t.get("punkte", [])[:60] if len(p) in (2, 3)]
-        um, schritt = [[*map(float, p), 0.0][:3] for p in t.get("um", []) if len(p) in (2, 3)], [*map(float, t.get("schritt", [])), 0.0, 0.0, 0.0][:3]
-        zahlen = {k: float(t[k]) for k in ("r", "r2", "innen", "dicke", "winkel") if k in t}
-        if any(not abs(v) < 1e6 for v in [*zahlen.values(), *schritt, *(t[k] for k in ("mal", "anzahl") if k in t), *(v for p in punkte + um for v in p)]):
-            raise TafelFehler("modell: Koordinaten zwischen -100 und 100")
-        if art not in KOERPER:
-            raise TafelFehler(f"modell: {art} gibt es nicht. Möglich: {', '.join(KOERPER)}")
-        if len(punkte) < KOERPER[art]:
-            raise TafelFehler(f"modell: {art} braucht {KOERPER[art]} punkte [x, y, z]")
-        if art not in ("kugel", "ring", "platte") and all(math.dist(p, punkte[0]) < 1e-6 for p in punkte):
-            raise TafelFehler(f"modell: Die punkte von {art} dürfen nicht aufeinander liegen")
-        if art == "quader" and any(abs(a - b) < 1e-6 for a, b in zip(*punkte[:2])):
-            raise TafelFehler("modell: quader braucht zwei gegenüberliegende Ecken, die sich in x, y und z unterscheiden")
-        if art == "platte":  # ohne Fläche bliebe die Tafel leer
-            eck = [[v - w for v, w in zip(p, punkte[0])] for p in punkte]
-            flaeche = [sum(p[i - 2] * q[i - 1] - p[i - 1] * q[i - 2] for p, q in zip(eck, eck[1:])) for i in range(3)]
-            if math.hypot(*flaeche) <= 1e-6 * max(math.hypot(*p) for p in eck) ** 2:
-                raise TafelFehler("modell: Die punkte von platte liegen auf einer Linie, sie muss eine Fläche umranden")
-        if art in ("kugel", "zylinder", "ring", "rohr", "feder", "schaufeln", "zahnrad") and not zahlen.get("r", 0) > 0 and not (art in ("zylinder", "schaufeln") and zahlen.get("r2", 0) > 0):
-            raise TafelFehler(f"modell: {art} braucht r")
-        g = {"art": art, "punkte": punkte if art in ("platte", "rohr", "linie", "pfeil") else punkte[:2], **{k: abs(v) if k != "winkel" else v for k, v in zahlen.items()}}
-        if art == "drehkoerper":
-            profil = [[min(max(float(p[0]), 0.0), 1.0), abs(float(p[1]))] for p in t.get("profil", [])[:40] if len(p) == 2 and all(abs(v) < 1e6 for v in p)]
-            if len(profil) < 2 or max(r for _, r in profil) <= 0:
-                raise TafelFehler("modell: drehkoerper braucht profil [[0, r], ..., [1, r]] entlang der Achse")
-            g["profil"] = profil if profil[0][0] <= profil[-1][0] else profil[::-1]  # von hinten angegeben: Die Bühne stülpte den Körper sonst um
-        g["r"] = g.get("r", 0.0)
-        if art == "schaufeln":
-            g["r"], g["r2"] = sorted((g["r"], g.get("r2", g["r"] * 3)))
-            g["anzahl"] = min(max(int(t.get("anzahl", 12)), 2), 48)
-        if art == "zahnrad":
-            g["anzahl"] = min(max(int(t.get("anzahl", 16)), 6), 80)
-        if art == "feder":
-            g["anzahl"] = min(max(float(t.get("anzahl", 6)), 0.5), 24)
-        text, mal = sauber(t.get("text", ""), 32), min(max(int(t.get("mal", 1)), 1), 60)
-        if mal > 1 and (len(um) == 2 and math.dist(*um) > 1e-6 or any(schritt)):
-            g |= {"mal": mal, **({"um": um} if len(um) == 2 else {"schritt": schritt})}
-        teile.append(g | {"text": text, **{k: True for k in ("glas", "ganz") if t.get(k) is True}, **({"farbe": t["farbe"]} if t.get("farbe") in FARBEN else {})})
+    for t in f.get("teile", [])[:MODELL_TEILE]:
+        g = teil(t)
+        teile.append(g)
+        art, punkte, schritt = g["art"], [[*map(float, p), 0.0][:3] for p in t["punkte"][:60] if len(p) in (2, 3)], g.get("schritt", (0, 0, 0))
         # So viele Dreiecke baut modell.js etwa daraus; mit 40 Teilen mal 24 stünde die Bühne sonst sekundenlang still
         dreiecke += g.get("mal", 1) * {"kugel": 2600, "ring": 2560, "rohr": 384 * len(punkte), "feder": 400 * g.get("anzahl", 0), "schaufeln": 44 * g.get("anzahl", 0), "zahnrad": 56 * g.get("anzahl", 0), "drehkoerper": 224 * len(g.get("profil", ()))}.get(art, 450)
         if dreiecke > DREIECKE_MAX:
             raise TafelFehler("modell: zu fein, das Zeichnen dauerte zu lange. Weniger mal, anzahl oder punkte")
         breit = max(g["r"], g.get("r2", 0.0), *(r for _, r in g.get("profil", [[0, 0]])))
         for k in range(g.get("mal", 1)):
-            alle += [[v + s[i] * breit + (k * schritt[i] if "schritt" in g else 0) for i, v in enumerate(p)] for p in punkte for s in (ECKEN if breit else ((0, 0, 0),))]
+            alle += [[v + s[i] * breit + k * schritt[i] for i, v in enumerate(p)] for p in punkte for s in (ECKEN if breit else ((0, 0, 0),))]
     if not teile:
         raise TafelFehler("modell braucht teile")
+    from . import bewegung
+    bewegung.passend(teile)
     gross = max(max(p[i] for p in alle) - min(p[i] for p in alle) for i in range(3)) or 1.0
     for g in teile:  # Striche und Platten ohne Angabe: passend zur Grösse des Ganzen
         g["r"] = g["r"] if g["art"] not in ("linie", "pfeil") else gross * 0.006
@@ -574,6 +616,7 @@ def _modell(f: dict, titel: float) -> dict:
     blick = blick if len(blick) == 2 else [-32.0, 22.0]
     schnitt = f.get("schnitt") if f.get("schnitt") in ("halb", "viertel") else ""
     zoom = f["zoom"] if isinstance(f.get("zoom"), int) and 0 < f["zoom"] <= len(teile) else 0  # Nummer eines Teils, modelle.py hat den Namen aufgelöst
+    mit = [n for n in f.get("mit", ()) if zoom and isinstance(n, int) and 0 < n <= len(teile)]  # was mit ihm zusammen von nahem zu sehen ist
     # Breite des Bildes aus der Lage der Eckpunkte: so nimmt ein langes Triebwerk eine breite, ein Turm eine hohe Tafel
     n = math.radians(blick[1])
     lagen = [math.radians(blick[0]) + s for s in (-0.3, 0, 0.3)]  # es schwingt noch etwas hin und her
@@ -585,7 +628,8 @@ def _modell(f: dict, titel: float) -> dict:
     mal, namen = min(24 / b, 17 / h), [len(g["text"]) for g in teile if g["text"]]
     spalte = min(max(namen) * 0.5 + 1.6, 10) if namen else 0.3
     seiten = 2 if len(namen) > 2 else 1
-    return {"teile": teile, "blick_frei": len(f.get("blick", [])) != 2, "schnitt": schnitt, "zoom": zoom, "zerlegt": f.get("zerlegt") is True, "blick": [blick[0], min(max(blick[1], -89.0), 89.0)], "titel": titel,
+    laeuft = bewegung.lauf(teile) if f.get("laeuft", bewegung.verlangt(teile)) else None  # Claude sagt, wie es sich bewegt: Dann soll man es auch sehen
+    return {"teile": teile, **({"lauf": laeuft} if laeuft else {}), "blick_frei": len(f.get("blick", [])) != 2, "schnitt": schnitt, "zoom": zoom, "mit": mit, "zerlegt": f.get("zerlegt") is True, "blick": [blick[0], min(max(blick[1], -89.0), 89.0)], "titel": titel,
             "mass": (max(b * mal, 8.0) + seiten * spalte, max(h * mal, 7.0, len(namen) / seiten * 1.45) + titel, 23)}
 
 
@@ -637,7 +681,7 @@ def worte(f) -> list[str]:
     if isinstance(f, str):
         return [f]
     if isinstance(f, dict):
-        return [w for k, v in f.items() if k in ("text", "name", "zeilen", "eintraege", "zellen", "werte", "teile", "kaesten", "kurven", "marken", "zeiger", "x_name", "y_name") for w in worte(v)]
+        return [w for k, v in f.items() if k in ("text", "name", "zeilen", "eintraege", "zellen", "werte", "teile", "gruppe", "kaesten", "kurven", "marken", "zeiger", "x_name", "y_name") for w in worte(v)]
     return [w for v in f for w in worte(v)] if isinstance(f, (list, tuple)) else []
 
 
@@ -647,7 +691,7 @@ def gibt_stelle(g: dict, h: str) -> bool:
     if form == "netz":
         return any(k["id"] == h for k in g["kaesten"])
     if form == "modell":
-        return any(t["text"].lower() == h.lower() for t in g["teile"] if t["text"]) or bool(re.fullmatch(r"z\d{1,2}", h)) and 1 <= int(h[1:]) <= len(g["teile"])
+        return any(w.lower() == h.lower() for t in g["teile"] for w in (t["text"], *t.get("gruppe", ())) if w) or bool(re.fullmatch(r"z\d{1,2}", h)) and 1 <= int(h[1:]) <= len(g["teile"])
     if not re.fullmatch(r"z\d{1,2}|s\d{1,2}|\d{1,2},\d{1,2}|diag", h):
         return False
     zeilen = {"matrix": "zeilen", "tabelle": "zeilen", "liste": "eintraege", "balken": "werte", "anteile": "werte", "zeitstrahl": "werte", "feld": "zellen", "code": "zeilen"}.get(form)

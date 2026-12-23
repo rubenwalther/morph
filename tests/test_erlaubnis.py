@@ -153,6 +153,7 @@ def test_was_nicht_darunter_faellt_wartet_auch_mit_opus():
     w.runde([at.ruf("left_click", True, coordinate=[100, 100])])
     assert karten(w) == (1, 0) and "Mit Karte bestätigt haben Sie 1." in w.erlaubnis.bilanz()
     w.erlaubnis = None
+    w.gesagt.append("Klick auf Senden")
     w.runde([at.ruf("left_click", True, coordinate=[100, 100])])
     assert karten(w) == (1, 1)
 

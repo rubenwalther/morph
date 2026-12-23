@@ -1,4 +1,4 @@
-"""Windows-Zwischenablage für Text (CF_UNICODETEXT) und Bilder (CF_DIB). Nur ctypes. UNTER WINDOWS NOCH NIE GELAUFEN.
+"""Windows-Zwischenablage für Text (CF_UNICODETEXT) und Bilder (CF_DIB). Nur ctypes. Einfügen und Zurücklegen von Text liefen am PC (Stand 22.12.2026).
 
 Für das schnelle Einfügen von Text (Werkzeug type, ab etwa 20 Zeichen): lesen, was der Nutzer dort hatte, eigenen Text hineinlegen,
 nach dem Einfügen zurücklegen. Eigener Text wird als "nicht in den Verlauf, nicht in die Cloud" markiert (Formate

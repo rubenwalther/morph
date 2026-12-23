@@ -19,10 +19,12 @@ from types import SimpleNamespace
 
 from . import __version__
 from .protokoll import stelle
-from .werkzeuge import EIGENE, EIGENE_NAMEN, MITGLIEDER, NUR_DIRIGENT, Gestoppt
+from .werkzeuge import EIGENE, EIGENE_NAMEN, MITGLIEDER, NUR_DIRIGENT, VORIGER_FEHLER, Gestoppt, bildblock, nichts_folgt
 
 KASTEN = tuple(n for n, f in MITGLIEDER.items() if "gesperrt" not in f)
 MAX_KOERPER = 1 << 20
+LAUF = "X-Dirigent-Lauf"
+VOLLES_BILD = {"screenshot", "bildschirm", "warte_bis"}
 BESCHREIBUNG = {
     "screenshot": "Bildschirmfoto. Alle Koordinaten beziehen sich in Pixeln auf das letzte volle Bild.",
     "zoom": "Vergrösserter Ausschnitt region=[x0, y0, x1, y1] in Pixeln des letzten vollen Bildes, zum genauen Lesen.",
@@ -34,13 +36,17 @@ BESCHREIBUNG = {
     "left_click_drag": "Mit gedrückter linker Taste von start_coordinate nach coordinate ziehen (Zeichnen, Verschieben).",
     "mouse_move": "Maus nach coordinate=[x, y] bewegen, ohne zu klicken.",
     "scroll": "Rollen bei coordinate: scroll_direction up, down, left oder right, scroll_amount Schritte.",
-    "type": "Text tippen, dort wo der Cursor steht.",
+    "type": "Text tippen, dort wo der Cursor steht. Umbrüche im Text schicken in Chats und Formularen nichts ab, das macht erst key Return.",
     "key": "Taste oder Kürzel drücken, z.B. 'Return', 'ctrl+s', 'alt+Tab'. repeat: wie oft.",
     "hold_key": "Taste für duration Sekunden halten.",
     "wait": "Kurz blind warten, duration Sekunden, höchstens 1.5. Worauf Sie warten (Fenster, Seite, Ruhe), sagt warte_bis: "
             "es kommt zurück, sobald es so weit ist, mit neuem Bild.",
     "cursor_position": "Nennt die Position des Mauszeigers im letzten Bild.",
 }
+
+
+def nichts(*a) -> None:
+    """Niemand will wissen, was getan ist."""
 
 
 def _feld_schema(art: str) -> dict:
@@ -89,6 +95,12 @@ class McpDienst:
         self.grenze = False  # gestoppt, weil der Auftrag zu viele Aktionen hatte (dann sagt er das so)
         self.aufrufe = 0
         self.aktiv = 0  # Aufrufe, die gerade laufen (nach einer Zeitgrenze etwa noch eine offene Karte)
+        self.lauf = ""  # Kennung des Claude Code, der gerade den Auftrag hat (abo.py): Ein anderer handelt nie, auch kein eben beendeter
+        self.getan = nichts  # (Kennung des Aufrufs, Name, Eingabe, Ergebnis), vom Abo-Weg, nach jedem Aufruf und vor der Antwort darauf: Ist der Auftrag damit fertig?
+        self.antwort_da = None  # abo.Antwort des laufenden Auftrags: Was schreibt Claude in derselben Antwort noch?
+        self._ohne_bild: int | None = None  # die Antwort, in der ein Bild auf den nächsten Schritt verschoben ist (werkzeuge._bild_spaeter)
+        self._gescheitert: int | None = None  # die Antwort, in der ein Schritt nicht ging
+        self.schranken: dict = {}  # Kennung -> voraus.Schranke: Wer vor dem fertigen Satz anfing, wartet dort
         self._sperre = threading.Lock()  # nie zwei Aktionen gleichzeitig
         dienst = self
 
@@ -130,10 +142,11 @@ class McpDienst:
                     anfrage = json.loads(self.rfile.read(n))
                 except (ValueError, OSError):
                     return self._sende(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+                lauf = self.headers.get(LAUF)
                 if isinstance(anfrage, list):
-                    antworten = [a for a in (dienst.antwort(x) for x in anfrage) if a is not None]
+                    antworten = [a for a in (dienst.antwort(x, lauf) for x in anfrage) if a is not None]
                     return self._sende(200, antworten) if antworten else self._sende(202)
-                antwort = dienst.antwort(anfrage)
+                antwort = dienst.antwort(anfrage, lauf)
                 return self._sende(202) if antwort is None else self._sende(200, antwort)
 
             def do_GET(self):  # noqa: N802  kein Ereignis-Strom vom Dienst aus
@@ -181,7 +194,7 @@ class McpDienst:
         if not self._sperre.acquire(timeout=-1 if warte_s is None else max(warte_s, 0.0)):
             return False
         try:
-            self.gestoppt, self.aufrufe, self.grenze = "", 0, False
+            self.gestoppt, self.aufrufe, self.grenze, self._ohne_bild, self._gescheitert = "", 0, False, None, None
         finally:
             self._sperre.release()
         return True
@@ -190,12 +203,13 @@ class McpDienst:
         """Der Auftrag ist vorbei: weitere Aufrufe von Claude Code werden abgelehnt. Ohne Sperre, damit es nie wartet."""
         self.gestoppt = self.gestoppt or grund
 
-    def konfig(self) -> dict:
-        """Inhalt der --mcp-config-Datei für Claude Code."""
-        return {"mcpServers": {self.name: {"type": "http", "url": self.url, "headers": {"Authorization": f"Bearer {self.token}"}}}}
+    def konfig(self, lauf: str = "") -> dict:
+        """Inhalt der --mcp-config-Datei für Claude Code. lauf: So erkennt der Dienst, von welchem Claude Code ein Aufruf kommt."""
+        kopf = {"Authorization": f"Bearer {self.token}"} | ({LAUF: lauf} if lauf else {})
+        return {"mcpServers": {self.name: {"type": "http", "url": self.url, "headers": kopf}}}
 
     # -- JSON-RPC -----------------------------------------------------------------------------------------------------
-    def antwort(self, anfrage) -> dict | None:
+    def antwort(self, anfrage, lauf: str | None = None) -> dict | None:
         if not isinstance(anfrage, dict) or anfrage.get("jsonrpc") != "2.0" or not isinstance(anfrage.get("method"), str):
             return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
         methode, kennung, params = anfrage["method"], anfrage.get("id"), anfrage.get("params") or {}
@@ -214,7 +228,8 @@ class McpDienst:
             return ok({"tools": self._helferliste() if self._ausfuehren is not None else
                        self._liste if self._liste is not None else werkzeugliste()})
         if methode == "tools/call":
-            return ok(self.rufe(params.get("name"), params.get("arguments") or {}))
+            ruf = (params.get("_meta") or {}).get("claudecode/toolUseId")  # dieselbe Kennung wie im Strom von Claude Code (mit 2.1.353 nachgesehen)
+            return ok(self.rufe(params.get("name"), params.get("arguments") or {}, lauf, ruf if isinstance(ruf, str) else None))
         return {"jsonrpc": "2.0", "id": kennung, "error": {"code": -32601, "message": f"Methode {methode} unbekannt"}}
 
     def _helferliste(self) -> list[dict]:
@@ -224,10 +239,57 @@ class McpDienst:
     def _fehler(text: str) -> dict:
         return {"content": [{"type": "text", "text": text}], "isError": True}
 
-    def rufe(self, name, argumente) -> dict:
+    def rufe(self, name, argumente, lauf: str | None = None, ruf: str | None = None) -> dict:
+        """ruf: Kennung dieses Aufrufs im Strom von Claude Code."""
         if self._ausfuehren is not None:
             return self._rufe_eigen(name, argumente)
+        if lauf and (schranke := self.schranken.get(lauf)) is not None:  # vor der Sperre: Was hier wartet, hält nie einen Auftrag auf
+            return schranke.warte(name, argumente if isinstance(argumente, dict) else {})
+        ergebnis = self._rufe(name, argumente, lauf, ruf)
+        if not lauf or lauf == self.lauf:
+            self.getan(ruf, name, argumente if isinstance(argumente, dict) else {}, ergebnis)
+        return ergebnis
+
+    # -- Mehrere Aufrufe in einer Antwort ---------------------------------------------------------------------------------
+    # Claude Code schickt sie einzeln und nacheinander, und Claude sieht die Ergebnisse erst, wenn alle da sind. Für Claude soll es trotzdem sein wie auf
+    # dem API-Weg (werkzeuge._runde_bloecke): ein Bild am Schluss, und nach einem Fehler läuft nichts mehr, was von diesem Schritt ausging.
+    def _davor(self, name: str, ruf: str | None) -> tuple[int | None, dict | None]:
+        """(die wievielte Antwort, was statt der Handlung zurückgeht oder None)."""
+        nr = self.antwort_da.antwort_von(ruf) if self.antwort_da is not None and ruf else None
+        if nr is not None and nr == self._gescheitert:
+            return nr, self._fehler(VORIGER_FEHLER)
+        if self._ohne_bild is not None and nr != self._ohne_bild and name not in VOLLES_BILD:  # der angekündigte Schritt kam nie an
+            return nr, self._mit_bild("Noch nicht ausgeführt: Nach Ihrer letzten Handlung fehlte noch das Bild, hier ist es. Stimmt der Schritt noch, rufen Sie ihn nochmals auf.")
+        return nr, None
+
+    def _danach(self, name: str, nr: int | None, ergebnis: dict) -> dict:
+        """Kein Bündel endet ohne frisches Bild, auch nicht, wenn sein letzter Schritt scheitert oder selbst keines macht."""
+        if ergebnis["isError"] and nr is not None:
+            self._gescheitert = nr
+        if self.werkzeuge.bild_fehlt:
+            self._ohne_bild = nr
+        elif self._ohne_bild is not None:
+            if name != "zoom" and any(b["type"] == "image" for b in ergebnis["content"]):
+                self._ohne_bild = None
+            else:  # zu einem Fehler nimmt Anthropic kein Bild an: Dann steht er als Text da
+                text = " ".join(b["text"] for b in ergebnis["content"] if b["type"] == "text")
+                return self._mit_bild(f"Nicht ausgeführt: {text}" if ergebnis["isError"] else text)
+        return ergebnis
+
+    def _mit_bild(self, text: str) -> dict:
+        self._ohne_bild = None
+        try:
+            bild = mcp_inhalt([bildblock(self.werkzeuge.neues_bild())])
+        except Exception as e:  # der Videomodus oder Windows gibt gerade keines her
+            if self.protokoll:
+                self.protokoll.schreibe("fehler_bild_danach", grund=repr(e)[:200])
+            return self._fehler(f"{text} Zuerst mcp__dirigent__screenshot.")
+        return {"content": [{"type": "text", "text": text}, *bild], "isError": False}
+
+    def _rufe(self, name, argumente, lauf: str | None, ruf: str | None = None) -> dict:
         with self._sperre:
+            if lauf and lauf != self.lauf:
+                return self._fehler("Angehalten: Dieser Auftrag ist vorbei. Nicht weitermachen.")
             if self.gestoppt:
                 return self._fehler(f"Angehalten: {self.gestoppt}. Nicht weitermachen, kurz sagen, was erledigt ist.")
             if name not in KASTEN and name not in EIGENE_NAMEN:
@@ -236,12 +298,19 @@ class McpDienst:
             if self.aufrufe > self.max_aufrufe:
                 self.gestoppt, self.grenze = f"mehr als {self.max_aufrufe} Aktionen in einem Auftrag", True
                 return self._fehler(f"Angehalten: {self.gestoppt}.")
+            nr, statt = self._davor(name, ruf)
+            if statt is not None:
+                return statt
             block = SimpleNamespace(type="tool_use", id=f"mcp_{self.aufrufe}", name=name, input=argumente if isinstance(argumente, dict) else {})
             if name in KASTEN:
                 block.toolset_name = "computer"
             self.aktiv += 1
+            if nr is not None:
+                antwort = self.antwort_da
+                self.werkzeuge.folgt = lambda: antwort.folgt(ruf)
             try:
-                ergebnis = self.werkzeuge.runde([block])[0]
+                with self.werkzeuge.fuer_lauf(lambda: bool(lauf) and lauf != self.lauf):
+                    ergebnis = self.werkzeuge.runde([block])[0]
             except Gestoppt as e:
                 self.gestoppt = str(e)
                 return self._fehler(f"Angehalten: {e}. Nicht weitermachen.")
@@ -251,7 +320,8 @@ class McpDienst:
                 return self._fehler(f"Programmfehler: {type(e).__name__}")
             finally:
                 self.aktiv -= 1
-            return {"content": mcp_inhalt(ergebnis.get("content")), "isError": bool(ergebnis.get("is_error"))}
+                self.werkzeuge.folgt = nichts_folgt
+            return self._danach(name, nr, {"content": mcp_inhalt(ergebnis.get("content")), "isError": bool(ergebnis.get("is_error"))})
 
     def _rufe_eigen(self, name, argumente) -> dict:
         """Für die Helfer: nur die Werkzeuge aus `liste`, nie eines des Dirigenten (Maus, Tastatur) und nie eines aus

@@ -1,31 +1,37 @@
 """Dirigent starten und prüfen. Jeder Unterbefehl hat einen deutschen und einen englischen Namen (beide gelten).
 
-  uv run dirigent start                       normal starten
-  uv run dirigent start --tippen              ohne Mikrofon: Aufträge im Fenster eintippen
-  uv run dirigent schluessel anthropic        API-Schlüssel sicher im Windows-Tresor ablegen (auch: google); englisch: key
-  uv run dirigent pruefen [stufe]             Prüfleiter, siehe README; englisch: check
-  uv run dirigent einrichten api|claude-code|local   womit er denkt; englisch: setup
-  uv run dirigent bericht [n|messung]         englisch: report [n|measure]
-  uv run dirigent taste                       Sprechtaste wählen; englisch: hotkey
-  uv run dirigent verbinden [aus]             Claude-Chats dürfen Morph benutzen (fragt vorher); englisch: connect
-  uv run dirigent deinstallieren              Verknüpfungen, Schlüssel und Datenordner entfernen; englisch: uninstall
+  uv run morph start                       normal starten
+  uv run morph start --tippen              ohne Mikrofon: Aufträge im Fenster eintippen
+  uv run morph schluessel anthropic        API-Schlüssel sicher im Windows-Tresor ablegen (auch: google); englisch: key
+  uv run morph pruefen [stufe]             Prüfleiter, siehe README; englisch: check
+  uv run morph einrichten api|claude-code|local   womit er denkt; englisch: setup
+  uv run morph bericht [n|messung]         englisch: report [n|measure]
+  uv run morph taste                       Sprechtaste wählen; englisch: hotkey
+  uv run morph verbinden [aus]             Claude-Chats dürfen Morph benutzen (fragt vorher); englisch: connect
+  uv run morph deinstallieren              Verknüpfungen, Schlüssel und Datenordner entfernen; englisch: uninstall
 
 Was in der Konsole steht, folgt [ohr] sprache (texte.T, Schlüssel "kon."); die Protokolldatei bleibt deutsch.
 """
 from __future__ import annotations
 
 import argparse
+import errno
+import functools
 import getpass
 import json
 import queue
+import re
 import sys
 import threading
 import time
 
 from . import einrichten
 from . import konfig as konfigmodul
-from . import mikrofon
-from .protokoll import stelle
+from . import bewegung, mikrofon, sofort, sprachwahl, tempo
+from . import texte as textmodul
+from . import zettel as zettelmodul
+from .protokoll import fuers_protokoll, stelle
+from . import stimmen
 from .texte import TEXTE, T, uebersetze
 from .texte import setze as texte_setzen
 from .texte import sprache as texte_sprache
@@ -34,19 +40,21 @@ from .texte import sprache as texte_sprache
 # Helfer arbeiten nur im eigenen, nicht angemeldeten Chromium). Bezahlen, Passwörter und gesperrte Seiten bleiben verboten.
 SCHWARM_COUNTDOWN_S = 1.0
 EILIG_S = 300  # nach "Schneller!": so lange denkt er weniger nach
+_LIES_WAS = re.compile(r"\b(?:die|der|den|diese[nrs]?|meine[nr]?)\s+(?!(?i:markiert|text\b|satz\b|absatz\b|stelle\b))\w{3,}|\bdas\s+[A-ZÄÖÜ]\w{2,}|\b(?:mails?|nachricht\w*|seite|artikel|antwort|dokument)\b")
 HINEIN_S = 1.0  # nach dem Loslassen der Taste: so lange gilt er noch als mitten im Hineinreden
 GESCHAFFT_AB_S = 20.0  # ab so langen Aufträgen zeichnet die Figur einen Haken, bei kurzen nervt es
 AUFNAHME_SPERRE = threading.Lock()  # wer die Aufnahme beim Vormachen beendet, nimmt sie allein (Dirigent._aufnahme_nehmen)
 # "Dirigent beenden" / "Alles beenden": Rückgabewert des Prozesses, daran erkennt die App ein gewolltes Ende (kein Neustart)
 EXIT_SELBST, EXIT_ALLES = 10, 11
+EXIT_NEU = 14  # "Starte dich neu": Die App startet ihn gleich wieder
 BEENDEN_FRIST_S = 8.0  # spätestens dann ist er weg, auch wenn ein Schritt hängt
 FRUEH_STOPP_GILT_S = 5.0  # kam "Stopp" schon aus dem Mitgeschriebenen, löst dieselbe Aufnahme im Endergebnis nicht nochmals aus
 ZWEIT = f"anthropic_{konfigmodul.ZWEITKONTO}"  # API-Schlüssel des zweiten Kontos im Tresor
 SCHLUESSEL = ("anthropic", ZWEIT, "google", "gemini")  # gemini: Gemini-API für den Schwarm; google: nur die Stimme
-STUFEN = ("system", "bild", "buehne", "mikrofon", "erkennung", "schluessel", "stimme", "uia", "probe", "rechner", "speicher")
+STUFEN = ("system", "bild", "buehne", "mikrofon", "erkennung", "schluessel", "stimme", "uia", "probe", "rechner", "speicher", "selbst")
 # Englische Namen der Stufen ("check mic"); die deutschen gelten weiter
 STUFEN_EN = {"system": "system", "bild": "screenshot", "buehne": "overlay", "mikrofon": "mic", "erkennung": "recognition",
-             "schluessel": "key", "stimme": "voice", "uia": "uia", "probe": "probe", "rechner": "calculator", "speicher": "memory"}
+             "schluessel": "key", "stimme": "voice", "uia": "uia", "probe": "probe", "rechner": "calculator", "speicher": "memory", "selbst": "self"}
 STUFEN_AUCH = {"microphone": "mikrofon", "all": "alle", "alle": "alle"}  # weitere Namen, die auch gelten
 # Unterbefehle: (deutsch, englisch); in der Hilfe steht der Name der eingestellten Sprache zuerst, der andere in Klammern
 BEFEHLE = {"start": ("start", "start"), "pruefen": ("pruefen", "check"), "schluessel": ("schluessel", "key"),
@@ -72,12 +80,15 @@ def stufe_name(stufe: str) -> str:
 
 
 def sag(text: str) -> None:
-    print(text, flush=True)
+    try:
+        print(text, flush=True)
+    except (OSError, ValueError):  # niemand liest mehr mit (die App ist weg): Beenden muss trotzdem gehen
+        pass
 
 
 def _gross(name: str) -> str:
     """Programmname für Sätze: "notepad" -> "Notepad"."""
-    return name[:1].upper() + name[1:] if name else name
+    return textmodul.programmname(name)
 
 
 def schluessel_holen(name: str) -> str | None:
@@ -137,6 +148,15 @@ def tasten_name(taste: str) -> str:
     return T(f"taste.{taste}") if f"taste.{taste}" in TEXTE else w.NAMEN.get(taste, str(taste).upper())
 
 
+def in_seiner_sprache(behandle):
+    """Ein Satz, eine Sprache: Was daraus sofort folgt (Blase, Antwort, Angebot, Auftrag), kommt in der Sprache, die für ihn gilt."""
+    @functools.wraps(behandle)
+    def satz(self, text: str, *a, **kw):
+        with textmodul.in_sprache(self.satzsprache(text)):
+            return behandle(self, text, *a, **kw)
+    return satz
+
+
 class ChipBuehne:
     """Die Bühne für den Schwarm: Die Status-Chips der Helfer ("Helfer 2", "liest ...") sind deutsch geschrieben; auf Englisch
     übersetzt sie diese Hülle (texte.uebersetze), alles andere geht unverändert durch."""
@@ -159,7 +179,7 @@ class Dirigent:
     plan = None  # ein Ablauf, den er gerade durchspricht oder der auf das Ja wartet (erlaubnis.Plan)
 
     def __init__(self, k, tippen: bool = False, debug: bool = False):
-        from . import ablage, bild, haften, uia, windows as w
+        from . import ablage, bild, haften, uia, uia_text, windows as w
         from .apps import Verzeichnis
         from .augen import Augen
         from .buehne import Buehne
@@ -182,11 +202,15 @@ class Dirigent:
         if self.klient is None:
             sag(T("kon.ohne_api", weg=k["gehirn"]["weg"]))
         self.stopp = threading.Event()
-        self.buehne = Buehne(True, self.protokoll)
+        self.buehne = Buehne(True, self.protokoll, merkdatei=daten / "buehne3d.json")
+        self.buehne.bei_neustart, self.buehne.bei_aus = self._buehne_neu, self._buehne_aus
+        self.buehne.sende({"art": "tafel", "ton": konfigmodul.aussehen(k)})
+        self.buehne.sende({"art": "zeiger", "an": (k.werte.get("buehne") or {}).get("zeiger") is not False})
         piper = daten / "piper" / f"{k['mund'].get('piper', 'de_DE-thorsten-high')}.onnx"
         self.mund = Mund(k["mund"]["stimme"], schluessel_holen("google"), Zeichenzaehler(daten / "zeichen.json", k["mund"]["zeichen_je_monat"]),
                          pegel=lambda v: self.buehne.sende({"art": "pegel", "wert": round(v, 2)}), an=k["mund"]["an"], piper_modell=piper,
                          sprache=texte.sprache)
+        stimmen.anschliessen(self.mund, k)  # welche Stimme er gewählt hat, je Sprache, und wie schnell
         self._satz_sperre = threading.Lock()
         if k["tasten"]["sprechen"] not in w.SPRECHTASTEN:
             raise SystemExit(T("kon.taste_geht_nicht", taste=k["tasten"]["sprechen"]))
@@ -206,6 +230,11 @@ class Dirigent:
         class Haende:  # die echten Hände: windows.Hand plus UIA, Fenster und Programme
             lage_bei, lage_fokus, lage_vorn = staticmethod(uia.lage_bei), staticmethod(uia.lage_fokus), staticmethod(uia.lage_vorn)
             elemente, markierung = staticmethod(uia.elemente), staticmethod(uia.markierung)
+            suche, feld_text = staticmethod(uia.suche), staticmethod(uia.feld_text)  # folge.py: Ziele beim Namen, und stimmt es danach?
+            feld_spur, entwuerfe = staticmethod(uia.feld_spur), staticmethod(uia.entwuerfe)  # steht das Getippte noch da, wo er klicken will?
+            fenster_text = staticmethod(uia_text.lies)  # der ganze Text des vorderen Fensters (Werkzeug dokument)
+            terminal = staticmethod(uia.terminal)  # was im vorderen Terminal steht: Wartet es auf einen Befehl?
+            menue_zu = staticmethod(w.menue_zu)  # steckt das vordere Fenster in einem Menü, kommt dort kein Buchstabe an
             ordner_bei = staticmethod(lambda x, y: w.explorer_pfad(w.wurzel(w.user32.WindowFromPoint(w.POINT(x, y)))))
             auswahl = staticmethod(lambda: w.explorer_auswahl(w.user32.GetForegroundWindow()))  # was Entf im Explorer träfe
             cursor, uebernommen, bereit, loslassen = self.hand.cursor, self.hand.uebernommen, self.hand.bereit, self.hand.loslassen
@@ -297,22 +326,24 @@ class Dirigent:
                 webbrowser.open(url)
 
         self.haende = Haende()
+        self.buehne.bei_pid = uia.EIGENE_PIDS.add  # die wirkliche Nummer meldet sie erst, wenn sie läuft
         uia.EIGENE_PIDS |= self.buehne.pid | {__import__("os").getpid()}
         app_pid = __import__("os").environ.get("DIRIGENT_APP_PID", "")
         if app_pid.isdigit():  # die Taskleisten-App (Menü "Ausschalten", "Beenden", Eintippen): dort darf Claude nie klicken oder tippen
             uia.APP_PIDS.add(int(app_pid))
-        w.kernel32.SetConsoleTitleW("Dirigent läuft (nicht anfassen)")  # daran erkennt der Pförtner das Fenster, auch in Windows Terminal
+        w.kernel32.SetConsoleTitleW("Morph läuft (nicht anfassen)")  # daran erkennt der Pförtner das Fenster, auch in Windows Terminal
         konsole = w.kernel32.GetConsoleWindow()  # in Windows Terminal ein verstecktes Fenster, dessen Besitzer das Terminal ist
         uia.EIGENE_HWNDS |= {h for h in (konsole, konsole and w.user32.GetAncestor(konsole, 3), konsole and w.wurzel(konsole)) if h}
         self.augen = Augen(lambda: w.alle_fenster(dirigent.buehne.pid | {__import__("os").getpid()}, ohne_titel=True), k.regeln, self.hand.cursor)
         from .koordinaten import bild_tokens
         self.augen.bild_tokens = bild_tokens(k["gehirn"].get("bild_tokens", 1600))
+        self.augen.hell = self._helligkeit
         self.augen.wahl = lambda: konfigmodul.arbeitsschirm(self.k)  # [augen] bildschirm, jedes Mal frisch
         from .videomodus import Vorhang  # Videomodus: Figur in Aufnahmen sichtbar, nie auf Claudes Bildern
         self.vorhang = Vorhang(self.buehne, self.protokoll, weg=self._videomodus_weg)
-        self.augen.vorhang = self.vorhang.fuer_foto
+        self.augen.vorhang, self.augen.vorzeigen = self.vorhang.fuer_foto, self.vorhang.mit_buehne
         if (k.werte.get("buehne") or {}).get("videomodus") is True:  # die Bühne startet noch: länger auf ihre Antwort warten
-            threading.Thread(target=lambda: self.vorhang.schalten(True, frist_s=15.0), daemon=True).start()
+            threading.Thread(target=self.vorhang.beim_start, daemon=True).start()
             self.mund.stumm = konfigmodul.video_stumm(k)  # im Video keine Stimme, auch nach einem Neustart im Videomodus
         self.werkzeuge = Werkzeuge(self.haende, self.augen, self.buehne, self.mund, self.freigabe, k.regeln, self.protokoll,
                                    self.stopp, k["gehirn"]["bild_nach_aktion"])
@@ -326,8 +357,10 @@ class Dirigent:
                                                          daten / "langer_auftrag.json", k.werte.get("dauer"),
                                                          ausgegeben=lambda: self.kostenbuch.tag())  # auch, was Helfer kosten
         from .ablaeufe import Ablaeufe
+        from .dokument import erlaubte_ordner
         from .ordner import Ordner
         self.ordner = self.werkzeuge.ordner = Ordner(daten, melde=self._ordner_gelesen, protokoll=self.protokoll)
+        self.werkzeuge.dokument.wurzeln = lambda: erlaubte_ordner(self.k, self.ordner)
         self.ablaeufe = self.werkzeuge.ablaeufe = Ablaeufe(daten / "ablaeufe.json")
         from .gewohnheiten import Gewohnheiten
         self.gewohnheiten = self.werkzeuge.gewohnheiten = Gewohnheiten(daten / "gewohnheiten.json")
@@ -336,7 +369,7 @@ class Dirigent:
         self._korrekturen = daten / "korrekturen.jsonl"
         self.aufnahme = None  # solange der Nutzer etwas vormacht: ablaeufe.Aufnahme
         self.dauer.grenzenlos = self._grenzenlos
-        self.werkzeuge.beharrlich = lambda: self._grenzenlos() and not self.chat.karten()  # verbunden: auch Harmloses nur mit Karte
+        self.werkzeuge.beharrlich = lambda: self._grenzenlos() and self._auftrag_mit_taste is True and not self.chat.karten()  # verbunden: auch Harmloses nur mit Karte
         # Fragen, die dazugehören: am Schluss einer Erklärung, eine fehlende Angabe in einem Ablauf, "steht nicht im Ordner, soll ich trotzdem?"
         self.dauer.staerker, self.dauer.frage_erlaubt = self._staerker, lambda: (self.werkzeuge._unterricht or self._ablauf_laeuft or
                                                                                               self.werkzeuge.ablauf_gelesen or self.ordner.an_ist)
@@ -344,18 +377,29 @@ class Dirigent:
         self.dauer.zeige_durchgang = lambda nr, usd: (setattr(self, "_kontingent", False), self.dauer.modus and self._persistent_zeigen(nr, usd))
         self.dauer.melde_warten = lambda s: (setattr(self, "_kontingent", True), self.blase(T("persistent.kontingent", min=round(s / 60))))
         self.dauer.melde_karte = lambda s: self.blase(T("dauer.auf_ja", min=max(1, round(s / 60))))
+        self.werkzeuge.gerade.sende, self.werkzeuge.gerade.gruendlich = self.buehne.sende, self._denkt_gruendlich
+        self.dauer.gerade, self.dauer.wird_lang, self.dauer.frage_nebenbei = self.werkzeuge.gerade, self._wird_lang, self._frage_nebenbei
+        self.werkzeuge.hinweis = self.lang.erinnere
         ab = k["gehirn"].get("einfuegen_ab", 20)
         self.werkzeuge.einfuegen_ab = int(ab) if isinstance(ab, int) and not isinstance(ab, bool) else 20
         self.hirn = Hirn(self.klient, self.werkzeuge, k, Kostenbuch(daten / "kosten.json", *(k["kosten"][n] for n in ("je_auftrag", "je_tag", "je_monat"))),
                          self.protokoll, melde=lambda satz: self.buehne.sende({"art": "sage", "text": satz}))
         self.kostenbuch = self.hirn.kosten
         from .satzstrom import Satzstrom
-        self.strom = self.hirn.strom = Satzstrom(lambda satz: self.mund.sage(satz, zeige=self.blase))  # spricht, während Claude noch schreibt
+        self.strom = self.hirn.strom = Satzstrom(self._claude_sagt)  # spricht, während Claude noch schreibt
         self._leise = False  # der Nutzer redete hinein: Der Auftrag endet ohne ein Wort, sein Satz kommt gleich danach dran
         self.werkzeuge.unterbrochen = self.leise_halt
         self.werkzeuge.hoert_zu = self.strom.hoert_zu = self.mund.warte = self.redet_er
-        self.werkzeuge.redet_hinein = self.unterbrach
+        self.werkzeuge.redet_hinein, self.werkzeuge.claude_spricht = self.unterbrach, self.claude_spricht
         self.werkzeuge.zurufe, self.werkzeuge.eilig, self.werkzeuge.frage_weiter = self.alltag.zurufe, self.eilig, self.alltag.frage_weiter
+        self.zettel.anschliessen(self.buehne, self.werkzeuge, self.dauer)
+        self.werkzeuge.zuruf_da, self.werkzeuge.antwort_nr = self.alltag.zuruf_wartet, lambda: 0 if getattr(self.hirn, "ohne_teile", False) else self.strom.nr
+        self.werkzeuge.denkwahl = self.denkwahl
+        from .ohnemodi import OhneModi
+        self._ohnemodi = self.werkzeuge.selbst = OhneModi(self, daten)  # Unterlagen, Abläufe am Sinn, zeigen oder tun: ohne einen Namen dafür zu kennen
+        self.werkzeuge.taten.gedanke = lambda: self.strom._klar()  # was Claude vor dieser Handlung schrieb: der Grund für "Warum hast du das gemacht?"
+        self._alte_stufe = self._versuch("denkstufe", lambda: self.grundstufe_pruefen(daten / "denkstufe.json"), 0)
+        self._neues_opus = self._versuch("opus", lambda: self.opus_pruefen(daten / "opus.json"), False)
         self.wege = {"api": self.hirn}  # "abo" entsteht beim ersten Umschalten (startet den Werkzeug-Dienst für Claude Code)
         self.weg = "api"
         self.arbeit: threading.Thread | None = None
@@ -364,6 +408,14 @@ class Dirigent:
         self.werkzeuge.gehirn = lambda: (self.k["gehirn"]["modell"], self.weg)  # mit Opus Countdown statt Karte, jedes Mal frisch
         # Karte statt Countdown: im Modus "Hör immer zu" und (countdown_nur_mit_taste) über das Weckwort
         self.werkzeuge.nur_karte = self.nur_karte
+        self.werkzeuge.streng, self.werkzeuge.mit_taste = self.streng, lambda: self._auftrag_mit_taste is True
+        self.werkzeuge.fremde = self.fremde
+        if konfigmodul.ja_ohne_taste(k):  # "Morph, mach es trotzdem", solange am PC nichts läuft, was reden könnte
+            from .ton import Horcher, windows_seite, windows_sitzungen
+            self.freigabe.horcher = Horcher(windows_sitzungen, w.prozess_von_pid, lambda: self.haende.fenster(), lambda: uia.EIGENE_PIDS | uia.APP_PIDS, k.regeln.browser)
+            self.freigabe.horcher.seite = windows_seite
+            self.freigabe.weckname = self.weckname
+            self.werkzeuge.ohne_taste = self.darf_ohne_taste
         self._auftrag_mit_taste = False  # kam der laufende Auftrag mit gehaltener Sprechtaste oder getippt? (auftrag setzt es)
         from .speicher import Waechter
         self.speicher = Waechter(self._entlaste, self._speicher_sagen, self.protokoll, eng=lambda: self.weg == "lokal" or bool(self._leiter and self._leiter.laeuft))
@@ -430,26 +482,16 @@ class Dirigent:
             self.vorwaermen()  # der vorgewärmte Claude Code gehört zum alten Konto: verwerfen, neuen starten
             return (T("konto.zweit", name=satzname) if wert == zweit else T("konto.privat")) + getrennt
         if was == "gruendlichkeit":  # "Denk gründlich" / "Denk schnell"; wirkt auf API (effort) und Abo (--effort)
-            from .weiche import STUFEN
-            jetzt = self.k["gehirn"].get("gruendlichkeit")
-            if wert in ("+1", "-1"):  # "Denk mehr nach": eine Stufe
-                i = (STUFEN.index(jetzt) if jetzt in STUFEN else 1) + int(wert)
-                if not 0 <= i < len(STUFEN):
-                    return T("denken.oben" if i > 0 else "denken.unten")
-                wert = STUFEN[i]
-            self.k["gehirn"]["gruendlichkeit"] = wert
-            konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "gehirn", "gruendlichkeit", wert)
-            self.protokoll.schreibe("einstellung", art="gruendlichkeit", wert=wert)
-            self.vorwaermen()
-            satz = T({"low": "denken.schnell", "medium": "denken.mittel", "high": "denken.gruendlich", "xhigh": "denken.extra", "max": "denken.max"}[wert])
-            return satz + (T("denken.nicht_lokal") if self.weg == "lokal" else "")
+            return self.denke(wert) + (T("denken.nicht_lokal") if self.weg == "lokal" else "")
         if was == "modell":
-            self.k["gehirn"]["modell"] = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5",
+            # "Nimm Opus": das neueste, Opus 5.6. Über die API 5.5, denn von 5.6 kennt das Kostenbuch den Preis nicht
+            self.k["gehirn"]["modell"] = {"opus": "claude-opus-5-5" if self.k["gehirn"].get("weg") == "api" else "claude-opus-5-6", "opus55": "claude-opus-5-5", "opus56": "claude-opus-5-6", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5",
                                         "fable": "claude-fable-5-2"}[wert]
             konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "gehirn", "modell", self.k["gehirn"]["modell"])
             self.protokoll.schreibe("einstellung", art="modell", wert=wert)
             self.vorwaermen()
-            return T("modell", name=wert.capitalize()) + (T("modell.fable") if wert == "fable" else "")
+            name = {"claude-opus-5-5": "Opus 5.5", "claude-opus-5-6": "Opus 5.6"}.get(self.k["gehirn"]["modell"], wert.capitalize())
+            return T("modell", name=name) + (T("modell.fable") if wert == "fable" else "")
         from pathlib import Path
         from .abo import finde_claude
         if wert == "api" and not self.api_bereit():  # vor umschalten: sonst stünde weg = "api" in der Datei, und der nächste Start bräche ab
@@ -466,12 +508,184 @@ class Dirigent:
         self.umschalten(wert)
         return T(f"weg.{wert}") + getrennt
 
+    # -- Wie gründlich er denkt (tempo.py) ------------------------------------------------------------------------------------
+    _tiefe: tempo.Denktiefe | None = None
+    _wahl: tempo.Wahl | None = None  # was für den laufenden Auftrag gilt
+
+    @property
+    def denktiefe(self) -> tempo.Denktiefe:
+        if self._tiefe is None:
+            self._tiefe = tempo.Denktiefe(lambda: self.k["gehirn"].get("gruendlichkeit"))
+        return self._tiefe
+
+    def _denkwahl_fuer(self, text: str) -> tempo.Wahl:
+        from .modelle import meint_tafel
+        da = [z[2] for z in getattr(getattr(self, "werkzeuge", None), "zeichnungen", ())]
+        return self.denktiefe.waehle(text, steht_da=bool(da) and meint_tafel(text, da))
+
+    def denkwahl(self) -> tempo.Wahl:
+        """Die eine Stelle, die sagt, welche Denkstufe gilt; alle anderen fragen hier (tempo.wahl_fuer), jedes Mal frisch: "Schneller!" gilt auch mitten im
+        Auftrag, und kommt ein persistenter Auftrag nicht voran, denkt er mehr (_staerker). Vor dem Satz: was ohne ihn gilt."""
+        grund = self.k["gehirn"].get("gruendlichkeit")
+        w = self._wahl or self.denktiefe.ohne_satz()
+        if self.eilig():
+            return tempo.Wahl("low", "eilig", w.art)
+        if getattr(self, "_denken_vorher", None):
+            return tempo.Wahl(tempo.hoeher(grund, w.stufe), "kommt nicht voran", w.art)
+        return w
+
+    def denke(self, wert: str, immer: bool = False) -> str:
+        """"Denk mehr nach" gilt für das, woran er gerade ist, und fällt von selbst zurück. Nur "ab jetzt immer" hebt die Grundstufe; senken gilt gleich
+        immer, denn das bremst nie. wert: eine Stufe, "+1", "-1" oder "normal". Gibt den Satz für den Nutzer."""
+        from .weiche import STUFEN
+        grund, gesagt = self.k["gehirn"].get("gruendlichkeit"), self.denktiefe.gilt()
+        if wert == "normal":
+            satz = T("denken.normal")
+            if gesagt is None and tempo.rang(grund) > 0:  # für ihn heisst normal: so wie am Anfang
+                self._grundstufe("low")
+            self.denktiefe.aus()
+            self.protokoll.schreibe("einstellung", art="gruendlichkeit", wert=self.k["gehirn"].get("gruendlichkeit"), dauer="normal")
+            return satz
+        if wert == "-1" and gesagt is not None and tempo.rang(gesagt) > tempo.rang(grund):  # nach "Effort auf Max" heisst weniger: wieder wie sonst, nicht Stufe 4
+            return self.denke("normal")
+        if wert in ("+1", "-1"):  # "Denk mehr nach": eine Stufe
+            i = tempo.rang(gesagt or grund) + int(wert)
+            if not 0 <= i < len(STUFEN):
+                return T("denken.oben" if i > 0 else "denken.unten")
+            wert = STUFEN[i]
+        if tempo.rang(wert) > 0:
+            self._eilig_bis = -1e9  # ein "Schneller!" von vorhin gilt nicht mehr
+        if not immer and tempo.rang(wert) > tempo.rang(grund):
+            self.denktiefe.sag(wert)
+            self.protokoll.schreibe("einstellung", art="gruendlichkeit", wert=wert, dauer="jetzt")
+            return T("denken.jetzt", stufe=tempo.rang(wert) + 1)
+        self.denktiefe.aus()
+        self._grundstufe(wert)
+        self.protokoll.schreibe("einstellung", art="gruendlichkeit", wert=wert, dauer="immer")
+        return T({"low": "denken.schnell", "medium": "denken.mittel", "high": "denken.gruendlich", "xhigh": "denken.extra", "max": "denken.max"}[wert])
+
+    def _grundstufe(self, stufe: str) -> None:
+        self.k["gehirn"]["gruendlichkeit"] = stufe
+        konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "gehirn", "gruendlichkeit", stufe)
+        self.vorwaermen()
+
+    def grundstufe_pruefen(self, marke) -> int:
+        """Einmal nach dem Update auf v9: Bis v8 merkte er sich jedes "Denk mehr nach" für immer, und niemand sah es. Steht noch so eine Stufe da, stellt er
+        sie zurück und sagt es nach dem Start (los). Gibt ihre Nummer, sonst 0."""
+        if marke.exists():
+            return 0
+        stufe = self.k["gehirn"].get("gruendlichkeit")
+        try:
+            marke.write_text('{"geprueft": true}', encoding="utf-8")
+        except OSError:  # ohne Marke fragte er bei jedem Start nochmals: dann lieber nichts anfassen
+            return 0
+        if tempo.rang(stufe) == 0:
+            return 0
+        try:
+            self._grundstufe("low")
+        except OSError:  # die Datei liess sich nicht ändern: Bis zum nächsten Start gilt es trotzdem
+            pass
+        self.protokoll.schreibe("einstellung", art="gruendlichkeit", wert="low", dauer="immer", vorher=stufe)
+        return tempo.rang(stufe) + 1
+
+    def _alte_stufe_sagen(self) -> None:
+        if stufe := getattr(self, "_alte_stufe", 0):
+            self._alte_stufe = 0
+            self.antwort(T("denken.zurueck", stufe=stufe))
+        if getattr(self, "_neues_opus", False):
+            self._neues_opus = False
+            self.antwort(T("modell.neues_opus", davor=getattr(self, "_davor", "Opus 5.5")))
+
+    def opus_pruefen(self, marke) -> bool:
+        """Einmal nach dem Update auf v9: Wer "Nimm Opus" sagte und über das Abo geht, bekommt das neueste. True: umgestellt, das sagt er nach dem Start."""
+        if marke.exists():
+            return False
+        try:
+            marke.write_text('{"geprueft": true}', encoding="utf-8")
+            davor = self.k["gehirn"].get("modell")
+            wer = ("claude-opus-5-5",)
+            if self.k["gehirn"].get("weg") != "abo" or davor not in wer:
+                return False
+            self._davor = {"claude-haiku-5-5": "Haiku", "claude-sonnet-5-5": "Sonnet"}.get(davor, "Opus 5.5")
+            self.k["gehirn"]["modell"] = "claude-opus-5-6"
+            konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "gehirn", "modell", "claude-opus-5-6")
+        except OSError:  # wie oben: lieber nichts anfassen, als bei jedem Start zu fragen
+            return self.k["gehirn"]["modell"] == "claude-opus-5-6"
+        self.protokoll.schreibe("einstellung", art="modell", wert="opus56", vorher=getattr(self, "_davor", ""))
+        return True
+
+    def _alte_app_sagen(self) -> None:
+        """Nach einer neuen Fassung läuft die App in der Taskleiste noch mit der alten: Ihr fehlen Menüpunkte, und "Starte dich neu" hält sie für einen Absturz."""
+        umgebung = __import__("os").environ
+        if umgebung.get("DIRIGENT_APP_PID", "").isdigit():
+            from .app import fassung
+            if (hier := fassung()) and umgebung.get("DIRIGENT_APP_FASSUNG") != hier:
+                self.antwort(T("app.alt"))
+
+    _dauert_gesagt, _auftrag_seit = True, 0.0
+
+    def dauert_pruefen(self) -> None:
+        """Überlegt er lange, ohne dass man etwas sieht oder hört, sagt die Blase einmal je Auftrag, warum. Läuft in der Tastenschleife."""
+        if self._dauert_gesagt or not self.beschaeftigt():
+            return
+        w, jetzt = self.werkzeuge, time.monotonic()
+        if jetzt - max(self._auftrag_seit, w.runde_ende) < tempo.LANGE_S or w.mitten or self.stopp.is_set() or self.mund.spricht.is_set() \
+                or getattr(self.freigabe, "offen", False) or w.fuehrung.wartet or self._ruht():
+            return
+        self._dauert_gesagt = True
+        schluessel, werte = tempo.blase(str(getattr(self.hirn, "phase", "") or ""), None if self.weg == "lokal" else self.denkwahl().stufe)
+        self.protokoll.schreibe("dauert", was=schluessel.rpartition(".")[2], sekunden=round(jetzt - self._auftrag_seit, 1))
+        self.blase(T(schluessel, **werte))
+
+    def vergleiche(self) -> str:
+        """"Vergleich deine Modelle" (vergleich.py), im Faden des Auftrags: "Stopp" bricht ab, und was gemessen ist, steht trotzdem da."""
+        if self.weg != "abo":
+            return T("vergleich.nur_abo")
+        from . import vergleich as v
+        from .abo import AboHirn
+        n = sum(1 for r in v.REIHEN for a in v.AUFGABEN if r[1] == "low" or a.art in v.SCHWER) * v.DURCHGAENGE
+        self.antwort(T("vergleich.los", n=n, min=round(n * (v.BEREIT_S + 8) / 60)))
+        self.wege["abo"].verwerfen()  # sein wartender Claude Code nähme nur Speicher weg
+        w, grund = self.werkzeuge, T("angehalten")
+        jpeg = w.neues_bild()
+        try:
+            werte = v.messen(self.k, konfigmodul.datenordner(), self.stopp, jpeg, w.abbild, lambda *a: AboHirn(*a, claude=self.wege["abo"].claude), texte_sprache(),
+                             melde=lambda nr, von: self.blase(T("vergleich.stand", nr=nr, von=von)))
+        except Exception as e:  # nicht angemeldet, Kontingent leer, Claude Code fehlt
+            werte, grund = [], uebersetze(str(e))
+        if not werte:
+            return T("vergleich.keine_werte", grund=grund)
+        for x in werte:
+            self.protokoll.schreibe("vergleich", modell=x.modell, stufe=x.stufe, art=x.art, bis_aktion_s=x.bis_s, sekunden=x.ganz_s, gegenwert_usd=round(x.gegenwert, 5), gut=x.gut)
+        zeilen = v.tabelle(werte, T("vergleich.kopf").split("|"))
+        for z in zeilen:
+            sag("  " + "  ".join(f"{s:<13}" for s in z))
+        try:
+            w._w_zeichne([{"form": "tafel", "text": T("vergleich.titel")}, {"form": "tabelle", "zeilen": zeilen}], dauer_s=600)
+        except Exception as e:  # die Zahlen stehen im Fenster und im Protokoll
+            self.protokoll.schreibe("fehler_zeichnen", grund=repr(e)[:200])
+        teile = [T(f"vergleich.teil.{a}", name=b[0], s=f"{b[1]:.1f}") for a in v.ARTEN if (b := v.bestes(werte, a))]
+        return T("vergleich.satz", teile=", ".join(teile), n=len(werte)) if teile else T("vergleich.ohne_sieger", n=len(werte))
+
+    def dauert_angesagt(self) -> None:
+        """Ein anderer hat für diesen Auftrag schon gesagt, dass es dauert und was er vorhat: Nur einer redet, der Hinweis nach acht Sekunden schweigt."""
+        self._dauert_gesagt = True
+
+    def _tempo_ende(self) -> None:
+        self.denktiefe.fertig()
+        self._wahl, self._dauert_gesagt = None, True
+
     def claude_stellt_um(self, was: str, wert: str) -> str:
         """Für das Werkzeug `einstellung`: umstellen wie mit den festen Befehlen, und der Nutzer sieht es. Auf die bezahlte API sagt er
         es ausserdem laut (im Videomodus nur in der Blase) und nochmals am Ende des Auftrags."""
         if was == "satz":
+            from .weiche import verstehe
             if self.chat.vom_chat:
                 return "Abgelehnt: Das stellt nur der Nutzer selbst um, nicht ein Chat."
+            if (b := verstehe(wert)).art == "videomodus" and self._darf_gleich(stufe := self.alltag._stufe(b)):  # gilt sofort, auch für den Rest dieses Auftrags
+                self.protokoll.schreibe("claude_umgestellt", was="satz", wert=wert, stufe=stufe, weg=self.weg)
+                satz = self.videomodus_jetzt(b.teile[0] == "an")
+                return satz if satz == T("video.geht_nicht") else f"Schon geschehen, der Nutzer liest gerade: «{satz}» War das alles, antworten Sie nur mit OK."
             self._danach = [*self._danach, wert]
             return "Das Programm stellt es gleich nach diesem Auftrag um und sagt es dem Nutzer selbst. War das alles, antworten Sie nur mit OK, ohne Erklärung und ohne Frage."
         vorher = self.weg
@@ -488,6 +702,10 @@ class Dirigent:
 
     _danach: list = []
 
+    def _darf_gleich(self, stufe: str) -> bool:
+        """Darf Claude das ohne Rückfrage umstellen? Was keine Taste braucht immer, eine Einstellung nur in einem Auftrag, der mit der Taste kam."""
+        return not stufe or stufe == "einstellung" and self._auftrag_mit_taste
+
     def _danach_umstellen(self) -> None:
         """Was Claude auf Wunsch umstellt (werkzeuge.UMSTELLEN), nach dem Auftrag und durch das Programm. Kam der Auftrag mit der Taste, geschieht
         es gleich; sonst, und immer wenn es ihm mehr Rechte gibt, fragt das Programm: Ein Text am Bildschirm könnte Claude dazu gebracht haben."""
@@ -498,7 +716,7 @@ class Dirigent:
             b = verstehe(satz)
             stufe = self.alltag._stufe(b)
             self.protokoll.schreibe("claude_umgestellt", was="satz", wert=satz, stufe=stufe, weg=self.weg)
-            if not stufe or stufe == "einstellung" and self._auftrag_mit_taste:
+            if self._darf_gleich(stufe):
                 self.fest(b)
             else:
                 fragen.append(satz)
@@ -509,7 +727,7 @@ class Dirigent:
 
     def api_bereit(self) -> bool:
         """Gibt es einen API-Schlüssel? Fehlte er beim Start (Abo oder lokal), wird jedes Mal noch einmal im Tresor
-        nachgesehen: Mit "uv run dirigent schluessel anthropic" abgelegt, gilt er ohne Neustart."""
+        nachgesehen: Mit "uv run morph schluessel anthropic" abgelegt, gilt er ohne Neustart."""
         if self.klient is None:
             try:
                 self.klient = baue_klient(self.k)
@@ -532,6 +750,7 @@ class Dirigent:
                                            melde=lambda satz: self.buehne.sende({"art": "sage", "text": satz}))
         alt = self.hirn
         self.weg, self.hirn = ziel, self.wege[ziel]
+        self.k["gehirn"]["weg"] = ziel  # "Nimm Opus" meint je nach Weg ein anderes
         self.hirn.verlauf = alt.verlauf  # der Zusammenhang wandert mit
         konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "gehirn", "weg", ziel)
         self.protokoll.schreibe("weg", ziel=ziel)
@@ -549,6 +768,7 @@ class Dirigent:
     def beeil_dich(self) -> None:
         """"Schneller!": Eine Weile denkt er so wenig nach wie möglich. Der laufende Auftrag erfährt es mit dem nächsten Ergebnis (alltag.zurufe)."""
         self._eilig_bis = time.monotonic() + EILIG_S
+        self.denktiefe.aus()  # "Denk mehr nach" von vorhin gilt nicht mehr
         self.protokoll.schreibe("eilig")
         if not self.beschaeftigt():
             self.vorwaermen()  # der wartende Claude Code dächte noch lange nach
@@ -566,16 +786,46 @@ class Dirigent:
         Nach dem Start, nach jedem Auftrag und nach einem Wechsel von Modell, Konto oder Gründlichkeit."""
         if getattr(self, "weg", "api") != "abo" or "abo" not in getattr(self, "wege", {}):
             return
-        if getattr(getattr(getattr(self, "speicher", None), "letzte", None), "ram", "gut") != "gut":  # knapper Speicher: lieber einen Moment warten als einen Claude Code auf Vorrat
+        if not self._speicher_gut():  # knapper Speicher: lieber einen Moment warten als einen Claude Code auf Vorrat
             return
         hirn = self.wege["abo"]
 
         def los():
             try:
                 hirn.vorwaermen()
+                if self._voraus_an() and hasattr(hirn, "voraus"):  # dazu einen zweiten; erst, wenn der erste geladen ist, damit er ihn nicht bremst
+                    time.sleep(max(hirn.laedt_noch_s(), 0.0))
+                    if self.weg == "abo" and self._speicher_gut() and not self.beschaeftigt():
+                        hirn.vorwaermen(reserve=True)
             except Exception as e:  # Vorwärmen ist nur Tempo: ein Fehler darf nie etwas anderes aufhalten
                 self.protokoll.schreibe("vorwaermen_fehler", grund=repr(e)[:200])
         threading.Thread(target=los, daemon=True).start()
+
+    def _speicher_gut(self) -> bool:
+        return getattr(getattr(getattr(self, "speicher", None), "letzte", None), "ram", "gut") == "gut"
+
+    # -- Vorausdenken (voraus.py): Claude liest schon, während der Nutzer noch spricht --------------------------------------
+    def _voraus_an(self) -> bool:
+        return self.k["gehirn"].get("vorausdenken", True) is not False
+
+    def voraus_moeglich(self) -> bool:
+        """Vom Ohr gefragt, während jemand spricht. Nur auf dem Abo, wenn gerade nichts läuft und der Satz ein gewöhnlicher Auftrag werden kann."""
+        hirn = getattr(self, "wege", {}).get("abo") if getattr(self, "weg", "") == "abo" else None
+        if hirn is None or not self._voraus_an() or not hirn.voraus_bereit() or self.beschaeftigt() or getattr(self, "_beendet", False):
+            return False
+        return not (self.freigabe.offen or self.plan is not None or getattr(self, "aufnahme", None) is not None or self.umkreise.hat() or self.persistent()
+                    or self.chat.karten() or not self._speicher_gut())
+
+    def voraus(self, nr=None) -> bool:
+        """Der Satz gilt sicher ihm, und jemand spricht noch: Claude bekommt schon alles ausser dem Satz. Kehrt sofort zurück."""
+        if not self.voraus_moeglich():
+            return False
+        threading.Thread(target=self.wege["abo"].voraus, daemon=True).start()
+        return True
+
+    def voraus_weg(self, grund: str) -> None:
+        if (hirn := getattr(self, "wege", {}).get("abo")) is not None and hasattr(hirn, "voraus_weg"):
+            hirn.voraus_weg(grund)
 
 
     # -- Schwarm: Helfer, die gleichzeitig im Browser arbeiten (dirigent/schwarm.py) --------------------------------------
@@ -586,7 +836,22 @@ class Dirigent:
                                   fragen=self._schwarm_frage, buehne=ChipBuehne(self.buehne), schirme=self._schirme,
                                   platzieren=self._helfer_hinlegen, ansage=self._schwarm_ansage, cli=self._schwarm_cli,
                                   gemini=self._gemini_adapter, fester_schirm=self.werkzeuge.fester_schirm)
+            self._leiter.wo = self._wo_steht
         return self._leiter
+
+    def _helligkeit(self, a, werte: list[int]) -> None:
+        """Nach jedem Foto: wie hell es wo ist, nur Zahlen. Nur vom Bildschirm, auf dem die Bühne gerade liegt."""
+        liegt = getattr(getattr(self, "werkzeuge", None), "_liegt", None)
+        if liegt is None or tuple(liegt[:2]) == (a.links, a.oben):
+            self.buehne.sende({"art": "helligkeit", "breite": 16, "hoehe": 9, "werte": werte})
+
+    def _wo_steht(self, hwnd):
+        """Der sichtbare Rahmen eines Fensters in echten Pixeln, None: zu oder minimiert."""
+        u = self.w.user32
+        if not u.IsWindowVisible(hwnd) or u.IsIconic(hwnd):
+            return None
+        r = self.w.rahmen(hwnd)
+        return r.left, r.top, r.right, r.bottom
 
     def _entlaste(self, stufe: str, m) -> None:
         """Vom Speicher-Wächter, in dessen Faden: hergeben, was gerade niemand braucht; wird es voll, auch den letzten Helfer."""
@@ -613,6 +878,48 @@ class Dirigent:
             self._alltag = Alltag(self)
         return self._alltag
 
+    @property
+    def nochmal(self):
+        """"Mach das nochmal", "Wie vorhin" (nochmal.py)."""
+        from .nochmal import Nochmal
+        return getattr(getattr(self, "werkzeuge", None), "nochmal", None) or Nochmal()
+
+    @property
+    def ohnemodi(self):
+        if getattr(self, "_ohnemodi", None) is None:
+            from .ohnemodi import OhneModi
+            self._ohnemodi = OhneModi(self)
+        return self._ohnemodi
+
+    @property
+    def lang(self):
+        """Lange Aufträge, von selbst erkannt, und "Bleib dran" (lang.py)."""
+        if getattr(self, "_lang", None) is None:
+            from .lang import Lang
+            self._lang = Lang(self)
+        return self._lang
+
+    def dauert_es(self, satz: str) -> None:
+        """Er sagt in einem halben Satz, dass es dauert und was er vorhat, einmal je Auftrag. Danach schweigt jeder andere Hinweis darauf."""
+        self.werkzeuge.gerade.angekuendigt = True
+        getattr(self, "dauert_angesagt", lambda: None)()  # tempo.py
+        if satz:
+            self._sprich(satz)
+
+    def _denkt_gruendlich(self) -> bool:
+        """Denkt er gerade gründlicher als sonst? Dann steht es unter der Figur, statt dass man rätselt, warum es dauert."""
+        stufe = None if self.weg == "lokal" else self.denkwahl().stufe
+        return tempo.rang(stufe) > min(tempo.rang(self.k["gehirn"].get("gruendlichkeit")), tempo.rang("medium"))
+
+    def _wird_lang(self) -> None:
+        """Vom Werkzeug `stand`: der erste Plan. Hat Claude davor selbst gesagt, was er vorhat, gilt sein Satz."""
+        stand, strom = self.dauer.stand, getattr(self, "strom", None)
+        satz = strom.vorweg() if strom is not None else ""
+        self.dauert_es(satz or ("" if strom is not None and strom.schon else T("lang.los", n=len(stand.offen) + len(stand.erledigt), was=stand.offen[0].rstrip("."))))
+
+    def _frage_nebenbei(self, frage: str, vorauswahl: str) -> None:
+        self.alltag.nebenbei(T("lang.frage", frage=frage, vorauswahl=vorauswahl.rstrip(".")) if vorauswahl else self.lang.ungesagt(frage))
+
     def speicher_satz(self) -> str:
         """Fester Befehl "Wie viel Speicher ist frei?"."""
         from .speicher import eigener_verbrauch, messe
@@ -631,6 +938,12 @@ class Dirigent:
         weg = roh.get("weg", "api") if isinstance(roh, dict) else "api"
         if (weg if weg in WEGE else "api") != "api" or self.api_bereit():
             return None
+        from .abo import finde_claude
+        if self.weg == "abo" and finde_claude():  # er arbeitet ohnehin mit dem Abo: dann die Helfer auch, statt gar nicht zu starten
+            self.schwarm_weg("abo")
+            self.blase(T("schwarm.nimmt_abo"))
+            sag("  " + T("schwarm.nimmt_abo"))
+            return None
         sag("  " + schluessel_anleitung(self.k) + T("kon.schwarm_ohne"))
         return T("schwarm.kein_schluessel")
 
@@ -646,20 +959,21 @@ class Dirigent:
         sag(T("kon.schwarm_ergebnis", art=art_name(e.art), n=len(e.teile), s=e.sekunden, usd=f"{e.usd:.3f}"))
         return e.fuer_claude()
 
-    def _schwarm_frage(self, aktion: str, ziel: str, inhalt: str) -> bool:
+    def _schwarm_frage(self, aktion: str, ziel: str, inhalt: str, warten: bool = False) -> bool:
         """Freigabe für einen Helfer, aus seinem Faden; der Leiter sorgt dafür, dass nur eine Karte offen ist. Solange der Nutzer da ist, ein
         Countdown von 1 Sekunde mit jedem Modell: abbrechen mit Escape, Sprechtaste oder Pause. Die Maus bricht nichts ab, die Helfer brauchen
         sie nicht. Sonst wartet die Karte: wenn er zwei Minuten nichts mit Taste gesagt oder getippt hat und immer, wenn sie auch am PC
-        warten würde (nur_karte: "Hör immer zu", Weckwort, langer Auftrag, verbundener Chat).
+        warten würde (nur_karte: "Hör immer zu", Weckwort, langer Auftrag, verbundener Chat). warten: Löschen, Installieren und Adressen mit
+        Zusätzen warten immer auf sein Ja, auch bei Helfern.
         Aktion und Grund des Pförtners kommen deutsch aus dem Schwarm (texte.karte); beim Tippen ist der Inhalt der Text selbst."""
         import re
         from .texte import karte
         was, wo = re.sub(r"^Helfer \d+: ", "", aktion), "helfer"
-        aktion, inhalt = karte(aktion, "", inhalt) if not aktion.startswith("Tippen") else (karte(aktion, inhalt)[0], inhalt)
+        aktion, inhalt = karte(aktion, "", inhalt) if not was.startswith("Tippen") else (karte(aktion, inhalt)[0], inhalt)
         dauer = getattr(self, "dauer", None)
         if dauer is not None and dauer.schon_nein(was, wo):  # langer Auftrag: Ein Nein gilt bis zum Schluss, für alle Helfer
             return False
-        if self.nur_karte() or not self._anwesend():
+        if warten or self.nur_karte() or not self._anwesend():
             ja = self.freigabe.frage(aktion, ziel, inhalt)
             if ja:  # ein Ja gibt es nur mit Taste oder getippt: Er ist da, die nächsten Schritte brauchen keine Karte
                 self._zuletzt_da = time.monotonic()
@@ -815,15 +1129,16 @@ class Dirigent:
 
     def schirm_melden(self) -> None:
         self.augen.folge_dem_zeiger()
-        l, o, b, h = self.augen.schirm()
-        self.buehne.sende({"art": "schirm", "links": l, "oben": o, "breite": b, "hoehe": h})
+        self.werkzeuge.buehne_zum_auftrag()  # dorthin, oder sie bleibt bei der Tafel, von der er redet (schirme.py)
 
     # -- Aufträge ------------------------------------------------------------------------------------------------------
     def auftrag(self, text: str, befehl=None, markierung=None, kurz: str | None = None, darf_ablauf: str | bool = False, ablauf: bool = False, plan=None, erlaubnis=None) -> None:
         """kurz: was davon im Gespräch bleibt (Anweisungen zu Abläufen sind lang). darf_ablauf: Dieser Auftrag bringt ihm den Ablauf dieses Namens bei.
         ablauf: ein gelernter Ablauf mit Angaben, nach denen er fragen darf. plan: Er wird erst durchgesprochen. erlaubnis: das Ja zu diesem Plan (erlaubnis.py)."""
-        if self.alltag.ueberholt():  # Vorgemerktes, und eben kam ein Notstopp: Der gälte sonst nicht
+        if self.alltag.ueberholt() or self.zurueckgenommen() or getattr(self, "_beendet", False):  # Vorgemerktes, und eben kam ein Notstopp: Der gälte sonst nicht
             return
+        if bleibt := befehl is not None and befehl.art == "dauer" and bool(befehl.teile[0]) and self.weg != "lokal":  # "Langer Auftrag: ...": derselbe Weg wie "... und bleib dran"
+            text, befehl = befehl.teile[0], None
         self.plan = plan  # jeder andere Auftrag beendet das Durchsprechen: Ein späteres "Mach" meint dann nicht mehr diesen Plan
         nur_reden = bool(darf_ablauf or plan is not None)
         satzende, self._satzende_jetzt = getattr(self, "_satzende_jetzt", None), None
@@ -831,12 +1146,25 @@ class Dirigent:
         # während des Auftrags kommt ("Ich bin noch dran"), ändert daran nichts. Unbekannt heisst: nicht mit Taste.
         # Ein Lernauftrag enthält Texte aus fremden Fenstern: nie mit den Rechten der Taste.
         self._auftrag_mit_taste, self._mit_taste_jetzt = getattr(self, "_mit_taste_jetzt", False) is True and not nur_reden, False
+        self._bleibt_dran = False
         self._stoppuhr_los(satzende)
+        self._sprache_zuletzt = sprache = textmodul.dieser_satz() or sprachwahl.fuer_satz(kurz or text, textmodul.grundsprache())
+        self._antwort_klar = False
+
+        def in_dieser_sprache():  # Antwort, Stimme, Tafel, Karte und Rückfrage: alles fragt texte.sprache()
+            textmodul.fuer_auftrag(sprache)
+            try:
+                los()
+            finally:
+                textmodul.fuer_auftrag(None)
+        self._wahl = wahl = self._denkwahl_fuer(self.nochmal.sinn(kurz or text))
 
         def los():
             try:
                 self.werkzeuge.darf_ablauf, self._ablauf_laeuft = darf_ablauf, ablauf  # zuerst: Ein fester Befehl darf nie die Erlaubnis des letzten Auftrags erben
                 self.werkzeuge.plan, self.werkzeuge.erlaubnis = plan, erlaubnis
+                if getattr(self, "zettel", None) is not None:  # "Arbeite den Zettel ab", "Erklär mir Punkt 2"
+                    self.zettel.beginne("" if nur_reden or self.chat.vom_chat else kurz or text)
                 if befehl is not None:
                     try:
                         if self.fest(befehl):
@@ -844,7 +1172,7 @@ class Dirigent:
                             return
                     except Exception as e:  # fester Befehl kaputt: dann soll es Claude versuchen
                         self.protokoll.schreibe("fehler_fest", grund=repr(e)[:300])
-                        if befehl.art == "dauer":  # nie als gewöhnlicher Auftrag weiter: Der hätte den Countdown, und der Nutzer ist nicht da
+                        if befehl.art in ("dauer", "bleib"):  # nie als gewöhnlicher Auftrag weiter: Der hätte den Countdown, und der Nutzer ist nicht da
                             self._ende_zeigen("fehler", T("programmfehler", name=type(e).__name__))
                             return
                 if self.stopp.is_set():
@@ -856,19 +1184,29 @@ class Dirigent:
                 self.hand.loslassen()
                 self._eigenes_fenster_weg()
                 if markierung is None:  # neuer Auftrag: seine flüchtigen Zeichnungen weg; zeigt der Nutzer darauf, bleiben sie
-                    self.werkzeuge.wische_fluechtige("" if erlaubnis is not None else kurz or text)  # was stehen bleiben soll, bleibt bis "wisch weg"
+                    self.werkzeuge.wische_fluechtige("" if erlaubnis is not None else kurz or text, antwort=self.alltag.beantwortet(kurz or text))  # was stehen bleiben soll, bleibt bis "wisch weg"
                 self.schirm_melden()
                 self._kontingent = False  # neuer Versuch: Ist es noch leer, sagt es das Ende
                 self._danach = []
+                self._auftrag_seit, self._dauert_gesagt = time.monotonic(), False
+                self.werkzeuge.gerade.beginne(kurz or text)
+                self.werkzeuge.gerade.denkt()
+                if wahl.grund == "im Satz" and wahl.sorgfalt and not self.chat.vom_chat:  # er will es gründlich und schön: zuerst sagen, dass es dauert
+                    self.dauert_es(T("sorgfalt.los"))
                 self.werkzeuge.satzende = satzende  # bis_aktion_s und bis_antwort_s im Eintrag tempo
                 if konfigmodul.video_untertitel(self.k):  # was der Nutzer sagte, als Untertitel im Video
                     self.buehne.sende({"art": "prompt", "text": text})
                 from .weiche import will_dranbleiben
-                # sagt er selbst, dass er nicht aufhören soll: für diesen Auftrag wie im Persistent-Modus (nur mit Taste oder getippt)
-                self._einmal_persistent = bool(self._auftrag_mit_taste and not nur_reden and markierung is None and self.weg != "lokal" and will_dranbleiben(kurz or text))
+                self._soll_dranbleiben = bleibt or bool((self._auftrag_mit_taste or getattr(self, "_mit_weckwort", False)) and not nur_reden and will_dranbleiben(kurz or text))
+                if nur_reden or kurz or erlaubnis is not None or self.chat.vom_chat:  # Abläufe und Chats gehen nie über das Vorausdenken
+                    self.voraus_weg("Ablauf oder Chat")
                 if nur_reden and getattr(self, "strom", None) is not None:
                     self.strom.beginne(False)
-                e = self.hirn.auftrag(text, markierung=markierung) if nur_reden else self._an_hirn(text, markierung)
+                eigener, nochmal, gemeint = not (nur_reden or erlaubnis is not None or ablauf or self.chat.vom_chat), self.nochmal, self.nochmal.sinn(kurz or text)
+                self.ohnemodi.vor_auftrag(gemeint, eigener)
+                nochmal.beginne(text, seiner=eigener and not kurz and markierung is None)
+                e = self.hirn.auftrag(text, markierung=markierung) if nur_reden else nochmal.spiele(self) or self._an_hirn(text, markierung)
+                nochmal.ende(e)
                 if getattr(self, "_leise", False) and getattr(self.hirn, "verlauf", None):  # damit "mach weiter" weiss, wo er war
                     self.hirn.verlauf[-1] = (*self.hirn.verlauf[-1][:2], self.werkzeuge.unterbrochen_text())
                 threading.current_thread().ergebnis = e  # für einen Chat, der diesen Auftrag gegeben hat (chat.py)
@@ -891,6 +1229,8 @@ class Dirigent:
                     from .bericht import tempo_satz
                     sag("  · " + tempo_satz({**e.zeiten, "weg": self.weg}))
                 self._ende_zeigen(e.art, e.text, gesagt)
+                self._soll_ich_dranbleiben()
+                self.ohnemodi.zu_ende(e, gemeint, gesagt, eigener)
                 if plan is not None:
                     if e.art != "fertig" or self.stopp.is_set():
                         if self.plan is plan:  # läuft ein alter Auftrag noch aus, gehört der wartende Plan schon dem neuen
@@ -920,12 +1260,53 @@ class Dirigent:
                     self._stoppuhr_zeigen("bereit")
                 if self.werkzeuge.plan is plan:
                     self.werkzeuge.plan = None
+                if self.stopp.is_set() and self.plan is plan:  # auch, wenn er stoppte, bevor es recht begann: Sonst gälte sein nächster Auftrag als Frage zu diesem Plan
+                    self.plan = None
                 if erlaubnis is not None:  # auch nach Stopp und Fehler: Was schon weg ist, sagt er
                     self._erlaubnis_ende(erlaubnis)
                 self._nach_auftrag()
+        self._stopps_davor = getattr(self, "_stopps", 0)
         self.stopp.clear()  # vor dem Start: ein Stopp danach gilt sicher für diesen Auftrag
-        self.arbeit = threading.Thread(target=los, daemon=True)
+        if self.zurueckgenommen() or self.alltag.ueberholt():
+            self.stopp.set()  # er kam in genau diesem Augenblick
+        self.arbeit = threading.Thread(target=in_dieser_sprache, daemon=True)
         self.arbeit.start()
+
+    def _soll_ich_dranbleiben(self) -> None:
+        """Kam ein langer Auftrag ohne Sprechtaste, fragt er erst hier, am Ende der gewöhnlichen Zeit. "Ja" oder "Bleib dran" genügt."""
+        if (frage := self.lang.frage) and not self.stopp.is_set():
+            self.lang.frage = ""
+            self.alltag._biete("Bleib dran", frage)
+
+    # -- Ein Satz, eine Sprache (sprachwahl.py) ------------------------------------------------------------------------------
+    _sprache_zuletzt: str | None = None  # die des letzten Auftrags oder Angebots: Sie gilt auch für ein kurzes "Ja" darauf
+    _antwort_klar = False  # ein deutlicher Satz von Claude hat gezeigt, in welcher Sprache er diesmal antwortet
+
+    def satzsprache(self, text: str) -> str:
+        """In welcher Sprache dieser Satz gilt. Kurzes ("Okay", "Die zweite") bleibt bei der, in der gerade geredet wird: im laufenden Auftrag und als
+        Antwort auf seine Frage; sonst die Einstellung."""
+        if (hier := textmodul.dieser_satz()) is not None:  # ein Satz im Satz (alltag._nochmals)
+            return hier
+        bisher = textmodul.grundsprache()
+        if self.beschaeftigt():
+            bisher = textmodul.sprache()
+        elif self._sprache_zuletzt and self.alltag.erwartet_antwort():
+            bisher = self._sprache_zuletzt
+        return sprachwahl.fuer_satz(text, bisher)
+
+    def claude_spricht(self, satz: str) -> None:
+        """Gleich ist dieser Satz von Claude zu hören. Antwortet er doch in der anderen Sprache (er sollte etwas übersetzen), entscheidet sein erster
+        deutlicher Satz, einmal je Auftrag: Sonst läse die deutsche Stimme Englisch vor, oder sie wechselte mitten in der Antwort."""
+        if self._antwort_klar or (sp := sprachwahl.klar(satz)) is None:
+            return
+        self._antwort_klar = True
+        if sp != textmodul.sprache():
+            self.protokoll.schreibe("antwortsprache", soll=textmodul.sprache(), ist=sp)
+            textmodul.auftrag_wechselt(sp)
+
+    def _claude_sagt(self, satz: str) -> None:
+        self.claude_spricht(satz)
+        self.mund.sage(satz, zeige=self.blase)
 
     def _sag_danach(self, satz: str) -> None:
         """Ein Satz des Programms nach Claudes Schlussantwort; die bleibt in der Blase stehen."""
@@ -952,7 +1333,7 @@ class Dirigent:
     @staticmethod
     def _stopp_satz(grund: str) -> str:
         """Was er sagt, wenn ein Auftrag angehalten wurde: immer mit dem wirklichen Grund."""
-        if "Notstopp" in grund:
+        if "Notstopp" in grund or grund.startswith("Unterbrochen"):  # mitten in einer Erklärung: Er hielt die Taste schon, als er "Stopp" sagte (werkzeuge._warte_auf_satz)
             return T("angehalten")
         if "Maus" in grund:
             return T("stopp.maus")
@@ -961,7 +1342,7 @@ class Dirigent:
     def _nach_auftrag(self) -> None:
         """Nach jedem Auftrag, wie er auch endete: keine Karte bleibt offen, das Ohr hört wieder zu wie vorher, die Figur
         zeigt den wirklichen Zustand, und auf dem Abo wartet schon der nächste Claude Code. Jeder Schritt für sich."""
-        for schritt in (self._karte_schliessen, self.werkzeuge.arbeit_weg, self._ohr_zurueck, self.vorwaermen, self.figur.pruefe):
+        for schritt in (self._karte_schliessen, self.chat.auftrag_zu_ende, self._tempo_ende, self.ohnemodi.nach_auftrag, self.werkzeuge.arbeit_weg, self._ohr_zurueck, self.vorwaermen, self.figur.pruefe):
             try:
                 schritt()
             except Exception as e:
@@ -1005,6 +1386,8 @@ class Dirigent:
         self.blase(T("blase.zu_lang"), rot=True)
         self.mund.sage(satz)
 
+    _stopps_davor = 0  # so viele Notstopps gab es, als dieser Auftrag begann
+
     def _ende_zeigen(self, art: str, text: str, gestoppt: str | None = None) -> None:
         """Ende eines Auftrags oder Schwarms: Blase und Stimme; die Figur folgt (Fehler kurz rot, Stopp kurz grau, Kontingent leer: Mond).
         Sätze des Programms (nicht von Claude) sind deutsch geschrieben: auf Englisch über die Vorlagen in texte.py."""
@@ -1012,6 +1395,8 @@ class Dirigent:
         if art != "fertig" or text in ("Erledigt.", "Kein Ergebnis."):  # was Claude sagt, bleibt Wort für Wort
             text = uebersetze(text)
         leise, self._leise = getattr(self, "_leise", False), False
+        if art != "gestoppt" and getattr(self, "_stopps", 0) != self._stopps_davor:  # sein Stopp kam in dem Augenblick, in dem die Antwort oder ein Fehler kam: Er will Ruhe
+            art, gestoppt = "gestoppt", None
         if art == "gestoppt" and leise:  # er redet gerade selbst: kein "Angehalten" dazwischen, und sein Satz kommt gleich dran
             self.blase("")  # der halbe Satz bleibt nicht stehen
             self.alltag.ende("fertig", "")
@@ -1030,6 +1415,7 @@ class Dirigent:
             if self._danach:
                 self._danach_umstellen()
         elif art == "fertig":
+            self.claude_spricht(text)
             strom = getattr(self, "strom", None)
             rest = strom.rest(text) if strom is not None and (strom.schon or strom.verstummt) else text
             hinein = strom is not None and strom.verstummt and (not rest or bool(self.werkzeuge.hoert_zu()))  # der Nutzer redete hinein: nur zeigen, still
@@ -1046,7 +1432,7 @@ class Dirigent:
                 self._danach_umstellen()
         else:
             self.figur.fehler()
-            self.blase(text[:80], rot=True)
+            self.blase(text, rot=True)  # ganz: Bei ausgeschalteter Stimme ist sie alles, was er erfährt
             self.mund.sage(text)
 
     def _kontingent_merken(self, stand) -> None:
@@ -1132,6 +1518,8 @@ class Dirigent:
         notepad right" ordnete ohne ein Wort): Hat ein Befehl keine Zeile [fest] geschrieben, schreibt sie diese Hülle."""
         self._fest_zeile = False
         ok = self._fest(b)
+        if ok and getattr(getattr(self, "werkzeuge", None), "taten", None) is not None:
+            self.werkzeuge.taten.selbst(b.art, b.text)
         if ok and not getattr(self, "_fest_zeile", False) and b.art != "mehrere":
             teile = ", ".join(t for t in b.teile if isinstance(t, str))
             sag(T("kon.fest", satz=f"{b.art}{': ' + teile if teile else ''}"))
@@ -1142,6 +1530,8 @@ class Dirigent:
             for teil in b.teile:
                 self.fest(teil)
             return True
+        if b.art in ("grund", "hier", "knapp", "eigene", "unterlagen"):  # ohnemodi.ARTEN. False: Claude antwortet, bei Unterlagen liegt der Ordner bereit
+            return self.ohnemodi.fest(b)
         if b.art == "kontingent" and self.weg == "abo":  # auf den anderen Wegen: was es kostet
             from .abo import kontingent_satz
             self.antwort(kontingent_satz(getattr(self, "abo_stand", None)))
@@ -1160,19 +1550,24 @@ class Dirigent:
             else:
                 wert = b.teile[0] == "an"
                 self.k["gehirn"]["schnell"] = wert
-                satz = T("schnell.an") if wert else T("schnell.aus")
+                satz = T("schnell.aus") if not wert else T("schnell.an") if self.weg == "api" and self.k["gehirn"]["modell"] == "claude-opus-5-5" else T("schnell.wirkt_nicht")
             konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "gehirn", "modell" if b.art == "modell" else "schnell", wert)
             self.protokoll.schreibe("einstellung", art=b.art, wert=str(wert))
             self.antwort(satz)
             return True
+        if b.art == "stimme":  # was Claude auf Wunsch umstellt (_danach_umstellen); der Satz des Nutzers geht schon in alltag dorthin
+            return self.alltag._eigen(b)
         if b.art == "persistent":
             self.antwort(self.persistent_modus(b.teile[0] == "an", mit_taste=getattr(self, "_mit_taste_jetzt", False) is True))
             return True
         if b.art == "speicher":
             self.antwort(self.speicher_satz())
             return True
+        if b.art == "vergleich":
+            self.antwort(self.vergleiche())
+            return True
         if b.art == "denken":
-            self.antwort(self.einstellen("gruendlichkeit", b.teile[0]))
+            self.antwort(self.denke(b.teile[0], b.teile[1:] == ("immer",)) + (T("denken.nicht_lokal") if self.weg == "lokal" else ""))
             return True
         if b.art in ("weg", "konto"):
             satz = self.einstellen(b.art, b.teile[0])
@@ -1199,6 +1594,8 @@ class Dirigent:
                 return False
             self._zeig_nur(uebersetze(text))
             return True
+        if b.art == "sofort":
+            return sofort.tu(self, b)
         if b.art == "anordnen":
             return self._anordnen(b)
         if b.art == "ordnen":
@@ -1209,10 +1606,21 @@ class Dirigent:
                 self.mund.sage(T("fenster_gesperrt"))
                 return True
             text = self.haende.markierung()
-            self.mund.sage(text or T("keine_markierung"))
+            if not text and _LIES_WAS.search(b.text) and self.weg != "lokal":  # "Lies mir die Mail vor", und nichts ist markiert: Claude sieht, welche
+                return False
+            text = text or T("keine_markierung")
+            with sprachwahl.wie_im_text(text):
+                self.mund.sage(text)
             return True
+        if b.art == "zettel" and b.teile[0] == "griff":
+            return zettelmodul.fuehre(self, b.teile[1])
         if b.art == "zettel" and b.teile[0] in ("weg", "zurueck"):
             return self._zettel_ohne_claude(*b.teile)
+        if b.art == "tafel" and b.teile[0] in ("schirm", "es"):  # auf den anderen Bildschirm
+            self.blase(T(self.werkzeuge.tafel_auf_schirm(b.teile[1])))
+            return True
+        if b.art == "schieben":  # "Schieb Brave auf den linken Bildschirm"
+            return self.werkzeuge.fenster_auf_schirm(*b.teile)
         if b.art == "tafel":
             was, wert = b.teile
             stand = self.werkzeuge.tafel_umziehen(wert) if was == "ort" else self.werkzeuge.tafel_umziehen(mal=wert)
@@ -1220,20 +1628,30 @@ class Dirigent:
                 ort = T("tafel." + wert.replace(" ", "_")) if was == "ort" and wert else ""
                 self.blase(T("tafel.steht", ort=ort) if stand and ort else T("tafel.naechste", ort=ort) if ort else T("tafel.frei") if was == "ort" else T("tafel.mass" if stand else "tafel.mass_naechste"))
             return True
+        if b.art == "zeigdich":
+            return self.zeig_dich()
+        if b.art == "pruefdich":
+            from .selbsttest import pruef_dich
+            return pruef_dich(self, *b.teile, sag=sag)
         if b.art == "raum":
             self.werkzeuge.modell_aendern(*b.teile)
             return True
         if b.art == "farbe":
             return self.werkzeuge.faerbe(*b.teile)
+        if b.art == "kopie":
+            return self._kopiere(*b.teile)
         if b.art == "zettel":
             an, zettel = b.teile[0] == "an", self.zettel
             gibt = zettel.zeige(an)
             self.antwort(T("zettel.keiner" if not gibt else "zettel.an" if an else "zettel.aus"))
             return True
+        if b.art == "bleib":
+            return self._bleib_dran(b.text)
         if b.art == "dauer":
-            self._dauer(b.teile[0], b.teile[1] == "weiter")
+            self._dauer(b.text, b.teile[0], b.teile[1] == "weiter")
             return True
         if b.art == "wischen":
+            self._gewischt = time.monotonic()
             zettel = getattr(self, "zettel", None)
             if not self.werkzeuge.zeichnungen and zettel is not None and zettel.zettel and zettel.sichtbar:  # nur noch der Zettel steht: dann ist er gemeint
                 zettel.zeige(False)
@@ -1272,6 +1690,9 @@ class Dirigent:
         if b.art == "ohr":
             self.antwort(self.zuhoermodus(b.teile[0]))
             return True
+        if b.art == "aussehen":
+            self.antwort(self.aussehen(b.teile[0]))
+            return True
         if b.art == "stoppuhr":
             self.antwort(self.stoppuhr(b.teile[0] == "an"))
             return True
@@ -1302,6 +1723,32 @@ class Dirigent:
             return True
         return False
 
+    def kopiert_nebenbei(self, b) -> bool:
+        """"Kopier die Tafel", während er nur erklärt: Dafür muss er nicht aufhören. Hat er gerade die Hände am PC, kommt es danach dran."""
+        return b.art == "kopie" and b.teile[1] == "ablage" and self.beschaeftigt() and self.redet_nur()
+
+    def _kopiere(self, was: str, wohin: str) -> bool:
+        """"Kopier die Tafel", "Füg das Modell hier ein": ein Bild davon, ohne Claude. False, wenn nichts mehr dasteht."""
+        from .werkzeuge import FalscheEingabe, Gestoppt
+        w, ein, mitten = self.werkzeuge, wohin == "einfuegen", self.beschaeftigt() and threading.current_thread() is not self.arbeit
+        if not w.zeichnung_da(was):
+            return False
+        try:
+            if ein:
+                self._eigenes_fenster_weg()
+            schwarz = w.kopiere(was, ein)
+        except Gestoppt:
+            self._zeig_nur(T("blase.gestoppt"))
+            return True
+        except (FalscheEingabe, OSError) as e:  # nie an Claude weiter: Dem ginge es gleich
+            self.protokoll.schreibe("fehler", name="kopie", grund=fuers_protokoll(e)[:300])
+            (self._zeig_nur if mitten else self.antwort)(T("kopie.hier_nicht" if ein and isinstance(e, FalscheEingabe) else "kopie.geht_nicht"))
+            return True
+        self.protokoll.schreibe("kopie", was=was, wohin=wohin, schwarz=schwarz)
+        satz = T("kopie.eingefuegt" if ein else "kopie.da") + (" " + T("kopie.schwarz") if schwarz else "")
+        (self._zeig_nur if mitten or ein and not schwarz else self.antwort)(satz)  # Eingefügtes sieht er; mitten in einer Erklärung redet er sich nicht hinein
+        return True
+
     def _zettel_ohne_claude(self, was: str, name: str) -> bool:
         """"Merkzettel löschen", "Einkaufszettel löschen", "Hol den Zettel zurück": ohne Modell, geht also auch ohne Kontingent. False, wenn
         es keinen passenden gibt."""
@@ -1329,7 +1776,7 @@ class Dirigent:
         """Feste Befehle dazu. Suchen im Dateisystem dauert einen Moment, darum ein eigener Faden."""
         if b.art == "ordner":
             self._ordner_lauf += b.teile[0] != "stand"
-            threading.Thread(target=self._ordner_befehl, args=(*b.teile, self._ordner_lauf), daemon=True).start()
+            threading.Thread(target=textmodul.mitnehmen(self._ordner_befehl), args=(*b.teile, self._ordner_lauf), daemon=True).start()
             return
         if b.art == "gewohnheit":
             was, name = b.teile
@@ -1364,11 +1811,16 @@ class Dirigent:
             self.auftrag(ab.merkauftrag(name, getan), kurz=text, darf_ablauf=name)
         elif was == "lernen":
             self._aufnahme_los(name)
+        elif was == "welcher":
+            self.ohnemodi.welcher(name.split("|"), text)
         else:
             a, zusatz = self.ablaeufe.zerlege(name)
+            zusatz = mehr or zusatz  # am Sinn erkannt: Claude bekommt seinen ganzen Satz dazu
             if a is None:  # "Ablauf einer Vorlesung": kein gelernter, dann ein gewöhnlicher Auftrag
                 self.auftrag(text)
                 return
+            n = len(a["schritte"])
+            self._sprich(T("ablauf.erkannt" if n > 1 else "ablauf.erkannt_eins", name=a["titel"], n=n))
             if getattr(self, "_mit_taste_jetzt", False) is True and not self.chat.karten():  # nur mit Taste gibt es das eine Ja, also nur dann zuerst den Plan
                 from .erlaubnis import Plan
                 self._plan_los(Plan(a, zusatz), text)
@@ -1385,14 +1837,18 @@ class Dirigent:
         """Ein Ablauf ist durchgesprochen und wartet: Ja mit gehaltener Taste (oder getippt) startet ihn, Nein verwirft ihn, ein anderer freier Satz ist eine
         Rückfrage oder Korrektur, und danach braucht es ein neues Ja. Feste Befehle gehen ihren gewohnten Weg."""
         from .erlaubnis import OFFEN_S, Erlaubnis
-        from .weiche import ja_zum_plan, nein_zum_angebot
+        from .weiche import ja_zum_plan, lieber_nicht, nein_zum_angebot, norm, soll_warten
         plan = self.plan
         if plan is None or self.beschaeftigt():
             return False
         if time.monotonic() - plan.seit > OFFEN_S or self.chat.karten():
             self.plan = None
             return False
-        if b.art == "lassen" or nein_zum_angebot(text) == "":
+        if soll_warten(text) or norm(text) in ("noch nicht", "not yet"):
+            plan.seit = time.monotonic()
+            self.blase(T("karte.ich_warte"))
+            return True
+        if b.art == "lassen" or nein_zum_angebot(text) == "" or lieber_nicht(text):
             self.plan = None
             self.werkzeuge.wische_fluechtige()
             self.antwort(T("plan.verworfen"))
@@ -1432,7 +1888,10 @@ class Dirigent:
         a = self.aufnahme
         self.buehne.sende({"art": "aufnahme", "an": a is not None, "text": T("ablauf.schild", name=a.name[:40], n=n) if a is not None else ""})
         if a is not None and a.laeuft and a.zu_lang:
-            threading.Thread(target=self._aufnahme_ende, daemon=True).start()
+            def zeit_um():
+                with self._satz_sperre:  # wie nach einem Satz: Sonst begänne daneben vielleicht noch ein zweiter Auftrag
+                    self._aufnahme_ende()
+            threading.Thread(target=zeit_um, daemon=True).start()
 
     def _aufnahme_satz(self, text: str) -> bool:
         """Was der Nutzer sagt, während er etwas vormacht: Schluss, verwerfen, sonst eine Erklärung dazu."""
@@ -1480,8 +1939,16 @@ class Dirigent:
         if was == "stand":
             self.antwort(T("ordner.stand", name=self.ordner.name) if self.ordner.an_ist else T("ordner.welcher"))
             return
+        if was == "vergiss":
+            pfad, weg = self.ohnemodi.unterlagen.kennt(name), self.ohnemodi.unterlagen.vergiss(name)
+            if weg and self.ordner.name == weg:
+                self.ordner.aus()
+            if weg and pfad is not None and pfad.name == weg:
+                self.ordner.vergiss(pfad)
+            self.antwort(T("unterlagen.vergessen", name=weg) if weg else T("unterlagen.unbekannt", name=name))
+            return
         if was == "aus":
-            an = self.ordner.an_ist
+            an, self.ohnemodi.unterlagen.von_selbst = self.ordner.an_ist, False
             self.ordner.aus()
             self.antwort(T("ordner.aus" if an else "ordner.war_aus"))
             return
@@ -1499,7 +1966,7 @@ class Dirigent:
                 return
         eigene = (self.k.werte.get("ordner") or {}).get("wurzeln")
         wurzeln = [str(x) for x in eigene] if isinstance(eigene, list) and eigene else [*WURZELN, *(v for v in (__import__("os").environ.get("OneDrive"),) if v)]
-        treffer = finde(name, wurzeln)
+        treffer = self.ohnemodi.bestaetigt(name, lambda: finde(name, wurzeln))  # ohne Taste ging nur, was er schon bestätigt hat: dann genau diesen, nie einen gleichnamigen
         if stopps != getattr(self, "_stopps", 0) or lauf not in (None, self._ordner_lauf):
             return
         if not treffer:
@@ -1509,10 +1976,51 @@ class Dirigent:
             self.antwort(T("ordner.mehrere", namen=", ".join(f"{p.name} in {p.parent.name}" for p in treffer)))
             return
         self.protokoll.schreibe("ordner_modus", an=True)
+        self.ohnemodi.unterlagen.merke(name, treffer[0])  # beim nächsten Mal genügt der Satz
+        self.ohnemodi.unterlagen.von_selbst = False
         self.ordner.an(treffer[0])
         self.antwort(T("ordner.an", name=treffer[0].name))
 
+    # -- Seine Anzeige stürzt ab oder ist nicht zu sehen (buehne.Buehne) ----------------------------------------------------------
+    _gesucht = -1e9  # wann der Nutzer ihn zuletzt nicht sah
+
+    def _buehne_neu(self, grund: str) -> None:
+        """Die Bühne läuft wieder. Was sie nicht wissen kann, kommt von hier; die Zeichnungen nicht: Vielleicht starb sie an einer."""
+        from . import uia
+        uia.EIGENE_PIDS |= self.buehne.pid
+        einfacher = getattr(self.buehne, "dreid", "")
+        sag("  " + T("buehne.kon", grund=grund) + (" " + T(f"buehne.dreid.{einfacher}") if einfacher else ""))
+        if (w := getattr(self, "werkzeuge", None)) is not None:
+            w.wische_alles()
+        if (vorhang := getattr(self, "vorhang", None)) is not None and vorhang.an:
+            vorhang.schalten(True)
+        self.blase(T("buehne.wieder_da"))
+
+    def _buehne_aus(self, grund: str) -> None:
+        sag("  " + T("buehne.kon", grund=grund) + " " + T("buehne.aus"))
+        self.mund.sage(T("buehne.aus"))
+
+    def zeig_dich(self) -> bool:
+        """"Ich sehe dich nicht mehr": Er kommt auf den Bildschirm mit der Maus, in die Mitte. Rührt sich die Bühne nicht, oder sagt der Nutzer es gleich
+        nochmals, startet sie neu."""
+        from .buehne import krank
+        b, jetzt = self.buehne, time.monotonic()
+        nochmal, self._gesucht = jetzt - self._gesucht < 90, jetzt
+        lebt = b.lebt() and not krank(b.frage({"art": "puls"}, 3.0), 0.0)
+        if nochmal or not lebt:
+            self.antwort(T("zeigdich.neu" if b.wieder("Nutzer sieht sie nicht") else "zeigdich.geht_nicht"))
+            return True
+        a = self.augen
+        l, o, br, h = a.schirm(a.zeiger_schirm())
+        self.werkzeuge.buehne_auf(self.werkzeuge._als_abbild((l, o, br, h)))
+        b.sende({"art": "schlaf", "an": False})
+        b.sende({"art": "flieg", "x": l + br // 2, "y": o + h // 2})
+        self.antwort(T("zeigdich.hier"))
+        return True
+
     def _ordner_gelesen(self, fertig: bool, o) -> None:
+        if self.ohnemodi.unterlagen.von_selbst and self.beschaeftigt():  # die Antwort steht schon in der Blase
+            return
         self.blase(T("ordner.gelesen", name=o.name, dateien=len(o.dateien), seiten=len(o.seiten)) if o.dateien else T("ordner.leer", name=o.name))
 
     def _ruht(self) -> bool:
@@ -1535,18 +2043,20 @@ class Dirigent:
     def _aussehen_jetzt(self) -> dict:
         """Wie die Figur aussieht, solange nichts anderes gilt (web/figuren.js): goldenes Licht mit dem teuersten Modell, wie stark sie beim Denken
         wabert (0 bis 4, je gründlicher er denkt; lokal gibt es keine Stufen), und ob er schläft (dann kein Stoppschild)."""
-        gehirn, stufen, lokal = self.k["gehirn"], ("low", "medium", "high", "xhigh", "max"), getattr(self, "weg", "") == "lokal"
+        gehirn, lokal = self.k["gehirn"], getattr(self, "weg", "") == "lokal"
         return {"fable": not lokal and "fable" in str(gehirn.get("modell", "")), "schlaeft": bool(self.figur.schlaeft),
-                "stufe": stufen.index(gehirn["gruendlichkeit"]) if not lokal and gehirn.get("gruendlichkeit") in stufen else 0}
+                "stufe": 0 if lokal else tempo.rang(self.denkwahl().stufe)}
 
     # -- Persistent-Modus -------------------------------------------------------------------------------------------------------
     def persistent(self) -> bool:
-        """An: als Schalter, oder nur für diesen Auftrag ("Mach so lange, bis du es findest")."""
-        return konfigmodul.persistent(self.k) or getattr(self, "_einmal_persistent", False)
+        """Nur als Schalter an. "Hör nicht auf, bis es klappt" heisst dranbleiben, mit Grenzen (lang.py)."""
+        return konfigmodul.persistent(self.k)
 
     def _grenzenlos(self) -> bool:
         """Gilt der Modus für den laufenden Auftrag? Nur, wenn er mit Sprechtaste oder getippt kam: Das Weckwort kann auch ein Video sagen."""
-        return self.persistent() and getattr(self, "_auftrag_mit_taste", False) is True
+        return self.persistent() and (getattr(self, "_auftrag_mit_taste", False) is True or self._bleibt_dran)
+
+    _bleibt_dran = False  # er sagte während eines solchen Auftrags etwas dazu: Der läuft weiter, hat aber die Rechte der Taste nicht mehr
 
     def _persistent_zeigen(self, nr: int = 0, usd: float = 0.0) -> None:
         """Die Figur sieht anders aus, solange er an ist, und zeigt beim Arbeiten, wie oft er schon angesetzt hat."""
@@ -1557,9 +2067,9 @@ class Dirigent:
         """Fester Befehl "Persistent-Modus an" / "aus", auch im Menü; gemerkt in [dauer] immer. Gibt den Satz für den Nutzer. "Aus" beendet ihn
         auch für den laufenden Auftrag. Ohne Taste nur für diesen: Er verliert ihre Rechte, die Einstellung bleibt (ein Video soll sie nicht ändern)."""
         if not an:
-            lief, self._einmal_persistent = self._grenzenlos(), False
+            lief = self._grenzenlos()
             if not mit_taste:
-                self._auftrag_mit_taste = self._auftrag_mit_taste and not lief
+                self._auftrag_mit_taste, self._bleibt_dran = self._auftrag_mit_taste and not lief, False
                 self._persistent_zeigen()
                 if not self.persistent():
                     return T("persistent.aus")
@@ -1587,58 +2097,36 @@ class Dirigent:
         return time.monotonic() - getattr(self, "_zuletzt_da", -1e9) < 120
 
     def _an_hirn(self, text: str, markierung=None):
-        """Ein Auftrag an Claude; im Persistent-Modus so lange, bis er erledigt ist."""
-        dauer = getattr(self, "dauer", None)
-        if markierung is not None or dauer is None or not self._grenzenlos() or self.weg == "lokal":
-            if getattr(self, "strom", None) is not None:
-                self.strom.beginne(getattr(self.mund, "zeigt_mit", False) and self.weg != "lokal" and not self.chat.vom_chat)
-            return self.hirn.auftrag(text, markierung=markierung)
-        if getattr(self, "strom", None) is not None:
-            self.strom.beginne(False)  # viele Durchgänge: Er redet erst am Schluss
-        from dataclasses import replace
-        davor = list(self.hirn.verlauf)
-        wach = getattr(getattr(self, "w", None), "wach_halten", lambda an: None)
-        wach(True)
-        try:
-            art, satz = dauer.lauf(text, modus=True)
-        finally:
-            wach(False)
-            self._einmal_persistent = False
-            self._persistent_zeigen()
-        alle = dauer.ergebnisse
-        self.hirn.verlauf = (davor + [(time.monotonic(), text, satz)])[-3:]  # sein Auftrag, nicht die langen Anweisungen je Durchgang
-        if len(alle) > 1:
-            self.protokoll.schreibe("persistent", art=art, durchgaenge=len(alle), usd=round(sum(e.usd for e in alle), 4))
-        summe = {n: sum(getattr(e, n) for e in alle) for n in ("runden", "usd", "sekunden", "ein", "aus")}
-        werte = [e.gegenwert for e in alle if e.gegenwert is not None]
-        return replace(alle[-1], art=art, text=satz, gegenwert=sum(werte) if werte else None, **summe)
+        """Ein Auftrag an Claude. Ist es ein langer, im Persistent-Modus oder auf Wunsch bleibt er dran (lang.py)."""
+        return self.lang.auftrag(text, markierung, self._soll_dranbleiben)
 
-    def _dauer(self, ziel: str, weiter: bool) -> None:
-        """Langer Auftrag (dauer.py), im Faden des Auftrags. Nur mit Sprechtaste oder getippt, siehe weiche.nur_mit_taste."""
-        if not ziel and not weiter:
-            self.antwort(T("dauer.was"))
-            return
-        if self.weg == "lokal":  # das lokale Modell kennt `stand` nicht und ist dafür zu schwach
-            self.antwort(T("dauer.lokal"))
-            return
-        if weiter and self.dauer.pausiert() is None:
-            self.antwort(T("dauer.keiner"))
-            return
+    _soll_dranbleiben = False  # verlangte er schon in diesem Satz, dass er nicht aufhört? Mit Taste, getippt oder mit dem Weckwort (dann ohne die Rechte der Taste)
+
+    def _bleib_dran(self, text: str, angehalten: bool = False) -> bool:
+        """"Bleib dran" nach dem Ende eines Auftrags: Er geht dort weiter, wo er aufhörte (lang.weitermachen), mit den Rechten dieses Satzes. angehalten: der liegen
+        gebliebene, auch nach einem Neustart ("Langer Auftrag weiter")."""
+        if (davor := self.lang.letzter(angehalten)) is None:
+            self.antwort(T("dauer.keiner" if angehalten else "lang.woran"))
+            return True
         self.hand.loslassen()
         self._eigenes_fenster_weg()
-        self.werkzeuge.wische_fluechtige()
         self.schirm_melden()
-        self.antwort(T("dauer.weiter" if weiter else "dauer.los"))
-        wach = getattr(self.w, "wach_halten", lambda an: None)
-        self.protokoll.schreibe("wach_halten", ok=wach(True))  # der PC darf dabei nicht einschlafen; ok False: Windows hat abgelehnt
-        try:
-            davor = list(getattr(self.hirn, "verlauf", []))
-            art, satz = self.dauer.lauf(ziel, weiter)
-            self.hirn.verlauf = (davor + [(time.monotonic(), self.dauer.stand.ziel, satz)])[-3:]
-        finally:
-            wach(False)
-        self.protokoll.schreibe("dauer", art=art, offen=len(self.dauer.stand.offen), erledigt=len(self.dauer.stand.erledigt), wartet=len(self.dauer.stand.wartet))
-        self._ende_zeigen(art, satz, T("dauer.angehalten") if art == "gestoppt" else None)
+        self._wahl = self._denkwahl_fuer(davor[0])  # so gründlich, wie es der Auftrag verlangte, nicht "Bleib dran"
+        self.werkzeuge.gerade.beginne(davor[0])
+        self.dauert_es(T("dauer.weiter"))
+        if (e := self.lang.weitermachen(text, angehalten)) is not None:
+            self.protokoll.schreibe("auftrag", art=e.art, runden=e.runden, usd=e.usd, sekunden=e.sekunden)
+            self._ende_zeigen(e.art, e.text)
+        return True
+
+    def _dauer(self, text: str, ziel: str, weiter: bool) -> None:
+        """"Langer Auftrag" ohne Ziel, mit dem lokalen Modell oder "weiter". Mit Ziel ist es ein Auftrag, an dem er dranbleibt (auftrag)."""
+        if self.weg == "lokal":  # das lokale Modell kennt `stand` nicht und ist dafür zu schwach
+            self.antwort(T("dauer.lokal"))
+        elif weiter:
+            self._bleib_dran(text, angehalten=True)
+        else:
+            self.antwort(T("dauer.was"))
 
     # -- Zuhören: nur auf "Morph" oder immer -------------------------------------------------
     def immer(self) -> bool:
@@ -1652,11 +2140,47 @@ class Dirigent:
             return True
         return konfigmodul.countdown_nur_mit_taste(self.k) and getattr(self, "_auftrag_mit_taste", False) is not True
 
+    def streng(self) -> bool:
+        """Für Werkzeuge._leicht: Sieht der Nutzer vielleicht nicht zu, oder kann jemand anderes mitreden? Dann bleibt jede Karte, wie sie immer war:
+        "abschicken" statt "Ja", und danach die Bedenkzeit. Lange Aufträge und Persistent-Modus, Abläufe mit einem Ja, "Hör immer zu", Vorgemerktes, Chats."""
+        d = getattr(self, "dauer", None)
+        return bool(d is not None and (d.laeuft or d.selbst and not self._anwesend())) or self.fremde()  # selbst: ein gewöhnlicher Auftrag, der länger wurde. Solange er zusieht, ändert das nichts
+
+    def fremde(self) -> bool:
+        """Dasselbe ohne die langen Aufträge: Die beginnt nur der Nutzer selbst, mit Taste oder getippt, und welche Befehle er darin nannte, gilt auch dort."""
+        return bool(self.immer() or self.alltag.nachgeholt or self.chat.karten() or getattr(getattr(self, "werkzeuge", None), "erlaubnis", None) is not None)
+
+    def darf_ohne_taste(self) -> bool:
+        """Für Werkzeuge._geht_ohne_taste: nie in einem langen Auftrag, einem verbundenen Chat, einem Ablauf mit einem Ja und nie für Vorgemerktes. "Hör immer zu" stört nicht,
+        denn das Weckwort braucht es auch dort."""
+        d = getattr(self, "dauer", None)
+        return not (d is not None and d.laeuft or self.alltag.nachgeholt or self.chat.karten())
+
+    def _ja_mit_namen(self, text: str, eigen: bool) -> bool | None:
+        """"Morph, mach es trotzdem" zu einer wartenden Karte, ohne Sprechtaste. True: Es gilt. None: Es war so gemeint, aber am PC läuft etwas, das es gesagt haben könnte; er hat
+        gesagt, was hilft. False: kein solcher Satz. Muss gesagt worden sein, während genau diese Karte schon stand, und nie von der eigenen Stimme."""
+        from .weiche import ja_mit_namen, ohne_weckwort
+        f = self.freigabe
+        rest = ohne_weckwort(text, self.k["ohr"]["weckwoerter"])
+        if eigen or rest is None or not ja_mit_namen(rest) or getattr(f, "geht_ohne_taste", False) is not True or self.mund.spricht.is_set() or self.ohr is None or self.ohr.hallt():
+            return False
+        von = getattr(self.ohr, "begonnen", {}).get(getattr(self, "_satz_nr", None))
+        if von is None or von < getattr(f, "seit", 1e9):
+            return False
+        ton, programm = f.horcher.seit(von)
+        self.protokoll.schreibe("ja_ohne_taste", ton=ton, programm=programm, fehler=getattr(f.horcher, "fehler", ""))
+        if ton in ("still", "musik") or ton == "titel" and not getattr(f, "hinaus", True):  # nur dem Titel nach Musik: Das könnte die Seite selbst behaupten
+            return True
+        taste = f.tastenname
+        name = programm.removesuffix(".exe").capitalize()
+        self.mund.sage(T("karte.ton", programm=name, taste=taste) if ton in ("ton", "titel") else T("karte.ton_unklar", taste=taste))
+        return None
+
     def nur_karte(self) -> bool:
         """Für Werkzeuge.countdown_gilt: True heisst wartende Karte statt Countdown. Im Modus "Hör immer zu" immer (ein
         mitgehörter Satz darf nie nach 3 s ohne Ja absenden oder löschen), sonst nach _nur_karte_ohne_taste."""
         d = getattr(self, "dauer", None)
-        lange = d is not None and d.laeuft and not (d.modus and self._anwesend() and not d.stand.nein)  # der Nutzer ist nicht da: nie ohne sein Ja
+        lange = d is not None and d.dran and not ((d.modus or d.selbst) and self._anwesend() and not d.stand.nein)  # der Nutzer ist nicht da: nie ohne sein Ja
         mit_ja = getattr(getattr(self, "werkzeuge", None), "erlaubnis", None) is not None  # auch für seine Helfer: Was nicht unter das Ja fällt, wartet
         return lange or mit_ja or self.immer() or self._nur_karte_ohne_taste() or self.chat.karten()
 
@@ -1767,12 +2291,32 @@ class Dirigent:
              wie: str = "", nr=None) -> None:
         """satzende: wann der Nutzer aufhörte zu sprechen (Uhr time.monotonic, vom Ohr); getippt None. wie: wie das Ohr das
         Endergebnis bekam (mitschrift: schon beim Sprechen erkannt, ganz: nach dem Satzende ganz erkannt)."""
+        from .weiche import ohne_aeh
+        text = ohne_aeh(text)
         with self._satz_sperre:  # Ohr und Tastatur rufen aus zwei Fäden
-            self._satzende_jetzt, self._satz_wie, self._satz_nr = satzende, wie, nr  # Messgrösse bis_aktion_s; nr: Aufnahme
-            self._satz(text, mit_taste, erkennung_s, eigen)
+            self._satz_von = time.monotonic() if satzende is None else satzende
+            try:
+                if self.zurueckgenommen():  # erst jetzt erkannt
+                    self.kein_satz(nr)
+                    return
+                self._satzende_jetzt, self._satz_wie, self._satz_nr = satzende, wie, nr  # Messgrösse bis_aktion_s; nr: Aufnahme
+                self._satz(text, mit_taste, erkennung_s, eigen)
+            finally:
+                self._satz_von = float("inf")
             s = getattr(self, "_stoppuhr", None)
             if s is not None and s.get("laeuft") and s.get("nr") == nr and not s.get("auftrag"):
                 self._stoppuhr_zeigen("bereit")  # aus dem Satz wurde kein Auftrag (fester Befehl, nicht an ihn gerichtet)
+
+    _stopp_um = -1e9  # wann er zuletzt die Stopptaste drückte oder ein früh erkanntes "Stopp" zu sagen begann
+    _satz_von = float("inf")  # wann er den Satz zu Ende sagte, der gerade verteilt wird
+
+    def zurueckgenommen(self) -> bool:
+        """Kam die Stopptaste nach dem Satz, der gerade verteilt wird? Bis er erkannt und verstanden ist, vergeht rund eine Sekunde. Dann läuft noch nichts, das
+        anhalten könnte, und gemeint ist genau er."""
+        if self._stopp_um <= self._satz_von:
+            return False
+        self.protokoll.schreibe("ignoriert", grund="vor dem Stopp gesagt")
+        return True
 
     def konsole(self) -> None:
         """Getippte Zeilen im Dirigent-Fenster gelten wie Gesprochenes mit Taste: Aufträge und "abschicken"."""
@@ -1783,9 +2327,12 @@ class Dirigent:
                 except Exception as e:
                     self.protokoll.schreibe("fehler_satz", grund=repr(e)[:300])
                     sag(T("kon.fehler", fehler=repr(e)))
+        if __import__("os").environ.get("DIRIGENT_APP_PID", "").isdigit():  # die App ist weg (abgestürzt, abgeschossen): Ohne sie hörte er unsichtbar weiter, neben dem nächsten
+            self.beenden()
 
+    @in_seiner_sprache
     def _satz(self, text: str, mit_taste: bool, erkennung_s: float = 0.0, eigen: bool = False) -> None:
-        from .weiche import FENSTERTEILE, ab_weckwort, halluzination, ist_dauer, ohne_weckwort, verstehe
+        from .weiche import Befehl, FENSTERTEILE, ab_weckwort, halluzination, ist_dauer, ohne_weckwort, verstehe
         ende = getattr(self, "_satzende_jetzt", None)
         gerufen = not mit_taste and self._spricht_nr is not None and self._spricht_nr == getattr(self, "_satz_nr", None)  # sein Name fiel schon mitten im Satz
         wartet = getattr(self.mund, "wartet", False)
@@ -1839,6 +2386,10 @@ class Dirigent:
             self._zuletzt_da = time.monotonic()
         if self.freigabe.offen:
             from .weiche import bremst, freigabe_wort
+            if not mit_taste and (ja := self._ja_mit_namen(text, eigen)) is not False:
+                if ja:
+                    self.freigabe_post.put(("abschicken", True, erkennung_s))
+                return
             if not (mit_taste or bremst(text) or freigabe_wort(text)) and ohne_weckwort(text, self.k["ohr"]["weckwoerter"]) is None:
                 self.protokoll.schreibe("ignoriert", grund="Gespräch während einer Karte")  # sonst sagt er zu jedem Satz im Zimmer "Nicht verstanden"
                 return
@@ -1886,16 +2437,31 @@ class Dirigent:
                 else:
                     self.auftrag(text, None, rechteck)
                 return
+        if direkt and not self.beschaeftigt():  # während er arbeitet, meint "Nochmal" den laufenden Auftrag: Das klärt sich, wenn es drankommt
+            if bewegung.befehl(self, Befehl("frei", text), text).art == "frei":  # "Run it again" vor einem Modell, das steht: Es soll laufen
+                text = self.nochmal.hoere(text, self.k["ohr"]["weckwoerter"])
         b = verstehe(text, lambda n: self.apps.finde(n) is not None or (n not in FENSTERTEILE and self.haende.finde_fenster(n) is not None),
                      self.k["ohr"]["weckwoerter"])
+        b = bewegung.befehl(self, b, text)  # "Lass es laufen", und an der Tafel steht etwas, das laufen kann
         if b.art == "raum" and not self.werkzeuge.modell_da(*b.teile):  # kein Modell auf der Tafel: "Von oben" oder "Dreh es" meint etwas anderes
             b = type(b)("frei", text)
+        if b.art == "tafel" and b.teile[0] == "es" and not self.werkzeuge.tafel_steht():  # "Zeig es links", und keine Tafel steht da
+            b = type(b)("frei", text)
+        if b.art == "kopie" and not self.werkzeuge.zeichnung_da(b.teile[0]):  # "Mach ein Bild davon", und es steht nichts da
+            b = type(b)("frei", text)
+        b = self._weg_oder_hell(b, text)
         if b.art == "frei":
+            from .tafel import farbwunsch
             from .weiche import dreh_tempo, farbe_befehl
             if (tempo := dreh_tempo(norm(text), nur=True)) and time.monotonic() - self.werkzeuge.gedreht < 20 and self.werkzeuge.modell_da("drehe"):  # "Dreh es", und dann nur "Langsamer"
                 b = type(b)("raum", text, ("drehe", tempo))
             if (farbe := farbe_befehl(norm(text))) and self.werkzeuge.faerbbar(farbe[0]):  # "Mach die Hefe rot", und an der Tafel steht genau eine
                 b = type(b)("farbe", text, farbe)
+                if ersatz := farbwunsch(norm(text))[2]:  # "lila" hat die Tafel nicht
+                    self.blase(T("farbe.statt", wort=ersatz, farbe=T(f"farbe.{farbe[1]}")))
+        b = zettelmodul.befehl(self, b, text, mit_taste)  # "Haken bei Milch", "Streich den zweiten", "Zeig mir deine Schritte"
+        b = sofort.gilt(self, b, text, direkt)  # "Scroll runter", "Geh zu Chrome": ohne Claude, wenn er gerade nichts anderes meinen kann
+        b = self.ohnemodi.deute(b, text)  # "Leg die Vorlesung ab wie immer": ein gelernter Ablauf, ohne ihn so zu nennen
         if immer and b.art in ("frei", "leer", "dank") and (len(text.split()) < 2 and not self.alltag.erwartet_antwort() or halluzination(text)):  # auf eine Rückfrage genügt "Ja"
             # Modus "immer": Ein einzelnes Wort ist meist kein Auftrag (Husten, "ähm", "ja"), und Whisper erfindet bei
             # Rauschen Sätze wie "Untertitel im Auftrag des ZDF". Feste Befehle ("Stopp", "schlaf") gelten trotzdem.
@@ -1904,15 +2470,19 @@ class Dirigent:
         sag(f"> {text}")
         if self._plan_hoert(b, text, mit_taste, ende):
             return
-        if b.art not in ("stopp", "tafel", "raum", "farbe") and not self.alltag.meint_angebot(text) and self.chat.nimmt(b, text, mit_taste):
+        if b.art not in ("stopp", "tafel", "raum", "farbe", "kopie") and not self.alltag.meint_angebot(text) and self.chat.nimmt(b, text, mit_taste):
             return  # Antwort auf "Welcher Chat?" oder ein Satz für den Chat, der gerade zuhört
         if self.alltag.nimmt(b, text, mit_taste, direkt):  # vorgemerkt, angeboten oder gleich beantwortet
             return
+        self.nochmal.fest(b, text)
         if b.art == "stopp":
             self.notstopp()
         elif b.art in ("tafel", "raum", "farbe"):  # auch mitten in der Erklärung: Sie bleibt bei diesem Schritt, bis er "Weiter" sagt
             self.werkzeuge.verweile()
             self.fest(b)
+            self.werkzeuge.dazwischen.clear()
+        elif self.kopiert_nebenbei(b):  # in einem eigenen Faden: Ein Foto kann warten müssen, und "Stopp" soll er dabei hören
+            threading.Thread(target=textmodul.mitnehmen(self.fest), args=(b,), daemon=True).start()
             self.werkzeuge.dazwischen.clear()
         elif self.beschaeftigt():
             self._noch_dran(direkt)
@@ -1931,7 +2501,7 @@ class Dirigent:
         elif b.art == "zettel" and b.teile[0] in ("weg", "zurueck"):
             self.auftrag(text, b)  # gibt es keinen solchen Zettel, ist vielleicht etwas anderes gemeint: dann Claude
         elif b.art in ("wischen", "zettel", "schlaf", "weiter", "kosten", "kontingent", "speicher", "persistent", "weg", "modell", "schnell", "konto", "denken", "schwarm_zu", "ohr", "stoppuhr",
-                       "schwarm_weg", "schwarm_modell", "videomodus", "zahlwoerter", "arbeitsschirm", "mikrofon"):
+                       "schwarm_weg", "schwarm_modell", "videomodus", "zahlwoerter", "arbeitsschirm", "mikrofon", "aussehen"):
             self.fest(b)
         else:
             from .gewohnheiten import ist_korrektur, merke_korrektur
@@ -1940,6 +2510,26 @@ class Dirigent:
                 merke_korrektur(self._korrekturen, str(verlauf[-1][1]), str(verlauf[-1][2]), self.werkzeuge.getan, text)
                 self.protokoll.schreibe("korrektur")
             self.auftrag(text, b if b.art != "frei" else None)
+
+    def _weg_oder_hell(self, b, text: str):
+        """"Mach das weg" ohne eine Zeichnung meint etwas im Fenster, also Claude; steht eine da, heisst auch "Kannst du das wegmachen?" wischen. "Dunkel" gilt der Tafel, wenn
+        eine dasteht oder eben davon die Rede war."""
+        from .weiche import DAS_WEG, WISCHWORT, bloss_aussehen, norm, ohne_weckwort
+        if b.art not in ("frei", "wischen"):
+            return b
+        w, rest = getattr(self, "werkzeuge", None), ohne_weckwort(text, self.k["ohr"]["weckwoerter"]) or text
+        t = norm(rest)
+        if w is None:
+            return b
+        if b.art == "wischen":
+            zettel = getattr(self, "zettel", None)
+            leer = time.monotonic() - self._gewischt > 20 and not getattr(w, "zeichnungen", ()) and not (zettel is not None and zettel.zettel and zettel.sichtbar) and not WISCHWORT.search(t)
+            return type(b)("frei", text) if leer else b
+        if getattr(w, "zeichnungen", ()) and DAS_WEG.match(t):
+            return type(b)("wischen", text)
+        if (ton := bloss_aussehen(rest)) and (time.monotonic() - self._aussehen_seit < 120 or w.tafel_steht() and not self.alltag.beantwortet(rest)):  # "Welche Farbe, hell oder dunkel?" fragte Claude
+            return type(b)("aussehen", text, (ton,))
+        return b
 
     def _countdown_hoert(self, text: str, mit_taste: bool, eigen: bool, erkennung_s: float) -> bool:
         """Läuft gerade etwas von selbst ab, zählt dafür jeder verständliche Satz, auch ohne Taste und Weckwort und auch einer in die eigene Stimme
@@ -1990,8 +2580,9 @@ class Dirigent:
         """Vom Ohr (Erkenner-Faden), während der Nutzer noch spricht: das bisher Gehörte. Daraus gibt es genau zwei Dinge, den
         Notstopp und das Vorbereiten des ersten Bildes. Nie Aufträge, nie feste Befehle, nie die Karte ("abschicken"): Die
         gibt es nur aus dem Endergebnis (_satz)."""
-        from .weiche import ohne_weckwort, stopp_am_anfang
+        from .weiche import ohne_aeh, ohne_weckwort, stopp_am_anfang
         try:
+            text = ohne_aeh(text)
             rest = ohne_weckwort(text, self.k["ohr"]["weckwoerter"])
             if stopp_am_anfang(rest if rest is not None else text):
                 self._frueh_stoppen(mit_taste, eigen, nr)
@@ -2001,6 +2592,8 @@ class Dirigent:
             if self._auftrag_wahrscheinlich(text, rest, mit_taste, eigen):
                 self._wahrscheinlich_nr = nr
                 self.vorab_bild()
+                if mit_taste or rest is not None or not self.immer():  # ohne Taste und Weckwort nur als Antwort auf seine Frage; im Modus "immer" nie: Das kann der Fernseher sein
+                    self.voraus(nr)
         except Exception as e:  # nie den Erkenner aufhalten
             self.protokoll.schreibe("fehler_teilstueck", grund=repr(e)[:200])
 
@@ -2018,6 +2611,7 @@ class Dirigent:
         if not (self.beschaeftigt() or getattr(self.freigabe, "offen", False)):
             return
         self._frueh_stopp = (nr, time.monotonic())
+        self._stopp_um = getattr(self.ohr, "begonnen", {}).get(nr, self._stopp_um)
         self.protokoll.schreibe("notstopp_frueh", taste=mit_taste)
         self.notstopp()
 
@@ -2073,6 +2667,26 @@ class Dirigent:
             return T("video.an") + (T("video.stumm") if stumm else "")
         return T("video.aus") if ok else T("video.aus_offen")
 
+    _aussehen_seit = _gewischt = -1e9  # wer "Mach das weg" gleich zweimal sagt, meint beide Male die Zeichnung
+
+    def aussehen(self, ton: str) -> str:
+        """Fester Befehl "Mach die Tafel hell", auch im Menü: [buehne] aussehen, gemerkt. Gilt sofort, auch für das, was schon dasteht. Gibt den Satz für den Nutzer."""
+        self._aussehen_seit = time.monotonic()
+        self.k.werte.setdefault("buehne", {})["aussehen"] = ton
+        self.buehne.sende({"art": "tafel", "ton": ton})
+        if not konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "buehne", "aussehen", ton):
+            sag(T("kon.tabelle_fehlt", tabelle="buehne"))
+        self.protokoll.schreibe("einstellung", art="aussehen", wert=ton)
+        return T(f"aussehen.{ton}")
+
+    def videomodus_jetzt(self, an: bool) -> str:
+        """Mitten in einem Auftrag: gilt sofort, auch das Stummsein. Dazu nur ein kurzer Satz in der Blase, sonst redete er sich selbst ins Wort."""
+        satz = self.videomodus(an)
+        if an and satz != T("video.geht_nicht"):
+            satz = T("video.jetzt_stumm" if getattr(self.mund, "stumm", False) else "video.jetzt_an")
+        self._zeig_nur(satz)
+        return satz
+
     def _video_hinweis(self) -> None:
         """Beim Start im Videomodus und stumm: in der Konsole und einmal in der Sprechblase sagen, warum nichts zu hören ist
         (Probelauf 21.12. 15:20: "jetzt hör ich nichts mehr")."""
@@ -2085,7 +2699,7 @@ class Dirigent:
         sofort für Erkennung, Ansagen, Bühne und Claude (die Anweisung entsteht je Auftrag neu); ein vorgewärmter Claude Code
         auf dem Abo hat noch die alte Anweisung und wird neu gestartet."""
         from . import texte
-        self.k["ohr"]["sprache"] = sprache
+        self.k["ohr"]["sprache"], self._sprache_zuletzt = sprache, None
         texte.setze(sprache)
         if not konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "ohr", "sprache", sprache):
             sag(T("kon.tabelle_fehlt", tabelle="ohr"))
@@ -2174,8 +2788,8 @@ class Dirigent:
         werte = [x["s"] for x in s["liste"]]
         median = round(statistics.median(werte), 2) if werte else None
         self.buehne.sende({"art": "stoppuhr", "an": True, "zustand": zustand, "liste": s["liste"][-8:], "anzahl": len(werte),
-                           "median": median, "titel": T("uhr.titel"),
-                           "median_text": T("uhr.median", wert=f"{median:.2f} s", n=len(werte)) if werte else "", **mehr})
+                           "median": median, "titel": T("uhr.titel", textmodul.grundsprache()),
+                           "median_text": T("uhr.median", textmodul.grundsprache(), wert=f"{median:.2f} s", n=len(werte)) if werte else "", **mehr})
 
     def satz_zu_ende(self, mit_taste: bool, eigen: bool, nr, satzende: float) -> None:
         """Vom Ohr-Faden, sobald eine Aufnahme zu Ende ist (vor dem Erkennen): Ist die Stoppuhr an und ein Auftrag wahrscheinlich,
@@ -2256,7 +2870,7 @@ class Dirigent:
         if getattr(self, "_beendet", False):
             return
         self._beendet = True
-        code = EXIT_ALLES if wie == "alles" else EXIT_SELBST
+        code = {"alles": EXIT_ALLES, "neustart": EXIT_NEU}.get(wie, EXIT_SELBST)
         self.protokoll.schreibe("beenden", wie=wie)
         sag(T("kon.beende_alles" if wie == "alles" else "kon.beende"))
         frist = threading.Timer(BEENDEN_FRIST_S, lambda: self._ende_jetzt(code, "Frist"))
@@ -2265,8 +2879,9 @@ class Dirigent:
         threading.Thread(target=self._beenden, args=(code,), daemon=True).start()
 
     def _beenden(self, code: int) -> None:
-        self.blase(T("beenden"))
-        self.mund.sage(T("beenden"))
+        satz = T("beenden" if code in (EXIT_SELBST, EXIT_ALLES) else "eigene.neustart" if code == EXIT_NEU else "eigene.holen")
+        self.blase(satz)
+        self.mund.sage(satz)
         self.stopp.set()  # ein laufender Auftrag, eine Karte und die Helfer halten an; Claude Code wird dabei beendet
         start = time.monotonic()
         time.sleep(1.0)  # eine Sekunde Ansage
@@ -2298,17 +2913,32 @@ class Dirigent:
         from . import uia
         from .pfoertner import gesperrt
         vorn = self.w.user32.GetForegroundWindow()
-        if vorn not in uia.EIGENE_HWNDS and "dirigent läuft" not in self.w.titel_von(vorn).lower():
+        if vorn not in uia.EIGENE_HWNDS and "morph läuft" not in self.w.titel_von(vorn).lower():
             return
         for f in self.haende.fenster():  # vorderstes zuerst
-            if f.hwnd != vorn and not f.klein and "dirigent läuft" not in f.titel.lower() and not gesperrt(f.prozess, f.titel, self.k.regeln):
+            if f.hwnd != vorn and not f.klein and "morph läuft" not in f.titel.lower() and not gesperrt(f.prozess, f.titel, self.k.regeln):
                 self.w.nach_vorn(f.hwnd)
                 return
 
+    _umkreis_uhr = None
+
+    def _frag_gleich(self, sekunden: float = 2.5) -> None:
+        """Nur umkreist und nichts gesagt: Dann gilt bald "Was ist das?". Es läuft immer nur eine Uhr, sonst fragte er zweimal."""
+        if self._umkreis_uhr is not None:
+            self._umkreis_uhr.cancel()
+        self._umkreis_uhr = uhr = threading.Timer(sekunden, self._nur_umkreist)
+        uhr.daemon = True
+        uhr.start()
+
     def _nur_umkreist(self) -> None:
         from .markierung import STANDARDFRAGE
-        if self.umkreise.hat() and not self.beschaeftigt():
-            self.satz(T("markierung.frage") or STANDARDFRAGE, True)
+        if not self.umkreise.hat() or self.beschaeftigt():
+            return
+        o = self.ohr
+        if self.sprechtaste() or o is not None and (o.erkennt_taste.is_set() or o.saetze.unfinished_tasks):  # er sagt doch etwas dazu, es ist nur noch nicht erkannt
+            self._frag_gleich(0.5)
+            return
+        self.satz(T("markierung.frage") or STANDARDFRAGE, True)
 
     def _hinweis(self, text: str) -> None:
         if self.umkreise.hat():
@@ -2322,14 +2952,21 @@ class Dirigent:
             self.alltag.stimme_fertig()
         self.figur.pruefe()
 
+    def stopptaste(self) -> None:
+        self._stopp_um = time.monotonic()
+        self.notstopp()
+
     def notstopp(self) -> None:
+        self.alltag.gestoppt()  # vor allem anderen: Sonst begänne das Vorgemerkte, sobald der laufende Auftrag endet, und löschte den Stopp
+        self._stopps = getattr(self, "_stopps", 0) + 1  # vor dem Setzen: Ein Auftrag, der gerade anläuft, löscht ihn und sieht dann hier nach (ueberholt)
         self.stopp.set()
-        self._stopps = getattr(self, "_stopps", 0) + 1
-        self.mund.still()  # zuerst still, alles andere danach
+        self.mund.still()  # dann still, alles andere danach
         if getattr(self, "strom", None) is not None:
             self.strom.halt()
         self._leise = False
         self.plan = None
+        if hasattr(getattr(self, "umkreise", None), "nimm"):
+            self.umkreise.nimm()  # sonst fragte er gleich noch "Was ist das?" dazu
         if (erlaubnis := getattr(getattr(self, "werkzeuge", None), "erlaubnis", None)) is not None:
             erlaubnis.ende()  # für immer, auch wenn der nächste Auftrag den Stopp wieder löscht
         self.chat.stopp()  # Warten auf einen Chat und Zuhören für einen Chat enden sofort
@@ -2347,6 +2984,7 @@ class Dirigent:
         self.blase(T("blase.gestoppt"))
         self.protokoll.schreibe("notstopp")
         self.alltag.gestoppt()  # auch nichts Vorgemerktes mehr
+        self.voraus_weg("Stopp")  # zuletzt: Startet Windows gerade das nächste Claude Code, wartet das einen Moment
 
     # -- Schleifen -----------------------------------------------------------------------------------------------------
     def tasten(self) -> None:
@@ -2368,10 +3006,10 @@ class Dirigent:
             stopp = getippt(self.k["tasten"]["stopp"])
             esc = self.w.gedrueckt("esc")
             if stopp and not stopp_vorher:
-                self.notstopp()
+                self.stopptaste()
             if esc and not esc_vorher:
-                if time.monotonic() - esc_zuletzt < 0.6 and (self.beschaeftigt() or self.mund.spricht.is_set()):
-                    self.notstopp()
+                if time.monotonic() - esc_zuletzt < 0.6 and (self.beschaeftigt() or self.mund.spricht.is_set() or self.ohr is not None and self.ohr.erkennt_taste.is_set()):
+                    self.stopptaste()
                 esc_zuletzt = time.monotonic()
             stopp_vorher, esc_vorher = stopp, esc
             self.hand.blick()  # bewegt der Nutzer die Maus? Dann wartet die nächste Handlung (Werkzeuge._maus_frei)
@@ -2386,21 +3024,25 @@ class Dirigent:
             self.figur.pruefe()  # die Figur zeigt, was gerade wirklich ist (Taste, Auftrag, Stimme, Karte)
             self._rand_pruefen()
             self._modus_pruefen()
+            self.ohnemodi.aufraeumen()
+            self.dauert_pruefen()
             if sprech != sprech_vorher and not self.beschaeftigt() and not self.freigabe.offen:
                 if sprech:  # Umkreisen: solange die Taste gehalten ist, gehört die linke Maustaste dem Dirigenten
                     self.umkreise.neu()
                     self.mausweg.an()
                     self.buehne.sende({"art": "umkreisen", "an": True})
                 elif self.umkreise.hat():
-                    threading.Timer(2.5, self._nur_umkreist).start()  # nichts gesagt: dann gilt "Was ist das?"
+                    self._frag_gleich()
             if not sprech and sprech_vorher:
                 self.mausweg.aus()
                 self.buehne.sende({"art": "umkreisen", "an": False})  # immer, damit der Modus nie hängen bleibt
             for fertig in self.mausweg.fertige():
                 self.umkreise.dazu([list(p) for p in fertig])
+                self.werkzeuge.umkreist_bei(*fertig[-1], fertig=True)
                 self.buehne.sende({"art": "nutzer_strich", "punkte": fertig[-600:], "fertig": True})
             if self.mausweg.unten and time.monotonic() - getattr(self, "_strich_zeit", 0) > 0.05:
                 self._strich_zeit = time.monotonic()
+                self.werkzeuge.umkreist_bei(*(self.mausweg.strich() or [(None, None)])[-1])
                 self.buehne.sende({"art": "nutzer_strich", "punkte": self.mausweg.strich()[-600:], "fertig": False})
             if sprech and not sprech_vorher:
                 if not self.unterbrach():  # was beim letzten Mal war, zählt nicht mehr; setzt er nur neu an, schon
@@ -2481,7 +3123,7 @@ class Dirigent:
             self.blase(T("mikrofon.gefunden", name=neue[-1]))
 
     def mikrofon_befehl(self, was: str, name: str = "") -> str:
-        """ "Welches Mikrofon", "Nimm das neue Mikrofon", "Nimm das Mikrofon Aukey", "Nimm das Standardmikrofon"."""
+        """ "Welches Mikrofon", "Nimm das neue Mikrofon", "Nimm das Mikrofon Webcam", "Nimm das Standardmikrofon"."""
         o, stand = self.ohr, mikrofon.da()
         alle, standard = stand or ((), "")
         if o is None:
@@ -2541,35 +3183,72 @@ class Dirigent:
         """Verständlich sagen, was fehlt, aufräumen und mit Code 13 enden: Die App hält das nicht für einen Absturz und startet nicht
         neu."""
         self.protokoll.schreibe("fehler_mikrofon", grund=repr(fehler)[:200])
-        sag("  ! " + T("kon.mikrofon_gesperrt", fehler=type(fehler).__name__))
+        self._aufgeben(T("kon.mikrofon_gesperrt", fehler=type(fehler).__name__), T("blase.kein_mikrofon"))
+
+    def _aufgeben(self, grund: str, kurz: str) -> None:
+        sag("  ! " + grund)
         self.figur.laedt = False
-        self.blase(T("blase.kein_mikrofon"), rot=True)
+        self.blase(kurz, rot=True)
         for schritt in [*(getattr(h, "ende", None) for h in getattr(self, "wege", {}).values()), self.buehne.ende]:
             try:
                 schritt is not None and schritt()
             except Exception as e:
-                self.protokoll.schreibe("fehler_beenden", schritt="mikrofon", grund=repr(e)[:200])
+                self.protokoll.schreibe("fehler_beenden", schritt="aufgeben", grund=repr(e)[:200])
         raise SystemExit(EXIT_GRUND)
 
+    def _versuch(self, teil: str, tut, sonst=None):
+        """Beim Start: ein Teil, ohne den er auch läuft. Fällt er aus, steht es im Protokoll, und der Rest geht weiter."""
+        try:
+            return tut()
+        except Exception as e:
+            self.protokoll.schreibe("fehler_start", teil=teil, grund=repr(e)[:200], wo=stelle(e))
+            return sonst
+
+    def _nach_bereit(self) -> None:
+        """Was nach "Bereit" noch zu sagen ist."""
+        for teil, tut in (("video", self._video_hinweis), ("alte_stufe", self._alte_stufe_sagen), ("app", self._alte_app_sagen)):
+            self._versuch(teil, tut)
+
+    @staticmethod
+    def saetze_vorbereiten() -> None:
+        """Beim ersten Satz entstehen alle Muster, rund 0.1 s. Das geschieht schon, während die Spracherkennung lädt."""
+        try:
+            from . import absicht, modelle, nochmal, sofort  # noqa: F401
+            from .verhoert import meinte
+            from .weiche import verstehe
+            for satz in ("Was steht da?", "What does it say there?"):
+                verstehe(satz)
+                meinte(satz)
+                sprachwahl.fuer_satz(satz, "de")
+        except Exception:  # nur ein Vorsprung
+            pass
+
     def los(self) -> None:
-        from .ohr import Ohr, lade_erkenner
-        self.schirm_melden()
+        from .ohr import Ohr, lade_erkenner, modell_da
+        threading.Thread(target=self.saetze_vorbereiten, daemon=True).start()
+        self._versuch("bildschirm", self.schirm_melden)
         self.figur.laedt = True
         self.blase(T("blase.lade"))
         threading.Thread(target=self.tasten, daemon=True).start()
-        self.chat.dienst_start()  # nur mit [verbinden] an = true
+        self._versuch("chat", self.chat.dienst_start)  # nur mit [verbinden] an = true
         if self.tippen:
             self.figur.laedt = False
             self.blase(T("blase.bereit"))
             sag(T("kon.bereit_tippen"))
-            self._video_hinweis()
+            self._nach_bereit()
             for zeile in sys.stdin:
                 if not zeile.strip():
                     break
                 self.satz(zeile.strip(), True)
             return
-        erkenner, wie = lade_erkenner(self.k["ohr"]["modell"], lambda s: sag(uebersetze(s)), self.k["ohr"].get("modell_cpu", "small"),
-                                      konfigmodul.sprache(self.k))
+        modell_cpu = self.k["ohr"].get("modell_cpu", "small")
+        try:
+            erkenner, wie = lade_erkenner(self.k["ohr"]["modell"], lambda s: sag(uebersetze(s)), modell_cpu, konfigmodul.sprache(self.k))
+        except Exception as e:
+            if modell_da(modell_cpu) or getattr(e, "errno", None) == errno.ENOSPC:
+                raise
+            self.protokoll.schreibe("fehler_sprachmodell", grund=repr(e)[:200])  # der erste Start ohne Internet: Es liess sich nicht herunterladen
+            self._aufgeben(T("kon.kein_sprachmodell", fehler=type(e).__name__), T("blase.kein_sprachmodell"))
         self.ohr = Ohr(erkenner, self.k["ohr"], self.sprechtaste, pegel=lambda v: self.buehne.sende({"art": "pegel", "wert": round(v, 2)}),
                        spricht=self.mund.spricht, hinweis=self._hinweis, toent=self.mund.toent, verworfen=self._verworfen,
                        fehler=lambda e: self.protokoll.schreibe("fehler_ohr", grund=repr(e)[:200]),
@@ -2578,28 +3257,33 @@ class Dirigent:
         self.ohr.zu_langsam = self._erkennung_zu_langsam
         self.ohr.karte_voll = self._karte_voll
         self.ohr.laeuft_ab = lambda: self.freigabe.zaehlt
+        self.ohr.lohnt_frueh, self.ohr.beginnt = self.voraus_moeglich, self.voraus
         self.ohr.horcht, self.ohr.gerufen = lambda: self.mund.spricht.is_set() or self.beschaeftigt(), self.gerufen
         self.ohr.unverstanden = lambda: self.umkreise.hat() or self.blase(T("blase.nichts_verstanden"))  # wer nur umkreist, muss nichts sagen
         # Mitschreiben nur auf der Grafikkarte (auf dem Prozessor zu langsam); aus mit [ohr] mitschreiben = false
         self.ohr.mitschreiben = "Grafikkarte" in wie and bool(self.k["ohr"].get("mitschreiben", True))
+        if "Grafikkarte" in wie and self.k["ohr"].get("zweisprachig", True):  # sagt er einen ganzen Satz in der anderen Sprache, steht er auch so da
+            from .hoersprache import Hoersprache
+            self.ohr.hoersprache = Hoersprache(self.protokoll.schreibe)
         if self.immer():
             self.ohr.zuhoeren.set()  # Modus "immer": hört auch, wenn immer_zuhoeren (auf "Morph") aus ist
         self._auf_mikrofon_warten()
-        mikrofon.Wache(self._mikrofone_neu).start()
+        self._versuch("mikrofon_wache", lambda: mikrofon.Wache(self._mikrofone_neu).start())
         threading.Thread(target=self.konsole, daemon=True).start()
         immer = (T("kon.immer_modus", weck=self.weckname()) if self.immer() else
                  T("kon.immer_weck", weck=self.weckname()) if self.k["ohr"]["immer_zuhoeren"] else "")
         sag(T("kon.mikrofon", name=self.ohr.geraet()))
         self.protokoll.schreibe("mikrofon", name=self.ohr.geraet(), standard=(mikrofon.da() or ((), ""))[1], fest=str(self.k["ohr"].get("mikrofon") or ""))
-        sag(T("kon.bereit", wie=uebersetze(wie), mit=T("kon.mitschreiben") if self.ohr.mitschreiben else "", stimme=self.mund.welche(),
+        sag(T("kon.bereit", wie=uebersetze(wie), mit=T("kon.mitschreiben") if self.ohr.mitschreiben else "", stimme=self._versuch("stimme", self.mund.welche, "?"),
               taste=tasten_name(self.k["tasten"]["sprechen"]), immer=immer))
         self.figur.laedt = False
         self.blase(T("blase.bereit"))
         self.mund.sage(T("bereit"))
+        self._versuch("stimmen", lambda: stimmen.nach_dem_start(self))
         if self.persistent():
             sag(T("persistent.start"))
             self._persistent_zeigen()
-        self._video_hinweis()
+        self._nach_bereit()
         while True:
             try:
                 text, mit_taste, dauer, *rest = self.ohr.saetze.get(timeout=0.5)  # mit Zeitgrenze, sonst wirkt Strg+C unter Windows nicht
@@ -2639,6 +3323,9 @@ def pruefen(k, stufe: str) -> int:
                 sag(T("kon.p.schirm", i=i, b=m["width"], h=m["height"], l=m["left"], o=m["top"], bb=a.bild_breite, bh=a.bild_hoehe))
         sag(T("kon.p.fenster", n=len(w.alle_fenster()), titel=repr(w.titel_von(w.user32.GetForegroundWindow()))))
         sag(T("kon.p.taste", taste=k["tasten"]["sprechen"], gedrueckt=w.gedrueckt(k["tasten"]["sprechen"])))
+        from .selbsttest import angaben
+        for name, wert in angaben(k):
+            sag(f"  {name}: {wert}")
         return 0
     if stufe == "bild":
         from .augen import Augen
@@ -2652,6 +3339,10 @@ def pruefen(k, stufe: str) -> int:
         ziel.write_bytes(jpeg)
         sag(T("kon.p.bild", b=abb.bild_breite, h=abb.bild_hoehe, kb=len(jpeg) // 1024, s=f"{time.monotonic() - t:.2f}", pfad=ziel))
         sag(T("kon.p.bild_oeffnen"))
+        from .selbsttest import Pruefstand, schwarz
+        if schwarz(Pruefstand.pixel(jpeg)):
+            sag(T("kon.s.f.bild_schwarz", nr=(a.nummer or 0) + 1))
+            return 1
         return 0
     if stufe == "buehne":
         from .augen import Augen
@@ -2676,6 +3367,9 @@ def pruefen(k, stufe: str) -> int:
         time.sleep(1.5)
         b.ende()
         return 0
+    if stufe == "selbst":
+        from .selbsttest import an_der_konsole
+        return an_der_konsole(Dirigent(k, tippen=True))
     if stufe == "speicher":
         from .stresstest import lauf
         return lauf(k, w, sag, daten)
@@ -2735,14 +3429,20 @@ def pruefen(k, stufe: str) -> int:
         sd.wait()
         sag(T("kon.p.aufnahme_fertig"))
         t = time.monotonic()
-        text = verschriftlichen(m, ton[:, 0], konfigmodul.sprache(k), Ohr.WOERTER)
+        woerter = Ohr.WOERTER_JE_SPRACHE[konfigmodul.sprache(k)]
+        text = verschriftlichen(m, ton[:, 0], konfigmodul.sprache(k), woerter)
         sag(T("kon.p.erkannt", s=f"{time.monotonic() - t:.2f}", text=repr(text)))
+        if "Grafikkarte" in wie:  # dasselbe nochmals mit der Frage nach der Sprache: Sie darf kaum etwas kosten
+            from .hoersprache import Hoersprache
+            h, t = Hoersprache(lambda art, **w: sag(f"  {w}")), time.monotonic()
+            text = h.verschriftlichen(m, ton[:, 0], konfigmodul.sprache(k), woerter)
+            sag(T("kon.p.erkannt_sprache", s=f"{time.monotonic() - t:.2f}", text=repr(text)))
         if "Prozessor" in wie and k["ohr"].get("modell_cpu", "small") != "large-v3-turbo":  # wie: deutsch aus ohr.lade_erkenner
             from faster_whisper import WhisperModel
             sag(T("kon.p.gross_vergleich"))
             gross = WhisperModel("large-v3-turbo", device="cpu", compute_type="int8")
             t = time.monotonic()
-            text2 = verschriftlichen(gross, ton[:, 0], konfigmodul.sprache(k), Ohr.WOERTER)
+            text2 = verschriftlichen(gross, ton[:, 0], konfigmodul.sprache(k), woerter)
             gross_s = time.monotonic() - t
             sag(T("kon.p.gross_erkannt", s=f"{gross_s:.2f}", text=repr(text2)))
             from .ohr import CPU_ZU_LANGSAM_S
@@ -2768,10 +3468,14 @@ def pruefen(k, stufe: str) -> int:
         except Exception as e:
             sag(T("kon.p.piper_kaputt", fehler=f"{type(e).__name__}: {str(e)[:120]}"))
         m = Mund(k["mund"]["stimme"], schluessel_holen("google"), Zeichenzaehler(daten / "zeichen.json", k["mund"]["zeichen_je_monat"]),
-                 piper_modell=modell, sprache=lambda: sprache)
-        sag(T("kon.p.stimme", name=m.welche()))
-        m.sage("Good evening. This is how I sound now. Twelve times twelve is one hundred and forty-four." if sprache == "en" else
-               "Guten Abend, Chef. So klinge ich jetzt. Zwölf mal zwölf ist hundertvierundvierzig.")
+                 piper_modell=modell, sprache=texte_sprache)
+        stimmen.anschliessen(m, k)
+        proben = {"de": "Guten Abend. So klinge ich jetzt. Zwölf mal zwölf ist hundertvierundvierzig. Der Commit ist auf GitHub, und Claude Code ist im neuen Tab offen.",
+                  "en": "Good evening. This is how I sound now. Twelve times twelve is one hundred and forty-four."}
+        for sp in sorted(proben, key=lambda sp: sp != sprache):  # zuerst die eingestellte, dann die, in der er einen ganzen Satz der anderen Sprache beantwortet
+            with textmodul.in_sprache(sp):
+                sag(T("kon.p.stimme", name=m.welche()))
+                m.sage(proben[sp])
         time.sleep(1)
         while m.spricht.is_set():
             time.sleep(0.1)
@@ -2885,7 +3589,7 @@ def parser() -> argparse.ArgumentParser:
     """Die Kommandozeile in der eingestellten Sprache: Name der Sprache zuerst, der andere in Klammern (argparse aliases).
     Jeder Unterbefehl merkt sich seinen deutschen Namen in `befehl`."""
     en = texte_sprache() == "en"
-    p = argparse.ArgumentParser(prog="dirigent", description=T("kon.h.beschreibung"))
+    p = argparse.ArgumentParser(prog="morph", description=T("kon.h.beschreibung"))
     teil = p.add_subparsers(dest="was", required=True, metavar=T("kon.h.befehl"))
 
     def befehl(name: str, hilfe: str):
@@ -2974,7 +3678,7 @@ def haupt(argv=None) -> int:
         from . import bericht
         daten = konfigmodul.datenordner()
         dateien = sorted(daten.glob("protokoll-*.jsonl"))
-        if a.anzahl in ("messung", "measure"):  # für den LinkedIn-Post: seit "Stoppuhr an"
+        if a.anzahl in ("messung", "measure"):  # seit "Stoppuhr an"
             sag(bericht.messung(bericht.zeilen(dateien[-1])) if dateien else T("kon.b.kein_protokoll"))
             return 0
         if not a.anzahl.isdigit():
@@ -3021,7 +3725,7 @@ def haupt(argv=None) -> int:
         if stufe is None:
             sag(T("kon.p.unbekannt", stufen=", ".join(stufe_name(s) for s in STUFEN)))
             return 2
-        if stufe == "rechner":
+        if stufe in ("rechner", "selbst"):
             code = pruefen(k, stufe)
             sys.stdout.flush()
             __import__("os")._exit(code)  # der Lesefaden hängt an der Tastatur; so endet das Programm ohne Fehlermeldung
@@ -3042,12 +3746,20 @@ def haupt(argv=None) -> int:
     if code:
         return code
     from . import windows as w
+    if w.laeuft_schon():  # etwa in PowerShell gestartet, und die App läuft auch: Beide hörten und klickten
+        sag("  ! " + T("kon.laeuft_schon"))
+        return EXIT_GRUND
     w.dpi_an()
     absturzspur(konfigmodul.datenordner())
     try:
         Dirigent(k, a.tippen, a.debug).los()
     except KeyboardInterrupt:
         sag(T("kon.beendet"))
+    except OSError as e:
+        if e.errno != errno.ENOSPC:
+            raise
+        sag("  ! " + T("kon.platte_voll"))
+        __import__("os")._exit(EXIT_GRUND)
     except SystemExit as e:
         if e.code != EXIT_GRUND:
             raise

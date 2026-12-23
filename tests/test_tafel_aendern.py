@@ -139,7 +139,12 @@ def test_wer_von_der_tafel_redet_behaelt_sie(satz, steht):
     w = tafel()
     assert meint_tafel(satz, [f for _, _, f in w.zeichnungen]) is steht
     w.wische_fluechtige(satz)
-    assert len(w.zeichnungen) == (4 if steht else 0) and bool(gesendet(w, "wischen")) is not steht
+    if w._vorgemerkt:  # nicht sicher: Sie bleibt, bis Claude wirklich etwas anderes tut (vormerken.py)
+        assert not steht and len(w.zeichnungen) == 4 and not gesendet(w, "wischen")
+        w._w_zeichne([{"form": "tafel", "text": "Ganz etwas anderes"}, {"form": "kasten", "text": "Neu"}])
+        assert len(w.zeichnungen) == 2
+    else:
+        assert len(w.zeichnungen) == (4 if steht else 0) and bool(gesendet(w, "wischen")) is not steht
 
 
 def test_wird_an_der_tafel_gearbeitet_verblasst_sie_als_ganzes():

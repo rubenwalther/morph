@@ -1,7 +1,7 @@
-"""Der Dirigent als Windows-App: Symbol in der Taskleiste, Menü statt PowerShell, Protokollfenster.
+"""Morph als Windows-App: Symbol in der Taskleiste, Menü statt PowerShell, Protokollfenster.
 
-Die App startet den eigentlichen Dirigenten (`python -m dirigent start`) als Kindprozess ohne Konsolenfenster, reicht
-Menübefehle als Textzeilen an seine Standardeingabe weiter (wie im Dirigent-Fenster getippt) und zeigt seine Ausgaben.
+Die App startet den eigentlichen Morph (`python -m dirigent start`) als Kindprozess ohne Konsolenfenster, reicht
+Menübefehle als Textzeilen an seine Standardeingabe weiter (wie im Morph-Fenster getippt) und zeigt seine Ausgaben.
 
   uv run python -m dirigent.app                 App starten
   uv run python -m dirigent.app verknuepfung    Verknüpfung auf dem Desktop und im Startmenü anlegen
@@ -10,6 +10,7 @@ Am PC unter Windows gelaufen (Stand 21.12.2026); geschrieben unter Linux. Die re
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -27,33 +28,38 @@ from .texte import TEXTE, T, uebersetze
 from .texte import setze as texte_setzen
 
 CREATE_NO_WINDOW = 0x08000000
-NAME = "Dirigent"
+NAME = "Morph"
+FRUEHER: tuple[str, ...] = ("Dirigent",)  # so hiessen die eigenen Verknüpfungen früher: Die neuen treten an ihre Stelle, nie daneben
 
 # -- Menübefehle: genau die Sätze, die die Weiche als feste Befehle versteht ------------------------------------------
-MODELLE = {"Opus": "Nimm Opus", "Sonnet": "Nimm Sonnet", "Haiku": "Nimm Haiku", "Fable (experimentell)": "Nimm Fable"}
+MODELLE = {"Opus 5.6": "Nimm Opus 5.6", "Opus 5.5": "Nimm Opus 5.5", "Sonnet": "Nimm Sonnet", "Haiku": "Nimm Haiku", "Fable (experimentell)": "Nimm Fable"}
 WEGE = {"API (Guthaben)": "Schalte auf API", "Abo (Claude Code)": "Schalte auf Abo", "Lokal (Ollama)": "Schalte auf lokal"}
 KONTEN = {"Privat": "Zurück aufs private Konto", "Zweitkonto": "Nimm das Zweitkonto"}
 ZUHOEREN = {"Immer (jeder Satz ist ein Auftrag)": "Hör immer zu", "Nur auf das Weckwort": "Nur noch auf das Weckwort"}
 VIDEO = {"Videomodus an (Figur in OBS sichtbar)": "Videomodus an", "Videomodus aus": "Videomodus aus"}
+AUSSEHEN = {"Dunkel": "Mach die Tafel dunkel", "Hell": "Mach die Tafel hell", "Klassische Tafel": "Nimm die klassische Tafel"}
 # Arbeitsbildschirm ([augen] bildschirm): Bilder, Bühne, neue Fenster und Anordnen auf diesem Bildschirm
 SCHIRME = {"Wo die Maus ist": "Arbeite auf jedem Bildschirm", "Linker Bildschirm": "Arbeite auf dem linken Bildschirm",
            "Rechter Bildschirm": "Arbeite auf dem rechten Bildschirm", "Hauptbildschirm": "Arbeite auf dem Hauptbildschirm"}
 # Zahlwörter-Sperre: Fenster mit Payment, Checkout, Bezahlen ... im Titel sperren oder nicht; Banken und Kartenfelder immer
 ZAHLWOERTER = {"Sperre an (Payment, Checkout ... gesperrt)": "Zahlwörter-Sperre an",
                "Sperre aus (Banken und Kartenfelder bleiben gesperrt)": "Zahlwörter-Sperre aus"}
-UNTERMENUES = (("Modell", MODELLE), ("Weg", WEGE), ("Konto", KONTEN), ("Zuhören", ZUHOEREN), ("Video", VIDEO),
+UNTERMENUES = (("Modell", MODELLE), ("Weg", WEGE), ("Konto", KONTEN), ("Zuhören", ZUHOEREN), ("Video", VIDEO), ("Aussehen", AUSSEHEN),
                ("Bildschirm", SCHIRME), ("Zahlwörter", ZAHLWOERTER))
 PERSISTENT = {"An (bleibt dran, ohne Zeit- und Kostengrenze je Auftrag)": "Persistent-Modus an", "Aus": "Persistent-Modus aus"}
 UNTERMENUES += (("Persistent-Modus", PERSISTENT),)
 NOTSTOPP = "stopp"
-BEENDEN = "Dirigent beenden"  # so beendet er sich sauber (Claude-Prozesse, Helfer, Bühne), statt hart abgeschossen zu werden
-EXIT_SELBST, EXIT_ALLES = 10, 11  # wie dirigent.__main__: "Dirigent beenden" und "Alles beenden"
+BEENDEN = "Morph beenden"  # so beendet er sich sauber (Claude-Prozesse, Helfer, Bühne), statt hart abgeschossen zu werden
+PRUEF_DICH = "Prüf dich"  # der Selbsttest (selbsttest.py)
+EXIT_SELBST, EXIT_ALLES = 10, 11  # wie dirigent.__main__: "Morph beenden" und "Alles beenden"
+EXIT_NEU = 14  # "Starte dich neu"
+APP_RUF = "[app] "  # damit beginnt eine Zeile von Morph an die App selbst, etwa "[app] protokoll"
 # EXIT_EINRICHTEN (12, einrichten.py): Schlüssel oder Claude Code fehlen; die App fragt mit einem Dialog statt neu zu starten
 
-# -- Zustand aus den Ausgaben des Dirigenten ----------------------------------------------------------------------------
+# -- Zustand aus den Ausgaben von Morph ----------------------------------------------------------------------------
 FARBEN = {"ruht": "#3FE3CC", "hoert": "#4DA3FF", "denkt": "#4DA3FF", "karte": "#FFB23F", "fehler": "#FF4B5C",
           "gestoppt": "#FF4B5C", "aus": "#6B7480"}
-# Die Konsole des Dirigenten folgt [ohr] sprache: Zeilen und Kennwörter kommen deutsch oder englisch (texte, "kon.")
+# Die Konsole von Morph folgt [ohr] sprache: Zeilen und Kennwörter kommen deutsch oder englisch (texte, "kon.")
 FEHLER = re.compile(r"Traceback|^\s*Fehler\b|^Fehler:|Error\b|Exception\b|^\s*!\s|^Einstellungen:|^Settings:|nicht bestanden"
                     r"|^Step \S+ failed", re.I)
 BEREIT = ("Bereit.", "Ready.")
@@ -90,17 +96,19 @@ def zustand(zeile: str) -> str | None:
 
 # -- Kindprozess und Befehle ----------------------------------------------------------------------------------------------
 def beendet_wie(code) -> str | None:
-    """Hat sich der Dirigent auf Befehl des Nutzers beendet? 'dirigent' (App bleibt), 'alles' (App geht auch zu), 'einrichten'
+    """Hat sich Morph auf Befehl des Nutzers beendet? 'dirigent' (App bleibt), 'alles' (App geht auch zu), 'einrichten'
     (Schlüssel oder Claude Code fehlen), 'grund' (kann hier nicht laufen: Mikrofon gesperrt, Administrator; kein Neustart, der
-    Grund steht im Protokollfenster) oder None (Absturz oder anderes Ende: dann gilt wie bisher der Neustart)."""
-    return {EXIT_SELBST: "dirigent", EXIT_ALLES: "alles", EXIT_EINRICHTEN: "einrichten", EXIT_GRUND: "grund"}.get(code)
+    Grund steht im Protokollfenster), 'neu' ("Starte dich neu"), 'fassung' (zuerst eine neue Fassung) oder None (Absturz oder anderes Ende: dann gilt wie bisher der Neustart)."""
+    return {EXIT_SELBST: "dirigent", EXIT_ALLES: "alles", EXIT_EINRICHTEN: "einrichten", EXIT_GRUND: "grund", EXIT_NEU: "neu"}.get(code)
 
 
 def nach_ende(code, gewollt_aus: bool, neustarts: int, einrichtungen: int = 0) -> str:
-    """Was die App tut, wenn der Dirigent endet: 'app_zu' ("Alles beenden"), 'aus' (gewollt, kein Neustart), 'einrichten'
+    """Was die App tut, wenn Morph endet: 'app_zu' ("Alles beenden"), 'aus' (gewollt, kein Neustart), 'einrichten'
     (Code 12: Dialog zeigen, nie neu starten; nach zwei Dialogen ohne "Bereit" nur noch 'aus'), 'neustart' (Absturz, einmal
-    von selbst) oder 'fehler' (Absturz, schon einmal neu gestartet)."""
+    von selbst), 'fehler' (Absturz, schon einmal neu gestartet), 'neu' oder 'fassung' (der Nutzer hat es gesagt)."""
     wie = beendet_wie(code)
+    if wie in ("neu", "fassung") and not gewollt_aus:
+        return wie
     if wie == "alles":
         return "app_zu"
     if wie == "einrichten":
@@ -149,7 +157,7 @@ class DialogFragen:
 
 def einrichten_dialog(fragen: DialogFragen, werte: dict, holen=None, setzen=None, claude=None) -> str | None:
     """Der Dialog der App nach Code 12: dieselbe Wahl wie in der Konsole (einrichten.ablauf). Gibt den Weg, mit dem die App
-    den Dirigenten jetzt startet, oder None (nichts eingerichtet: aus bleiben)."""
+    Morph jetzt startet, oder None (nichts eingerichtet: aus bleiben)."""
     from . import einrichten
     grund = einrichten.fehlt(werte, holen or einrichten.tresor_holen, claude)  # None (aus dem Menü, alles da): ohne Grund
     g = werte.get("gehirn")
@@ -169,6 +177,14 @@ def kind_umgebung(basis: dict | None = None) -> dict:
     env = dict(os.environ if basis is None else basis)
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
     return env
+
+
+def fassung() -> str:
+    """Woran man erkennt, ob die laufende App noch die ist, die jetzt im Ordner liegt: Eine neue Fassung startet nur Morph neu, nie die App selbst."""
+    try:
+        return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
+    except OSError:
+        return ""
 
 
 def finde_uv(name: str = "uv") -> str:
@@ -218,7 +234,7 @@ WEG_NAMEN = {"api": "API", "abo": "Abo", "lokal": "lokal"}
 
 
 def stand_lesen(wurzel: Path | None = None) -> dict:
-    """einstellungen.toml samt eigener Ergänzung, wie der Dirigent sie beim Start liest; nachsichtig: Was fehlt oder kaputt
+    """einstellungen.toml samt eigener Ergänzung, wie Morph sie beim Start liest; nachsichtig: Was fehlt oder kaputt
     ist, bleibt leer (das Menü soll immer aufgehen)."""
     return konfigmodul.lies_nachsichtig(wurzel)
 
@@ -229,8 +245,10 @@ def _teil(werte: dict, name: str) -> dict:
 
 
 def _modellname(modell) -> str:
-    """"claude-opus-5-5" -> "opus"; Unbekanntes so, wie es dasteht."""
+    """"claude-opus-5-5" -> "opus55", "claude-haiku-5-5" -> "haiku"; Unbekanntes so, wie es dasteht."""
     m = str(modell or "").lower()
+    if opus := re.search(r"opus-5-([56])", m):
+        return "opus5" + opus[1]
     return next((n for n in (e.split()[0].lower() for e in MODELLE) if n in m), m)
 
 
@@ -241,7 +259,7 @@ def stand_text(werte: dict, laeuft: bool) -> str:
     if weg == "lokal":
         modell = str(g.get("lokal_modell") or "Ollama")
     else:
-        modell = _modellname(g.get("modell")).capitalize() or "?"
+        modell = {"opus55": "Opus 5.5", "opus56": "Opus 5.6"}.get(n := _modellname(g.get("modell")), n.capitalize()) or "?"
     konto = str(g.get("konto") or "privat")
     konto = "privates Konto" if konto == "privat" else konfigmodul.ZWEITKONTO_NAME if konto == konfigmodul.ZWEITKONTO else konto
     weck = [str(w) for w in (o.get("weckwoerter") or []) if str(w).strip()]
@@ -262,11 +280,12 @@ def stand_text(werte: dict, laeuft: bool) -> str:
 
 def aktive_eintraege(werte: dict) -> dict[str, str]:
     """Je Untermenü der Eintrag, der zum Stand passt (Häkchen). Die Einträge werden über die Weiche gelesen, genau wie der
-    Dirigent den Satz versteht; so stimmt das Häkchen auch, wenn ein Menüsatz einmal geändert wird."""
+    Morph den Satz versteht; so stimmt das Häkchen auch, wenn ein Menüsatz einmal geändert wird."""
     from . import weiche
     g, o, b = _teil(werte, "gehirn"), _teil(werte, "ohr"), _teil(werte, "buehne")
     jetzt = {"modell": _modellname(g.get("modell")), "weg": str(g.get("weg") or "api"), "konto": str(g.get("konto") or "privat"),
              "videomodus": "an" if b.get("videomodus") is True else "aus",
+             "aussehen": konfigmodul.aussehen(werte),
              "persistent": "an" if konfigmodul.persistent(werte) else "aus",
              "zahlwoerter": "an" if konfigmodul.zahlwoerter_sperre(werte) else "aus",
              "arbeitsschirm": konfigmodul.arbeitsschirm(werte)}
@@ -315,8 +334,8 @@ def verknuepfung_ziel(uvw: str, projekt: Path) -> tuple[str, str]:
 
 
 def ps_text(wert: str) -> str:
-    """Für PowerShell in einfachen Anführungszeichen: ' wird ''."""
-    return "'" + str(wert).replace("'", "''") + "'"
+    """Für PowerShell in einfachen Anführungszeichen: ' wird ''. Auch die typografischen beenden dort einen Text ("D:\\O\u2019Brien")."""
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(wert)) + "'"
 
 
 def ps_verknuepfung(ordner: str, ziel: str, argumente: str, arbeitsordner: str, symbol: str, name: str = NAME) -> str:
@@ -327,15 +346,27 @@ def ps_verknuepfung(ordner: str, ziel: str, argumente: str, arbeitsordner: str, 
             "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($p); "
             f"$s.TargetPath = {ps_text(ziel)}; $s.Arguments = {ps_text(argumente)}; "
             f"$s.WorkingDirectory = {ps_text(arbeitsordner)}; $s.IconLocation = {ps_text(symbol + ',0')}; "
-            f"$s.Description = {ps_text('Dirigent: PC per Stimme')}; $s.Save(); Write-Output $p")
+            f"$s.Description = {ps_text('Morph: PC per Stimme')}; $s.Save(); "
+            + ("if (Test-Path -LiteralPath $p) { " + ps_frueher_weg(ordner) + "}; " if FRUEHER else "") + "Write-Output $p")
+
+
+def ps_frueher(ordner: str) -> list[str]:
+    """Je früheren Namen eine Bedingung: Liegt in diesem Windows-Ordner eine Verknüpfung $a, die so heisst und wirklich diese App startet?"""
+    return ["(($a = Join-Path ([Environment]::GetFolderPath(" + ps_text(ordner) + ")) " + ps_text(n + ".lnk") + ") -and (Test-Path -LiteralPath $a) -and "
+            "((New-Object -ComObject WScript.Shell).CreateShortcut($a).Arguments -like '*dirigent.app*'))" for n in FRUEHER]
+
+
+def ps_frueher_weg(ordner: str) -> str:
+    return "".join(f"if ({da}) {{ Remove-Item -LiteralPath $a; $alt = $true }}; " for da in ps_frueher(ordner))
 
 
 def ps_verknuepfung_weg(ordner: str, name: str = NAME) -> str:
-    """Entfernt nur die eigene Verknüpfung (Dirigent.lnk) aus dem Windows-Ordner `ordner` (Desktop, Programs, Startup)."""
+    """Entfernt nur die eigene Verknüpfung (Morph.lnk) aus dem Windows-Ordner `ordner` (Desktop, Programs, Startup)."""
     if ordner not in ("Desktop", "Programs", "Startup"):
         raise ValueError(ordner)
-    return ("$p = Join-Path ([Environment]::GetFolderPath(" + ps_text(ordner) + ")) " + ps_text(name + ".lnk") + "; "
-            "if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p; Write-Output 'entfernt' } else { Write-Output 'war nicht da' }")
+    return (ps_frueher_weg(ordner) + "$p = Join-Path ([Environment]::GetFolderPath(" + ps_text(ordner) + ")) " + ps_text(name + ".lnk") + "; "
+            "if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p; Write-Output 'entfernt' } "
+            + ("elseif ($alt) { Write-Output 'entfernt' } " if FRUEHER else "") + "else { Write-Output 'war nicht da' }")
 
 
 def ps_autostart_weg(name: str = NAME) -> str:
@@ -344,7 +375,8 @@ def ps_autostart_weg(name: str = NAME) -> str:
 
 
 def ps_autostart_da(name: str = NAME) -> str:
-    return "Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Startup')) " + ps_text(name + ".lnk") + ")"
+    da = "Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Startup')) " + ps_text(name + ".lnk") + ")"
+    return " -or ".join([f"({da})", *ps_frueher("Startup")]) if FRUEHER else da
 
 
 def powershell(skript: str, zeitgrenze: int = 30) -> subprocess.CompletedProcess:
@@ -441,6 +473,8 @@ def verknuepfungen_anlegen(autostart: bool = False) -> list[str]:
     ico = ico_schreiben(konfigmodul.datenordner() / "dirigent.ico")
     ziel, argumente = verknuepfung_ziel(starter(), konfigmodul.WURZEL)
     pfade = []
+    if FRUEHER and not autostart:  # startet er schon mit Windows, nur noch unter dem früheren Namen, zieht auch das um
+        autostart = powershell(" -or ".join(ps_frueher("Startup"))).stdout.strip().lower() == "true"
     for ordner in ("Desktop", "Programs") + (("Startup",) if autostart else ()):
         r = powershell(ps_verknuepfung(ordner, ziel, argumente, str(konfigmodul.WURZEL), str(ico)))
         if r.returncode != 0:
@@ -464,6 +498,7 @@ def haupt(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import (QApplication, QInputDialog, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QSystemTrayIcon,
                                    QVBoxLayout, QWidget)
 
+    eigene_fassung = fassung()  # jetzt schon: Später liegt hier vielleicht eine neue
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName(NAME)
@@ -488,7 +523,7 @@ def haupt(argv: list[str] | None = None) -> int:
         aufruf = Signal(object)  # aus Hintergrundfäden etwas im Qt-Faden ausführen
 
     class Fenster(QWidget):
-        """Protokoll: alles, was der Dirigent schreibt. Fehler rot, Strg+F sucht."""
+        """Protokoll: alles, was Morph schreibt. Fehler rot, Strg+F sucht."""
 
         def __init__(self):
             super().__init__()
@@ -559,7 +594,7 @@ def haupt(argv: list[str] | None = None) -> int:
             self.letzter_fehler = ""
             self.debug = bool(app_einstellungen(app_datei).get("debug"))
             self.tray = QSystemTrayIcon(symbol(FARBEN["aus"]))
-            self.tray.setToolTip("Dirigent")
+            self.tray.setToolTip("Morph")
             self.tray.activated.connect(self._geklickt)
             self.menue = self._menue()
             self.tray.setContextMenu(self.menue)
@@ -591,6 +626,8 @@ def haupt(argv: list[str] | None = None) -> int:
             eintrag(m, "Eintippen …", self.eintippen)
             eintrag(m, "Protokoll zeigen", self.fenster.zeigen)
             eintrag(m, "Bericht (letzte 3 Aufträge)", self.bericht)
+            eintrag(m, "Prüf dich (rund eine Minute)", lambda: self.senden(PRUEF_DICH))
+            eintrag(m, "Andere Stimmen anhören", lambda: self.senden("Lass mich andere Stimmen hören"))
             self.a_debug = eintrag(m, "Debug-Modus", self.debug_umschalten)
             self.a_debug.setCheckable(True)
             self.a_debug.setChecked(self.debug)
@@ -652,7 +689,8 @@ def haupt(argv: list[str] | None = None) -> int:
             befehl = kind_befehl(self.debug)
             self.fenster.schreibe(f"--- Start: {' '.join(befehl[1:])}", "hinweis")
             try:
-                umgebung = kind_umgebung() | {"DIRIGENT_APP_PID": str(os.getpid())}  # dort darf Claude nie klicken
+                umgebung = kind_umgebung() | {"DIRIGENT_APP_PID": str(os.getpid()),  # dort darf Claude nie klicken
+                                              "DIRIGENT_APP_FASSUNG": eigene_fassung}
                 self.kind = subprocess.Popen(befehl, cwd=str(konfigmodul.WURZEL), env=umgebung, stdin=subprocess.PIPE,
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                              errors="replace", bufsize=1,
@@ -671,6 +709,9 @@ def haupt(argv: list[str] | None = None) -> int:
             self.post.ende.emit((kind, kind.wait()))
 
         def _zeile(self, zeile: str):
+            if zeile.strip() == APP_RUF + "protokoll":  # "Zeig mir dein Protokoll"
+                self.fenster.zeigen()
+                return
             self.fenster.schreibe(zeile)
             if klasse(zeile) == "fehler" and zeile.strip():
                 self.letzter_fehler = zeile.strip()[:250]
@@ -684,7 +725,7 @@ def haupt(argv: list[str] | None = None) -> int:
             kind, code = daten
             wie = beendet_wie(code)
             folge = nach_ende(code, getattr(kind, "gewollt_aus", False), self.neustarts, self.einrichtungen)
-            zusatz = T("kon.app.auf_befehl") if wie in ("dirigent", "alles") else T("kon.app.einrichtung") if wie == "einrichten" else \
+            zusatz = T("kon.app.auf_befehl") if wie in ("dirigent", "alles", "neu", "fassung") else T("kon.app.einrichtung") if wie == "einrichten" else \
                 T("kon.app.grund") if wie == "grund" else ""
             self.fenster.schreibe(T("kon.app.beendet", code=code) + zusatz, "fehler" if folge in ("neustart", "fehler") else "hinweis")
             if kind is not self.kind:
@@ -692,6 +733,11 @@ def haupt(argv: list[str] | None = None) -> int:
             self.kind = None
             if folge == "app_zu":  # "Alles beenden": auch die App geht zu
                 self.beenden()
+                return
+            if folge == "neu":
+                self.neustarts = 0
+                self._zustand("denkt")
+                QTimer.singleShot(500, self.starten)
                 return
             if folge == "einrichten":  # Schlüssel oder Claude Code fehlen: fragen, nie einfach neu starten
                 self._zustand("aus")
@@ -701,9 +747,9 @@ def haupt(argv: list[str] | None = None) -> int:
             if folge == "aus":  # nie ein Neustart wie nach einem Absturz
                 self._zustand("aus")
                 if wie == "einrichten":
-                    self.tray.showMessage("Dirigent", T("kon.app.nicht_eingerichtet"), QSystemTrayIcon.MessageIcon.Warning, 6000)
+                    self.tray.showMessage("Morph", T("kon.app.nicht_eingerichtet"), QSystemTrayIcon.MessageIcon.Warning, 6000)
                 if wie == "grund":
-                    self.tray.showMessage("Dirigent", self.letzter_fehler.lstrip("! "), QSystemTrayIcon.MessageIcon.Warning, 12000)
+                    self.tray.showMessage("Morph", self.letzter_fehler.lstrip("! "), QSystemTrayIcon.MessageIcon.Warning, 12000)
                 return
             self._zustand("fehler")
             self.tray.showMessage(T("app.abgestuerzt", getattr(self, "_sprache", None) or None), self.letzter_fehler or f"Code {code}",
@@ -714,11 +760,11 @@ def haupt(argv: list[str] | None = None) -> int:
 
         def einrichten(self):
             """Womit er denkt: dieselbe Wahl wie beim ersten Start in der Konsole, als Dialog (nach Code 12 und im Menü).
-            Startet den Dirigenten danach nur, wenn etwas eingerichtet wurde."""
+            Startet Morph danach nur, wenn etwas eingerichtet wurde."""
             if self._einrichten_offen:
                 return
             if self.kind is not None and self.kind.poll() is None:  # er läuft: umstellen über das Menü Weg
-                self.tray.showMessage("Dirigent", T("kon.app.laeuft_schon"), QSystemTrayIcon.MessageIcon.Information, 5000)
+                self.tray.showMessage("Morph", T("kon.app.laeuft_schon"), QSystemTrayIcon.MessageIcon.Information, 5000)
                 return
             self._einrichten_offen = True
             try:
@@ -736,16 +782,16 @@ def haupt(argv: list[str] | None = None) -> int:
             if weg:
                 self.starten()
             else:
-                self.tray.showMessage("Dirigent", T("kon.app.nicht_eingerichtet"), QSystemTrayIcon.MessageIcon.Warning, 6000)
+                self.tray.showMessage("Morph", T("kon.app.nicht_eingerichtet"), QSystemTrayIcon.MessageIcon.Warning, 6000)
 
         def _zustand(self, z: str):
             self.tray.setIcon(symbol(FARBEN.get(z)))
             schluessel = f"app.zustand.{z}"
-            self.tray.setToolTip(T(schluessel, getattr(self, "_sprache", None) or None) if schluessel in TEXTE else "Dirigent")
+            self.tray.setToolTip(T(schluessel, getattr(self, "_sprache", None) or None) if schluessel in TEXTE else "Morph")
 
         def senden(self, zeile: str):
             if self.kind is None or self.kind.poll() is not None:
-                self.tray.showMessage("Dirigent", T("app.laeuft_nicht", getattr(self, "_sprache", None) or None),
+                self.tray.showMessage("Morph", T("app.laeuft_nicht", getattr(self, "_sprache", None) or None),
                                       QSystemTrayIcon.MessageIcon.Warning, 4000)
                 return
             try:
@@ -756,7 +802,7 @@ def haupt(argv: list[str] | None = None) -> int:
                 self.fenster.schreibe(T("kon.app.senden_fehler", fehler=e), "fehler")
 
         def eintippen(self):
-            text, ok = QInputDialog.getText(None, "Dirigent", T("app.eintippen_frage", getattr(self, "_sprache", None) or None))
+            text, ok = QInputDialog.getText(None, "Morph", T("app.eintippen_frage", getattr(self, "_sprache", None) or None))
             if ok and text.strip():
                 self.senden(text)
 
@@ -795,7 +841,7 @@ def haupt(argv: list[str] | None = None) -> int:
                 self.neu_starten()
 
         # -- Nebenaufgaben in Fäden, Ausgabe ins Protokoll -----------------------------------------------------------
-        def _im_hintergrund(self, befehle: list[list[str]], danach=None):
+        def _im_hintergrund(self, befehle: list[list[str]], danach=None, auch_bei_fehler: bool = False):
             def lauf():
                 for b in befehle:
                     self.post.zeile.emit(f"--- {' '.join(Path(b[0]).name if i == 0 else x for i, x in enumerate(b))}")
@@ -805,11 +851,15 @@ def haupt(argv: list[str] | None = None) -> int:
                                            creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
                     except (OSError, subprocess.TimeoutExpired) as e:
                         self.post.zeile.emit(T("kon.fehler", fehler=e))
+                        if danach and auch_bei_fehler:
+                            self.post.aufruf.emit(danach)
                         return
                     for z in (r.stdout + r.stderr).splitlines():
                         self.post.zeile.emit(z)
                     if r.returncode != 0:
                         self.post.zeile.emit(T("kon.app.fehler_code", code=r.returncode))
+                        if danach and auch_bei_fehler:  # per Stimme verlangt, und es ging nicht: lieber die alte Fassung als gar keine
+                            self.post.aufruf.emit(danach)
                         return
                 if danach:
                     self.post.aufruf.emit(danach)  # QTimer aus einem fremden Faden würde nie feuern

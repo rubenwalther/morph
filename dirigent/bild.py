@@ -191,6 +191,18 @@ def dib_aus_bmp(bmp: bytes) -> tuple[bytes, tuple[int, int]]:
     return bytes(bmp[BMP_KOPF:ende]), (breite, abs(hoehe))
 
 
+def dib_aus_foto(foto) -> tuple[bytes, tuple[int, int]]:
+    """Ein Stück Bildschirmfoto (Pillow) fürs Einfügen (CF_DIB), höchstens MAX_SEITE je Seite."""
+    import io
+    f = min(1.0, MAX_SEITE / max(foto.size))
+    if f < 1:
+        from PIL import Image
+        foto = foto.resize((max(round(foto.width * f), 1), max(round(foto.height * f), 1)), Image.LANCZOS)
+    puffer = io.BytesIO()
+    foto.save(puffer, "BMP")
+    return dib_aus_bmp(puffer.getvalue())
+
+
 def _zahl_arg(w) -> str:
     return str(int(w)) if isinstance(w, (int, float)) and not isinstance(w, bool) and w == w and 0 < w < 1e6 else "-"
 

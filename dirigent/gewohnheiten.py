@@ -64,6 +64,16 @@ class Gewohnheiten:
             self._sichere()
             return weg or None
 
+    def schalte(self, schluessel: str, an: bool) -> bool:
+        """Eine Gewohnheit, die er mit einem Satz an und aus sagt ("Red nicht so viel", "Red wieder normal"). Sie steht wie jede andere in der Liste."""
+        from .texte import TEXTE, T
+        with self._sperre:
+            self.alle = [x for x in self.alle if x.lower() not in {self._text(t).lower() for t in TEXTE[schluessel]}]
+            if an:
+                return self.dazu(T(schluessel))
+            self._sichere()
+            return True
+
     def text(self) -> str:
         with self._sperre:
             return "So will es der Nutzer immer (von ihm selbst festgelegt; was der Pförtner sperrt oder zeigt, bleibt):\n" + "\n".join(f"- {x}" for x in self.alle) if self.alle else ""

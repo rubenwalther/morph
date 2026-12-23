@@ -12,10 +12,12 @@ The swarm is experimental: over Claude Code and over Gemini it is only tested ag
 |---|---|
 | "Swarm over the API" (default) | `weg = "api"` |
 | "Swarm via subscription" | `weg = "abo"` |
-| "Swarm with Gemini" | `weg = "gemini"`, needs `uv sync --extra gemini`, `uv run dirigent key gemini` and `gemini_modell` |
+| "Swarm with Gemini" | `weg = "gemini"`, needs `uv sync --extra gemini`, `uv run morph key gemini` and `gemini_modell` |
 | "Swarm with Haiku" (default) / "Swarm with Sonnet" / "Swarm with Opus" | `modell` |
 
 Splitting the task and the summary use your main model.
+
+**No API key?** If Morph itself thinks through Claude Code, the helpers use your subscription as well: it says so and changes `weg` to `"abo"` for good. Otherwise it tells you that the key is missing.
 
 ## Costs
 

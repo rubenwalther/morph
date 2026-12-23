@@ -4,6 +4,49 @@
 
 "What is new?" ("Was ist neu?") and "Which version are you?" ("Welche Version bist du?") give you the short form by voice.
 
+## Version 9
+
+New in this version has run on one Windows 11 PC so far: the self-check there passed 27 of 28 points. Most of the rest has only passed automated tests. Say "Check yourself" and Morph tests itself on your PC.
+
+- **It starts while you are still talking** (with Claude Code). Before you finish your sentence, Claude has the screenshot, the names of the open windows and what came before, and waits for the end. Nothing is clicked, said or shown until then. So a screenshot goes to Claude even if you then only say "Open Spotify". One line turns this off: [`vorausdenken = false`](privacy.md#while-you-speak).
+- **You watch the drawing grow** (with Claude Code). The first shape, the first step of a lesson and each part of a 3D model appear as soon as they are ready, not only when Claude has written everything.
+- **Just say what you want.** You no longer have to know what something is called:
+  - "What do my linear algebra documents say about eigenvalues?" finds the folder by itself. It asks once whether it is the right one, and lets go of it by itself.
+  - "File the invoice as always" runs what you have shown it. If something worked twice, it offers once to remember it.
+  - "Where do I change the resolution?" only shows you the place, "No, you do it" makes it click.
+  - "I'm recording now" and "Don't talk so much" work, too.
+- **It can explain itself.** "Why did you do that?", "What did you just do?" and "What can you do here?" are answered at once, without Claude.
+- **It reads the whole document,** not only what you can see: "Summarize this document".
+- **"Do that again"** repeats the last task, also changed: "The same, but with Chrome". It never sends or deletes blindly.
+- **It asks less.** What your own sentence says, like "Click Commit changes" or a message you dictate word for word, it shows for a second and then does. Otherwise hold the key and say "yes", and it goes ahead at once. A message that Claude worded waits for you, with the whole text on the card. Deleting and installing still ask.
+- **Fewer cards in a terminal.** Commands that only read, and commands you named yourself, wait for no yes. For a list that Claude puts together there is one card. `git push` and everything that deletes or overwrites still ask.
+- **Approve without the key, if you want that.** "Morph, do it anyway" approves a waiting card while only music or nothing plays on your PC. It is off, and [Safety](safety.md#approving-without-the-key) says what stays risky.
+- **It keeps at long tasks by itself.** "Find the three cheapest flights to Seattle and put them into a table": it notices that this takes longer, says what it is going to do, tries another way when one fails, and looks at the result before it says it is done. "Keep at it" is about what is running or has just ended.
+- **You always see what it is doing.** A short line under the figure says it, and "What are you doing?" is answered at once while the work goes on.
+- **Several steps in one go.** Where Claude already knows the next buttons and fields, in menus, forms or a terminal, it hands over up to twelve steps at once. Morph does them one by one, checks each and stops at the first difference.
+- **It thinks hard only when you ask for it.** "Think more" now counts for what you are working on and then wears off; before, it stayed on for good and made everything slow. "Draw it in more detail" or "Take your time" gives this one task more care. While it thinks harder than usual, the light in the figure is deep blue. If an older version left the level turned up, it goes back to the fastest at the first start, and Morph tells you.
+- **"Why are you so slow?"** It names the real reason from its own measurements. "Compare your models" shows which one is fastest for what on your PC.
+- **3D models hold together.** Roofs sit on houses and pipes reach their parts. "Show me the turbine in more detail" replaces that part with finer ones and leaves the rest alone.
+- **The board waits for your criticism.** "That's wrong" or "Put a generator on it" no longer wipes it. It stays until something else is drawn or you need the window under it.
+- **3D models run.** Say "Let it run": turbines and gears turn, pistons go up and down, and in pipes you see which way it flows. "Faster", "Slower" and "Hold it" work at once. Your PC works out the motion itself, without Claude, and only when you ask for it.
+- **Its drawings are yours.** "Copy the board" and "Paste the model here" put a picture where you need it, without Claude.
+- **Line breaks no longer send.** Text with several lines goes into a chat in one piece, and only a separate Enter sends it.
+- **Video mode works at once**, also in the middle of a task.
+- **Say a whole sentence in the other language** and you get the answer in that language: voice, board and card. After that your setting applies again. By voice this needs an NVIDIA GPU.
+- **"Check yourself".** For about a minute it tests more than 25 things on your PC, without Claude, and writes a report you can read and share.
+- **The swarm works without an API key.** If Morph thinks through Claude Code and there is no key, the helpers use your subscription too, and it says so.
+- **You see which helper works where.** Each swarm window gets a frame with the name of the helper and what it is doing.
+- **A new look.** Dark is the default. "Make the board light" switches to a light one, and "Use the classic board" brings back the handwriting. Under the board, the sentence starts out pale and gets stronger word by word as it is spoken. The card always shows all its keys and says so when a draft does not fit on it completely.
+- **Notes join in.** "Tick off the milk" and "Cross out the second one" work at once, without Claude, and "Do everything on my list" makes it work through a note and tick off what is done.
+- **You see who has the mouse.** While Morph moves it, a thin skin of its liquid lies around the pointer, whether that is an arrow, a hand or a text cursor. Take the mouse, and the skin flows back into the figure. [`zeiger = false`](configuration.md#buehne-the-figure-and-the-board) turns it off.
+- **Two screens.** The board stays on its screen, also when the mouse is on the other one. "Board to the other screen", "Board here" or "Show it on the left" moves it, and "Move Brave to the left screen" moves a window.
+- **It is called Morph everywhere now:** shortcut, taskbar, windows and messages. `uv run morph start` starts it. The installer replaces the old "Dirigent" shortcuts, and the old command still works.
+- **Choose its voice by ear.** "Let me hear other voices" plays a few, then "The second one" is enough. "Speak slower" works, too. It downloads a voice only after your yes ([voices](voices-and-languages.md#voices)).
+- **Opus 5.6.** "Use Opus" now means Opus 5.6 if Morph thinks through Claude Code. In a small test it drew richer 3D models than 5.5. If you had chosen Opus before, it switches once at the first start and tells you. "Use Opus 5.5" goes back.
+- **Everyday moves at once.** "Go to Chrome", "Scroll down", "New tab", "Louder", "Pause the music" and "What time is it?" work without Claude, so they are instant and cost nothing.
+- **If you lose sight of it,** say "I can't see you": it comes to the middle of the screen with the mouse, and if you say it again, its display starts afresh. If the display crashes, it starts again by itself.
+- **Sturdier start.** Only one Morph runs at a time. A full disk or a line you wrote by hand no longer damages your `einstellungen.toml`. If the tray app is gone, Morph quits too instead of listening on unseen.
+
 ## Version 8
 
 - **3D models on the board.** "Show me how a jet engine is built": it puts solids together, from boxes to gears, cuts the model open or pulls it apart, turns it and labels it. "Turn it around", "Turn it slower", "Cut it open", "Take it apart" and "From above" work without Claude. In a lesson it lights up the part it is talking about.
@@ -18,11 +61,11 @@
 - **In a lesson you hold the wheel.** Turn the model, cut it open or recolour something, and the lesson stays at this step until you say "Go on". After eight quiet seconds it asks once: "Shall I go on?" If you don't join in, it runs through as before.
 - **It keeps quiet when you can see it anyway.** The video plays, the program is open: no "It is running now" on top of it, only a small check mark. "Stop" is silent too, so you can say it again right away.
 - **It talks sooner.** It says the first sentence while Claude is still writing the rest, and the speech bubble appears together with the voice.
-- **Settings in your own words.** "Think harder from now on" or "Go into the mode where you listen all the time": Claude can now switch fast mode, thinking effort, listening, voice, video mode and persistent mode for you. The program does it after the request, and asks you first when it would let Morph do more.
+- **Settings in your own words.** "Think harder from now on" or "Go into the mode where you listen all the time": Claude can now switch fast mode, thinking effort, listening, voice, video mode and persistent mode for you. The program does it after the task, and asks you first when it would let Morph do more.
 - **The mouse is yours while it thinks.** Moving it no longer ends the task. Morph waits until it is still, and says so when it needs it. While it clicks or types, moving the mouse stops it as before.
-- **Safer.** "Show me how" stays hands-off for the whole request, moving files into OneDrive always asks, its own voice can never approve a card, and disconnecting a chat stops the task that chat started.
+- **Safer.** "Show me how" stays hands-off for the whole task, moving files into OneDrive always asks, its own voice can never approve a card, and disconnecting a chat stops the task that chat started.
 - **Workflows: one yes at the start.** Morph talks the workflow through first. After your yes with push-to-talk it runs without further cards, but only for the messages and files you agreed on. Everything else still asks.
-- **"How much quota is left?"** It tells you how much of the 5-hour window and of the week is used and when each renews, as of the last request. More commands work without Claude, for example "Fast mode on" and "Switch to medium effort".
+- **"How much quota is left?"** It tells you how much of the 5-hour window and of the week is used and when each renews, as of the last task. More commands work without Claude, for example "Fast mode on" and "Switch to medium effort".
 - **Fixed:** a question like "Send it?" could count as a yes, a sentence could vanish into a chat that no longer listened, and ordinary questions were sometimes taken for commands.
 - **Shorter lessons.** The answer comes first, in one sentence, then the why.
 - **It looks itself up.** Asked what it can do, how something works or what is new, Morph reads this documentation instead of guessing (not with the local model).
@@ -43,7 +86,7 @@
 
 ## Version 5
 
-- Sticky notes and long tasks.
+- Notes and long tasks.
 
 ## Version 4
 

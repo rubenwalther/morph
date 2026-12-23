@@ -158,7 +158,7 @@ def test_konsole_auf_englisch(ordner):
     assert einrichten.ablauf(k, "api", claude=lambda: None) is None
     alles = "\n".join(gesagt)
     assert "No Anthropic API key found" in alles and "[2] Claude Code with your own Claude account" in alles
-    assert "uv run dirigent setup claude-code" in alles and "Schlüssel" not in alles
+    assert "uv run morph setup claude-code" in alles and "Schlüssel" not in alles
 
 
 # -- Vor dem Start --------------------------------------------------------------------------------------------------------
@@ -167,10 +167,10 @@ def test_ohne_konsole_endet_er_mit_12_und_sagt_warum(ordner, monkeypatch):
     monkeypatch.setattr(haupt, "sag", gesagt.append)
     k = konfig.lies(ordner)
     assert haupt.einrichtung_vor_start(k, frage_erlaubt=False, holen=lambda n: None) == haupt.EXIT_EINRICHTEN == 12
-    assert "Einrichtung fehlt" in gesagt[-1] and "uv run dirigent einrichten api" in gesagt[-1]
+    assert "Einrichtung fehlt" in gesagt[-1] and "uv run morph einrichten api" in gesagt[-1]
     texte.setze("en")
     assert haupt.einrichtung_vor_start(k, frage_erlaubt=False, holen=lambda n: None) == 12
-    assert gesagt[-1].startswith("Setup needed: No Anthropic API key found") and "uv run dirigent setup api" in gesagt[-1]
+    assert gesagt[-1].startswith("Setup needed: No Anthropic API key found") and "uv run morph setup api" in gesagt[-1]
 
 
 def test_in_der_konsole_wird_gefragt_und_es_geht_weiter(ordner):
@@ -209,7 +209,7 @@ def test_setup_aus_install_ps1(ordner, monkeypatch):
 def test_setup_api_ohne_schluessel_ohne_konsole_sagt_wie(ordner):
     f = Fragen()
     assert einrichten.befehl("api", f, {"gehirn": {"weg": "lokal"}}, False, holen=lambda n: None) == 1
-    assert "uv run dirigent schluessel anthropic" in f.alles() and weg_in(ordner) == "api"  # Vorlage: api, unverändert
+    assert "uv run morph schluessel anthropic" in f.alles() and weg_in(ordner) == "api"  # Vorlage: api, unverändert
     tresor = Tresor()
     assert einrichten.befehl("api", Fragen(geheim=[SCHLUESSEL]), {}, True, holen=tresor.holen, setzen=tresor.setzen) == 0
     assert tresor.werte == {"anthropic": SCHLUESSEL}
@@ -249,7 +249,7 @@ def test_dialog_wahl_1_mit_verdecktem_schluessel(ordner):
     assert app.einrichten_dialog(f, {"gehirn": {"weg": "api"}}, holen=tresor.holen, setzen=tresor.setzen) == "api"
     assert tresor.werte == {"anthropic": SCHLUESSEL} and weg_in(ordner) == "api"
     titel, frage, optionen = g["wahl"][0]
-    assert titel == "Dirigent einrichten" and "Kein Anthropic-API-Schlüssel" in frage and len(optionen) == 3
+    assert titel == "Morph einrichten" and "Kein Anthropic-API-Schlüssel" in frage and len(optionen) == 3
     assert g["meldung"] and SCHLUESSEL not in "\n".join(g["meldung"] + g["fenster"])
 
 
@@ -263,7 +263,7 @@ def test_dialog_wahl_2_ohne_claude_zeigt_die_anleitung(ordner):
     texte.setze("en")
     f, g = dialog(lambda o: (o[1], True))
     assert app.einrichten_dialog(f, {"gehirn": {"weg": "abo"}}, holen=lambda n: None, claude=lambda: None) is None
-    assert g["wahl"][0][0] == "Set up Dirigent" and "Claude Code was not found" in g["wahl"][0][1]
+    assert g["wahl"][0][0] == "Set up Morph" and "Claude Code was not found" in g["wahl"][0][1]
     assert "irm https://claude.ai/install.ps1 | iex" in g["meldung"][0] and weg_in(ordner) == "api"
 
 
@@ -271,7 +271,7 @@ def test_dialog_aus_dem_menue_ohne_falschen_grund(ordner):
     """Aus dem Menü "Einrichten …", wenn alles da ist: keine Behauptung, es fehle ein Schlüssel."""
     f, g = dialog(lambda o: (o[2], True))
     assert app.einrichten_dialog(f, {"gehirn": {"weg": "api"}}, holen=lambda n: SCHLUESSEL) == "lokal"
-    assert g["wahl"][0][1] == "Womit soll der Dirigent denken?"
+    assert g["wahl"][0][1] == "Womit soll Morph denken?"
 
 
 def test_dialog_wahl_3(ordner):
@@ -355,7 +355,7 @@ def test_start_ohne_schluessel_englisch(monkeypatch):
     texte.setze("en")
     with pytest.raises(SystemExit) as e:
         haupt.start_klient({"gehirn": {"weg": "api"}})
-    assert "uv run dirigent key anthropic" in str(e.value) and "uv run dirigent setup claude-code" in str(e.value)
+    assert "uv run morph key anthropic" in str(e.value) and "uv run morph setup claude-code" in str(e.value)
 
 
 def test_bericht_englisch():
@@ -377,7 +377,7 @@ def test_app_liest_beide_sprachen():
     for zeile in ("Error: x", "  [limit, 40 rounds] x", "Settings: regeln.toml", "Step mic failed. Stop here and read the output above.",
                   "  [refused] x"):
         assert app.klasse(zeile) == "fehler", zeile
-    assert app.klasse("Microphone: Logitech") == "normal"
+    assert app.klasse("Microphone: Contoso") == "normal"
 
 
 def test_karte_und_erkennung_englisch(capsys):
@@ -385,13 +385,13 @@ def test_karte_und_erkennung_englisch(capsys):
     texte.setze("en")
     assert texte.uebersetze("large-v3-turbo auf der Grafikkarte") == "large-v3-turbo on the GPU"
     assert texte.uebersetze("Taste 2.6 s gehalten, aber das Mikrofon lieferte nur Stille (Spitze 0.0010). Ist das Headset an, und dürfen "
-                            "Desktop-Apps ans Mikrofon (Windows-Einstellungen, Datenschutz und Sicherheit, Mikrofon)? Prüfen: uv run dirigent pruefen mikrofon").endswith("Check: uv run dirigent check mic")
+                            "Desktop-Apps ans Mikrofon (Windows-Einstellungen, Datenschutz und Sicherheit, Mikrofon)? Prüfen: uv run morph pruefen mikrofon").endswith("Check: uv run morph check mic")
     assert texte.T("kon.karte", aktion="Click") == "  ? Card: Click" and app.zustand(texte.T("kon.karte", aktion="x")) == "karte"
     assert ohr is not None
 
 
 def test_deutsch_bleibt_wie_bisher():
-    assert texte.T("kon.anleitung") == "Kein Anthropic-API-Schlüssel. Einmal: uv run dirigent schluessel anthropic"
+    assert texte.T("kon.anleitung") == "Kein Anthropic-API-Schlüssel. Einmal: uv run morph schluessel anthropic"
     assert texte.T("kon.fest", satz="Ab jetzt denke ich mit Opus.") == "  [fest] Ab jetzt denke ich mit Opus."
     assert haupt.art_name("fertig") == "fertig" and haupt.tasten_name("rshift") == "rechte Umschalttaste"
     texte.setze("en")
@@ -403,7 +403,7 @@ def test_keine_deutschen_saetze_mehr_im_oeffentlichen_teil_der_konsole():
     Zeichen ohne Sprache); deutsche Sätze stehen nur noch in texte.py."""
     import re
     quelle = (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
-    marke = "# PRIVAT-"  # so geschrieben, weil veroeffentlichen.py die Marken nur als eigene Kommentarzeile duldet
+    marke = "# PRIVAT-"  # zusammengesetzt, damit die Marke hier nicht selbst als Marke zählt
     quelle = re.sub(rf"(?s){marke}BEGINN.*?{marke}ENDE", "", quelle)
     for m in re.finditer(r'(?:sag|SystemExit)\(f?"([^"]*)"', quelle):
         assert not re.search(r"[äöüÄÖÜ]|\b(?:nicht|und|ist|der|die|das|Sie|fehlt|Bitte|Einmal)\b", m[1]), m[0]
@@ -446,13 +446,13 @@ def test_deinstallieren_nur_ein_ordner_namens_dirigent(tmp_path):
     texte.setze("en")
     f = Fragen()
     assert einrichten.entfernen(f, True, False, [], loeschen=lambda n: False, daten=fremd, ordner=tmp_path) == 0
-    assert fremd.exists() and "Credential Manager: no keys of Dirigent found" in f.alles()
+    assert fremd.exists() and "Credential Manager: no keys of Morph found" in f.alles()
 
 
 def test_verknuepfung_entfernen_nur_die_eigene():
     for ordner in einrichten.VERKNUEPFUNGEN:
         s = app.ps_verknuepfung_weg(ordner)
-        assert f"GetFolderPath('{ordner}')" in s and "'Dirigent.lnk'" in s and s.count("Remove-Item") == 1
+        assert f"GetFolderPath('{ordner}')" in s and "'Morph.lnk'" in s and s.count("Remove-Item") == 2
     assert app.ps_autostart_weg() == app.ps_verknuepfung_weg("Startup")
     with pytest.raises(ValueError):
         app.ps_verknuepfung_weg("Documents")

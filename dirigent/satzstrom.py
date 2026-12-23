@@ -40,6 +40,7 @@ class Satzstrom:
             self._davor: list[str] = []  # was in früheren Antworten dieses Auftrags schon zu hören war
             self._neu()
 
+    nr = 0  # die wievielte Antwort von Claude: Ein Aufruf aus derselben Antwort kennt das Ergebnis des vorigen noch nicht (werkzeuge)
     verstummt = False
     _davor: list[str] = []
     hoert_zu = staticmethod(lambda: False)  # redet der Nutzer gerade?
@@ -47,6 +48,7 @@ class Satzstrom:
     def nachricht(self) -> None:
         """Claude beginnt eine neue Antwort (nach einer Aktion)."""
         with self._sperre:
+            self.nr += 1
             if self._gesagt:
                 self._davor.append(self._gesagt)
             self._neu()
@@ -59,6 +61,15 @@ class Satzstrom:
             if self.an and not self.verstummt and self._gesagt and (rest := (klar := self._klar())[self._bis:].strip()):
                 self._bis, self._gesagt = len(klar), klar
                 self.sage(rest)
+
+    def vorweg(self) -> str:
+        """Was Claude in dieser Antwort vor einer Aktion schrieb und noch niemand hörte (sonst bleibt so ein Satz in der Sprechblase); danach gilt es als gesagt."""
+        with self._sperre:
+            if not self.an or self.verstummt:
+                return ""
+            klar = self._klar()
+            rest, self._bis, self._gesagt = klar[self._bis:].strip(), len(klar), klar
+            return rest
 
     def _klar(self) -> str:
         klar = DENKEN.sub("", self._roh)

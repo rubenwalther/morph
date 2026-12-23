@@ -301,7 +301,7 @@ def test_ein_fertiger_persistenter_auftrag_laesst_den_angehaltenen_stehen(tmp_pa
 
 
 def test_eine_frage_zwischendurch_laesst_den_angehaltenen_auftrag_stehen(tmp_path):
-    d = bau([({"offen": ["b"], "erledigt": ["a"]}, erg("gestoppt", "Maus")), (None, erg(text="Acht Uhr."))], tmp_path)
+    d = bau([({"offen": ["b", "c"], "erledigt": ["a"]}, erg("gestoppt", "Maus")), (None, erg(text="Acht Uhr."))], tmp_path)
     d.lauf("Räum auf")
     d.grenzenlos = lambda: True
     assert d.lauf("Wie spät ist es?", modus=True)[1] == "Acht Uhr."

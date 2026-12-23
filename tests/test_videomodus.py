@@ -170,6 +170,51 @@ def test_zwei_faeden_nacheinander():
                         ("frage", "verbergen", None), "foto2", ("sende", "zeigen")]
 
 
+def test_umschalten_wartet_auf_das_laufende_foto():
+    """Seit der Videomodus sofort gilt, kommt "an" aus einem anderen Faden mitten in ein Foto. Früher machte das die Bühne auf Claudes Bild sichtbar."""
+    for an in (True, False):
+        v, b, _, _ = vorhang()
+        if not an:
+            v.schalten(True)
+        b.ablauf.clear()
+        with v.fuer_foto():
+            t = threading.Thread(target=v.schalten, args=(an,))
+            t.start()
+            time.sleep(0.05)
+            assert ("frage", "videomodus", an) not in b.ablauf
+            b.ablauf.append("foto")
+        t.join(2)
+        assert not t.is_alive() and b.ablauf.index("foto") < b.ablauf.index(("frage", "videomodus", an)) and v.an is an
+
+
+def test_beim_start_wartet_kein_foto_auf_die_buehne():
+    """Der Videomodus war gemerkt, und die Bühne braucht Sekunden zum Laden: Bis dahin ist sie ausgenommen, und Fotos gehen einfach."""
+    da = threading.Event()
+    v, b, _, weg = vorhang(antworte=lambda bef: {"ok": True} if da.wait(5) else None)
+    t = threading.Thread(target=v.beim_start)
+    t.start()
+    time.sleep(0.05)
+    start = time.monotonic()
+    with v.fuer_foto():
+        b.ablauf.append("foto")
+    assert time.monotonic() - start < 0.5 and "foto" in b.ablauf and weg == [] and not v.an
+    da.set()
+    t.join(2)
+    assert v.an and b.ablauf[-1] == ("frage", "videomodus", True)
+
+
+def test_aus_waehrend_des_starts_gilt():
+    da = threading.Event()
+    v, b, _, _ = vorhang(antworte=lambda bef: {"ok": True} if threading.current_thread() is haupt_faden or da.wait(5) else None)
+    haupt_faden = threading.current_thread()
+    t = threading.Thread(target=v.beim_start)
+    t.start()
+    v.schalten(False)
+    da.set()
+    t.join(2)
+    assert not v.an and ("frage", "videomodus", True) not in b.ablauf
+
+
 # -- Augen: jede Aufnahme im Vorhang ------------------------------------------------------------------------------------
 class MssAttrappe:
     def __init__(self, ablauf):
@@ -288,7 +333,7 @@ def test_frage_wartet_auf_die_antwort_mit_derselben_nummer():
         b.prozess.stdout = io.StringIO(json.dumps({"art": "antwort", "nr": nr + 99, "ok": False}) + "\n"
                                        + json.dumps({"art": "umkreis", "punkte": [[1, 1]]}) + "\n"
                                        + json.dumps({"art": "antwort", "nr": nr, "ok": True}) + "\n")
-        b._leser()
+        b._leser(b.prozess)
     threading.Thread(target=antwort_spaeter, daemon=True).start()
     assert b.frage({"art": "verbergen"}, 2.0) == {"art": "antwort", "nr": gesendet[0]["nr"], "ok": True}
     assert gesendet[0]["art"] == "verbergen"
@@ -310,16 +355,24 @@ def test_frage_ohne_buehne_sofort_none():
 def test_umkreis_geht_weiter_an_den_rueckruf():
     b = buehne.Buehne(False)
     b.prozess = Prozess('{"art": "antwort", "nr": 1, "ok": true}\n{"art": "umkreis", "punkte": [[3, 4]]}\n')
+    b._schluss = True
     striche = []
     b.bei_umkreis = striche.append
-    b._leser()
+    b._leser(b.prozess)
     assert striche == [[(3, 4)]] and b._antworten == {1: {"art": "antwort", "nr": 1, "ok": True}}
 
 
 def test_bühnenseite_kennt_den_videomodus():
     quelle = (konfig.WURZEL / "dirigent" / "buehne.py").read_text(encoding="utf-8")
-    assert '0 if stand["video"] and not stand["verborgen"] else 0x11' in quelle  # verborgen gewinnt immer
-    assert 'b.get("art") in ("videomodus", "verbergen", "zeigen")' in quelle and "DwmFlush" in quelle
+    assert "wert = sicht.wert" in quelle and 'b.get("art") in ("videomodus", "verbergen", "zeigen", "foto")' in quelle and "DwmFlush" in quelle
+    s = buehne.Sicht()
+    assert s.wert == 0x11
+    s.videomodus(True)
+    assert s.wert == 0
+    s.verbergen(True)  # verborgen gewinnt immer
+    assert s.wert == 0x11
+    s.verbergen(False)
+    assert s.wert == 0
 
 
 # -- fester Befehl, Menü, Einstellung ------------------------------------------------------------------------------------
@@ -359,9 +412,9 @@ def test_fester_befehl_merkt_den_videomodus(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
     assert konfig.lies(tmp_path).werte["buehne"]["videomodus"] is False
     assert d.fest(weiche.verstehe("Videomodus an", lambda n: False)) is True
-    assert "Videomodus an" in d.mund.gesagt[-1] and konfig.lies(tmp_path).werte["buehne"]["videomodus"] is True and d.vorhang.an
+    assert "Aufnahmen wie OBS zeigen" in d.mund.gesagt[-1] and konfig.lies(tmp_path).werte["buehne"]["videomodus"] is True and d.vorhang.an
     d.fest(weiche.verstehe("Videomodus aus", lambda n: False))
-    assert d.mund.gesagt[-1] == "Videomodus aus." and konfig.lies(tmp_path).werte["buehne"]["videomodus"] is False
+    assert d.mund.gesagt[-1] == "Gut, Aufnahmen zeigen die Figur nicht mehr." and konfig.lies(tmp_path).werte["buehne"]["videomodus"] is False
 
 
 def test_fester_befehl_ohne_antwort_bleibt_aus(tmp_path, monkeypatch):

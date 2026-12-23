@@ -37,7 +37,7 @@ def test_start_ohne_schluessel_auf_der_api_bricht_mit_beiden_auswegen_ab(monkeyp
     monkeypatch.setattr(haupt, "schluessel_holen", lambda name: None)
     with pytest.raises(SystemExit) as e:
         haupt.start_klient(k_mit("api"))
-    assert "uv run dirigent schluessel anthropic" in str(e.value) and 'weg = "abo"' in str(e.value)
+    assert "uv run morph schluessel anthropic" in str(e.value) and 'weg = "abo"' in str(e.value)
 
 
 def test_start_mit_schluessel_baut_den_klienten(monkeypatch, anthropic_attrappe):
@@ -73,7 +73,7 @@ def test_schalte_auf_api_ohne_schluessel_lehnt_ab_und_laesst_die_datei(tmp_path,
     monkeypatch.setattr(haupt, "sag", gesagt.append)
     satz = d.einstellen("weg", "api")
     assert "fehlt der Schlüssel" in satz and ("Abo" if weg == "abo" else "lokalen") in satz
-    assert any("uv run dirigent schluessel anthropic" in z for z in gesagt)
+    assert any("uv run morph schluessel anthropic" in z for z in gesagt)
     assert d.weg == weg and konfig.lies(tmp_path).werte["gehirn"]["weg"] == weg  # der nächste Start geht noch
 
 
@@ -93,6 +93,7 @@ def test_tresor_fehler_zaehlt_als_kein_schluessel(tmp_path, monkeypatch):
 
 def test_schwarm_ueber_die_api_ohne_schluessel_startet_keinen_helfer(tmp_path, monkeypatch):
     d = dirigent_ohne_schluessel(tmp_path, monkeypatch)
+    monkeypatch.setattr("dirigent.abo.finde_claude", lambda: None)  # sonst nähme er das Abo
     assert d.k.werte["schwarm"]["weg"] == "api"
     satz = d.schwarm("Vergleiche", 2)
     assert "fehlt der Schlüssel" in satz and "Schwarm übers Abo" in satz and d._leiter.auftraege == []
@@ -142,3 +143,14 @@ def test_pruefstufe_schluessel_geht_ohne_schluessel_auf_dem_abo(monkeypatch, tmp
     assert haupt.pruefen(k, "schluessel") == 0 and "nicht nötig" in gesagt[-1]
     k.werte["gehirn"]["weg"] = "api"
     assert haupt.pruefen(k, "schluessel") == 1
+
+
+def test_schwarm_ohne_schluessel_nimmt_das_abo_mit_dem_er_ohnehin_arbeitet(tmp_path, monkeypatch):
+    """22.12.: Der Schwarm startete nicht, weil der API-Schlüssel fehlte, obwohl Morph selbst über das Abo lief."""
+    from dirigent import abo
+    d = dirigent_ohne_schluessel(tmp_path, monkeypatch)
+    monkeypatch.setattr(abo, "finde_claude", lambda: ["claude"])
+    assert d._schwarm_ohne_schluessel() is None and d.k.werte["schwarm"]["weg"] == "abo"
+    assert any("mit Ihrem Abo" in str(b) for b in d.buehne.post)
+    d.weg, d.k.werte["schwarm"]["weg"] = "lokal", "api"  # denkt er selbst nicht über das Abo, nimmt er es auch für die Helfer nicht ungefragt
+    assert "Schlüssel" in d._schwarm_ohne_schluessel() and d.k.werte["schwarm"]["weg"] == "api"

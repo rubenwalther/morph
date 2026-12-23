@@ -1,0 +1,868 @@
+"""Sagen, was man will, ohne einen Modus zu kennen: Jede Szene geht den ganzen Weg vom Satz bis zur Antwort. Attrappen sind nur Windows und der Claude-Dienst.
+Die Sätze zu den festen Befehlen stehen in saetze.tsv; hier steht, was vom Zusammenhang abhängt."""
+import json
+import re
+import threading
+import time
+from types import SimpleNamespace as N
+
+import pytest
+
+import attrappen as at
+from dirigent import hirn, konfig, ohnemodi, weiche
+from dirigent.ablaeufe import Ablaeufe
+from dirigent.absicht import fragt_weiter, wechsel, zeigen_oder_tun
+from dirigent.gelernt import Wiederholt, gemeint
+from dirigent.gewohnheiten import Gewohnheiten
+from dirigent.hier import ARTEN, saetze
+from dirigent.ordner import Ordner
+from dirigent.pfoertner import Lage
+from dirigent.texte import TEXTE, T
+from dirigent.unterlagen import Unterlagen, passt
+from test_alltag import antwort, bau, blasen, fertig, karten, sagen  # noqa: F401
+from test_alltag import bau as bau_alltag  # noqa: F401  die Vorrichtung unter dem Namen, den test_ein_weg erwartet
+from test_ein_weg import Regie, weg, zu_ende  # noqa: F401
+from test_folge import Welt, k
+from test_pruefung_v7 import bis
+
+
+@pytest.fixture
+def morph(bau, tmp_path):  # noqa: F811
+    def neu(**kw):
+        d = bau(**kw)
+        d.k["ohr"]["weckwoerter"] = ["morph"]
+        d.ablaeufe = d.werkzeuge.ablaeufe = Ablaeufe(None)
+        d.gewohnheiten = d.werkzeuge.gewohnheiten = Gewohnheiten(None)
+        d.ordner = d.werkzeuge.ordner = Ordner(tmp_path / "daten")
+        d.k.werte["ordner"] = {"wurzeln": [str(tmp_path / "Uni")]}
+        d.umkreise = N(hat=lambda: False)
+        d.werkzeuge.selbst = d.ohnemodi
+        return d
+    return neu
+
+
+@pytest.fixture
+def uni(tmp_path):
+    for fach, seiten in {"Numerik": {"qr.md": "Die QR-Zerlegung zerlegt A in Q und R. Householder spiegelt Vektoren.", "lu.md": "Die LU-Zerlegung mit Pivotisierung."},
+                         "Alt/Numerik": {"alt.md": "Alte Serie."}, "Physik": {"dreh.md": "Der Drehimpuls bleibt erhalten."}}.items():
+        for name, text in seiten.items():
+            p = tmp_path / "Uni" / fach / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+    return tmp_path / "Uni"
+
+
+def nachricht(d, i=-1):
+    """Der ganze Text, den Claude mit diesem Auftrag bekam."""
+    return d.nachrichten[i]
+
+
+def hoere_mit(d):
+    d.nachrichten = []
+    stream = d.claude.stream
+
+    def mit(messages, **kw):
+        if len(messages) == 1:
+            d.nachrichten.append(messages[0]["content"][-1]["text"])
+        return stream(messages=messages, **kw)
+    d.claude.stream = mit
+    return d
+
+
+# -- Warum hast du das gemacht? ------------------------------------------------------------------------------------------------------
+def test_warum_sagt_was_er_tat_und_den_satz_dazu_ohne_claude(morph):
+    d = morph()
+    d.claude.antworten = [at.antwort(at.ruf("fenster", titel="Editor", platz="links")), antwort("OK")]
+    sagen(d, "Leg den Editor nach links und mach das andere daneben")
+    sagen(d, "Warum hast du das gemacht?")
+    assert len(d.claude.auftraege) == 1 and d.mund.gesagt[-1] == "Ich habe Editor nach links gelegt, weil Sie das wollten: «Leg den Editor nach links und mach das andere daneben»."
+    sagen(d, "Was hast du gemacht?")
+    assert len(d.claude.auftraege) == 1 and d.mund.gesagt[-1].startswith("Ich habe Editor nach links gelegt.")
+
+
+def test_warum_nennt_claudes_eigenen_grund_wenn_er_einen_schrieb(morph):
+    d = morph()
+    d.werkzeuge.taten.gedanke = lambda: "Ich schliesse zuerst den Hinweis, weil er den Knopf verdeckt."
+    d.claude.antworten = [at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("OK")]
+    sagen(d, "Such mir Flüge nach Seattle", "Warum hast du da draufgeklickt?")
+    assert "auf «Datei» geklickt. Mein Grund dafür: «Ich schliesse zuerst den Hinweis, weil er den Knopf verdeckt»." in d.mund.gesagt[-1]
+
+
+def test_der_grund_kommt_aus_dem_was_claude_gerade_schreibt():
+    """Der Anschluss im Hauptprogramm: Satzstrom sammelt je Antwort, was Claude vor dem Werkzeug schrieb, auf beiden Wegen (hirn, abo)."""
+    from dirigent.satzstrom import Satzstrom
+    from dirigent.taten import _GRUND
+    s = Satzstrom(lambda satz: None)
+    s.beginne(True)
+    s.nachricht()
+    s.stueck("Ich lege Word nach links, damit Sie beide sehen.")
+    s.aktion()
+    assert s._klar() == "Ich lege Word nach links, damit Sie beide sehen." and _GRUND.search(s._klar())
+    s.nachricht()
+    assert s._klar() == ""  # die nächste Antwort hat ihren eigenen Grund, oder keinen
+    assert not _GRUND.search("Ich schalte das Video um und gehe zu Word.") and _GRUND.search("Ich rolle nach unten, um den Knopf zu finden.")
+
+
+def test_ohne_grund_erfindet_er_keinen(morph):
+    d = morph()
+    d.werkzeuge.taten.gedanke = lambda: "Ich klicke auf Datei."  # eine Ansage, kein Grund
+    d.claude.antworten = [at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("OK")]
+    sagen(d, "Such mir Flüge nach Seattle", "Warum hast du das gemacht?")
+    assert "für Ihren Auftrag «Such mir Flüge nach Seattle»" in d.mund.gesagt[-1] and "nicht festgehalten" in d.mund.gesagt[-1]
+
+
+def test_hat_er_nur_geredet_oder_etwas_anderes_getan_antwortet_claude(morph):
+    d = morph()
+    sagen(d, "Erklär mir den Beweis", "Warum hast du das gemacht?")
+    assert d.claude.auftraege[-1] == "Warum hast du das gemacht?"
+    d.claude.antworten = [at.antwort(at.ruf("oeffne", name="word")), antwort("OK")]
+    sagen(d, "Öffne ein Dokument für den Brief", "Warum hast du Excel zugemacht?")
+    assert d.claude.auftraege[-1] == "Warum hast du Excel zugemacht?"
+
+
+def test_was_das_programm_selbst_tat(morph):
+    d = morph()
+    sagen(d, "Öffne Spotify", "Warum hast du das gemacht?")
+    assert d.claude.auftraege == [] and d.mund.gesagt[-1] == "Ich hatte «Öffne Spotify» verstanden und das gleich gemacht."
+
+
+def test_warum_hat_er_angehalten(morph):
+    d = morph()
+    d.claude.warte = threading.Event()
+    d.satz("Such mir Flüge", True)
+    assert bis(lambda: d.claude.auftraege)
+    d.satz("Stopp", True)
+    d.claude.warte.set()
+    fertig(d)
+    sagen(d, "Warum hast du aufgehört?")
+    assert "Sie sagten Stopp" in d.mund.gesagt[-1] and len(d.claude.auftraege) == 1
+
+
+def test_warum_mitten_in_der_arbeit_haelt_nichts_an(morph):
+    d = morph()
+    weiter = threading.Event()
+    d.claude.antworten = [at.antwort(at.ruf("oeffne", name="word")), antwort("OK")]
+    stream = d.claude.stream
+    d.claude.stream = lambda messages, **kw: (weiter.wait(5) if len(messages) > 1 else None, stream(messages=messages, **kw))[1]
+    d.satz("Schreib den Brief in Word", True)
+    assert bis(lambda: d.werkzeuge.taten.letzte())
+    d.satz("Warum machst du das gerade?", True)
+    assert "word geöffnet, weil Sie das wollten" in d.mund.gesagt[-1] and d.beschaeftigt() and not d.alltag.vorgemerkt
+    weiter.set()
+    fertig(d)
+
+
+def test_getippter_text_wird_nie_vorgelesen_und_die_eingabe_bleibt_im_speicher(morph):
+    d = morph()
+    d.claude.antworten = [at.antwort(at.ruf("type", True, text="Liebe Anna, ich bin krank")), antwort("OK")]
+    sagen(d, "Schreib Anna, dass ich nicht komme", "Was hast du gemacht?")
+    assert "krank" not in d.mund.gesagt[-1] and "eingetippt" in d.mund.gesagt[-1]
+    t = d.werkzeuge.taten.letzte()
+    assert t.daten["text"].endswith("krank") and "krank" not in json.dumps(d.protokoll.zeilen, default=str)
+
+
+def test_die_eine_stelle_fuer_alle(morph):
+    """Plan ("Was machst du gerade?") und Wiederholen ("Nochmal wie vorhin") lesen hier."""
+    d = morph()
+    taten = d.werkzeuge.taten
+    d.claude.antworten = [at.antwort(at.ruf("oeffne", name="word"), at.ruf("key", True, text="ctrl+n")), antwort("OK")]
+    sagen(d, "Fang einen Brief an", "Wie spät ist es in Seattle?")
+    satz, was = taten.letzter_auftrag()
+    assert satz == "Fang einen Brief an" and [t.name for t in was] == ["oeffne", "key"] and taten.im_auftrag() == [] and taten.letzte() is None
+    assert d.werkzeuge.getan == [] and len(d.werkzeuge.getan_zuletzt) == 2 and taten.beschreibe(was[0]) == "word geöffnet"
+    taten.ziel("button", "chrome.exe")
+    d.werkzeuge._merke_getan("klick", {"was": "Senden", "art": "left_click"}, "")
+    assert (taten.letzte().ding, taten.letzte().typ, taten.letzte().vorn) == ("Senden", "button", "chrome.exe")
+    d.werkzeuge._merke_getan("left_click", {}, "OK: edit 'Betreff'")
+    assert (taten.letzte().ding, taten.letzte().typ, taten.letzte().vorn) == ("Betreff", "edit", "")
+
+
+# -- Was Claude bei jedem Satz über Morph weiss -------------------------------------------------------------------------------------------
+def test_claude_weiss_was_eingestellt_ist_und_was_eben_geschah_in_hoechstens_zwei_zeilen(morph):
+    d = hoere_mit(morph())
+    d.claude.antworten = [at.antwort(at.ruf("oeffne", name="word")), antwort("OK")]
+    sagen(d, "Fang einen Brief an")
+    assert "Eingestellt:" not in nachricht(d) and "Eben getan" not in nachricht(d)  # alles wie vorgegeben: keine Zeile
+    d.k.werte.setdefault("dauer", {})["immer"] = True
+    d.weg = "abo"
+    for stand, soll in (({"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.4}}}, False), ({"status": "allowed_warning", "unifiedWindows": {"five_hour": {"utilization": 0.3}, "seven_day": {"utilization": 0.91}}}, True)):
+        d.abo_stand = stand
+        zeilen = d.ohnemodi.text().split("\n")
+        assert len(zeilen) == 2 and "Persistent-Modus an" in zeilen[0] and ("91 %" in zeilen[0] or "91" in zeilen[0]) is soll and zeilen[1] == "Eben getan: word geöffnet."
+    d.weg, d.k.werte["dauer"]["immer"] = "api", False
+    sagen(d, "Und jetzt die Anrede")
+    assert "Eben getan: word geöffnet." in nachricht(d)
+
+
+# -- Was kannst du hier? ---------------------------------------------------------------------------------------------------------------------
+def test_was_kannst_du_hier_passt_zum_fenster_und_zu_dem_was_er_gelernt_hat(morph, uni):
+    d = morph()
+    d.haende.vorn = Lage("winword.exe", "Physik Bericht.docx - Word")
+    sagen(d, "Was kannst du hier?")
+    assert d.claude.auftraege == [] and d.mund.gesagt[-1].startswith("In Word zum Beispiel «Verbessere den markierten Absatz»") and d.mund.gesagt[-1].count("«") == 3
+    d.ablaeufe.setze("Bericht abgeben", schritte=["In Word als PDF speichern", "hochladen"])
+    d.ohnemodi.unterlagen.merke("Physik", uni / "Physik")
+    sagen(d, "Was kannst du hier?")
+    assert "«Bericht abgeben wie immer»" in d.mund.gesagt[-1] and "Physik-Unterlagen" in d.mund.gesagt[-1] and d.mund.gesagt[-1].count("«") == 3
+
+
+def test_unbekanntes_programm_geht_an_claude_ein_gesperrtes_nie(morph):
+    d = morph()
+    d.haende.vorn = Lage("irgendwas.exe", "Irgendwas")
+    sagen(d, "Was kannst du hier?")
+    assert d.claude.auftraege == ["Was kannst du hier?"]
+    d.haende.vorn = Lage("chrome.exe", "PostFinance - Google Chrome")
+    sagen(d, "Was kannst du hier?")
+    assert len(d.claude.auftraege) == 1 and "gesperrt" in d.mund.gesagt[-1]
+
+
+@pytest.mark.parametrize("sprache", [0, 1])
+def test_jeder_vorschlag_laesst_sich_so_sagen(sprache):
+    for art in {a[0] for a in ARTEN}:
+        name, *liste = TEXTE[f"hier.{art}"][sprache].split("|")
+        assert name and len(liste) == 3, art
+        for satz in liste:
+            assert weiche.verstehe(satz).art in ("frei", "ordner", "sofort"), (art, satz)  # ein Auftrag an Claude, oder "Lies diesen Ordner"
+    assert saetze("chrome.exe", "Eigenwerte - YouTube - Google Chrome")[0] == "YouTube" and saetze("explorer.exe", "")[1] == []
+
+
+# -- Unterlagen --------------------------------------------------------------------------------------------------------------------------------
+FRAGE = "Was steht in meinen Numerik-Unterlagen zur QR-Zerlegung?"
+
+
+def test_beim_ersten_mal_fragt_er_nach_dem_ordner_und_das_ja_braucht_die_taste(morph, uni):
+    d = hoere_mit(morph())
+    sagen(d, FRAGE)
+    assert d.claude.auftraege == [] and "Meinen Sie den Ordner «Numerik» in «Uni»?" in d.mund.gesagt[-1] and not d.ordner.an_ist
+    sagen(d, "Morph, ja", taste=False)
+    assert d.claude.auftraege == [] and not d.ordner.an_ist and "Sprechtaste" in d.mund.gesagt[-1]
+    sagen(d, "Ja")
+    assert d.claude.auftraege == [FRAGE] and d.ordner.name == "Numerik"
+    t = nachricht(d)
+    assert "UNTERLAGEN des Nutzers: Ordner 'Numerik'" in t and "[qr.md, Seite 1]" in t and "Householder" in t  # schon nachgeschlagen: Claude kann in seiner ersten Antwort Datei und Seite nennen
+
+
+def test_er_wartet_kurz_bis_alles_gelesen_ist_und_nie_lange(uni):
+    """Kam die falsche Datei zuerst, war deren Stelle schon ein Treffer, und die richtige fehlte (unter Last, 22.12.)."""
+    from dirigent import ordner
+    o = Ordner(None, lesen=lambda p: (time.sleep(0.15), ordner.lies(p))[1])
+    o.an(uni / "Numerik")
+    o.schlage_nach("QR-Zerlegung", 5.0)
+    assert o.vorab.index("[qr.md") < o.vorab.index("[lu.md") and o.fertig
+    o = Ordner(None, lesen=lambda p: (time.sleep(1.0), ordner.lies(p))[1])
+    o.an(uni / "Numerik")
+    t = time.monotonic()
+    o.schlage_nach("QR-Zerlegung", 0.1)
+    assert time.monotonic() - t < 0.8 and o.vorab == "" and "wird noch gelesen" in o.text()
+    o.halt()
+
+
+def test_danach_genuegt_der_satz_auch_ohne_taste(morph, uni):
+    d = hoere_mit(morph())
+    sagen(d, FRAGE, "Ja")
+    d.ordner.aus()
+    sagen(d, "Morph, was steht in meinen Numerik Unterlagen zur LU Zerlegung", taste=False)
+    assert len(d.claude.auftraege) == 2 and "[lu.md, Seite 1]" in nachricht(d)
+    assert not d.alltag.gesperrt(weiche.verstehe("Ordner-Modus Numerik")) and d.alltag.gesperrt(weiche.verstehe("Ordner-Modus Physik"))
+
+
+def test_er_bleibt_fuer_folgefragen_dabei_und_laesst_von_selbst_los(morph, uni):
+    d = hoere_mit(morph())
+    sagen(d, FRAGE, "Ja", "Und warum?")
+    assert "UNTERLAGEN" in nachricht(d) and "[qr.md, Seite 1]" in nachricht(d)
+    sagen(d, "Was macht Householder genau?")
+    assert "[qr.md, Seite 1]" in nachricht(d)
+    sagen(d, "Schreib Tim, dass ich später komme")
+    assert "UNTERLAGEN" not in nachricht(d) and "qr.md" not in nachricht(d) and d.ordner.an_ist  # ein Auftrag dazwischen erfährt nichts davon
+    sagen(d, "Was ist die LU-Zerlegung?")
+    assert "[lu.md, Seite 1]" in nachricht(d)
+    sagen(d, "Such mir Flüge nach Seattle", "Bestell mir eine Pizza", "Wie wird das Wetter morgen?")
+    assert not d.ordner.an_ist and "UNTERLAGEN" not in nachricht(d)
+    assert not any("Modus" in g or "ausschalten" in g for g in d.mund.gesagt)
+
+
+def test_wer_ordner_modus_sagt_bekommt_ihn_wie_immer(morph, uni):
+    d = hoere_mit(morph())
+    d._ordner_befehl("an", "Physik")
+    sagen(d, "Such mir Flüge nach Seattle", "Bestell mir eine Pizza", "Wie wird das Wetter?", "Und morgen?")
+    assert d.ordner.an_ist and "UNTERLAGEN" in nachricht(d) and d.ohnemodi.unterlagen.kennt("Physik")
+    d._ordner_befehl("aus", "")
+    d.ohnemodi.unterlagen.merke("Numerik", uni / "Alt" / "Numerik")
+    d._ordner_befehl("an", "Numerik")  # ohne Taste geht nur der bestätigte, nie ein gleichnamiger, der näher liegt
+    assert d.ordner.pfad == uni / "Alt" / "Numerik"
+    d._ordner_befehl("aus", "")
+    sagen(d, "Was ist der Drehimpuls?")
+    assert "UNTERLAGEN" not in nachricht(d)
+
+
+def test_ein_nein_fragt_nach_dem_naechsten_und_mit_namen_nach_diesem(morph, uni):
+    d = morph()
+    sagen(d, FRAGE, "Nein")
+    erste, zweite = (g for g in d.mund.gesagt if g.startswith("Meinen Sie"))
+    assert "in «Uni»" in erste and "in «Alt»" in zweite
+    sagen(d, "Nein")
+    assert "Öffnen Sie den Ordner im Explorer" in d.mund.gesagt[-1] and d.claude.auftraege == []
+    sagen(d, FRAGE, "Nein, ich meinte Physik")
+    assert "Ordner «Physik»" in d.mund.gesagt[-1]
+
+
+def test_ohne_passenden_ordner_bleibt_es_ein_gewoehnlicher_auftrag(morph, uni):
+    d = hoere_mit(morph())
+    sagen(d, "Was steht in den Unterlagen vom Zahnarzt?")
+    assert d.claude.auftraege == ["Was steht in den Unterlagen vom Zahnarzt?"]
+    sagen(d, "Was steht in meinen Chemie-Unterlagen zu Säuren?")
+    assert len(d.claude.auftraege) == 2 and "Einen Ordner 'Chemie' fand das Programm nicht" in nachricht(d)
+    sagen(d, "Und jetzt?")
+    assert "fand das Programm nicht" not in nachricht(d)
+
+
+def test_erklaer_mir_das_mit_meinem_skript(morph, uni):
+    d = hoere_mit(morph())
+    sagen(d, "Erklär mir das mit meinem Skript")
+    assert d.claude.auftraege == [] and "Zu welchem Fach?" in d.mund.gesagt[-1]
+    sagen(d, "Numerik")
+    assert "Meinen Sie den Ordner «Numerik»" in d.mund.gesagt[-1]
+    sagen(d, "Ja")
+    assert d.claude.auftraege == ["Erklär mir das mit meinem Skript"] and d.ordner.name == "Numerik"
+    d.ordner.aus()
+    sagen(d, "Erklär mir das mit meinem Skript")  # er kennt nur eines
+    assert len(d.claude.auftraege) == 2 and d.ordner.name == "Numerik"
+    d.ordner.aus()
+    d.ohnemodi.unterlagen.merke("Physik", uni / "Physik")
+    sagen(d, "Erklär mir das mit meinem Skript")
+    assert "Welche Unterlagen, «" in d.mund.gesagt[-1]
+    sagen(d, "Physik")
+    assert d.ordner.name == "Physik" and len(d.claude.auftraege) == 3
+
+
+def test_liegt_das_skript_offen_da_sieht_claude_hin_und_eine_andere_antwort_ist_ein_auftrag(morph, uni):
+    d = morph()
+    d.haende.vorn = Lage("acrobat.exe", "Kapitel 3.pdf - Adobe Acrobat")
+    sagen(d, "Erklär mir das mit meinem Skript")
+    assert d.claude.auftraege == ["Erklär mir das mit meinem Skript"]
+    d.haende.vorn = Lage("spotify.exe", "Spotify")
+    sagen(d, "Erklär mir das mit meinem Skript", "Schreib Tim eine Mail")
+    assert d.claude.auftraege[-1] == "Schreib Tim eine Mail"
+
+
+def test_lern_mit_meinen_unterlagen_antwortet_sofort(morph, uni):
+    d = morph()
+    d.ohnemodi.unterlagen.merke("Physik", uni / "Physik")
+    sagen(d, "Lern mit meinen Unterlagen zu Physik")
+    assert d.claude.auftraege == [] and d.mund.gesagt[-1] == "Ich habe «Physik» zur Hand. Womit fangen wir an?" and d.ordner.an_ist
+
+
+def test_stopp_beim_suchen_und_ein_chat_gibt_nie_einen_ordner_frei(morph, uni):
+    d = morph()
+    d.chat.vom_chat = True
+    assert d.ohnemodi.fest(weiche.verstehe(FRAGE)) is False and not d.ordner.an_ist and d.alltag.angebot is None
+
+
+def test_ein_getrenntes_netzlaufwerk_haelt_nichts_auf(morph, uni, monkeypatch):
+    """Befund von Carbon (22.12.): is_dir() auf einem getrennten Laufwerk dauert unter Windows bis zu einer Minute, und die Sperre war dabei zu."""
+    u, echt, gefragt = Unterlagen(), type(uni).is_dir, []
+    weg = uni.parent / "Netz" / "Chemie"
+
+    def langsam(p, *a, **kw):
+        gefragt.append(p)
+        if "Netz" in p.parts:
+            time.sleep(4)
+            return False
+        return echt(p, *a, **kw)
+    monkeypatch.setattr(type(uni), "is_dir", langsam)
+    u.merke("Chemie", weg)
+    u.merke("Physik", uni / "Physik")
+    t = time.monotonic()
+    assert u.namen() == ["Physik", "Chemie"] and u.kennt("Chemie") == weg and u.aus_titel("Chemie Serie 3.pdf") == weg and not gefragt  # Nachsehen im Speicher fragt nie die Platte
+    assert u.erreichbar(uni / "Physik") is True and u.erreichbar(uni / "Fehlt") is False and u.erreichbar(weg, 0.2) is None
+    assert u.erreichbar(weg, 0.2) is None and gefragt.count(weg) == 1  # solange die erste Frage hängt, stellt er keine zweite
+    faden = threading.Thread(target=lambda: u.erreichbar(weg.parent, 3.0), daemon=True)
+    faden.start()
+    time.sleep(0.05)
+    u.merke("Numerik", uni / "Numerik")
+    assert u.kennt("Numerik") and time.monotonic() - t < 1.5  # die Sperre ist dabei frei
+    d = hoere_mit(morph())
+    d.ohnemodi.unterlagen = u
+    t = time.monotonic()
+    sagen(d, "Was steht in meinen Chemie-Unterlagen zu Säuren?")
+    assert time.monotonic() - t < 3 and "antwortet gerade nicht" in nachricht(d) and not d.ordner.an_ist and u.kennt("Chemie")
+
+
+def test_viele_faeden_zugleich(uni):
+    u, fehler = Unterlagen(), []
+
+    def los(n):
+        try:
+            for i in range(150):
+                u.merke(f"Fach {n} {i}", uni / f"F{n}{i}")
+                u.namen(), u.kennt(f"Fach {n} {i}"), u.aus_titel("Fach"), u.kennt_ordner(uni), u.vergiss(f"Fach {n} {i}"), u.los("Such Flüge", False), u.benutzt("x")
+        except Exception as e:
+            fehler.append(repr(e))
+    faeden = [threading.Thread(target=los, args=(n,)) for n in range(6)]
+    [f.start() for f in faeden], [f.join() for f in faeden]
+    assert not fehler
+
+
+def test_ein_verschwundener_ordner_wird_neu_gesucht_nie_ein_anderer_ungefragt(morph, uni):
+    d = morph()
+    d.ohnemodi.unterlagen.merke("Physik", uni / "Alt" / "Physik")  # gibt es nicht mehr
+    d._ordner_befehl("an", "Physik")
+    assert not d.ordner.an_ist and "finde ich nicht" in d.mund.gesagt[-1]  # ohne Taste durfte er nur den bestätigten
+    sagen(d, "Was steht in meinen Physik-Unterlagen zum Drehimpuls?")
+    assert "Meinen Sie den Ordner «Physik» in «Uni»?" in d.mund.gesagt[-1] and not d.ordner.an_ist
+
+
+CODE, PDF = Lage("Code.exe", "sortieren.py - uebung - Visual Studio Code"), Lage("chrome.exe", "Kursportal - Google Chrome")
+
+
+@pytest.mark.parametrize("fenster, satz", [
+    (CODE, "Warum ist im Skript ein Fehler?"), (CODE, "Was macht mein Skript in Zeile 12?"), (CODE, "Was ist in meinem Skript falsch?"), (CODE, "Erklär mir die Funktion in meinem Script"), (Lage("WindowsTerminal.exe", "pwsh"), "Warum bricht es in meinem Skript ab?"),
+    (PDF, "Was macht die Funktion im Python-Skript?"), (PDF, "Warum ist im Skript ein Fehler?"), (PDF, "Such in Outlook Unterlagen von der Bank"), (PDF, "What does the loop in the script do?"), (PDF, "Was steht in den Unterlagen vom Zahnarzt?"),
+    (PDF, "Was ist in meinem Python Skript falsch?"), (PDF, "Finde den Fehler in meinem Bash Script")])
+def test_ein_programm_ist_kein_vorlesungsskript(morph, uni, monkeypatch, fenster, satz):
+    """Befund von Carbon (22.12.): Für einen Informatikstudenten heisst "Skript" beides. Das Fenster vorn und die Wörter entscheiden, und gesucht wird dann nichts."""
+    d = morph()
+    d.ohnemodi.unterlagen.merke("Physik", uni / "Physik")
+    monkeypatch.setattr(d.ohnemodi, "_suche", lambda name: pytest.fail(f"sucht auf der Platte nach {name}"))
+    d.haende.vorn = fenster
+    sagen(d, satz)
+    assert d.claude.auftraege == [satz] and not d.ordner.an_ist and d.alltag.angebot is None
+
+
+@pytest.mark.parametrize("fenster, satz", [
+    (CODE, "Was steht im Vorlesungsskript zum Drehimpuls?"), (CODE, "Was steht in meinem Skript im Kapitel 3 zum Drehimpuls?"), (CODE, "Was steht in meinen Physik-Unterlagen zum Drehimpuls?"), (PDF, "Was steht in meinem Skript zum Drehimpuls?"),
+    (PDF, "Was steht in den Unterlagen zu Physik?"), (PDF, "Erklär mir das mit dem Skript aus der Vorlesung Physik")])
+def test_mit_vorlesung_kapitel_oder_fach_sind_es_die_unterlagen(morph, uni, fenster, satz):
+    d = morph()
+    d.ohnemodi.unterlagen.merke("Physik", uni / "Physik")
+    d.haende.vorn = fenster
+    sagen(d, satz)
+    assert d.ordner.an_ist and d.ordner.name == "Physik" and d.claude.auftraege == [satz]
+
+
+def test_mit_offenem_ordner_meint_das_skript_ihn_aber_nicht_vor_dem_editor(morph, uni):
+    d = hoere_mit(morph())
+    d.ohnemodi.unterlagen.merke("Physik", uni / "Physik")
+    sagen(d, "Was steht in meinen Physik-Unterlagen zum Drehimpuls?", "Was steht im Skript dazu?")
+    assert "UNTERLAGEN" in nachricht(d)
+    d.haende.vorn = CODE
+    sagen(d, "Warum ist im Skript ein Fehler?")
+    assert "UNTERLAGEN" not in nachricht(d)
+
+
+def test_vergessen_heisst_wieder_fragen(morph, uni, tmp_path):
+    u = Unterlagen(tmp_path / "unterlagen.json")
+    u.merke("Numerik", uni / "Numerik")
+    neu = Unterlagen(tmp_path / "unterlagen.json")
+    assert neu.kennt("nume rik") is None and neu.kennt("Numerik") == uni / "Numerik" and neu.vergiss("Numerik") == "Numerik" and Unterlagen(tmp_path / "unterlagen.json").kennt("Numerik") is None
+    (tmp_path / "unterlagen.json").write_text("kaputt", encoding="utf-8")
+    assert Unterlagen(tmp_path / "unterlagen.json").alle == []
+    d = morph()
+    d.ohnemodi.unterlagen.merke("Numerik", uni / "Numerik")
+    d.satz("Vergiss den Ordner Numerik", True)
+    assert bis(lambda: any("vergessen" in g for g in d.mund.gesagt)) and d.ohnemodi.unterlagen.kennt("Numerik") is None
+
+
+def test_das_hauptwort_des_fachs_gehoert_dazu_ein_allerweltswort_neben_fremdem_nicht():
+    o, u = Ordner(None), Unterlagen()
+    o._aufnehmen("skript.md", ["Die Matrix und ihre Seite morgen"] * 20)
+    assert u.gehoert_dazu("Was ist eine Matrix?", o) and not u.gehoert_dazu("Wie wird das Wetter morgen in Bern?", o) and not u.gehoert_dazu("Mach die Matrix zu", o)
+
+
+def test_nur_wirklich_gleiche_namen(uni):
+    assert passt("Numerik", uni / "Numerik") and passt("Nume rik", uni / "Numerik") and passt("Analysis zwei", uni / "Analysis II") and not passt("Zahnarzt", uni / "Zahnrad") and not passt("Chemie", uni / "Physik")
+
+
+@pytest.mark.parametrize("satz, wie", [("Und warum?", "anschluss"), ("Noch ein Beispiel", "anschluss"), ("Was ist ein Eigenwert?", "frage"), ("Erklär mir den Beweis", "frage"), ("Can you explain that again", "frage"),
+                                       ("Schreib Tim eine Mail", ""), ("Öffne Spotify", ""), ("Bestell eine Pizza", ""), ("Ja", "")])
+def test_gehoert_der_satz_noch_dazu(satz, wie):
+    assert fragt_weiter(satz) == wie
+
+
+# -- Abläufe am Sinn -----------------------------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def gelernt():
+    a = Ablaeufe(None)
+    a.setze("Vorlesung ablegen", wofuer="die Folien der Vorlesung im Ordner des Fachs speichern", schritte=["Kursportal öffnen", "Folien herunterladen", "in den Ordner verschieben", "umbenennen"])
+    a.setze("Rechnung ablegen", wofuer="Rechnungen aus der Mail in den Ordner Steuern", schritte=["Outlook öffnen", "Anhang speichern"])
+    a.setze("Rechnung schicken", wofuer="Kunden die Rechnung mailen", schritte=["Word öffnen", "als PDF mailen"])
+    a.setze("Wochenbericht schreiben", schritte=["Word öffnen", "Text"])
+    a.setze("file an expense", schritte=["open outlook", "save the attachment"])
+    return a
+
+
+V, R, S, W, F = "vorlesung ablegen", "rechnung ablegen", "rechnung schicken", "wochenbericht schreiben", "file an expense"
+
+
+@pytest.mark.parametrize("satz, soll", [
+    ("Leg die Vorlesung ab wie immer", [V]), ("Leg bitte die Vorlesung von heute ab, wie immer", [V]), ("Lege Vorlesungen ab wie immer", [V]), ("Die Vorlesung wie immer bitte", [V]), ("Und jetzt noch die Vorlesung wie immer", [V]),
+    ("Mach die Vorlesung wie üblich", [V]), ("Kannst du die Vorlesung ablegen", [V]), ("Vorlesung ablegen", [V]), ("Leg die Rechnung ab", [R]), ("Die Rechnung ablegen wie immer", [R]), ("Leg die Rechnung für Oktober ab", []), ("Die Rechnung vom Zahnarzt ablegen wie immer", []),
+    ("Schick die Rechnung wie sonst auch", [S]), ("Schreib den Wochenbericht", [W]), ("Schreib den Wochenbericht wie letztes Mal", [W]), ("File the expense like always", [F]), ("File the expense as usual please", [F]),
+    ("Mach das wie letztes Mal mit der Rechnung", [R, S]), ("Mach die Rechnung wie immer", [R, S]),
+    ("Die Vorlesung war wie immer langweilig", []), ("Ist die Vorlesung wie letztes Mal im Audimax", []), ("Schreib Tim, er soll die Rechnung ablegen", []), ("Schreib Tim wie immer eine kurze Mail wegen der Rechnung", []),
+    ("Leg das Buch ab wie immer", []), ("Such die Rechnung vom Oktober", []), ("Öffne die Rechnung wie letztes Mal", []), ("Wie lege ich eine Rechnung ab", []), ("Ich muss noch die Rechnung ablegen", []), ("Leg die Rechnung nicht ab", []),
+    ("Erklär mir die Vorlesung wie immer mit einem Beispiel", []), ("Mach Musik an wie immer", []), ("Mach es wie immer", []), ("Mach das wie letztes Mal", []), ("Leg die Folien links hin wie immer", []), ("Schliess die Vorlesung", []),
+    ("Zeig mir die Vorlesung wie letztes Mal", []), ("Play the usual playlist", []), ("Stell die Vorlesung links und die Rechnung rechts", []), ("Druck die Rechnung aus", []), ("Lösch die Rechnung wie letztes Mal", []),
+    ("Leg die Vorlesung ab wie immer?", []), ("Send the file as usual", [])])
+def test_ein_ablauf_am_sinn(gelernt, satz, soll):
+    assert sorted(a["name"] for a in gemeint(gelernt.alle.values(), satz)) == sorted(soll)
+
+
+@pytest.mark.parametrize("satz", [
+    "Mach meine Mails auf wie immer", "Mach meine alten Mails auf wie immer", "Mach die Mails wie immer", "Öffne die alten Mails wie immer", "Mach die alten Mails wie immer", "Schau die alten Mails durch wie immer",
+    "Schick den Wochenbericht an Lea zur Kontrolle", "Schick den Wochenbericht wie immer an Lea", "Schick mir den Wochenbericht vom letzten Jahr", "Schick 3 Wochenberichte", "Druck den Wochenbericht wie immer",
+    "Mach den Wochenbericht auf wie immer", "Leg die Rechnung hin wie immer", "Leg die Rechnung auf den Drucker wie immer", "Leg die Rechnung ab und schick sie Tim", "Leg alle Rechnungen ab", "Leg die Rechnung vom Zahnarzt ab",
+    "Lösch die Rechnung wie immer", "Mach die Rechnung zu wie immer", "Open the old mails as usual"])
+def test_sagt_der_satz_mehr_oder_anderes_startet_kein_ablauf(satz):
+    """Befund von Carbon (22.12.): "Mach meine Mails auf wie immer" startete "Alte Mails löschen", und "an Lea zur Kontrolle" ging unter."""
+    a = Ablaeufe(None)
+    a.setze("Alte Mails löschen", wofuer="Mails vom letzten Monat in den Papierkorb", schritte=["Outlook öffnen", "Mails auswählen", "löschen"])
+    a.setze("Wochenbericht schicken", wofuer="jeden Freitag an die Chefin", schritte=["Word öffnen", "als PDF mailen"])
+    a.setze("Rechnung ablegen", schritte=["Outlook öffnen", "Anhang speichern"])
+    assert gemeint(a.alle.values(), satz) == []
+
+
+def test_was_der_ablauf_kennt_darf_im_satz_stehen():
+    a = Ablaeufe(None)
+    a.setze("Rechnung ablegen", wofuer="Rechnungen der Firma Swisscom", schritte=["Outlook öffnen", "in den Ordner Steuern"], angaben=["Monat"])
+    for satz in ("Leg die Rechnung für Oktober ab", "Leg die Rechnung von Swisscom ab wie immer", "Leg die Rechnung in den Ordner Steuern ab wie immer", "Führ die Rechnung aus wie immer", "Leg die Rechnung vom letzten Monat ab wie immer"):
+        assert [x["name"] for x in gemeint(a.alle.values(), satz)] == ["rechnung ablegen"], satz
+    a.setze("Alte Mails löschen", schritte=["Outlook öffnen", "löschen"])
+    for satz in ("Lösch die alten Mails wie immer", "Alte Mails löschen", "Lösch alte Mails"):
+        assert [x["name"] for x in gemeint(a.alle.values(), satz)] == ["alte mails löschen"], satz
+
+
+def test_ein_name_aus_einem_wort_braucht_ein_wort_dazu():
+    a = Ablaeufe(None)
+    a.setze("Backup", schritte=["Explorer öffnen"])
+    a.setze("Wochenbericht schicken", schritte=["Word öffnen"])
+    for satz in ("Mach ein Backup", "Starte das Backup", "Backup wie immer"):
+        assert [x["name"] for x in gemeint(a.alle.values(), satz)] == ["backup"], satz
+    for satz in ("Backup", "Öffne das Backup", "Mach das Backup auf", "Mach ein Backup von Fotos", "Schick mir den Wochenbericht wie immer", "Mach den Wochenbericht wie immer"):  # "Backup" kann eine Antwort sein, und Senden braucht sein Wort
+        assert gemeint(a.alle.values(), satz) == [], satz
+    assert gemeint(a.alle.values(), "Schick den Wochenbericht wie immer")
+
+
+def test_claude_erfaehrt_dass_es_den_ablauf_gibt_und_was_der_satz_dazu_sagt(morph):
+    d = hoere_mit(morph())
+    d.ablaeufe.setze("Wochenbericht schicken", wofuer="jeden Freitag an die Chefin", schritte=["Word öffnen", "als PDF mailen"])
+    sagen(d, "Schick den Wochenbericht an Lea zur Kontrolle")
+    assert d.claude.auftraege == ["Schick den Wochenbericht an Lea zur Kontrolle"] and d.ablaeufe.alle["wochenbericht schicken"]["gelaufen"] == 0
+    assert "Den Ablauf 'Wochenbericht schicken' hat das Programm nicht gestartet" in nachricht(d) and "lea" in nachricht(d).split("nicht gestartet")[1].lower()
+    sagen(d, "Wie wird das Wetter?")
+    assert "nicht gestartet" not in nachricht(d)
+
+
+def test_wie_immer_startet_den_ablauf_mit_plan_und_taste(morph, gelernt):
+    d = hoere_mit(morph())
+    d.ablaeufe = d.werkzeuge.ablaeufe = gelernt
+    d.claude.antworten = [antwort("Ich lege die Folien ab.")]
+    sagen(d, "Leg die Vorlesung ab wie immer")
+    assert d.mund.gesagt[0] == "Vorlesung ablegen, 4 Schritte." and "nichts ausführen" in nachricht(d) and "Dazu sagt der Nutzer: Leg die Vorlesung ab wie immer" in nachricht(d) and d.plan is not None
+    sagen(d, "Morph, mach", taste=False)
+    assert gelernt.alle[V]["gelaufen"] == 0
+    sagen(d, "Mach")
+    assert gelernt.alle[V]["gelaufen"] == 1 and "1. Kursportal öffnen" in nachricht(d)
+
+
+def test_passen_zwei_fragt_er_kurz(morph, gelernt):
+    d = hoere_mit(morph())
+    d.ablaeufe = d.werkzeuge.ablaeufe = gelernt
+    sagen(d, "Mach das wie letztes Mal mit der Rechnung")
+    assert d.claude.auftraege == [] and "Welchen Ablauf, «Rechnung ablegen» oder «Rechnung schicken»?" in d.mund.gesagt[-1]
+    sagen(d, "Ablegen")
+    assert "Rechnung ablegen, 2 Schritte." in d.mund.gesagt and "'Rechnung ablegen'" in nachricht(d)
+    sagen(d, "Mach das wie letztes Mal mit der Rechnung", "Die zweite")
+    assert "Rechnung schicken, 2 Schritte." in d.mund.gesagt
+    sagen(d, "Mach das wie letztes Mal mit der Rechnung", "Öffne Spotify")
+    assert d.apps.auf == ["spotify"]
+
+
+SCHRITTE = [at.ruf("oeffne", name="word"), at.ruf("left_click", True, coordinate=[5, 5]), at.ruf("key", True, text="ctrl+s")]
+
+
+def zweimal(d, eins="Hol die Serie vom Kursportal und leg sie zu Analysis", zwei="Hol die Serie von heute vom Kursportal und leg sie zu Analysis"):
+    for satz in (eins, zwei):
+        d.claude.antworten = [at.antwort(*SCHRITTE), antwort("Liegt dort.")]
+        sagen(d, satz)
+    return d
+
+
+def test_zweimal_gut_gelaufen_bietet_er_einmal_an(morph):
+    d = hoere_mit(zweimal(morph()))
+    assert sum("Soll ich mir den Weg merken" in g for g in d.mund.gesagt) == 1 and "Sprechtaste" in d.mund.gesagt[-1]
+    sagen(d, "Ja")
+    assert "als Ablauf (name:" in nachricht(d) and "Hol die Serie von heute" in nachricht(d) and "oeffne(name: word)" in nachricht(d)
+
+
+def test_ein_nein_gilt_und_gefragt_wird_nur_einmal(morph):
+    d = zweimal(morph())
+    n = len(d.claude.auftraege)
+    sagen(d, "Nein")
+    assert len(d.claude.auftraege) == n
+    zweimal(d)
+    assert sum("Soll ich mir den Weg merken" in g for g in d.mund.gesagt) == 1
+
+
+def test_nach_einer_korrektur_zaehlt_es_nicht_und_verschiedenes_nie(morph, tmp_path):
+    d = morph()
+    d.claude.antworten = [at.antwort(*SCHRITTE), antwort("Liegt dort.")]
+    sagen(d, "Hol die Serie vom Kursportal und leg sie zu Analysis", "Nein, ich meinte die von Physik")
+    d.claude.antworten = [at.antwort(*SCHRITTE), antwort("Liegt dort.")]
+    sagen(d, "Hol die Serie vom Kursportal und leg sie zu Analysis")
+    assert not any("merken" in g for g in d.mund.gesagt)
+    w = Wiederholt(tmp_path / "w.json")
+    folge = ["oeffne(name: word) OK", "left_click() OK: button 'Neu'", "key(text: ctrl+s) OK"]
+    assert not w.gelungen("Schreib einen Brief an Oma", folge) and not w.gelungen("Bestell zwei Bücher bei Orell", folge) and not w.gelungen("Schreib einen Brief an Oma", folge[:2])
+    assert Wiederholt(tmp_path / "w.json").gelungen("Schreib einen Brief an Oma", folge) and "oma" not in (tmp_path / "w.json").read_text().lower()
+
+
+# -- Zeigen oder tun ------------------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("satz, soll", [
+    *[(s, "zeigen") for s in ("Wo ändere ich die Auflösung?", "Wie geht das?", "Wie geht das in Word", "Wo muss ich klicken", "Zeig mir, wo ich klicken muss", "Zeig mir, wie das geht", "Zeig mir wie ich ein PDF exportiere",
+                              "Wo kann ich das einstellen?", "Wo finde ich die Einstellungen", "Wo schalte ich das Mikrofon in Teams aus", "Wie stelle ich in Word die Sprache um", "Wie ändere ich die Schriftgrösse", "Führ mich da durch",
+                              "Wo ist der Knopf zum Teilen", "Kannst du mir zeigen, wo ich das umstelle", "Where do I change the resolution?", "Show me how to export this as a PDF", "Show me how that is done", "Walk me through the setup",
+                              "Lass mich das machen, zeig nur", "lass mich das machen zeig mir nur wie", "Let me do it, just show me")],
+    *[(s, "tun") for s in ("Stell die Auflösung um", "Schalt den Dunkelmodus ein", "Kannst du die Auflösung umstellen", "Turn on dark mode", "Change the resolution", "Nein, mach du das", "Nein mach du das", "Nee mach du das bitte", "Mach du das", "Mach das für mich", "Do it for me")],
+    *[(s, "") for s in ("Wie geht es dir?", "Zeig mir, wie ein Triebwerk aufgebaut ist", "Zeig mir, wo die Schweiz liegt", "Zeig mir ein Video, wie man Brot backt", "Zeig mir den Weg zum Bahnhof", "Wo kann ich mein Velo abstellen",
+                        "Wo finde ich ein gutes Restaurant", "Wo stelle ich mein Auto ab", "Wo stelle ich das Sofa hin", "Wie ändere ich mein Leben", "Wie ändere ich in Python einen String", "Show me how a jet engine is built",
+                        "Zeig mir nur die Bilder von gestern", "Zeig mir nur wie viel das kostet", "Wo ist die Vorlesung heute", "Such mir Flüge", "Wie funktioniert ein Motor", "Wo ist der Hauptbahnhof", "Mach das nicht",
+                        "Zeig mir, wie das geht, und stell es dann um", "Wo ändere ich das und mach es gleich")]])
+def test_zeigen_oder_tun(satz, soll):
+    assert zeigen_oder_tun(satz) == soll
+
+
+def test_beide_wege_sagen_es_claude(tmp_path):
+    """Auf dem Abo-Weg baut abo.py die Nachricht, auf dem API-Weg hirn.py: Beide nehmen es aus werkzeuge.wissen_text."""
+    from dirigent.abo import AboHirn
+    from test_abo import bau as werkzeuge
+    w = werkzeuge()
+    a = AboHirn(w, konfig.lies(), w.protokoll, tmp_path, dienst=N(name="dirigent", ende=lambda: None))
+    w.fuehrung.gewollt = "zeigen"
+    assert "Nur zeigen, mit `fuehre`" in a._prompt("Wo ändere ich die Auflösung?")
+    w.fuehrung.gewollt = ""
+    assert "Zeigen oder tun" not in a._prompt("Such mir Flüge")
+
+
+def test_wie_geht_das_meint_an_der_tafel_vielleicht_den_stoff():
+    assert zeigen_oder_tun("Wie geht das?", an_der_tafel=True) == "" and zeigen_oder_tun("Wo ändere ich die Auflösung?", an_der_tafel=True) == "zeigen"
+
+
+def test_wo_aendere_ich_zeigt_nur_auch_wenn_claude_klicken_will(morph):
+    d = hoere_mit(morph())
+    d.claude.antworten = [at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("Oben rechts.")]
+    sagen(d, "Wo ändere ich die Auflösung?")
+    assert not d.haende.taten() and "macht der Nutzer alles selbst" in d.claude.zurueck and "Nur zeigen, mit `fuehre`" in nachricht(d)
+    d.claude.antworten = [at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("OK")]
+    sagen(d, "Stell die Auflösung um")
+    assert d.haende.taten() and "Er will, dass Sie es tun" in nachricht(d)
+    sagen(d, "Was ist 3 mal 4 in Worten")
+    assert "Zeigen oder tun" not in nachricht(d)
+
+
+def gefuehrt(d, *danach):
+    d.werkzeuge.neues_bild()
+    d.claude.antworten = [at.antwort(at.ruf("fuehre", satz="Hier auf Anzeige", x=100, y=50, x2=160, y2=80)), *danach]
+    d.satz("Wo ändere ich die Auflösung?", True)
+    assert bis(lambda: d.werkzeuge.fuehrung.wartet)
+    return d
+
+
+@pytest.mark.parametrize("satz", ["Nein, mach du das", "Nein mach du das"])
+def test_mach_du_das_macht_genau_diesen_schritt_sofort_und_beginnt_nicht_von_vorn(morph, satz):
+    d = gefuehrt(morph(), at.antwort(at.ruf("key", True, text="Return")), antwort("Ist umgestellt."))
+    d.satz(satz, True)
+    fertig(d)
+    assert sum(t[0] == "left_click" for t in d.haende.taten()) == 1
+    assert d.claude.auftraege == ["Wo ändere ich die Auflösung?"] and any(t[0] == "taste" for t in d.haende.taten()) and d.mund.gesagt[-1] == "Ist umgestellt."
+
+
+def test_der_uebernommene_schritt_geht_durch_den_pfoertner(morph):
+    d = morph()
+    d.haende.lage_bei = lambda x, y: Lage("chrome.exe", "Gmail", "Senden", "button")
+    gefuehrt(d, antwort("Gut."))
+    d.satz("Morph, mach du das", False)
+    assert bis(lambda: d.freigabe.offen) and not d.haende.taten()
+    d.satz("Nein", True)
+    fertig(d)
+    assert karten(d) and "sekunden" not in karten(d)[0] and not d.haende.taten()
+
+
+def test_ist_die_stelle_weg_klickt_er_nicht_blind(morph):
+    d = gefuehrt(morph(), antwort("Gut."))
+    d.werkzeuge.fuehrung.marken.form = lambda nummer: None
+    d.satz("Mach du das", True)
+    fertig(d)
+    assert not d.haende.taten() and "Beginnen Sie genau bei dem Schritt" in d.claude.zurueck
+
+
+def test_lass_mich_das_machen_mitten_in_der_arbeit(morph):
+    d = morph()
+    weiter = threading.Event()
+    d.claude.antworten = [at.antwort(at.ruf("oeffne", name="word")), at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), at.antwort(at.ruf("fuehre", satz="Hier", x=10, y=10, x2=60, y2=40)), antwort("Gut.")]
+    stream, n = d.claude.stream, []
+
+    def warte(messages, **kw):
+        n.append(1)
+        if len(n) == 2:
+            weiter.wait(5)
+        return stream(messages=messages, **kw)
+    d.claude.stream = warte
+    d.satz("Stell die Schrift in Word um", True)
+    assert bis(lambda: len(n) == 2)
+    d.satz("Lass mich das machen, zeig nur", True)
+    weiter.set()
+    assert bis(lambda: d.werkzeuge.fuehrung.wartet)
+    assert not any(t[0] == "left_click" for t in d.haende.taten()) and d.claude.auftraege == ["Stell die Schrift in Word um"]
+    d.satz("Das reicht", True)
+    fertig(d)
+
+
+def test_mach_du_das_auch_wenn_das_zeigen_schon_vorbei_ist(morph):
+    d = hoere_mit(morph())
+    gefuehrt(d, antwort("Dort stellen Sie es ein."))
+    d.satz("Das reicht", True)
+    fertig(d)
+    sagen(d, "Nein, mach du das")
+    assert "Er will, dass Sie es tun" in nachricht(d) and "«Hier auf Anzeige» Meint er das, machen Sie genau dort weiter." in nachricht(d)
+    sagen(d, "Stell die Lautstärke höher um")
+    sagen(d, "Such mir Flüge", "Schalt den Dunkelmodus ein")
+    assert "Hier auf Anzeige" not in nachricht(d)
+
+
+def test_ein_gewoehnliches_nein_beginnt_weiter_neu():
+    assert wechsel("Nein, die andere") == "" and wechsel("Nein, ich meinte Tim") == "" and wechsel("Das mache ich selbst") == ""
+
+
+# -- Aufnehmen, weniger reden, die App ----------------------------------------------------------------------------------------------------------------
+def test_ich_nehme_jetzt_auf_schaltet_gleich_um_mit_derselben_stufe(morph):
+    d = morph()
+    sagen(d, "Ich nehme jetzt auf")
+    assert d.k.werte["buehne"]["videomodus"] is True and d.mund.stumm and "Modus" not in d.mund.gesagt[-1]
+    sagen(d, "Aufnahme fertig")
+    assert d.k.werte["buehne"]["videomodus"] is False and not d.mund.stumm
+    sagen(d, "Morph, ich nehme jetzt auf", taste=False)
+    assert d.k.werte["buehne"]["videomodus"] is False and "Soll ich das tun?" in d.mund.gesagt[-1]
+
+
+def test_red_nicht_so_viel_gilt_fuer_alles_weitere_und_laesst_sich_zuruecknehmen(morph):
+    d = hoere_mit(morph())
+    sagen(d, "Red nicht so viel", "Such mir Flüge")
+    assert d.mund.gesagt[0] == "Gut, ich fasse mich kürzer." and "- Wenig reden" in nachricht(d) and len(d.gewohnheiten.alle) == 1
+    sagen(d, "Red nicht so viel", "Red wieder normal", "Such mir Flüge")
+    assert "Wenig reden" not in nachricht(d) and d.gewohnheiten.alle == []
+
+
+def test_neustart_und_protokoll_gehen_an_die_app(morph, monkeypatch, capsys):
+    from dirigent import __main__ as haupt
+    from dirigent import app
+    d = morph()
+    d.beendet = []
+    d.beenden = d.beendet.append
+    monkeypatch.delenv("DIRIGENT_APP_PID", raising=False)
+    sagen(d, "Starte dich neu")
+    assert d.beendet == [] and "App in der Taskleiste" in d.mund.gesagt[-1]  # sonst wäre er einfach aus
+    monkeypatch.setenv("DIRIGENT_APP_PID", "4711")
+    sagen(d, "Zeig mir dein Protokoll", "Starte dich neu")
+    assert app.APP_RUF + "protokoll" in capsys.readouterr().out and d.beendet == ["neustart"] and d.claude.auftraege == []
+    sagen(d, "Morph, starte dich neu", taste=False)
+    assert d.beendet == ["neustart"] and "Soll ich das tun?" in d.mund.gesagt[-1]
+    assert app.EXIT_NEU == haupt.EXIT_NEU == 14 and app.nach_ende(14, False, 5) == "neu" and app.nach_ende(14, True, 0) == "aus"
+    sagen(d, "Öffne das Protokoll", "Zeig mir das Protokoll")  # ohne "dein" meint es eines am Bildschirm
+    assert d.claude.auftraege == ["Öffne das Protokoll", "Zeig mir das Protokoll"]
+
+
+
+
+# -- Alles zusammen: Folgen und lange Aufträge (v9-plan), Nochmal (v9-lesen) und dies hier ------------------------------------------------------------
+@pytest.fixture
+def explorer(weg):  # noqa: F811
+    def neu():
+        welt = Welt(("button", "Alles auswählen"), ("listitem", "Foto 1"), ("menuitem", "Umbenennen"))
+        d = weg(welt)
+        d.werkzeuge.selbst, d.werkzeuge.taten.gedanke = d.ohnemodi, lambda: d.strom._klar()  # wie in Dirigent.__init__
+        d.ablaeufe = d.werkzeuge.ablaeufe = Ablaeufe(None)
+        return d, welt
+    return neu
+
+
+UMBENENNEN = [k("Alles auswählen"), {"tu": "doppelklick", "was": "Foto 1"}, k("Umbenennen")]
+
+
+def benennt_um(d, grund=""):
+    r = Regie(d)
+    d.satz("Benenn die Fotos um", True, nr=1)
+    r.nimmt()
+    if grund:
+        r.c.antwortet(("folge", {}), text=grund)
+        bis(lambda: grund.rstrip(".") in d.strom._klar())
+        text = r.h.dienst.rufe("folge", {"schritte": UMBENENNEN}, r.c.p.kennung)
+        assert "OK" in str(text)
+    else:
+        assert r.tut("folge", schritte=UMBENENNEN).startswith("OK")
+    return r
+
+
+def test_benenn_die_fotos_um_was_machst_du_gerade_warum_und_nochmal(explorer):
+    d, welt = explorer()
+    r = benennt_um(d)
+    d.satz("Was machst du gerade?", True)
+    assert "«Benenn die Fotos um»" in d.mund.gesagt[-1] and d.beschaeftigt() and not d.alltag.vorgemerkt
+    d.satz("Warum hast du das gemacht?", True)  # mitten in der Arbeit, sofort, und die Arbeit läuft weiter
+    assert "auf «Umbenennen» geklickt, für Ihren Auftrag «Benenn die Fotos um»" in d.mund.gesagt[-1] and "nicht festgehalten" in d.mund.gesagt[-1] and d.beschaeftigt()
+    r.schliesst("OK")
+    zu_ende(d)
+    d.satz("Was hast du gemacht?", True)
+    assert "auf «Alles auswählen» geklickt, doppelt auf «Foto 1» geklickt und auf «Umbenennen» geklickt" in d.mund.gesagt[-1]
+    assert [t.name for t in d.werkzeuge.taten.letzter_auftrag()[1]] == ["left_click", "double_click", "left_click"]
+    n = len([p for p in d.abo.prozesse if p.geschickt.is_set()])
+    d.satz("Mach das nochmal", True)
+    zu_ende(d)
+    assert welt.geklickt() == ["Alles auswählen", "Foto 1", "Umbenennen"] * 2 and len([p for p in d.abo.prozesse if p.geschickt.is_set()]) == n  # ohne Claude abgespielt
+    d.satz("Warum hast du das gemacht?", True)
+    assert "auf «Umbenennen» geklickt" in d.mund.gesagt[-1] and not d.beschaeftigt()
+
+
+def test_der_grund_aus_claudes_satz_vor_einer_folge(explorer):
+    d, _ = explorer()
+    d.mund.__class__ = type("Hoerbar", (type(d.mund),), {"zeigt_mit": True, "sage": lambda m, t, zeige=None: m.gesagt.append(t)})  # nur mit Stimme sammelt der Strom mit
+    r = benennt_um(d, "Ich wähle zuerst alle aus, damit der Explorer sie in einem Zug umbenennt.")
+    r.schliesst("OK")
+    zu_ende(d)
+    d.satz("Warum hast du das gemacht?", True)
+    assert "Mein Grund dafür: «Ich wähle zuerst alle aus, damit der Explorer sie in einem Zug umbenennt»." in d.mund.gesagt[-1]
+
+
+def test_ein_ablauf_geht_dem_nochmal_vor(explorer):
+    """"Wie letztes Mal" meint den gelernten Ablauf, wenn einer so heisst, sonst den letzten Auftrag."""
+    d, _ = explorer()
+    benennt_um(d).schliesst("OK")
+    zu_ende(d)
+    d.ablaeufe.setze("Rechnung ablegen", schritte=["Outlook öffnen", "Anhang speichern"])
+    b = d.ohnemodi.deute(weiche.verstehe("Mach das wie letztes Mal mit der Rechnung"), "Mach das wie letztes Mal mit der Rechnung")
+    assert (b.art, b.teile[1]) == ("ablauf", "rechnung ablegen")
+    assert d.ohnemodi.deute(weiche.verstehe("Mach das wie letztes Mal"), "Mach das wie letztes Mal").art == "frei" and "Benenn die Fotos um" in d.nochmal.sinn("Mach das wie letztes Mal")
+
+
+# -- Der gewöhnliche Weg ---------------------------------------------------------------------------------------------------------------------------------
+def test_ein_gewoehnlicher_auftrag_bekommt_nichts_dazu_und_wird_nicht_langsamer(morph):
+    d = hoere_mit(morph())
+    sagen(d, "Such mir Flüge nach Seattle")
+    assert d.werkzeuge.wissen_text() == "" and "Zeigen oder tun" not in nachricht(d) and "UNTERLAGEN" not in nachricht(d)
+    t = time.perf_counter()
+    for _ in range(100):
+        d.ohnemodi.deute(weiche.Befehl("frei", "Such mir Flüge nach Seattle"), "Such mir Flüge nach Seattle")
+        d.ohnemodi.vor_auftrag("Such mir Flüge nach Seattle")
+    assert (time.perf_counter() - t) / 100 < 0.01
+
+
+def test_die_anweisung_an_claude_ist_kuerzer_als_vorher():
+    assert len(hirn.SYSTEM) < 11000  # vorher 11606 Zeichen; sie geht mit jedem Auftrag mit
+    assert "Persistent-Modus" not in hirn.SYSTEM and "Ordner-Modus" not in hirn.SYSTEM
+
+
+def test_neue_saetze_nennen_keinen_modus():
+    for schluessel, paar in TEXTE.items():
+        if schluessel.startswith(("grund.", "hier.", "unterlagen.", "merken.", "knapp.", "eigene.", "ordner.", "video.an", "video.aus", "video.stumm", "video.jetzt")) and schluessel != "video.aus_offen":
+            assert not any(re.search(r"modus|\bmode\b", satz, re.I) for satz in paar) or schluessel == "hier.einstellungen", schluessel  # dort heisst es in Windows so: Dunkelmodus
+    assert konfig and ohnemodi and T

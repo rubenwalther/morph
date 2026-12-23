@@ -8,7 +8,7 @@ from pathlib import Path
 from .texte import TEXTE, T
 
 ZEIGEN = ("satz", "runde", "aufruf", "pfoertner", "fehler", "zusatz_weg", "api_fehler", "programmfehler", "notstopp", "freigabe_antwort",
-          "takt", "eingefuegt", "ignoriert", "tempo", "ende")
+          "takt", "eingefuegt", "ignoriert", "folge", "voraus", "eingabe", "tempo", "ende")
 RUBRIKEN = (("modell_s", "Warten auf Claude"), ("aktionen_s", "Aktionen"), ("bild_s", "Bildschirmfotos"), ("ruhe_s", "Warten auf Ruhe"),
             ("warten_s", "Warten auf Fenster und Seiten"), ("karte_s", "Ihre Karte"), ("rest_s", "Rest"))
 
@@ -83,8 +83,13 @@ def tempo_satz(z: dict) -> str:
         zusatz += T("kon.b.vorgewaermt")
     if z.get("weg") == "abo" and z.get("mit_bild"):
         zusatz += T("kon.b.mit_bild")
+    if z.get("voraus"):
+        zusatz += T("kon.b.voraus")
     if z.get("erstes_werkzeug"):
         zusatz += T("kon.b.erstes_werkzeug", name=z["erstes_werkzeug"])
+    if z.get("modell") and z.get("stufe"):
+        from .tempo import rang
+        zusatz += T("kon.b.stufe", modell=z["modell"], stufe=rang(z["stufe"]) + 1, grund=z.get("stufe_grund") or "?")
     return vorn_satz(z) + T("kon.b.zeit", s=f"{f('gesamt_s'):.1f}", teile=", ".join(teile), meist=rubrik(meist[0])) + zusatz
 
 
@@ -104,7 +109,7 @@ def tempo(teil: list[dict]) -> str:
 
 
 def messung(alle: list[dict]) -> str:
-    """`uv run dirigent bericht messung`: die Aufträge seit dem letzten "Stoppuhr an" (bis "Stoppuhr aus", wenn danach): Anzahl,
+    """`uv run morph bericht messung`: die Aufträge seit dem letzten "Stoppuhr an" (bis "Stoppuhr aus", wenn danach): Anzahl,
     wie viele fertig, Median vom Satzende bis zur ersten Aktion (bis_aktion_s, dieselbe Zahl wie auf der Stoppuhr) und Kosten
     je Auftrag. API: was das Programm bucht (usd). Abo: kein Geld, nur der Gegenwert, den Claude Code nennt (abo_kosten_usd:
     was es über die API gekostet hätte)."""
@@ -135,6 +140,11 @@ def messung(alle: list[dict]) -> str:
                         max=f"{max(werte):.2f}"))
     else:
         zeilen.append(T("kon.m.kein_wert"))
+    if versuche := [z for z in teil if z.get("ereignis") == "voraus"]:  # voraus.py: Lohnt es sich?
+        def median(mit: bool) -> str:
+            w = [float(t["bis_aktion_s"]) for t, _ in auftraege if t.get("bis_aktion_s") is not None and bool(t.get("voraus")) is mit]
+            return f"{statistics.median(w):.2f}" if w else "?"
+        zeilen.append(T("kon.m.voraus", genutzt=sum(z.get("ergebnis") == "genutzt" for z in versuche), n=len(versuche), mit=median(True), ohne=median(False)))
     api = [float(e.get("usd") or 0.0) for _, e in auftraege if e.get("weg") not in ("abo", "lokal")]
     abo = [float(e["abo_kosten_usd"]) for _, e in auftraege if e.get("weg") == "abo" and isinstance(e.get("abo_kosten_usd"), (int, float))]
     if api:

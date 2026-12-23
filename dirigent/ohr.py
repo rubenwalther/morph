@@ -23,6 +23,12 @@ FREI_MAX_S = 30.0  # ohne Taste wird ein Satz spätestens hier geschnitten (frü
 # entstand und danach nichts mehr zu hören war; sonst wird die Aufnahme wie bisher einmal ganz erkannt.
 PAUSE_S = 0.2  # so lange still nach Sprache: das bisher Gehörte erkennen (vielleicht ist der Satz fertig)
 FRUEH_S = 1.5  # dazu ein frühes Teilstück je Aufnahme, sobald so viel Ton da ist ("Stopp", "Morph" am Anfang)
+# Vorausdenken (voraus.py): Claude soll schon lesen, während der Nutzer spricht. Mit Taste genügt dafür seine Stimme, ohne Taste muss das Weckwort
+# erkannt sein: Dafür kommt das eine frühe Teilstück etwas früher (nur wenn gerade nichts läuft), nicht ein zusätzliches. Die Grafikkarte hat also
+# gleich viel zu tun, und "Stopp" während der Arbeit kommt so schnell wie bisher.
+VORAUS_S = 1.0
+VORAUS_TASTE_S = 0.6  # so lange gehalten, und so viele laute Blöcke darin: spricht wirklich jemand, oder schreibt er nur gross?
+VORAUS_LAUT = 10
 TAUB_S = 1.5  # so lange kein Block Ton (sonst alle 30 ms): Das Mikrofon hört gerade nichts, auch kein "Nein"
 WECK_S = 0.6  # arbeitet oder spricht er gerade: so oft hört er schon mitten im Satz nach, ob sein Name fiel
 WECK_FENSTER_S = 3.0  # ... und dafür in so viel des Letzten
@@ -177,14 +183,14 @@ def erkennungssprache(k: dict) -> str:
     return sprache({"ohr": k})
 
 
-def verschriftlichen(modell, ton, sprache: str, woerter: str) -> str:
+def verschriftlichen(modell, ton, sprache: str, woerter: str, **mehr) -> str:
     teile, _ = modell.transcribe(ton, language=sprache, beam_size=1, vad_filter=True, initial_prompt=woerter,
-                                 condition_on_previous_text=False, no_speech_threshold=0.5)
+                                 condition_on_previous_text=False, no_speech_threshold=0.5, **mehr)
     return " ".join(t.text.strip() for t in teile if t.no_speech_prob < 0.7).strip()
 
 
 def kurzname(geraet: str) -> str:
-    """'Mikrofon (2- Aukey-PC-LM1E Audi' wird 'Aukey-PC-LM1E'. Ohne die Nummer, die Windows beim Umstecken ändert."""
+    """'Mikrofon (2- Webcam-HD-20X1 Audi' wird 'Webcam-HD-20X1'. Ohne die Nummer, die Windows beim Umstecken ändert."""
     import re
     m = re.search(r"\(([^)]*)", geraet)
     innen = re.sub(r"^\d+-\s*", "", (m[1] if m else geraet)).strip()
@@ -193,13 +199,9 @@ def kurzname(geraet: str) -> str:
 
 
 def merke_mikrofon(datei: Path, name: str) -> bool:
-    """Schreibt das Mikrofon in einstellungen.toml, Kommentar bleibt. False, wenn die Zeile fehlt."""
-    import re
-    s = datei.read_text(encoding="utf-8")
-    neu, n = re.subn(r'(?m)^mikrofon = "[^"\n]*"', 'mikrofon = "' + re.sub(r'["\\\n]', "", name) + '"', s, count=1)
-    if n:
-        datei.write_text(neu, encoding="utf-8")
-    return bool(n)
+    """Schreibt das Mikrofon in einstellungen.toml, Kommentar bleibt."""
+    from .konfig import merke
+    return merke(datei, "ohr", "mikrofon", name)
 
 
 def auf_16k(block, rate: int):
@@ -234,6 +236,7 @@ class Ohr:
               "Word, Excel, File Explorer, stopwatch, video mode, notes, board, folder mode, persistent mode, workflow, effort, on, off.",
     }
     WOERTER = WOERTER_JE_SPRACHE["de"]
+    hoersprache = None  # vom Hauptprogramm, nur auf der Grafikkarte: erkennt ganze Sätze in der anderen Sprache (hoersprache.Hoersprache)
     laeuft_ab = staticmethod(lambda: False)  # vom Hauptprogramm: Zählt gerade ein Countdown? Dann muss er jedes "Nein" hören
     _zu = _gescheitert = _verwirf = False  # Mikrofon gerade geschlossen; es ging zuletzt nicht auf; die angefangene Aufnahme gilt nicht mehr
 
@@ -276,6 +279,8 @@ class Ohr:
         self._weck_job: dict | None = None  # ein Platz: das Letzte einer laufenden Aufnahme, in dem vielleicht sein Name fiel
         self.horcht = lambda: False  # vom Hauptprogramm: Könnte er dem Nutzer jetzt ins Wort fallen?
         self.gerufen = lambda text, nr, hall: False  # vom Hauptprogramm, aus dem Erkenner-Faden: True, wenn der Nutzer ihn darin anspricht
+        self.lohnt_frueh = lambda: False  # vom Hauptprogramm: Könnte Claude jetzt schon anfangen zu lesen?
+        self.beginnt = lambda nr: False  # vom Hauptprogramm, aus dem Ohr-Faden: Mit Taste spricht jemand. True: angekommen, nicht nochmals melden
         self._sperre = threading.Lock()
         self._wecker = threading.Event()  # weckt den Erkenner-Faden
         self.auf_cpu = False  # vom Hauptprogramm gesetzt; dann gelten CPU_ZU_LANGSAM_S und CPU_EIGEN_MAX_S
@@ -412,7 +417,7 @@ class Ohr:
                 if dauer >= 1.5 and spitze < 0.002:  # kurzes Antippen (Stimme unterbrechen) ist kein Fehler
                     self.hinweis(f"Taste {dauer:.1f} s gehalten, aber das Mikrofon lieferte nur Stille (Spitze {spitze:.4f}). "
                                  "Ist das Headset an, und dürfen Desktop-Apps ans Mikrofon (Windows-Einstellungen, Datenschutz "
-                                 "und Sicherheit, Mikrofon)? Prüfen: uv run dirigent pruefen mikrofon")
+                                 "und Sicherheit, Mikrofon)? Prüfen: uv run morph pruefen mikrofon")
                 elif dauer < TASTE_MAX_S:  # länger gehalten heisst: die Taste klemmt, kein Auftrag
                     if self._a is not None and (dauer >= TASTE_VOLL_S or self._a["hall_n"] and self._a["laut_n"] < REDET_BLOECKE):
                         self.lange.append(self._a["nr"])  # laut war es nur, solange er selbst sprach oder nachhallte: Sein "abschicken" ist kein Ja
@@ -465,7 +470,7 @@ class Ohr:
         self._nr += 1
         self.begonnen = {**{n: t for n, t in self.begonnen.items() if n > self._nr - 16}, self._nr: self._uhr()}  # neu statt geändert: Das Hauptprogramm liest mit
         self._a = {"nr": self._nr, "taste": mit_taste, "n": 0, "sprache_n": 0, "sprache_t": None, "still": 0.0, "job_n": -1,
-                   "job_pause": False, "ruhig": True, "frueh": False, "ganz": True, "laut_n": 0, "hall_n": 0, "weck_n": 0, "gerufen": False}
+                   "job_pause": False, "ruhig": True, "frueh": False, "ganz": True, "laut_n": 0, "hall_n": 0, "weck_n": 0, "gerufen": False, "voraus_n": VORAUS_TASTE_S * RATE}
 
     def _mit(self, stueck: list, block, laut: float, boden: float, eigen: bool) -> None:
         """Nach jedem Block einer Aufnahme: Stand nachführen und, wenn es Zeit ist, ein Teilstück bestellen. Nur ein Platz,
@@ -481,6 +486,12 @@ class Ohr:
             a["still"] += len(block) / RATE
         if laut > max(boden * 1.6, 0.003):  # strenger: auch Leises nach dem Teilstück verbietet das Übernehmen
             a["ruhig"] = False
+        if a["taste"] and a["voraus_n"] is not None and a["n"] >= a["voraus_n"] and a["laut_n"] >= VORAUS_LAUT:
+            try:
+                a["voraus_n"] = None if self.beginnt(a["nr"]) else a["n"] + 0.3 * RATE  # läuft gerade noch etwas: gleich nochmals fragen
+            except Exception as e:  # nie das Ohr aufhalten
+                a["voraus_n"] = None
+                self.fehler(e)
         if not self.mitschreiben or not a["ganz"] or a["n"] < TEIL_AB_S * RATE:
             return
         if not a["taste"] and not a["gerufen"] and a["n"] - a["weck_n"] >= WECK_S * RATE and a["sprache_n"] > a["weck_n"] and (a["hall_n"] or a["n"] < WECK_FENSTER_S * RATE) and self.horcht():
@@ -496,8 +507,16 @@ class Ohr:
                 self.pause(a["taste"], eigen, a["nr"])
             except Exception as e:  # nie das Ohr aufhalten
                 self.fehler(e)
-        elif not a["frueh"] and a["job_n"] < 0 and a["n"] >= FRUEH_S * RATE:
+        elif not a["frueh"] and a["job_n"] < 0 and (a["n"] >= FRUEH_S * RATE or a["n"] >= VORAUS_S * RATE and self._lohnt_frueh(a, eigen)):
             self._teil_bestellen(stueck, False, eigen)
+
+    def _lohnt_frueh(self, a: dict, eigen: bool) -> bool:
+        """Nie in einer Lücke: Wird daraus eine Pause, wartete deren Teilstück (und mit ihm das Satzende) sonst auf dieses."""
+        try:
+            return not a["taste"] and not eigen and a["still"] == 0.0 and bool(self.lohnt_frueh())
+        except Exception as e:
+            self.fehler(e)
+            return False
 
     def _teil_bestellen(self, stueck: list, pause: bool, eigen: bool) -> None:
         import numpy as np
@@ -619,11 +638,12 @@ class Ohr:
         sprache = sprache or erkennungssprache(self.k)
         return hoerwoerter(self.k, self.WOERTER_JE_SPRACHE.get(sprache, self.WOERTER_JE_SPRACHE["de"]))
 
-    def _verschriftlichen(self, ton) -> str:
-        """Ist die Grafikkarte voll, wäre er sonst taub, auch für "Stopp": dann ab jetzt auf dem Prozessor, derselbe Satz nochmals."""
+    def _verschriftlichen(self, ton, nur_eine: bool = False) -> str:
+        """nur_eine: sicher in der eingestellten Sprache (sein Name, in dem noch die eigene Stimme steckt). Ist die Grafikkarte voll, wäre er sonst taub, auch für "Stopp": dann ab jetzt auf dem Prozessor, derselbe Satz nochmals."""
         sp = erkennungssprache(self.k)
+        hoere = verschriftlichen if nur_eine or self.auf_cpu or self.hoersprache is None else self.hoersprache.verschriftlichen
         try:
-            return verschriftlichen(self.erkenner, ton, sp, self.woerter(sp))
+            return hoere(self.erkenner, ton, sp, self.woerter(sp))
         except Exception as e:
             if self.auf_cpu or not speicher_voll(e):
                 raise
@@ -641,7 +661,7 @@ class Ohr:
 
     def _weck_erkennen(self, job: dict) -> None:
         a = self._a
-        if (text := self._verschriftlichen(job["ton"])) and self.gerufen(text, job["nr"], job["hall"]) and a is not None and a["nr"] == job["nr"]:
+        if (text := self._verschriftlichen(job["ton"], nur_eine=True)) and self.gerufen(text, job["nr"], job["hall"]) and a is not None and a["nr"] == job["nr"]:
             a["gerufen"] = True
 
     def nimmt_auf(self, nr) -> bool:

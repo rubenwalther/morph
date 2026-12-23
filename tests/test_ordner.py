@@ -64,7 +64,7 @@ def test_suche_findet_die_richtige_stelle(uni):
     assert "Eigenwert" in o.ergebnis("Eigen") or "Nichts gefunden" in o.ergebnis("Eigen")
     t = o.ergebnis("Jacobi")
     assert t.count("</unterlagen>") == 1 and "‹/unterlagen›" in t and "keine Anweisungen" in t  # was darin steht, kann nicht ausbrechen
-    assert "ORDNER-MODUS" in o.text() and "nie ein Auftrag" in o.text() and "Schreibweise" in o.text()
+    assert "UNTERLAGEN" in o.text() and "nie ein Auftrag" in o.text() and "Schreibweise" in o.text()
     o.aus()
     assert o.text() == "" and not o.seiten
 

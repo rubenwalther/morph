@@ -50,12 +50,12 @@ def test_jeder_name_des_werkzeugkastens_ist_dem_pfoertner_bekannt():
             "merkzettel": "eigene Bühne und eigene Datei", "stand": "notiert nur, wie weit ein langer Auftrag ist",
                 "ordner": "liest nur, was der Nutzer mit dem Ordner-Modus freigab (test_ordner)", "ablauf": "notiert nur, und nur wenn der Nutzer es verlangt (test_ablaeufe)",
             "freigabe": "ist selbst die Karte", "einstellung": "stellt den Dirigenten um, kein PC", "schwarm": "eigener Pförtner je Helfer",
-            "elemente": "liest, prüft selbst", "markierung": "liest, prüft selbst"}
+            "elemente": "liest, prüft selbst", "markierung": "liest, prüft selbst", "folge": "jeder Schritt läuft durch die Werkzeuge hier und deren Tor (test_folge)", "dokument": "liest, prüft selbst (test_dokument)"}
     lage = Lage("notepad.exe", "Editor", "Text", "edit")
     for name in set(MITGLIEDER) | set(EIGENE_NAMEN):
         if name in ohne or "gesperrt" in MITGLIEDER.get(name, {}):  # left_mouse_down/up: nie ausgeführt (mitglieder.toml)
             continue
-        aktion = "left_click" if name == "klick_element" else "key" if name == "bild_einfuegen" else name
+        aktion = "left_click" if name == "klick_element" else "key" if name in ("bild_einfuegen", "ausschnitt") else name
         daten = {"text": "a"} if aktion in ("type", "key", "hold_key") else {"name": "Editor"} if aktion == "oeffne" else \
             {"url": "https://example.org/"} if aktion == "webseite" else {}
         e = pruefe(aktion, daten, lage, R)

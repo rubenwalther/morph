@@ -1,0 +1,221 @@
+"""Der ganze Text des vorderen Fensters, auch was weggerollt ist, für das Werkzeug `dokument` (dokument.py). NOCH NIE UNTER WINDOWS GELAUFEN.
+
+Windows gibt ihn über das Textmuster her (TextPattern, wie uia.terminal). Zu erwarten ist:
+- Word, Editor, Outlook (klassisch): alles, sofort. Terminals: alles, was sich dort hochrollen lässt.
+- Chrome, Edge, Brave, Firefox und Programme aus Webteilen (neues Outlook, Slack): die ganze Seite. Sie bauen ihren Baum erst auf, wenn jemand fragt, ein PDF
+  im Browser sogar Seite für Seite: Darum fragt er, bis nichts mehr dazukommt. Was eine Seite erst beim Rollen lädt, fehlt.
+- VS Code: oft nur die sichtbaren Zeilen. Google Docs und Spiele: nichts, dort ist der Text gemalt.
+Gibt es kein Textmuster, setzt er die Namen der einzelnen Textstellen zusammen ("baum").
+
+Was in Passwort- und Kartenfeldern steht, wird herausgeschnitten. Geht das nicht sicher, gibt es gar keinen Text.
+
+Läuft nur im eigenen Faden (dokument._neben): Ein Aufruf in ein fremdes Programm lässt sich nicht abbrechen.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+from . import uia
+from . import windows as w
+from .pfoertner import ADRESSFELD, Lage, geschuetzt, glatt
+
+TEXTMUSTER = 10014
+EDIT, KOMBI, STELLE, DOKUMENT = 50004, 50003, 50020, 50030  # UIA_..ControlTypeId
+TYP, NAME, NACHKOMMEN = 30003, 30005, 4  # UIA_ControlTypePropertyId, UIA_NamePropertyId, TreeScope_Descendants
+ANFANG, ENDE = 0, 1  # TextPatternRangeEndpoint
+MAX = 3_000_000  # Zeichen
+GEDULD_S, TAKT_S, LEER_S = 5.0, 0.25, 1.2  # so lange wächst eine Webseite höchstens; so oft sieht er nach; so lange wartet er, wenn noch gar nichts kam
+SICHT = "\ue000"  # steht im Text dort, wo das Sichtbare endet
+VERDECKT = "[verdecktes Feld]"
+
+
+class Unsicher(Exception):
+    """Ein Passwort- oder Kartenfeld, dessen Inhalt sich nicht sicher herausschneiden lässt."""
+
+
+@dataclass(frozen=True)
+class Fenstertext:
+    text: str = ""
+    wie: str = ""  # "muster" oder "baum"
+    adresse: str = ""  # was in der Adresszeile des Browsers steht
+    web: bool = False  # eine Webseite oder ein Programm daraus: Kommt sehr wenig, fehlt wohl der Rest
+    grund: str = ""  # "geschuetzt": kein Text wegen eines Passwort- oder Kartenfelds; "eigen": das eigene Fenster
+
+
+def _dienst():
+    from uiautomation.uiautomation import _AutomationClient
+    return _AutomationClient.instance().IUIAutomation
+
+
+def _alle(element, typ: int, hoechstens: int = 2000) -> list:
+    """Alle Nachkommen dieser Art. Windows sucht selbst (FindAll), das geht viel schneller, als jedes Element einzeln zu holen."""
+    funde = element.FindAll(NACHKOMMEN, _dienst().CreatePropertyCondition(TYP, typ))
+    if funde and funde.Length > hoechstens:
+        raise Unsicher("zu viele")
+    return [funde.GetElement(i) for i in range(funde.Length)] if funde else []
+
+
+def _geheime(element, ende: float) -> list:
+    """Die Passwort- und Kartenfelder darin."""
+    aus = []
+    for e in _alle(element, EDIT) + _alle(element, KOMBI):
+        if time.monotonic() > ende:
+            raise Unsicher("dauert zu lange")
+        if geschuetzt(Lage(element=e.CurrentName or "", typ="edit", passwort=bool(e.CurrentIsPassword))):
+            aus.append(e)
+    return aus
+
+
+def _bis(ganz, stueck, wo: int) -> int:
+    """So viele Zeichen stehen vor dem Anfang oder dem Ende dieses Stücks."""
+    davor = ganz.Clone()
+    davor.MoveEndpointByRange(ENDE, stueck, wo)
+    return len(davor.GetText(MAX))
+
+
+def _text_von(c, ende: float) -> str:
+    """Der ganze Text eines Elements, ohne Geheimes, mit SICHT am Ende des Sichtbaren."""
+    muster = c.GetPattern(TEXTMUSTER)
+    if not muster:
+        return ""
+    muster = getattr(muster, "pattern", muster)  # die Schnittstelle von Windows selbst: RangeFromChild ging in der Hülle nicht immer
+    ganz = muster.DocumentRange
+    text = ganz.GetText(MAX) or ""
+    if not text.strip():
+        return ""
+    weg = []
+    for e in _geheime(c.Element, ende):
+        try:
+            stueck = muster.RangeFromChild(e)
+            inhalt = stueck.GetText(MAX) or ""
+            ab = _bis(ganz, stueck, ANFANG) if inhalt.strip() else 0
+        except Exception:
+            raise Unsicher("Windows sagt nicht, wo das Feld steht") from None
+        if inhalt.strip():
+            if text[ab:ab + len(inhalt)] != inhalt:
+                raise Unsicher("das Feld steht nicht, wo Windows sagt")
+            weg.append((ab, ab + len(inhalt)))
+    try:
+        sicht = muster.GetVisibleRanges()
+        bis = _bis(ganz, sicht.GetElement(sicht.Length - 1), ENDE) if sicht and sicht.Length else 0
+    except Exception:  # nur ein Hinweis
+        bis = 0
+    text = text.replace(SICHT, " ")
+    if 0 < bis < len(text.rstrip()):
+        text = text[:bis] + SICHT + text[bis:]
+        weg = [(a + (a >= bis), e + (e > bis)) for a, e in weg]
+    for a, e in sorted(weg, reverse=True):
+        text = text[:a] + VERDECKT + (SICHT if SICHT in text[a:e] else "") + text[e:]
+    return text
+
+
+def _flaeche(c) -> int:
+    try:
+        r = c.BoundingRectangle
+        return max(r.right - r.left, 0) * max(r.bottom - r.top, 0)
+    except Exception:
+        return 0
+
+
+def _kandidaten(auto, wurzel) -> list:
+    """Wo der Text stehen kann: die Dokumente im Fenster, das grösste zuerst; ohne solche das Feld mit dem Cursor (auch ein Terminal)."""
+    aus = []
+    for e in _alle(wurzel.Element, DOKUMENT):
+        if not e.CurrentIsOffscreen:  # Tabs im Hintergrund
+            aus.append(auto.Control.CreateControlFromElement(e))
+    if aus:
+        return sorted(aus, key=_flaeche, reverse=True)[:12]
+    c = auto.GetFocusedControl()
+    for i in range(8):
+        if c is None:
+            break
+        if (i == 0 or uia._typ(c) in ("document", "edit")) and not geschuetzt(Lage(element=c.Name or "", typ="edit", passwort=uia._passwort(c))) and c.GetPattern(TEXTMUSTER):
+            return [c]
+        c = c.GetParentControl()
+    return []
+
+
+def _eng(text: str) -> str:
+    return "".join(text.split())
+
+
+def _baum(element, ende: float) -> str:
+    """Ohne Textmuster: die Namen aller Textstellen, in einem einzigen Aufruf geholt."""
+    if _geheime(element, ende):  # ob das Feld leer ist, lässt sich hier nicht sicher sagen
+        raise Unsicher("Passwort- oder Kartenfeld")
+    dienst = _dienst()
+    nur = dienst.CreateCacheRequest()
+    nur.AddProperty(NAME)
+    funde = element.FindAllBuildCache(NACHKOMMEN, dienst.CreatePropertyCondition(TYP, STELLE), nur)
+    aus: list[str] = []
+    for i in range(min(funde.Length if funde else 0, 20000)):
+        name = (funde.GetElement(i).CachedName or "").strip()
+        if name and (not aus or aus[-1] != name):
+            aus.append(name)
+    return "\n".join(aus)
+
+
+def _adresse(auto, wurzel, ende: float) -> str:
+    """Die Adresszeile des Browsers. Nie ein Feld in der Seite: Eine Seite könnte sonst selbst sagen, welche Datei offen ist."""
+    for e in _alle(wurzel.Element, EDIT)[:60]:
+        if time.monotonic() > ende:
+            return ""
+        if not ADRESSFELD.search(glatt(e.CurrentName or "")):
+            continue
+        c = feld = auto.Control.CreateControlFromElement(e)
+        while c is not None and uia._typ(c) != "document" and time.monotonic() < ende:
+            c = c.GetParentControl()
+        if c is None:
+            return uia._wert(feld)
+    return ""
+
+
+def _einmal(hwnd, ende: float) -> Fenstertext:
+    auto = uia._auto()
+    wurzel = auto.ControlFromHandle(hwnd)
+    if wurzel is None:
+        return Fenstertext()
+    texte: list[str] = []
+    web = False
+    try:
+        for c in _kandidaten(auto, wurzel):
+            try:
+                web = web or (c.FrameworkId or "") in ("Chrome", "Gecko")
+                text = _text_von(c, ende)
+            except Unsicher:
+                raise
+            except Exception:  # COM: Dieses Element antwortet nicht
+                continue
+            if text.strip() and not any(_eng(text.replace(SICHT, ""))[:400] in _eng(da.replace(SICHT, "")) for da in texte):  # ein Rahmen, dessen Text schon im äusseren steht
+                texte.append(text if SICHT not in "".join(texte) else text.replace(SICHT, ""))
+        text, wie = "\n\n".join(texte), "muster"
+        if not text.strip():
+            text, wie = _baum(wurzel.Element, ende), "baum"
+    except Unsicher:
+        return Fenstertext(grund="geschuetzt")
+    try:
+        adresse = _adresse(auto, wurzel, ende)
+    except Exception:
+        adresse = ""
+    return Fenstertext(text, wie if text.strip() else "", adresse, web)
+
+
+def lies(geduld_s: float = GEDULD_S) -> Fenstertext:
+    """Der Text des vorderen Fensters. Wirft nie; ging es nicht, ist er leer."""
+    hwnd = w.user32.GetForegroundWindow()
+    if hwnd in uia.EIGENE_HWNDS or uia._pid(hwnd) in uia.APP_PIDS | uia.EIGENE_PIDS:
+        return Fenstertext(grund="eigen")
+    start, da = time.monotonic(), Fenstertext()
+    while True:
+        try:
+            neu = _einmal(hwnd, start + geduld_s)
+        except Exception:
+            neu = Fenstertext()
+        if neu.grund:
+            return neu
+        gewachsen, leer = len(neu.text) > len(da.text), not (neu.text.strip() or da.text.strip())
+        da = neu if gewachsen or leer else da
+        if time.monotonic() - start > (LEER_S if leer else geduld_s) or not leer and not (neu.web and gewachsen):
+            return da
+        time.sleep(TAKT_S)

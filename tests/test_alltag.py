@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import hilfe, hirn, konfig, kosten, texte, weiche  # noqa: E402
+from dirigent import bewegung, hilfe, hirn, konfig, kosten, texte, weiche  # noqa: E402
 from dirigent.__main__ import Dirigent  # noqa: E402
 from dirigent.apps import Verzeichnis  # noqa: E402
 from dirigent.dauer import Dauerauftrag  # noqa: E402
@@ -107,7 +107,7 @@ def fertig(d, s=6):
     """Bis nichts mehr läuft, auch nichts Vorgemerktes."""
     ende, ruhig = time.monotonic() + s, 0
     while time.monotonic() < ende and ruhig < 4:
-        ruhig = 0 if d.beschaeftigt() or d.alltag.vorgemerkt else ruhig + 1
+        ruhig = 0 if d.beschaeftigt() or d.alltag.vorgemerkt or d.alltag._faden is not None else ruhig + 1  # der Faden holt es noch heraus: sonst rot, sobald der Rechner viel zu tun hat
         time.sleep(0.01)
     assert not d.beschaeftigt()
 
@@ -161,9 +161,9 @@ def test_danke_aus_einem_video_ist_kein_auftrag(bau):
 
 # -- 2. Fragen nach ihm selbst --------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("satz, sagt", [
-    ("Was kannst du alles?", "Programme öffnen"), ("What can you do?", "Programme öffnen"), ("Kannst du auch zuhören, ohne dass ich die Taste halte?", "«Hör immer zu»"),
+    ("Was kannst du alles?", "Programme öffnen"), ("What can you do?", "open programs"), ("Kannst du auch zuhören, ohne dass ich die Taste halte?", "«Hör immer zu»"),
     ("Kannst du immer zuhören?", "«Hör immer zu»"), ("Muss ich immer die Taste halten?", "«Hör immer zu»"), ("Wie stelle ich den Videomodus ein?", "«Videomodus an»"),
-    ("Was macht der Ordner-Modus?", "«Ordner-Modus Lineare Algebra»"), ("Wie schalte ich deine Stimme aus?", "«Stimme aus»"), ("Wie wechsle ich die Sprechtaste?", "uv run dirigent taste"),
+    ("Was macht der Ordner-Modus?", "«Was steht in meinen Unterlagen zu Eigenwerten»"), ("Wie schalte ich deine Stimme aus?", "«Stimme aus»"), ("Wie wechsle ich die Sprechtaste?", "uv run morph taste"),
     ("Warum fragst du immer?", "zeige ich es zuerst"), ("Hör auf zu fragen", "zeige ich es zuerst"), ("Welches Modell nutzt du gerade?", "Sonnet über die API"),
     ("Hörst du immer zu?", "Ich höre auf Morph"), ("Bist du noch da?", "ich bin da")])
 def test_fragen_nach_ihm_selbst(bau, satz, sagt):
@@ -294,7 +294,7 @@ def test_abbrechen_loescht_auch_vorgemerktes(bau, satz):
 
 @pytest.mark.parametrize("satz, pruefen", [
     ("Persistent-Modus aus", lambda d: not konfig.persistent(d.k)), ("Nur noch auf Morph", lambda d: not d.immer()), ("Wie viel Speicher ist frei?", lambda d: "8 GB frei." in d.mund.gesagt),
-    ("Wisch weg", lambda d: "Weggewischt" in blasen(d)), ("Bist du noch dran?", lambda d: "arbeite noch daran" in d.mund.gesagt[0])])
+    ("Wisch weg", lambda d: "Weggewischt" in blasen(d)), ("Bist du noch dran?", lambda d: "Ich arbeite an «" in d.mund.gesagt[0])])
 def test_harmloses_geht_auch_mitten_in_der_arbeit(bau, satz, pruefen):
     d = bau("immer")
     d.k.werte.setdefault("dauer", {})["immer"] = False
@@ -367,11 +367,11 @@ def test_angehaltener_langer_auftrag_geht_mit_weiter_weiter(bau):
     d = bau()
     d.dauer.stand.ziel, d.dauer.stand.offen = "Sortier die Downloads", ["Bilder"]
     d.hirn.verlauf = [(time.monotonic(), "Sortier die Downloads", "Angehalten")]
-    d.satz("Morph, mach weiter", False)
-    assert not d.claude.auftraege and "«ja»" in d.mund.gesagt[-1]  # auch hier nie über das Weckwort allein
-    d.satz("Mach weiter", True)
+    d.satz("Mach weiter", False)  # nicht an ihn gerichtet
+    assert not d.claude.auftraege
+    d.satz("Morph, mach weiter", False)  # wie "Bleib dran": auch ohne Taste, dann aber ohne deren Rechte
     fertig(d)
-    assert "LANGER AUFTRAG" in d.claude.auftraege[0]
+    assert d.claude.auftraege[0].startswith("Sortier die Downloads") and "Offen:\n- Bilder" in d.claude.auftraege[0] and d._auftrag_mit_taste is False
 
 
 # -- 6. Karten in eigenen Worten ------------------------------------------------------------------------------------------------
@@ -380,7 +380,7 @@ def karte(d, *saetze, taste=True, lage=SENDEN):
     d.haende.lage_bei = lambda x, y: lage
     d.werkzeuge.neues_bild()
     d.claude.antworten = [at.antwort(at.ruf("left_click", True, coordinate=[50, 50])), antwort("Gut.")]
-    d.satz("Schick die Mail an Tim", True)
+    d.satz("Schick die Mail ab", True)
     ende = time.monotonic() + 3
     while not d.freigabe.offen and time.monotonic() < ende:
         time.sleep(0.005)
@@ -522,7 +522,7 @@ def test_jeder_genannte_satz_geht_wirklich(sprache):
     for name, (arten, *_) in hilfe.THEMEN.items():
         satz = texte.T(f"hilfe.{name}")
         assert satz != f"hilfe.{name}" and (not arten or set(arten) & arten_von(saetze_in(satz))), name
-        fremd = {s for s in saetze_in(satz) if arten and weiche.verstehe(s, KENNT, ["morph"]).art not in arten}
+        fremd = {s for s in saetze_in(satz) if arten and weiche.verstehe(s, KENNT, ["morph"]).art not in arten and not (name == "raum" and bewegung.satz_dazu(s))}  # "Lass es laufen" gilt erst, wenn ein Modell dasteht (test_laufen.py)
         assert not fremd, (name, fremd)
     assert "frei" not in arten_von(texte.T("hilfe.liste").split("|"))
 
@@ -585,14 +585,14 @@ def test_im_modus_immer_gilt_ein_ja_ohne_taste_auch_nur_zwoelf_sekunden(bau):
     assert "opus" in sagen(d, "Ja").k["gehirn"]["modell"]
 
 
-def test_ein_ja_waehrend_der_arbeit_gilt_danach_ohne_zweite_frage(bau):
+def test_ein_ja_waehrend_der_arbeit_gilt_ohne_zweite_frage(bau):
     d = bau()
     d.claude.warte = threading.Event()
     d.satz("Such die Folien", True)
     d.satz("Wie stelle ich den Videomodus ein?", True)
     d.alltag.stimme_fertig()
     d.satz("Ja", False)
-    assert [(v[1], v[2]) for v in d.alltag.vorgemerkt] == [("Videomodus an", False)]
+    assert not d.alltag.vorgemerkt and d.k.werte["buehne"]["videomodus"] is True and d.beschaeftigt()  # der Videomodus gilt sofort, nicht erst nach dem Auftrag
     d.claude.warte.set()
     fertig(d)
     assert (d.k.werte.get("buehne") or {}).get("videomodus") is True and not any("Soll ich das tun?" in s for s in d.mund.gesagt)
@@ -600,12 +600,13 @@ def test_ein_ja_waehrend_der_arbeit_gilt_danach_ohne_zweite_frage(bau):
 
 @pytest.mark.parametrize("satz", ["Wie viel Kontingent habe ich noch?", "How much quota is left?"])
 def test_kontingent_ohne_claude_auch_waehrend_er_arbeitet(bau, satz):
+    en = satz.startswith("How")  # ein ganzer englischer Satz bekommt eine englische Antwort
     d = sagen(bau(), satz)
-    assert "über die API kostete" in d.mund.gesagt[-1]
+    assert ("over the API cost" if en else "über die API kostete") in d.mund.gesagt[-1]
     d.weg = "abo"
-    assert "nach dem nächsten Auftrag" in sagen(d, satz).mund.gesagt[-1]
+    assert ("after the next task" if en else "nach dem nächsten Auftrag") in sagen(d, satz).mund.gesagt[-1]
     d._kontingent_merken({"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0.25}}})
-    assert "25 Prozent" in sagen(d, satz).mund.gesagt[-1] and not d.claude.auftraege
+    assert ("25 percent" if en else "25 Prozent") in sagen(d, satz).mund.gesagt[-1] and not d.claude.auftraege
     d.claude.warte = threading.Event()
     d.auftrag("Lies die Seite")
     n = len(d.mund.gesagt)

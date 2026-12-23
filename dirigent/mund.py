@@ -1,8 +1,10 @@
 """Sprechen: Google Chirp (Algenib), wenn ein Schlüssel da ist, sonst Piper oder die Windows-Stimme. NOCH NIE UNTER WINDOWS GELAUFEN.
 
-Sprache ([ohr] sprache): Jede Stimme spricht nur ihre Sprache. Chirp nimmt dieselbe Stimme in der
-eingestellten Sprache (de-DE-...-Algenib wird en-US-...-Algenib), Piper nur ein Modell mit passender Sprache im Namen
-(de_DE-thorsten-high nur auf Deutsch), Windows eine Stimme in dieser Sprache. Im Videomodus mit [buehne] video_stumm (Vorgabe)
+Sprache: Jede Stimme spricht nur ihre Sprache. Welche gilt, sagt texte.sprache() in dem Augenblick, in dem ein Satz
+hereinkommt (sage); dabei bleibt es, auch wenn der Auftrag zu Ende ist, bevor der Satz zu hören ist. Chirp nimmt dieselbe Stimme in dieser
+Sprache (de-DE-...-Algenib wird en-US-...-Algenib), Piper nur ein Modell mit passender Sprache im Namen (de_DE-thorsten-high nur auf
+Deutsch; liegt daneben ein en_...-Modell, spricht das Englisch), Windows eine Stimme in dieser Sprache. Hat der Nutzer eine gewählt (stimmen.py), kommt
+die zuerst; fällt sie aus, gilt die Reihenfolge von oben. Im Videomodus mit [buehne] video_stumm (Vorgabe)
 spricht er gar nicht, die Sprechblase zeigt den Text weiter.
 
 Satz für Satz: Während der erste zu hören ist, entsteht schon der zweite. Der Text eines Satzes erscheint, wenn er zu hören ist, nicht vorher
@@ -17,10 +19,12 @@ import queue
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import CancelledError, Future
 from concurrent.futures import TimeoutError as NochNicht
 
+from . import stimmen
 from .mikrofon import SPERRE
 
 ZEICHEN = re.compile(r"https?://\S+|\[\d+\]|[*_#`>|]")
@@ -43,7 +47,7 @@ def zum_hoeren(text: str) -> str:
 def stuecke(text: str) -> list[tuple[str, str]]:
     """Satz für Satz (was er sagt, was dabei dasteht). Einen Link liest er nicht vor, in der Sprechblase steht er trotzdem."""
     aus, offen = [], ""
-    for satz in saetze(re.sub(r"\s+", " ", text)):
+    for satz in saetze(re.sub(r"\s+", " ", stimmen.absaetze(text))):
         zeig, hoer = f"{offen} {satz}".strip(), zum_hoeren(satz)
         offen = "" if re.search(r"\w", hoer) else zeig
         if not offen:
@@ -76,6 +80,7 @@ def saetze(text: str) -> list[str]:
 
 
 PIPER_BASIS = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0"
+PIPER_NEUER = "https://huggingface.co/rhasspy/piper-voices/resolve/main"  # nur für Stimmen, die es in v1.0.0 noch nicht gab
 
 
 CHIRP_LAENDER = {"de": "de-DE", "en": "en-US"}
@@ -85,7 +90,7 @@ SAPI_SPRACHEN = {"de": ({"407", "807", "c07"}, ("german", "deutsch")),
 
 
 def stimme_fuer(stimme: str, sprache: str) -> str:
-    """Die Chirp-Stimme in der eingestellten Sprache: "de-DE-Chirp3-HD-Algenib" wird auf Englisch "en-US-Chirp3-HD-Algenib".
+    """Die Chirp-Stimme in dieser Sprache: "de-DE-Chirp3-HD-Algenib" wird auf Englisch "en-US-Chirp3-HD-Algenib".
     Passt die Sprache schon (auch "en-GB-..."), bleibt sie."""
     if not stimme or stimme[:2].lower() == sprache or sprache not in CHIRP_LAENDER or len(stimme) < 6 or stimme[5] != "-":
         return stimme
@@ -113,9 +118,18 @@ def piper_holen(name: str, ordner, melde=print):
             continue
         melde(f"Lade {datei.name} ...")
         teil = datei.with_suffix(datei.suffix + ".teil")
-        with urllib.request.urlopen(f"{PIPER_BASIS}/{piper_adresse(name)}{endung}", timeout=60) as r, teil.open("wb") as f:
+        try:
+            r = urllib.request.urlopen(f"{PIPER_BASIS}/{piper_adresse(name)}{endung}", timeout=60)
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            r = urllib.request.urlopen(f"{PIPER_NEUER}/{piper_adresse(name)}{endung}", timeout=60)
+        with r, teil.open("wb") as f:
+            soll = r.headers.get("Content-Length")
             while block := r.read(1 << 20):
                 f.write(block)
+        if soll and teil.stat().st_size != int(soll):  # die Verbindung brach ab: Eine halbe Datei lüde Piper nie
+            raise OSError(f"{datei.name}: {teil.stat().st_size} von {soll} Bytes")
         teil.replace(datei)
     return ziel
 
@@ -124,23 +138,26 @@ AUSREDEN_S = 45.0  # so lange lässt er den Nutzer höchstens ausreden, bevor er
 
 
 class Mund:
-    """Reihenfolge: Chirp (mit Google-Schlüssel, im Gratis-Deckel), sonst Piper (lokal, gratis), sonst Windows-Stimme."""
+    """Reihenfolge: was der Nutzer gewählt hat, sonst Chirp (mit Google-Schlüssel, im Gratis-Deckel), sonst Piper (lokal, gratis), sonst Windows-Stimme."""
+    wahl = staticmethod(lambda sprache: "")  # die gewählte Stimme je Sprache, "": die übliche Reihenfolge (stimmen.anschliessen)
+    tempo = staticmethod(lambda: 1.0)
 
     def __init__(self, stimme: str, google_schluessel: str | None, zaehler, pegel=lambda w: None, an: bool = True, piper_modell=None,
                  sprache=lambda: "de"):
         self.stimme, self.schluessel, self.zaehler, self.pegel, self.an = stimme, google_schluessel, zaehler, pegel, an
-        self.piper_modell, self._piper = piper_modell, None
+        self.piper_modell, self._piper = piper_modell, {}  # geladene Modelle nach Pfad
         self.sprache = sprache  # "de" oder "en", jedes Mal frisch (texte.sprache)
+        self._faden = threading.local()  # in den beiden Fäden der Stimme: die Sprache des Satzes, der gerade dran ist, und bei der Hörprobe seine Stimme
         self.stumm = False  # Videomodus mit [buehne] video_stumm: nichts sagen, [mund] an bleibt, wie es ist
         self.bei_stumm = lambda text: None  # stumm: das Hauptprogramm zeigt den Text in der Sprechblase
         self.warte = lambda: False  # vom Hauptprogramm: Redet der Nutzer gerade mit ihm? Dann beginnt kein Satz
         self.wartet = False  # ein Satz ist bereit, aber der Nutzer redet noch
         self.gesagt: collections.deque = collections.deque(maxlen=4)  # (wann, Satz): was zuletzt zu hören war
         self.beim_sprechen = lambda an: None  # das Hauptprogramm setzt hier den Zustand der Figur
-        self._post: queue.Queue = queue.Queue()  # (Runde, Satz, was dabei dasteht, zeige), None: nur aufwachen
+        self._post: queue.Queue = queue.Queue()  # (Runde, Satz, was dabei dasteht, zeige, Sprache[, Stimme]), None: nur aufwachen
         self._runde = 0  # jede Unterbrechung beginnt eine neue: Was zu einer alten gehört, ist nie mehr zu hören
         self._sperre = threading.Lock()
-        self._toene: dict[str, Future] = {}  # was schon entsteht oder fertig ist
+        self._toene: dict[tuple[str, ...], Future] = {}  # (Sprache, Satz[, Stimme]): was schon entsteht oder fertig ist
         self._werk: queue.Queue = queue.Queue()
         self.spricht = threading.Event()  # vom Auftrag zu sprechen bis zum Ende: dann hört er sich selbst
         self.toent = threading.Event()  # nur solange wirklich Ton kommt: dann zeigt die Figur "spricht"
@@ -153,25 +170,77 @@ class Mund:
         return self.an and not self.stumm
 
     def _sprache(self) -> str:
+        """In den Fäden der Stimme die Sprache des Satzes, der dran ist, sonst die, die gerade gilt."""
         try:
-            return "en" if self.sprache() == "en" else "de"
+            return getattr(getattr(self, "_faden", None), "sprache", None) or ("en" if self.sprache() == "en" else "de")
         except Exception:
             return "de"
 
+    def _wunsch(self) -> str:
+        """Die Stimme, die dieser Satz haben soll ("piper:de_DE-kerstin-low"): die der Hörprobe, sonst die gewählte dieser Sprache, sonst ""."""
+        return getattr(getattr(self, "_faden", None), "stimme", None) or self.wahl(self._sprache())
+
+    @staticmethod
+    def piper_ganz(pfad) -> bool:
+        """Beide Dateien da? Ohne die Beschreibung daneben liesse sich die Stimme nicht laden."""
+        neben = pfad.with_name(pfad.name + ".json")
+        return pfad.exists() and neben.exists() and pfad.stat().st_size > 0 and neben.stat().st_size > 0
+
+    def _piper_pfad(self):
+        """Das Piper-Modell für die Sprache, die gilt: das gewählte, das eingestellte, sonst eines, das daneben liegt. None: keines (sonst läse Thorsten Englisch vor)."""
+        m, sp = self.piper_modell, self._sprache()
+        if not m:
+            return None
+        art, _, name = self._wunsch().partition(":")
+        if art == "piper" and piper_passt(name, sp) and self.piper_ganz(p := m.with_name(name + ".onnx")):
+            return p
+        if piper_passt(m.stem, sp) and m.exists():
+            return m
+        return next((p for p in sorted(m.parent.glob(f"{sp}_*.onnx")) if self.piper_ganz(p)), None)
+
     def _piper_da(self) -> bool:
-        """Piper nur mit einem Modell in der eingestellten Sprache (sonst läse Thorsten Englisch vor)."""
-        return bool(self.piper_modell and self.piper_modell.exists() and piper_passt(self.piper_modell.stem, self._sprache()))
+        return self._piper_pfad() is not None
+
+    def _wege(self) -> list[str]:
+        """Womit er diese Sprache sprechen kann, das Gewählte zuerst. Windows ist immer der letzte Ausweg."""
+        wunsch = self._wunsch().partition(":")[0]
+        da = [w for w, geht in (("google", bool(self.schluessel)), ("piper", self._piper_da()), ("windows", True)) if geht]
+        return sorted(da, key=lambda w: w != wunsch)
+
+    def _chirp_name(self) -> str:
+        """[mund] stimme in dieser Sprache, oder die gewählte ("google:Kore")."""
+        art, _, name = self._wunsch().partition(":")
+        return stimme_fuer(f"{self.stimme.rpartition('-')[0] or 'de-DE-Chirp3-HD'}-{name}" if art == "google" else self.stimme, self._sprache())
+
+    def kennung(self) -> str:
+        """Wer diese Sprache jetzt spricht, wie es stimmen.py nennt; "windows:" ohne Namen: welche Windows gerade nimmt."""
+        weg = self._wege()[0]
+        return f"google:{self._chirp_name().rpartition('-')[2]}" if weg == "google" else f"piper:{self._piper_pfad().stem}" if weg == "piper" else \
+            w if (w := self._wunsch()).startswith("windows:") else "windows:"
 
     def welche(self) -> str:
-        if self.schluessel:
-            return "Chirp " + stimme_fuer(self.stimme, self._sprache())
-        if self._piper_da():
-            return "Piper " + self.piper_modell.stem
-        from .texte import T
-        return T("mund.windows_stimme")
+        art, _, name = self.kennung().partition(":")
+        if art == "windows":
+            from .texte import T
+            return f"Windows {name}" if name else T("mund.windows_stimme")
+        return "Chirp " + self._chirp_name() if art == "google" else "Piper " + name
 
-    def sage(self, text: str, zeige=None) -> None:
-        """zeige(satz): gerufen, sobald dieser Satz zu hören ist."""
+    def stimme_neu(self) -> None:
+        """Stimme oder Tempo hat gewechselt: Was schon mit der alten entstand, entsteht neu, wenn es dran kommt. Modelle, die niemand mehr braucht, gehen."""
+        from .texte import in_sprache
+        with self._sperre:
+            self._toene.clear()
+        bleibt = set()
+        for sp in ("de", "en"):
+            with in_sprache(sp):
+                bleibt.add(str(self._piper_pfad()))
+        self._piper = {pfad: m for pfad, m in self._piper.items() if pfad in bleibt}
+
+    def piper_vorladen(self) -> None:
+        self._piper_laden()
+
+    def sage(self, text: str, zeige=None, stimme: str = "") -> None:
+        """zeige(satz): gerufen, sobald dieser Satz zu hören ist. stimme: nur für die Hörprobe, sonst die gewählte."""
         teile = stuecke(text)
         if not teile:
             return
@@ -181,25 +250,28 @@ class Mund:
             except Exception:
                 pass
             return
-        self.vorbereiten(text)  # zuerst: Sonst greift der Faden, der spielt, schon nach dem Satz, und er entstünde zweimal
+        self.vorbereiten(text, stimme)  # zuerst: Sonst greift der Faden, der spielt, schon nach dem Satz, und er entstünde zweimal
+        sprache = self._sprache()  # jetzt, nicht erst beim Sprechen: Bis dahin ist der Auftrag vielleicht zu Ende
         with self._sperre:
             self.spricht.set()
             for hoer, zeig in teile:
-                self._post.put((self._runde, hoer, zeig, zeige))
+                self._post.put((self._runde, hoer, zeig, zeige, sprache, *([stimme] if stimme else [])))
 
-    def vorbereiten(self, text: str) -> None:
+    def vorbereiten(self, text: str, stimme: str = "") -> None:
         """Den Ton schon machen, bevor er dran ist: Dann beginnt er ohne Pause."""
         if self.stumm or not self.an:
             return
+        sprache = self._sprache()
         for satz, _ in stuecke(text):
+            was = (sprache, satz, stimme) if stimme else (sprache, satz)
             with self._sperre:
                 if len(self._toene) >= VORRAT:  # was lange niemand hören wollte (eine Erklärung, die doch nicht kam), macht Platz
                     self._toene = {s: f for s, f in self._toene.items() if not f.done() or time.monotonic() - f.seit < ALT_S}
-                if not satz or satz in self._toene or len(self._toene) >= VORRAT:
+                if not satz or was in self._toene or len(self._toene) >= VORRAT:
                     continue
-                self._toene[satz] = f = Future()
+                self._toene[was] = f = Future()
                 f.seit = time.monotonic()
-            self._werk.put((satz, f))
+            self._werk.put((satz, f, sprache, stimme))
 
     def still(self) -> None:
         """Sofort nichts mehr davon, auch nicht der Rest. Die Wiedergabe hält der Faden an, dem sie gehört (höchstens 50 ms später)."""
@@ -218,7 +290,7 @@ class Mund:
     def _werkstatt(self) -> None:
         """Macht aus Sätzen Ton, einen nach dem anderen."""
         while True:
-            satz, f = self._werk.get()
+            satz, f, self._faden.sprache, self._faden.stimme = self._werk.get()
             try:
                 if f.set_running_or_notify_cancel():
                     f.set_result(self._ton(satz))
@@ -228,12 +300,12 @@ class Mund:
 
     def _ton(self, satz: str):
         """(Ton, Rate), oder None: dann spricht die Windows-Stimme. Fällt ein Weg aus, nimmt er den nächsten."""
-        wege = []
-        if self.schluessel and self.zaehler.reicht(len(satz)):
-            wege.append(self._chirp)
-        if self._piper_da():
-            wege.append(self._piper_ton)
-        for weg in wege:
+        for wer in self._wege()[:1 if getattr(self._faden, "stimme", None) else None]:  # bei der Hörprobe nie eine andere unter diesem Namen
+            if wer == "windows":
+                return None
+            if wer == "google" and not self.zaehler.reicht(len(satz)):
+                continue
+            weg = self._chirp if wer == "google" else self._piper_ton
             try:
                 return weg(satz)
             except Exception as e:
@@ -267,8 +339,8 @@ class Mund:
                 self.pegel(0)
                 self._melde(False)
 
-    def _einer(self, runde: int, satz: str, zeig: str, zeige) -> None:
-        gezeigt = []
+    def _einer(self, runde: int, satz: str, zeig: str, zeige, sprache: str = "de", stimme: str = "") -> None:
+        gezeigt, self._faden.sprache, self._faden.stimme = [], sprache, stimme
 
         def beginnt() -> None:
             if zeige is not None and not gezeigt and self._runde == runde:
@@ -281,10 +353,10 @@ class Mund:
             beginnt()
             return
         with self._sperre:
-            f = self._toene.pop(satz, None)
+            f = self._toene.pop((sprache, satz, stimme) if stimme else (sprache, satz), None)
         if f is None and self._runde == runde:  # zweimal derselbe Satz, oder der Vorrat war voll
             f = Future()
-            self._werk.put((satz, f))
+            self._werk.put((satz, f, sprache, stimme))
         ton, start = None, time.monotonic()
         while f is not None:
             if self._runde != runde:
@@ -314,7 +386,8 @@ class Mund:
                     return
                 except Exception as e:
                     self._weg_fehlt(self._spiele, e)
-            self._windows(satz, runde, beginnt)
+            if not stimme or stimme.startswith("windows:"):
+                self._windows(satz, runde, beginnt)
         except Exception as e:
             self._weg_fehlt(self._windows, e)
         finally:
@@ -366,39 +439,51 @@ class Mund:
         with wave.open(io.BytesIO(roh)) as w:
             return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2"), w.getframerate()
 
+    _chirp_tempo = True  # nimmt Google diese Stimme mit speakingRate? Sagt es einmal nein, spricht sie in ihrem eigenen Tempo
+
     def _chirp(self, text: str):
+        stimme, tempo = self._chirp_name(), self.tempo()
+        klingt = {"audioEncoding": "LINEAR16", "sampleRateHertz": 24000} | ({"speakingRate": tempo} if tempo != 1.0 and self._chirp_tempo else {})
         anfrage = urllib.request.Request(
             "https://texttospeech.googleapis.com/v1/text:synthesize",
-            data=json.dumps({"input": {"text": text}, "voice": {"languageCode": (stimme := stimme_fuer(self.stimme, self._sprache()))[:5],
-                                                                "name": stimme},
-                             "audioConfig": {"audioEncoding": "LINEAR16", "sampleRateHertz": 24000}}).encode(),
+            data=json.dumps({"input": {"text": stimmen.scharf(text) if stimme.startswith("de") else text}, "voice": {"languageCode": stimme[:5], "name": stimme}, "audioConfig": klingt}).encode(),
             headers={"Content-Type": "application/json", "X-goog-api-key": self.schluessel})
-        with urllib.request.urlopen(anfrage, timeout=CHIRP_S) as r:
-            roh = base64.b64decode(json.load(r)["audioContent"])
+        try:
+            with urllib.request.urlopen(anfrage, timeout=CHIRP_S) as r:
+                roh = base64.b64decode(json.load(r)["audioContent"])
+        except urllib.error.HTTPError as e:
+            if e.code != 400 or "speakingRate" not in klingt:
+                raise
+            self._chirp_tempo = False
+            return self._chirp(text)
         self.zaehler.buche(len(text))
         return self._wav(roh)
 
-    def _piper_laden(self) -> None:
-        if self._piper is None:
+    def _piper_laden(self):
+        pfad = str(self._piper_pfad())
+        if (modell := self._piper.get(pfad)) is None:
             from piper import PiperVoice
-            self._piper = PiperVoice.load(str(self.piper_modell))
+            modell = self._piper[pfad] = PiperVoice.load(pfad)
+        return modell
 
     def _piper_ton(self, text: str):
-        import io
-        import wave
-        self._piper_laden()
-        puffer = io.BytesIO()
-        with wave.open(puffer, "wb") as w:
-            if hasattr(self._piper, "synthesize_wav"):  # piper-tts 1.3
-                self._piper.synthesize_wav(text, w)
-            else:  # ältere Fassungen
-                self._piper.synthesize(text, w)
-        return self._wav(puffer.getvalue())
+        pfad = self._piper_pfad()
+        return stimmen.piper_ton(self._piper_laden(), stimmen.fuers_ohr(text, self._sprache()), self.tempo(), stimmen.sprecher_nr(pfad, f"piper:{pfad.stem}"))
 
     def _windows(self, text: str, runde: int, beginnt=lambda: None) -> None:
         import math
-        stimme = (getattr(self, "_sapi", None) or {}).get(self._sprache()) or self._sapi_laden()
-        stimme.Speak(text, 1)  # nicht blockierend
+        sprache, wunsch = self._sprache(), self._wunsch()
+        text, was = stimmen.fuers_ohr(text, sprache), (sprache, wunsch if wunsch.startswith("windows:") else "")
+        merke = self._sapi = getattr(self, "_sapi", None) or {}
+        try:
+            stimme = merke.get(was) or merke.setdefault(was, self._sapi_laden(True))
+            stimme.Rate = stimmen.windows_tempo(self.tempo())
+            stimme.Speak(text, 1)  # nicht blockierend
+        except Exception as e:  # eine der neueren Stimmen, die sich nur von Windows selbst benutzen lässt: dann die alte
+            self._weg_fehlt(self._windows, e)
+            stimme = merke[was] = self._sapi_laden()
+            stimme.Rate = stimmen.windows_tempo(self.tempo())
+            stimme.Speak(text, 1)
         self._toent(True)
         try:
             beginnt()
@@ -412,23 +497,22 @@ class Mund:
         finally:
             self._toent(False)
 
-    def _sapi_laden(self):
-        """Eine Windows-Stimme in der eingestellten Sprache (je Sprache einmal gesucht). Gibt es keine, spricht die
+    def _sapi_laden(self, auch_neuere: bool = False):
+        """Eine Windows-Stimme in der Sprache dieses Satzes, mit auch_neuere die gewählte oder die beste (stimmen.py). Gibt es keine, spricht die
         Standardstimme von Windows; das steht einmal in der Konsole (Englisch: Einstellungen, Zeit und Sprache, Sprache,
         Englisch mit Sprachausgabe hinzufügen)."""
         import comtypes.client
         sprache = self._sprache()
         lcids, woerter = SAPI_SPRACHEN[sprache]
         stimme = comtypes.client.CreateObject("SAPI.SpVoice")
-        for s in stimme.GetVoices():
-            sprachen = (s.GetAttribute("Language") or "").lower().split(";")  # Windows nennt LCIDs in Hex: 407, 807, c07
-            if any(x.strip() in lcids for x in sprachen) or any(w in s.GetDescription().lower() for w in woerter):
-                stimme.Voice = s
-                break
+        wunsch = self._wunsch() if auch_neuere else ""
+        marke = stimmen.windows_marke(stimme, lcids, woerter, auch_neuere, wunsch.partition(":")[2] if wunsch.startswith("windows:") else "",
+                                      stimmen.wer_ist(self.wahl("de") or self.wahl("en")) or "m" if auch_neuere else "")  # wie seine anderen: Thorsten und Algenib sind Männer
+        if marke is not None:
+            stimme.Voice = marke
         else:
             from .texte import T
             print(T("kon.keine_windows_stimme", sprache=sprache))
-        self._sapi = {**(getattr(self, "_sapi", None) or {}), sprache: stimme}
         return stimme
 
 

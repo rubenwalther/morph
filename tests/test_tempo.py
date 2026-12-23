@@ -132,16 +132,12 @@ def test_passwort_und_kartendaten_bleiben_verboten(fokus, text):
     assert w.haende.ablage == ("text", "alter Text")
 
 
-def test_zeilenumbruch_im_chat_fragt_und_bleibt_enter():
-    w = bau(ja=True, fokus=Lage("slack.exe", "Slack", "Nachricht an Tom", "edit"))
-    e = tippe(w, LANG + "\n")
-    assert not e.get("is_error") and len(w.freigabe.fragen) == 1  # Enter sendet: Karte wie beim Tippen
-    assert w.haende.taten() == [("ablage_lesen",), ("ablage", LANG), ("taste", "ctrl+v", 1), ("tippe", "\n")]
-
-
-def test_zeilenumbruch_im_chat_ohne_ja_nichts():
+def test_zeilenumbruch_im_chat_ist_kein_enter():
+    """Mehr dazu in test_umbruch.py: Abgeschickt wird nur mit Return als eigener Taste, und die fragt."""
     w = bau(ja=False, fokus=Lage("slack.exe", "Slack", "Nachricht an Tom", "edit"))
-    assert tippe(w, LANG + "\n")["is_error"] and w.haende.taten() == []
+    assert not tippe(w, LANG + "\n").get("is_error") and w.freigabe.fragen == []
+    assert w.haende.taten() == [("ablage_lesen",), ("ablage", LANG), ("taste", "ctrl+v", 1)]
+    assert w.runde([at.ruf("key", True, text="Return")])[0]["is_error"] and len(w.freigabe.fragen) == 1 and len(w.haende.taten()) == 3
 
 
 def test_fokus_springt_vor_dem_einfuegen_ins_passwortfeld():
@@ -530,7 +526,7 @@ def test_warte_bis_fenster_braucht_titel():
 def test_anweisungen_nennen_warte_bis():
     from dirigent import abo, mcp_dienst
     assert "warte_bis" in hirnmodul.SYSTEM and "nie blind mit `wait`" in hirnmodul.SYSTEM
-    assert "warte_bis" in abo.ABO_ZUSATZ and "1.5" in mcp_dienst.BESCHREIBUNG["wait"]
+    assert "warte_bis" not in abo.ABO_ZUSATZ and "1.5" in mcp_dienst.BESCHREIBUNG["wait"]
     assert "warte_bis" in {t["name"] for t in mcp_dienst.werkzeugliste()}
 
 

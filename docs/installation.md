@@ -40,16 +40,20 @@ What it leaves alone:
 
 ## Update
 
-Run the install line again.
+Quit the tray app (tray icon, Quit), then run the install line again. Extras you added yourself (Piper, Gemini) stay.
 
-If you installed with git: Morph writes some voice settings into `einstellungen.toml`, so keep your changes while pulling with `git stash`, `git pull`, `git stash pop`, then `uv sync` with the same extras.
+The shortcuts are called "Morph" since version 9. The installer replaces the older ones named "Dirigent", also in autostart. If you update with git, run `uv run python -m dirigent.app verknuepfung` once for that. The command `dirigent` still works.
+
+Your `einstellungen.toml` stays as it is, so settings that are new in a version are not in it. The defaults in [Configuration](configuration.md) then apply. Since version 9 this includes [`vorausdenken`](privacy.md#while-you-speak): through Claude Code, a screenshot goes to Claude while you are still speaking. To change that, add the line yourself.
+
+If you installed with git: Morph writes some voice settings into `einstellungen.toml`, so keep your changes while pulling with `git stash`, `git pull`, `git stash pop`, then `uv sync` with the same extras. Quit the tray app before and open it again afterwards.
 
 ## First start
 
 If nothing is set up yet, Morph asks instead of stopping:
 
 ```
-How should Dirigent think?
+How should Morph think?
   [1] Anthropic API key (pay per use, key from console.anthropic.com)
   [2] Claude Code with your own Claude account (you install it and log in yourself)
   [3] Local model via Ollama (free, much weaker)
@@ -64,7 +68,7 @@ How should Dirigent think?
 
 Started from the tray app, the same choice appears as a small dialog. The key is typed hidden there too.
 
-Change it later with `uv run dirigent setup api|claude-code|local`, the tray menu "Set up …", or by voice ("Switch to the API", "Use my subscription", "Go local").
+Change it later with `uv run morph setup api|claude-code|local`, the tray menu "Set up …", or by voice ("Switch to the API", "Use my subscription", "Go local").
 
 ## Install by hand
 
@@ -75,8 +79,8 @@ In PowerShell:
 3. **Install the packages:** `uv sync` (1 to 2 GB, 5 to 15 minutes), with the extras you want.
 4. **Chromium for the swarm:** `uv run playwright install chromium` (about 150 MB).
 5. **Choose how it thinks**, or let the first start ask.
-6. **Check step by step:** `uv run dirigent check`. It stops at the first failing step and tells you why.
-7. **Start:** `uv run dirigent start`, or without microphone `uv run dirigent start --type`.
+6. **Check step by step:** `uv run morph check`. It stops at the first failing step and tells you why.
+7. **Start:** `uv run morph start`, or without microphone `uv run morph start --type`. Then say or type "Check yourself": it tests everything on your PC in about a minute and writes a report ([details](usage.md#check-yourself)).
 8. **Desktop shortcut and tray app:** `uv run python -m dirigent.app verknuepfung`.
 
 Extras for step 3. Combine them in one command, for example `uv sync --extra gpu --extra piper`:
@@ -91,23 +95,23 @@ Commands for step 5:
 
 | Brain | Commands |
 |---|---|
-| API key (default) | `uv run dirigent setup api` or `uv run dirigent key anthropic`, paste the key, Enter |
-| Claude Code | install it (`irm https://claude.ai/install.ps1 \| iex`), run `claude` once and log in, then `uv run dirigent setup claude-code` |
-| Local model | `uv run dirigent setup local` |
+| API key (default) | `uv run morph setup api` or `uv run morph key anthropic`, paste the key, Enter |
+| Claude Code | install it (`irm https://claude.ai/install.ps1 \| iex`), run `claude` once and log in, then `uv run morph setup claude-code` |
+| Local model | `uv run morph setup local` |
 
-Optional keys: `uv run dirigent key google` for the Chirp voice, `uv run dirigent key gemini` for a swarm with Gemini.
+Optional keys: `uv run morph key google` for the Chirp voice, `uv run morph key gemini` for a swarm with Gemini.
 
-Single checks: `uv run dirigent check mic`, `uv run dirigent check voice` and so on (`uv run dirigent check --help`). Without an API key the key step passes when you use Claude Code or the local model.
+Single checks: `uv run morph check mic`, `uv run morph check voice` and so on (`uv run morph check --help`). Without an API key the key step passes when you use Claude Code or the local model.
 
 ## Uninstall
 
 Quit the tray app first (tray icon, Quit). Then in PowerShell:
 
 ```powershell
-cd "$HOME\morph"; uv run dirigent uninstall
+cd "$HOME\morph"; uv run morph uninstall
 ```
 
-It asks first, then removes the "Dirigent" shortcuts (desktop, Start menu, autostart), Morph's keys in the Windows Credential Manager and the data folder `%LOCALAPPDATA%\Dirigent`. It cannot delete the folder it runs from, so it prints that command at the end.
+It asks first, then removes the "Morph" shortcuts (desktop, Start menu, autostart), Morph's keys in the Windows Credential Manager and the data folder `%LOCALAPPDATA%\Dirigent`. It cannot delete the folder it runs from, so it prints that command at the end.
 
 <details>
 <summary>By hand, step by step</summary>
@@ -120,7 +124,7 @@ It asks first, then removes the "Dirigent" shortcuts (desktop, Start menu, autos
    ```
 3. Remove the shortcuts:
    ```powershell
-   foreach ($o in 'Desktop', 'Programs', 'Startup') { $p = Join-Path ([Environment]::GetFolderPath($o)) 'Dirigent.lnk'; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p } }
+   foreach ($o in 'Desktop', 'Programs', 'Startup') { foreach ($n in 'Morph.lnk', 'Dirigent.lnk') { $p = Join-Path ([Environment]::GetFolderPath($o)) $n; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p } } }
    ```
 4. Remove the program folder and the data folder:
    ```powershell

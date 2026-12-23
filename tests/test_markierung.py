@@ -104,18 +104,19 @@ def test_zu_schirm():
 
 def test_buehne_leser_gibt_striche_weiter():
     b = buehne.Buehne(an=False)
+    b._schluss = True  # hier ist nur die Ausgabe zu Ende
     gesehen, fehler = [], []
     b.bei_umkreis = gesehen.append
     b.protokoll = N(schreibe=lambda *a, **k: fehler.append(k))
     b.prozess = N(stdout=io.StringIO('kaputt\n{"art": "umkreis", "punkte": [[5, 6]]}\n{"art": "maus"}\n'
                                      '{"art": "umkreis", "punkte": [[7, 8], [9, 10]]}\n'))
-    b._leser()
+    b._leser(b.prozess)
     assert gesehen == [[(5, 6)], [(7, 8), (9, 10)]] and fehler == []
     def kaputt(p):
         raise RuntimeError("Rückruf kaputt")
     b.bei_umkreis = kaputt
     b.prozess = N(stdout=io.StringIO('{"art": "umkreis", "punkte": [[1, 1]]}\n{"art": "umkreis", "punkte": [[2, 2]]}\n'))
-    b._leser()
+    b._leser(b.prozess)
     assert len(fehler) == 2  # beide Zeilen versucht, Fehler gemeldet, Lesen lief weiter
 
 

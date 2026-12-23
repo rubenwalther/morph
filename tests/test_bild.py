@@ -234,9 +234,9 @@ def test_gesperrtes_ziel_laesst_zwischenablage_in_ruhe(fokus):
 
 
 def test_eigenes_fenster_nie():
-    w = bau(ja=True, fokus=Lage("WindowsTerminal.exe", "Dirigent läuft (nicht anfassen)", "", "pane"))
+    w = bau(ja=True, fokus=Lage("WindowsTerminal.exe", "Morph läuft (nicht anfassen)", "", "pane"))
     e = einfuegen(w)
-    assert e["is_error"] and "Dirigent läuft" in e["content"] and [t[0] for t in w.haende.taten()] == ["rendern"]
+    assert e["is_error"] and "Morph läuft" in e["content"] and [t[0] for t in w.haende.taten()] == ["rendern"]
 
 
 @pytest.mark.parametrize("ja", [False, True])

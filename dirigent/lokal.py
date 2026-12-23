@@ -23,8 +23,8 @@ import urllib.request
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-from .hirn import Ergebnis, system_fuer, tempo
-from .texte import sprache
+from .hirn import Ergebnis, antwortsprache, sprachzeile, system_fuer, tempo
+from .texte import grundsprache
 from .werkzeuge import PLAETZE, Gestoppt
 
 STANDARD_URL = "http://127.0.0.1:11434"
@@ -44,7 +44,7 @@ SCHEMA = {
     "required": ["gedanke", "aktion", "wert", "nummer", "platz"],
 }
 
-SYSTEM = """Sie sind der Dirigent und bedienen den Windows-PC des Nutzers. Sie bekommen den Auftrag, die bisherigen Schritte, die offenen Fenster, eine nummerierte Liste der Bedienelemente des vorderen Fensters und ein Bild des Bildschirms.
+SYSTEM = """Sie sind Morph und bedienen den Windows-PC des Nutzers. Sie bekommen den Auftrag, die bisherigen Schritte, die offenen Fenster, eine nummerierte Liste der Bedienelemente des vorderen Fensters und ein Bild des Bildschirms.
 
 Antworten Sie mit genau EINER Aktion als JSON:
 - oeffne: Programm oder gespeicherte Seite öffnen, wert = Name (z.B. "Spotify", "Rechner").
@@ -52,11 +52,11 @@ Antworten Sie mit genau EINER Aktion als JSON:
 - fenster: Fenster nach vorn holen oder anordnen, wert = Teil des Titels, platz = vorn, links, rechts, oben, unten oder maximiert.
 - elemente: die Liste der Bedienelemente neu lesen.
 - klick_element: ein Element aus der Liste anklicken, nummer = seine Nummer.
-- tippen: Text in das aktive Feld schreiben, wert = Text.
+- tippen: Text in das aktive Feld schreiben, wert = Text. Schickt nichts ab, das macht danach taste mit Return.
 - taste: Taste oder Tastenkürzel, wert = z.B. "Return", "ctrl+t", "alt+Tab", "Escape".
 - rollen: wert = "up" oder "down".
 - bild: nur ein neues Bild ansehen.
-- fertig: Auftrag erledigt oder nicht möglich, wert = ein bis zwei Sätze an den Nutzer in der Sprache seines Auftrags (Deutsch in der Sie-Form, Englisch höflich und direkt). Bei Unklarheit: fertig mit einer kurzen Rückfrage.
+- fertig: Auftrag erledigt oder nicht möglich, wert = ein bis zwei Sätze an den Nutzer in der Sprache seines Auftrags, sie steht als Antwortsprache dabei (Deutsch in der Sie-Form, Englisch höflich und direkt). Bei Unklarheit: fertig mit einer kurzen Rückfrage.
 Felder, die eine Aktion nicht braucht: wert "", nummer -1, platz "".
 
 Regeln:
@@ -127,7 +127,7 @@ class LokalHirn:
         def los():
             try:
                 anfrage = urllib.request.Request(f"{self.url}/api/chat", data=daten, headers={"Content-Type": "application/json"})
-                with urllib.request.urlopen(anfrage, timeout=ZEITGRENZE_S) as r:
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(anfrage, timeout=ZEITGRENZE_S) as r:  # nie über einen Proxy: Darin steckt der Bildschirm
                     ergebnis["antwort"] = json.load(r)
             except Exception as e:  # wird im Hauptfaden ausgewertet
                 ergebnis["fehler"] = e
@@ -260,7 +260,7 @@ class LokalHirn:
             e = Ergebnis(art, satz, runden, 0.0, round(time.monotonic() - start, 2))
             e.zeiten = tempo(e.sekunden, {"modell_s": modell_s, "erstes_s": modell_s}, self.werkzeuge.zeiten_auftrag)
             e.zeiten.update(self.werkzeuge.satz_zeiten(antwort_t[0], self.werkzeuge.uhr()))
-            self.protokoll.schreibe("tempo", weg="lokal", **e.zeiten)
+            self.protokoll.schreibe("tempo", weg="lokal", **e.zeiten, modell=self.modell, runden=runden)
             self.protokoll.schreibe("ende", art=art, runden=runden, usd=0.0, sekunden=e.sekunden, weg="lokal", modell=self.modell,
                                     **({"grund": satz} if art != "fertig" else {}))
             notiz = satz if art == "fertig" else f"(nicht fertig: {satz})"
@@ -278,9 +278,9 @@ class LokalHirn:
                 lage, bild = self._lage(erste=runden == 0)
                 bisher = "\n".join(schritte[-8:]) or "noch keine"
                 gewohnt = g.text() + "\n" if (g := getattr(self.werkzeuge, "gewohnheiten", None)) is not None and g.text() else ""
-                frage = (f"Zeit: {dt.datetime.now():%A %d.%m.%Y %H:%M}\n{vorher}{gewohnt}Auftrag: {text}\n"
+                frage = (f"Zeit: {dt.datetime.now():%A %d.%m.%Y %H:%M}\n{vorher}{gewohnt}{sprachzeile(antwortsprache(text))[0]}\nAuftrag: {text}\n"
                          f"Bisherige Schritte:\n{bisher}\n{lage}\nNächste Aktion als JSON.")
-                nachrichten = [{"role": "system", "content": system_fuer(sprache(), SYSTEM)}, {"role": "user", "content": frage, "images": [bild]}]
+                nachrichten = [{"role": "system", "content": system_fuer(grundsprache(), SYSTEM)}, {"role": "user", "content": frage, "images": [bild]}]
                 t = time.monotonic()
                 d = lies_json(self._anfrage(nachrichten))
                 if d is None:  # einmal nachfragen, dann aufgeben
