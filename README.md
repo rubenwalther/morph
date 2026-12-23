@@ -2,7 +2,9 @@
 
 Morph is a voice-controlled desktop agent for Windows: you talk, it looks at your screen and does the work with Claude. It can also explain things by drawing on a board over your screen. Speech recognition runs on your PC, and before it sends, deletes or installs something, it shows you what it will do.
 
-https://github.com/user-attachments/assets/bd75e1ca-2dfb-4a66-a958-2f2de6185124
+
+https://github.com/user-attachments/assets/b9c5f83b-e865-43e3-98d5-f1ec82037da9
+
 
 <img width="2240" height="380" alt="states" src="https://github.com/user-attachments/assets/e928c12e-5158-4793-b4e1-5a561dd0ed18" />
 
