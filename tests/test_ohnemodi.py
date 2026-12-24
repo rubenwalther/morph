@@ -63,7 +63,7 @@ def hoere_mit(d):
 
     def mit(messages, **kw):
         if len(messages) == 1:
-            d.nachrichten.append(messages[0]["content"][-1]["text"])
+            d.nachrichten.append("\n".join(b["text"] for b in messages[0]["content"] if b["type"] == "text"))
         return stream(messages=messages, **kw)
     d.claude.stream = mit
     return d
@@ -230,16 +230,16 @@ def test_jeder_vorschlag_laesst_sich_so_sagen(sprache):
 FRAGE = "Was steht in meinen Numerik-Unterlagen zur QR-Zerlegung?"
 
 
-def test_beim_ersten_mal_fragt_er_nach_dem_ordner_und_das_ja_braucht_die_taste(morph, uni):
+def test_beim_ersten_mal_fragt_er_nach_dem_ordner_und_das_ja_kommt_sicher_von_ihm(morph, uni):
     d = hoere_mit(morph())
     sagen(d, FRAGE)
     assert d.claude.auftraege == [] and "Meinen Sie den Ordner «Numerik» in «Uni»?" in d.mund.gesagt[-1] and not d.ordner.an_ist
     sagen(d, "Morph, ja", taste=False)
-    assert d.claude.auftraege == [] and not d.ordner.an_ist and "Sprechtaste" in d.mund.gesagt[-1]
+    assert d.claude.auftraege == [] and not d.ordner.an_ist and "auf «Ja» klicken" in d.mund.gesagt[-1]
     sagen(d, "Ja")
     assert d.claude.auftraege == [FRAGE] and d.ordner.name == "Numerik"
     t = nachricht(d)
-    assert "UNTERLAGEN des Nutzers: Ordner 'Numerik'" in t and "[qr.md, Seite 1]" in t and "Householder" in t  # schon nachgeschlagen: Claude kann in seiner ersten Antwort Datei und Seite nennen
+    assert "UNTERLAGEN des Nutzers: Der ganze Ordner 'Numerik'" in t and "=== Datei: qr.md" in t and "Householder" in t and "=== Datei: lu.md" in t  # alles auf einmal: Er antwortet, ohne nachzuschlagen
 
 
 def test_er_wartet_kurz_bis_alles_gelesen_ist_und_nie_lange(uni):
@@ -262,20 +262,20 @@ def test_danach_genuegt_der_satz_auch_ohne_taste(morph, uni):
     sagen(d, FRAGE, "Ja")
     d.ordner.aus()
     sagen(d, "Morph, was steht in meinen Numerik Unterlagen zur LU Zerlegung", taste=False)
-    assert len(d.claude.auftraege) == 2 and "[lu.md, Seite 1]" in nachricht(d)
+    assert len(d.claude.auftraege) == 2 and "Pivotisierung" in nachricht(d)
     assert not d.alltag.gesperrt(weiche.verstehe("Ordner-Modus Numerik")) and d.alltag.gesperrt(weiche.verstehe("Ordner-Modus Physik"))
 
 
 def test_er_bleibt_fuer_folgefragen_dabei_und_laesst_von_selbst_los(morph, uni):
     d = hoere_mit(morph())
     sagen(d, FRAGE, "Ja", "Und warum?")
-    assert "UNTERLAGEN" in nachricht(d) and "[qr.md, Seite 1]" in nachricht(d)
+    assert "UNTERLAGEN" in nachricht(d) and "Householder" in nachricht(d)
     sagen(d, "Was macht Householder genau?")
-    assert "[qr.md, Seite 1]" in nachricht(d)
+    assert "Householder" in nachricht(d)
     sagen(d, "Schreib Tim, dass ich später komme")
     assert "UNTERLAGEN" not in nachricht(d) and "qr.md" not in nachricht(d) and d.ordner.an_ist  # ein Auftrag dazwischen erfährt nichts davon
     sagen(d, "Was ist die LU-Zerlegung?")
-    assert "[lu.md, Seite 1]" in nachricht(d)
+    assert "Pivotisierung" in nachricht(d)
     sagen(d, "Such mir Flüge nach Seattle", "Bestell mir eine Pizza", "Wie wird das Wetter morgen?")
     assert not d.ordner.an_ist and "UNTERLAGEN" not in nachricht(d)
     assert not any("Modus" in g or "ausschalten" in g for g in d.mund.gesagt)
@@ -295,13 +295,73 @@ def test_wer_ordner_modus_sagt_bekommt_ihn_wie_immer(morph, uni):
     assert "UNTERLAGEN" not in nachricht(d)
 
 
+def test_lade_den_ganzen_ordner_und_danach_steht_er_bei_jeder_frage_dabei(morph, uni):
+    d = hoere_mit(morph())
+    d.haende.offen = []
+    sagen(d, "Lade den ganzen Ordner")
+    bis(lambda: d.mund.gesagt)
+    assert "Welchen Ordner" in d.mund.gesagt[-1] and not d.ordner.an_ist and d.claude.auftraege == []  # nichts offen, keiner bekannt: Er fragt
+    sagen(d, "Lade den ganzen Ordner Physik")
+    bis(lambda: d.ordner.alles)
+    bis(lambda: any("ganz im Kopf: 1 Dateien, 1 Seiten" in b for b in blasen(d)))
+    sagen(d, "Was ist der Drehimpuls?", "Was muss ich bis Freitag abgeben?")
+    erste, zweite = (n.split("UNTERLAGEN des Nutzers")[0].split("Zeit:")[0] for n in d.nachrichten)
+    assert "Der Drehimpuls bleibt erhalten." in erste and erste == zweite  # vor allem anderen, Zeichen für Zeichen gleich
+    sagen(d, "Öffne Spotify", "Schreib Tim, dass ich später komme", "Schick Tim den Ordner")
+    assert not any("Drehimpuls bleibt" in n for n in d.nachrichten[2:]) and len(d.nachrichten) == 4  # Spotify öffnet er selbst and d.ordner.an_ist
+    sagen(d, "Fass mir den Ordner zusammen")
+    assert "Drehimpuls bleibt" in nachricht(d)
+
+
+def explorer_zeigt(d, pfad, vorn=True):
+    fenster = N(prozess="explorer.exe", titel=pfad.name + " \u2013 Explorer", hwnd=77)
+    d.haende.offen = [fenster] if vorn else [N(prozess="notepad.exe", titel="Unbenannt - Editor", hwnd=5), fenster]
+    d.haende.vorn = Lage("explorer.exe", fenster.titel) if vorn else Lage("notepad.exe", "Unbenannt - Editor")
+    d.w = N(explorer_pfad=lambda hwnd: str(pfad) if hwnd == 77 else "")
+
+
+def test_ohne_namen_gilt_der_im_explorer_oder_der_schon_offen_ist(morph, uni, monkeypatch):
+    from dirigent import ordner
+    monkeypatch.setattr(ordner, "NIE_WURZEL", set())
+    d = hoere_mit(morph())
+    explorer_zeigt(d, uni / "Physik")
+    sagen(d, "Load the whole folder")
+    bis(lambda: d.ordner.name == "Physik")
+    explorer_zeigt(d, uni / "Numerik", vorn=False)
+    assert d.ohnemodi.welcher_ordner() == uni / "Physik" and d.ohnemodi.welcher_ordner(dieser=True) == str(uni / "Numerik")
+    explorer_zeigt(d, uni / "Numerik")
+    assert d.ohnemodi.welcher_ordner() == str(uni / "Numerik")
+
+
+def test_ohne_taste_laedt_er_nur_was_schon_einmal_bestaetigt_war(morph, uni):
+    d = hoere_mit(morph())
+    explorer_zeigt(d, uni / "Physik")
+    sagen(d, "Morph, lade den ganzen Ordner", taste=False)
+    assert not d.ordner.an_ist and "Soll ich das tun?" in d.mund.gesagt[-1] and karten(d)
+    d.ohnemodi.unterlagen.merke("Physik", uni / "Physik")
+    assert d.ohnemodi.freigegeben("") and not d.ohnemodi.freigegeben("Numerik")
+    explorer_zeigt(d, uni / "Numerik")
+    assert not d.ohnemodi.freigegeben("") and not d.ohnemodi.freigegeben("", dieser=True)
+
+
+def test_auf_dem_api_weg_steht_er_vorne_mit_eigener_marke(morph, uni):
+    d = morph()
+    inhalte, stream = [], d.claude.stream
+    d.claude.stream = lambda messages, **kw: (inhalte.append(messages[0]["content"]), stream(messages=messages, **kw))[1]
+    d._ordner_befehl("an", "Physik")
+    bis(lambda: d.ordner.alles)
+    sagen(d, "Was ist der Drehimpuls?")
+    vorne, *_, text = inhalte[0]
+    assert vorne["cache_control"] == {"type": "ephemeral"} and "Drehimpuls bleibt" in vorne["text"] and inhalte[0][1]["type"] == "image" and text["text"].endswith("Auftrag: Was ist der Drehimpuls?")
+
+
 def test_ein_nein_fragt_nach_dem_naechsten_und_mit_namen_nach_diesem(morph, uni):
     d = morph()
     sagen(d, FRAGE, "Nein")
     erste, zweite = (g for g in d.mund.gesagt if g.startswith("Meinen Sie"))
     assert "in «Uni»" in erste and "in «Alt»" in zweite
     sagen(d, "Nein")
-    assert "Öffnen Sie den Ordner im Explorer" in d.mund.gesagt[-1] and d.claude.auftraege == []
+    assert "Wo liegt er ungefähr?" in d.mund.gesagt[-1] and d.claude.auftraege == []
     sagen(d, FRAGE, "Nein, ich meinte Physik")
     assert "Ordner «Physik»" in d.mund.gesagt[-1]
 
@@ -590,7 +650,7 @@ def zweimal(d, eins="Hol die Serie vom Kursportal und leg sie zu Analysis", zwei
 
 def test_zweimal_gut_gelaufen_bietet_er_einmal_an(morph):
     d = hoere_mit(zweimal(morph()))
-    assert sum("Soll ich mir den Weg merken" in g for g in d.mund.gesagt) == 1 and "Sprechtaste" in d.mund.gesagt[-1]
+    assert sum("Soll ich mir den Weg merken" in g for g in d.mund.gesagt) == 1 and "Sprechtaste" not in d.mund.gesagt[-1] and karten(d)
     sagen(d, "Ja")
     assert "als Ablauf (name:" in nachricht(d) and "Hol die Serie von heute" in nachricht(d) and "oeffne(name: word)" in nachricht(d)
 
@@ -755,7 +815,7 @@ def test_red_nicht_so_viel_gilt_fuer_alles_weitere_und_laesst_sich_zuruecknehmen
 
 def test_neustart_und_protokoll_gehen_an_die_app(morph, monkeypatch, capsys):
     from dirigent import __main__ as haupt
-    from dirigent import app
+    from dirigent import app, leitung
     d = morph()
     d.beendet = []
     d.beenden = d.beendet.append
@@ -764,7 +824,7 @@ def test_neustart_und_protokoll_gehen_an_die_app(morph, monkeypatch, capsys):
     assert d.beendet == [] and "App in der Taskleiste" in d.mund.gesagt[-1]  # sonst wäre er einfach aus
     monkeypatch.setenv("DIRIGENT_APP_PID", "4711")
     sagen(d, "Zeig mir dein Protokoll", "Starte dich neu")
-    assert app.APP_RUF + "protokoll" in capsys.readouterr().out and d.beendet == ["neustart"] and d.claude.auftraege == []
+    assert leitung.RUF + "protokoll" in capsys.readouterr().out and d.beendet == ["neustart"] and d.claude.auftraege == []
     sagen(d, "Morph, starte dich neu", taste=False)
     assert d.beendet == ["neustart"] and "Soll ich das tun?" in d.mund.gesagt[-1]
     assert app.EXIT_NEU == haupt.EXIT_NEU == 14 and app.nach_ende(14, False, 5) == "neu" and app.nach_ende(14, True, 0) == "aus"

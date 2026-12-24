@@ -133,6 +133,8 @@ def lies(wurzel: Path = WURZEL) -> Konfig:
         if wert <= 0:
             raise KonfigFehler(f"einstellungen.toml: [kosten] {name} muss grösser als 0 sein")
     roh.setdefault("seiten", {})
+    from . import namen
+    roh["ohr"]["weckwoerter"] = namen.weckwoerter(roh)  # sein eigener Name geht vor; eine Liste wie bisher
     return Konfig(roh, lies_regeln(wurzel / "regeln.toml"))
 
 
@@ -141,9 +143,19 @@ _ALTER_WERT = r"""(?:"[^"\n]*"|'[^'\n]*'|[^\s"'#\[{][^\s#]*)"""  # auch von Hand
 
 
 def merke(datei: Path, tabelle: str, schluessel: str, wert) -> bool:
-    """Ändert einen Wert in einer Tabelle von einstellungen.toml, Kommentare bleiben. Fehlt die Zeile oder die ganze Tabelle
-    (ältere Datei, die ein Update nie ersetzt), wird sie angelegt. False: Die Datei liesse sich danach nicht mehr lesen, dann bleibt sie, wie sie war."""
-    roh = ("true" if wert else "false") if isinstance(wert, bool) else '"' + re.sub(r'["\\\n]', "", str(wert)) + '"'
+    """Ändert einen Wert (Text, Zahl, an oder aus) in einer Tabelle von einstellungen.toml, Kommentare bleiben. Fehlt die Zeile oder die ganze Tabelle
+    (ältere Datei, die ein Update nie ersetzt), wird sie angelegt. False: Die Datei liesse sich danach nicht mehr lesen, oder ein anderes Programm hält sie ganz fest. Dann
+    bleibt sie, wie sie war, und die Umstellung selbst läuft zu Ende, statt auf halbem Weg abzubrechen."""
+    roh = ("true" if wert else "false") if isinstance(wert, bool) else repr(wert) if isinstance(wert, (int, float)) else '"' + re.sub(r'["\\\n]', "", str(wert)) + '"'
+    try:
+        return _merke(datei, tabelle, schluessel, roh)
+    except PermissionError:
+        from .texte import T
+        print(T("kon.gesperrt", datei=datei.name), flush=True)
+        return False
+
+
+def _merke(datei: Path, tabelle: str, schluessel: str, roh: str) -> bool:
     with _MERKEN:
         s = datei.read_text(encoding="utf-8")
         kopf = re.search(rf"(?m)^[ \t]*\[[ \t]*{re.escape(tabelle)}[ \t]*\][ \t]*(?:#.*)?$", s)  # auch mit Kommentar dahinter ("[schwarm]   # ...")
@@ -175,7 +187,11 @@ def _schreibe_ganz(datei: Path, text: str) -> None:
     try:
         os.replace(neben, datei)
     except PermissionError:  # Windows: Ein anderes Programm hält sie gerade offen. Schreiben geht dann meist trotzdem
-        datei.write_text(text, encoding="utf-8")
+        try:
+            datei.write_text(text, encoding="utf-8")
+        except PermissionError:
+            neben.unlink(missing_ok=True)
+            raise
         neben.unlink(missing_ok=True)
 
 
@@ -223,13 +239,28 @@ def aussehen(k) -> str:
     return wert if wert in AUSSEHEN else "dunkel"
 
 
-SCHIRM_WAHL = ("maus", "haupt", "links", "rechts")
+FIGUREN, SCHRIFTEN = (0.8, 1.0, 1.25, 1.5), (1.0, 1.15, 1.3)  # klein, normal, gross, riesig; normal, gross, sehr gross
+
+
+def groesse(k, was: str) -> float:
+    """[buehne] figur und schrift: wie gross die Figur und die Schrift sind, 1.0 ist normal. Etwas dazwischen gilt als die nächste Stufe, Unbekanntes als normal."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("buehne")
+    stufen, wert = {"figur": FIGUREN, "schrift": SCHRIFTEN}[was], teil.get(was) if isinstance(teil, dict) else None
+    try:
+        zahl = float(str(wert).replace(",", ".")) if not isinstance(wert, bool) else 1.0
+    except ValueError:
+        return 1.0
+    return min(stufen, key=lambda s: abs(s - zahl)) if zahl == zahl else 1.0
+
+
+SCHIRM_WAHL = ("maus", "haupt", "links", "rechts", "oben", "unten", "mitte", "links oben", "rechts oben", "links unten", "rechts unten")
 
 
 def arbeitsschirm(k) -> str:
     """[augen] bildschirm: auf welchem Bildschirm er arbeitet (Bilder, Bühne, neue Fenster, Anordnen). "maus" (Vorgabe, wie
-    bisher: der Bildschirm unter der Maus), "haupt", "links", "rechts" oder eine Nummer (Reihenfolge von Windows, ab 0; als
-    Zahl oder Text, konfig.merke schreibt "1"). Unbekanntes gilt als "maus". "links" und "rechts" nach der Lage der Monitore."""
+    bisher: der Bildschirm unter der Maus), "haupt", "links", "rechts", "oben", "unten" oder eine Nummer (Reihenfolge von Windows, ab 0; als
+    Zahl oder Text, konfig.merke schreibt "1"). Unbekanntes gilt als "maus". Wie sie heissen, sagt ihre Lage (ordnen.schirm_namen)."""
     werte = k.werte if isinstance(k, Konfig) else (k or {})
     teil = werte.get("augen")
     wert = teil.get("bildschirm") if isinstance(teil, dict) else None
@@ -264,6 +295,14 @@ def ja_ohne_taste(k) -> bool:
     werte = k.werte if isinstance(k, Konfig) else (k or {})
     teil = werte.get("freigabe")
     return isinstance(teil, dict) and teil.get("ja_ohne_taste") is True
+
+
+def karten(k) -> str:
+    """[freigabe] karten: "immer" (Vorgabe) oder "wichtig". Bei "wichtig" läuft ohne Karte, was sich zurücknehmen lässt und niemand anderen betrifft (wichtig.py), solange der Auftrag sicher vom Nutzer
+    kommt. Nur das genaue Wort schaltet es ein, jeder andere Wert (auch ein Tippfehler) lässt es bei "immer"."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("freigabe")
+    return "wichtig" if isinstance(teil, dict) and str(teil.get("karten") or "").strip().lower() == "wichtig" else "immer"
 
 
 def persistent(k) -> bool:

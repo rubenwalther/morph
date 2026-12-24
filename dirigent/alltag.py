@@ -2,8 +2,8 @@
 
 - Spricht der Nutzer, während ein Auftrag läuft, wird der Satz vorgemerkt und danach ausgeführt. Der Nutzer sieht dann vielleicht nicht mehr
   zu, darum gibt es dafür nie einen Countdown, immer die wartende Karte (nur_karte). "Stopp" und die Maus löschen, was vorgemerkt ist.
-- Braucht etwas die Sprechtaste, muss er den Satz nicht wiederholen: "ja" genügt (Angebot). Was ihm mehr erlaubt, braucht auch dafür die Taste, und ein
-  "ja" ohne Taste gibt einem Auftrag nie deren Rechte.
+- Reicht ein Satz nicht, um etwas gleich zu tun, fragt er kurz: "Soll ich?" (Angebot). Ein gewöhnliches "Ja" genügt. Wo es sicher von ihm kommen muss, steht dazu eine Karte mit Ja und Nein zum Anklicken
+  (_zeig_knopf): Nie verlangt er einen bestimmten Satz oder die Taste. Ein "ja" ohne Taste gibt einem Auftrag nie deren Rechte.
 - Nach einer Rückfrage hört er kurz ohne Weckwort auf die Antwort. Was dort ohne Taste kommt, hat dieselben Rechte wie nach dem Weckwort.
 
 Ein eigener Faden nur zum Nachholen. d: das Hauptprogramm (__main__.Dirigent).
@@ -16,27 +16,37 @@ import time
 
 from . import __version__, tempo
 from . import konfig as konfigmodul
-from . import bewegung, sofort, sprachwahl, stimmen, texte
+from . import anruf, bewegung, namen, sofort, sprachwahl, stimmen, texte
 from .gewohnheiten import zuruf
-from .hilfe import ANGEBOTE
+from .hilfe import ANGEBOTE, will_wissen
+from .machselber import frag_nicht_mehr, ja_zu_allem, mach_selber, meint_es
 from .texte import T
 from .verhoert import meinte
-from .weiche import ICH_MEINTE, Befehl, ja_ohne_taste, ja_zum_angebot, lieber_nicht, nein_zum_angebot, norm, nur_gehoert, nur_mit_taste, ohne_weckwort, ohne_weckworte, soll_warten, stopp_am_anfang, verstehe
+from .weiche import ICH_MEINTE, Befehl, ja_ohne_taste, ja_zum_angebot, lieber_nicht, nein_zum_angebot, nicht_senden, norm, nur_echte_taste, nur_gehoert, nur_mit_taste, ohne_weckwort, ohne_weckworte, soll_warten, stopp_gemeint, verstehe, will_nur_halten
+from .wichtig import will_gefragt_werden
 
 VORGEMERKT_MAX = 5
 ALT_S = 600  # so lange nach dem Satz führt er ihn noch aus, danach fragt er zuerst
 EBEN_S = 3  # nur "Stopp, nimm die andere" läuft so schnell an, dass der Satz noch als eben gesagt gilt; alles Vorgemerkte sonst: nie ein Countdown
 ANGEBOT_S = 60
+ANLAUF_S = 1.5  # so viel früher darf die Antwort beginnen: Das Ohr rechnet den Anlauf davor mit
 FRAGE_S = 12  # nach einer Rückfrage: so lange gilt ein Satz ohne Weckwort als Antwort
 FRISCH_S = 600  # so lange weiss Claude noch, worum es ging (hirn: Verlauf)
-EIGENE = frozenset({"hilfe", "stand", "warum", "langsam", "version", "dank", "still", "lassen", "dran", "stimme", "grund", "hier", "knapp", "eigene", "bleib"})
+EIGENE = frozenset({"hilfe", "stand", "warum", "langsam", "version", "dank", "still", "lassen", "dran", "stimme", "grund", "hier", "knapp", "eigene", "bleib", "abseits"})
 # Während ein Auftrag läuft, sofort: zeigt nur etwas, oder macht es sicherer. Alles andere wird vorgemerkt
-SOFORT = EIGENE | {"kosten", "kontingent", "speicher", "wischen", "videomodus", "denken", "aussehen"}
-SOFORT_AUCH = frozenset({("zettel", "an"), ("zettel", "aus"), ("zettel", "griff"), ("persistent", "aus"), ("ohr", "morph"), ("zahlwoerter", "an"), ("chat", "aus"), ("chat", "stand"),
+SOFORT = EIGENE | {"kosten", "kontingent", "speicher", "wischen", "videomodus", "denken", "aussehen", "groesse", "schlaf"}
+SOFORT_AUCH = frozenset({("zettel", "an"), ("zettel", "aus"), ("zettel", "griff"), ("persistent", "aus"), ("ohr", "morph"), ("ohr", "taste"), ("zahlwoerter", "an"), ("karten", "immer"), ("karten", "wichtig"), ("chat", "aus"), ("chat", "stand"),
                          *(("sofort", x) for x in sofort.NEBENHER)})  # sofort.gilt lässt sie nur durch, solange er bloss redet
 NUR_JA = frozenset({"ja", "ja ja", "jo", "jep", "ja klar", "ja genau", "yes", "yeah", "yep"})  # mitten in der Arbeit, ohne dass er etwas fragte
 WARTET_S = 45  # "Warte mal" auf seine Frage: so lange gilt sie dann noch
 BESPRECHUNG = ("zoom", "teams", "webex", "google meet", "meet -")  # dort meint "Mikrofon aus" das der Besprechung
+
+
+# So klingt eine Frage am Schluss, nicht eine mitten im Auftrag ("Nach Art oder nach Datum?")
+_NOCH_ETWAS = re.compile(r"\b(?:sonst|noch (?:etwas|was|mehr)|weiteres|als nächstes|anything|something else|what else|else|next)\b")
+_WOHIN = frozenset("nach in ins im auf unter zu zum zur by into to on under per".split())  # so beginnt eine Antwort ("Nach Grösse", "In den Ordner Uni"), kein Auftrag
+_ANTWORTET = frozenset("ja nein jo klar genau gut ok okay gern gerne bitte lieber eher also dann nur und oder beides beide beiden alle alles egal mach machen tu es das die der den dem so erste ersten zweite zweiten dritte dritten letzte letzten eins "
+                       "zwei drei a b c yes no yeah sure please both all either just only and or do it that this go ahead the first second third last one two three".split())
 
 
 def _ist_frage(text: str) -> bool:
@@ -55,6 +65,7 @@ class Alltag:
         self._gestoert = False  # seit dieser Frage fiel schon ein anderer Satz: Im Zimmer wird geredet, oder ein Video läuft
         self._woertlich = ("", -1e9)  # dieser Satz war kein verhörter Befehl, sagt er ihn gleich nochmals
         self.bejaht = False  # der Satz, der gerade nochmals durchkommt, bekam ein gesprochenes Ja: Er darf umstellen, hat aber nie die Rechte der Taste
+        self.direkt = False
         self.spielt_nach = False  # ein Satz, der schon ihm galt, kommt nochmals durch: nie an einen Claude-Chat, der gerade zuhört
         self._stopps_davor: int | None = None  # solange etwas Vorgemerktes anläuft: der Stand der Notstopps davor
         self._faden: threading.Thread | None = None
@@ -62,15 +73,30 @@ class Alltag:
         self._eile = False  # "Schneller!", und Claude weiss es noch nicht
         self._gruendlich = False  # "Denk mehr nach" mitten im Auftrag, und Claude weiss es noch nicht
         self._bleib = False  # "Bleib dran", und Claude weiss es noch nicht
+        self._selber = False  # "Mach selber" mitten im Auftrag, und Claude weiss es noch nicht
+        self._brief = None  # ebenso "Ja zu allem, nur nichts löschen" (machselber.Freibrief)
+        self._frage_dazu = ""  # wie er das Angebot in Worten fragte
+        self._knopf: tuple | None = None  # die Frage, zu der gerade Ja und Nein zum Anklicken dastehen: (was er dann tut, bis wann, gehört sie zum Angebot?, der Auftrag, an dessen Ende er fragt)
         self._nebenbei = False  # er stellte eben eine Frage, während er weiterarbeitet (nebenbei): Der nächste Satz ist wohl die Antwort
         self._sperre, self._ersatz = threading.Lock(), threading.Lock()  # _ersatz: nur wo das Hauptprogramm keine eigene hat (Tests)
 
     # -- ein Satz ------------------------------------------------------------------------------------------------------
     def nimmt(self, b: Befehl, text: str, mit_taste: bool, direkt: bool) -> bool:
-        """Vom Hauptprogramm, vor allem anderen: True, wenn der Satz hier erledigt ist."""
+        """Vom Hauptprogramm, vor allem anderen: True, wenn der Satz hier erledigt ist. mit_taste ist wichtig.WIE, wenn er ohne Taste gesagt wurde und doch so zählt (Dirigent.wie_taste)."""
+        try:
+            return self._nimmt(b, text, mit_taste, direkt)
+        finally:
+            self.knopf_pruefen()
+
+    def _nimmt(self, b: Befehl, text: str, mit_taste: bool, direkt: bool) -> bool:
+        if (kennen := getattr(self.d, "_kennenlernen", None)) is not None and kennen.nimmt(b, text, mit_taste is True, direkt):  # die Antwort auf "Wie soll ich heissen?"
+            return True
         if stimmen.fuer(self.d).nimmt(text, mit_taste):  # "Die zweite", nachdem er andere Stimmen vorgespielt hat
             return True
-        d, offen, gefragt = self.d, self.erwartet_antwort(), time.monotonic() < self.frage_bis
+        self.direkt = direkt  # für eine Antwort, die weder Ja noch Nein ist (Danach.hoert)
+        if direkt and self.d._speicher_gefragt(text):  # "Warum?" nach "Der Arbeitsspeicher Ihres PCs ist fast voll"
+            return True
+        d, offen, gefragt = self.d, self.erwartet_antwort(), self.d.begann() < self.frage_bis  # es zählt, wann er zu antworten begann
         wartet = offen or gefragt or self._frage_kommt  # auch, solange seine Frage noch zu hören ist
         angebot, self.angebot, bis, self.frage_bis, self._frage_kommt = self.angebot, None, self.frage_bis, 0.0, False
         nur_ja, self._nur_ja, gestoert, self._gestoert = self._nur_ja and gefragt, False, self._gestoert, False
@@ -85,18 +111,19 @@ class Alltag:
             return True
         if self._ja_zu(angebot, text):
             klar = namentlich or ja_ohne_taste(text, gestoert)
-            if klar and (mit_taste or direkt and angebot[3] != "immer"):  # direkt: Im Modus "immer" gilt sonst auch später noch jedes "Ja" aus dem Zimmer
+            if klar and (mit_taste is True or mit_taste and not self._echte_taste(angebot[1]) or direkt and angebot[3] != "immer"):  # direkt: Im Modus "immer" gilt sonst auch später noch jedes "Ja" aus dem Zimmer
                 self._woertlich = ("", -1e9)  # er war doch gemeint: Beim nächsten Mal gilt er wieder als verhört
                 self._gilt(angebot[1], mit_taste, not mit_taste and angebot[3] == "einstellung")
                 return True
             self.angebot = angebot
-            if klar:
-                d.antwort(T("angebot.halten"))
+            if klar:  # ein deutliches Ja, das hier nicht genügt: Der Knopf dazu steht da
+                d.antwort(T("angebot.klick"))
+                self._zeig_knopf(angebot[1], self._frage_dazu)
                 return True
             if nur_ja:
                 self._wartet_weiter(angebot, bis, gestoert)
             if direkt:
-                d.blase(T("angebot.mit_namen", weck=d.weckname()))
+                self._zeig_knopf(angebot[1], f"{T('angebot.mich')} {self._frage_dazu}".strip())
             d.protokoll.schreibe("ignoriert", grund="kein deutliches Ja, ohne Taste und Weckwort")
             return True
         if self._nein_zu(angebot, text, nur_ja and not gestoert and not namentlich, mit_taste, direkt, gestoert and not namentlich):
@@ -111,10 +138,13 @@ class Alltag:
                 self._wartet_weiter(angebot, bis, True)  # Gespräch im Zimmer: Er wartet weiter auf sein Ja
                 d.protokoll.schreibe("ignoriert", grund="weder Ja noch Nein auf seine Frage")
                 return True
-        rest = ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text
+        rest = ohne_weckwort(text, d.k["ohr"]["weckwoerter"])
+        if rest == "" and mit_taste and not wartet and not self.beantwortet(text) and d.beim_namen(text):
+            return True
+        rest = rest or text
         if b.art == "frei" and direkt and soll_warten(rest):
             return self._warte_mal(angebot, nur_ja, gestoert, wartet)
-        if b.art == "frei" and not wartet and (nur_gehoert(rest) and not self._fragte_claude() or d.beschaeftigt() and direkt and (ja_zum_angebot(rest) if self._erklaert() else norm(rest) in NUR_JA)):  # "Okay", "Aha": kein Auftrag. Vorher ging dafür die Tafel weg, und Claude suchte, was zu tun sei
+        if b.art == "frei" and not wartet and (nur_gehoert(rest) and not self._fragte_claude() or d.beschaeftigt() and direkt and (ja_zum_angebot(rest) and not mach_selber(rest) if self._erklaert() else norm(rest) in NUR_JA)):  # "Okay", "Aha": kein Auftrag. Vorher ging dafür die Tafel weg, und Claude suchte, was zu tun sei
             if direkt and d.beschaeftigt():
                 d.werkzeuge.geh_weiter()  # in einer Erklärung geht es weiter
             if direkt and not d.redet_nur():  # sonst steht in der Blase, was er gerade sagt
@@ -123,12 +153,19 @@ class Alltag:
             return True
         if d.beschaeftigt():
             return self._waehrend(b, text, mit_taste, direkt, antwort)
-        self._dazu, self._eile, self._gruendlich, self._bleib = [], False, False, False
+        self._dazu, self._eile, self._gruendlich, self._bleib, self._selber, self._brief = [], False, False, False, False, None
         if b.art == "frei" and namentlich and time.monotonic() - self.seit < 180 and zuruf(ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text) == "eile":  # gleich nach einem Auftrag, der ihm zu lange dauerte
             d.beeil_dich()
             d.antwort(T("eile.ab_jetzt"))
             return True
+        weiter = b.art == "warum" and mit_taste and frag_nicht_mehr(rest) and self._blieb_etwas()  # "Hör auf zu fragen", und eben blieb etwas liegen: Er meint das, keine Auskunft, warum er fragt
         self.nachgeholt, self.letzte_art, self.seit = self._holt_nach, "fertig", time.monotonic()
+        if weiter:
+            d.auftrag(rest)
+            return True
+        if b.art == "warum" and frag_nicht_mehr(rest) and namentlich and not d.nur_wichtiges() and not gefragt:
+            self._biete("Karten nur bei Wichtigem", T("karten.anbieten"), stufe="immer")
+            return True
         if b.art == "weiter":
             return self._weiter(text, mit_taste)
         if b.art == "frei" and direkt and not (offen or gefragt) and self._verhoert(text, mit_taste):
@@ -141,7 +178,10 @@ class Alltag:
         if b.art in EIGENE and not (direkt or offen):  # im Modus "immer" sagt auch ein Video "Danke" oder "Vergiss es"
             d.protokoll.schreibe("ignoriert", grund=f"{b.art}, nicht an ihn gerichtet")
             return True
-        if not mit_taste and self.gesperrt(b):
+        if b.art == "karten" and direkt and self._schon_nur_wichtiges(b):  # er ist genervt: nicht auch noch nach der Taste verlangen
+            d.antwort(T("karten.schon"))
+            return True
+        if self.zu(b, mit_taste):
             return self._ohne_taste(b, text, not gefragt)  # wartet Claude auf eine Antwort, gehört das nächste "Ja" ihr
         if b.art in EIGENE:
             return self._eigen(b)
@@ -159,6 +199,15 @@ class Alltag:
     def beantwortet(self, text: str) -> bool:
         """"Ja", "Die zweite": Ist dieser kurze Satz wohl die Antwort auf Claudes letzte Frage? Dann bleibt, was er dazu gezeichnet hat."""
         return self._fragte_claude() and len(text.split()) <= 5
+
+    def antwortet_nur(self, text: str) -> bool:
+        """Ist das nur die Antwort auf seine Frage mitten im Auftrag ("Nach Art oder nach Datum?", "Nach Datum"), also noch derselbe Auftrag? Daran hängt, ob ein "Ja zu allem" weiter gilt.
+        Nie nach "Soll ich sonst noch etwas tun?" und nie bei etwas Neuem ("Benenn die Fotos um"). Im Zweifel nein: Dann kommt einfach wieder seine Karte."""
+        if not self.beantwortet(text):
+            return False
+        frage = norm(re.split(r"(?<=[.!?:])\s|\n", str(self.d.hirn.verlauf[-1][2]).strip())[-1])
+        worte = norm(ohne_weckwort(text, self.d.k["ohr"]["weckwoerter"]) or text).split()
+        return not _NOCH_ETWAS.search(frage) and bool(worte) and (worte[0] in _WOHIN or all(w in _ANTWORTET or w.isdigit() or w in frage.split() for w in worte))
 
     def _warte_mal(self, angebot, nur_ja: bool, gestoert: bool, offen: bool) -> bool:
         """"Warte mal": Auf seine Frage hin wartet er länger, mitten in einer Erklärung bleibt er stehen, bis es mit "Weiter" weitergeht, und arbeitet er, hält er an."""
@@ -209,6 +258,22 @@ class Alltag:
         """Braucht dieser Befehl die Taste? Umstellen darf er auch, was eben ein gesprochenes Ja bekam."""
         stufe = self._stufe(b)
         return bool(stufe) and not (self.bejaht and stufe == "einstellung")
+
+    def zu(self, b: Befehl, mit_taste) -> bool:
+        """Bleibt dieser Befehl zu, so wie er eben gesagt wurde? Zählt sein Satz nur wie einer mit Taste (WIE), geht alles ausser dem, was die wirkliche braucht."""
+        return mit_taste is not True and (nur_echte_taste(b) if mit_taste else self.gesperrt(b))
+
+    def _schon_nur_wichtiges(self, b: Befehl) -> bool:
+        return b.teile[:1] == ("wichtig",) and self.d.nur_wichtiges()
+
+    def _echte_taste(self, satz) -> bool:
+        """Braucht das, was er angeboten hat, für das Ja die wirkliche Taste oder einen Klick?"""
+        return bool(satz.echte) if hasattr(satz, "echte") else nur_echte_taste(verstehe(satz, weckwoerter=self.d.k["ohr"]["weckwoerter"]))
+
+    def _blieb_etwas(self) -> bool:
+        """Blieb eben etwas ohne sein Ja liegen, oder hielt sein letzter Auftrag an?"""
+        blieb = getattr(self.d.werkzeuge, "liegt", None)
+        return blieb is not None and blieb() or self.letzte_art == "gestoppt" and time.monotonic() - self.seit < 180
 
     def _nochmals(self, text: str, mit_taste: bool, bejaht: bool = False) -> None:
         self.spielt_nach, self.bejaht = True, bejaht
@@ -292,32 +357,95 @@ class Alltag:
         return True
 
     def _ohne_taste(self, b: Befehl, text: str, anbieten: bool = True) -> bool:
-        """Umstellen und Schliessen nur mit gehaltener Sprechtaste, getippt oder im Menü, nie über das Weckwort allein (das kann auch ein
-        Video sagen). Nie an Claude weiterreichen, der würde es sonst selbst versuchen. Danach genügt ein "ja", je nach Stufe mit Taste."""
-        d = self.d
+        """Umstellen und Schliessen nie über das Weckwort allein (das kann auch ein Video sagen): Er fragt kurz, und ein Ja oder ein Klick genügt. Nie an Claude weiterreichen, der würde es sonst selbst versuchen.
+        anbieten False: Claude wartet auf eine Antwort, und das nächste "Ja" gehört ihr. Dann zählt für das hier nur der Klick."""
+        d, stufe = self.d, self._stufe(b)
         d.protokoll.schreibe("ignoriert", grund=f"{b.art} ohne Taste")
-        satz = {"zahlwoerter": "zahlwoerter.nur_taste", "schliessen": "nur_taste.schliessen", "dauer": "nur_taste.dauer", "persistent": "nur_taste.persistent", "chat": "nur_taste.chat"}.get(b.art, "nur_taste.einstellung")
-        if not anbieten:
-            d.antwort(T(satz, weck=d.weckname()))
-        elif self._stufe(b) == "immer":
-            self.angebot, d._sprache_zuletzt = (time.monotonic(), text, "", "immer"), texte.sprache()
-            d.antwort(f"{T(satz, weck=d.weckname())} {T('angebot.taste')}")
-        else:  # nur umstellen: Nachfragen genügt, ein deutliches Ja gleich darauf sagt kaum ein Video
-            self._biete(text, T("angebot.umstellen", satz=text[:80]), stufe=self._stufe(b))
+        frage = self.soll(b, text)
+        grund, programm = getattr(d, "_nicht_wie_taste", ("", ""))
+        if grund in ("ton", "titel") and programm and stufe == "immer" and not nur_echte_taste(b):  # sonst genügt ihm sein Name: Diesmal liegt es an dem, was am PC läuft
+            frage = f"{T('angebot.ton', programm=programm.removesuffix('.exe').capitalize())} {frage}"
+        if anbieten:
+            self._biete(text, frage, stufe=stufe)
+        else:
+            d.antwort(frage)
+            self._zeig_knopf(text, frage, allein=True)
         return True
 
+    def soll(self, b: Befehl, text: str, hoechstens: int = 120) -> str:
+        """Die Frage zu einem festen Befehl, der noch sein Ja braucht: eine eigene, wo es eine gibt (soll.*), sonst sein Satz. hoechstens: Kommt der Satz von Claude, muss er ganz dastehen."""
+        eigene = f"soll.{b.art}.{b.teile[0] if b.teile and isinstance(b.teile[0], str) else ''}"
+        return T(eigene) if eigene in texte.TEXTE else T("angebot.umstellen", satz=(ohne_weckwort(text, self.d.k["ohr"]["weckwoerter"]) or text)[:hoechstens])
+
+    # -- Ja und Nein zum Anklicken ------------------------------------------------------------------------------------------
+    def _ja_genuegt(self, satz) -> bool:
+        """Gilt auf diese Frage auch ein gesprochenes Ja, wenn es sicher von ihm kommt (Dirigent.wie_taste)?"""
+        d = self.d
+        return d.nur_wichtiges() and not d.immer() and not d.chat.karten() and not self._echte_taste(satz)
+
+    def _zeig_knopf(self, satz, frage: str, allein: bool = False, bis: float | None = None) -> None:
+        """Eine Karte mit der Frage und mit Ja und Nein. Sie hält nichts auf: Sagt er etwas anderes, beginnt ein Auftrag oder kommt eine wirkliche Karte, ist sie weg. Ein Klick darauf gilt wie die Taste, denn
+        Morphs eigene Klicks zählen dort nie (bedienung.py). allein: Sie gehört nicht zum Angebot, ein "Ja" gälte also etwas anderem."""
+        d, f = self.d, self.d.freigabe
+        eine = getattr(f, "_eine", None) or self._ersatz
+        if not eine.acquire(blocking=False):  # eine wirkliche Karte steht schon da und geht vor
+            return
+        try:
+            self._knopf = dies = (satz, time.monotonic() + ANGEBOT_S if bis is None else bis, not allein, getattr(d, "arbeit", None))
+            d.buehne.sende({"art": "karte", "rest": "", "aktion": frage or str(satz), "ziel": "", "inhalt": "", "hinweis": T("bedien.sagen") if self._ja_genuegt(satz) and not allein else T("angebot.klick_genuegt"), "tasten": [],
+                            "fest": False, "tut": texte.mitnehmen(lambda was: self._geklickt(dies, was))})
+        finally:
+            eine.release()
+
+    def knopf_weg(self) -> None:
+        if self._knopf is None:
+            return
+        self._knopf, d = None, self.d
+        eine = getattr(d.freigabe, "_eine", None) or self._ersatz
+        if eine.acquire(blocking=False):  # sonst steht schon eine wirkliche Karte an ihrer Stelle, und die bleibt
+            try:
+                d.buehne.sende({"art": "karte_weg"})
+            finally:
+                eine.release()
+            d.figur.nochmals()
+
+    def knopf_pruefen(self) -> None:
+        """Nach jedem Satz und aus der Tastenschleife: Ist die Frage vom Tisch, geht auch ihre Karte. Fragt er am Ende eines Auftrags, läuft dessen Faden noch einen Augenblick: Der zählt nicht als neuer."""
+        if (k := self._knopf) is not None and (time.monotonic() > k[1] or self.d.beschaeftigt() and self.d.arbeit is not k[3] or k[2] and (self.angebot is None or self.angebot[1] is not k[0])):
+            self.knopf_weg()
+
+    def _geklickt(self, dies: tuple, was: str) -> None:
+        """Er klickte auf der Karte zu einer Frage auf Ja oder Nein."""
+        d = self.d
+        with getattr(d, "_satz_sperre", None) or self._ersatz:
+            if self._knopf is not dies:  # zweimal geklickt, oder er sagte im selben Augenblick etwas
+                return
+            self.knopf_weg()
+            d._satzende_jetzt = d._satz_nr = None
+            if gilt := self.angebot is not None and self.angebot[1] is dies[0]:
+                self._frage_kommt, self.frage_bis = False, 0.0
+            d.protokoll.schreibe("angebot_klick", was=was)
+            if was == "ja":
+                self.angebot = None if gilt else self.angebot
+                self._gilt(dies[0], True)
+            elif gilt or getattr(dies[0], "hoert", None) is not None:
+                d._satz(T("bedien.nein"), True)  # der gewöhnliche Weg: Vielleicht fragt er nach dem nächsten Ordner, oder ein Plan ist damit vom Tisch
+
     def _stufe(self, b: Befehl) -> str:
-        if b.art == "ordner" and b.teile[:1] == ("an",) and b.teile[1] and self.d.ohnemodi.unterlagen.kennt(b.teile[1]):  # diesen Ordner hat er schon einmal mit der Taste freigegeben
+        if b.art == "ordner" and b.teile[:1] == ("an",) and self.d.ohnemodi.freigegeben(b.teile[1], b.teile[2:] != ("ganz",)):  # diesen Ordner hat er schon einmal mit der Taste freigegeben
             return ""
         return nur_mit_taste(b, konfigmodul.einstellungen_nur_mit_taste(self.d.k))
 
-    def _biete(self, satz: str, frage: str, gehoert: str = "", stufe: str | None = None) -> None:
-        """Fragt, ob er `satz` tun soll, und hört danach kurz zu: Ein gesprochenes "Ja, genau" genügt, ohne Taste und ohne Weckwort. Nur was ihm
-        mehr erlaubt als bisher (immer zuhören, Persistent-Modus, bezahlte API), braucht auch dann die Sprechtaste; dafür geht auch kein Ohr auf."""
+    def _biete(self, satz: str, frage: str, gehoert: str = "", stufe: str | None = None, sagt=None) -> None:
+        """Fragt, ob er `satz` tun soll, und hört danach kurz zu: Ein gesprochenes "Ja, genau" genügt, ohne Taste und ohne Weckwort. Was ihm mehr erlaubt als bisher (stufe "immer"), steht dazu auf einer Karte
+        zum Anklicken, und das gesprochene Ja zählt nur, wo es sicher von ihm kommt; sonst geht dafür auch kein Ohr auf."""
         stufe = self._stufe(verstehe(satz, weckwoerter=self.d.k["ohr"]["weckwoerter"])) if stufe is None else stufe
         self.angebot, self.d._sprache_zuletzt = (time.monotonic(), satz, gehoert, stufe), texte.sprache()  # sein "Ja" darauf bleibt in dieser Sprache
-        self.d.antwort(frage + (f" {T('angebot.halten')}" if stufe == "immer" else ""))
-        self._frage_kommt = self._nur_ja = stufe != "immer"
+        (sagt or self.d.antwort)(frage)
+        self._frage_dazu = frage
+        if stufe == "immer":
+            self._zeig_knopf(satz, frage)
+        self._frage_kommt = self._nur_ja = stufe != "immer" or self._ja_genuegt(satz)
         self._gestoert = False
         if getattr(self.d.mund, "stumm", False) or not getattr(self.d.mund, "an", True):
             self.stimme_fertig()
@@ -342,6 +470,11 @@ class Alltag:
             return True
         if antwort and b.art in ("frei", "lassen", "zettel"):
             return self._dazu_sagen(text, mit_taste)
+        if (mit_taste or getattr(d, "_mit_weckwort", False)) and frag_nicht_mehr(satz := ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text):  # vor allen festen Befehlen: "Zieh es durch" hiesse sonst dranbleiben
+            if d.stopp.is_set():  # "Stop asking": Schon "Stop" hielt ihn an, gemeint war das Gegenteil. Gleich danach geht es weiter
+                return self.vormerken(text, mit_taste)
+            if self._selbst_zu_ende(satz, mit_taste):
+                return True
         if b.art == "bleib":
             if not (mit_taste or getattr(d, "_mit_weckwort", False)):
                 return self._waehrend(b, text, False, False)
@@ -353,7 +486,14 @@ class Alltag:
         if b.art == "lassen":  # "Abbrechen", "Vergiss es": der laufende Auftrag ist gemeint
             d.notstopp()
             return True
-        if (b.art in SOFORT or (b.art, *b.teile[:1]) in SOFORT_AUCH) and (mit_taste or not self.gesperrt(b)) and not d.ohnemodi.doch_fuer_claude(b):
+        rest = ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text
+        if b.art == "warum" and (mit_taste or getattr(d, "_mit_weckwort", False)) and self._selbst_zu_ende(rest, mit_taste):  # "Hör auf zu fragen": Er tut es, statt zu erklären, warum er fragt
+            return True
+        if b.art == "karten" and self._schon_nur_wichtiges(b) and (mit_taste or getattr(d, "_mit_weckwort", False)):  # "Keine Karten mehr", und so ist es schon: Er meint die in diesem Auftrag
+            if not self._selbst_zu_ende("Hör auf zu fragen", mit_taste):
+                d.antwort(T("karten.schon"))
+            return True
+        if (b.art in SOFORT or (b.art, *b.teile[:1]) in SOFORT_AUCH) and not self.zu(b, mit_taste) and not d.ohnemodi.doch_fuer_claude(b) and not (b.art == "schlaf" and self._doch_fuer_claude(b, text)):
             d.werkzeuge.dazwischen.clear()  # kurz beantwortet, die Erklärung geht weiter
             if b.art == "videomodus":
                 d.videomodus_jetzt(b.teile[0] == "an")
@@ -363,14 +503,13 @@ class Alltag:
                 return True
             if b.art == "denken":
                 return self._denken_mittendrin(b)
-            if b.art in ("wischen", "still") and self._erklaert():  # er will die Erklärung nicht mehr: Sonst redete er beim nächsten Schritt einfach weiter
+            if (b.art in ("wischen", "still") or b.art == "abseits" and b.teile[0] == "weg") and self._erklaert():  # er will die Erklärung nicht mehr: Sonst redete er beim nächsten Schritt einfach weiter
                 d.leise_halt()
             return self._eigen(b) if b.art in EIGENE else d.fest(b)
         if b.art == "weiter":  # er ist ja dran
             if not d.werkzeuge.geh_weiter() and not self._erklaert():  # mitten in einer Erklärung unterbrochen: Sie geht mit diesem Satz weiter
                 d.buehne.sende({"art": "sage", "text": T("blase.noch_dran")})
             return True
-        rest = ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text
         if b.art == "frei" and self._erklaert() and (tempo_wort := bewegung.satz_dazu(rest)) and tempo_wort[0] == "bloss":  # "Nicht so schnell": Er redet gerade, also gilt es der Stimme. Läuft das Modell, kam der Satz nicht bis hierher
             d.werkzeuge.dazwischen.clear()
             stimmen.fuer(d).tempo(tempo_wort[2])
@@ -378,6 +517,8 @@ class Alltag:
         wie = ""
         if b.art == "frei" and (mit_taste or getattr(d, "_mit_weckwort", False)):  # ihm gesagt, nicht nur im Zimmer
             if not d.ohnemodi.wechselt(rest):
+                if self._selbst_zu_ende(rest, mit_taste):
+                    return True
                 wie = zuruf(rest)
             elif not mit_taste:  # jetzt, nicht erst mit dem nächsten Ergebnis: Beim nächsten `fuehre` klickt das Programm gleich selbst (fuehrung.uebernimm)
                 self._ohne_rechte()
@@ -400,6 +541,24 @@ class Alltag:
             with self._sperre:
                 self._dazu.append(text)
         d.buehne.sende({"art": "sage", "text": T("blase.zuruf" if dazu else "blase.vorgemerkt", satz=rest[:80])})  # nur zeigen: Eine Ansage störte jedes Mal
+        return True
+
+    def _selbst_zu_ende(self, satz: str, mit_taste: bool) -> bool:
+        """"Mach selber", "Nein, mach du das", während er arbeitet: Er macht weiter, statt anzuhalten und von vorn zu beginnen. Der Satz sagt nichts Neues, also verliert der Auftrag
+        dadurch auch ohne Taste nichts. Mit der Taste läuft für den Rest, was umkehrbar ist, ohne sein Ja (werkzeuge.hand_frei)."""
+        d, w = self.d, self.d.werkzeuge
+        brief = ja_zu_allem(satz)
+        if brief is not None and not mit_taste and frag_nicht_mehr(satz):  # ohne Taste hört Claude nur, dass er es selbst tun soll: Mehr Rechte gibt es dafür nicht
+            brief = None
+        if brief is not None and not (mit_taste and brief.bloss):  # ohne Taste, oder dazu ein neuer Auftrag: wie jeder andere Satz
+            return False
+        if brief is None and mach_selber(satz) not in ("ja", "fast", "frag") or d.redet_nur() or d.unterbrach() or d.weg == "lokal" or w.plan is not None or w.darf_ablauf or w.erlaubnis is not None or getattr(d.chat, "vom_chat", False):
+            return False
+        if mit_taste:
+            w.hand_frei(True, *([brief] if brief is not None else []))
+        self._selber, self._brief = self._selber or brief is None, brief or self._brief
+        w.dazwischen.clear()
+        d.buehne.sende({"art": "sage", "text": T("blase.selber") if brief is None else T("blase.zu_allem_unklar") if brief.unklar else T("blase.zu_allem")})
         return True
 
     def _denken_mittendrin(self, b: Befehl) -> bool:
@@ -437,29 +596,42 @@ class Alltag:
         """Für Claude, mit dem nächsten Ergebnis eines Werkzeugs: was der Nutzer während dieses Auftrags dazu sagte. Was hier mitgeht, kommt danach nicht
         nochmals. Lief kein Werkzeug mehr, bleibt es vorgemerkt und ist gleich danach dran."""
         d, w = self.d, self.d.werkzeuge
-        if not (self._dazu or self._eile or self._gruendlich or self._bleib) or d.stopp.is_set() or d.weg == "lokal" or w.plan is not None or w.darf_ablauf or w.erlaubnis is not None or getattr(d.chat, "vom_chat", False):
+        if not (self._dazu or self._eile or self._gruendlich or self._bleib or self._selber or self._brief) or d.stopp.is_set() or d.weg == "lokal" or w.plan is not None or w.darf_ablauf or w.erlaubnis is not None or getattr(d.chat, "vom_chat", False):
             return []
         with self._sperre:
             dazu, self._dazu, eile, self._eile, gruendlich, self._gruendlich, bleib, self._bleib = self._dazu, [], self._eile, False, self._gruendlich, False, self._bleib, False
+            selber, self._selber, brief, self._brief = self._selber, False, self._brief, None
             mit = [v for v in self.vorgemerkt if v[1] in dazu and not v[3]]
             self.vorgemerkt = [v for v in self.vorgemerkt if v not in mit]
-        if mit:
-            self._ohne_rechte()  # wie bei allem, was er während der Arbeit sagt: Karten warten auf sein Ja, statt herunterzuzählen
-        w.gesagt.extend(v[1] for v in mit)
-        if mit or eile or bleib:
-            d.protokoll.schreibe("zuruf", saetze=len(mit), eile=eile, **({"bleib": True} if bleib else {}))
+        if mit and not all(v[2] for v in mit):
+            self._ohne_rechte()  # ohne Taste gesagt, vielleicht von einem Video: Karten warten auf sein Ja, statt herunterzuzählen
+        else:
+            for satz in (ohne_weckwort(v[1], d.k["ohr"]["weckwoerter"]) or v[1] for v in mit):
+                if will_gefragt_werden(satz):  # "Frag mich aber, bevor du ...": ab jetzt wieder jede Karte
+                    w._frag_mich = True
+                if (dazu_brief := ja_zu_allem(satz)) is not None:
+                    w.hand_frei(True, dazu_brief)
+                    brief = dazu_brief if brief is None else brief.und(dazu_brief)
+                elif meint_es(satz):
+                    w.hand_frei(True)
+        w.hoere(*(v[1] for v in mit), dazu=True)
+        if mit or eile or bleib or selber or brief:
+            d.protokoll.schreibe("zuruf", saetze=len(mit), eile=eile, **({"bleib": True} if bleib else {}), **({"selber": True} if selber else {}))
         weck = d.k["ohr"]["weckwoerter"]
         return [f"Der Nutzer sagt gerade: «{ohne_weckwort(v[1], weck) or v[1]}». Gilt es diesem Auftrag, ändern Sie sofort, was Sie tun. Ist es etwas Neues, erledigen Sie es gleich danach. Nicht nachfragen, ob es gilt." + (" " + tempo.sorgfalt_text() if tempo.will_sorgfalt(v[1]) else "")
                 for v in mit] + (["Der Nutzer will, dass es schneller geht: ab jetzt der kürzeste Weg, ohne langes Nachdenken und ohne Zwischensätze."] if eile else
                                [f"Der Nutzer will, dass Sie für diesen Auftrag gründlicher nachdenken. {tempo.sorgfalt_text()}"] if gruendlich else []) + (
                     ["Der Nutzer will, dass Sie an diesem Auftrag dranbleiben, bis alles getan ist: Melden Sie mit `stand`, was noch offen ist. Klappt ein Weg nicht, nehmen Sie einen anderen. Mehr erlaubt ist "
-                     "deswegen nichts."] if bleib else [])
+                     "deswegen nichts."] if bleib else []) + (
+                    ["Der Nutzer sagt: Machen Sie es selbst. Bringen Sie diesen Auftrag ohne Rückfrage zu Ende und bitten Sie ihn um keinen Klick. Was hinausgeht oder löscht, zeigt ihm das Programm von selbst."]
+                    if selber else []) + ([w.brief_text(brief)] if brief is not None else [])
 
     def _ohne_rechte(self) -> None:
         """Der laufende Auftrag verliert die Rechte der Taste. Der Persistent-Modus geht deswegen nicht aus."""
         d = self.d
         d._bleibt_dran = d._bleibt_dran or d._grenzenlos()
         d._auftrag_mit_taste = False
+        d.werkzeuge.hand_frei(False)
 
     def zuruf_wartet(self) -> bool:
         """Sagte er eben etwas zum laufenden Auftrag, das Claude noch nicht weiss? Dann hält eine Folge vor dem nächsten Schritt an (folge.py)."""
@@ -492,19 +664,30 @@ class Alltag:
         """"Stopp, nimm die andere Vorlesung": sofort anhalten, wie bei "Stopp" allein, und danach den ganzen Satz als neuen Auftrag."""
         d = self.d
         rest = ohne_weckwort(text, d.k["ohr"]["weckwoerter"])
-        if eigen or not (d.beschaeftigt() or d.freigabe.offen) or not stopp_am_anfang(rest if rest is not None else text):
-            return False
-        if not d.stopp.is_set():  # vielleicht hielt schon das Mitgeschriebene an
-            d.notstopp()
         satz = rest if rest is not None else text
-        if (mit_taste or rest is not None) and len(norm(satz).split()) >= 3:
+        nicht_ab = nicht_senden(satz) and not eigen and d.beschaeftigt() and not d.freigabe.offen  # an einer Karte ist es die Antwort darauf
+        if not (stopp_gemeint(satz) or nicht_ab) or eigen and d.seine_worte():
+            return False
+        nur, frueh = nicht_ab or will_nur_halten(satz), getattr(d, "_frueh_stopp", (None,))[0]
+        schon = frueh is not None and frueh == getattr(d, "_satz_nr", None)  # das Mitgeschriebene dieses Satzes hielt ihn an, und inzwischen ist er vielleicht schon fertig damit
+        arbeitet = d.beschaeftigt() or d.freigabe.offen or d.mund.spricht.is_set() or anruf.eben(getattr(d, "werkzeuge", None))  # auch, wenn es nur noch klingelt
+        if not (schon or arbeitet or nur and self._etwas_laeuft()):
+            return False
+        if not schon and not (arbeitet and d.stopp.is_set()):
+            d.notstopp()
+        if (mit_taste or rest is not None) and len(norm(satz).split()) >= 3 and not nur:
             self.vormerken(satz, mit_taste)
         return True
+
+    def _etwas_laeuft(self) -> bool:
+        """Er tut nichts, und doch gibt es etwas anzuhalten: das Modell an der Tafel, oder das Zählen beim Kennenlernen, wenn die Stimme aus ist."""
+        kennen, w = getattr(self.d, "_kennenlernen", None), getattr(self.d, "werkzeuge", None)
+        return kennen is not None and kennen.zaehlt or w is not None and bewegung.regt_sich(w)
 
     def gestoppt(self) -> None:
         """Notstopp: Der Nutzer will Ruhe, also auch nichts mehr danach, und kein Satz aus dem Zimmer gilt mehr als Antwort."""
         with self._sperre:
-            self.vorgemerkt, self._dazu, self._eile, self._gruendlich, self._bleib = [], [], False, False, False
+            self.vorgemerkt, self._dazu, self._eile, self._gruendlich, self._bleib, self._selber, self._brief = [], [], False, False, False, False, None
         self.angebot, self._frage_kommt, self._nebenbei, self.frage_bis = None, False, False, 0.0
         self.d._wach_bis = 0
 
@@ -527,7 +710,7 @@ class Alltag:
             with getattr(d, "_satz_sperre", None) or self._ersatz:
                 if d.beschaeftigt():  # der Nutzer war schneller: danach
                     continue
-                if not getattr(getattr(d, "freigabe", None), "offen", False):
+                if not (getattr(getattr(d, "freigabe", None), "offen", False) or getattr(d, "_legt_gleich_auf", False)):  # zuerst legt er den Anruf auf, den der Stopp meinte (anruf.nach_stopp)
                     self._naechster()
                     continue
             time.sleep(0.05)  # die Karte eines Chats ist offen: Was vorher gesagt war, ist nie eine Antwort darauf
@@ -543,6 +726,7 @@ class Alltag:
                 if alt and wann > 0:  # wirklich lange her, dann auch alles danach
                     self.vorgemerkt = []
             if self.letzte_art == "gestoppt" and not danach:  # er nahm die Maus: dann nichts von selbst weiter
+                d.protokoll.schreibe("ignoriert", grund="vorgemerkt, dann angehalten", laenge=len(text))
                 d.blase(T("vorgemerkt.weg", satz=text[:80]))
             elif alt:  # er ist vielleicht gar nicht mehr da: Hier genügt kein "Ja" aus dem Zimmer
                 self._biete(text, T("vorgemerkt.alt", satz=ohne_weckworte(text[:120], d.k["ohr"]["weckwoerter"])), stufe="immer")  # das Mikrofon hört mit
@@ -584,8 +768,17 @@ class Alltag:
             return
         self._frage_kommt, self.frage_bis = False, time.monotonic() + FRAGE_S
         if getattr(d, "ohr", None) is not None and d._ohr_soll():
-            d._wach_bis = self.frage_bis
+            d._wach_ab, d._wach_bis = self._fragte_ab() - ANLAUF_S, self.frage_bis
             d.figur.wach(FRAGE_S)
+
+    def _fragte_ab(self) -> float:
+        """Wann er zu fragen begann: beim letzten Satz, oder dem davor, wenn auch der eine Frage war. Ist die Stimme aus, steht die Frage erst jetzt da."""
+        ab, erster = time.monotonic(), True
+        for x in reversed(tuple(getattr(self.d.mund, "gesagt", ()))):
+            if not isinstance(x, tuple) or not isinstance(x[0], float) or not (erster or str(x[1]).rstrip().endswith("?")):
+                break
+            ab, erster = x[0], False
+        return ab
 
     def erwartet_antwort(self) -> bool:
         """Dann zählt im Modus "immer" auch ein einzelnes Wort ("Ja", "Analysis")."""
@@ -603,13 +796,17 @@ class Alltag:
         d = self.d
         if b.art in ("grund", "hier", "knapp", "eigene"):
             return d.ohnemodi.fest(b)
-        if b.art in ("dank", "still", "lassen"):
+        if b.art == "abseits":
+            d.geh(b.teile[0])
+        elif b.art in ("dank", "still", "lassen"):
             if b.art == "still":
                 d.mund.still()
             d.blase(T({"dank": "blase.gern", "still": "blase.still", "lassen": "blase.okay"}[b.art]))
             print(T("kon.fest", satz=b.art), flush=True)
+        elif b.art == "hilfe" and b.teile[0] == "name" and namen.UMBENENNEN.search(norm(b.text)):  # "Kann ich dich umbenennen?"
+            self._frag_name()
         elif b.art == "hilfe":
-            self._hilfe(*b.teile)
+            self._hilfe(*b.teile, bloss=will_wissen(norm(ohne_weckwort(b.text, d.k["ohr"]["weckwoerter"]) or b.text)))
         elif b.art == "langsam":
             satz, tut = self.langsam()
             self._biete(tut, satz) if tut else d.antwort(satz)
@@ -618,13 +815,31 @@ class Alltag:
         elif b.art == "stimme":
             d.antwort(self.stimme(b.teile[0] == "an"))
         elif b.art == "dran":
-            d.antwort((d.werkzeuge.gerade.satz() or T("dran.arbeit", s=round(time.monotonic() - self.seit))) if d.beschaeftigt() else
+            d.antwort(T("bedien.mikro.aus", taste=d.freigabe.tastenname) if d.figur.schlaeft and re.search(r"\b(?:hörst|hear)\b", norm(b.text)) else (d.werkzeuge.gerade.satz() or T("dran.arbeit", s=round(time.monotonic() - self.seit))) if d.beschaeftigt() else
                       T("dran.da" if re.search(r"\b(?:hörst|hear|there|wach|bist\s+du\s+(?:noch\s+)?(?:da|dran))\b", norm(b.text)) else "dran.nichts"))
+        elif b.art == "warum" and not (d.nur_wichtiges() or d.immer() or frag_nicht_mehr(b.text) or mach_selber(b.text) == "frag"):  # und gleich, was es seltener macht
+            self._biete("Karten nur bei Wichtigem", f"{self.warum(b.text)} {T('karten.anbieten')}", stufe="immer")
         else:
-            d.antwort(self.stand() if b.art == "stand" else T("version.satz", nr=__version__.split(".")[1]) if b.art == "version" else self.warum())
+            d.antwort(self.stand() if b.art == "stand" else T("version.satz", nr=__version__.split(".")[1]) if b.art == "version" else self.warum(b.text))
         return True
 
-    def _hilfe(self, thema: str, wie: str) -> None:
+    def _frag_name(self) -> None:
+        """Er fragt, wie er heissen soll, und die Antwort ist der Name. Ohne Taste nur einer ohne Haken: Es könnte auch ein Wort aus dem Zimmer sein."""
+        from .kennenlernen import BLEIB, wunschname
+        from .ohnemodi import Danach
+        d = self.d
+
+        def antwort(b: Befehl, text: str, mit_taste: bool) -> bool:
+            roh = ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text
+            if b.art == "frei" and BLEIB.match(norm(roh)):
+                d.antwort(T("kennen.name.bleibt", ich=d.weckname()))
+                return True
+            name = wunschname(roh) if b.art == "frei" and nein_zum_angebot(roh) is None and not lieber_nicht(roh) and not ja_zum_angebot(roh) else ""
+            return bool(name) and (mit_taste or not namen.pruefe(name, namen.nutzer(d.k.werte)).grund) and namen.fest(d, Befehl("name", text, ("dich", name)))
+        self._biete(Danach("", lambda mit_taste: self._frag_name(), antwort), T("name.frage"), stufe="")
+
+    def _hilfe(self, thema: str, wie: str, bloss: bool = False) -> None:
+        """bloss: Er will nur wissen, was es ist."""
         d = self.d
         if not thema:
             if not d.beschaeftigt():
@@ -632,7 +847,7 @@ class Alltag:
             d.antwort(T("hilfe.alles"))
             return
         befehl = ANGEBOTE.get(thema, ("", ""))[wie == "aus"]
-        if befehl:
+        if befehl and not bloss:
             self._biete(befehl, f"{T(f'hilfe.{thema}')} {T('angebot.soll')}")
         else:
             d.antwort(T(f"hilfe.{thema}"))
@@ -689,11 +904,15 @@ class Alltag:
             return (f"{text} {T('tempo.stufe.frage')}", "Denk wieder normal") if tempo.rang(jetzt) > 0 else (f"{text} {T('tempo.stufe.vorbei')}", "")
         return text + (" " + T("tempo.mittel", m=f"{ueblich:.0f}") if ueblich and name != "normal" else ""), ""
 
-    def warum(self) -> str:
-        """"Warum fragst du immer?": der Grund, und was es seltener macht."""
-        d = self.d
-        mehr = "warum.immer" if d.immer() else "warum.countdown" if "opus" in d.k["gehirn"]["modell"] and d.weg != "lokal" else "warum.modell"
-        return f"{T('warum')} {T(mehr)}"
+    def warum(self, satz: str = "") -> str:
+        """"Warum fragst du immer?": der Grund, und was es seltener macht. "Hör auf zu fragen" fragt nichts: Da genügt, was bleibt."""
+        d, genug = self.d, bool(frag_nicht_mehr(satz)) or mach_selber(satz) == "frag"
+        if d.nur_wichtiges() and not d.immer():
+            return T("karten.wichtig" if genug else "warum.wichtig")
+        if genug:
+            return T("warum")
+        mehr = "warum.immer" if d.immer() else "warum.countdown" if "opus" in d.k["gehirn"]["modell"] and d.weg != "lokal" else ""
+        return f"{T('warum')} {T(mehr) if mehr else ''}".strip()
 
     def stimme(self, an: bool) -> str:
         """"Stimme aus" / "Stimme an", gemerkt in [mund] an. Aus: Was er sagen würde, zeigt die Sprechblase."""

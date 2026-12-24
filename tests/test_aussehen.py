@@ -74,6 +74,12 @@ def test_die_schrift_an_der_figur_hat_nie_einen_rand_und_ist_doch_lesbar():
     assert min(kontrast(stand("#figur"), g) for g in ("#ffffff", "#000000")) >= 3.9  # er weiss noch nicht, was darunter liegt
 
 
+def test_die_sprechblase_steht_am_rand_nicht_hochkant():
+    """Am 23.12. in Paint: Neben der Figur am Bildschirmrand stand der Satz Buchstabe unter Buchstabe. Ohne eigene Breite nimmt eine Blase nur den Platz bis zum Rand."""
+    regel = CSS[CSS.index("#blase{"):]
+    assert "width:max-content" in regel[:regel.index("}")] and "max-width:320px" in regel[:regel.index("}")]
+
+
 def test_dunkel_ist_neutral_und_beide_kennen_dieselben_farben():
     for name in ("grund", "grund-hoch"):
         r, g, b, _ = farbe(DUNKEL[name])

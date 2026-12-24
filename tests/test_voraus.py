@@ -291,12 +291,13 @@ def test_die_antwort_danach_ist_schon_beim_schreiben_zu_hoeren(bau):
     c.wartet()
     f, aus = auftrag(h, "Wie spät ist es?")
     c.faden.join(10)
-    c.antwortet(text="Es ist jetzt genau acht Uhr abends. Zeit für das Abendessen.")
+    satz = "Es ist jetzt genau acht Uhr abends. Draussen ist es schon dunkel. Drinnen brennt das Licht. Zeit für das Abendessen."
+    c.antwortet(text=satz)
     bis = time.monotonic() + 10
     while not w.mund.gesagt and time.monotonic() < bis:
         time.sleep(0.005)
-    assert w.mund.gesagt == ["Es ist jetzt genau acht Uhr abends."] and f.is_alive()
-    c.fertig("Es ist jetzt genau acht Uhr abends. Zeit für das Abendessen.")
+    assert w.mund.gesagt[:1] == ["Es ist jetzt genau acht Uhr abends."] and f.is_alive()
+    c.fertig(satz)
     fertig(f, aus)
 
 
@@ -1217,3 +1218,75 @@ def test_bericht_vergleicht_mit_und_ohne_vorsprung():
     assert "Vorausdenken: 1 von 2 Versuchen genutzt. Bis zur ersten Aktion im Median mit Vorsprung 2.00 s, ohne 3.00 s." in bericht.messung(zeilen)
     assert "Vorausdenken" not in bericht.messung([zeilen[0], *eins(3.0)])
     assert "bevor Sie ausgeredet hatten" in bericht.tempo_satz({"gesamt_s": 2.0, "voraus": True})
+
+
+# -- der ganze Ordner (ordner.py) ----------------------------------------------------------------------------------------------------------------
+def mit_ordner(w, tmp_path, weiter=True):
+    from dirigent.ordner import Ordner
+    d = tmp_path / "Physik"
+    d.mkdir(exist_ok=True)
+    (d / "dreh.md").write_text("Der Drehimpuls bleibt erhalten.", encoding="utf-8")
+    w.ordner = Ordner(None)
+    w.ordner.an(d, sofort=True, verlangt=True)
+    w.ordner.weiter = weiter
+    return w.ordner
+
+
+def test_den_ordner_liest_claude_schon_waehrend_der_nutzer_fragt(bau, tmp_path):
+    h, w, p = bau()
+    o = mit_ordner(w, tmp_path)
+    assert h.voraus()
+    vorne, bild, text = h.prozesse[0].bekam[0]
+    assert "Drehimpuls bleibt erhalten" in vorne["text"] and vorne["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and bild["type"] == "image" and "Der ganze Ordner 'Physik' steht am Anfang" in text["text"]
+    c = Claude(h, h.prozesse[0])
+    c.wartet()
+    fuehrt = c.macht(satz="Er bleibt erhalten.")
+    o.gefragt = True
+    e = fertig(*auftrag(h, "Was ist der Drehimpuls?"))
+    fuehrt.join(5)
+    assert e.text == "Er bleibt erhalten." and [z["ergebnis"] for z in ereignisse(p, "voraus")] == ["genutzt"] and "UNTERLAGEN" not in texte(c.ergebnisse[0])  # nichts doppelt
+
+
+@pytest.mark.parametrize("weiter, gefragt, grund", [(True, False, "der Ordner gehört nicht dazu"), (False, True, "der Ordner fehlt")])
+def test_ein_anderer_auftrag_sieht_die_unterlagen_nie_und_die_frage_dazu_immer(bau, tmp_path, weiter, gefragt, grund):
+    h, w, p = bau()
+    o = mit_ordner(w, tmp_path, weiter)
+    assert h.voraus()
+    c = Claude(h, h.prozesse[0])
+    c.wartet()
+    o.gefragt = gefragt
+    f, aus = auftrag(h, "Was ist der Drehimpuls?" if gefragt else "Schreib Tim, dass ich später komme")
+    c.faden.join(5)
+    assert c.ergebnisse[0]["isError"]
+    bis(lambda: any(q.geschickt.is_set() and q is not c.p for q in h.prozesse))
+    neu = next(q for q in h.prozesse if q.geschickt.is_set() and q is not c.p)
+    assert ("Drehimpuls bleibt" in str(neu.bekam)) == gefragt and "cache_control" not in str(neu.bekam[0][1:])
+    Claude(h, neu).fertig()
+    assert fertig(f, aus).art == "fertig" and [z["grund"] for z in ereignisse(p, "voraus")] == [grund]
+
+
+@pytest.mark.parametrize("meldung, danach", [("API Error: 400 messages.0.content.0.cache_control.ttl: a ttl='1h' cache_control block must not come after a ttl='5m' cache_control block", "5m"),
+                                             ("API Error: 400 prompt is too long: 250000 tokens > 200000 maximum", "")])
+def test_lehnt_die_schnittstelle_den_ordner_ab_antwortet_er_trotzdem(bau, tmp_path, meldung, danach):
+    h, w, p = bau(reserve=False)
+    o = mit_ordner(w, tmp_path)
+    o.gefragt = True
+    f, aus = auftrag(h, "Was ist der Drehimpuls?")
+    bis(lambda: h.prozesse[0].geschickt.is_set())
+    assert "Drehimpuls bleibt" in h.prozesse[0].bekam[0][0]["text"]
+    h.prozesse[0].zeile(type="result", subtype="success", is_error=True, result=meldung)
+    bis(lambda: any(q.geschickt.is_set() for q in h.prozesse[1:]))
+    neu = next(q for q in h.prozesse[1:] if q.geschickt.is_set())
+    assert "Zuerst `ordner` mit suche" in str(neu.bekam) or "Drehimpuls bleibt" in str(neu.bekam)  # kalt sucht er, vorgewärmt steht er wieder vorne
+    Claude(h, neu).fertig("Er bleibt erhalten.")
+    e = fertig(f, aus)
+    assert e.text == "Er bleibt erhalten." and h._ordner_ttl == danach and [z["name"] for z in ereignisse(p, "zusatz_weg")] == ["ordner"]
+
+
+def test_kalt_sucht_claude_selbst(bau, tmp_path):
+    h, w, _ = bau(reserve=False)
+    o = mit_ordner(w, tmp_path)
+    o.gefragt = True
+    h.verwerfen()
+    _, q = gib(h, "Was ist der Drehimpuls?")
+    assert not q.strom and "Zuerst `ordner` mit suche" in q.text() and "steht am Anfang" not in q.text()

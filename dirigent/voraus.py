@@ -81,6 +81,7 @@ class Versuch:
         self.gesendet: float | None = None  # wann die Nachricht draussen war
         self.teile: list[str] = []  # was er schon weiss; mit dem Satz kommt nur, was seither anders ist
         self.bild: dict | None = None  # werkzeuge.voraus_bild
+        self.vorne = ""  # der ganze Ordner, wenn er ihn schon vor dem Satz bekam (abo._vorne)
         self.begonnen: float | None = None  # seit wann Claude schreibt
         self.stufe_nein = False  # diese Fassung stellt die Denkstufe nicht um: Er liest auf einer anderen, als wir meinen
         self.fertig = self.tot = False  # seine erste Antwort ist zu Ende geschrieben; er endete, ohne zu warten

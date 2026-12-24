@@ -13,7 +13,8 @@ What is weak, experimental or not tested yet, by topic. What protects you is on 
 ## Speech
 
 - Without an NVIDIA GPU, recognition is slower. On the author's laptop the large speech model took 12 to 20 s per sentence on the CPU. The small model, the default without an NVIDIA GPU, has not been measured there yet.
-- Push-to-talk is the reliable way. Recognition of the wake word "Morph" and the English Windows voice have not been measured. Swiss German and noisy rooms are untested.
+- Push-to-talk is the reliable way. Recognition of the wake word "Morph" and the English Windows voice have not been measured. Swiss German and noisy rooms are untested. A name of your own may be recognized better or worse; when you call it for the first time, it remembers how the recognition spelled it.
+- The introduction at the first start has been tested with fakes and its window in Chromium on Linux, not yet on Windows.
 - The fixed English commands are tested against the text the recognition delivers, not against audio.
 - A whole sentence in the other language is recognized as such only with an NVIDIA GPU, and that has never run with the real speech model. It asks the model for the language while it transcribes, needs to be very sure, and switches itself off if it costs time. The setting is `zweisprachig` under `[ohr]`.
 
@@ -35,7 +36,7 @@ What is weak, experimental or not tested yet, by topic. What protects you is on 
 - Notes are saved as plain text in `merkzettel.json` in the data folder, the goal and steps of the last long task in `langer_auftrag.json`. Do not put passwords there.
 - Long tasks are experimental and have only been tested with a simulated model. Claude itself reports what is done. From three steps on, Morph sends it back once with a fresh screenshot to look at the result, but whether it looked closely enough nobody checks. This also goes for persistent mode.
 - The limits of a long task (time, passes and cost under `[dauer]`) are checked before every pass. A pass that is already running finishes, and "Continue the long task" starts them anew. Whether the PC stays awake during a long task has not been confirmed yet; a closed lid always puts it to sleep.
-- Morph looks for a quiet spot on the last screenshot. It does not know which window matters to you, so a board can still cover something you need. "Wipe that away" removes it.
+- A board always comes to its usual place. It keeps clear only what the drawing itself points at, so it can cover something else you need. Drag it aside, or say "Wipe that away". What is on a board does not rearrange itself when you make the board bigger, it only grows.
 
 ## Persistent mode, your documents, workflows and habits
 
@@ -45,14 +46,18 @@ All of this is experimental. So far there are only automated tests on Linux, wit
 - It recognizes a used-up quota by the message Claude Code gives. That has only been tested with a simulated message.
 - While a long task is paused, a task in persistent mode that you stop halfway cannot be continued later. The paused long task stays.
 - Whether Morph should keep at a task is guessed from your words ("keep at it", "until you find it", "don't give up"). It can guess wrong in both directions.
-- Morph searches your documents by words, not by meaning: a question in other words than the files use may find nothing. Scanned pages without text cannot be searched, only looked at.
+- In a folder that is too big to be taken in whole, Morph searches by words, not by meaning: a question in other words than the files use may find nothing. Scanned pages without text cannot be searched, only looked at.
 - For Word, Markdown, text and code files, the "page" Morph names is a section it cut itself, not a printed page. Old `.doc` and `.ppt` files and Excel files are not read.
 - "Read this folder" asks Explorer for the path; with several tabs open it only knows the name and searches the usual places. That search ends after four seconds. A folder somewhere else: type its path, or set `wurzeln` under [`[ordner]`](configuration.md#ordner-your-documents).
-- The shorter approvals (what you asked for yourself, dictated messages, "is the typed text still there?") have only been tested on Linux with rebuilt Windows elements. If a program does not name its fields or their content, you get the usual card. In WhatsApp, Windows names neither the recipient nor the buttons, so a dictated message there gets the longer countdown.
-- Whether a terminal is waiting for a command is read from its last line. This has only been tested with rebuilt terminals on Linux: Windows PowerShell, cmd and bash prompts, not yet in Windows Terminal itself. In the old console window, typed commands did not arrive in the first self-check on Windows. Morph then stops without pressing Enter. A fix is in, but not confirmed yet.
+- The shorter approvals (what you asked for yourself, dictated messages, "do it yourself", "yes to everything", "is the typed text still there?") have only been tested on Linux with rebuilt Windows elements. If a program does not name its fields or their content, you get the usual card. The same goes for reading the top result of the Windows search before Enter; until that works on your Windows, only the exact name of an installed program opens it without a card. In WhatsApp and the Claude app, neither the field nor the title names the conversation, so Morph takes the name from the list on the left that also stands at the top of the window. This has never run on Windows; where it finds nothing, the card says so, and a dictated message gets the longer countdown.
+- Whether a terminal is waiting for a command is read from its last line. Tested with rebuilt terminals on Linux (Windows PowerShell, cmd and bash prompts) and with one command in Windows Terminal. In the old console window, characters sent without a key did not arrive on one Windows 11 PC, so Morph types there with the real keys of your layout, and sends what your keyboard does not have as finished characters. That has not run on Windows yet. If something else stands there than it typed, it stops without pressing Enter.
+- "Cards only for important things" has only been used on one Windows PC, for a day. Whether microphone and output are the same headset is read from the identifier Windows gives a device; if a driver leaves it out, a video or a call on the PC makes a sentence count as before. "Check yourself" shows it. A Bluetooth loudspeaker with a microphone that Windows calls "Headphones" cannot be told apart from a headset; then a video on it could say the name.
 - Approving without the key depends on Windows naming the program that makes sound. This has never run on Windows. If it fails, you need the key as before.
 - The one yes for a workflow has never run on Windows. If a chat app names its message field differently than expected, you get the usual card. The same goes for folders inside OneDrive.
-- Reading a whole document has only been tested with fakes. If Windows gives only the visible part and the file cannot be found, Morph scrolls through the window, and what loads late can be missing.
+- Changing single lines in Notepad and code editors goes through the clipboard: Windows may keep the text of the file in its clipboard history. Changing them in Word has never run on Windows; if Windows does not mark exactly the right spot, Morph changes nothing and says so.
+- Tidying up files has only been tested on Linux with a rebuilt Windows disk, and with the real Claude on a rebuilt desktop of 40 files. "Check yourself" tries it on your PC. A file that is open in a program which does not lock it, for example Notepad, is moved; saving it there creates it again in the old place. A whole folder is never moved to another drive. "Undo that" only knows what Morph moved, not what you moved yourself.
+- Which pages in the browser count as "other people read this" is judged by the window title. A small forum with an unusual name can be missed; then the usual 3-second card appears.
+- Reading a whole document has only been tested with fakes. If Windows gives only the visible part and the file cannot be found, Morph enlarges the window, scrolls through it and puts it back; what loads late can be missing, and the window can end up a few lines off.
 - "Do that again" works for about four hours and until a restart. What it repeats without Claude stops at the first difference.
 - Workflows are instructions for the model, not macros. Claude can take a different path from one time to the next, and every run costs as much as an ordinary task.
 - The recorder spots secrets by the field's name and the look of the value. It may leave out a harmless value (a field named "Account" or "Card"), and it may record a secret that gives no sign, such as a shown password in a field without a name.
@@ -84,10 +89,20 @@ New and experimental. The overlay was looked at and measured in Chromium on Linu
 - "Show me how" takes one request to Claude per step, so every step costs a few seconds and some quota.
 - With pen, touch or a screen reader the click may not be noticed. Say "next".
 
+## Buttons for the mouse
+
+- New. The buttons were tried on the real overlay page in Chromium on Linux, with a rebuilt Windows underneath, not yet on a real Windows PC. The field for typing has never been opened with the real Qt. While you drag the figure with the line open, the text in it follows a moment later than the line.
+- They need a mouse or touchpad. With a finger, a pen or remote-control software that makes its own clicks they do nothing; use the key or your voice.
+- Over a window that runs as administrator Windows does not let Morph see the mouse. The buttons then disappear and come back a few seconds after the pointer has left it. The field for typing does not open while such a window is in front.
+- While you point at a button or a board, the pointer keeps the shape the window below gives it.
+- A left click on a board belongs to the board and does not reach the window under it.
+
 ## Several actions in one go
 
-- Finding buttons by name, reading a field back and reading a terminal have only been tested with fakes, never on Windows. If the fast search does not work there, Morph goes through the elements one by one, which is slower.
-- It only works where Windows names the buttons. In games and canvas apps Claude goes on step by step with screenshots.
+- Finding a button by its exact name and reading a field back passed "Check yourself" on one Windows 11 PC. If the fast search does not work on yours, Morph goes through the elements one by one, which is slower.
+- Finding buttons that have another name or none has only been tested against rebuilt versions of Discord, WhatsApp, Paint and Explorer, not the real ones. The words and shortcuts it knows are a fixed list written from memory, and none of the shortcuts has been checked in the real program.
+- Calling someone has only been tested against a rebuilt Discord, made from the log of a real one. In WhatsApp, Teams and Slack the names of the buttons and the search shortcuts are from memory. Discord, WhatsApp or Teams in a browser tab are left to Claude, step by step.
+- In games and canvas apps Windows does not know the buttons at all. Claude goes on step by step with screenshots.
 - Whether a command in the terminal failed is read from its output. A command that fails without printing anything looks like a success. With a prompt Morph does not recognise, it does not run several commands in a row.
 
 ## Check yourself
@@ -117,3 +132,4 @@ New and experimental. The overlay was looked at and measured in Chromium on Linu
 - The self-check of version 9 passed 27 of 28 points on the author's Windows 11 PC on December 23, 2026: screenshots, blocked windows, the board on two screens, copying it, 3D models, clicking, typing, pasting, several steps in one go, dragging, the stop key, microphone, voice and speech recognition.
 - Not used on Windows in everyday work yet: most of what is new in [version 9](changelog.md), asking about your documents, workflows, habits, the chat connection, the moving marks and "Show me how". Little tried there: transcribing while you speak, the early screenshot, the video mode, the board, lessons and 3D models, notes, interrupting it, the swarm over the API, long tasks, persistent mode and the memory guard. The guard sees GPU memory only on NVIDIA cards, and its figure per swarm helper is an assumption, not a measurement.
 - The one-line installer has run on a fresh Windows account and on a laptop without an NVIDIA GPU, where Morph then worked through Claude Code. The question at its end, the first-start question in the console and the tray app's setup dialog are covered by tests only against fakes on Linux.
+- The app window has run in a real browser against a stand-in for Qt, not yet in the real window on Windows.

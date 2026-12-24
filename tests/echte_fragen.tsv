@@ -1,0 +1,40 @@
+# Die 110 Fragen aus dem echten Protokoll (20. bis 22.12.2026), gleiche zusammengefasst: Wie oft, Handlung, Programm, Titel, Ziel, Typ, Text oder Adresse, Entwurf, 9.1, langer Auftrag nach "Mach selber".
+# Titel, Texte und der Rest der Adressen stehen nicht im Protokoll und sind nachgebaut. Entwurf: Steht noch da, was er dort tippte? da, weg oder -.
+# 9.1: ohne (keine Karte), kurz (läuft nach 3 s von selbst) oder wartet. In Version 8 waren es 110 Karten, in Version 9 warteten 35, die Adressen (18) davon ohne Grund.
+13	left_click	brave.exe	Video - YouTube - Brave		group		weg	ohne	ohne
+9	left_click	brave.exe	Video - YouTube - Brave		group		da	kurz	kurz
+1	triple_click	brave.exe	Video - YouTube - Brave		group		da	kurz	wartet
+3	left_click	brave.exe	Seite - Brave		group		-	ohne	ohne
+17	left_click	Time.exe	Uhr	Zurücksetzen	button		-	ohne	ohne
+5	webseite					https://www.galaxus.ch/de/search?q=usb-c+hub	-	ohne	ohne
+4	webseite					https://www.notebookcheck.net/index.php?id=163190	-	ohne	ohne
+4	webseite					https://support.microsoft.com/de-de/windows?ui=de-de	-	ohne	ohne
+2	webseite					https://blogs.windows.com/?s=update	-	ohne	ohne
+2	webseite					https://upload.wikimedia.org/wikipedia/commons/a/a0/Motor.svg?x=1	-	ohne	ohne
+1	webseite					https://search.brave.com/search?q=wetter+morgen	-	ohne	ohne
+1	webseite					https://eyes.nasa.gov/apps/solar-system/#/home	-	ohne	ohne
+1	webseite					https://sketchfab.com/search?q=heart&type=models	-	ohne	ohne
+1	webseite					https://www.local.ch/de/q?what=restaurant&where=uster	-	ohne	ohne
+1	webseite					https://www.gasthof.example/index.php?id=12	-	wartet	wartet
+4	left_click	WhatsApp.Root.exe	WhatsApp		pane		weg	ohne	ohne
+3	left_click	WhatsApp.Root.exe	WhatsApp		pane		da	wartet	wartet
+2	key	WhatsApp.Root.exe	WhatsApp		pane	Return	da	wartet	wartet
+3	key	Discord.exe	@name - Discord	Nachricht an @name	edit	Return	da	wartet	wartet
+2	left_click	Discord.exe	@name - Discord		group		-	kurz	wartet
+7	key	claude.exe	Claude	Prompt an Claude schreiben	edit	Return	da	kurz	wartet
+1	left_click	claude.exe	Claude	Nachricht senden	button		da	kurz	wartet
+1	left_click	claude.exe	Claude		group		weg	ohne	ohne
+3	left_click	brave.exe	Editing README.md - GitHub - Brave	Commit changes...	button		-	kurz	kurz
+1	left_click	brave.exe	Anmelden - Brave	Sign in	button		-	kurz	wartet
+1	left_click	brave.exe	Neue Nachricht - Gmail - Brave	Senden	button		da	wartet	wartet
+1	left_click	brave.exe	Claude - Brave	uv run morph holen, dann uv sync --extra gpu.	listitem		-	ohne	ohne
+3	key	WindowsTerminal.exe	Windows PowerShell	Windows PowerShell	text	Return	-	wartet	wartet
+1	key	WindowsTerminal.exe	Windows PowerShell		text	super	-	ohne	ohne
+2	left_click	mspaint.exe	Unbenannt - Paint	OK	button		-	ohne	ohne
+2	left_click	mspaint.exe	Unbenannt - Paint	Nicht speichern	button		-	wartet	wartet
+1	key	mspaint.exe	Unbenannt - Paint		pane	alt+F4	-	ohne	ohne
+1	type	mspaint.exe	Unbenannt - Paint		edit	800	-	ohne	ohne
+2	key	explorer.exe	Start – Datei-Explorer		listitem	alt+F4	-	ohne	ohne
+2	type	explorer.exe	Videos – Datei-Explorer	Adressleiste	edit	{ordner}	-	ohne	ohne
+1	left_click_drag	explorer.exe	Videos – Datei-Explorer	film.mp4	listitem		-	kurz	wartet
+1	left_click	GUP.exe	Notepad++ update	Ja	button		-	wartet	wartet

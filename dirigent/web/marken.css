@@ -45,4 +45,6 @@
 /* Kontingent leer: Mondlicht statt Mint, die Funken ruhen auch */
 #figur.ruht dirigent-blob{--dg-accent:#7F9BD6;--dg-accent-hi:#DCE6FF;--dg-accent-lo:#33477A}
 #figur.ruht #glut{opacity:0;visibility:hidden}
+/* Er hört gerade nichts: grau, wie der flüssige (bedienung.js) */
+#figur.taub dirigent-blob{--dg-accent:#5C6B80;--dg-accent-hi:#D1DEED;--dg-accent-lo:#2B3340}
 @media (prefers-reduced-motion:reduce){#figur .zubehoer,#helfer i{animation:none!important}}

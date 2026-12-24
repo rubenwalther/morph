@@ -134,7 +134,7 @@ def test_mit_taste_oder_weckwort_gilt_jedes_ja(bau, satz):  # noqa: F811
 
 def test_im_gespraech_genuegt_ein_blosses_ja_nicht(bau):  # noqa: F811
     d = sagen(gefragt(bau()), "Hast du das Brot gekauft?", "Ja", taste=False)
-    assert not opus(d) and "Morph, ja" in "".join(p.get("text", "") for p in d.buehne.post if p["art"] == "sage")
+    assert not opus(d) and "Soll ich das tun?" in "".join(p.get("text", "") for p in d.buehne.post if p["art"] == "sage")
     assert opus(sagen(d, "Ja, das meinte ich", taste=False))
 
 

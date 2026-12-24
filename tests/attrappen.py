@@ -85,14 +85,16 @@ class Mund:
 
 
 class Freigabe:
-    def __init__(self, antwort=False): self.antwort, self.fragen, self.countdowns, self.beim_countdown = antwort, [], [], None
-    def frage(self, *a, leicht=False):
+    def __init__(self, antwort=False): self.antwort, self.fragen, self.countdowns, self.ansagen, self.beim_countdown = antwort, [], [], [], None
+    def frage(self, *a, leicht=False, stimme=False, unwichtig=False, sammlung=None):
         self.fragen.append(a)
-        self.leicht = leicht
+        self.sammlung = sammlung
+        self.leicht, self.stimme, self.unwichtig = leicht, stimme, unwichtig
         return self.antwort
-    def countdown(self, aktion, ziel, inhalt, uebernommen=lambda: False, sekunden=None, leicht=False):
+    def countdown(self, aktion, ziel, inhalt, uebernommen=lambda: False, sekunden=None, leicht=False, ansage="", stimme=False, unwichtig=False):
         self.countdowns.append((aktion, ziel, inhalt))
-        self.sekunden, self.leicht = sekunden, leicht
+        self.ansagen.append(ansage)
+        self.sekunden, self.leicht, self.stimme, self.unwichtig = sekunden, leicht, stimme, unwichtig
         if self.beim_countdown:  # z.B. Der Nutzer nimmt die Maus oder das Ziel wechselt
             self.beim_countdown()
         return self.antwort

@@ -82,14 +82,16 @@ def test_wird_die_tafel_voll_blaettert_er_um_und_nimmt_mit_worauf_er_noch_zeigt(
     assert gezeigt >= {f"T{n}" for n in range(6)} and w.mund.gesagt == [s["satz"] for s in schritte]
 
 
-def test_im_unterricht_schreibt_er_so_gross_wie_es_passt():
+def test_im_unterricht_steht_die_grosse_tafel_in_der_mitte():
     w = bau()
     w.runde([at.ruf("erklaere", schritte=SCHRITTE[:1], frage=FRAGE)])
-    m = next(f for p in w.buehne.post if p["art"] == "zeichne" for f in p["formen"] if f["form"] == "matrix")
+    t = next(z[2] for z in w.zeichnungen if z[2]["form"] == "tafel")
     v = bau()
     v.runde([at.ruf("zeichne", formen=[A], bleiben=True)])
-    n = v.buehne.post[-1]["formen"][0]
-    assert m["y2"] - m["y"] > 1.3 * (n["y2"] - n["y"])  # eine Notiz, die stehen bleibt, ist kleiner
+    n = next(z[2] for z in v.zeichnungen if z[2]["form"] == "tafel")
+    mitte = w.abbild.bild_breite / 2
+    assert t["groesse"] == "gross" and abs((t["x"] + t["x2"]) / 2 - mitte) <= 1
+    assert n["groesse"] in ("streifen", "notiz") and n["x"] > mitte and n["x2"] - n["x"] < (t["x2"] - t["x"]) / 2  # eine Notiz ist kleiner und steht am Rand
 
 
 def test_ein_fehler_laesst_die_letzte_erklaerung_stehen():

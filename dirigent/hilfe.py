@@ -27,9 +27,9 @@ THEMEN: dict[str, tuple[tuple[str, ...], str, str]] = {
     "videomodus": (("videomodus",), rf"(?:(?:video|recording){_MODUS})", ""),
     "stoppuhr": (("stoppuhr",), r"(?:stop{1,2}\s?uhr)", r"(?:stop\s?watch)"),
     "sprache": (("sprache",), r"(?:(?:auf\s+)?(?:englisch|deutsch)\s+(?:sprechen|reden|antworten)|speak\s+(?:english|german))", r"(?:sprache|language|englisch|deutsch|english|german)"),
-    "arbeitsschirm": (("arbeitsschirm",), r"(?:auf\s+(?:dem|einem|meinem)\s+(?:anderen|bestimmten|linken|rechten|zweiten)\s+(?:bildschirm|monitor)\s+arbeiten|work\s+on\s+(?:the\s+|my\s+)?(?:other|left|right|second)\s+(?:screen|monitor))", ""),
+    "arbeitsschirm": (("arbeitsschirm",), r"(?:auf\s+(?:dem|einem|meinem)\s+(?:anderen|bestimmten|linken|rechten|oberen|unteren|zweiten)\s+(?:bildschirm|monitor)\s+arbeiten|work\s+on\s+(?:the\s+|my\s+)?(?:other|left|right|top|bottom|second)\s+(?:screen|monitor))", ""),
     "tafel": (("tafel",), "", r"(?:tafel|whiteboard|board)"),
-    "aussehen": (("aussehen",), r"(?:(?:helles?|dunkles?|klassisches?|anderes)\s+(?:aussehen|design)|(?:light|dark|classic)\s+(?:look|theme|design))", r"(?:(?:dein\s+)?(?:aussehen|design)|(?:deine\s+)?farben|look|theme)"),
+    "aussehen": (("aussehen", "groesse"), r"(?:(?:helles?|dunkles?|klassisches?|anderes)\s+(?:aussehen|design)|(?:light|dark|classic)\s+(?:look|theme|design))", r"(?:(?:dein\s+)?(?:aussehen|design)|(?:deine\s+)?farben|look|theme)"),
     "raum": (("raum",), r"(?:3\s?d(?:[\s-]?(?:modelle?|models?))?|(?:modelle?|models?)\s+in\s+3\s?d|räumliche\s+modelle?)", ""),
     "kopie": (("kopie",), r"(?:(?:zeichnung(?:en)?|tafel|modelle?)\s+(?:kopieren|einfügen|ausschneiden)|(?:copy|paste)\s+(?:a\s+|the\s+|your\s+)?(?:drawings?|board|models?))", ""),
     "zettel": (("zettel",), r"(?:merkzettel)", r"(?:zettel|notizen|notes?)"),
@@ -52,11 +52,16 @@ THEMEN: dict[str, tuple[tuple[str, ...], str, str]] = {
     "taste": ((), r"(?:sprechtaste|push\s+to\s+talk(?:\s+key)?)", ""),
 }
 # Diese Befehle erklären sich selbst: nach ihnen fragt niemand
-OHNE_THEMA = frozenset({"frei", "leer", "mehrere", "hilfe", "stand", "warum", "langsam", "version", "dank", "dran", "zeigdich", "grund", "hier"})
+OHNE_THEMA = frozenset({"frei", "leer", "mehrere", "hilfe", "stand", "warum", "langsam", "version", "dank", "dran", "zeigdich", "grund", "hier", "abseits"})
 # Was er gleich selbst tun kann, wenn der Nutzer mit der Sprechtaste "ja" sagt: (einschalten, ausschalten)
 ANGEBOTE = {"ohr": ("Hör immer zu", "Nur noch auf das Weckwort"), "persistent": ("Persistent-Modus an", "Persistent-Modus aus"),
             "videomodus": ("Videomodus an", "Videomodus aus"), "stoppuhr": ("Stoppuhr an", "Stoppuhr aus"), "schnell": ("Schnellmodus an", "Schnellmodus aus"),
             "stimme": ("Stimme an", "Stimme aus"), "schlaf": ("Schlaf", "Schlaf"), "pruefdich": ("Prüf dich", "Prüf dich")}
+THEMEN["name"] = (("name",), r"(?:(?:anders|einen\s+anderen\s+namen)\s+(?:nennen|heissen|geben)|umbenennen|(?:duzen|siezen)|rename|(?:another|a\s+different)\s+name)", r"(?:namen?|weckwort|wake\s?word|names?)")
+THEMEN["einrichtung"] = (("einrichtung",), "", r"(?:(?:erst)?einrichtung|einführung|(?:neu\s+)?einrichten|setup|introduction)")
+ANGEBOTE["einrichtung"] = ("Richte dich neu ein", "Richte dich neu ein")
+THEMEN["karten"] = (("karten",), r"(?:(?:nur\s+)?(?:bei\s+)?wichtige[nm]?\s+(?:sachen\s+)?(?:fragen|nachfragen|karten)|weniger\s+(?:fragen|nachfragen|karten)|(?:ask|asking)\s+less|fewer\s+cards|less\s+cards)", r"(?:karten|cards)")
+ANGEBOTE["karten"] = ("Karten nur bei Wichtigem", "Karten immer")
 ANGEBOTE["stimmen"] = ("Lass mich andere Stimmen hören", "Lass mich andere Stimmen hören")
 
 VERSION = re.compile(r"^(?:(?:welche|was\s+für\s+eine|which|what)\s+version\s+(?:bist|hast|läuft|nutzt|are|do|is)(?:\s+(?:du|gerade|von\s+dir|you|have|running|on|this))*|(?:was|gibt\s+es)(?:\s+(?:ist|gibt\s+es|denn|bei\s+dir|etwas|an\s+dir|alles))*\s+(?:neu(?:es)?|neuerungen)(?:\s+(?:bei\s+dir|an\s+dir))?|"
@@ -67,7 +72,7 @@ _DRUMHERUM = frozenset("""und aber kann kannst könntest wie wo wofür was gibt 
 deinem ist sind bedeutet heisst macht mache machen tut tue stelle stell stellen schalte schalt schalten aktiviere aktivieren deaktiviere deaktivieren benutze nutze verwende verwenden nutzen benutzen bekomme
 kriege an ein aus ab um wieder einschalten ausschalten anschalten abschalten anmachen ausmachen umstellen umschalten einstellen verstellen ändern ändere wechseln wechsle verschieben verschiebe starten starte beenden beende
 für zu zum zur auf mit bei dafür da eigentlich denn schon nicht mehr einstellung option schalter funktion befehl modus damit dass funktioniert genau heissen lege leg weg wegmachen löschen lösche sehe zeigen
-how where can could is are do does what i you there a an the your my to turn switch on off change set setting option for of use enable disable activate move get make work works mean way it that some up and""".split())
+how where can could is are do does what i you there a an the your my to s that turn switch on off change set setting option for of use enable disable activate move get make work works mean way it that some up and""".split())
 _AUS = re.compile(r"\b(?:aus|ab|ausschalten|abschalten|ausmachen|deaktivier\w*|beenden?|off|disable|nicht\s+mehr|stumm|mute)\b")
 
 ALLES = re.compile(r"^(?:hilfe|help|help\s+me\s+out|was\s+(?:kannst|könntest)\s+du(?:\s+(?:alles|so|denn|überhaupt|eigentlich|für\s+mich|noch|machen|tun))*|"
@@ -83,7 +88,7 @@ STAND = re.compile(rf"^(?:(?:welches|was\s+für\s+ein)\s+modell\s+(?:nutzt|benut
                    rf"is\s+(?:persist\w*\s+mode|video\s+mode|fast\s+mode|folder\s+mode|the\s+stop\s?watch){_AN_AUS})$")
 WARUM = re.compile(r"^(?:(?:warum|wieso|weshalb)\s+(?:fragst|musst)\s+du(?:\s+(?:mich|immer|dauernd|ständig|jedes(?:\s+mal)?|jedesmal|so\s+oft|schon\s+wieder|wieder|nach|fragen|denn|eigentlich|zuerst|noch))*|"
                    r"(?:warum|wieso)\s+(?:muss|soll)\s+ich\s+(?:(?:das|es|immer|alles|jedes(?:\s+mal)?|jedesmal|dauernd|noch|erst|zuerst)\s+)*(?:bestätigen|abschicken\s+sagen|freigeben|die\s+taste\s+(?:halten|drücken))|"
-                   r"hör\s+auf\s+(?:mich\s+)?(?:(?:immer|dauernd|ständig)\s+)?(?:zu\s+fragen|nachzufragen)|frage?\s+(?:mich\s+)?nicht\s+(?:mehr|immer|jedes(?:\s+mal)?|jedesmal|so\s+oft|dauernd)(?:\s+nach)?|"
+                   r"hör\s+auf\s+(?:mich\s+)?(?:(?:immer|dauernd|ständig)\s+)?(?:zu\s+fragen|nachzufragen)|frage?\s+(?:mich\s+)?nicht(?:\s+(?:mehr|immer|jedes(?:\s+mal)?|jedesmal|so\s+(?:oft|viel)|dauernd|ständig))+(?:\s+nach)?|"
                    r"why\s+(?:do\s+you\s+(?:always\s+|keep\s+)?ask(?:ing)?|are\s+you\s+(?:always\s+)?asking)(?:\s+(?:me|every\s+time|again|so\s+often))*|(?:stop|quit)\s+asking(?:\s+me)?|do(?:n\s?t|\s+not)\s+ask(?:\s+me)?\s+(?:every\s+time|again|anymore))$")
 
 
@@ -105,8 +110,27 @@ VERGLEICH = re.compile(r"^(?:(?:vergleiche?|teste?)\s+(?:mal\s+)?(?:alle\s+)?(?:
 _AN_IHN = re.compile(r"\b(?:dich|dir|dein\w*|your|yourself|morph|dirigent)\b")
 
 
+# "Erklär mir den Persistent-Modus", "Persistent mode, what's that?": dasselbe wie "Was ist der Persistent-Modus?", und nur bei seinen Modi, die sonst nichts heissen
+_ERKLAER = re.compile(r"^(?:erkläre?|explain|tell\s+me\s+about|describe)\s+(?:(?:mir|me|to\s+me)\s+)?")
+_DANACH = re.compile(r"^(?P<was>(?!was\b|what\b|wie\b|how\b).+?)\s+(?P<frage>(?:was|what|wofür|how)\b.*)$")
+_WAS = re.compile(r"^(?:und\s+|aber\s+|and\s+)?(?:was\s+(?:macht|ist|tut|bringt|heisst|bedeutet|kann)|what(?:\s+s|\s+is|\s+does|\s+do)?|wofür)\b")
+
+
+def will_wissen(t: str) -> bool:
+    """Fragt er nur, was es ist ("Was macht der Persistent-Modus?"), und nicht, wie man es einschaltet? Dann genügt die Antwort, ohne "Soll ich das gleich tun?"."""
+    return bool(_WAS.match(_als_frage(t)))
+
+
+def _als_frage(t: str) -> str:
+    if not re.search(r"modus|modi\b|mode\b", t):
+        return t
+    t = _ERKLAER.sub("was ist ", t)
+    return f"{m['frage']} {m['was']}" if (m := _DANACH.match(t)) else t
+
+
 def thema(t: str) -> tuple[str, str] | None:
     """(Thema, "an" oder "aus") zu einer Frage nach Morph selbst, None, wenn es keine ist. t: norm(text) ohne Füllwörter."""
+    t = _als_frage(t)
     if not _FRAGT.match(t) or len(t.split()) > 14 or (re.search(r"\b(?:heisst|bedeutet|mean)\b", t) and not re.search(r"modus|mode", t)):
         return None  # "Was heisst persistent?" fragt nach dem Wort
     for name, (_, eigen, sonst) in THEMEN.items():

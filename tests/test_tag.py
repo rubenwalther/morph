@@ -251,12 +251,12 @@ def test_was_auf_der_karte_steht_gilt_auch_mit_der_taste(bau, satz):  # noqa: F8
 
 def test_ohne_taste_gibt_mach_es_trotzdem_allein_nichts_frei(bau):  # noqa: F811
     d = bau()
-    assert not karte(d, "Mach es trotzdem", "Morph, mach es trotzdem", taste=False) and any("die rechte Umschalttaste halten" in s for s in d.mund.gesagt)
+    assert not karte(d, "Mach es trotzdem", "Morph, mach es trotzdem", taste=False) and any("genügt ein Klick" in s for s in d.mund.gesagt)
 
 
 def test_ein_blosses_ja_mit_namen_erfaehrt_was_fehlt(bau):  # noqa: F811
     d = bau()
-    assert not karte(d, "Morph, ja", taste=False) and any("halten" in s for s in d.mund.gesagt) and not any("Nicht verstanden" in s for s in d.mund.gesagt)
+    assert not karte(d, "Morph, ja", taste=False) and any("genügt ein Klick" in s for s in d.mund.gesagt) and not any("Nicht verstanden" in s for s in d.mund.gesagt)
 
 
 @pytest.mark.parametrize("satz", ["Mach es trotzdem nicht", "Mach es trotzdem?", "Trotzdem"])

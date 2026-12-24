@@ -98,7 +98,7 @@ def test_mach_es_trotzdem_gibt_frei_wenn_nichts_laeuft_oder_nur_musik():
 
 def test_laeuft_ein_video_sagt_er_was_hilft():
     post, gesagt = programm(("ton", "brave.exe"))
-    assert post == [] and gesagt == ["Da läuft etwas in Brave. Bitte dafür kurz die rechte Umschalttaste halten."]
+    assert post == [] and gesagt == ["Da läuft etwas in Brave, darum zählt gesprochen nichts. Ein Klick genügt."]
     post, gesagt = programm(("unbekannt", ""))
     assert post == [] and "weiss nicht" in gesagt[0]
 

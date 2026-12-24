@@ -4,6 +4,31 @@
 
 "What is new?" ("Was ist neu?") and "Which version are you?" ("Welche Version bist du?") give you the short form by voice.
 
+## Version 9.1
+
+Tried by hand on one Windows 11 PC, where most of it worked; not every part yet. "Check yourself" tries the new buttons on your PC.
+
+- **One window for everything.** A click on the icon in the taskbar shows what it is doing, the last tasks with "Again", all settings and the log. "Make yourself bigger" and "Bigger text" work, too ([the app](usage.md#tray-app)).
+- **It gets to know you.** At the first start it goes through eight short steps with you, by voice or in its window, and you try each one right away. "Set yourself up again" repeats it ([first start](installation.md#first-start)).
+- **Give it a name.** "Call yourself Nova" makes that the wake word and the name in everything it says and shows. "Call me Alex" tells it yours, and in German it can say "du" ([names](usage.md#names)).
+- **Everything also works with the mouse.** Move the pointer to the figure, and three drops come out of it: settings (or stop, while it works), typing and the microphone. Drag it anywhere, and it stays there. The card has buttons like "Send" and "No", and boards, notes and speech bubbles get a small cross. Morph can never press these buttons itself ([how that is made sure](safety.md#clicks-on-the-overlay)).
+- **You see whether it listens.** Say its name and the figure listens while you are still talking (needs speech recognition on the GPU). A small crossed-out microphone on it means that only the key works.
+- **"Cards only for important things."** One setting, or "Stop asking" on a card, and it just does what can be undone and concerns nobody else. Its name then counts like the key, a spoken "yes" is enough, and "Just do it, stop asking" means what it says. Text for others, deleting, paying and installing [still ask](safety.md#cards-only-for-important-things). Searching and opening apps never ask.
+- **One card for everything.** "Delete the old screenshots and installers from my downloads" collects first and asks once. "Yes, but keep the PDFs" takes them out. It all goes to the Recycle Bin, and "Undo that" brings it back.
+- **"Clean up my desktop"** takes seconds, without a card, and can be undone ([more](usage.md#tidying-up-files)).
+- **You never have to know the right sentence.** Say it your way. If it still needs your yes, it asks "Shall I?" and shows a button.
+- **"Call Alex on Discord"** finds the person and presses the button by name. "Stop" while it is ringing hangs up.
+- **Fewer cards for addresses.** Well-known sites no longer ask; forms, sign-ins and redirects there still do. An address that only pretends to be such a site, with a backslash in it, used to open without a card. It now waits for your yes.
+- **It says who gets it.** The card and a short spoken line name the person or conversation before anything goes into a chat or mail. What Claude writes on Instagram, X, LinkedIn or in a forum waits for your yes, also where Windows does not name the button.
+- **It finds buttons that are only a symbol.** "Unmute me in Discord" works although the button there is called "Mute", and never mutes you by accident.
+- **"Get off my monitor" and "Move here" mean it.** It stays there until you say something else. Your screens have the right names, also "top" and "bottom", and a task stays on the screen where it began ([screens](usage.md#screens)).
+- **It says why your PC is out of RAM** and offers to close a program. "Shut yourself down" first asks "Just me, or everything?".
+- **"Load the whole folder."** Claude gets all of it and answers without searching, faster and without missing a passage ([your documents](usage.md#your-documents)).
+- **It changes only what you asked for in a text file,** and "Undo that" brings back the old text.
+- **3D models run smoothly and fit together,** and it no longer thinks out loud.
+- **Boards sit still,** also when it turns the page: a few fixed sizes, everything big in the middle, never on top of what the drawing points at. Move them with the mouse or say "Make it bigger" or "Use the whole screen" ([more](usage.md#with-the-mouse)).
+- **Practice a conversation.** "Play the interviewer for my interview at ..." or "Quiz me on chapter three": one question at a time, a coding task if the job calls for it, and "Thanks, that's enough" brings short, honest feedback ([more](usage.md#practice-a-conversation)).
+
 ## Version 9
 
 New in this version has run on one Windows 11 PC so far: the self-check there passed 27 of 28 points. Most of the rest has only passed automated tests. Say "Check yourself" and Morph tests itself on your PC.
@@ -35,8 +60,8 @@ New in this version has run on one Windows 11 PC so far: the self-check there pa
 - **Say a whole sentence in the other language** and you get the answer in that language: voice, board and card. After that your setting applies again. By voice this needs an NVIDIA GPU.
 - **"Check yourself".** For about a minute it tests more than 25 things on your PC, without Claude, and writes a report you can read and share.
 - **The swarm works without an API key.** If Morph thinks through Claude Code and there is no key, the helpers use your subscription too, and it says so.
-- **You see which helper works where.** Each swarm window gets a frame with the name of the helper and what it is doing.
-- **A new look.** Dark is the default. "Make the board light" switches to a light one, and "Use the classic board" brings back the handwriting. Under the board, the sentence starts out pale and gets stronger word by word as it is spoken. The card always shows all its keys and says so when a draft does not fit on it completely.
+- **You see which helper works where.** Each swarm window has a frame with its helper's name.
+- **A new look.** Dark is the default. "Make the board light" switches to a light one, and "Use the classic board" brings back the handwriting. Under the board, the sentence starts out pale and gets stronger word by word as it is spoken.
 - **Notes join in.** "Tick off the milk" and "Cross out the second one" work at once, without Claude, and "Do everything on my list" makes it work through a note and tick off what is done.
 - **You see who has the mouse.** While Morph moves it, a thin skin of its liquid lies around the pointer, whether that is an arrow, a hand or a text cursor. Take the mouse, and the skin flows back into the figure. [`zeiger = false`](configuration.md#buehne-the-figure-and-the-board) turns it off.
 - **Two screens.** The board stays on its screen, also when the mouse is on the other one. "Board to the other screen", "Board here" or "Show it on the left" moves it, and "Move Brave to the left screen" moves a window.
@@ -44,7 +69,7 @@ New in this version has run on one Windows 11 PC so far: the self-check there pa
 - **Choose its voice by ear.** "Let me hear other voices" plays a few, then "The second one" is enough. "Speak slower" works, too. It downloads a voice only after your yes ([voices](voices-and-languages.md#voices)).
 - **Opus 5.6.** "Use Opus" now means Opus 5.6 if Morph thinks through Claude Code. In a small test it drew richer 3D models than 5.5. If you had chosen Opus before, it switches once at the first start and tells you. "Use Opus 5.5" goes back.
 - **Everyday moves at once.** "Go to Chrome", "Scroll down", "New tab", "Louder", "Pause the music" and "What time is it?" work without Claude, so they are instant and cost nothing.
-- **If you lose sight of it,** say "I can't see you": it comes to the middle of the screen with the mouse, and if you say it again, its display starts afresh. If the display crashes, it starts again by itself.
+- **If you lose sight of it,** say "I can't see you": it comes to the middle of the screen with the mouse, and if you say it again, its display starts afresh.
 - **Sturdier start.** Only one Morph runs at a time. A full disk or a line you wrote by hand no longer damages your `einstellungen.toml`. If the tray app is gone, Morph quits too instead of listening on unseen.
 
 ## Version 8

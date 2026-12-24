@@ -15,6 +15,7 @@ import re
 import time
 
 from .haften import kasten, titelkern
+from .machselber import meint_es
 
 BLICK_S = 0.04  # so oft sieht er nach, ob geklickt wurde; ein kurzer Klick dauert rund 80 ms
 RAND = 16  # Pixel um das Ziel, die noch als Treffer gelten: So viel Luft hat der gezeichnete Ring
@@ -67,7 +68,7 @@ def soll_selbst(text: str) -> bool:
     """Sagt der Nutzer, dass Morph es selbst tun soll?"""
     from .weiche import norm
     teile = (_NEIN_VORN.sub("", norm(re.sub(r"[’']", " ", s))) for s in re.split(r"[,.;:!?]+", text))
-    return any(_SELBST.search(t) and not _DOCH_NICHT.search(t) for t in teile)
+    return any(_SELBST.search(t) and not _DOCH_NICHT.search(t) for t in teile) or meint_es(text)
 
 
 ERGEBNIS = {
@@ -336,7 +337,7 @@ def uebernimm(w, meldung: str) -> str:
     u, w.fuehrung.uebergibt = w.fuehrung.uebergibt, None
     if u is None:
         return meldung
-    w.gesagt.append(u["text"])
+    w.hoere(u["text"], dazu=True)
     form = u["form"]
     if u["warte"] != "klick" or form is None or form.get("form") not in ("kreis", "rahmen") or _ANDERER_KLICK.search(u["satz"]):
         return meldung

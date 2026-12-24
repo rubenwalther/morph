@@ -250,7 +250,9 @@ def test_eine_rueckfrage_bleibt_an_derselben_tafel():
     w.wische_fluechtige("Und was macht die Hefe genau?")
     erklaert(w, {"satz": "Sie macht Gas.", "hebe": [{"name": "ablauf"}]}, {"satz": "Dazu braucht sie das.", "formen": [LISTE]}, titel="Hefe")
     nachher = da(w)
-    assert not gesendet(w, "wischen") and {n: feld(nachher[n]) for n in vorher if n != "tafel"} == {n: feld(vorher[n]) for n in vorher if n != "tafel"}
+    assert not gesendet(w, "wischen") and feld(nachher["tafel"]) == feld(vorher["tafel"])
+    weg = {tuple(b - a for a, b in zip(feld(vorher[n]), feld(nachher[n]))) for n in vorher if n != "tafel"}
+    assert len(weg) == 1 and len(set(next(iter(weg))[::2])) == 1 and gesendet(w, "verlege")  # was dasteht, macht als Ganzes Platz, gleitend und gleich gross
     assert "zutaten" in nachher and gesendet(w, "hebe")[0]["ziele"][0]["name"] == "ablauf"
 
 

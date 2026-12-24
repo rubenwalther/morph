@@ -164,7 +164,7 @@ def test_danke_aus_einem_video_ist_kein_auftrag(bau):
     ("Was kannst du alles?", "Programme öffnen"), ("What can you do?", "open programs"), ("Kannst du auch zuhören, ohne dass ich die Taste halte?", "«Hör immer zu»"),
     ("Kannst du immer zuhören?", "«Hör immer zu»"), ("Muss ich immer die Taste halten?", "«Hör immer zu»"), ("Wie stelle ich den Videomodus ein?", "«Videomodus an»"),
     ("Was macht der Ordner-Modus?", "«Was steht in meinen Unterlagen zu Eigenwerten»"), ("Wie schalte ich deine Stimme aus?", "«Stimme aus»"), ("Wie wechsle ich die Sprechtaste?", "uv run morph taste"),
-    ("Warum fragst du immer?", "zeige ich es zuerst"), ("Hör auf zu fragen", "zeige ich es zuerst"), ("Welches Modell nutzt du gerade?", "Sonnet über die API"),
+    ("Warum fragst du immer?", "zeige ich es zuerst"), ("Hör auf zu fragen", "nur noch bei Wichtigem zeigen"), ("Welches Modell nutzt du gerade?", "Sonnet über die API"),
     ("Hörst du immer zu?", "Ich höre auf Morph"), ("Bist du noch da?", "ich bin da")])
 def test_fragen_nach_ihm_selbst(bau, satz, sagt):
     d = sagen(bau(), satz)
@@ -201,9 +201,9 @@ def test_stimme_aus_und_wieder_an(bau):
     ("Morph, hör immer zu", lambda d: d.immer()), ("Morph, Persistent-Modus an", lambda d: konfig.persistent(d.k)), ("Morph, langer Auftrag: sortier die Downloads", lambda d: d.claude.auftraege)])
 def test_nur_mit_taste_dann_genuegt_ja(bau, satz, geschehen):
     d = sagen(bau(), satz, taste=False)
-    assert not geschehen(d) and "Sprechtaste" in d.mund.gesagt[0] and "«ja»" in d.mund.gesagt[0]
+    assert not geschehen(d) and "Soll ich" in d.mund.gesagt[0] and "Sprechtaste" not in d.mund.gesagt[0] and karten(d)  # eine Frage, dazu Ja und Nein zum Anklicken
     sagen(d, "Morph, ja", taste=False)  # ohne Taste gilt es nie, das könnte ein Video sein
-    assert not geschehen(d) and "Sprechtaste halten" in d.mund.gesagt[-1]
+    assert not geschehen(d) and "auf «Ja» klicken" in d.mund.gesagt[-1]
     assert geschehen(sagen(d, "Ja"))
 
 
@@ -301,12 +301,50 @@ def test_harmloses_geht_auch_mitten_in_der_arbeit(bau, satz, pruefen):
     assert waehrend(d, satz) != ["Ich arbeite noch am letzten Auftrag, das mache ich gleich danach."] and pruefen(d) and len(d.claude.auftraege) == 1
 
 
+@pytest.mark.parametrize("satz, taste", [("Mach das Mikrofon aus", True), ("Hör nicht mehr zu", True), ("Morph, Mikrofon aus", False)])
+def test_das_mikrofon_geht_auch_mitten_in_der_arbeit_sofort_aus(bau, satz, taste):
+    """Wie ein Klick darauf: Er hörte sonst weiter mit, bis der Auftrag fertig ist."""
+    d = bau()
+    d.ohr.zuhoeren.set()
+    d.claude.warte = threading.Event()
+    d.satz("Fass die Vorlesung zusammen", True)
+    ende = time.monotonic() + 3
+    while not d.claude.auftraege and time.monotonic() < ende:
+        time.sleep(0.005)
+    d.satz(satz, taste)
+    assert not d.ohr.zuhoeren.is_set() and not d.alltag.vorgemerkt and d.beschaeftigt() and "Ich höre nicht mehr mit" in blasen(d)
+    d.claude.warte.set()
+    fertig(d)
+    assert not d.ohr.zuhoeren.is_set() and d.claude.auftraege == ["Fass die Vorlesung zusammen"]
+
+
+def test_in_einer_besprechung_ist_es_auch_mittendrin_deren_mikrofon(bau):
+    d = bau()
+    d.ohr.zuhoeren.set()
+    d.haende.finde_fenster = lambda n: n == "zoom" or None
+    waehrend(d, "Mach das Mikrofon aus")
+    assert d.ohr.zuhoeren.is_set() and d.claude.auftraege[-1] == "Mach das Mikrofon aus"
+
+
 def test_nahm_er_die_maus_startet_nichts_mehr_von_selbst(bau):
     d = bau()
     d.claude.antworten = [at.antwort(at.ruf("type", True, text="Hallo")), at.antwort(at.ruf("type", True, text="Welt"))]
     d.haende.maus_merken = lambda: setattr(d.haende, "weg", True)
     waehrend(d, "Öffne danach Spotify")
     assert d.apps.auf == [] and len(d.claude.auftraege) == 1 and "Nicht mehr gemacht: Öffne danach Spotify" in blasen(d)
+
+
+def test_ein_fehler_nach_einem_gestoppten_auftrag_verwirft_nicht_was_er_sagte(bau):
+    """Der eine gestoppt, der nächste umkreist (d.auftrag, ohne den Weg über alltag.nimmt) und an einem Fehler zu Ende: Er galt noch als gestoppt, und der Satz mittendrin fiel weg."""
+    d = bau()
+    waehrend(d, "Stopp")
+    assert d.alltag.letzte_art == "gestoppt"
+    d.claude.antworten, d.claude.warte = [RuntimeError("Verbindung weg")], threading.Event()
+    d.auftrag("Was ist das hier?")
+    d.satz("Such danach das Skript", True)
+    d.claude.warte.set()
+    fertig(d)
+    assert d.claude.auftraege[-1] == "Such danach das Skript" and "Nicht mehr gemacht" not in str(blasen(d))
 
 
 def test_vorgemerktes_sendet_nie_mit_countdown(bau, monkeypatch):
@@ -396,13 +434,13 @@ def test_ja_in_eigenen_worten_nur_mit_taste(bau, satz):
     d = bau()
     assert karte(d, satz)
     d2 = bau()
-    assert not karte(d2, satz, taste=False) and any("halten" in s for s in d2.mund.gesagt)
+    assert not karte(d2, satz, taste=False) and any("ein Klick auf der Karte" in s for s in d2.mund.gesagt)
 
 
 @pytest.mark.parametrize("satz", ["Ja", "Okay", "Sieht gut aus", "Ja, bitte"])
 def test_nur_ja_schickt_nicht_ab_sagt_aber_was_fehlt(bau, satz):
     d = bau()
-    assert not karte(d, satz) and any("«ja, mach»" in s for s in d.mund.gesagt) and "nicht geantwortet" in d.claude.zurueck
+    assert not karte(d, satz) and any("auf der Karte klicken" in s for s in d.mund.gesagt) and "nicht geantwortet" in d.claude.zurueck
 
 
 @pytest.mark.parametrize("satz", ["Nee", "Nee, anders", "Lass es", "Lieber nicht", "Vergiss es", "Ich will das doch nicht senden", "No"])
@@ -471,7 +509,7 @@ def test_absaetze_im_mailentwurf_brauchen_keine_karte(text, lage, soll):
 
 @pytest.mark.parametrize("gesagt, url, soll", [
     ("Such auf Digitec nach einem Monitor mit 27 Zoll", "https://www.digitec.ch/de/search?q=monitor+27+zoll", ERLAUBT), ("Such nach Monitoren auf Digitec", "https://www.digitec.ch/de/search?q=monitor", ERLAUBT),
-    ("Such auf Digitec nach einem Monitor", "https://www.digitec.ch/de/search?q=monitor+passwort+hund", FRAGEN), ("Bestätige id 5", "https://a.example/?id=5", FRAGEN),
+    ("Such auf Brack nach einem Monitor", "https://www.brack.ch/search?q=monitor+passwort+hund", FRAGEN), ("Bestätige id 5", "https://a.example/?id=5", FRAGEN),
     ("Schreib Tim Hallo", "https://wa.me/41790000000?text=hallo", FRAGEN), ("Such nach 27", "https://a.example/s?q=2716", FRAGEN), ("Such nach Monitor", "https://a.example/s?q=monitor#geheim", FRAGEN), ("", "https://a.example/s?q=monitor", FRAGEN),
     ("Such nach Monitor", "https://www.paypal.com/s?q=monitor", VERBOTEN), ("Such nach a", "http://192.168.1.1/s?q=a", VERBOTEN)])
 def test_suche_mit_seinen_eigenen_worten_braucht_keine_karte(gesagt, url, soll):
@@ -491,7 +529,7 @@ def test_enter_im_suchfeld():
 
 
 # -- 8. Störungen: gesagt, warum, und was jetzt geht --------------------------------------------------------------------------------
-@pytest.mark.parametrize("fehler, sagt", [(hirn.anthropic.APIConnectionError("x"), "Internet"), (hirn.anthropic.RateLimitError("x"), "gleich nochmals"), (hirn.anthropic.APIStatusError("overloaded_error"), "«nochmal»"),
+@pytest.mark.parametrize("fehler, sagt", [(hirn.anthropic.APIConnectionError("x"), "Internet"), (hirn.anthropic.RateLimitError("x"), "gleich nochmals"), (hirn.anthropic.APIStatusError("overloaded_error"), "überlastet"),
                                           (hirn.anthropic.APIStatusError("Your credit balance is too low"), "kein Guthaben")])
 def test_stoerungen_sagen_was_jetzt_geht(bau, fehler, sagt):
     d = bau()
@@ -516,6 +554,19 @@ def saetze_in(text): return re.findall(r"«([^»]+)»", text)
 def arten_von(saetze): return {weiche.verstehe(s, KENNT, ["morph", "dirigent"]).art for s in saetze}
 
 
+@pytest.mark.parametrize("satz, teile", [("Was macht der Persistent-Modus?", ("bleibe ich an jedem Auftrag dran, bis er fertig ist", "frage ich dabei genauso wie sonst")),
+                                         ("What does persistent mode do?", ("keep at every task until it's done", "I ask you just like I always do")), ("What's persistent mode?", ("keep at every task",)),
+                                         ("Erklär mir den Persistent-Modus", ("genauso wie sonst",)), ("Persistent mode, what is that?", ("just like I always do",))])
+def test_was_macht_der_persistent_modus_in_zwei_einfachen_saetzen(bau, satz, teile):
+    """Der Kollege fragte es am 23.12.2026: was er tut, und dass er dabei genauso fragt. Kein Befehl zum Auswendiglernen, und einschalten will er ihn damit noch nicht."""
+    texte.setze("en" if "mode" in satz else "de")
+    d = sagen(bau(), satz)
+    gesagt = d.mund.gesagt[0]
+    assert all(t in gesagt for t in teile) and len(re.findall(r"[.!?](?:\s|$)", gesagt)) == 2 and len(d.mund.gesagt) == 1 and d.alltag.angebot is None and not d.claude.auftraege
+    texte.setze("de")
+    assert "Soll ich das gleich tun?" in sagen(bau(), "Wie schalte ich den Persistent-Modus ein?").mund.gesagt[0]
+
+
 @pytest.mark.parametrize("sprache", ["de", "en"])
 def test_jeder_genannte_satz_geht_wirklich(sprache):
     texte.setze(sprache)
@@ -533,17 +584,15 @@ def test_kein_fester_befehl_ist_ihm_unbekannt():
     quelle = Path(weiche.__file__).read_text(encoding="utf-8")
     arten = set(re.findall(r'Befehl\("(\w+)"', quelle)) | set(re.findall(r'\([A-Z_]+, "([a-z_]+)"\)', quelle))
     arten = (arten | {z.split("\t")[1] for z in (Path(__file__).parent / "saetze.tsv").read_text(encoding="utf-8").splitlines() if z and not z.startswith("#")}) - {"dranbleiben", "fuehrwort", "merken", "zurueck"}  # keine Befehle, sondern Teile davon
-    zeile = next(z for z in hirn.SYSTEM.splitlines() if "stellt der Nutzer mit festen Sätzen um" in z)
+    zeile = next(z for z in hirn.SYSTEM.splitlines() if z.startswith("- Ebenso alles Übrige"))
     bekannt = {a for eintrag in hilfe.THEMEN.values() for a in eintrag[0]} | arten_von(re.findall(r'"([^"]+)"', zeile)) | hilfe.OHNE_THEMA
     assert len(arten) > 30 and not arten - bekannt
 
 
 def test_die_anweisung_nennt_nur_saetze_die_gehen():
-    zeile = next(z for z in hirn.SYSTEM.splitlines() if "stellt der Nutzer mit festen Sätzen um" in z)
-    ganz = {"Schau zu": "Schau zu: Rechnung", "Watch me": "Watch me: an invoice", "Ab jetzt immer": "Ab jetzt immer: kurz antworten", "From now on always": "From now on always answer briefly",
-            "Langer Auftrag: ...": "Langer Auftrag: sortier alles", "Long task: ...": "Long task: sort everything"}
+    zeile = next(z for z in hirn.SYSTEM.splitlines() if z.startswith("- Ebenso alles Übrige"))
     for satz in re.findall(r'"([^"]+)"', zeile):
-        assert weiche.verstehe(ganz.get(satz, satz), KENNT, ["morph"]).art != "frei", satz
+        assert weiche.verstehe(satz, KENNT, ["morph"]).art != "frei", satz
     assert len(zeile) < 1700  # sie geht mit jedem Auftrag mit
 
 
@@ -581,7 +630,7 @@ def test_im_modus_immer_gilt_ein_ja_ohne_taste_auch_nur_zwoelf_sekunden(bau):
     d.alltag.stimme_fertig()
     d.alltag.frage_bis = d._wach_bis = time.monotonic() - 1
     vorher = d.k["gehirn"]["modell"]
-    assert sagen(d, "Ja", taste=False).k["gehirn"]["modell"] == vorher and "Sprechtaste" in d.mund.gesagt[-1]
+    assert sagen(d, "Ja", taste=False).k["gehirn"]["modell"] == vorher and "auf «Ja» klicken" in d.mund.gesagt[-1]
     assert "opus" in sagen(d, "Ja").k["gehirn"]["modell"]
 
 

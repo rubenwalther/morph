@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -94,6 +96,35 @@ def test_app_einstellungen(tmp_path):
     assert app.app_einstellungen(d) == {}
 
 
+    d.write_text('{"debug": true, "fenster_laedt": "laedt"}', encoding="utf-8")
+    app.app_merken(d, fenster_laedt=None)
+    assert app.app_einstellungen(d) == {"debug": True}
+
+
+def test_eine_neue_fassung_des_fensters_faellt_auf(tmp_path, monkeypatch):
+    """Die laufende App behält ihr Python, die Seite kommt bei jedem Laden neu von der Platte. Früher zählte nur app.py: Änderte eine Fassung nur das Fenster, redete neue Seite mit
+    alter App, und niemand sagte "einmal Beenden und neu öffnen"."""
+    ordner = tmp_path / "dirigent"
+    shutil.copytree(Path(app.__file__).parent, ordner, ignore=shutil.ignore_patterns("__pycache__", "handbuch"))
+    monkeypatch.setattr(app, "__file__", str(ordner / "app.py"))
+    vorher = app.fassung()
+    (ordner / "web" / "app" / "__pycache__").mkdir()
+    assert vorher and app.fassung() == vorher
+    for n in (*app.IM_SPEICHER, "web/app/app.js"):
+        inhalt = (ordner / n).read_bytes()
+        (ordner / n).write_bytes(inhalt + b"\n")
+        assert app.fassung() not in ("", vorher), n
+        (ordner / n).write_bytes(inhalt)
+    for n in ("texte.py", "texte_du.py", "weiche.py"):  # die ändern sich mit fast jeder Fassung, und die App läuft damit weiter
+        (ordner / n).write_bytes((ordner / n).read_bytes() + b"\n")
+    assert app.fassung() == vorher
+
+
+def test_die_app_kennt_alles_was_sie_beim_start_laedt():
+    r = subprocess.run([sys.executable, "-c", "import sys, dirigent.app; print(*(n.split('.')[1] + '.py' for n in sys.modules if n.startswith('dirigent.')))"], capture_output=True, text=True, cwd=str(app.konfigmodul.WURZEL))
+    assert set(r.stdout.split()) == {*app.IM_SPEICHER, "texte.py", "texte_du.py"}
+
+
 def test_farben_vollstaendig():
     for z in ("ruht", "denkt", "karte", "fehler", "gestoppt", "aus", "hoert"):
         assert app.FARBEN[z].startswith("#")
@@ -138,7 +169,7 @@ def test_stand_api_sonnet_privat(tmp_path):
     assert app.stand_text(w, False).startswith("Aus, beim Start: API, Sonnet")
     assert app.aktive_eintraege(w) == {"Modell": "Sonnet", "Weg": "API (Guthaben)", "Konto": "Privat",
                                        "Zuhören": "Nur auf das Weckwort", "Video": "Videomodus aus", "Aussehen": "Dunkel", "Bildschirm": "Wo die Maus ist",
-                                       "Zahlwörter": "Sperre an (Payment, Checkout ... gesperrt)", "Persistent-Modus": "Aus"}
+                                       "Karten": "Immer", "Zahlwörter": "Sperre an (Payment, Checkout ... gesperrt)", "Persistent-Modus": "Aus"}
 
 
 def test_stand_abo_opus_zweitkonto_immer_video(tmp_path):
@@ -171,7 +202,7 @@ def test_jedes_untermenue_hat_genau_ein_haekchen():
     for werte in ({}, {"gehirn": {"weg": "abo", "modell": "claude-haiku-5-5", "konto": konfig.ZWEITKONTO},
                        "ohr": {"modus": "immer"}, "buehne": {"videomodus": True}}):
         aktiv = app.aktive_eintraege(werte)
-        assert set(aktiv) == {"Weg", "Konto", "Zuhören", "Video", "Aussehen", "Bildschirm", "Zahlwörter", "Persistent-Modus"} | ({"Modell"} if werte else set())
+        assert set(aktiv) == {"Weg", "Konto", "Zuhören", "Video", "Aussehen", "Bildschirm", "Karten", "Zahlwörter", "Persistent-Modus"} | ({"Modell"} if werte else set())
         for titel, befehle in app.UNTERMENUES:
             assert titel not in aktiv or aktiv[titel] in befehle
 

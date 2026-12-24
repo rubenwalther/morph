@@ -144,7 +144,7 @@ def test_ohne_taste_gilt_die_alte_regel():
 def test_was_claude_formuliert_hat_wartet_mit_dem_ganzen_wortlaut(modell):
     w = werk("Schreib Lea, dass ich später komme, und schick es ab", modell)
     tippe(w, SLACK, "Hoi Lea, bei mir wird es leider etwas später. Bis nachher!", "Return")
-    assert karten(w) == ["frage"] and w.freigabe.fragen[0][2] == "Hoi Lea, bei mir wird es leider etwas später. Bis nachher!" and w.freigabe.fragen[0][0] == "Abschicken"
+    assert karten(w) == ["frage"] and w.freigabe.fragen[0][2] == "Hoi Lea, bei mir wird es leider etwas später. Bis nachher!" and w.freigabe.fragen[0][0] == "Abschicken an «Lea Muster»"
 
 
 def test_auch_ein_klick_auf_senden_zeigt_alles_was_er_schrieb():
@@ -214,7 +214,7 @@ def test_nach_einem_ja_zu_genau_diesem_text_fragt_niemand_nochmals():
 
 
 def test_ein_prompt_an_claude_ist_kein_brief_an_jemanden():
-    assert an_ki(CLAUDE) and an_ki(Lage("brave.exe", "Neuer Chat – Claude – Brave")) and not an_ki(Lage("brave.exe", "Claude - nutzer - Gmail - Brave")) and not an_ki(SLACK)
+    assert an_ki(CLAUDE) and an_ki(Lage("brave.exe", "Neuer Chat – Claude – Brave", adresse="claude.ai")) and not an_ki(Lage("brave.exe", "Claude - nutzer - Gmail - Brave", adresse="mail.google.com")) and not an_ki(SLACK)
     w = werk("Frag Claude, wie man das besser macht", SONNET)
     tippe(w, CLAUDE, "Wie kann ich diesen Code verbessern?", "Return")
     assert karten(w) == ["3"] and w.freigabe.countdowns[0][2] == "Wie kann ich diesen Code verbessern?"
@@ -434,14 +434,14 @@ def spuren(w, da):
 def test_eine_andere_seite_oder_ein_leeres_feld_braucht_keine_karte():
     w = werk("Such das Video", OPUS)
     spuren(w, lambda s, x, y: ([], []))
-    tippe(w, Lage("brave.exe", "Forum - Brave", "", "edit"), "Hallo")
-    klick(w, SEITE)
+    tippe(w, Lage("brave.exe", "Videos - Brave", "", "edit"), "Hallo")
+    klick(w, Lage("brave.exe", "Videos - Brave", "", "group"))
     assert karten(w) == [] and w.haende.taten()[-1][0] == "left_click"
     for da in (lambda s, x, y: (s, []), lambda s, x, y: 1 / 0):  # es steht noch da, oder Windows sagt es nicht
         w = werk("Such das Video", OPUS)
         spuren(w, da)
-        tippe(w, Lage("brave.exe", "Forum - Brave", "", "edit"), "Hallo")
-        klick(w, SEITE)
+        tippe(w, Lage("brave.exe", "Videos - Brave", "", "edit"), "Hallo")
+        klick(w, Lage("brave.exe", "Videos - Brave", "", "group"))
         assert karten(w) == ["3"]
 
 
@@ -455,6 +455,83 @@ def test_beim_zweiten_blick_nennt_der_browser_den_knopf():
     tippe(w, Lage("brave.exe", "Forum - Brave", "", "edit"), "Hallo")
     klick(w, [SEITE, Lage("brave.exe", "Forum - Brave", "Senden", "button")])
     assert karten(w) == ["frage"]  # es war wirklich der Senden-Knopf
+
+
+class Sieht(at.Augen):
+    """Wie augen.Augen: Vor und nach der Karte sieht er, was an der Stelle zu sehen ist."""
+    def __init__(self, *bilder):
+        super().__init__()
+        self.stellen = list(bilder)
+
+    def stelle(self, x, y, rand=20): return self.stellen.pop(0) if len(self.stellen) > 1 else self.stellen[0]
+    def dieselbe_stelle(self, a, b): return a is not None and a == b
+
+
+DISCORD = "#allgemein | Lerngruppe - Discord"
+UNBENANNT = Lage("Discord.exe", DISCORD, "", "group")
+
+
+def ungewiss(w, spaeter, vorher=UNBENANNT, bilder=("mikro", "mikro")):
+    """Vor der Karte nennt Windows nichts, auch beim zweiten Blick; danach etwas anderes."""
+    w.augen = Sieht(*bilder)
+    return klick(w, [vorher, vorher, spaeter])[0]
+
+
+def test_nach_der_karte_erkennt_er_dasselbe_ziel_wieder():
+    """Am 23.12. zweimal: Countdown auf einen Knopf ohne Namen, danach nannte Windows ihn doch, und es hiess "ein anderes Ziel". Dort war immer noch dasselbe zu sehen."""
+    w = werk("Klick da", OPUS)
+    assert not ungewiss(w, Lage("Discord.exe", "(1) " + DISCORD, "Stummschalten", "button")).get("is_error") and len(karten(w)) == 1 and w.haende.taten()[-1][0] == "left_click"
+    w = werk("Klick da", OPUS)
+    assert not ungewiss(w, Lage("Discord.exe", DISCORD, "", "group")).get("is_error") and w.haende.taten()[-1][0] == "left_click"
+
+
+@pytest.mark.parametrize("spaeter, vorher, bilder", [
+    (Lage("Discord.exe", DISCORD, "Stummschalten", "button"), UNBENANNT, ("mikro", "zahnrad")),  # dort ist jetzt etwas anderes zu sehen
+    (Lage("Discord.exe", DISCORD, "Stummschalten", "button"), UNBENANNT, (None, None)),  # er konnte es nicht sehen
+    (Lage("Discord.exe", DISCORD, "Server löschen", "button"), UNBENANNT, ("mikro", "mikro")),  # davon stand nichts auf der Karte
+    (Lage("Discord.exe", DISCORD, "Jetzt kaufen", "button"), UNBENANNT, ("mikro", "mikro")),
+    (Lage("Discord.exe", "#privat | Lerngruppe - Discord", "Stummschalten", "button"), UNBENANNT, ("mikro", "mikro")),  # ein anderer Kanal
+    (Lage("brave.exe", DISCORD, "Stummschalten", "button"), UNBENANNT, ("mikro", "mikro")),
+    (Lage("Discord.exe", DISCORD, "Löschen", "button"), Lage("Discord.exe", DISCORD, "Senden", "button"), ("mikro", "mikro")),  # hiess es schon, ist ein anderer Name ein anderes Ziel
+    (Lage("Discord.exe", DISCORD, "", "group"), Lage("Discord.exe", DISCORD, "Senden", "button"), ("mikro", "mikro"))])
+def test_ist_es_wirklich_ein_anderes_klickt_er_weiterhin_nicht(spaeter, vorher, bilder):
+    w = werk("Klick auf Senden", OPUS)
+    w.augen = Sieht(*bilder)
+    e = klick(w, [vorher, spaeter] if vorher.element else [vorher, vorher, spaeter])[0]
+    assert e["is_error"] and w.haende.taten() == [] and len(karten(w)) == 1
+
+
+def test_vor_der_karte_sieht_er_nochmals_hin():
+    """Ist es beim zweiten Blick ein harmloser Knopf, braucht es weder Karte noch Warten; sonst sagt die Karte, was es ist."""
+    w = werk("Klick da", OPUS)
+    assert not klick(w, [UNBENANNT, Lage("Discord.exe", DISCORD, "Stummschalten", "button")])[0].get("is_error") and karten(w) == []
+    w = werk("Klick da", OPUS, ja=False)
+    klick(w, [Lage("Discord.exe", DISCORD, lesbar=False), Lage("Discord.exe", DISCORD, "Nachricht senden", "button")])
+    assert [k[0] for k in w.freigabe.fragen + w.freigabe.countdowns] == ["Abschicken an «#allgemein (Lerngruppe)»"]
+
+
+@pytest.mark.parametrize("vorher, nachher, gleich", [
+    ("(3) Lea (DM) - Arbeit - Slack", "(4) Lea (DM) - Arbeit - 1 neues Element - Slack", True), ("Lea (DM) - Arbeit - Slack", "Tom (DM) - Arbeit - Slack", False), ("#allgemein | L - Discord", "@allgemein | L - Discord", False),
+    ("Bericht (1) - Word", "Bericht (2) - Word", False), ("*Notiz - Editor", "Notiz - Editor", True), ("\u2733 Bau", "\u2802 Bau", True)])
+def test_ein_zaehler_im_titel_ist_kein_anderes_ziel(vorher, nachher, gleich):
+    w = werk("Klick auf Senden", OPUS)
+    e = klick(w, [Lage("slack.exe", vorher, "Senden", "button"), Lage("slack.exe", nachher, "Senden", "button")])[0]
+    assert bool(w.haende.taten()) is gleich is not bool(e.get("is_error"))
+
+
+def test_dieselbe_stelle_ist_dasselbe_bild(monkeypatch):
+    """augen.py selbst: ein Schimmer ja, ein anderes Symbol nein, und am Rand des Bildschirms lieber "weiss nicht"."""
+    np = pytest.importorskip("numpy")
+    from dirigent.augen import Augen
+    bild = np.zeros((40, 40, 4), np.uint8)
+    bild[10:30, 18:22] = 220
+    schimmer, anders = bild + 6, np.zeros((40, 40, 4), np.uint8)
+    anders[18:22, 5:35] = 220
+    roh = lambda b: np.frombuffer(b.tobytes(), np.uint8).astype(np.int16)  # noqa: E731
+    assert Augen.dieselbe_stelle(roh(bild), roh(schimmer)) and not Augen.dieselbe_stelle(roh(bild), roh(anders)) and not Augen.dieselbe_stelle(None, roh(bild)) and not Augen.dieselbe_stelle(roh(bild), None)
+    a = Augen.__new__(Augen)
+    a._mss = N(mss=lambda: 1 / 0)
+    assert a.stelle(5, 5) is None
 
 
 # -- Was Windows dazu sagt (uia.py), mit nachgebauten Elementen --------------------------------------------------------------------
@@ -580,3 +657,77 @@ def test_escape_und_nein_halten_die_eine_sekunde_an():
     for mehr in ({"esc": plan(0.3)}, {"saetze": [(0.3, "Nein", False)]}, {"saetze": [(0.3, "Warte", False)], "warten": 0.4}):
         assert lauf(countdown=True, **mehr)[0] is False
     assert freigabemodul.ANHALTEN_S >= 0.7
+
+
+# -- Seiten, auf denen andere mitlesen (Gegenprüfung 9.1) ------------------------------------------------------------------------------------------
+LEUTE = ["Instagram \u2022 Direct - Brave", "(2) Instagram - Brave", "Startseite / X - Brave", "Lea auf X: \u201eHallo\u201c / X - Google Chrome", "(3) Nachrichten | LinkedIn - Google Chrome", "Feed | LinkedIn - Pers\u00f6nlich - Microsoft Edge",
+         "Forum - Brave", "Heizung entl\u00fcften - Haustechnikforum - Mozilla Firefox", "Frage zu Listen : r/learnpython - Brave", "r/python on Reddit: Frage - Brave", "Lea Muster | Facebook - Brave", "Home Assistant Community - Brave",
+         "Fehler beim Start \u00b7 Issue #12 \u00b7 org/repo - Brave"]
+KEINE = ["ChatGPT - Brave", "Neuer Chat - Claude - Brave", "Wochenplan - Google Gemini - Brave", "Instagram einfach erkl\u00e4rt - YouTube - Brave", "Weltwirtschaftsforum - Wikipedia - Brave", "instagram direct - Google Suche - Brave", "Bericht - Google Docs - Brave",
+         "Kapitel X - Skript - Brave", "Video - YouTube - Brave", "Threads in Java - Baeldung - Brave"]
+BOTSCHAFT = "Hallo Lea, ich komme morgen etwas sp\u00e4ter."
+
+
+def stellen(titel, feld=("", "document"), knopf=("", "document")):
+    p = "chrome.exe" if "Chrome" in titel else "msedge.exe" if "Edge" in titel else "firefox.exe" if "Firefox" in titel else "brave.exe"
+    return Lage(p, titel, *feld), Lage(p, titel, *knopf)
+
+
+@pytest.mark.parametrize("titel", LEUTE)
+def test_was_claude_auf_solchen_seiten_schreibt_wartet_auch_wenn_windows_nichts_nennt(titel):
+    for typ in ("document", "edit", "group"):
+        feld, knopf = stellen(titel, ("", typ))
+        w = werk("Schreib Lea, dass ich morgen sp\u00e4ter komme", OPUS)
+        tippe(w, feld, BOTSCHAFT)
+        assert karten(w) == []  # geschrieben ist noch nichts verschickt
+        klick(w, knopf)
+        assert karten(w) == ["frage"] and BOTSCHAFT in str(w.freigabe.fragen)
+        w = werk("Schreib Lea, dass ich morgen sp\u00e4ter komme", OPUS)
+        tippe(w, feld, BOTSCHAFT, "Return")  # vorher ging Enter dort ganz ohne Karte
+        assert karten(w) == ["frage"] and BOTSCHAFT in str(w.freigabe.fragen)
+
+
+@pytest.mark.parametrize("titel", LEUTE)
+def test_woertlich_diktiert_zaehlt_es_dort_nur_kurz_herunter(titel):
+    feld, knopf = stellen(titel)
+    for tun in (lambda w: (tippe(w, feld, BOTSCHAFT), klick(w, knopf)), lambda w: tippe(w, feld, BOTSCHAFT, "Return")):
+        w = werk(f"Schreib: {BOTSCHAFT}", OPUS)
+        tun(w)
+        assert karten(w) == ["3"]
+
+
+@pytest.mark.parametrize("titel", KEINE)
+def test_eigene_chats_und_alles_ohne_andere_leute_bleiben_wie_sie_waren(titel):
+    feld, knopf = stellen(titel)
+    text = "Motor zerlegen" if "YouTube" in titel else BOTSCHAFT
+    w = werk("Schreib das auf", OPUS)
+    w.haende.vorn, w.haende.adresse_vorn = feld, lambda: next((a for n, a in (("ChatGPT", "chatgpt.com"), ("Claude", "claude.ai"), ("Gemini", "gemini.google.com")) if n in titel), "")  # was in der Adresszeile steht
+    tippe(w, feld, text)
+    klick(w, knopf)
+    assert karten(w) == ["3"]
+    w = werk("Schreib das auf", OPUS)
+    tippe(w, feld, text, "Return")
+    assert karten(w) == []
+
+
+@pytest.mark.parametrize("satz, text, feld, wartet", [
+    ("Such auf Reddit nach W\u00e4rmepumpen im Altbau", "W\u00e4rmepumpe Altbau Erfahrungen", "", False), ("Find mir gute Python-Tutorials", "python tutorial beginner", "", False), ("Such nach Lea", "Lea Muster", "Suchen", False),
+    ("Such Lea und gratulier ihr", "Alles Gute", "", True), ("Such den Beitrag und kommentier ihn", "Sehr sch\u00f6n", "", True), ("Such nach Lea", "Hallo Lea, wie geht es dir?", "", True), ("Antworte ihm kurz", "Danke", "", True)])
+def test_suchen_ist_dort_kein_schreiben(satz, text, feld, wartet):
+    for titel in (LEUTE[0], "r/python on Reddit: Frage - Brave"):
+        f, knopf = stellen(titel, (feld, "edit"))
+        w = werk(satz, OPUS)
+        tippe(w, f, text, "Return")
+        assert karten(w) == (["frage"] if wartet else [])
+        w = werk(satz, OPUS)
+        tippe(w, f, text)
+        klick(w, knopf)
+        assert karten(w) == (["frage"] if wartet else [] if feld else ["3"])
+
+
+def test_ein_satz_auf_youtube_ist_ein_kommentar():
+    feld, knopf = stellen("Video - YouTube - Brave")
+    w = werk("Kommentier das Video", OPUS)
+    tippe(w, feld, "Super erkl\u00e4rt, danke!")
+    klick(w, knopf)
+    assert karten(w) == ["frage"]

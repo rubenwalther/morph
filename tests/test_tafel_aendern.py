@@ -86,7 +86,8 @@ def test_zwei_verschiedene_matrizen_mit_gleicher_ueberschrift_bleiben_zwei():
     w = bau()
     w._w_zeichne([A])
     w._w_zeichne([{**A, "zeilen": [["1", "2"], ["0", "-2"]]}])
-    assert len(w.zeichnungen) == 2 and not ueberdeckt(*[z[2] for z in w.zeichnungen])
+    zwei = [z[2] for z in w.zeichnungen if z[2]["form"] == "matrix"]
+    assert len(zwei) == 2 and not ueberdeckt(*zwei) and len(w.zeichnungen) == 3  # auf derselben Tafel, sie ist dafür gewachsen
 
 
 @pytest.mark.parametrize(("namen", "weg"), [(["merke"], {"merke"}), (["«ZUTATEN»", "ablauf"], {"zutaten", "ablauf"}), (["Gärung"], {"ablauf"}), (["Hefe braucht Wärme"], {"merke"}), (["kasten"], {"merke"})])
@@ -128,9 +129,9 @@ def test_auch_ohne_namen_und_bei_marken_laesst_sich_einzelnes_wegnehmen():
     namen = [z.split("«")[1].split("»")[0] for z in w.zeichnungen_text().split("\n") if z.startswith("- ")]
     assert len(namen) == 2
     w._w_wische(namen=namen[1:])
-    assert gesendet(w, "marken_weg") and [z[2]["form"] for z in w.zeichnungen] == ["matrix"]
+    assert gesendet(w, "marken_weg") and [z[2]["form"] for z in w.zeichnungen] == ["tafel", "matrix"]
     w._w_zeichne([{**A, "name": namen[0], "text": "B ="}])
-    assert [z[2]["text"] for z in w.zeichnungen] == ["B ="]
+    assert [z[2]["text"] for z in w.zeichnungen] == ["", "B ="]
 
 
 @pytest.mark.parametrize(("satz", "steht"), [("Und warum ist das so?", True), ("Mach das bitte rot", True), ("Nimm den Zucker weg", True), ("Ergänze noch Salz", True), ("Was macht die Hefe genau?", True), ("Remove that", True), ("And what does this mean?", True),
@@ -167,12 +168,12 @@ def test_was_auf_einer_bleibenden_tafel_dazukommt_bleibt_auch():
 
 def test_ist_kein_platz_mehr_geht_nur_was_im_weg_liegt():
     w = bau()
-    gross = {"form": "tabelle", "zeilen": [["Kopf"] * 5] * 9}
-    for n in range(7):
-        antwort = w._w_zeichne([{**gross, "name": f"T{n}"}])[0]
-        formen = [z[2] for z in w.zeichnungen]
+    gross, antworten = {"form": "tabelle", "zeilen": [["Kopf"] * 5] * 9}, []
+    for n in range(12):  # fünf auf der grossen Tafel, dann daneben, dann geht die älteste
+        antworten.append(w._w_zeichne([{**gross, "name": f"T{n}"}])[0])
+        formen = [z[2] for z in w.zeichnungen if z[2]["form"] != "tafel"]
         assert da(w)[f"T{n}"] and not any(ueberdeckt(a, b) for i, a in enumerate(formen) for b in formen[i + 1:])
-    assert "kein Platz mehr" in antwort and not any(p.get("nur") for p in gesendet(w, "wischen"))
+    assert sum("kein Platz mehr" in a for a in antworten) == 1 and not any(p.get("nur") for p in gesendet(w, "wischen"))
 
 
 def test_ein_neues_thema_wischt_auch_die_letzte_erklaerung(monkeypatch):
@@ -182,7 +183,7 @@ def test_ein_neues_thema_wischt_auch_die_letzte_erklaerung(monkeypatch):
     w._w_zeichne([{**LISTE, "eintraege": ["Mehl", "Wasser", "Salz"]}])
     assert len(w.zeichnungen) == 2 and da(w)["zutaten"]["lektion"] and gesendet(w, "zeichne")[-1]["lektion"]  # geändert gehört es noch zur Erklärung
     w._w_zeichne([A], vorher_wischen=True)
-    assert [z[2]["form"] for z in w.zeichnungen] == ["matrix"]
+    assert [z[2]["form"] for z in w.zeichnungen] == ["tafel", "matrix"]
 
 
 def test_die_letzte_erklaerung_nimmt_einem_neuen_thema_keinen_platz_und_geht_auch_beim_wischen(monkeypatch):
@@ -285,7 +286,7 @@ def test_was_ersetzt_wird_steht_nie_doppelt_und_nie_auf_einem_zweiten_brett():
 
 def test_namen_am_modell_kommen_beim_umbau_weich_zurueck():
     js = (WEB / "modell.js").read_text(encoding="utf-8")
-    assert "for (const n of namen) n.auf = klemme(p * 3 - 2, 0, 1); zeig(o.dreh); });" in js and "blass(p, 1); zeig(w0);" in js  # sie waren eine Sekunde weg und sprangen dann zurück
+    assert "for (const n of namen) if (!blieb.has(n)) n.auf = klemme(p * 3 - 2, 0, 1);" in js and "blass(p, 1); zeig(w0);" in js  # sie waren eine Sekunde weg und sprangen dann zurück
 
 
 def test_ein_umgebautes_modell_gleitet_in_seine_neue_groesse():

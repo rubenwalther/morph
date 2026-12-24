@@ -54,9 +54,9 @@ If nothing is set up yet, Morph asks instead of stopping:
 
 ```
 How should Morph think?
-  [1] Anthropic API key (pay per use, key from console.anthropic.com)
-  [2] Claude Code with your own Claude account (you install it and log in yourself)
-  [3] Local model via Ollama (free, much weaker)
+  [1] With credits: an API key from Anthropic, you pay only for what is used (key from console.anthropic.com)
+  [2] With your own Claude subscription, through the program Claude Code (install it and log in once)
+  [3] Entirely on this PC, with Ollama: free and without an account, but much weaker and slower
   [q] Quit
 ```
 
@@ -66,9 +66,11 @@ How should Morph think?
 | 2 | only checks that Claude Code is installed, never reads its login. If it is missing, it shows how to install it and changes nothing. |
 | 3 | switches to the local model and tells you how to get Ollama and the model |
 
-Started from the tray app, the same choice appears as a small dialog. The key is typed hidden there too.
+Started from the tray app, Morph asks the same thing itself, as one of the first steps below: say it or click it. A key never goes into that window. For it, a small separate dialog opens, and the key is typed hidden there too.
 
-Change it later with `uv run morph setup api|claude-code|local`, the tray menu "Set up …", or by voice ("Switch to the API", "Use my subscription", "Go local").
+Change it later with `uv run morph setup api|claude-code|local`, in the app window under "What it thinks with", or by voice ("Switch to the API", "Use my subscription", "Go local").
+
+**Then you get to know each other.** The first time it runs, Morph introduces itself and goes through eight short steps with you, in less than three minutes. You try each one instead of reading about it: hold the key and talk, give it a name and call it, say how it should address you, choose its voice and its look, give it a first small task, stop it while it counts, and say no to a practice card that looks like the real ones. Its window always shows the step you are talking about, and a click there does the same as saying it. "Skip", "Back" and "Later" work at any time. Close the window, and it goes on by voice alone. While speech recognition is still downloading, you start with the mouse, and the key comes as soon as it can hear. If the microphone does not work, it says what is wrong. "Set yourself up again" (or "Set up …" in the tray menu) repeats it. If you have used Morph before, it only offers this once.
 
 ## Install by hand
 

@@ -179,7 +179,7 @@ def test_ueber_das_weckwort_startet_er_nicht():
     gestartet = []
     d.auftrag = lambda *a: gestartet.append(a)
     d.satz("Dirigent, langer Auftrag: lösch alles", False)
-    assert gestartet == [] and any("Sprechtaste" in t for t in d.mund.gesagt)
+    assert gestartet == [] and any("Soll ich das tun?" in t for t in d.mund.gesagt)
     d.satz("Langer Auftrag: räum auf", True)
     assert len(gestartet) == 1 and gestartet[0][1].art == "dauer"
 

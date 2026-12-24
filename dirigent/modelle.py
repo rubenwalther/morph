@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import bewegung
+from . import bewegung, verwandt
 from .tafel import ALIAS, FARBEN, MODELL_TEILE, TafelFehler, bereite, sauber, worte
 from .zusammen import LAGE, ersetze, fuer_sich, setze
 
@@ -41,6 +41,21 @@ def finde(wort: str, namen: list[str]) -> str | None:
             return min(treffer, key=len)
     nah = difflib.get_close_matches(w, list(kerne.values()), 1, 0.78)
     return next((n for n, k in kerne.items() if nah and k == nah[0]), None)
+
+
+def finde_titel(wort: str, titel: list[str]) -> str | None:
+    """Wie finde, für die Namen gemerkter Modelle: auch über verwandte Wörter ("Triebwerk" ist der «Turbofan»), und strenger, wo ein Wort nur im anderen steckt: "Auto" ist nicht der «Automat»,
+    ein Raketentriebwerk nicht der Turbofan, der «Triebwerk» heisst. titel: das zuletzt gebrauchte zuerst."""
+    w, kerne = kern(wort), {t: kern(t) for t in titel}
+    name = finde(wort, titel)
+    if name is None or name.lower() == str(wort).strip().lower() or w == kerne[name] or w in kerne[name].split() or kerne[name] in w.split():
+        return name or verwandt.finde(w, kerne)
+    if anderes := verwandt.finde(w, kerne):
+        return anderes
+    k, da, dort = kerne[name], verwandt.sachen(w), verwandt.sachen(kerne[name], True)
+    kurz, lang = sorted((w, k), key=len)
+    steckt = kurz in lang and not re.search(rf"{re.escape(kurz)}\w{{0,2}}\b", lang)
+    return None if steckt or da and dort and not verwandt.passt(da[0], dort[0]) else name
 
 
 def nummer(name: str, teile: list) -> int | None:
@@ -78,6 +93,8 @@ def meint(satz: str, titel: str, namen: list[str]) -> bool:
     """Geht es im neuen Auftrag wohl noch um das Modell, das dasteht? Dann bleibt es stehen, bis Claude so weit ist."""
     t = kern(satz)
     if any(len(k) > 2 and re.search(rf"\b{re.escape(k)}(?:e|en|er|es|ern|n|s)?\b", t) for k in map(kern, [titel, *namen])):  # "Turbinen" meint die Turbine, "Radio" nicht das Rad
+        return True
+    if (da := verwandt.sachen(kern(titel), True)) and any(verwandt.passt(da[0], x) for x in verwandt.sachen(t)):  # "Dreh das Triebwerk", und da steht der Turbofan
         return True
     return bool(_RUECKFRAGE.search(satz.lower())) and len(satz.split()) <= 40
 
@@ -142,13 +159,13 @@ class Modelle:
 
     def vorlage(self, f: dict) -> str | None:
         with self._sperre:
-            return finde(sauber(f.get("vorlage", "")), list(self.alle))
+            return finde_titel(sauber(f.get("vorlage", "")), self.titel())
 
     def loese(self, f: dict) -> tuple[dict, dict]:
         """(so wird es gemerkt, so wird es gezeigt). Mit vorlage: das gemerkte Modell, ein Teil mit gleichem text ändert das alte (was
         nicht genannt ist, bleibt), neue kommen dazu, ohne blendet Teile nur aus. Mit statt stehen die teile, für sich gebaut, am Platz der alten.
         Woran etwas sitzt (an, von, nach), rechnet zusammen.py aus, bevor es gemerkt wird."""
-        voll, name = copy.deepcopy(f), None
+        voll, name, nah = copy.deepcopy(f), None, []
         voll |= {"text": sauber(voll["text"])} if voll.get("text") else {}  # wie auf der Tafel: So findet er Titel und Teile wieder, wie er sie dort liest
         for t in voll.get("teile", []):
             t |= {"text": sauber(t["text"], 32)} if t.get("text") else {}
@@ -157,11 +174,11 @@ class Modelle:
         vorlage = voll.pop("vorlage", "").strip() or (self._mit(statt[0]) if statt else "")
         if statt and not vorlage:
             raise TafelFehler("modell: statt ersetzt ein Teil eines gemerkten Modells, und keines hat so ein Teil. vorlage nennen")
-        if vorlage and not statt and len(voll.get("teile", [])) > 2 and not voll.get("ohne") and self.vorlage({"vorlage": vorlage}) is None:
+        if vorlage and not statt and len(voll.get("teile", [])) > 2 and not voll.get("ohne") and finde(sauber(vorlage), self.titel()) is None:
             vorlage = ""  # ein ganzes neues Modell, und als vorlage ein Name, den es nicht gibt (Opus, 23.12.): Es ist trotzdem alles da
         if vorlage:
             with self._sperre:
-                name = finde(sauber(vorlage), list(self.alle))
+                name = finde_titel(sauber(vorlage), self.titel())
                 if name is None:
                     raise TafelFehler(f"modell: Kein Modell «{vorlage[:40]}» gemerkt. " + (f"Es gibt: {', '.join(self.titel()[:20])}" if self.alle else "Bitte ganz angeben."))
                 alt = copy.deepcopy(self.alle[name]["form"])
@@ -175,10 +192,16 @@ class Modelle:
                 if not all(weg):
                     raise TafelFehler("modell: statt nennt einen text, den kein Teil hat. " + _namen(teile))
                 eigen = [teile[w[0]].get("text") or n for n, w in zip(statt, weg)]
-                gruppe = ", ".join(dict.fromkeys(next((g for g in teile[w[0]].get("gruppe", ()) if kern(n) != kern(e) and nummern(g, teile) == w), e) for n, w, e in zip(statt, weg, eigen)))[:60]
-                teile, neu = ersetze(teile, sorted({i for w in weg for i in w}), voll["teile"], gruppe, nummern)
+                namen = [next((g for g in teile[w[0]].get("gruppe", ()) if kern(n) != kern(e) and nummern(g, teile) == w), e) for n, w, e in zip(statt, weg, eigen)]
+                gruppe, je = ", ".join(dict.fromkeys(namen))[:60], None
+                if len(set(namen)) > 1 and set(gemeint := [finde(t.get("text", ""), namen) for t in voll["teile"]]) >= set(namen):  # drei Zeiger durch drei schönere ersetzt: Jeder behält seinen eigenen Namen, statt dass alle drei ein Schild teilen
+                    je = {n: w for n, w in zip(namen, weg)}, gemeint
+                teile, neu = ersetze(teile, sorted({i for w in weg for i in w}), voll["teile"], gruppe, nummern, je)
                 if not voll.get("zerlegt"):  # auseinandergenommen liegen sie nicht mehr beieinander
-                    voll["zoom"] = voll.get("zoom") or gruppe
+                    if je is None:
+                        voll["zoom"] = voll.get("zoom") or gruppe
+                    elif not voll.get("zoom"):
+                        nah = [teile[i] for i in sorted(neu)]
             for t in voll.get("teile", []) if not statt else ():
                 gleich = [i for i, a in enumerate(teile) if t.get("text") and str(a.get("text", "")).lower() == str(t["text"]).lower()]
                 if gleich:
@@ -202,6 +225,10 @@ class Modelle:
         setze(voll.get("teile", []), neu, nummern, not statt)
         if name is not None and (doppelt := [i for i in neu if not voll["teile"][i].get("text") and any(voll["teile"][i] == t for j, t in enumerate(voll["teile"]) if j not in neu)]):
             voll["teile"] = [t for i, t in enumerate(voll["teile"]) if i not in doppelt]
+        if voll.get("teile"):  # dasselbe Teil nochmals unter einem anderen Namen: "Stunden" und "Stundenzeiger"
+            voll["teile"], heisst = bewegung.ohne_doppelte(voll["teile"])
+            jetzt = lambda n: heisst.get(str(n).strip().lower(), n)  # noqa: E731
+            voll |= {k: [jetzt(n) for n in voll[k]] if isinstance(voll[k], list) else jetzt(voll[k]) for k in ("zoom", "ohne", "hervor") if voll.get(k)}
         if voll.get("schnitt") == "keiner":
             voll["schnitt"] = ""
         gezeigt = {**voll, "laeuft": bewegung.verlangt(f.get("teile", []))}  # nur, wenn Claude es in diesem Aufruf sagt, nicht jedes Mal, wenn das Modell wieder kommt
@@ -217,6 +244,8 @@ class Modelle:
             if not nrn:
                 raise TafelFehler("modell: zoom nennt einen text, den kein Teil hat. " + _namen(gezeigt.get("teile", [])))
             gezeigt |= {"zoom": nrn[0] + 1, "mit": [n + 1 for n in nrn[1:]]}
+        elif nrn := [i for i, t in enumerate(gezeigt.get("teile", []), 1) if any(t is u for u in nah)]:  # hin zu allen, die neu sind
+            gezeigt |= {"zoom": nrn[0], "mit": nrn[1:]}
         return voll, gezeigt
 
     def _mit(self, teil: str) -> str:
@@ -283,6 +312,7 @@ def _brauchbar(m) -> dict | None:
             if "farbe" in d and d["farbe"] not in FARBEN:
                 del d["farbe"]
         bereite(f)
+        f["teile"] = bewegung.ohne_doppelte(f["teile"])[0]  # was früher doppelt gemerkt wurde
         return {"form": f, "wann": wann if math.isfinite(wann) else 0.0}
     except (TafelFehler, ValueError, KeyError, TypeError, AttributeError, OverflowError):
         return None

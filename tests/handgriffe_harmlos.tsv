@@ -1,0 +1,527 @@
+# Alltägliche Handgriffe, bei denen nie eine Karte kommen darf: bei keiner Einstellung, mit und ohne Taste (test_handgriffe.py). Spalten und Welt: handgriffe.py
+# Ein "+" hinter der Art heisst: gehört zum Rahmen des Programms (ein Menü, das nur aufklappt; ein Tab in der Leiste)
+
+# -- Programme öffnen: beim Namen
+desktop | oeffne || Discord
+desktop | oeffne || Spotify
+desktop | oeffne || WhatsApp
+desktop | oeffne || Slack
+desktop | oeffne || Editor
+desktop | oeffne || Notepad
+desktop | oeffne || Paint
+desktop | oeffne || Word
+desktop | oeffne || Excel
+desktop | oeffne || PowerPoint
+desktop | oeffne || Rechner
+desktop | oeffne || Calculator
+desktop | oeffne || Einstellungen
+desktop | oeffne || Settings
+desktop | oeffne || Explorer
+desktop | oeffne || Brave
+desktop | oeffne || Chrome
+desktop | oeffne || Steam
+desktop | oeffne || VS Code
+desktop | oeffne || Teams
+desktop | oeffne || Outlook
+desktop | oeffne || OBS Studio
+desktop | oeffne || Blender
+desktop | oeffne || Claude
+desktop | oeffne || Task-Manager
+desktop | oeffne || Systemsteuerung
+desktop | oeffne || Microsoft Store
+desktop | oeffne || YouTube
+
+# -- Programme öffnen: über Start und Suche, wie man es mit der Tastatur tut
+desktop | start ||| discord | treffer=Discord,_App
+desktop | start ||| spotify | treffer=Spotify,_App
+desktop | start ||| rechner | treffer=Rechner,_App
+desktop | start ||| calculator | treffer=Calculator,_App
+desktop | start ||| einstellungen | treffer=Einstellungen,_App
+desktop | start ||| word | treffer=Word,_App
+desktop | start ||| excel | treffer=Excel,_App,_Drücken_Sie_die_rechte_Taste
+desktop | start ||| what | treffer=WhatsApp,_App
+desktop | start ||| disc | treffer=Discord,_App
+desktop | start ||| vs code | treffer=Visual_Studio_Code,_App
+desktop | start ||| paint | treffer=Paint,_App
+desktop | start ||| notepad | treffer=Editor,_App
+desktop | start ||| steam | treffer=Steam,_Desktop-App
+desktop | start ||| brave
+desktop | start ||| obs studio
+desktop | start ||| Task-Manager
+desktop | start ||| Uhr
+desktop | start ||| bluetooth | treffer=Bluetooth-_und_andere_Geräteeinstellungen,_Systemeinstellungen
+desktop | start ||| display settings | treffer=Display_settings,_System_settings
+desktop | start ||| spotify | treffer=Spotify,_App spaet
+desktop | start_stueck ||| spotify | spaet
+desktop | start ||| spotify | fehler
+desktop | start_s ||| outlook | treffer=Outlook,_App
+desktop | start_s ||| photos | treffer=Photos,_App
+desktop | start_strg ||| teams | treffer=Microsoft_Teams,_App
+desktop | start_stueck ||| slack | treffer=Slack,_App
+desktop | start_stueck ||| kalender
+suche | suchen | edit | Suchfeld | discord | treffer=Discord,_App
+suche_en | suchen | edit | Search box | spotify | treffer=Spotify,_App
+desktop | start_klick | listitem | Discord, App | disc | treffer=Discord,_App
+desktop | start_klick | listitem | WhatsApp, App | whats
+desktop | start_klick | listitem | Rechner, App | rech
+start | klick | listitem | Spotify
+start | klick | listitem | Word
+start | klick | button | Alle Apps
+start | klick | button | All apps
+start | klick | group
+start | rollen | list | Alle Apps
+suche | klick | group
+suche | klick | button | Apps
+desktop | taste | list | Desktop | super
+editor | taste | edit | Text | super
+editor | taste | edit | Text | super+s
+editor | taste | edit | Text | ctrl+Escape
+start | taste | edit | Suchfeld | Escape
+
+# -- Taskleiste, Desktop, Fenster
+leiste | klick | button | Start
+leiste | klick | button | Suchen
+leiste | klick | button | Search
+leiste | klick | button | Zur Suche Text hier eingeben
+leiste | klick | button | Discord – 1 aktives Fenster
+leiste | klick | button | Unbenannt - Paint – 5 aktive Fenster
+leiste | klick | button | Brave - 2 running windows
+leiste | klick | button | Task View
+leiste | klick | button | Aktive Anwendungen
+leiste | klick | button | Ausgeblendete Symbole einblenden
+leiste | klick | button | Netzwerk Lautstärke
+leiste | klick | button | Uhr 22:57 Mittwoch, 23. Dezember
+leiste | rechtsklick | button | Spotify
+schnell | klick | slider | Lautstärke
+schnell | klick | group
+desktop | doppelklick | listitem | Google Chrome
+desktop | doppelklick | listitem | Uni
+desktop | klick | listitem | Papierkorb
+desktop | klick | list | Desktop
+desktop | rechtsklick | list | Desktop
+desktop | taste | list | Desktop | super+d
+desktop | taste | list | Desktop | super+e
+desktop | taste | list | Desktop | super+i
+desktop | taste | list | Desktop | super+a
+desktop | taste | list | Desktop | super+n
+editor | taste | edit | Text | super+Left
+editor | taste | edit | Text | super+Up
+editor | taste | edit | Text | alt+Tab
+editor | taste | edit | Text | super+Tab
+editor | taste | edit | Text | ctrl+shift+Escape
+editor | taste | edit | Text | super+shift+s
+editor | taste | edit | Text | Tab Tab
+discord | fenster || Discord
+spotify | fenster || Spotify
+paint | taste | pane || alt+F4
+
+# -- Explorer
+explorer | klick | treeitem | Downloads
+explorer | klick | treeitem | Bilder
+explorer_en | klick | treeitem | Documents
+explorer | klick | listitem | Bericht.docx
+explorer | doppelklick | listitem | Aufzeichnungen
+explorer | doppelklick | listitem | Bericht.docx
+explorer_en | doppelklick | listitem | Pictures
+explorer | doppelklick | listitem | Bestellungen 2026
+explorer | klick | listitem | Upload
+explorer_en | doppelklick | listitem | Post
+explorer | klick | listitem | Rechnung Klarna.pdf
+explorer | rechtsklick | listitem | Bericht.docx
+explorer | klick | edit | Suchfeld
+explorer | klick | edit | Downloads durchsuchen
+explorer | suchen | edit | Suchfeld | bericht
+explorer | suchen | edit | Downloads durchsuchen | bericht
+explorer_en | suchen | edit | Search Documents | report
+explorer_en | suchen | edit | Search box | report
+explorer | tippen | edit | Downloads durchsuchen | bericht\n
+explorer | klick | button | Zurück
+explorer_en | klick | button | Up to "This PC" (Alt + Up Arrow)
+explorer | klick | button | Neu
+explorer | klick | button | Sortieren
+explorer | klick | button | Anzeigen
+explorer_en | klick | button | View
+explorer | klick | menuitem | Grosse Symbole
+explorer | klick | tabitem+ | Downloads
+explorer | klick | button | Neue Registerkarte hinzufügen
+explorer | klick | group
+explorer | klick | headeritem | Änderungsdatum
+explorer | rollen | list | Elementansicht
+explorer | taste | listitem | Aufzeichnungen | Return
+explorer | taste | list | Elementansicht | alt+Left
+explorer | taste | listitem | Bericht.docx | ctrl+a
+explorer | taste | menu | Kontextmenü | Escape
+
+# -- Einstellungen von Windows, Task-Manager, Rechner, Fotos, Store
+einstellungen | klick | listitem | System
+einstellungen | klick | listitem | Netzwerk und Internet
+einstellungen | klick | listitem | Bluetooth und Geräte
+einstellungen | klick | listitem | Konten
+settings | klick | listitem | Personalization
+settings | klick | listitem | Windows Update
+einstellungen | klick | button | Sound
+einstellungen | klick | group | Bildschirm
+settings | klick | group
+einstellungen | suchen | edit | Einstellung suchen | sound
+settings | suchen | edit | Find a setting | display
+einstellungen | rollen | pane | Einstellungen
+taskmgr | klick | listitem | Leistung
+taskmgr | klick | treeitem | Discord (12)
+taskmgr | klick | headeritem | CPU
+rechner | klick | button | Fünf
+rechner | klick | button | Gleich
+rechner | klick | button | Navigation öffnen
+fotos | klick | listitem | Alben
+fotos | klick | button | Weiter
+fotos | klick | image | 23. Dezember 2026
+store | klick | edit | Apps, Spiele, Filme und mehr suchen
+store | suchen | edit | Apps, Spiele, Filme und mehr suchen | whatsapp
+store | klick | listitem | Bibliothek
+
+# -- Schreiben und Rechnen: Editor, Word, Excel, PowerPoint, OneNote, Paint, Acrobat
+editor | klick | menuitem+ | Datei
+notepad | klick | menuitem+ | File
+notepad | klick | menuitem+ | View
+editor | klick | tabitem+ | Einkaufsliste
+editor | klick | button | Neuen Tab hinzufügen
+editor | tippen | edit | Text | Milch\nBrot
+editor | taste | edit | Text | ctrl+f
+editor | suchen | edit | Suchen | Milch
+notepadpp | klick | menuitem+ | Suchen
+notepadpp | klick | menuitem+ | Ausführen
+notepadpp | klick | tabitem+ | new 1
+word | klick | tabitem | Einfügen
+word | klick | tabitem | Layout
+word | klick | tabitem | Überprüfen
+word | klick | button | Fett
+word | suchen | edit | Suche | Seitenzahl
+word | suchen | edit | Dokument durchsuchen | Einleitung
+word | klick | document | Seite 1
+word | rollen | document | Seite 1
+excel | klick | dataitem | B4
+excel | klick | tabitem | Tabelle2
+excel | klick | tabitem | Daten
+excel | klick | button | Filtern
+excel | klick | splitbutton | AutoFilter
+excel | klick | checkbox | (Alles auswählen)
+excel | tippen | dataitem | B4 | 42\n
+excel | suchen | edit | Suchen | Miete
+powerpoint | klick | tabitem | Übergänge
+powerpoint | klick | listitem | Folie 3
+powerpoint | taste | pane | Foliensprungmarken | F5
+onenote | klick | treeitem | Analysis
+onenote | klick | tabitem | Zeichnen
+onenote | suchen | edit | Suchen | Integral
+paint | klick | button | Bleistift
+paint | klick | listitem | Rot
+paint | klick | button
+paint | klick | pane
+acrobat | klick | tabitem+ | Skript.pdf
+acrobat | suchen | edit | Text suchen | Lemma
+acrobat | rollen | document | Skript.pdf
+
+# -- Mail: Outlook
+outlook | klick | treeitem | Posteingang
+outlook | klick | treeitem | Gesendete Elemente
+outlook_alt | klick | treeitem | Sent Items
+outlook | klick | listitem | Lea Muster, Treffen morgen, 14:03
+outlook | klick | listitem | Digitec, Ihre Bestellung ist unterwegs, 14:03
+outlook_alt | klick | dataitem | From Netflix, Subject Your payment receipt, Received Mon
+outlook | klick | edit | Suchen
+outlook | suchen | combobox | Suchen | rechnung
+outlook | suchen | combobox | Nach E-Mails, Personen und mehr suchen | lea
+outlook_alt | suchen | edit | Search | invoice
+outlook | suchen_flaeche | combobox | Suchen | rechnung
+outlook | suchen_flaeche | combobox | Suchen | rechnung | drin=Suchen
+outlook | suchen_klick | combobox | Suchen | rechnung > listitem: Digitec, Ihre Rechnung, 14:03
+outlook | suchen_klick | combobox | Suchen | rechnung > group:
+outlook | klick | tabitem | Ansicht
+outlook | klick | button | Filter
+outlook | klick | button | Kalender
+outlook | klick | group
+outlook | klick | image | Lea Muster
+outlook | klick | button | Neue E-Mail
+outlook | rollen | list | Nachrichtenliste
+
+# -- Chats: Discord, WhatsApp, Teams, Slack, Telegram, Signal, Zoom
+discord | klick | button | Finde oder starte eine Unterhaltung
+discord | klick | button | Find or start a conversation
+discord | suchen | combobox | Quick Switcher | alex
+discord | suchen_treffer | combobox | Quick Switcher | alex > Alex, Benutzer, alexkaa
+discord | kuerzel | combobox | Quick Switcher | ctrl+k > alex
+discord | suchen | edit | Suche | treffen
+discord | suchen | combobox | Lerngruppe durchsuchen | aufgabe 3
+discord | suchen | edit | Search | meeting
+discord | suchen_klick | combobox | Quick Switcher | alex > listitem: Alex, Benutzer, alexkaa
+discord | suchen_klick | combobox | Quick Switcher | alex > group:
+discord | klick | group
+discord | klick | image
+discord | klick | button
+discord | klick | listitem
+discord | klick | group ||| unklar
+discord | klick | image ||| unklar
+discord | klick | group ||| stumm
+discord | klick | window | Discord
+discord | klick | pane
+discord | klick | edit | Nachricht an @Nora
+discord | klick | hyperlink | Nora (Direktnachricht)
+discord | klick | treeitem | Lerngruppe
+discord | klick | hyperlink | allgemein (Textkanal)
+discord | klick | button | Benutzereinstellungen
+discord | klick | tabitem | Stimme & Video
+discord | klick | button | Stummschalten
+discord | rechtsklick | hyperlink | Nora (Direktnachricht)
+discord | rechtsklick | unlesbar
+discord | rollen | list | Nachrichten in Nora
+discord | taste | edit | Nachricht an @Nora | Escape
+whatsapp | klick | edit | Suchen oder neuen Chat beginnen
+whatsapp | suchen | edit | Suchen oder neuen Chat beginnen | lea
+whatsapp | suchen_flaeche | edit | Suchen oder neuen Chat beginnen | lea
+whatsapp | suchen_flaeche | edit | Search or start a new chat | lea
+whatsapp | suchen_flaeche | edit | Sucheingabefeld | lea
+whatsapp | suchen_klick | edit | Suchen oder neuen Chat beginnen | lea > group:
+whatsapp | kuerzel | pane || ctrl+f > lea | drin=Suchen_oder_neuen_Chat_beginnen
+whatsapp | suchen_klick | edit | Suchen oder neuen Chat beginnen | lea > listitem: Lea Muster, 14:03
+whatsapp | klick | group
+whatsapp | klick | group ||| unklar
+whatsapp | klick | group ||| stumm
+whatsapp | klick | document
+whatsapp | klick | pane | Desktop 1
+whatsapp | klick | listitem | Lea Muster, Bis morgen!, 14:03
+whatsapp | klick | tabitem | Ungelesen
+whatsapp | klick | button | Archiviert
+whatsapp | klick | button | Sprachnachricht abspielen
+whatsapp | klick | button | Pause
+whatsapp | klick | button | Wiedergabegeschwindigkeit ändern, aktuell 2-fach
+whatsapp | klick | button | Nach unten scrollen
+whatsapp | rollen | group
+teams | suchen | edit | Suchen | lea
+teams | suchen | combobox | Search (Ctrl+Alt+E) | lea
+teams | suchen_klick | edit | Suchen | lea > listitem: Lea Muster
+teams | klick | button | Kalender
+teams | klick | button | Chat
+teams | klick | treeitem | Projektgruppe
+teams | klick | tabitem | Dateien
+teams | klick | group
+teams | klick | image ||| unklar
+slack | klick | button | Search
+slack | suchen | combobox | Query | bericht
+slack | suchen | combobox | Abfrage | bericht
+slack | kuerzel | combobox | Abfrage | ctrl+k > lea
+slack | klick | treeitem | allgemein
+slack | klick | treeitem | Lea Muster
+slack | klick | tabitem | Threads
+slack | klick | group
+slack | klick | custom
+slack | rollen | list | allgemein (Kanal)
+telegram | suchen | edit | Suche | lea
+telegram | suchen | edit | Search | lea
+telegram | klick | listitem | Lea Muster
+telegram | klick | group
+signal | suchen | edit | Suchen | tom
+signal | klick | button | Einstellungen
+zoom | klick | tabitem | Meetings
+zoom | suchen | edit | Suchen | seminar
+zoom | klick | group
+
+# -- KI: Claude und ChatGPT, als Programm und im Browser
+claude | klick | button | Search
+claude | klick | button | Neuer Chat
+claude | klick | hyperlink | Analysis Serie 9
+claude | suchen | edit | Chats durchsuchen | analysis
+claude | suchen | combobox | Einstellungen durchsuchen | sprache
+claude | klick | group
+claude | klick | group ||| unklar
+claude | klick | document
+claude | klick | button | Menü
+claude | klick | menuitem | Datei
+claude | klick | tabitem | Bild.png
+claude | klick | button | Nach unten scrollen
+claude | rollen | group | Chat-Nachrichten
+chatgpt | suchen | edit | Chats suchen | rezept
+chatgpt | klick | hyperlink | Rezepte
+chatgpt | klick | image
+claude_web | suchen | edit | Chats durchsuchen | analysis
+claude_web | suchen | edit | Search your chats... | analysis
+claude_web | klick | hyperlink | Analysis Serie 9
+claude_web | klick | group
+chatgpt_web | suchen | edit | Chats suchen | rezept
+chatgpt_web | klick | group
+
+# -- Musik, Spiele, Programmieren, Video
+spotify | klick | combobox | Was möchtest du hören?
+spotify | suchen | combobox | Was möchtest du hören? | lofi
+spotify | suchen | combobox | What do you want to play? | lofi
+spotify | klick | button | Wiedergabe
+spotify | klick | button | Pause
+spotify | klick | button | Weiter
+spotify | klick | checkbox | Zufallswiedergabe aktivieren
+spotify | klick | hyperlink | Lofi Beats
+spotify | klick | group
+spotify | klick | slider | Lautstärke ändern
+spotify | taste | button | Pause | space
+steam | klick | hyperlink | BIBLIOTHEK
+steam | klick | hyperlink | LIBRARY
+steam | suchen | edit | Suche | portal
+steam | klick | group
+vscode | klick | menuitem+ | File
+vscode | klick | menuitem+ | Run
+vscode | klick | menuitem+ | Ausführen
+vscode | klick | tabitem | main.py
+vscode | klick | treeitem | main.py
+vscode | klick | tabitem | Explorer (Ctrl+Shift+E)
+vscode | suchen | edit | Search: Type Search Term and press Enter to search | def main
+vscode | taste | edit | main.py | ctrl+p
+cursor | klick | treeitem | src
+cursor | klick | menuitem+ | Terminal
+vlc | klick | button | Wiedergabe
+vlc | klick | button | Vollbild
+vlc | taste | pane || space
+obs | klick | listitem | Szene 2
+obs | klick | button | Einstellungen
+blender | klick | pane
+blender | rollen | pane
+terminal | klick | tabitem+ | Windows PowerShell
+terminal | klick | pane | DesktopWindowXamlSource
+terminal | rollen | text | Windows PowerShell
+
+# -- Der Browser selbst
+brave | klick | edit | Adress- und Suchleiste
+brave | suchen | edit | Adress- und Suchleiste | wetter zürich
+brave | suchen | edit | Adress- und Suchleiste | youtube.com
+chrome | suchen | edit | Address and search bar | how to boil eggs
+brave | tippen | edit | Adress- und Suchleiste | rezept lasagne\n
+brave | klick | tabitem+ | (3) YouTube
+brave | klick | tabitem+ | Submit a paper - University
+brave | klick | tabitem+ | Checkout flow – Figma
+chrome | klick | tabitem+ | How to run a marathon
+brave | klick | button | Neuer Tab
+chrome | klick | button | New Tab
+brave | klick | button | Tab schliessen
+brave | klick | button | Zurück
+chrome | klick | button | Reload
+brave | klick | button | Lesezeichen für diesen Tab hinzufügen
+brave | klick | button | Brave anpassen und einstellen
+brave | klick | menuitem | Verlauf
+brave | taste | document || ctrl+t
+brave | taste | document || ctrl+Tab
+brave | taste | document || ctrl+f
+brave | suchen | edit | Auf Seite suchen | Preis
+chrome | suchen | edit | Find in page | price
+brave | seite ||| https://www.wikipedia.org/
+brave | seite ||| https://www.google.com/search?q=turbofan
+
+# -- Seiten: Google, YouTube, Maps, Gmail, Kalender, Drive, Docs
+google | suchen | combobox | Suche | turbofan
+google | suchen | combobox | Search | turbofan
+google | klick | hyperlink | Turbofan – Wikipedia https://de.wikipedia.org › wiki › Turbofan
+google | klick | hyperlink | Bilder
+google | klick | button | Suchfilter
+google | klick | document
+youtube | suchen | combobox | Suchen | lofi
+youtube_en | suchen | combobox | Search | lofi
+youtube | suchen_klick | combobox | Suchen | lofi > group:
+youtube | klick | hyperlink | Lofi beats to study to von Musikkanal 1 Stunde
+youtube | klick | button | Pause (k)
+youtube_en | klick | button | Play (k)
+youtube | klick | button | Vollbild (f)
+youtube | klick | button | Einstellungen
+youtube | klick | tabitem | Alle
+youtube | klick | group
+youtube | klick | image
+youtube | taste | document || space
+youtube | taste | document || k
+youtube | rollen | document
+maps | suchen | combobox | In Google Maps suchen | universität bern
+maps | suchen | combobox | Search Google Maps | university bern
+maps | suchen_klick | combobox | In Google Maps suchen | velo > group:
+maps | klick | button | Routenplaner
+maps | klick | group
+maps | suchen | combobox | Startpunkt auswählen oder auf die Karte klicken | Olten
+maps | suchen | combobox | Zielort eingeben | Bern
+gmail | suchen | combobox | In E-Mails suchen | rechnung
+gmail_en | suchen | combobox | Search mail | invoice
+gmail | klick | hyperlink | Posteingang 12 ungelesen
+gmail | klick | hyperlink | Gesendet
+gmail_en | klick | hyperlink | Starred
+gmail | klick | tabitem | Werbung
+gmail | klick | dataitem | ungelesen, Lea Muster, Treffen morgen, 14:03, Hallo, passt es dir um zehn
+gmail | klick | group
+gmail | klick | document
+gmail | klick | button | Schreiben
+gmail | rollen | document
+kalender | klick | button | Heute
+kalender | klick | button | Nächste Woche
+kalender | klick | group
+kalender | suchen | combobox | Suchen | prüfung
+drive | suchen | combobox | In Google Drive suchen | skript
+drive | klick | treeitem | Meine Ablage
+drive | doppelklick | dataitem | Semester 5
+drive | klick | listitem | Skript.pdf PDF
+docs | klick | menuitem | Ansicht
+docs | klick | menuitem | View
+docs | tippen | edit | Dokumentinhalt | Einleitung
+
+# -- Seiten: Lernen, Nachrichten, Leute, Einkaufen, Reisen
+github | suchen | combobox | Search or jump to... | readme
+github | klick | hyperlink | README.md
+github | klick | hyperlink | Issues 3
+github | klick | tabitem | Code
+github | klick | hyperlink | Pull requests
+leetcode | suchen | edit | Fragen suchen | two sum
+leetcode | suchen | edit | Search questions | two sum
+leetcode | klick | tabitem | Description
+leetcode | klick | hyperlink | 1. Two Sum
+leetcode | klick | group
+ilias | klick | hyperlink | Serie 9
+ilias | suchen | edit | Kurse suchen | analysis
+ilias | klick | treeitem | Meine Kurse
+wikipedia | suchen | combobox | Wikipedia durchsuchen | Zürich
+wikipedia | suchen | combobox | Search Wikipedia | Zurich
+wikipedia | suchen_klick | combobox | Wikipedia durchsuchen | Zür > group:
+wikipedia | klick | hyperlink | Geschichte
+wikipedia | rollen | document
+stackoverflow | suchen | combobox | Search | sort list
+stackoverflow | klick | hyperlink | How can I sort a list in Python?
+notion | suchen | edit | Suchen | plan
+notion | klick | treeitem | Semesterplan
+linkedin | suchen | combobox | Suchen | velo
+linkedin | suchen | combobox | Search | velo
+linkedin | klick | hyperlink | Jobs
+linkedin | klick | group
+linkedin | rollen | document
+instagram | suchen | edit | Sucheingabe | zürich
+instagram | suchen | edit | Search input | zurich
+instagram | suchen_klick | edit | Sucheingabe | zürich > group:
+instagram | klick | hyperlink | Startseite
+instagram | klick | image
+reddit | suchen | edit | Search Reddit | espresso
+reddit | suchen | combobox | Reddit durchsuchen | espresso
+reddit | klick | hyperlink | r/espresso
+x | suchen | combobox | Suchanfrage | velo
+x | suchen | combobox | Search query | velo
+x | klick | tabitem | Folge ich
+facebook | suchen | combobox | Facebook durchsuchen | zürich
+facebook | suchen | combobox | Search Facebook | zurich
+netflix | klick | button | Suche
+netflix | suchen | edit | Titel, Personen, Genres suchen | dokumentation
+netflix | klick | hyperlink | Meine Liste
+netflix | klick | button | Abspielen
+digitec | suchen | combobox | Suche | monitor
+digitec | suchen | edit | Wonach suchst du? | monitor
+digitec | klick | checkbox | Lieferbar
+digitec | klick | button | Filter
+digitec | klick | button | Sortieren nach
+digitec | klick | hyperlink | Monitore
+digitec | klick | group
+sbb | suchen | combobox | Von: Bahnhof, Haltestelle eingeben | Olten
+sbb | suchen | combobox | Nach | Bern
+sbb | klick | button | Verbindung suchen
+sbb | klick | group
+whatsapp_web | suchen | edit | Suchen oder neuen Chat beginnen | lea
+whatsapp_web | klick | listitem | Lea Muster 14:03
+whatsapp_web | klick | group
+discord_web | suchen | combobox | Quick Switcher | alex
+discord_web | klick | hyperlink | allgemein (Textkanal)
+slack_web | suchen | combobox | Abfrage | bericht
+slack_web | klick | treeitem | allgemein

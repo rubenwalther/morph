@@ -163,7 +163,7 @@ def test_dranbleiben_hat_grenzen_nur_der_persistent_modus_nicht(d):
     d.dauer.durchgaenge = 3
     antworten(d, *[x for n in range(9) for x in ([stand([f"s{n}", "b"])], at.text("Weiter."))])
     sagen(d, "Räum die Fotos auf und hör nicht auf, bis es fertig ist")
-    assert len(d.claude.auftraege) == 3 and "Nach 3 Durchgängen ist Schluss" in d.mund.gesagt[-1] and "«Bleib dran»" in d.mund.gesagt[-1]
+    assert len(d.claude.auftraege) == 3 and "Nach 3 Durchgängen ist Schluss" in d.mund.gesagt[-1] and "Soll ich weitermachen?" in d.mund.gesagt[-1] and d.alltag.angebot[1] == "Bleib dran"
 
 
 def test_bleib_dran_im_selben_satz_gilt_auch_mit_dem_weckwort_aber_ohne_die_rechte_der_taste(d):
@@ -173,7 +173,7 @@ def test_bleib_dran_im_selben_satz_gilt_auch_mit_dem_weckwort_aber_ohne_die_rech
     assert len(d.claude.auftraege) == 2 and d._auftrag_mit_taste is False
     sagen(d, "such die Rechnung und bleib dran", taste=False)  # nicht an ihn gerichtet
     sagen(d, "Morph, langer Auftrag: lösch alles", taste=False)
-    assert len(d.claude.auftraege) == 2 and "Sprechtaste" in d.mund.gesagt[-1]
+    assert len(d.claude.auftraege) == 2 and "Soll ich das tun?" in d.mund.gesagt[-1]
 
 
 def test_nach_einem_neustart_macht_langer_auftrag_weiter_dort_weiter(d, tmp_path):
@@ -349,7 +349,7 @@ def test_von_seiner_frage_hoert_man_nichts_zweimal(d):
         return Ergebnis("fertig", text, 1)
     d.hirn.auftrag, d.hirn.verlauf, d._auftrag_mit_taste = auftrag, [], True
     assert d._an_hirn("Mach mir die Übersicht").text == "Fertig."
-    assert d.mund.gesagt[1:] == ["Die Flüge habe ich.", "Economy oder Business?"]
+    assert " ".join(d.mund.gesagt[1:]) == text
 
 
 # -- "Was machst du gerade?" ----------------------------------------------------------------------------------------------------------

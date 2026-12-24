@@ -14,6 +14,7 @@ from dirigent import konfig, kosten, weiche  # noqa: E402
 from dirigent.koordinaten import Abbild, resized_size  # noqa: E402
 from dirigent.pfoertner import ERLAUBT, FRAGEN, VERBOTEN, Lage, pruefe, zahlungsdaten  # noqa: E402
 from dirigent.protokoll import Protokoll  # noqa: E402
+from dirigent.uia import Element  # noqa: E402
 from dirigent.werkzeuge import EIGENE, VORIGER_FEHLER, FalscheEingabe, Gestoppt, Werkzeuge, pruefe_schema  # noqa: E402
 
 K = konfig.lies()
@@ -170,7 +171,7 @@ def test_ziel_nach_freigabe_vertauscht():
 
 def test_klick_element_geht_durch_dasselbe_tor():
     w = bau()
-    w.haende.el = [N(typ="button", name="Senden", x=200, y=200), N(typ="button", name="Weg", x=9999, y=0)]
+    w.haende.el = [Element("button", "Senden", 200, 200), Element("button", "Weg", 9999, 0)]
     w.haende.unter[(200, 200)] = Lage("chrome.exe", "Gmail", "Senden", "button")
     liste = w.runde([at.ruf("elemente")])[0]["content"]
     assert "0: button 'Senden'" in liste and "Weg" not in liste
@@ -342,7 +343,8 @@ def test_protokoll_kuerzt_texte_selbst(tmp_path):
     ("key", {"text": "windows+r"}, Lage("notepad.exe"), FRAGEN),
     ("key", {"text": "r+super"}, Lage("notepad.exe"), FRAGEN),
     ("key", {"text": "a super+r"}, Lage("notepad.exe"), FRAGEN),
-    ("key", {"text": "super"}, Lage("notepad.exe"), FRAGEN),
+    ("key", {"text": "super"}, Lage("notepad.exe"), ERLAUBT),  # öffnet nur das Startmenü (seit 24.12.); was Enter dort startet, prüft _startsuche
+    ("key", {"text": "super c m d Return"}, Lage("notepad.exe"), FRAGEN),
     ("key", {"text": "control+enter"}, Lage("notepad.exe"), FRAGEN),
     ("key", {"text": "shift+ctrl+kp_enter"}, Lage("notepad.exe"), FRAGEN),
     ("key", {"text": "delete a"}, Lage("explorer.exe", "Dokumente", "brief.docx", "listitem"), FRAGEN),
@@ -369,7 +371,8 @@ def test_protokoll_kuerzt_texte_selbst(tmp_path):
     ("left_click", {"text": "alt"}, Lage("chrome.exe", "Seite", "Datei", "hyperlink"), FRAGEN),
     ("left_click", {"text": "ctrl"}, Lage("chrome.exe", "Seite", "Doku", "hyperlink"), ERLAUBT),
     ("right_click", {}, Lage("chrome.exe", "x", lesbar=False), ERLAUBT),
-    ("right_click", {}, Lage("slack.exe", "x", lesbar=False), FRAGEN),
+    ("right_click", {}, Lage("slack.exe", "x", lesbar=False), ERLAUBT),  # ein Menü; seine Einträge prüft er wieder
+    ("right_click", {}, Lage("unbekannt.exe", "x", lesbar=False), FRAGEN),
     ("webseite", {"url": "http://localhost:8099/"}, Lage(), VERBOTEN),
     ("webseite", {"url": "http://192.168.1.10/admin"}, Lage(), VERBOTEN),
     ("webseite", {"url": "http://2130706433/"}, Lage(), VERBOTEN),
@@ -410,8 +413,12 @@ def test_aktionsbild_auch_wenn_danach_gezeigt_wird():
 
 def test_bildschirmwechsel_verschiebt_buehne():
     w = bau(schirme=((0, 0, 2560, 1440), (2560, 0, 1920, 1080)))
+    w._liegt = (0, 0, 2560, 1440)
     w.runde([at.ruf("bildschirm", nummer=1)])
-    assert {"art": "schirm", "links": 2560, "oben": 0, "breite": 1920, "hoehe": 1080} in w.buehne.post
+    dort = {"art": "schirm", "links": 2560, "oben": 0, "breite": 1920, "hoehe": 1080}
+    assert dort not in w.buehne.post  # nur angesehen: Der Nutzer sieht weiter, was hier geschieht (Test mit dem Kollegen, 23.12.2026)
+    w.runde([at.ruf("left_click", True, coordinate=[5, 5])])
+    assert dort in w.buehne.post
 
 
 def test_ohr_schneidet_und_trennt_taste(monkeypatch):
@@ -535,7 +542,7 @@ def test_nach_freigabe_kommt_das_ziel_wieder_nach_vorn():
     ("key", {"text": "Return"}, Lage("ApplicationFrameHost.exe", "WhatsApp", "Nachricht eingeben", "edit"), FRAGEN),
     ("key", {"text": "Return"}, Lage("unbekannt.exe", "Chat", "Type a message", "edit"), FRAGEN),
     ("type", {"text": "Ich komme\n"}, Lage("neueapp.exe", "Neue App", "Nachricht an Tobias", "edit"), FRAGEN),
-    ("key", {"text": "Return"}, Lage("WhatsApp.Root.exe", "WhatsApp", "Suche", "edit"), FRAGEN),
+    ("key", {"text": "Return"}, Lage("WhatsApp.Root.exe", "WhatsApp", "Suche", "edit"), ERLAUBT),  # Suchen ist kein Schreiben
     ("key", {"text": "Return"}, Lage("msedgewebview2.exe", "App", "Text", "edit"), FRAGEN),
     ("key", {"text": "Return"}, Lage("chrome.exe", "YouTube", "Suchen", "combobox"), ERLAUBT),
     ("key", {"text": "alt+F4"}, Lage("mspaint.exe", "Unbenannt - Paint", "Zeichenfläche", "pane"), ERLAUBT),

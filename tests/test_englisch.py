@@ -479,7 +479,7 @@ def test_karte_auf_englisch():
     assert f.frage(aktion, "chrome.exe · Bank", inhalt) is False
     karte = [p for p in b.post if p.get("art") == "karte"][0]
     assert karte["aktion"] == "Shall I click here?" and karte["inhalt"] == "Button 'Senden' (sendet)"
-    assert karte["hinweis"] == "Tap the right Shift key twice: send. Escape: discard. Or hold the right Shift key and say «send»."
+    assert karte["hinweis"] == "Tap the right Shift key twice: send. Escape: discard."
     assert m.gesagt[0] == "Draft ready: Click. Tap the right Shift key twice to send, Escape discards."
     texte.setze("de")
     f2 = freigabe.Freigabe(b, m, queue.Queue(), lambda: False, threading.Event(), 0, 0, Protokoll(None))

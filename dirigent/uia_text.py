@@ -24,6 +24,7 @@ TEXTMUSTER = 10014
 EDIT, KOMBI, STELLE, DOKUMENT = 50004, 50003, 50020, 50030  # UIA_..ControlTypeId
 TYP, NAME, NACHKOMMEN = 30003, 30005, 4  # UIA_ControlTypePropertyId, UIA_NamePropertyId, TreeScope_Descendants
 ANFANG, ENDE = 0, 1  # TextPatternRangeEndpoint
+ZEICHEN = 0  # TextUnit_Character
 MAX = 3_000_000  # Zeichen
 GEDULD_S, TAKT_S, LEER_S = 5.0, 0.25, 1.2  # so lange wächst eine Webseite höchstens; so oft sieht er nach; so lange wartet er, wenn noch gar nichts kam
 SICHT = "\ue000"  # steht im Text dort, wo das Sichtbare endet
@@ -34,13 +35,17 @@ class Unsicher(Exception):
     """Ein Passwort- oder Kartenfeld, dessen Inhalt sich nicht sicher herausschneiden lässt."""
 
 
+class ZuLange(Unsicher):
+    """Die Zeit reichte nicht, um alle Felder zu prüfen. Von einem Passwortfeld weiss er nichts."""
+
+
 @dataclass(frozen=True)
 class Fenstertext:
     text: str = ""
     wie: str = ""  # "muster" oder "baum"
     adresse: str = ""  # was in der Adresszeile des Browsers steht
     web: bool = False  # eine Webseite oder ein Programm daraus: Kommt sehr wenig, fehlt wohl der Rest
-    grund: str = ""  # "geschuetzt": kein Text wegen eines Passwort- oder Kartenfelds; "eigen": das eigene Fenster
+    grund: str = ""  # "geschuetzt": kein Text wegen eines Passwort- oder Kartenfelds; "zeit": nicht fertig geprüft; "eigen": das eigene Fenster
 
 
 def _dienst():
@@ -61,7 +66,7 @@ def _geheime(element, ende: float) -> list:
     aus = []
     for e in _alle(element, EDIT) + _alle(element, KOMBI):
         if time.monotonic() > ende:
-            raise Unsicher("dauert zu lange")
+            raise ZuLange("dauert zu lange")
         if geschuetzt(Lage(element=e.CurrentName or "", typ="edit", passwort=bool(e.CurrentIsPassword))):
             aus.append(e)
     return aus
@@ -192,6 +197,8 @@ def _einmal(hwnd, ende: float) -> Fenstertext:
         text, wie = "\n\n".join(texte), "muster"
         if not text.strip():
             text, wie = _baum(wurzel.Element, ende), "baum"
+    except ZuLange:
+        return Fenstertext(grund="zeit", web=web)
     except Unsicher:
         return Fenstertext(grund="geschuetzt")
     try:
@@ -212,10 +219,41 @@ def lies(geduld_s: float = GEDULD_S) -> Fenstertext:
             neu = _einmal(hwnd, start + geduld_s)
         except Exception:
             neu = Fenstertext()
-        if neu.grund:
-            return neu
+        if neu.grund:  # lief nur die Zeit ab, gilt, was davor schon ganz geprüft war
+            return da if neu.grund == "zeit" and da.text.strip() else neu
         gewachsen, leer = len(neu.text) > len(da.text), not (neu.text.strip() or da.text.strip())
         da = neu if gewachsen or leer else da
         if time.monotonic() - start > (LEER_S if leer else geduld_s) or not leer and not (neu.web and gewachsen):
             return da
         time.sleep(TAKT_S)
+
+
+def waehle(alt: str, erste: str, nr: int) -> str | None:
+    """Markiert im vorderen Text genau diese Stelle und gibt zurück, was danach laut Windows markiert ist; None, wenn es sie dort nicht gibt. erste: ihre erste Zeile mit Text, nr: die wievielte
+    davon es ist, ab 0. Ob es das Richtige ist, vergleicht der Aufrufer (textaendern.py), bevor er etwas löscht."""
+    auto, hwnd = uia._auto(), w.user32.GetForegroundWindow()
+    if hwnd in uia.EIGENE_HWNDS or uia._pid(hwnd) in uia.APP_PIDS | uia.EIGENE_PIDS or (wurzel := auto.ControlFromHandle(hwnd)) is None:
+        return None
+    for c in _kandidaten(auto, wurzel)[:3]:
+        muster = c.GetPattern(TEXTMUSTER)
+        if not muster:
+            continue
+        muster = getattr(muster, "pattern", muster)
+        rest, fund = muster.DocumentRange.Clone(), None
+        for i in range(nr + 1):
+            fund = rest.FindText(erste, False, False)
+            if not fund:
+                break
+            if i < nr:
+                rest.MoveEndpointByRange(ANFANG, fund, ENDE)
+        if not fund:
+            continue
+        davor = alt.index(erste)  # Umbrüche davor und dahinter zählt Windows als je ein Zeichen
+        if davor:
+            fund.MoveEndpointByUnit(ANFANG, ZEICHEN, -davor)
+        if dahinter := len(alt) - davor - len(erste):
+            fund.MoveEndpointByUnit(ENDE, ZEICHEN, dahinter)
+        fund.Select()
+        wahl = muster.GetSelection()
+        return wahl.GetElement(0).GetText(MAX) if wahl and wahl.Length else None
+    return None

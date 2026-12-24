@@ -1,0 +1,96 @@
+/* Aussehen der Bedienung mit der Maus. Nur Aussehen: Was wann erscheint, steht in bedienung.js, die Zeichen in app/symbole.js. Farben, Schatten und Schrift kommen aus buehne.css.
+   Zustände: .da zu sehen, .drauf die Maus ist darüber, .unten gedrückt, body.ohnemaus: Klicks kommen hier nicht an */
+#bedienung{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none}
+#bedienung .koerper{position:absolute;translate:-50% -50%;border-radius:50%}
+:is(.tropfen,.kreuz,.knopf) svg.i{position:relative;display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+/* == Die Tropfen an der Figur ============================================================================================== */
+/* Sie sind aus seinem Stoff, darum in Hell und Dunkel gleich. Licht unten heisst wie bei ihm: Er hört. Wo sie stehen und wie gross sie sind, rechnet bedienung.js */
+#hals{position:fixed;left:0;top:0;width:340px;height:340px;z-index:2;pointer-events:none}
+#hals path{fill:#0e1a1c;stroke:rgba(120,225,208,.34);stroke-width:1}
+.tropfen{
+  position:fixed;left:0;top:0;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;z-index:4;display:grid;place-items:center;pointer-events:none;visibility:hidden;color:#f4f8f8;
+  background:radial-gradient(circle at 50% 112%,rgba(63,214,193,.62) 0,rgba(36,132,121,.34) 34%,transparent 62%),#0e1a1c;box-shadow:inset 0 0 0 1px rgba(120,225,208,.34),0 4px 12px rgba(0,0,0,.24);
+}
+.tropfen::before{content:"";position:absolute;left:10px;top:7px;width:13px;height:5px;border-radius:50%;background:rgba(255,255,255,.5);rotate:-24deg}
+.tropfen::after{content:"";position:absolute;inset:0;border-radius:50%;background:rgba(255,255,255,.13);opacity:0;transition:opacity 120ms var(--weich)}
+.tropfen.drauf::after{opacity:1} .tropfen.unten::after{opacity:1;background:rgba(0,0,0,.28)}
+.tropfen:is([data-wie="aus"],[data-wie="taub"],[data-wie="weg"]){color:#ffb3b0;background:#0e1a1c;box-shadow:inset 0 0 0 1px rgba(255,179,176,.42),0 4px 12px rgba(0,0,0,.24)}
+.tropfen[data-wie="immer"]{color:#ff8fe4;background:#0e1a1c;box-shadow:inset 0 0 0 1px rgba(255,79,216,.5),0 4px 12px rgba(0,0,0,.24)}
+.tropfen.halt{color:#142022;background:#f4f8f8;box-shadow:0 0 0 1px rgba(0,0,0,.14),0 4px 14px rgba(0,0,0,.28)} .tropfen.halt::before{display:none} .tropfen.halt::after{background:rgba(0,0,0,.08)}
+#figur.bedient>:is(#stand,#anlauf,#chatzeichen){opacity:0;transition:opacity .16s var(--weich)}  /* dort stehen jetzt die Tropfen */
+/* Das Wort neben einem Tropfen und am Kreuz */
+.wort{
+  position:fixed;left:0;top:0;z-index:6;padding:4px 10px;border-radius:9px;background:var(--grund-hoch);color:var(--tinte);box-shadow:var(--schatten-klein);
+  font:500 13px/20px var(--sans);letter-spacing:-.003em;white-space:nowrap;pointer-events:none;opacity:0;visibility:hidden;transition:opacity 140ms var(--weich),visibility 0s linear 140ms;
+}
+.wort.da{opacity:1;visibility:visible;transition:opacity 140ms var(--weich),visibility 0s}
+
+/* == Das Kreuz ============================================================================================================ */
+.kreuz{
+  position:fixed;width:32px;height:32px;margin:-16px 0 0 -16px;z-index:6;display:grid;place-items:center;border-radius:50%;background:var(--grund-hoch);color:var(--tinte);box-shadow:var(--schatten-klein);pointer-events:none;
+  opacity:0;visibility:hidden;scale:.7;transition:opacity 120ms var(--weich),visibility 0s linear 120ms,scale 160ms var(--feder),color 120ms var(--weich),background-color 120ms var(--weich);
+}
+.kreuz.da{opacity:1;visibility:visible;scale:1;transition:opacity 120ms var(--weich),visibility 0s,scale 200ms var(--feder),color 120ms var(--weich),background-color 120ms var(--weich)}
+.kreuz.drauf{background:var(--tinte);color:var(--grund)} .kreuz.unten{scale:.9} .kreuz svg.i{width:17px;height:17px}
+
+/* == Die Tafel an der Maus: ein kurzer Strich oben und die Ecken zeigen, dass man sie ziehen kann. .zieht: Er hat sie gerade ====================== */
+#griffe{position:fixed;z-index:2;pointer-events:none;opacity:0;visibility:hidden;color:var(--matt);transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus)}
+#griffe.da{opacity:1;visibility:visible;transition:opacity var(--t-ein-op) var(--weich),visibility 0s}
+#griffe .pille{position:absolute;left:50%;top:7px;width:36px;height:4px;margin-left:-18px;border-radius:9px;background:currentColor;opacity:.55}
+#griffe .ecke{position:absolute;width:15px;height:15px;box-sizing:border-box;border:2px solid currentColor;opacity:0;transition:opacity 140ms var(--weich)}
+#griffe .nw{left:5px;top:5px;border-width:2px 0 0 2px;border-radius:15px 0 0 0} #griffe .no{right:5px;top:5px;border-width:2px 2px 0 0;border-radius:0 15px 0 0}
+#griffe .sw{left:5px;bottom:5px;border-width:0 0 2px 2px;border-radius:0 0 0 15px} #griffe .so{right:5px;bottom:5px;border-width:0 2px 2px 0;border-radius:0 0 15px 0}
+#griffe .so{opacity:.55} #griffe[data-an="nw"] .nw,#griffe[data-an="no"] .no,#griffe[data-an="sw"] .sw,#griffe[data-an="so"] .so{opacity:1;color:var(--tinte)}
+
+/* == Knöpfe der Karte ====================================================================================================== */
+/* Gelb ist der Knopf, auf den er wartet. Die Taste dazu steht darin: Wer sie kennt, braucht die Maus nie. Höchstens 240 breit, breitere nähme die Bühne nicht an (bedienung.HOECHSTENS) */
+#karte .knoepfe{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+#karte .knoepfe:empty,#karte .hk:empty{display:none}
+#karte .knopf{
+  box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:10px;flex:1;min-width:96px;max-width:240px;min-height:44px;padding:6px 12px;border-radius:11px;background:var(--taste);color:var(--tinte);
+  font:500 15px/20px var(--sans);letter-spacing:-.004em;text-align:center;white-space:nowrap;overflow:hidden;transition:scale 120ms var(--weich),background-color 120ms var(--weich);
+}
+#karte .knopf span{overflow:hidden;text-overflow:ellipsis} #karte .knopf small{flex:none;font:500 12.5px/18px var(--sans);opacity:.8}
+#karte .knopf.nein{max-width:180px} #karte .knopf.ja{flex:1.5;background:var(--gelb);color:var(--auf-gelb)}
+#karte .knopf.drauf{background:color-mix(in srgb,var(--tinte) 16%,var(--grund-hoch))} #karte .knopf.ja.drauf{background:color-mix(in srgb,#fff 24%,var(--gelb))} #karte .knopf.unten{scale:.975}
+/* "Nicht mehr fragen": leise daneben, ohne Fläche. Es ist der seltene Griff, und niemand soll ihn mit dem Ja verwechseln. Passt er nicht in die Zeile, rückt er darunter */
+#karte .knopf.nichtmehr{flex:0 1 auto;align-self:center;margin-left:auto;min-height:36px;padding:4px 12px;background:transparent;color:var(--matt);font-size:13.5px}
+#karte .knopf.nein:first-child{flex:0 1 180px}
+#karte .knopf.nichtmehr.drauf{background:var(--taste);color:var(--tinte)}
+#karte:has(.knopf.ja) .h .erst b{background:var(--taste);color:var(--tinte)}  /* gelb ist nur eines: der Knopf */
+#karte:has(.knopf) .h{margin-top:14px;row-gap:6px;font-size:12.5px;line-height:20px}
+/* Die Tasten stehen schon auf den Knöpfen, darunter genügt ein Satz. Sind die Knöpfe weg, weil Klicks hier nicht ankommen, steht wieder da, wie es ohne sie geht */
+#karte .hk{margin-top:12px;font:400 13px/19px var(--sans);color:var(--matt)} #karte .hk b{color:var(--tinte);font-weight:500} #karte.kurz .h{display:none}
+.ohnemaus :is(.knoepfe,.kreuz,#griffe,.wort,#hals,.tropfen:not(.marke)){opacity:0}  /* nie visibility:hidden: Das meldete die Seite nicht mehr, ohne Meldung hört der Fang nie wieder hin, und die Knöpfe blieben weg */
+.ohnemaus #karte.kurz .h{display:grid} .ohnemaus #karte .hk{display:none}
+
+/* == Eintippen ============================================================================================================= */
+#platte{
+  position:fixed;z-index:6;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:min(calc(340px*var(--s,1)),calc(100vw - 24px));height:calc(52px*var(--s,1));padding:0 7px 0 20px;border-radius:calc(26px*var(--s,1));
+  background:var(--grund-hoch);box-shadow:var(--schatten);pointer-events:none;opacity:0;visibility:hidden;transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus);
+}
+#platte.da{opacity:1;visibility:visible;transition:opacity 90ms var(--weich),visibility 0s}
+#platte .schreibfeld{flex:1;height:calc(28px*var(--s,1))}  /* genau hier liegt das echte Feld, siehe baue_eingabe */
+#platte .tippen_ab{display:grid;place-items:center;flex:none;width:calc(38px*var(--s,1));height:calc(38px*var(--s,1));border-radius:50%;background:var(--tinte);color:var(--grund);transition:scale 120ms var(--weich)}
+#platte .tippen_ab.drauf{background:color-mix(in srgb,var(--tinte) 84%,var(--grund-hoch))} #platte .tippen_ab.unten{scale:.92} #platte svg.i{width:19px;height:19px;stroke-width:1.8}
+
+/* == Vormachen ============================================================================================================= */
+#aufnahme .fertig{flex:none;margin:-3px -7px -3px 2px;padding:0 11px;height:26px;border-radius:8px;background:var(--taste);color:var(--tinte);font:500 12.5px/26px var(--sans)}
+#aufnahme .fertig.drauf{background:color-mix(in srgb,var(--tinte) 16%,var(--grund-hoch))} #aufnahme .fertig.unten{scale:.94}
+
+/* == Grösse der Figur und der Schrift ([buehne] figur und schrift) =============================================================== */
+/* --g: Die Zeilen unter und über ihm rücken mit. --s: Karte, Satz, Zettel und Hinweise. Bei Grösse 1 gilt nichts davon */
+#stand,#anlauf{margin-top:calc((var(--g,1) - 1)*34px)} #chatzeichen{margin-bottom:calc((var(--g,1) - 1)*34px)} #figur:not(.klein)>:is(.zubehoer,#helfer){scale:var(--g,1)}
+.grosseschrift{
+  & #karte{width:calc(436px*var(--s))} & #karte.breit{width:calc(620px*var(--s))} & #karte .a{font-size:calc(17px*var(--s));line-height:calc(24px*var(--s))} & #karte :is(.z,.rest){font-size:calc(13px*var(--s));line-height:calc(20px*var(--s))}
+  & #karte:not(.zwei,.drei) pre{font-size:calc(15px*var(--s));line-height:calc(23px*var(--s))} & #karte:not(.zwei,.drei) pre.fest{font-size:calc(13.5px*var(--s));line-height:calc(21px*var(--s))}
+  & #karte.zwei pre:not(.fest){font-size:calc(14px*var(--s));line-height:calc(21px*var(--s))}  /* in drei Spalten bleibt sie, wie sie ist: Sonst passte weniger vom Entwurf auf die Karte */
+  & #karte .h{font-size:calc(13px*var(--s));line-height:calc(21px*var(--s))} & #karte .h .wie b{font-size:calc(12.5px*var(--s));line-height:calc(21px*var(--s))} & #karte .hk{font-size:calc(13px*var(--s));line-height:calc(19px*var(--s))}
+  & #karte .knopf{font-size:calc(15px*var(--s));line-height:calc(20px*var(--s))} & #karte .knopf.nichtmehr{font-size:calc(13.5px*var(--s))} & #karte .knopf small{font-size:calc(12.5px*var(--s));line-height:calc(18px*var(--s))}
+  & #blase{max-width:calc(320px*var(--s));font-size:calc(15px*var(--s));line-height:calc(22px*var(--s))} & #blase.unterschrift{max-width:min(calc(640px*var(--s)),80vw);font-size:calc(17px*var(--s));line-height:calc(25px*var(--s))}
+  & #zettel{width:clamp(calc(250px*var(--s)),18vw,calc(320px*var(--s)))} & .zettelkarte :is(b,li){font-size:calc(14px*var(--s));line-height:calc(20px*var(--s))} & .zettelkarte .kopf span{font-size:calc(13px*var(--s))}
+  & #zettel:not(.voll,.eng) i{margin-top:calc(10px*var(--s) - 8px)} & #zettel:not(.voll,.eng) .zahlen i{margin-top:0;height:auto;font-size:calc(13px*var(--s));line-height:calc(20px*var(--s))}
+  & :is(.schild,.wort,#aufnahme){font-size:calc(13px*var(--s));line-height:calc(20px*var(--s))} & :is(#stand,#anlauf,#chatzeichen){font-size:calc(12px*var(--s));line-height:calc(16px*var(--s))}
+}
+@media (prefers-reduced-motion:reduce){.kreuz,.kreuz.da,.wort,#karte .knopf{transition:none}}

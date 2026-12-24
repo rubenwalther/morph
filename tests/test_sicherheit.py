@@ -310,7 +310,9 @@ def weck_dirigent(nur_taste):
 def test_weckwort_schaltet_nie_auf_api_oder_immer(satz, nur_taste):
     d = weck_dirigent(nur_taste)
     d.satz(f"Dirigent, {satz}", False)
-    assert d.befehle == [] and d.auftraege == [] and "Sprechtaste" in d.mund.gesagt[-1]  # auch nicht an Claude weitergereicht
+    assert d.befehle == [] and d.auftraege == [] and "Soll ich" in d.mund.gesagt[-1] and d.buehne.post[-1]["art"] == "karte"  # auch nicht an Claude weitergereicht: Er fragt, und ein Klick genügt
+    d.satz("Dirigent, ja", False)
+    assert d.befehle == [] and d.auftraege == []  # gesprochen genügt das Ja nie
     d.satz(satz, True)
     assert len(d.befehle) + len(d.auftraege) == 1
 
@@ -338,7 +340,7 @@ def test_nach_dem_weckwort_allein_gilt_dasselbe():
     d = weck_dirigent(False)
     d.satz("Dirigent", False)
     d.satz("Hör immer zu", False)
-    assert d.befehle == [] and "Sprechtaste" in d.mund.gesagt[-1]
+    assert d.befehle == [] and "Soll ich ab jetzt immer zuhören" in d.mund.gesagt[-1]
 
 
 @pytest.mark.parametrize("satz,mit_taste,soll", [("Dirigent, alles beenden", False, None), ("Alles beenden", True, "alles"),
@@ -348,7 +350,10 @@ def test_alles_beenden_nur_mit_taste(satz, mit_taste, soll):
     beendet = []
     d.beenden = beendet.append
     d.satz(satz, mit_taste)
-    assert beendet == ([soll] if soll else []) and (soll or "Alles beenden geht nur" in d.mund.gesagt[-1])
+    if soll == "dirigent":  # er fragt zuerst, ob nur ihn oder alles (test_beenden.py)
+        assert beendet == [] and d.mund.gesagt[-1] == "Nur mich, oder alles?"
+        d.satz("Dirigent, nur dich", mit_taste)
+    assert beendet == ([soll] if soll else []) and (soll or "Soll ich alles beenden" in d.mund.gesagt[-1])
 
 
 def test_einstellung_nur_false_schaltet_ab():
@@ -373,7 +378,7 @@ def test_claude_stellt_auf_die_api_um_und_es_wird_gesagt(tmp_path, monkeypatch, 
 
 def test_hauptprogramm_gibt_claude_die_sichtbare_fassung():
     quelle = (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
-    assert "self.werkzeuge.einstellen = self.claude_stellt_um" in quelle and "claude.api_kurz" in quelle
+    assert "self.werkzeuge.einstellen, self.werkzeuge.ordner_tut = self.claude_stellt_um, self.claude_ordner" in quelle and "claude.api_kurz" in quelle
 
 
 # -- Zweites Konto: fehlt sein Schlüssel, nie still das private ------------------------------------------------------------
@@ -606,7 +611,7 @@ TERMINAL = Lage("WindowsTerminal.exe", "PowerShell", "", "pane")
     ("key", {"text": "Delete"}, Lage("notepad.exe", "Speichern unter", "alt.txt", "listitem")),
     ("left_click", {}, Lage("explorer.exe", "Dokumente", "Löschen", "button")),
     ("left_click", {}, Lage("chrome.exe", "Gmail", "Senden und Entwurf löschen", "button")),
-    ("key", {"text": "super+r"}, FELD), ("key", {"text": "ctrl+Escape"}, FELD), ("key", {"text": "super+s"}, FELD),
+    ("key", {"text": "super+r"}, FELD), ("key", {"text": "super+x"}, FELD), ("key", {"text": "super+l"}, FELD), ("key", {"text": "super+s c m d Return"}, FELD), ("key", {"text": "ctrl+Escape c"}, FELD),
     ("key", {"text": "Return"}, Lage("mintty.exe", "bash", "", "pane")), ("type", {"text": "ls\n"}, Lage("wsl.exe", "Ubuntu", "", "pane")),
     ("key", {"text": "shift+insert"}, TERMINAL), ("key", {"text": "ctrl+v"}, TERMINAL), ("right_click", {}, TERMINAL),
     ("double_click", {}, Lage("explorer.exe", "Downloads", "setup.exe", "listitem")),
@@ -633,6 +638,7 @@ def test_senden_behaelt_den_countdown(aktion, daten, lage):
     ("key", {"text": "Delete"}, Lage("notepad.exe", "Editor", "Text", "edit")), ("key", {"text": "Delete"}, Lage("excel.exe", "Mappe1", "A1", "dataitem")),
     ("key", {"text": "Delete"}, Lage("OUTLOOK.EXE", "Neue Mail", "Betreff", "edit")), ("key", {"text": "super+Left"}, FELD),
     ("key", {"text": "super+d"}, FELD), ("key", {"text": "alt+d"}, FELD), ("key", {"text": "alt+Left"}, FELD),
+    ("key", {"text": "super"}, FELD), ("key", {"text": "ctrl+Escape"}, FELD), ("key", {"text": "super+s"}, FELD), ("key", {"text": "super+i"}, FELD), ("key", {"text": "Tab Tab"}, FELD),  # öffnen nur etwas, das man ansieht
     ("key", {"text": "alt+f"}, Lage("notepad.exe", "Editor", "Text", "edit")), ("type", {"text": "#1"}, FELD),
     ("oeffne", {"name": "Terminkalender"}, Lage()), ("oeffne", {"name": "Spotify", "ziel": "Spotify.lnk"}, Lage()),
     ("webseite", {"url": "https://www.example.org/artikel/ein-langer-titel-ueber-etwas-2026"}, Lage())])
@@ -787,7 +793,7 @@ def test_protokoll_ohne_gesprochene_woerter(tmp_path, debug):
 
 def test_neue_texte_auf_englisch():
     texte.setze("en")
-    assert "push-to-talk key" in texte.T("nur_taste.einstellung", weck="Morph") and "paid API" in texte.T("claude.api")
+    assert "Shall I switch to the API?" in texte.T("soll.weg.api") and "paid API" in texte.T("claude.api")
     assert weiche.nur_mit_taste(weiche.verstehe("Always listen"), False) == "immer"
     assert weiche.nur_mit_taste(weiche.verstehe("Switch to the API"), False) == "immer"
 

@@ -6,10 +6,10 @@ const klassisch = () => document.documentElement.dataset.tafel === 'klassisch'; 
 const el = (art, werte, eltern) => { const e = document.createElementNS('http://www.w3.org/2000/svg', art); for (const k in werte) e.setAttribute(k, werte[k]); if (eltern) eltern.append(e); return e; };
 function feld(f) { const [x, y] = seite(f.x ?? 0, f.y ?? 0), [x2, y2] = seite(f.x2 ?? 0, f.y2 ?? 0); return { l: Math.min(x, x2), o: Math.min(y, y2), r: Math.max(x, x2), u: Math.max(y, y2) }; }
 async function ablauf(dauer, still, bild) {
-  const start = performance.now();
+  const start = performance.now(); let jetzt = start;  // die Zeit des Bildes, nicht die, zu der das Programm dazukam: Sonst liefe es jedes Bild anders schnell
   for (let t = 0; t < 1;) {
-    t = dauer > 0 && !ruhig && !zieht && !still() ? klemme((performance.now() - start) / dauer, 0, 1) : 1;
-    bild(t); if (t < 1) await new Promise(requestAnimationFrame);
+    t = dauer > 0 && !ruhig && !zieht && !still() ? klemme((jetzt - start) / dauer, 0, 1) : 1;
+    bild(t); if (t < 1) jetzt = await new Promise(requestAnimationFrame);
   }
 }
 const spitze = document.createElement('div'); spitze.id = 'spitze'; spitze.setAttribute('aria-hidden', 'true'); document.body.append(spitze);
@@ -67,7 +67,7 @@ function bild(g, zeichen, x, y, gr, still) {  // Emoji: springt mit einem kleine
 // -- Bausteine -------------------------------------------------------------------------------------------------------------
 const gross = () => klemme(innerHeight / 900, 1, 2.4);  // auf einem grossen Bildschirm darf auch die Schrift grösser werden
 function masse(f, g, hoechstens = 46) {  // Schriftgrösse und linke obere Ecke, damit f.m (Breite, Höhe in Schriftgrössen) mittig ins Feld passt
-  const b = feld(f), gr = klemme(Math.min((b.r - b.l) / f.m[0], (b.u - b.o) / f.m[1]), 7, hoechstens * gross());
+  const b = feld(f), gr = klemme(Math.min((b.r - b.l) / f.m[0], (b.u - b.o) / f.m[1]), 7, f.frei ? 400 : hoechstens * gross());
   g.stellen = {};
   return { ...b, gr, x: (b.l + b.r) / 2 - f.m[0] * gr / 2, y: (b.o + b.u) / 2 - f.m[1] * gr / 2, b: f.m[0] * gr, h: f.m[1] * gr };
 }
@@ -242,7 +242,7 @@ const TAFEL = {
   },
   async formel(g, f, still) {
     const b = feld(f), m = messer(g), k = formel(f.baum, m); m.fertig(); g.stellen = {};
-    const gr = klemme(Math.min((b.r - b.l) / k.w, (b.u - b.o) / (k.auf + k.ab)), 8, 56 * gross()), x = (b.l + b.r) / 2 - k.w * gr / 2, y = (b.o + b.u) / 2 + (k.auf - k.ab) * gr / 2;
+    const gr = klemme(Math.min((b.r - b.l) / k.w, (b.u - b.o) / (k.auf + k.ab)), 8, f.frei ? 400 : 56 * gross()), x = (b.l + b.r) / 2 - k.w * gr / 2, y = (b.o + b.u) / 2 + (k.auf - k.ab) * gr / 2;
     const zeit = eile(k.w, 62, 160, 1100) / Math.max(k.w, 1), punkt = ([a, c]) => [x + a * gr, y + c * gr];
     for (const q of k.zug) {  // in der Reihenfolge, in der man es von Hand schriebe
       if (q.p) { const p = q.p.map(punkt); await ziehe(g, p.length > 6 ? glatt(p) : 'M' + p.map(v => v.map(n => n.toFixed(1)).join(',')).join('L'), still, 70, 'fein'); continue; }
@@ -258,7 +258,7 @@ const TAFEL = {
     const name = f.text ? schrift(g, f.text, 'bunt') : null, zellen = zahlen.map(z => z.map(w => schrift(g, w)));
     const spalten = [...Array(ns).keys()].map(j => Math.max(.55, ...zellen.map(z => breit(z[j])))), luft = .95, rand = .62, vorn = name ? breit(name) + .4 : 0;
     const weite = vorn + 2 * rand + spalten.reduce((a, b) => a + b, 0) + luft * (ns - 1), hoch = nz * 1.5 + .25;
-    const gr = klemme(Math.min((box.r - box.l) / weite, (box.u - box.o) / hoch), 8, 44 * gross()), mx = (box.l + box.r) / 2, my = (box.o + box.u) / 2;
+    const gr = klemme(Math.min((box.r - box.l) / weite, (box.u - box.o) / hoch), 8, f.frei ? 400 : 44 * gross()), mx = (box.l + box.r) / 2, my = (box.o + box.u) / 2;
     const l = mx - weite * gr / 2 + vorn * gr, r = mx + weite * gr / 2, o = my - hoch * gr / 2, u = my + hoch * gr / 2, k = .26 * gr;
     let x = l + rand * gr; const xs = spalten.map(b => { const m = x + b * gr / 2; x += (b + luft) * gr; return m; }), y = i => my + (i - (nz - 1) / 2) * 1.5 * gr;
     const ort = (i1, i2, j1, j2) => [xs[j1] - spalten[j1] * gr / 2 - .28 * gr, y(i1) - .66 * gr, xs[j2] + spalten[j2] * gr / 2 + .28 * gr, y(i2) + .66 * gr];
@@ -421,7 +421,7 @@ const TAFEL = {
     const box = feld(f), txt = v => String(+Number(v).toPrecision(6)).replace('-', '−'), M = [f.a, f.b, f.c].map(m => m.map(z => z.map(txt))), marken = el('g', {}, g);
     const T = M.map(m => m.map(z => z.map(w => schrift(g, w)))), luft = .95, rand = .62;
     const sp = T.map(m => m[0].map((_, j) => Math.max(.55, ...m.map(z => breit(z[j]))))), mb = sp.map(s => 2 * rand + s.reduce((a, b) => a + b, 0) + luft * (s.length - 1)), nz = Math.max(f.a.length, f.b.length);
-    const kopf = f.text ? klemme((box.u - box.o) * .11, 26, 48) : 0, gr = klemme(Math.min((box.r - box.l) / (mb[0] + mb[1] + mb[2] + 2.6), (box.u - box.o - kopf) / (nz * 1.5 + 2.4)), 9, 42 * gross());
+    const kopf = f.text ? klemme((box.u - box.o) * .11, 26, 48) : 0, gr = klemme(Math.min((box.r - box.l) / (mb[0] + mb[1] + mb[2] + 2.6), (box.u - box.o - kopf) / (nz * 1.5 + 2.4)), 9, f.frei ? 400 : 42 * gross());
     let l = (box.l + box.r) / 2 - (mb[0] + mb[1] + mb[2] + 2.6) * gr / 2; const my = box.o + kopf + (box.u - box.o - kopf - 2 * gr) / 2, unten = box.u - .95 * gr;
     if (f.text) { const t = schrift(g, f.text); stelleText(t, box.l + 6, box.o + kopf * .42, kopf * .6, 'start'); await schreibe(t, still, 260); }
     const ort = T.map((m, q) => { const links = l; let x = l + rand * gr; const xs = sp[q].map(b => { const c = x + b * gr / 2; x += (b + luft) * gr; return c; }); l += (mb[q] + 1.3) * gr; return { l: links, r: links + mb[q] * gr, xs, y: i => my + (i - (m.length - 1) / 2) * 1.5 * gr, h: (m.length * 1.5 + .25) * gr }; });
@@ -455,7 +455,7 @@ const TAFEL = {
     for (const r of [mz, ms, me]) { r.style.transition = 'opacity .3s'; r.style.opacity = 0; }
   },
   async graph(g, f, still) {
-    const box = feld(f), m1 = klemme(Math.min((box.r - box.l) / 480, (box.u - box.o) / 330), 1, 2.4 * gross()), alle = [...f.kurven.flatMap(k => k.stuecke.flat()), ...(f.marken || []).map(m => [m.x, m.y])], spanne = i => { const v = alle.map(p => p[i]), a = Math.min(...v), b = Math.max(...v), d = Math.max(b - a, Math.abs(b) * 1e-6, 1e-6), m = (a + b) / 2; return [m - d * .57, m + d * .57]; };
+    const box = feld(f), m1 = klemme(Math.min((box.r - box.l) / 480, (box.u - box.o) / 330), f.frei ? .5 : 1, 2.4 * gross()), alle = [...f.kurven.flatMap(k => k.stuecke.flat()), ...(f.marken || []).map(m => [m.x, m.y])], spanne = i => { const v = alle.map(p => p[i]), a = Math.min(...v), b = Math.max(...v), d = Math.max(b - a, Math.abs(b) * 1e-6, 1e-6), m = (a + b) / 2; return [m - d * .57, m + d * .57]; };
     const [x0, x1] = spanne(0), [y0, y1] = spanne(1), l = box.l + 16, r = box.r - 16, o = box.o + (f.text ? 34 * m1 : 14), u = box.u - 16;
     const X = x => l + (x - x0) / (x1 - x0) * (r - l), Y = y => u - (y - y0) / (y1 - y0) * (u - o), ax = Y(klemme(0, y0, y1)), ay = X(klemme(0, x0, x1));
     if (f.text) { const t = schrift(g, f.text); stelleText(t, box.l + 18, box.o + 17 * m1, 17 * m1, 'start'); await schreibe(t, still, 220); }
@@ -501,18 +501,56 @@ const TAFEL = {
 };
 function legeBrett(r, still) {
   // Morph macht seinem Namen Ehre: Die Tafel wächst aus dem Tropfen heraus, schwingt kurz über und steht
-  const k = document.createElement('div'), von = [sanft.x - 34, sanft.y - 24, 68, 58], bis = [r.l, r.o, r.r - r.l, r.u - r.o]; k.className = 'brett'; tafel.before(k);
+  // Umblättern: Liegt dort noch die alte, die eben geht, übernimmt die neue ihren Platz. Wüchse sie auch dann aus dem Tropfen, frässe für einen Augenblick ein dunkles Rechteck die alte
+  // Zeichnung auf, und daneben schiene das Fenster darunter durch. Die alte Tinte verblasst auf der neuen Tafel
+  const alt = [...document.querySelectorAll('.brett.weg:not(.fremd)')].filter(e => { const d = e.dataset, b = Math.min(r.r, d.r) - Math.max(r.l, d.l), h = Math.min(r.u, d.u) - Math.max(r.o, d.o); return b > 0 && h > 0 && b * h > .5 * Math.min((d.r - d.l) * (d.u - d.o), (r.r - r.l) * (r.u - r.o)); }), v = alt.length ? alt.at(-1).dataset : null;
+  const k = document.createElement('div'), von = v ? [+v.l, +v.o, v.r - v.l, v.u - v.o] : [sanft.x - 34, sanft.y - 24, 68, 58], bis = [r.l, r.o, r.r - r.l, r.u - r.o]; k.className = 'brett'; k.ab = performance.now() + 520; tafel.before(k);
   Object.assign(k.dataset, { l: r.l, o: r.o, r: r.r, u: r.u });
   const setzen = e => ['left', 'top', 'width', 'height'].forEach((n, i) => { k.style[n] = Math.max(von[i] + (bis[i] - von[i]) * e, i > 1 ? 1 : -1e4).toFixed(1) + 'px'; });
-  setzen(ruhig || still() ? 1 : 0);
-  const fertig = ablauf(520, still, t => setzen(t < 1 ? 1 - Math.exp(-7.5 * t) * (Math.cos(8 * t) + .75 * Math.sin(8 * t)) : 1));
+  setzen(ruhig || still() ? 1 : 0); for (const e of alt) e.remove();
+  schichte(); const fertig = ablauf(520, still, t => setzen(t < 1 ? 1 - Math.exp(-7.5 * t) * (Math.cos(8 * t) + .75 * Math.sin(8 * t)) : 1));
   return [k, fertig];
 }
 async function waechst(k, r, still) {  // ein stehendes Brett wird grösser, wenn das Geänderte darauf mehr Platz braucht
-  const von = [+k.dataset.l, +k.dataset.o, +k.dataset.r, +k.dataset.u], bis = [Math.max(Math.min(von[0], r.l - 16), 4), Math.max(Math.min(von[1], r.o - 16), 4), Math.min(Math.max(von[2], r.r + 16), innerWidth - 4), Math.min(Math.max(von[3], r.u + 16), innerHeight - 4)];
+  const von = [+k.dataset.l, +k.dataset.o, +k.dataset.r, +k.dataset.u], bis = [Math.min(von[0], Math.max(r.l - 16, 4)), Math.min(von[1], Math.max(r.o - 16, 4)), Math.max(von[2], Math.min(r.r + 16, innerWidth - 4)), Math.max(von[3], Math.min(r.u + 16, innerHeight - 4))];
   if (k.classList.contains('weg') || bis.every((v, i) => Math.abs(v - von[i]) < 1)) return;
   ['l', 'o', 'r', 'u'].forEach((n, i) => { k.dataset[n] = bis[i]; });
   await ablauf(260, still, t => { const e = 1 - (1 - t) ** 3, [l, o, re, u] = von.map((v, i) => v + (bis[i] - v) * e); Object.assign(k.style, { left: l + 'px', top: o + 'px', width: re - l + 'px', height: u - o + 'px' }); });
+}
+// -- Eine stehende Tafel bewegen: Auf Zuruf gleitet sie, an der Maus folgt sie (bedienung.js). Was darauf steht, geht mit und wächst mit. Schrift und Linien sind Vektoren und bleiben dabei
+// scharf, ein 3D-Modell zeichnet sich in der neuen Grösse neu. lage: wo eine Zeichnung jetzt ist, gemessen an der Stelle, an der sie entstand, [Faktor, dx, dy] in Seitenpixeln ----------
+const LAGE0 = [1, 0, 0], danach3 = (u, v) => [u[0] * v[0], u[0] * v[1] + u[1], u[0] * v[2] + u[2]];  // zuerst v, dann u
+const aufBrett = k => gezeichnete().filter(e => e.brett === k);
+function setzeLage(e, T) {
+  e.lage = T; if (e.parentNode === tafel) { e.setAttribute('transform', `matrix(${T[0]},0,0,${T[0]},${T[1]},${T[2]})`); return; }
+  const x = parseFloat(e.style.left) || 0, y = parseFloat(e.style.top) || 0; e.style.transformOrigin = '0 0'; e.style.transform = `translate(${T[1] + (T[0] - 1) * x}px,${T[2] + (T[0] - 1) * y}px) scale(${T[0]})`;  // ein Schild
+}
+function setzeBrett(k, l, o, r, u) { Object.assign(k.style, { left: l + 'px', top: o + 'px', width: Math.max(r - l, 1) + 'px', height: Math.max(u - o, 1) + 'px' }); }
+async function angelangt(k) {  // angekommen: scharf machen, was gerechnete Bilder sind, und den Satz wieder daruntersetzen
+  for (const g of aufBrett(k)) if (g.modell && g.lage && Math.abs(g.lage[0] - 1) > .01) await g.modell.neueGroesse(g.lage);
+  schichte(); if (blase.classList.contains('da')) legeDaneben(blase);
+}
+async function tafelGleitet(k, ziel, wege) {  // ziel: Feld der Tafel danach (null: im Verhältnis); wege: Zeichnung -> u
+  const von = ['l', 'o', 'r', 'u'].map(n => +k.dataset[n]), bis = [ziel.l, ziel.o, ziel.r, ziel.u], start = new Map([...wege.keys()].map(e => [e, e.lage || LAGE0])), ende = new Map([...wege].map(([e, u]) => [e, danach3(u, start.get(e))]));
+  nachVorn(k); ['l', 'o', 'r', 'u'].forEach((n, i) => { k.dataset[n] = bis[i]; }); k.gleitet = true; tafelBewegt();
+  await ablauf(420, () => false, t => {
+    const e = 1 - (1 - t) ** 3, mix = (a, b) => a.map((v, i) => v + (b[i] - v) * e); setzeBrett(k, ...mix(von, bis)); for (const [g, T] of ende) setzeLage(g, mix(start.get(g), T));
+  });
+  k.ab = performance.now(); k.gleitet = false; tafelBewegt(); await angelangt(k);
+}
+// Liegen zwei Tafeln übereinander, gehört die Tinte der unteren unter die obere: Alle Tinte steht in einem einzigen Bild über den Brettern, darum wird sie dort ausgeschnitten
+const ausschnitte = el('svg', { width: 0, height: 0, style: 'position:absolute' }, document.body);
+function nachVorn(k) { if (tafel.previousElementSibling !== k && bretter().length > 1) { tafel.before(k); schichte(); } }
+function schichte() {
+  const alle = bretter(); ausschnitte.replaceChildren();
+  alle.forEach((b, i) => {
+    const drueber = alle.slice(i + 1).filter(c => c.l < b.r && b.l < c.r && c.o < b.u && b.o < c.u);
+    aufBrett(b.k).filter(g => g.parentNode === tafel).forEach((g, n) => {
+      if (!drueber.length) { if (g.hasAttribute('clip-path')) g.removeAttribute('clip-path'); return; }
+      const [s, dx, dy] = g.lage || LAGE0, X = v => (v - dx) / s, Y = v => (v - dy) / s, c = el('clipPath', { id: `aus${i}_${n}` }, ausschnitte), feld4 = (l, o, r, u) => `M${X(l)},${Y(o)}H${X(r)}V${Y(u)}H${X(l)}Z`;
+      el('path', { 'clip-rule': 'evenodd', d: feld4(-9e3, -9e3, 2e4, 2e4) + drueber.map(c => feld4(c.l, c.o, c.r, c.u)).join('') }, c); g.setAttribute('clip-path', `url(#aus${i}_${n})`);
+    });
+  });
 }
 const bretter = () => [...document.querySelectorAll('.brett:not(.weg):not(.fremd)')].map(k => ({ k, l: +k.dataset.l, o: +k.dataset.o, r: +k.dataset.r, u: +k.dataset.u }));
 function platten(formen) {
@@ -562,7 +600,7 @@ async function hebe(ziele, k) {
   for (const z of ziele || []) {
     if (l0 !== geleert || u0 !== lektionGeleert) return;
     const g = [...tafel.children].findLast(e => e.dataset.name === z.name && !e.classList.contains('weg')); if (!g) continue;
-    g.classList.remove('ruht'); const r = g.getBBox(); if (!still()) fliege(r.x + r.width + 70, r.y + r.height / 2);
+    g.classList.remove('ruht'); const r = g.getBBox(), wo = g.getBoundingClientRect(); if (!still()) fliege(wo.right + 70, (wo.top + wo.bottom) / 2);
     if (z.hervor && z.hervor.length) await leuchte(g, z.hervor, still, 'gehoben', !!z.zoom);
     else {
       const ring = el('g', { class: 'gehoben ring' }, g), d = g.mehr || 0;

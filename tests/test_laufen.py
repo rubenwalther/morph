@@ -123,7 +123,7 @@ def test_im_hohlrad_wandern_die_planeten_um_die_sonne():
     ([rund("Turm", [0, -60, 0], [0, 0, 0], 3), {"art": "kugel", "punkte": [[0, 0, 5]], "r": 3, "text": "Nabe"}, {"art": "platte", "punkte": [[-1.5, 2, 5], [1.5, 2, 5], [0, 32, 5]], "mal": 3, "um": [[0, 0, 0], [0, 0, 10]], "text": "Rotorblätter"}], {"Nabe": 1, "Rotorblätter": 1}),
     ([{"art": "kugel", "punkte": [[0, 0, 0]], "r": 8, "text": "C"}, {"art": "kugel", "punkte": [[13, 13, 13]], "r": 5, "text": "H"}, rund("Bindung", [0, 0, 0], [13, 13, 13], 1.4)], {}),
     ([{"art": "quader", "punkte": [[-50, -3, -28], [50, 0, 28]], "text": "Boden"}, rund("Rundkolben", [0, 0, 0], [0, 9, 0], 5), {"art": "rohr", "punkte": [[0, 9, 0], [3, 12, 0], [9, 12, 0]], "r": 1, "text": "Griff"}], {}),
-    ([{"art": "kugel", "punkte": [[0, 0, 0]], "r": 9, "text": "Sonne"}, {"art": "kugel", "punkte": [[20, 0, 0]], "r": 2, "text": "Erde"}, {"art": "kugel", "punkte": [[24, 0, 0]], "r": 0.6, "text": "Mond"}, {"art": "kugel", "punkte": [[40, 0, 0]], "r": 5, "text": "Jupiter"}], {"Erde": 1, "Mond": 1, "Jupiter": 0.353553}),
+    ([{"art": "kugel", "punkte": [[0, 0, 0]], "r": 9, "text": "Sonne"}, {"art": "kugel", "punkte": [[20, 0, 0]], "r": 2, "text": "Erde"}, {"art": "kugel", "punkte": [[24, 0, 0]], "r": 0.6, "text": "Mond"}, {"art": "kugel", "punkte": [[40, 0, 0]], "r": 5, "text": "Jupiter"}], {"Erde": 1, "Mond": 1, "Jupiter": 0.35355339}),
 ])
 def test_ohne_angabe_weiss_das_programm_was_sich_dreht(teile, laeuft):
     assert {n: q["w"] for n, q in plan(*teile).items() if q} == pytest.approx(laeuft)
@@ -462,12 +462,12 @@ def test_wird_es_beim_laufen_rot_oder_mehr_passt_der_plan(bau):  # noqa: F811
 def test_sagt_claude_wie_es_sich_bewegt_laeuft_es_gleich():
     w = tor()
     w._w_zeichne([{**TRIEBWERK, "teile": [WELLE, {**KAMMER, "lauf": "dreht"}]}])
-    form = next(p for p in w.buehne.post if p["art"] == "zeichne")["formen"][0]
+    form = next(p for p in w.buehne.post if p["art"] == "zeichne")["formen"][-1]
     assert form["lauf"]["an"] and form["lauf"]["plan"][1]["w"] == 1
     w.buehne.post.clear()
     w.wische_alles()
     w._w_zeichne([{"form": "modell", "vorlage": "Triebwerk"}])  # wieder geholt: Es steht, bis jemand etwas sagt
-    assert "lauf" not in next(p for p in w.buehne.post if p["art"] == "zeichne")["formen"][0]
+    assert "lauf" not in next(p for p in w.buehne.post if p["art"] == "zeichne")["formen"][-1]
     w._w_zeichne([{"form": "modell", "vorlage": "Triebwerk", "teile": [{"art": "zylinder", "text": "Brennkammer", "lauf": "pendelt"}]}])
     assert w.buehne.post[-1]["aendern"]["lauf"]["an"] and w.buehne.post[-1]["aendern"]["lauf"]["plan"][1]["hin"]
 
@@ -478,7 +478,7 @@ def test_es_laeuft_nur_von_selbst_wenn_er_das_wollte(satz, laeuft):
     w = tor()
     w.gesagt.append(satz)
     w._w_zeichne([{**TRIEBWERK, "teile": [WELLE, {**FAN, "lauf": "dreht"}]}])
-    assert ("lauf" in next(p for p in w.buehne.post if p["art"] == "zeichne")["formen"][0]) is laeuft is bewegung.laeuft(da(w)["werk"])
+    assert ("lauf" in next(p for p in w.buehne.post if p["art"] == "zeichne")["formen"][-1]) is laeuft is bewegung.laeuft(da(w)["werk"])
 
 
 def test_claude_kennt_lauf_und_der_prompt_bleibt_kurz():

@@ -147,13 +147,26 @@ def strom():
     return s, gesagt
 
 
-def test_satz_kommt_sobald_der_naechste_beginnt():
+ERKLAERT = "Das Triebwerk saugt Luft an. Dann verdichtet es sie stark. Kerosin kommt dazu und brennt."
+
+
+def erklaert():
+    """Er erklärt etwas und schreibt noch: So viel am Stück ist kein Gedanke mehr (satzstrom.LANG), was davon laut wird, prüft test_zwischengedanken.py."""
     s, gesagt = strom()
-    for t in ("Das Triebwerk saugt ", "Luft an.", " ", "Dann ver"):
+    s.stueck(ERKLAERT + " Der")
+    assert " ".join(gesagt) == ERKLAERT
+    return s, gesagt
+
+
+def test_eine_erklaerung_beginnt_bevor_claude_fertig_ist():
+    s, gesagt = strom()
+    for t in ("Das Triebwerk saugt ", "Luft an.", " ", "Dann verdichtet es sie stark. ", "Kerosin kommt dazu und brennt."):
         s.stueck(t)
-    assert gesagt == ["Das Triebwerk saugt Luft an."] and s.redet_nur
-    s.stueck("dichtet es sie.")
-    assert s.rest("Das Triebwerk saugt Luft an. Dann verdichtet es sie.") == "Dann verdichtet es sie."
+    assert gesagt == []
+    s.stueck(" Der heisse")
+    assert gesagt[0] == "Das Triebwerk saugt Luft an." and " ".join(gesagt) == ERKLAERT and s.redet_nur
+    s.stueck(" Strahl schiebt.")
+    assert s.rest(ERKLAERT + " Der heisse Strahl schiebt.") == "Der heisse Strahl schiebt."
 
 
 def test_ein_einzelner_satz_vor_einer_aktion_bleibt_in_der_blase():
@@ -165,11 +178,10 @@ def test_ein_einzelner_satz_vor_einer_aktion_bleibt_in_der_blase():
 
 
 def test_nach_halt_kommt_nichts_mehr():
-    s, gesagt = strom()
-    s.stueck("Das ist der erste Satz. Das ist")
+    s, gesagt = erklaert()
     s.halt()
-    s.stueck(" der zweite Satz. Und der dritte.")
-    assert gesagt == ["Das ist der erste Satz."] and s.rest("irgendetwas") == ""
+    s.stueck(" heisse Strahl schiebt. Und das Flugzeug fliegt.")
+    assert " ".join(gesagt) == ERKLAERT and s.rest("irgendetwas") == ""
 
 
 @pytest.mark.parametrize("stuecke", [["<thinking_mode>Ich soll das kurz halten. Also gut.</thinking_mode>Guten Abend zusammen. Was"],
@@ -179,7 +191,8 @@ def test_denken_wird_nie_vorgelesen(stuecke):
     s, gesagt = strom()
     for t in stuecke:
         s.stueck(t)
-    assert gesagt == ["Guten Abend zusammen."]
+    s.aktion("zeichne")
+    assert gesagt == ["Guten Abend zusammen.", "Was"]
 
 
 def test_ohne_denken_laesst_anderes_stehen():
@@ -261,11 +274,11 @@ def test_stopp_in_der_erklaerung_haelt_ganz_an(bau, monkeypatch):  # noqa: F811
 
 
 def test_was_er_vor_einer_aktion_anfing_sagt_er_zu_ende():
-    s, gesagt = strom()
-    s.stueck("Ich sehe kurz nach. Danach öffne ich es")
-    s.aktion()
+    s, gesagt = erklaert()
+    s.stueck(" Strahl schiebt")
+    s.aktion("left_click")
     s.nachricht()
-    assert gesagt == ["Ich sehe kurz nach.", "Danach öffne ich es"] and s.rest("Ich sehe kurz nach. Danach öffne ich es") == ""
+    assert " ".join(gesagt) == ERKLAERT + " Der Strahl schiebt" and s.rest(ERKLAERT + " Der Strahl schiebt") == ""
 
 
 def test_unterbrach_er_etwas_anderes_kommt_das_ergebnis_trotzdem():
@@ -294,7 +307,8 @@ def reden(bau, *antworten):  # noqa: F811
 def test_was_er_nicht_mehr_hoerte_kann_er_lesen_und_die_frage_darin_gilt_nicht(bau):  # noqa: F811
     d = reden(bau)
     d.strom.beginne()
-    d.strom.stueck("Ich habe zwei Dateien gefunden. Welche")
+    d.strom.stueck("Ich habe zwei Dateien gefunden.")
+    d.strom.aktion("zeige")
     d.verstummen()
     d.strom.halt()
     d._ende_zeigen("fertig", "Ich habe zwei Dateien gefunden. Welche soll ich nehmen?")
@@ -309,7 +323,7 @@ def test_waehrend_er_hineinredet_beginnt_keine_handlung(bau):  # noqa: F811
     d.arbeit = threading.Thread(target=ende.wait, args=(8,), daemon=True)
     d.arbeit.start()
     d.strom.beginne()
-    d.strom.stueck("Das ist der erste Satz. Und")
+    d.strom.stueck(ERKLAERT + " Und")
     d.verstummen()
     d.strom.aktion()
     assert d.unterbrach() and not d.redet_nur()
@@ -336,7 +350,7 @@ def test_verstummen_haelt_zuerst_den_strom_an(bau):  # noqa: F811
     d.arbeit = threading.Thread(target=ende.wait, args=(5,), daemon=True)
     d.arbeit.start()
     d.strom.beginne()
-    d.mund.still = lambda: d.strom.stueck("Das ist der erste Satz. Und noch")  # Claude schreibt genau in diesem Augenblick
+    d.mund.still = lambda: d.strom.stueck(ERKLAERT + " Und noch")  # Claude schreibt genau in diesem Augenblick
     d.verstummen()
     ende.set()
     assert d.mund.gesagt == []
@@ -361,7 +375,7 @@ def test_nur_angetippt_haelt_spaeter_nichts_mehr_auf(bau, monkeypatch):  # noqa:
     d.arbeit = threading.Thread(target=ende.wait, args=(5,), daemon=True)
     d.arbeit.start()
     d.strom.beginne()
-    d.strom.stueck("Das ist der erste Satz. Und")
+    d.strom.stueck(ERKLAERT + " Und")
     d.verstummen()
     time.sleep(0.1)
     assert not d.unterbrach()
@@ -369,8 +383,7 @@ def test_nur_angetippt_haelt_spaeter_nichts_mehr_auf(bau, monkeypatch):  # noqa:
 
 
 def test_nach_dem_hineinreden_kommt_das_ergebnis_der_naechsten_runde():
-    s, gesagt = strom()
-    s.stueck("Das ist der erste Satz. Das ist")
+    s, gesagt = erklaert()
     s.halt()
     s.nachricht()
     assert s.rest("Spotify läuft jetzt.") == "Spotify läuft jetzt."
@@ -390,14 +403,14 @@ def test_claude_code_spricht_waehrend_er_schreibt():
     def teil(**e): kommt(type="stream_event", event=e)
     teil(type="message_start", message={})
     teil(type="content_block_start", index=0, content_block={"type": "text", "text": ""})
-    for t in ("Rot ist eine warme Farbe. ", "Blau ist"):
+    for t in ("Rot ist eine warme Farbe. ", "Blau ist dagegen kühl. ", "Violett liegt dazwischen. ", "Grün ist"):
         teil(type="content_block_delta", index=0, delta={"type": "text_delta", "text": t})
     teil(type="content_block_delta", index=0, delta={"type": "neu", "x": 1})  # Unbekanntes stört nicht
     kommt(type="stream_event", event=None)
-    assert gesagt == ["Rot ist eine warme Farbe."] and s.redet_nur
+    assert gesagt == ["Rot ist eine warme Farbe.", "Blau ist dagegen kühl.", "Violett liegt dazwischen."] and s.redet_nur
     kommt(type="rate_limit_event", rate_limit_info={"status": "allowed"})
-    kommt(type="result", subtype="success", result="Rot ist eine warme Farbe. Blau ist kühl.")
-    assert kontingent == [{"status": "allowed"}] and s.rest(lauf.ende["result"]) == "Blau ist kühl."
+    kommt(type="result", subtype="success", result="Rot ist eine warme Farbe. Blau ist dagegen kühl. Violett liegt dazwischen. Grün ist frisch.")
+    assert kontingent == [{"status": "allowed"}] and s.rest(lauf.ende["result"]) == "Grün ist frisch."
 
 
 def test_aeltere_fassung_ohne_teile_wird_erkannt():

@@ -2,13 +2,13 @@
 
 Der Zustand wird nirgends mehr gesetzt und vergessen. Er folgt aus dem, was gerade wirklich passiert:
   confirm    solange eine Entwurfskarte offen ist
-  listening  solange die Sprechtaste gehalten ist
+  listening  solange die Sprechtaste gehalten ist, und ohne sie, sobald sein Name im laufenden Satz fiel, bis der Satz zu Ende ist
   error      0.8 Sekunden nach einem Fehler
   speaking   genau solange die Stimme tönt (nie ohne Ton)
   stopped    1.5 Sekunden nach einem Notstopp
   idle       im geführten Modus, solange er auf den Klick des Nutzers wartet, und bei leerem Kontingent
-  thinking   solange ein Auftrag läuft, die Erkennung einen Satz mit Taste schreibt oder die Stimme sich vorbereitet
-  listening  8 Sekunden nach "Morph" allein, danach nicht mehr
+  thinking   solange ein Auftrag läuft, die Erkennung einen Satz an ihn schreibt oder die Stimme sich vorbereitet
+  listening  8 Sekunden nach "Morph" allein (länger nur, wenn er da schon spricht)
   stopped    solange er schläft ("schlaf")
   idle       sonst
 Das Hauptprogramm ruft `pruefe()` alle 20 ms (Tastenschleife); gesendet wird nur eine Änderung. Reine Logik, ohne Windows
@@ -39,6 +39,7 @@ class Figur:
         self.wach_bis = self.fehler_bis = self.halt_bis = 0.0
         self.schlaeft = False
         self.laedt = False
+        self.gemeint = lambda: False  # vom Hauptprogramm: Spricht der Nutzer gerade ohne Taste mit ihm?
         self.wartet = lambda: False  # vom Hauptprogramm: Der Auftrag läuft, aber der Nutzer (oder die Uhr) ist dran
         self.zuletzt: str | None = None
         self._sperre = threading.Lock()
@@ -47,6 +48,11 @@ class Figur:
     def wach(self, sekunden: float = WACH_S) -> None:
         """Nur "Morph" gesagt: Er hört den nächsten Satz, höchstens `sekunden` lang."""
         self.wach_bis = self.uhr() + sekunden
+        self.pruefe()
+
+    def nochmals(self) -> None:
+        """Die Seite zeigt vielleicht etwas anderes als zuletzt gesendet (eine Karte stellt sie von selbst auf "confirm"): den Zustand nochmals senden."""
+        self.zuletzt = None
         self.pruefe()
 
     def wach_aus(self) -> None:
@@ -71,7 +77,7 @@ class Figur:
         jetzt = self.uhr()
         if _ja(self.karte):
             return "confirm"
-        if _ja(self.taste):
+        if _ja(self.taste) or _ja(self.gemeint):
             return "listening"
         if jetzt < self.fehler_bis:
             return "error"

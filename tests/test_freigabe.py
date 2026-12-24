@@ -27,7 +27,7 @@ def lauf(saetze, taste=lambda: False, warten=1, bedenk=0.3, stopp_nach=None):
 
 def test_ohne_taste_zaehlt_nicht():
     ja, _, _, m, f = lauf([("abschicken", False, 0)], warten=0.6)
-    assert ja is False and any("Sprechtaste halten" in x for x in m.gesagt) and not f.offen
+    assert ja is False and any("ein Klick auf der Karte" in x for x in m.gesagt) and not f.offen
 
 
 def test_mit_taste_nach_bedenkzeit():

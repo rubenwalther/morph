@@ -193,7 +193,7 @@ class Lang:
             d.dauer._zuvor = None  # er selbst war der angehaltene
         if d.hirn.verlauf and d.hirn.verlauf[-1][1].strip() == ziel.strip():
             d.hirn.verlauf = d.hirn.verlauf[:-1]
-        d.werkzeuge.gesagt.append(ziel if ziel.strip() == self._seine else satz)  # seine Worte von damals gelten weiter: Welche Befehle nannte er selbst? Kamen sie ohne Taste, kann es ein Video gewesen sein
+        d.werkzeuge.hoere(ziel if ziel.strip() == self._seine else satz)  # seine Worte von damals gelten weiter: Welche Befehle nannte er selbst? Kamen sie ohne Taste, kann es ein Video gewesen sein
         fertig = False
         try:
             e = self._durchgaenge(ziel, letzter=f"{kam}\nDer Nutzer sagt dazu: «{satz}» Sehen Sie nach, was noch fehlt.".strip())

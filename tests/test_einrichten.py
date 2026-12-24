@@ -157,7 +157,7 @@ def test_konsole_auf_englisch(ordner):
     k = einrichten.Konsole(eingabe=lambda t: next(antworten), ausgabe=gesagt.append)
     assert einrichten.ablauf(k, "api", claude=lambda: None) is None
     alles = "\n".join(gesagt)
-    assert "No Anthropic API key found" in alles and "[2] Claude Code with your own Claude account" in alles
+    assert "No Anthropic API key found" in alles and "[2] With your own Claude subscription" in alles
     assert "uv run morph setup claude-code" in alles and "Schlüssel" not in alles
 
 

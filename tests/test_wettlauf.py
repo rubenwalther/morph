@@ -269,6 +269,7 @@ def test_nach_beenden_beginnt_nichts_mehr(bau):  # noqa: F811
     d._exit = lambda code: None
     d.buehne.ende = lambda: None
     d.satz("Dirigent beenden", True)
+    d.satz("Nur dich", True)
     d.satz("Öffne Spotify", True)
     d.satz("Lösch alle Mails", True)
     fertig(d)
@@ -569,7 +570,7 @@ def test_stopp_waehrend_er_die_tafel_plant_zeichnet_nichts_mehr(weg, monkeypatch
     d.buehne.post.clear()
     c.h.dienst.rufe("erklaere", {"titel": "Triebwerk", "schritte": [{"satz": "Eins.", "formen": [{"form": "kasten", "text": "Neu"}]}], "frage": "Klar?"}, c.p.kennung, "e1")
     zu_ende(d)
-    assert [f["text"] for _, _, f in w.zeichnungen] == ["Von vorhin"] and d.mund.gesagt == []
+    assert [f["text"] for _, _, f in w.zeichnungen if f["form"] != "tafel"] == ["Von vorhin"] and d.mund.gesagt == []
     assert not [p for p in d.buehne.post if p["art"] in ("zeichne", "schritt") or p["art"] == "wischen" and p.get("nur") != "nutzer"]
 
 

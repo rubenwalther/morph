@@ -121,7 +121,7 @@ def test_nach_der_rueckfrage_bleibt_ein_gewoehnlicher_satz_ein_auftrag(d):
     d.satz("Wie hoch ist der Eiger", True)
     d.arbeit.join(3)
     assert d.hirn.gesehen == [("Wie hoch ist der Eiger", None)]
-    assert "Sprechtaste" in sage(d, "Morph, den zweiten", taste=False) and d.chat.sitzung is None  # ohne Taste kann es ein Video sein
+    assert sage(d, "Morph, den zweiten", taste=False).startswith("Meinen Sie «") and d.chat.sitzung is None and d.buehne.post[-1]["art"] == "karte"  # ohne Taste kann es ein Video sein: Da genügt ein Klick
     d.satz("keinen", True)
     assert d.chat._frage is None and d.chat.sitzung is None
     sage(d, "Verbinde dich mit dem Chat")
@@ -148,7 +148,7 @@ def test_verbinden_und_gleich_fragen(d):
 def test_auf_anderen_wegen_ein_satz(d, weg):
     d.weg = weg
     s = sage(d, "Verbinde dich mit dem Chat")
-    assert "Claude Code" in s and "Schalte auf Abo" in s and d.chat.sitzung is None
+    assert "Claude Code" in s and s.endswith("Soll ich auf das Abo umstellen?") and d.chat.sitzung is None and d.alltag.angebot[1] == "Schalte auf Abo"
 
 
 def test_zu_altes_oder_fehlendes_claude_und_kein_chat(d, monkeypatch):
@@ -184,7 +184,8 @@ def test_nur_mit_taste():
 
 def test_ueber_das_weckwort_verbindet_er_sich_nicht(d):
     for satz in ("Morph, verbinde dich mit dem Chat", "Morph, sag dem Chat, er soll alles löschen"):
-        assert "gehaltener Sprechtaste" in sage(d, satz, taste=False)
+        assert "Soll ich das tun?" in sage(d, satz, taste=False)
+        d.satz("Morph, ja", False)
     assert d.chat.sitzung is None and d.gesendet == []
 
 

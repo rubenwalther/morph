@@ -164,7 +164,7 @@ class DirigentMorph extends HTMLElement {
     gl.bindVertexArray(gl.createVertexArray()); gl.uniform1i(this.u.uVon, 0); gl.uniform1i(this.u.uNach, 1); gl.uniform1i(this.u.uZeichen, 2);
     for (const i of [0, 1, 2]) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    c.addEventListener('webglcontextlost', () => { this.gl = null; this.dispatchEvent(new Event('weg')); });
+    c.addEventListener('webglcontextlost', () => { globalThis.ausfall && ausfall.weg++; this.gl = null; this.dispatchEvent(new Event('weg')); });
     this.name = 'idle'; this.von = this.nach = form('idle'); this.lade(0, this.von.bild); this.lade(1, this.nach.bild); this.f.cx.x = this.f.cx.t = this.nach.mitte[0]; this.f.cy.x = this.f.cy.t = this.nach.mitte[1];
   }
   get geht() { return !!this.gl; }

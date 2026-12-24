@@ -156,7 +156,9 @@ def test_ausschalten_nie_ohne_taste(tmp_path, monkeypatch, modus, satz):
     d.k.regeln.schalter.zahlwoerter = True
     d._satz(satz, False)
     assert d.k.regeln.schalter.zahlwoerter is True and konfig.zahlwoerter_sperre(konfig.lies(tmp_path)) is True
-    assert "Sprechtaste" in d.mund.gesagt[-1] and d.auftraege == []
+    assert "Soll ich Fenster mit Wörtern wie Payment freigeben?" in d.mund.gesagt[-1] and d.auftraege == []
+    d._satz("Morph, ja", False)  # ein gesprochenes Ja genügt dafür nie
+    assert d.k.regeln.schalter.zahlwoerter is True and d.auftraege == []
 
 
 def test_claude_kann_es_nicht_umstellen():

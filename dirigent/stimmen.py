@@ -511,7 +511,8 @@ class Stimmwahl:
         """Ein fester Satz über seine Stimme (weiche: Art "stimme", ausser "an" und "aus")."""
         d, (was, *rest) = self.d, b.teile
         if d.beschaeftigt() and was not in ("tempo", "welche"):  # erst fertig arbeiten oder erklären, dann vorspielen
-            d.alltag.vormerken(b.text, getattr(d, "_mit_taste_jetzt", False) is True, bejaht=d.alltag.bejaht)
+            from .wichtig import WIE
+            d.alltag.vormerken(b.text, WIE if getattr(d, "_mit_taste_jetzt", False) is True else False, bejaht=d.alltag.bejaht)
             d.blase(T("blase.vorgemerkt", satz=b.text[:80]))
             return True
         if was == "tempo":
@@ -587,7 +588,7 @@ class Stimmwahl:
         """Spielt vor, was da ist, und fragt, welche es sein soll."""
         d, m = self.d, self.d.mund
         if m.stumm or not m.an:
-            d.antwort(T("stimme.gerade_aus"))
+            d.alltag._biete("Stimme an", T("stimme.gerade_aus"))
             return
         if not m.schluessel:  # eben erst eingetragen: gilt ohne Neustart
             try:

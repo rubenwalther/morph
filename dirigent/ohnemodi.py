@@ -13,7 +13,7 @@ import re
 import time
 from pathlib import Path
 
-from . import absicht, gelernt, hier
+from . import absicht, gelernt, hier, leitung
 from . import konfig as konfigmodul
 from .gewohnheiten import ist_korrektur
 from .tempo import rang
@@ -30,11 +30,12 @@ _NUMMER = (re.compile(r"\b(?:erste\w*|eins|first|one)\b"), re.compile(r"\b(?:zwe
 
 class Danach(str):
     """Ein Angebot (alltag.Alltag.angebot), auf das mehr folgt als ein Satz. tu(mit_taste): nach dem Ja. hoert(b, text, mit_taste): jede andere Antwort; True heisst
-    erledigt. Als Text ist es, was er sonst nochmals ausführte."""
+    erledigt. Als Text ist es, was er sonst nochmals ausführte. echte: Das Ja darauf braucht einen Klick oder die wirkliche Taste (weiche.nur_echte_taste). frage: was er dazu fragt, wenn er erst nach dem
+    Auftrag dazu kommt (Dirigent._danach_umstellen)."""
 
-    def __new__(cls, satz: str, tu=None, hoert=None):
+    def __new__(cls, satz: str, tu=None, hoert=None, echte: bool = False, frage: str = ""):
         neu = super().__new__(cls, satz)
-        neu.tu, neu.hoert = tu, hoert
+        neu.tu, neu.hoert, neu.echte, neu.frage = tu, hoert, echte, frage
         return neu
 
 
@@ -58,6 +59,7 @@ class OhneModi:
         self.unterlagen = Unterlagen(daten / "unterlagen.json" if daten else None)
         self.wiederholt = gelernt.Wiederholt(daten / "wiederholt.json" if daten else None)
         self._eben = ""  # für diesen Satz ist der Ordner schon bereit
+        self._dazu = False  # handelt der laufende Auftrag vom offenen Ordner?
 
     # -- was Claude bei jedem Satz über Morph selbst weiss ----------------------------------------------------------------------------------
     def text(self) -> str:
@@ -85,6 +87,8 @@ class OhneModi:
             return b
         if ist_korrektur(text):
             self.wiederholt.war_falsch()
+            if (knoepfe := getattr(getattr(self.d, "werkzeuge", None), "gemerkt", None)) is not None:
+                knoepfe.war_falsch()  # "Nein, falsch": auch der Knopf, den er dabei gelernt hat
         ablaeufe = getattr(self.d, "ablaeufe", None)
         if ablaeufe is None or not ablaeufe.alle or getattr(self.d, "weg", "") == "lokal":
             return b
@@ -125,13 +129,16 @@ class OhneModi:
         return self._eigene(b.teile[0])
 
     def _eigene(self, was: str) -> bool:
-        """Was bisher nur im Menü der App ging."""
-        from .app import APP_RUF
+        """Was bisher nur im Menü der App oder mit der Maus ging."""
         d = self.d
-        if not os.environ.get("DIRIGENT_APP_PID", "").isdigit():  # in PowerShell gestartet: Niemand startet ihn wieder, und das Protokoll ist das Fenster selbst
+        if was == "einstellungen":
+            d.bedienung._einstellungen({})
+        elif was == "tippen":
+            d.buehne.sende({"art": "tippen"})
+        elif not os.environ.get("DIRIGENT_APP_PID", "").isdigit():  # in PowerShell gestartet: Niemand startet ihn wieder, und das Protokoll ist das Fenster selbst
             d.antwort(T("eigene.protokoll_hier" if was == "protokoll" else "eigene.ohne_app"))
         elif was == "protokoll":
-            print(APP_RUF + "protokoll", flush=True)
+            print(leitung.zeile("protokoll", vorn=leitung.ruf()), flush=True)
             d._zeig_nur(T("eigene.protokoll"))
         else:
             d.beenden(was)
@@ -192,7 +199,7 @@ class OhneModi:
                 self._frage_ordner(kandidaten, name, b)
                 return True
             if vor:
-                o.hinweis = f"Einen Ordner '{name[:60]}' fand das Programm nicht. Steht die Antwort nicht auf dem Bildschirm, sagen Sie das, und dass er ihn im Explorer öffnen und «Lies diesen Ordner» sagen kann."
+                o.hinweis = f"Einen Ordner '{name[:60]}' fand das Programm nicht. Steht die Antwort nicht auf dem Bildschirm, fragen Sie ihn kurz, wo er liegt, und laden Sie ihn dann selbst mit `ordner`."
                 return False
         if pfad is None:
             prozess, titel = self._vorn()
@@ -220,7 +227,7 @@ class OhneModi:
             d.protokoll.schreibe("unterlagen", neu=True)
             o.an(pfad)
         u.merke(name, pfad)
-        o.ruht = False
+        o.ruht, o.gefragt, self._dazu = False, True, True
         if b.teile[3] == "lernen":
             u.benutzt()
             d.antwort(T("unterlagen.dabei", name=pfad.name))
@@ -256,7 +263,7 @@ class OhneModi:
         return [p for p in finde(name, wurzeln, spanne=0.06) if passt(name, p)][:3]
 
     def _frage_ordner(self, kandidaten: list[Path], name: str, b: Befehl) -> None:
-        """"Meinen Sie den Ordner Numerik?" Das Ja braucht die Sprechtaste, einmal je Ordner. Ein Nein fragt nach dem nächsten."""
+        """"Meinen Sie den Ordner Numerik?" Einmal je Ordner, denn danach geht sein Inhalt an Claude: Das Ja muss sicher von ihm kommen, oder er klickt. Ein Nein fragt nach dem nächsten."""
         d, p = self.d, kandidaten[0]
 
         def ja(mit_taste: bool) -> None:
@@ -274,7 +281,7 @@ class OhneModi:
             elif nein and (anderer := _NUR_NAME.sub("", norm(nein) + " ").strip()):
                 d.auftrag(b.text, Befehl("unterlagen", b.text, (anderer, "", "mein", b.teile[3])))
             else:
-                d.antwort(T("unterlagen.keine"))
+                d.frag(T("unterlagen.keine"))
             return True
         d.alltag._biete(Danach(b.text, ja, hoert), T("unterlagen.meinen", name=p.name, wo=p.parent.name or str(p.parent)), stufe="immer")
 
@@ -292,6 +299,30 @@ class OhneModi:
             return True
         d.alltag._biete(Danach(b.text, None, hoert), T("unterlagen.welche_davon", namen=_oder(namen)) if namen else T("unterlagen.welche"), stufe="")
         self._hoere_zu()
+
+    def welcher_ordner(self, dieser: bool = False) -> Path | str:
+        """"Lade den ganzen Ordner", ohne Namen: der im Explorer, wenn der vorn liegt, sonst der, der schon offen ist, sonst der im Explorer dahinter, sonst der einzige, den er kennt. dieser: "Lies
+        diesen Ordner" meint immer den im Explorer. Kennt Windows den Pfad nicht, der Name; "" heisst: Das weiss er nicht."""
+        d, o = self.d, self.d.ordner
+        im_explorer = lambda f: f.prozess.lower() == "explorer.exe" and f.titel.strip() and f.titel != "Program Manager"  # noqa: E731
+        fenster = next((f for f in d.haende.fenster() if im_explorer(f)), None)
+        if not dieser and o.an_ist and not (fenster is not None and self._vorn()[0].lower() == "explorer.exe" and self._vorn()[1] != "Program Manager"):
+            return o.pfad
+        if fenster is not None:
+            pfad = getattr(d.w, "explorer_pfad", lambda hwnd: "")(fenster.hwnd)
+            return re.sub(r"\s+(?:und|and)\s+\d+\s+.*$|\s+[-\u2013]\s+(?:Datei-)?(?:Explorer|File Explorer)$", "", pfad or fenster.titel).strip()
+        namen = [] if dieser else self.unterlagen.namen(2)
+        return (self.unterlagen.kennt(namen[0]) or "") if len(namen) == 1 else ""
+
+    def freigegeben(self, name: str, dieser: bool = False) -> bool:
+        """Hat er den Ordner, den er meint, schon einmal mit der Taste bestätigt?"""
+        if name:
+            return self.unterlagen.kennt(name) is not None
+        try:
+            wo = str(self.welcher_ordner(dieser))
+        except Exception:  # Windows sagt gerade nicht, was offen ist: dann mit Taste
+            return False
+        return bool(wo) and (self.unterlagen.kennt_ordner(Path(wo)) or not re.search(r"[\\/]", wo) and self.unterlagen.kennt(wo) is not None)
 
     # -- rund um jeden Auftrag ----------------------------------------------------------------------------------------------------------------
     def vor_auftrag(self, text: str, eigener: bool = True) -> None:
@@ -315,6 +346,9 @@ class OhneModi:
             u.von_selbst = False
             return
         o.ruht = u.von_selbst and not dazu
+        # Ganz geht er mit jeder Frage dazu mit. Hat er ihn selbst geladen, auch mit der ersten Frage danach, die in keinem Wort so dasteht ("Was muss ich bis Freitag abgeben?")
+        self._dazu = dazu or eigener and not u.von_selbst and absicht.redet_vom_ordner(text)
+        o.gefragt = self._dazu or eigener and not u.von_selbst and o.weiter and absicht.fragt_nach_inhalt(text)
         if dazu:
             kurz = absicht.fragt_weiter(text) == "anschluss"
             o.schlage_nach(self._frage(f"{text} {u.frage}" if kurz else text))
@@ -324,12 +358,14 @@ class OhneModi:
         """Nach jedem Auftrag: Was nur zu ihm gehörte, erfährt der nächste nicht."""
         d, o = self.d, getattr(self.d, "ordner", None)
         d.werkzeuge.fuehrung.gewollt = ""
+        d.werkzeuge.selber_vorbei()
         self._eben = ""
         if getattr(d, "ablaeufe", None) is not None:
             d.ablaeufe.hinweis = ""
         if o is not None:
             o.vorab, o.hinweis = "", ""
             o.ruht = self.unterlagen.von_selbst
+            o.weiter, o.gefragt, self._dazu = self._dazu, False, False
 
     def aufraeumen(self) -> None:
         """Aus der Tastenschleife: Lange nichts mehr dazu gefragt, dann legt die Figur die Mappe weg."""
@@ -352,15 +388,14 @@ class OhneModi:
         frage = T("merken.frage")
 
         def ja(mit_taste: bool) -> None:
-            if d.beschaeftigt():
-                d.alltag.angebot = (time.monotonic(), angebot, "", "immer")
+            if d.beschaeftigt():  # er war mit etwas Neuem schneller: danach
                 d.antwort(T("merken.gleich"))
+                d._danach = [*d._danach, Danach(frage, ja, frage=frage)]
                 return
             d.auftrag(merkauftrag("", getan, text), kurz=T("merken.verlauf"), darf_ablauf=True)
         angebot = Danach(frage, ja)
         d.protokoll.schreibe("merken_angeboten", schritte=len(getan))
-        d.alltag.angebot = (time.monotonic(), angebot, "", "immer")  # Dazulernen braucht die Taste wie immer (weiche.nur_mit_taste)
-        d._sag_danach(f"{frage} {T('angebot.halten')}")
+        d.alltag._biete(angebot, frage, stufe="immer", sagt=d._sag_danach)  # Dazulernen geht nur, wenn es sicher von ihm kommt (weiche.nur_mit_taste)
 
     def welcher(self, namen: list[str], text: str) -> None:
         """Zwei gelernte Abläufe passen gleich gut."""

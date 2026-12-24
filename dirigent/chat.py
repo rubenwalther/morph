@@ -97,9 +97,9 @@ class Chat:
         elif was == "stand":
             self._antworte(T("chat.stand", titel=self.sitzung.titel) if self.sitzung is not None else T("chat.war_aus"))
         elif was == "an" and self.d.weg != "abo":
-            self._antworte(T("chat.braucht_abo"))
+            self.d.alltag._biete("Schalte auf Abo", T("chat.braucht_abo"))
         elif was in ("sag", "frag") and not rest[0]:
-            self._antworte(T("chat.was"))
+            self.d.frag(T("chat.was"))
         else:
             self._wahl += was == "an"
             self._faden(self._liste_sagen if was == "liste" else self._an if was == "an" else self._sagen, *((was,) if was in ("sag", "frag") else ()), *rest)
@@ -183,14 +183,19 @@ class Chat:
         s = None if t in KEINER else antwort_auf_frage(t, liste)
         if s is None and t not in KEINER:
             return False
-        if not mit_taste:
-            self.d.antwort(T("nur_taste.chat", weck=self.d.weckname()))
+
+        def nimm(taste: bool = True) -> None:
+            self._frage = None
+            self._faden(danach[0], s, *danach[1:])
+        if s is not None and not mit_taste:  # wer mitliest, entscheidet nur er: ein Klick
+            from .ohnemodi import Danach
+            self.d.alltag._biete(Danach("", nimm, echte=True), T("soll.chat", titel=s.titel), stufe="immer", sagt=self._antworte)
             return True
         self._frage = None
         if s is None:
             self.d.blase(T("chat.keiner_gewaehlt"))
         else:
-            self._faden(danach[0], s, *danach[1:])
+            nimm()
         return True
 
     def _antworte(self, satz: str) -> None:
@@ -275,7 +280,7 @@ class Chat:
         if not (liste := self._sitzungen(*da)):
             self._antworte(T("chat.keiner"))
         elif not (treffer := self._suche(wort, liste)):
-            self._antworte(T("chat.unbekannt", name=kurz(wort, 40)))
+            self.d.alltag._biete("Welche Chats sind offen?", T("chat.unbekannt", name=kurz(wort, 40)), sagt=self._antworte)
         elif len(treffer) > 1:
             self._fragen(treffer, self._verbinde, danach)
         else:
@@ -286,7 +291,7 @@ class Chat:
             return
         hirn = self.d.wege.get("abo")
         if self.d.weg != "abo" or hirn is None:  # inzwischen umgeschaltet
-            self._antworte(T("chat.braucht_abo"))
+            self.d.alltag._biete("Schalte auf Abo", T("chat.braucht_abo"))
             return
         self.sitzung = s
         hirn.verbinde(s)
@@ -314,8 +319,10 @@ class Chat:
             self._fragen(treffer, self._sende, was, nachricht)
         elif treffer:
             self._sende(treffer[0], was, nachricht)
+        elif wort and offen:
+            self.d.alltag._biete("Welche Chats sind offen?", T("chat.unbekannt", name=kurz(wort, 40)), sagt=self._antworte)
         else:
-            self._antworte(T("chat.unbekannt", name=kurz(wort, 40)) if wort and offen else T("chat.keiner_offen"))
+            self._antworte(T("chat.keiner_offen"))
 
     def _sende(self, s: Sitzung, was: str, nachricht: str) -> None:
         from .verbinden import sag_dem_chat
@@ -401,6 +408,12 @@ class Chat:
             datei.unlink(missing_ok=True)
         except OSError:  # Windows: Eine Brücke liest sie gerade; was darin steht, gilt ohnehin nicht mehr
             pass
+
+    def neu_stellen(self) -> None:
+        """[verbinden] an wurde umgestellt, während er läuft."""
+        self.ende()
+        self.dienst = self.tor = None
+        self.dienst_start()
 
     def ende(self) -> None:
         """Beim Beenden: nichts wartet mehr, der Dienst ist zu, die Datei mit dem Token weg."""

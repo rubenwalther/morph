@@ -526,7 +526,7 @@ def test_bei_stummer_stimme_sagt_er_warum(mit):
     d = mit(THORSTEN, KERSTIN)
     d.mund.stumm = True
     d.satz("Lass mich andere Stimmen hören", True)
-    assert "«Stimme an»" in blasen(d) and not stimmen.fuer(d).liste
+    assert "Meine Stimme ist gerade aus. Soll ich sie einschalten?" in blasen(d) and not stimmen.fuer(d).liste and d.alltag.angebot[1] == "Stimme an"
 
 
 def test_welche_stimme_und_ein_unbekannter_name(mit):

@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-Most settings can be changed by voice or in the tray menu. Everything else is in `einstellungen.toml` in the program folder. Restart Morph after editing it.
+Most settings can be changed by voice or in the app window. Everything else is in `einstellungen.toml` in the program folder. Restart Morph after editing it.
 
 ## Names
 
@@ -10,7 +10,7 @@ Morph is the name of the project. "Dirigent" (German for "conductor") was the wo
 
 | Name | What it is |
 |---|---|
-| Morph | the project, the figure and the wake word |
+| Morph | the project, the figure and the wake word, unless you [give it another name](usage.md#names) |
 | "Morph" | the desktop shortcut and the tray app |
 | `morph` | the command, as in `uv run morph start`; the earlier name `dirigent` works, too |
 | `dirigent` | the Python package, and the name your keys have in the Windows Credential Manager |
@@ -24,7 +24,8 @@ API keys are in none of these files. They are in the Windows Credential Manager.
 ## Changing a setting
 
 - By voice, for example "Use Opus" or "Video mode on" ([all commands](usage.md)). Morph writes the new value into `einstellungen.toml` itself.
-- In the file: the section names and comments are German, the tables below explain every key.
+- With the mouse: in the app window, under Settings ([the app](usage.md#tray-app)). Every change there applies at once, or it says why not.
+- In the file: a few technical settings are only here. The section names and comments are German, the tables below explain every key.
 - The program cannot change `regeln.toml`. You can, for example to add your bank.
 - Updating with the install line never overwrites either file.
 
@@ -66,14 +67,24 @@ They apply to the API, not to Claude Code ([details](claude.md#costs)). The dail
 | `sprechen` | `"rshift"` | push-to-talk; choose another one with `uv run morph hotkey` |
 | `stopp` | `"pause"` | emergency stop; Esc twice always works too |
 
+## `[nutzer]`: you
+
+| Key | Default | Meaning |
+|---|---|---|
+| `name` | `""` | what it calls you; "Call me Alex" changes this line |
+| `anrede` | `"sie"` | how formal its German is: `"sie"` or `"du"` ("Sag du zu mir"). English stays the same |
+
 ## `[ohr]`: listening
 
 | Key | Default | Meaning |
 |---|---|---|
+| `name` | `""` | the name you gave it and what it listens for; "Call yourself Nova" changes this line. Empty: the first of the wake words |
+| `name_vorher` | `""` | written by Morph: what it still listens for until it has recognized the new name once |
+| `name_klingt` | `""` | written by Morph: other spellings of the name that the recognition has produced |
 | `sprache` | `"en"` | `"en"` English or `"de"` German, for everything it says and shows |
 | `immer_zuhoeren` | `true` | listens for the wake word; `false` uses only the key |
 | `modus` | `"morph"` | `"morph"`: only sentences with the wake word; `"immer"`: every sentence is a task |
-| `weckwoerter` | `["morph", "dirigent"]` | the wake words, in lower case |
+| `weckwoerter` | `["morph", "dirigent"]` | the wake words while `name` is empty, in lower case |
 | `woerter` | `""` | names the recognition should know, separated by commas |
 | `modell` | `"large-v3-turbo"` | speech model on an NVIDIA GPU |
 | `modell_cpu` | `"small"` | speech model without an NVIDIA GPU |
@@ -102,6 +113,7 @@ More: [Voices and languages](voices-and-languages.md).
 | `warten_s` | `120` | how long a draft waits for you, in seconds |
 | `bedenkzeit_s` | `5` | how long you can still cancel after "send it" in long tasks, "always listen" and connected chats; everywhere else it goes ahead at once |
 | `countdown_s` | `3` | length of the countdown; two seconds more with Haiku. What you asked for yourself always takes one second |
+| `karten` | `"immer"` | when a card comes: `"immer"` (always) or `"wichtig"` ("Cards only for important things", also in the menu, in the settings and as "Stop asking" on the card itself). With `"wichtig"`, what can be undone and affects nobody else runs without a card, and a sentence with "Morph" in front counts like one with the key held, while nothing on the PC is talking ([what counts as important](safety.md#cards-only-for-important-things)) |
 | `countdown_nur_mit_taste` | `true` | countdown only for tasks with the push-to-talk key or typed ones; `false` also lets tasks with the wake word count down, only with Opus |
 | `ja_ohne_taste` | `false` | `true`: "Morph, do it anyway" approves a waiting card without the key, while only music or nothing plays on the PC ([what remains risky](safety.md#approving-without-the-key)) |
 | `einstellungen_nur_mit_taste` | `true` | changing settings and closing windows by voice needs the push-to-talk key |
@@ -177,6 +189,8 @@ While it is `false`, Morph does not open anything for other programs. Connecting
 | `video_stumm` | `true` | no voice in video mode |
 | `video_untertitel` | `true` | shows what you said as a caption in video mode |
 | `aussehen` | `"dunkel"` | how the board, the notes and the cards look: `"dunkel"` (dark), `"hell"` (light) or `"klassisch"` (the handwritten board from before, everything else dark) |
+| `schrift` | `1.0` | text size on the card, the speech bubble, the notes and in the app window: `1.0`, `1.15` or `1.3`; "Bigger text" |
+| `figur` | `1.0` | how large the figure and its buttons are: `0.8`, `1.0`, `1.25` or `1.5`; "Make yourself bigger" |
 | `zeiger` | `true` | While Morph moves the mouse, a thin skin of its liquid lies around the pointer; it is gone as soon as you take over. `false`: never |
 
 More: [Video mode](video-mode.md).
@@ -185,7 +199,7 @@ More: [Video mode](video-mode.md).
 
 | Key | Default | Meaning |
 |---|---|---|
-| `bildschirm` | `"maus"` | `"maus"` (the screen under the mouse), `"links"` (left), `"rechts"` (right), `"haupt"` (main) or a number, counted from 0 |
+| `bildschirm` | `"maus"` | `"maus"` (the screen under the mouse), `"links"` (left), `"rechts"` (right), `"oben"` (top), `"unten"` (bottom), `"mitte"` (middle), two of them for a corner (`"links oben"`), `"haupt"` (main) or a number, counted from 0 |
 
 ## `[seiten]`: your sites
 

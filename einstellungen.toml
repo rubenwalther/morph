@@ -25,10 +25,17 @@ je_monat = 40.00
 sprechen = "rshift"               # halten und sprechen (rechte Umschalttaste); neu wählen: uv run morph taste
 stopp = "pause"                   # Notstopp; zweimal Esc geht auch
 
+[nutzer]                          # wie er Sie anspricht; "Nenn mich ..." / "Call me ...", "Sag du zu mir", oder "Richte dich neu ein" / "Set yourself up again"
+name = ""                         # leer: ohne Namen
+anrede = "sie"                    # "sie" oder "du", nur auf Deutsch
+
 [ohr]
+name = ""                         # wie er heisst und worauf er hört ("Nenn dich Nova" / "Call yourself Nova"); leer: das erste der weckwoerter
+name_vorher = ""                  # schreibt er selbst: Darauf hört er noch, bis er den neuen Namen einmal erkannt hat
+name_klingt = ""                  # schreibt er selbst: wie die Spracherkennung den Namen auch schon geschrieben hat
 immer_zuhoeren = true             # hört auf das Weckwort ("Morph, ..."). Die Erkennung läuft auf dem PC
 modus = "morph"                   # "morph": nur Sätze mit Weckwort; "immer": jeder Satz ist ein Auftrag ("Hör immer zu" / "Nur noch auf das Weckwort")
-weckwoerter = ["morph", "dirigent"]   # klein geschrieben; jedes davon weckt ihn ("Dirigent, ...", der frühere Name, geht also auch)
+weckwoerter = ["morph", "dirigent"]   # solange name leer ist; klein geschrieben; jedes davon weckt ihn ("Dirigent, ...", der frühere Name, geht also auch)
 woerter = ""                      # Namen, die die Erkennung kennen soll, mit Komma getrennt; leer: eine kurze Vorgabe
 modell = "large-v3-turbo"         # auf der Grafikkarte
 modell_cpu = "small"              # ohne Grafikkarte; "large-v3-turbo" versteht besser, ist aber langsamer
@@ -54,6 +61,8 @@ tempo = "1.0"                     # wie schnell er spricht, 0.65 bis 1.6, in Anf
 warten_s = 120                    # so lange gilt ein Entwurf
 bedenkzeit_s = 5                  # so lange können Sie nach "abschicken" noch abbrechen, wo Sie vielleicht nicht zusehen (langer Auftrag, "Hör immer zu", Chat); sonst geht es gleich los
 countdown_s = 3                   # so lange zählt die Karte sichtbar herunter und führt dann aus (Haiku 2 s länger; was Sie selbst verlangt haben, 1 s)
+karten = "immer"                  # "immer" oder "wichtig" ("Karten nur bei Wichtigem", auch im Menü der App und als Knopf auf der Karte). Bei "wichtig" läuft ohne Karte, was sich zurücknehmen
+                                  # lässt und niemand anderen betrifft, und ein Satz mit "Morph" davor zählt wie mit gehaltener Sprechtaste, solange am PC nichts redet (docs/safety.md)
 countdown_nur_mit_taste = true    # Countdown nur für Aufträge mit gehaltener Sprechtaste oder getippt; über das Weckwort (das auch
                                   # ein Video sagen kann) wartet die Karte auf Ihr "abschicken". false: Countdown auch über das Weckwort.
                                   # Löschen, Terminals, Programme starten, Adressen mit Zusätzen und Text nach aussen, den Sie noch
@@ -98,10 +107,12 @@ videomodus = false                # true: Bildschirmaufnahmen (OBS, Game Bar) ze
 video_stumm = true                # im Videomodus keine Stimme, die Sprechblase zeigt den Text; false: er spricht auch im Video
 video_untertitel = true           # im Videomodus unten zeigen, was Sie gesagt haben (viele sehen Videos ohne Ton)
 aussehen = "dunkel"               # Tafel, Merkzettel und Karte: "dunkel", "hell" oder "klassisch" (die Tafel wie von Hand, sonst dunkel); "Mach die Tafel hell"
+schrift = 1.0                     # Schriftgrösse auf Karte, Sprechblase, Zettel und in der App: 1.0, 1.15 oder 1.3; "Grössere Schrift"
+figur = 1.0                       # Grösse der Figur samt ihren Knöpfen: 0.8, 1.0, 1.25 oder 1.5; "Mach dich grösser"
 zeiger = true                     # solange er die Maus führt, liegt eine dünne Haut aus seiner Masse um den Zeiger; greifen Sie zu, ist sie weg. false: nie
 
 [augen]                           # which screen it works on
-bildschirm = "maus"               # "maus" (under the mouse), "links", "rechts", "haupt" or a number; "Work on the left screen"
+bildschirm = "maus"               # "maus" (under the mouse), "links", "rechts", "oben" (top), "unten" (bottom), "haupt" or a number; "Work on the left screen"
 
 [seiten]                          # "öffne ..." für Webseiten
 youtube = "https://www.youtube.com/"

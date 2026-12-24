@@ -72,6 +72,7 @@ ABFRAGE = {"rctrl": 0xA3, "lctrl": 0xA2, "ralt": 0xA5, "rshift": 0xA1, "insert":
            "capslock": 20, "esc": 27, **{f"f{i}": 111 + i for i in range(1, 25)}}
 # Als Sprechtaste geeignet: nichts, was Claude selbst drücken kann (lctrl, lshift) oder was etwas umschaltet (capslock).
 SPRECHTASTEN = ("rshift", "rctrl", "ralt", "insert", "scrolllock", "pause", *(f"f{i}" for i in range(1, 25)))
+SCHREIBT_MIT = ("rshift", "rctrl", "ralt")  # diese hält man auch beim Schreiben: Grossbuchstaben, Kürzel, "@"
 NAMEN = {"rshift": "rechte Umschalttaste", "rctrl": "rechte Strg-Taste", "ralt": "Alt Gr", "insert": "Einfg",
          "scrolllock": "Rollen", "pause": "Pause"}
 ERWEITERT = {33, 34, 35, 36, 37, 38, 39, 40, 44, 45, 46, 91, 93}
@@ -273,6 +274,8 @@ if IST_WINDOWS:
         (user32, "CallNextHookEx", C.c_ssize_t, [H, C.c_int, C.c_size_t, C.c_ssize_t]),
         (user32, "GetMessageW", C.c_int, [C.POINTER(MSG), H, C.c_uint, C.c_uint]),
         (user32, "PostThreadMessageW", C.c_int, [DWORD, C.c_uint, C.c_size_t, C.c_ssize_t]), (kernel32, "SetConsoleTitleW", C.c_int, [C.c_wchar_p]), (user32, "VkKeyScanW", C.c_short, [C.c_wchar]),
+        (user32, "VkKeyScanExW", C.c_short, [C.c_wchar, H]), (user32, "GetKeyboardLayout", H, [DWORD]), (user32, "GetKeyState", C.c_short, [C.c_int]), (user32, "GetClassNameW", C.c_int, [H, C.c_wchar_p, C.c_int]),
+        (user32, "ToUnicodeEx", C.c_int, [C.c_uint, C.c_uint, C.POINTER(C.c_ubyte), C.c_wchar_p, C.c_int, C.c_uint, H]),
         (kernel32, "OpenProcess", H, [DWORD, C.c_int, DWORD]), (kernel32, "CloseHandle", C.c_int, [H]),
         (kernel32, "QueryFullProcessImageNameW", C.c_int, [H, DWORD, C.c_wchar_p, C.POINTER(DWORD)]),
         (dwmapi, "DwmGetWindowAttribute", C.c_long, [H, DWORD, C.c_void_p, DWORD]), (shell32, "IsUserAnAdmin", C.c_int, []),
@@ -362,6 +365,12 @@ def programmpfad(hwnd) -> str:
 def titel_von(hwnd) -> str:
     puffer = C.create_unicode_buffer(512)
     user32.GetWindowTextW(hwnd, puffer, 512)
+    return puffer.value
+
+
+def fensterklasse(hwnd) -> str:
+    puffer = C.create_unicode_buffer(128)
+    user32.GetClassNameW(hwnd, puffer, 128)
     return puffer.value
 
 
@@ -618,6 +627,57 @@ def zeichen_folge(text: str) -> list[INPUT]:
     return aus
 
 
+# -- Tippen in der klassischen Konsole (conhost.exe) ---------------------------------------------------------------------------------
+# "Prüf dich" auf dem PC des Nutzers (Windows 11, Build 26300, 23.12.2026): Im eigenen Konsolenfenster kam «Get-Date» nicht an, ein einzelnes Zeichen auch nicht, eine echte Taste schon. Ein Zeichen schickt
+# SendInput ohne Taste (KEYEVENTF_UNICODE); Windows macht daraus die Taste VK_PACKET, und erst das Programm macht daraus wieder ein Zeichen. Alle anderen Fenster tun das, diese Konsole offenbar
+# nicht. Darum tippt er dort wie eine Hand: mit den Tasten der eingestellten Belegung. Gibt es ein Zeichen darauf nicht, geht der ganze Text als fertige Zeichen an das Fenster (WM_CHAR), so
+# wie Windows sie der Konsole auch nach einer echten Taste schickt. Nie gemischt: Nachrichten überholen Tasten
+KONSOLE = "ConsoleWindowClass"
+WM_CHAR = 0x0102
+UMSCHALT, STRG, ALT, FEST, LEER = 16, 17, 18, 20, 32
+
+
+def klassische_konsole(hwnd) -> bool:
+    """Das alte Konsolenfenster, nicht das Windows Terminal."""
+    return bool(hwnd) and fensterklasse(hwnd) == KONSOLE
+
+
+def belegung(hwnd) -> int:
+    """Die Tastaturbelegung, die in diesem Fenster gilt. Ein Konsolenfenster nennt manchmal keine: dann die eigene, das ist die gewöhnliche des Nutzers."""
+    return user32.GetKeyboardLayout(user32.GetWindowThreadProcessId(hwnd, None)) or user32.GetKeyboardLayout(0)
+
+
+def tasten_folge(text: str, layout) -> list[list[INPUT]] | None:
+    """Text als echte Tasten, je Zeichen eine Gruppe. None: Eines davon gibt es auf dieser Tastatur nicht, oder die Feststelltaste ist an (dann käme alles verkehrt)."""
+    if user32.GetKeyState(FEST) & 1:
+        return None
+    aus = []
+    for z in text.replace("\r\n", "\n").replace("\r", "\n"):
+        if z in "\n\t":
+            vk = 13 if z == "\n" else 9
+            aus.append([_taste(vk), _taste(vk, True)])
+            continue
+        if ord(z) > 0xFFFF or (r := user32.VkKeyScanExW(z, layout)) == -1 or (r >> 8) & 0xF8:
+            return None
+        vk, dazu = r & 0xFF, [c for bit, c in ((1, UMSCHALT), (2, STRG), (4, ALT)) if (r >> 8) & bit]  # @ auf der Schweizer Tastatur ist AltGr+2, also Strg und Alt
+        unten, puffer = (C.c_ubyte * 256)(), C.create_unicode_buffer(8)
+        for c in (*dazu, vk):
+            unten[c] = 0x80
+        n = user32.ToUnicodeEx(vk, _scan(vk), unten, puffer, 8, 4, layout)  # 4: ohne die Tastatur zu verstellen. Unter 0: eine tote Taste (^, `, ~), die auf das nächste Zeichen wartet
+        if puffer.value[:1] != z or n > 1:
+            return None
+        aus.append([_taste(c) for c in dazu] + [_taste(vk), _taste(vk, True)] + [_taste(c, True) for c in reversed(dazu)] + ([_taste(LEER), _taste(LEER, True)] if n < 0 else []))
+    return aus
+
+
+def sende_zeichen(hwnd, text: str) -> None:
+    """Fertige Zeichen an ein Konsolenfenster, ohne Tastatur."""
+    roh = text.replace("\r\n", "\n").replace("\n", "\r").encode("utf-16-le")
+    for i in range(0, len(roh), 2):
+        if not user32.PostMessageW(hwnd, WM_CHAR, int.from_bytes(roh[i:i + 2], "little"), 1):
+            raise OSError("Windows hat die Eingabe nicht angenommen (läuft das Fenster als Administrator?)")
+
+
 def maus_absolut(x: int, y: int, flaeche: tuple[int, int, int, int]) -> tuple[int, int]:
     """Echte Pixel zu 0..65535 über alle Monitore (links, oben, breite, hoehe)."""
     l, o, b, h = flaeche
@@ -754,11 +814,30 @@ class Hand:
         _sende([_maus(flagge, daten=schritt)] * menge)
 
     def tippe(self, text: str, halt) -> None:
+        if klassische_konsole(vorn := user32.GetForegroundWindow()):
+            return self._in_konsole(vorn, text, halt)
         folge = zeichen_folge(text)
         for i in range(0, len(folge), 40):
             halt()
             _sende(folge[i:i + 40])
             time.sleep(0.004)
+
+    def _in_konsole(self, hwnd, text: str, halt) -> None:
+        """Angehalten wird nur zwischen zwei Zeichen: Sonst bliebe die Umschalttaste unten."""
+        gruppen, stueck = tasten_folge(text, belegung(hwnd)), []
+        if gruppen is None:
+            for i in range(0, len(text), 20):
+                halt()
+                sende_zeichen(hwnd, text[i:i + 20])
+                time.sleep(0.004)
+            return
+        for n, g in enumerate(gruppen, 1):
+            stueck += g
+            if len(stueck) >= 40 or n == len(gruppen):
+                halt()
+                _sende(stueck)
+                stueck = []
+                time.sleep(0.004)
 
     def taste(self, kombi: str, mal: int = 1) -> None:
         folgen = zerlege(kombi, self.verboten)

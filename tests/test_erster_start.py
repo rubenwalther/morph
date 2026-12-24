@@ -2,6 +2,7 @@
 eingerichtet, wenn sie antworten, Dialogfehler stehen sofort da, gesperrtes Mikrofon und Administrator sagen verständlich, was zu tun
 ist, der Download des Sprachmodells kündigt sich an, die Verknüpfung zeigt nie ins Leere."""
 import http.server
+import io
 import json
 import sys
 import threading
@@ -206,6 +207,7 @@ def test_gesperrtes_mikrofon_sagt_was_zu_tun_ist(monkeypatch):
     def start(self):
         raise PortAudioError("Unanticipated host error [PaErrorCode -9999]")
     monkeypatch.setattr(ohr.Ohr, "start", start)
+    monkeypatch.setattr(haupt.sys, "stdin", io.StringIO())
     texte.setze("en")
     with pytest.raises(SystemExit) as e:
         d.los()

@@ -17,6 +17,7 @@ from dirigent import konfig  # noqa: E402
 from dirigent.lokal import SCHEMA, LokalHirn, kleines_bild, lies_json  # noqa: E402
 from dirigent.pfoertner import Lage  # noqa: E402
 from dirigent.protokoll import Protokoll  # noqa: E402
+from dirigent.uia import Element  # noqa: E402
 from dirigent.werkzeuge import Werkzeuge  # noqa: E402
 
 K = konfig.lies()
@@ -82,7 +83,7 @@ def schritte_text(o, i):
 
 def test_ganzer_ablauf():
     w, k = bau()
-    w.haende.el = [N(typ="button", name="Suchen", x=200, y=200), N(typ="edit", name="Suchfeld", x=300, y=300)]
+    w.haende.el = [Element("button", "Suchen", 200, 200), Element("edit", "Suchfeld", 300, 300)]
     w.haende.unter[(300, 300)] = Lage("spotify.exe", "Spotify", "Suchfeld", "edit")
     o = FalschesOllama(aktion("oeffne", "Spotify"), aktion("klick_element", nummer=1), aktion("tippen", "Jazz"),
                        aktion("fertig", "Jazz ist gesucht."))
@@ -115,7 +116,7 @@ def test_passwortfeld_gesperrt():
 
 def test_senden_zeigt_karte_und_ohne_ja_passiert_nichts():
     w, k = bau(ja=False)
-    w.haende.el = [N(typ="button", name="Senden", x=200, y=200)]
+    w.haende.el = [Element("button", "Senden", 200, 200)]
     w.haende.unter[(200, 200)] = Lage("chrome.exe", "Gmail", "Senden", "button")
     o = FalschesOllama(aktion("klick_element", nummer=0), aktion("fertig", "Nicht gesendet."))
     e = hirn(o, w, k).auftrag("Schick die Mail")

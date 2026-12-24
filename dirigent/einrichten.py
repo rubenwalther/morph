@@ -52,8 +52,9 @@ def tresor_loeschen(name: str) -> bool:
 
 
 def weg_merken(weg: str, wurzel: Path | None = None) -> None:
-    """[gehirn] weg in einstellungen.toml (Kommentare bleiben)."""
-    konfigmodul.merke((wurzel or konfigmodul.WURZEL) / "einstellungen.toml", "gehirn", "weg", weg)
+    """[gehirn] weg in einstellungen.toml (Kommentare bleiben). OSError, wenn es nicht geht: Dann ist nichts eingerichtet, und niemand soll "fertig" sagen."""
+    if not konfigmodul.merke((wurzel or konfigmodul.WURZEL) / "einstellungen.toml", "gehirn", "weg", weg):
+        raise OSError("einstellungen.toml liess sich nicht ändern")
 
 
 def interaktiv() -> bool:
@@ -251,8 +252,10 @@ def ablauf(ui, grund: str | None, setzen=tresor_setzen, claude=None, merken=weg_
     weitergeht ("api", "abo", "lokal"), oder None: nichts eingerichtet, nicht starten."""
     if grund in ("api", "abo", "zweit"):
         ui.sage(grund_text(grund))
+    if claude is None:
+        from .abo import finde_claude as claude
     for _ in range(5):
-        wahl = ui.waehle(T("kon.ein.frage"), [T("kon.ein.1"), T("kon.ein.2"), T("kon.ein.3")])
+        wahl = ui.waehle(T("kon.ein.frage"), [T("kon.ein.1"), T("kon.ein.2") + (T("kon.ein.2_da") if claude() else ""), T("kon.ein.3")])
         weg = WAHL.get(wahl or "")
         if weg is None:
             break

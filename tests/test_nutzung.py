@@ -1,0 +1,459 @@
+"""Ein gewöhnlicher Tag in seinen Worten, durch den ganzen Weg eines Satzes: wie man anhält, zustimmt, nachfragt, sich vorstellt und ungeduldig wird. Aus der Gegenprüfung von 9.1
+am 23.12.2026; jeder Satz hier tat vorher etwas anderes, als er heisst."""
+import copy
+import queue
+import sys
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace as N
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import attrappen as at  # noqa: E402
+import test_ja as tj  # noqa: E402
+import test_marken as tm  # noqa: E402
+from dirigent import bewegung, interview, namen, weiche, windows  # noqa: E402
+from dirigent.bedienung import Bedienung  # noqa: E402
+from dirigent.freigabe import Freigabe  # noqa: E402
+from dirigent.machselber import mach_selber  # noqa: E402
+from dirigent.protokoll import Protokoll  # noqa: E402
+from dirigent.weiche import ohne_weckwort, verstehe  # noqa: E402
+from test_alltag import bau, blasen, fertig, waehrend  # noqa: E402,F401
+from test_kennenlernen import bis, los, schritt  # noqa: E402,F401
+from test_laufen import TRIEBWERK  # noqa: E402
+
+
+# -- 1. Er schreibt, während eine Karte wartet: Seine Sprechtaste ist die rechte Umschalttaste ------------------------------------------------------------
+GROSS = ((0.3, 0.09), (0.55, 0.09))  # "WG": zweimal kurz die Umschalttaste
+
+
+def karte_waehrend_er_schreibt(monkeypatch, umschalt=(), buchstaben=(), escape=None, feld_bis=0.0):
+    """Eine wartende Karte zum Senden. Jeder Druck: (Sekunde, wie lange). feld_bis: So lange ist das Eingabefeld offen. Echte Karte, echte Sprechtaste, und was Windows über die
+    Tasten sagt, zählt wie im Hauptprogramm haften.Fensterwelt."""
+    start = time.monotonic()
+    t = lambda: time.monotonic() - start  # noqa: E731
+    unten = lambda druecke: any(ab <= t() < ab + lang for ab, lang in druecke)  # noqa: E731
+    welt, u = tm.fensterwelt(monkeypatch)
+    vorher = [frozenset()]
+
+    def tasten():
+        jetzt = frozenset(({0xA1, 0x10} if unten(umschalt) else set()) | ({0x57} if unten(buchstaben) else set()))
+        if jetzt != vorher[0]:
+            u.tu(unten=jetzt, seither=jetzt - vorher[0])
+            vorher[0] = jetzt
+        return welt.eingaben().tasten
+    bed = Bedienung(N())
+    bed._tippt_seit = time.monotonic() if feld_bis else None
+    f = Freigabe(at.Buehne(), at.Mund(), queue.Queue(), windows.Sprechtaste("rshift", lese=lambda name: unten(umschalt)), threading.Event(), 1.6, 0.1, Protokoll(None),
+                 esc=lambda: escape is not None and escape <= t() < escape + 0.08)
+    f.tippt, f.andere_tasten = lambda: bed.tippt() and t() < feld_bis, tasten
+    return f.frage("Abschicken", "WhatsApp.Root.exe · Mama", "Hoi Mama, ich komme um acht.", leicht=True), f.grund
+
+
+def test_zwei_grosse_buchstaben_sind_kein_ja(monkeypatch):
+    """Der Doppeltipp las nur die Sprechtaste: Wer irgendwo "WG" schrieb, während eine Karte wartete, schickte sie ab. Neben ihr lädt seit 9.1 ein Feld zum Schreiben ein."""
+    buchstaben = [(ab + 0.03, 0.05) for ab, _ in GROSS]
+    assert karte_waehrend_er_schreibt(monkeypatch, GROSS, buchstaben) == (False, "zeit")  # in irgendeinem Fenster
+    assert karte_waehrend_er_schreibt(monkeypatch, GROSS, feld_bis=9) == (False, "zeit")  # im Eingabefeld, auch wenn Windows die Buchstaben nicht meldet
+    assert karte_waehrend_er_schreibt(monkeypatch, GROSS, feld_bis=0.8) == (False, "zeit")  # und nichts davon gilt nach, sobald es zu ist
+    assert karte_waehrend_er_schreibt(monkeypatch, GROSS, [(0.42, 0.05)]) == (False, "zeit")  # "W" klein dazwischen
+
+
+def test_zweimal_tippen_bleibt_ein_ja(monkeypatch):
+    assert karte_waehrend_er_schreibt(monkeypatch, GROSS)[0] is True
+    assert karte_waehrend_er_schreibt(monkeypatch, GROSS, [(0.05, 0.1)])[0] is True  # was er davor schrieb, zählt nicht
+    assert karte_waehrend_er_schreibt(monkeypatch, ((0.3, 0.09), (1.2, 0.09)))[0] is False  # zu weit auseinander
+
+
+def test_escape_schliesst_nur_das_eingabefeld(monkeypatch):
+    """Im Feld heisst Escape "doch nicht schreiben". Es verwarf auch den Entwurf auf der Karte."""
+    assert karte_waehrend_er_schreibt(monkeypatch, escape=0.3, feld_bis=0.5) == (False, "zeit")
+    assert karte_waehrend_er_schreibt(monkeypatch, escape=0.3) == (False, "nein")
+
+
+def test_das_hauptprogramm_sagt_der_karte_was_er_drueckt():
+    haupt = (Path(windows.__file__).parent / "__main__.py").read_text(encoding="utf-8")
+    assert "self.freigabe.tippt = lambda: self.bedienung.tippt()" in haupt and "Haende.welt.eingaben().tasten if k[\"tasten\"][\"sprechen\"] in w.SCHREIBT_MIT else 0" in haupt
+    assert set(windows.SCHREIBT_MIT) < set(windows.SPRECHTASTEN)  # F8 zählte sonst sich selbst als andere Taste
+
+
+# -- 2. Stopp in jeder Lage ------------------------------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def modell(bau):  # noqa: F811
+    def neu(*davor):
+        d = bau()
+        d.werkzeuge.neues_bild()
+        d.werkzeuge._w_zeichne([copy.deepcopy(TRIEBWERK)])
+        for satz in davor:
+            d.satz(satz, True)
+            fertig(d)
+        d.buehne.post.clear()
+        return d
+    return neu
+
+
+@pytest.mark.parametrize("satz", ["Nein, stopp", "Warte mal, stopp", "Oh nein, stopp", "Stopp die Bewegung"])
+def test_stopp_mit_einem_wort_davor_haelt_auch_das_modell(modell, satz):
+    """Der Satz ging an Claude, der "Gut, ich mache nichts weiter" sagte (echtes Opus 5.6), und es lief weiter."""
+    d = modell("Lass es laufen")
+    d.satz(satz, True)
+    fertig(d)
+    assert not d.claude.auftraege
+    assert steht(d)
+
+
+def steht(d): return any((p.get("aendern") or {}).get("lauf") == {"an": False} for p in d.buehne.post if p["art"] == "raum")
+
+
+@pytest.mark.parametrize("satz", ["Stopp", "Halt es an", "Hör auf zu drehen", "Nein, stopp"])
+def test_nach_dreh_es_haelt_stopp_die_runde_an(modell, satz):
+    """"Gestoppt" stand da, und das Modell drehte seine Runde zu Ende (auf der echten Seite noch gut drei Sekunden)."""
+    d = modell("Dreh es")
+    d.satz(satz, True)
+    fertig(d)
+    assert not d.claude.auftraege and steht(d) and "lauf" not in next(f for _, _, f in d.werkzeuge.zeichnungen if f["form"] == "modell")
+    d.buehne.post.clear()
+    d.satz("Halt es an", True)  # jetzt steht es: Gemeint ist etwas anderes
+    fertig(d)
+    assert d.claude.auftraege == ["Halt es an"] and not steht(d)
+
+
+def test_stopp_die_musik_meint_nicht_das_modell(modell):
+    d = modell("Lass es laufen")
+    d.satz("Stopp die Suche im Browser", True)
+    fertig(d)
+    assert d.claude.auftraege == ["Stopp die Suche im Browser"] and not steht(d)
+
+
+def test_die_buehne_haelt_mit_dem_lauf_auch_die_runde_an():  # wie sie ausläuft: tests/test_uhrwerk.py
+    js = (Path(windows.__file__).parent / "web" / "modell.js").read_text(encoding="utf-8")
+    assert "if (d.an === false && !d.nur) steh();" in js and f"RUNDE_MS = {bewegung.RUNDE_S * 1000:g}" in js
+
+
+@pytest.mark.parametrize("satz", ["Stopp, vergiss es", "Stopp, ich mach das selber", "Stopp, lass das", "Stopp, das reicht", "Stopp, hör auf jetzt", "Stopp das Interview"])
+def test_nach_stopp_ist_ruhe(bau, satz):  # noqa: F811
+    """Ab drei Wörtern galt der Satz nach dem Anhalten als neuer Auftrag, auch wenn er nichts verlangt."""
+    d = bau()
+    waehrend(d, satz)
+    assert len(d.claude.auftraege) == 1 and not d.mund.gesagt
+
+
+@pytest.mark.parametrize("satz", ["Stopp, falsche Sitzung", "Stopp, nimm die andere", "Halt, nicht dort", "Okay stopp, das ist der falsche Chat", "Stopp, mach selber", "Stopp, vergiss es, nimm lieber Word", "Stop, wrong chat"])
+def test_nach_stopp_kommt_dran_was_er_dazu_sagt(bau, satz):  # noqa: F811
+    d = bau()
+    waehrend(d, satz)
+    assert len(d.claude.auftraege) == 2 and d.claude.auftraege[1] == satz
+
+
+def test_hielt_ihn_schon_das_mitgeschriebene_an_kommt_der_satz_nicht_nochmals(bau):  # noqa: F811
+    """Bis der ganze Satz erkannt ist, vergeht rund eine Sekunde. Bis dahin war der Auftrag beendet, und "Nein, stopp, vergiss es" ging als neuer an Claude."""
+    d = bau()
+    d.claude.warte = threading.Event()
+    d.satz("Fass die Vorlesung zusammen", True)
+    while not d.claude.auftraege:
+        time.sleep(0.005)
+    d.teilstueck("Nein, stopp", True, False, 7)
+    d.claude.warte.set()
+    fertig(d)
+    d.satz("Nein, stopp, vergiss es", True, nr=7)
+    fertig(d)
+    assert len(d.claude.auftraege) == 1 and [z["ereignis"] for z in d.protokoll.zeilen].count("notstopp") == 1
+
+
+@pytest.mark.parametrize("satz, taste", [("Wie bitte?", True), ("Morph, wie bitte?", False), ("Wie?", True), ("Wie jetzt?", True), ("Wie nochmal?", True)])
+def test_wie_bitte_wischt_die_tafel_nicht(modell, satz, taste):
+    """Er hat nicht verstanden, was dasteht, und fragt nach: weg war es. "bitte" fällt als Füllwort, und "wie" liegt für difflib nahe genug an "wipe"."""
+    d = modell()
+    d.satz(satz, taste)
+    fertig(d)
+    assert [f for _, _, f in d.werkzeuge.zeichnungen if f.get("form") == "modell"] and "Weggewischt" not in blasen(d)
+
+
+@pytest.mark.parametrize("satz, art", [("Zeichnung weiter", "frei"), ("Zeichnungen", "frei"), ("Ausführen", "frei"), ("Teil den Bildschirm", "frei"), ("Share your screen", "frei"), ("Alt", "frei"),
+                                       ("Lese vor", "vorlesen"), ("Wische es weg", "wischen"), ("Mach du das weg", "wischen"), ("Hört auf", "stopp"), ("Aufhörn", "stopp"), ("Stoppt", "stopp"), ("Halte an", "stopp")])
+def test_ein_hoerfehler_ist_nur_was_wort_fuer_wort_aehnlich_ist(satz, art):
+    assert verstehe(satz).art == art
+
+
+@pytest.mark.parametrize("satz", ["Top", "Top!"])
+def test_top_haelt_nichts_an(bau, satz):  # noqa: F811
+    d = bau()
+    waehrend(d, satz)
+    assert "Gestoppt" not in blasen(d) and "Erledigt." in d.mund.gesagt
+
+
+@pytest.mark.kennenlernen
+def test_beim_ueben_gilt_auch_nein_stopp(los):  # noqa: F811
+    """Mit ausgeschalteter Stimme zählt er nur in der Blase."""
+    d = bis(los(), "anhalten")
+    d.mund.an = False
+    d.warte(3)
+    d.satz("Nein, stopp", True)
+    fertig(d)
+    d.warte(1)
+    assert not d.claude.auftraege and d.kennenlernen.phase != "zaehlt"
+
+
+# -- 3. Das Mikrofon mit der Maus aus, und mit der Stimme wieder an ---------------------------------------------------------------------------------------
+@pytest.mark.parametrize("satz", ["Mach das Mikrofon wieder an", "Mikrofon wieder an", "Mikro an", "Schalt das Mikrofon wieder an", "Hör mir wieder zu", "Du kannst wieder zuhören", "Turn the microphone on"])
+def test_mit_der_taste_laesst_sich_das_mikrofon_wieder_einschalten(bau, satz):  # noqa: F811
+    """Der Satz ging an Claude: 15 Sekunden, Windows-Einstellungen auf, und es war immer noch aus."""
+    d = bau()
+    for aus in (lambda: d.bedienung._mikro({}), lambda: (d.satz("Mikrofon aus", True), d.hirn.verlauf.append((time.monotonic(), "Wie spät ist es?", "Drei Uhr.")))):  # mit der Maus, und mit der Stimme gleich nach einem Auftrag
+        aus()
+        assert not d.ohr.zuhoeren.is_set()
+        d.satz(satz, True)
+        fertig(d)
+        assert d.ohr.zuhoeren.is_set() and not d.figur.schlaeft and not d.claude.auftraege
+
+
+def test_hoert_er_schon_zu_ist_das_mikrofon_von_discord_gemeint(bau):  # noqa: F811
+    d = bau()
+    d.satz("Mach das Mikrofon wieder an", True)
+    fertig(d)
+    d.bedienung._mikro({})
+    d.satz("Schalt das Mikrofon in Discord wieder an", True)
+    fertig(d)
+    assert len(d.claude.auftraege) == 2 and not d.ohr.zuhoeren.is_set()  # was er sonst noch sagt, schaltet es nicht ein
+
+
+def test_hoerst_du_mich_mit_ausgeschaltetem_mikrofon(bau):  # noqa: F811
+    d = bau()
+    d.bedienung._mikro({})
+    d.satz("Hörst du mich?", True)
+    assert "nur noch, wenn Sie die rechte Umschalttaste halten" in d.mund.gesagt[-1]
+
+
+@pytest.mark.parametrize("womit", ["maus", "stimme"])
+def test_nach_einem_spiel_im_vollbild_bleibt_es_aus(bau, monkeypatch, womit):  # noqa: F811
+    """Danach hörte es wieder mit, ohne ein Wort dazu, und die Figur schlief dabei weiter."""
+    import dirigent.__main__ as haupt
+    d, spiel, uhr = bau(), iter([True, False]), [100.0]
+    if womit == "maus":
+        d.bedienung._mikro({})
+    else:
+        d.satz("Mikrofon aus", True)
+        fertig(d)
+    assert not d.ohr.zuhoeren.is_set()
+
+    def vollbild():
+        if (s := next(spiel, None)) is None:
+            raise KeyboardInterrupt
+        return s
+    monkeypatch.setattr(haupt, "time", type("Zeit", (), {"monotonic": staticmethod(lambda: uhr[0]), "sleep": staticmethod(lambda s: uhr.__setitem__(0, uhr[0] + 1))}))
+    d.w = type("W", (), {"gedrueckt": staticmethod(lambda n: False), "getippt": staticmethod(lambda n: False), "vollbild_spiel": staticmethod(vollbild)})
+    d.mausweg = type("M", (), {"fertige": lambda s: [], "unten": False, "an": lambda s: None, "aus": lambda s: None})()
+    d.hand = type("H", (), {"blick": lambda s: None})()
+    for name in ("_taste_lange_pruefen", "_rand_pruefen", "_modus_pruefen", "dauert_pruefen", "_mikrofon_pruefen"):
+        setattr(d, name, lambda *a: None)
+    with pytest.raises(KeyboardInterrupt):
+        d._tasten()
+    assert d.figur.schlaeft and not d.ohr.zuhoeren.is_set()
+
+
+# -- 4. Kennenlernen: so antwortet man wirklich -----------------------------------------------------------------------------------------------------------
+@pytest.mark.kennenlernen
+@pytest.mark.parametrize("taste", [True, False])
+@pytest.mark.parametrize("satz", ["Jo", "Ja, machen wir", "Okay, los", "Ich bin bereit", "Hallo", "Öffne den Rechner"])
+def test_auf_den_gruss_gilt_jeder_satz(los, satz, taste):  # noqa: F811
+    """Ohne Taste geschah nichts. Mit Taste fragte Claude "worauf bezieht sich das Ja?" (echtes Opus 5.6), und er begrüsste nochmals von vorn."""
+    d = los()
+    d.warte(1)  # erst dann hört er ohne Taste zu
+    d.satz(satz, taste)
+    fertig(d)
+    d.warte(3)
+    assert schritt(d) == ("name" if taste else "hallo") and not d.claude.auftraege and ("Gehört habe ich das auch so" in d.mund.gesagt[-1]) is not taste
+
+
+@pytest.mark.kennenlernen
+@pytest.mark.parametrize("satz", ["Ja", "Okay", "Gut", "Super", "Das ist gut", "Dunkel ist gut"])
+def test_auf_so_gilt_ein_ja(los, satz):  # noqa: F811
+    """"So? Dann «Weiter», oder ..." Darauf sagt man "Ja"."""
+    d = bis(los(), "aussehen")
+    d.satz("Dunkel", True)
+    d.satz(satz, True)
+    fertig(d)
+    assert schritt(d) == "auftrag" and not d.claude.auftraege
+
+
+@pytest.mark.kennenlernen
+@pytest.mark.parametrize("satz, du", [("Hallo, ich bin Alex", False), ("Du kannst mich Alex nennen", False), ("Alex, und du?", True), ("Alex, wir können Du sagen", True)])
+def test_er_stellt_sich_vor(los, satz, du):  # noqa: F811
+    d = bis(los(), "anrede")
+    d.satz(satz, True)
+    fertig(d)
+    assert namen.nutzer(d.k.werte) == "Alex" and namen.duzt(d.k.werte) is du and not d.claude.auftraege
+
+
+@pytest.mark.kennenlernen
+@pytest.mark.parametrize("satz, name", [("Nova bitte", "Nova"), ("Langweilig", "Morph"), ("Derselbe", "Morph"), ("Normal", "Morph"), ("Standard", "Morph")])
+def test_nicht_jedes_wort_ist_ein_name(los, satz, name):  # noqa: F811
+    """"Nova bitte" lehnte er ab ("Ein einziges Wort bitte. Besser gehen Nova ..."), und wer "Langweilig" sagte, hatte danach einen Helfer namens Langweilig."""
+    d = bis(los(), "name")
+    d.satz(satz, True)
+    fertig(d)
+    assert d.weckname() == name
+
+
+@pytest.mark.kennenlernen
+def test_nochmal_ist_nicht_sein_erster_auftrag(los):  # noqa: F811
+    d = bis(los(), "auftrag")
+    d.satz("Wie bitte?", True)
+    fertig(d)
+    d.warte(3)
+    assert schritt(d) == "auftrag" and not d.claude.auftraege
+
+
+@pytest.mark.kennenlernen
+@pytest.mark.parametrize("satz", ["Später", "Alles überspringen", "Kein Bock", "Nein, später", "Ich kenne dich schon"])
+def test_gleich_am_anfang_ist_auch_das_ganze_zu_ueberspringen(los, satz):  # noqa: F811
+    """Sie gingen als Auftrag an Claude."""
+    d = los()
+    d.satz(satz, True)
+    fertig(d)
+    d.warte(3)
+    assert schritt(d) == "" and not d.claude.auftraege
+
+
+# -- 5. Sätze, die in v9 an Claude gingen und jetzt etwas anderes tun ---------------------------------------------------------------------------------------
+@pytest.mark.parametrize("satz", ["Zeig mir die Einführung", "Öffne die Einführung", "Starte das Setup", "Öffne das Setup", "Mach das Setup", "Stell dich vor", "Introduce yourself"])
+def test_das_meint_nicht_das_kennenlernen(satz):
+    """Die Einführung im Skript, das Setup, das er eben heruntergeladen hat, und "Stell dich vor" vor einem Freund: Alles begann die acht Schritte von vorn."""
+    assert verstehe(satz).art == "frei"
+
+
+@pytest.mark.parametrize("satz", ["Richte dich neu ein", "Kannst du dich neu einrichten?", "Stell dich nochmals vor", "Zeig mir deine Einführung", "Lass uns das Kennenlernen machen", "Set yourself up again"])
+def test_das_meint_das_kennenlernen(satz):
+    assert verstehe(satz).art == "einrichtung"
+
+
+def selber(bau):  # noqa: F811
+    d = bau()
+    d.vorwaermen = lambda: None
+    return d
+
+
+@pytest.mark.parametrize("satz, wert", [("Kannst du mich duzen?", {"anrede": "du"}), ("Können wir uns duzen?", {"anrede": "du"}), ("Kannst du mich Alex nennen?", {"name": "Alex"})])
+def test_gefragt_heisst_getan(bau, satz, wert):  # noqa: F811
+    """Er sagte drei Sätze vor ("Nenn dich Nova", "Nenn mich Alex", "Sag du zu mir") und blieb beim Sie."""
+    d = selber(bau)
+    assert verstehe("Can I call you back?").art == verstehe("Kann ich dich so nennen?").art == "frei"
+    d.satz(satz, True)
+    assert wert.items() <= d.k.werte["nutzer"].items() and not any("«" in t for t in d.mund.gesagt) and not d.claude.auftraege
+
+
+@pytest.mark.parametrize("satz", ["Kann ich dir einen anderen Namen geben?", "Kann ich dich umbenennen?", "Kannst du anders heissen?"])
+def test_umbenennen_fragt_nur_nach_dem_namen(bau, satz):  # noqa: F811
+    for antworten, heisst in (("Nova bitte",), "Nova"), (("Vielleicht Langweilig?", "Nein"), "Morph"), (("Nein",), "Morph"), (("Bleib bei Morph",), "Morph"), (("Ja", "Atlas"), "Atlas"):
+        d = selber(bau)
+        d.satz(satz, True)
+        assert d.mund.gesagt == ["Gern. Wie soll ich heissen?"]
+        for a in antworten:
+            d.satz(a, True)
+            fertig(d)
+        assert d.weckname() == heisst and not d.claude.auftraege, antworten
+
+
+def test_ohne_taste_wird_nicht_jedes_wort_im_zimmer_sein_name(bau):  # noqa: F811
+    d = selber(bau)
+    d.satz("Kann ich dich umbenennen?", True)
+    d.alltag.stimme_fertig()
+    d.satz("Kaffee", False)
+    assert d.weckname() == "Morph"
+    d.satz("Nova", False)
+    assert d.weckname() == "Nova"
+
+
+def test_einstellungen_und_eingabefeld_gehen_auf(bau, monkeypatch):  # noqa: F811
+    """Claude zeichnete eine Tabelle mit Sätzen zum Auswendiglernen und erklärte, wo man zum Tippen klickt."""
+    d, auf = bau(), []
+    monkeypatch.setattr(d.bedienung, "_einstellungen", auf.append)
+    d.satz("Zeig mir mal deine Einstellungen", True)
+    d.satz("Ich kann gerade nicht reden, ich möchte dir lieber tippen", True)
+    assert auf == [{}] and {"art": "tippen"} in d.buehne.post and not d.claude.auftraege
+    for satz in ("Zeig mir die Einstellungen", "Lass mich das tippen", "Ich möchte eine Mail schreiben"):  # die von Windows, und was er selbst tun will
+        assert verstehe(satz).art == "frei"
+
+
+# -- 6. "Frag nicht so viel" ----------------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("satz", ["Frag nicht so viel", "Frag nicht immer so viel"])
+def test_frag_nicht_so_viel_verwirft_keine_karte(satz):
+    """Jedes "so" fiel als Füllwort weg, auch das in "so viel": Der Satz galt als Nein und als Wunsch zum Entwurf. Seit dem 23.12.2026 ist er ein Ja zu dieser Karte (test_karten_wichtig.py)."""
+    ja, _, _, _, f = tj.lauf([(0.1, satz, True)], warten=0.6)
+    assert mach_selber(satz) == "ja" and f.wunsch == "" and ja is True
+
+
+@pytest.mark.parametrize("satz", ["Hör auf zu fragen", "Frag nicht immer"])
+def test_mitten_in_der_arbeit_haelt_er_darauf_keinen_vortrag(bau, satz):  # noqa: F811
+    """Die Weiche machte die Frage "Warum fragst du?" daraus: über 350 Zeichen laut in den laufenden Auftrag hinein, und geändert hat sich nichts."""
+    d, frei = bau(), []
+    d.werkzeuge.hand_frei = lambda an, *brief: frei.append(an)
+    mitten = waehrend(d, satz)
+    assert mach_selber(satz) == "ja" and mitten == [] and True in frei
+    d = bau()  # in Ruhe genügt ein Satz
+    d.satz(satz, True)
+    assert len(d.mund.gesagt) == 1 and len(d.mund.gesagt[0]) < 120 and "nur noch bei Wichtigem" in d.mund.gesagt[0]  # und bietet an, was er wohl will
+
+
+@pytest.mark.parametrize("satz, gilt", [("Ja ja, mach schon", True), ("Ja schick endlich", True), ("Schick endlich ab", True), ("Ja, Morph", True), ("Das machst du", False), ("Passt scho", False), ("Ich hab doch Ja gesagt", False), ("Los jetzt", False)])
+def test_ein_ungeduldiges_ja_verwirft_den_entwurf_nicht(bau, satz, gilt):  # noqa: F811
+    """Er wurde verworfen und als Änderungswunsch an Claude geschickt: Danach kam dieselbe Karte nochmals. Was kein klares Ja ist, bleibt keines; er fragt dann "Soll ich?"."""
+    d, ergebnis = bau(), []
+    faden = threading.Thread(target=lambda: ergebnis.append(d.freigabe.frage("Abschicken", "WhatsApp.exe · Mama", "Hoi", leicht=True)))
+    faden.start()
+    while not d.freigabe.offen or d.freigabe.seit < 0:
+        time.sleep(0.005)
+    time.sleep(0.05)
+    d.satz(satz, True)
+    faden.join(5)
+    assert ergebnis == [gilt] and (gilt or d.freigabe.grund == "zeit" and any("Soll ich" in t for t in d.mund.gesagt[1:]))
+
+
+@pytest.mark.parametrize("satz", ["Ja, aber mach schon Dienstag daraus", "Schick endlich an Tom", "Schon gut", "Doch nicht"])
+def test_wer_etwas_anderes_will_bekommt_kein_ja(satz):
+    ja, _, _, _, f = tj.lauf([(0.1, satz, True)], warten=0.6)
+    assert ja is False and f.grund == "nein"
+
+
+# -- 7. Interview und Name ------------------------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("satz", ["Ich muss kurz überlegen", "Ich muss schnell überlegen", "Lass mich schnell überlegen", "Wart mal", "Wart schnell", "Ich überleg kurz", "Gib mir eine Sekunde", "Ja, also"])
+def test_er_sagt_dass_er_ueberlegt(satz):
+    """Es galt nach 1.6 s als Antwort, und Claude redete ihm in die Pause hinein (echtes Opus 5.6: "Lassen Sie sich ruhig Zeit. Nochmals die Zahlen ...")."""
+    assert interview.denkt_nach(satz)
+
+
+@pytest.mark.parametrize("satz", ["Ja", "Ich muss oft überlegen, was ich sage", "Ich denke nach dem Studium an eine Bank", "Warten kann ich gut", "Also ich mag Zahlen"])
+def test_das_ist_schon_eine_antwort(satz):
+    assert not interview.denkt_nach(satz)
+
+
+def test_wie_bitte_mit_der_taste_wiederholt_die_frage(bau, monkeypatch):  # noqa: F811
+    """Mit Taste hiess "Wie bitte?" wischen (oben), der Satz ging also am Gespräch vorbei und blieb liegen."""
+    from test_interview import bis as warte_bis
+    from test_interview import fragt
+    d = bau()
+    d.ohr.ins_wort, d.ohr.erkennt_taste, d.ohr.redet, d.ohr.satz_laeuft, d.ohr.begonnen = [], threading.Event(), lambda: False, lambda fremd=False: None, {}
+    g = d.werkzeuge.gespraech
+    g.redet = d._antwortet_noch
+    d.claude.antworten = [fragt("Was reizt Sie daran?")]
+    d.satz("Spiel den Interviewer für mein Gespräch bei der Bank", True)
+    warte_bis(lambda: g.wartet)
+    d.satz("Wie bitte?", True)
+    time.sleep(0.4)
+    gesagt = list(d.mund.gesagt)
+    d.notstopp()
+    fertig(d)
+    assert gesagt == ["Was reizt Sie daran?"] * 2
+
+
+@pytest.mark.parametrize("satz", ["Du Morph, was steht da?", "Du, Morph, mach mal Musik an", "Ja Morph, mach das", "Und Morph, wie spät ist es?", "Also Morph, öffne Discord"])
+def test_so_ruft_man_ihn(satz):
+    assert ohne_weckwort(satz, ["morph"]) is not None
+
+
+def test_wer_ueber_ihn_redet_ruft_ihn_nicht():
+    for satz in ("Und Morph hat das gestern gemacht", "Also Morph kann auch Musik", "Ja Morph ist nett", "Du Morph ist komisch"):
+        assert ohne_weckwort(satz, ["morph"]) is None, satz
+    assert ohne_weckwort("Ja, Morph", ["morph"]) == "ja" and not weiche.ja_mit_namen("ja")  # an einer Karte braucht es dafür weiter die Taste

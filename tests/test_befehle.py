@@ -172,6 +172,22 @@ def test_eine_reihe_von_claude_bekommt_eine_einzige_karte():
     assert karten(w) == (2, 0)
 
 
+@pytest.mark.parametrize("mehr", [{"taste": False}, {"fremde": True}])
+def test_auch_ohne_taste_kommt_fuer_die_ganze_reihe_nur_eine_karte(mehr):
+    """Entscheid 10: mehrere Befehle, eine Karte, ein Ja. Ohne Taste fragte bis 9.1 jeder Schritt einzeln. Ohne sein Ja läuft auch hier nichts, nicht einmal, was nur liest."""
+    w = werk("Bring das Projekt auf den neusten Stand", **mehr)
+    reihe = ["git status", "git pull", "uv sync"]
+    w.befehle_freigeben(reihe)
+    lauf(w, *(f"{b}\n" for b in reihe))
+    assert w.haende.gelaufen == reihe and karten(w) == (1, 0)
+    lauf(w, "git status\n")  # stand nicht nochmals darauf
+    assert karten(w) == (2, 0)
+    w = werk("Bring das Projekt auf den neusten Stand", ja=False, **mehr)
+    with pytest.raises(Exception, match="nicht freigegeben"):
+        w.befehle_freigeben(["git status", "git log"])
+    assert w.haende.gelaufen == [] and karten(w) == (1, 0)
+
+
 def test_weicht_er_ab_fragt_er_nur_fuer_das_neue():
     w = werk("Bring das Projekt auf den neusten Stand")
     w.befehle_freigeben(["git pull", "uv sync", "uv run pytest"])

@@ -16,7 +16,7 @@ import attrappen as at  # noqa: E402
 from dirigent import abo, konfig, werkzeuge  # noqa: E402
 from dirigent.mitzeichnen import MODELL_TAKT_S, JsonStrom, Mitzeichner  # noqa: E402
 from dirigent.modelle import Modelle  # noqa: E402
-from dirigent.platz import Fluss  # noqa: E402
+from dirigent.platz import Fluss, innen  # noqa: E402
 from dirigent.tafel import INHALT, bereite  # noqa: E402
 from test_tafel_aendern import LISTE, MERKE, NETZ, da, feld, gesendet  # noqa: E402
 from test_tor import bau as tor  # noqa: E402
@@ -177,11 +177,18 @@ def test_die_erste_form_steht_da_waehrend_claude_noch_schreibt():
     bis(lambda: s.steht() == ["tafel", "netz"])
     s.schreibt('"Wasser"]}')
     bis(lambda: s.steht() == ["tafel", "netz", "liste"])
-    vorher = {n: feld(f) for n, f in da(s.w).items() if n != "tafel"}
+    vorher = {n: feld(f) for n, f in da(s.w).items()}
     s.schreibt()
     e = s.ruft()
     assert s.steht() == ["tafel", "netz", "liste", "kasten"] and not e.get("is_error")  # nichts doppelt
-    assert {n: feld(f) for n, f in da(s.w).items() if n in vorher} == vorher  # und nichts ist gerückt
+    nachher = {n: feld(f) for n, f in da(s.w).items()}
+    assert nachher["tafel"] == vorher["tafel"] and len(gesendet(s.w, "zeichne")) == 3  # die Tafel stand von Anfang an fest, und nichts wurde neu gezeichnet
+    for n in ("ablauf", "zutaten"):  # erst wenn alles dasteht, gleitet es zusammen in die Mitte
+        (l, o, r, u), (l2, o2, r2, u2) = vorher[n], nachher[n]
+        p = gesendet(s.w, "verlege")[-1]["je"][da(s.w)[n]["nr"]]
+        assert abs((r2 - l2) / (r - l) - p[0]) < 0.02 and abs((u2 - o2) / (u - o) - p[0]) < 0.02
+    inhalt = [f for n, f in nachher.items() if n != "tafel"]
+    assert abs(min(f[0] for f in inhalt) + max(f[2] for f in inhalt) - nachher["tafel"][0] - nachher["tafel"][2]) <= 6
     assert text(e).startswith("OK Platz: netz «ablauf»") and "kasten «merke»" in text(e)
     assert all(z[1] >= 299 for z in s.w.zeichnungen) and gesendet(s.w, "wischen") == []
 
@@ -201,21 +208,22 @@ def test_eine_einzige_form_wartet_auf_den_aufruf():
     assert s.steht() == ["tafel", "netz"]
 
 
-def test_die_tafel_waechst_mit_und_traegt_am_schluss_alles():
-    s = Schreiber({"formen": [TAFEL, NETZ, LISTE, MERKE]})
+def test_die_tafel_steht_frueh_fest_und_waechst_nur_gleitend():
+    """Während Claude schreibt, steht sie still. Reicht der Platz nicht, gleitet sie auf die nächste feste Grösse, immer um die Mitte, und trägt am Schluss alles."""
+    s = Schreiber({"formen": [TAFEL, NETZ, LISTE, MERKE, {**LISTE, "name": "l2", "text": "Mehr"}, {**NETZ, "name": "n2", "text": "Nochmals"}]})
     s.schreibt(', {"form": "liste"')
     bis(lambda: len(s.formen()) == 2)
-    schmal = feld(da(s.w)["tafel"])
+    zuerst = da(s.w)["tafel"]
     s.schreibt().ruft()
-    t = feld(da(s.w)["tafel"])
-    assert t[:2] == schmal[:2] and (t[2], t[3]) != schmal[2:]
-    bretter = gesendet(s.w, "brett")
-    assert bretter and bretter[-1]["nr"] == da(s.w)["tafel"]["nr"]
-    a = s.w.abbild
-    assert (bretter[-1]["x2"], bretter[-1]["y2"]) == a.zum_schirm(t[2], t[3])
+    t = da(s.w)["tafel"]
+    assert (zuerst["groesse"], t["groesse"]) == ("mittel", "gross")
+    for q in (zuerst, t):
+        assert abs((q["x"] + q["x2"]) / 2 - s.w.abbild.bild_breite / 2) <= 1
+    felder = [tuple(p["k"]) for p in gesendet(s.w, "verlege")]
+    assert felder and len(set(felder)) == 1 and felder[0][2:] == s.w.abbild.zum_schirm(t["x2"], t["y2"]) and not any(p.get("eile") for p in gesendet(s.w, "verlege"))
     for n, f in da(s.w).items():
         if n != "tafel":
-            assert t[0] < f["x"] and t[1] < f["y"] and f["x2"] < t[2] and f["y2"] < t[3]
+            assert t["x"] < f["x"] and t["y"] < f["y"] and f["x2"] < t["x2"] and f["y2"] < t["y2"]
 
 
 @pytest.mark.parametrize("formen", [[{"form": "kreis", "x": 10, "y": 10, "x2": 90, "y2": 60}, {"form": "text", "x": 5, "y": 5, "text": "da"}, NETZ],
@@ -277,7 +285,7 @@ def test_bleiben_zuerst_genannt_bleibt_von_anfang_an():
 
 @pytest.mark.parametrize("gesehen", [1, 2])
 def test_kein_platz_mehr_dann_ordnet_der_aufruf_alles_wie_sonst(gesehen):
-    viele = [{**LISTE, "name": f"l{i}", "text": f"Liste {i}", "eintraege": [f"Eintrag Nummer {j} mit Text" for j in range(8)]} for i in range(5)]
+    viele = [{**LISTE, "name": f"l{i}", "text": f"Liste {i}", "eintraege": [f"Eintrag Nummer {j} mit Text" for j in range(8)]} for i in range(9)]
     s, allein = Schreiber({"formen": [TAFEL, *viele]}), tor()
     s.schreibt(', {"form": "liste"', mal=gesehen + 1)
     bis(lambda: len(s.formen()) == gesehen + 1)
@@ -403,8 +411,9 @@ def test_das_modell_waechst_teil_um_teil_im_selben_feld():
     raum = gesendet(s.w, "raum")
     assert [len(r["aendern"]["teile"]) for r in raum] == [5, 8] and s.steht() == ["tafel", "modell"]
     assert raum[0]["aendern"]["teile"][:2] == f["teile"]  # was stand, blieb genau gleich
-    m = da(s.w)["werk"]
-    assert len(m["teile"]) == 8 and feld(m) == tuple(s.w.abbild.zum_bild(*p) for p in ((f["x"], f["y"]), (f["x2"], f["y2"])))[0] + tuple(s.w.abbild.zum_bild(f["x2"], f["y2"]))
+    m, t = da(s.w)["werk"], da(s.w)["tafel"]
+    assert len(m["teile"]) == 8 and t["groesse"] == "gross" and all(p["k"] == [*s.w.abbild.zum_schirm(t["x"], t["y"]), *s.w.abbild.zum_schirm(t["x2"], t["y2"])] for p in gesendet(s.w, "verlege"))  # nur das Modell gleitet am Schluss in die Mitte
+    assert abs((m["x"] + m["x2"]) - (t["x"] + t["x2"])) <= 2 and m["x2"] - m["x"] >= s.w.abbild.zum_bild(f["x2"], 0)[0] - s.w.abbild.zum_bild(f["x"], 0)[0] - 2
     assert "Modell «Triebwerk» gemerkt" in text(e) and len(s.w.modelle.alle["Triebwerk"]["form"]["teile"]) == 8
     allein = tor()
     allein.runde([at.ruf("zeichne", formen=[MODELL])])
@@ -624,16 +633,17 @@ def test_fluss_nichts_ueberdeckt_sich_und_nichts_ragt_hinaus():
     zufall, formen = random.Random(7), [bereite(f) for f in (NETZ, LISTE, MERKE, {"form": "formel", "text": "a^2 + b^2 = c^2"}, MODELL)]
     for _ in range(300):
         b, h = zufall.randint(500, 1400), zufall.randint(300, 780)
-        fluss, gelegt = Fluss([40, 30, 40 + b, 30 + h], zufall.choice(["", "Titel"]), zufall.choice([1.0, 1.2])), []
+        tafel = {"form": "tafel", "text": zufall.choice(["", "Titel"]), "x": 40, "y": 30, "x2": 40 + b, "y2": 30 + h, "kopf": zufall.choice([50, 72])}
+        (l, o, r_, u), fluss, gelegt = innen(tafel), Fluss(tafel, zufall.choice([0.7, 1.0, 1.2])), []
         for _ in range(8):
-            vorher = (fluss.x, fluss.y, fluss.hoch, fluss.tafel)
+            vorher = (fluss.x, fluss.y, fluss.hoch)
             neu = fluss.lege([zufall.choice(formen)])
             if neu is None:
-                assert (fluss.x, fluss.y, fluss.hoch, fluss.tafel) == vorher
+                assert (fluss.x, fluss.y, fluss.hoch) == vorher
                 continue
             r = feld(neu[0])
             assert all(not (r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3]) for q in gelegt)
-            assert fluss.tafel[0] < r[0] and fluss.tafel[1] < r[1] and r[2] < fluss.tafel[2] <= 40 + b + 1 and r[3] < fluss.tafel[3] <= 30 + h + 1
+            assert l - 1 <= r[0] and o - 1 <= r[1] and r[2] <= r_ + 2 and r[3] <= u + 2
             gelegt.append(r)
 
 
@@ -733,5 +743,5 @@ def test_schalter_in_den_einstellungen(bau_abo):
 
 def test_die_buehne_laesst_die_tafel_mitwachsen():
     js = (Path(werkzeuge.__file__).parent / "web" / "buehne.js").read_text(encoding="utf-8")
-    assert "brett: d => reihe(" in js and "waechst(e.brett" in js
+    assert "verlege: d => {" in js and "tafelGleitet(k" in js
     assert INHALT  # die Formen, die auf ihr stehen dürfen

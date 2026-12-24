@@ -275,8 +275,20 @@ def test_ohne_taste_kein_ja(satz, taste, modus):
     lauf = Lauf(schlaegt_vor(AN_LEA), sendet)
     lauf.sagt("Mach den Ablauf Bericht melden")
     lauf.d.k["ohr"]["modus"] = modus
-    assert len(lauf.sagt(satz, taste)) == 1 and lauf.d.mund.gesagt[-1] == texte.T("plan.taste")
+    assert len(lauf.sagt(satz, taste)) == 1 and lauf.d.mund.gesagt[-1] == texte.T("angebot.klick")
     assert lauf.sagt("Mach")[-1][2] is not None  # mit Taste danach gilt es
+
+
+@pytest.mark.parametrize("was", ["ja", "nein"])
+def test_zum_plan_genuegt_ein_klick(was):
+    """"Passt es, halten Sie die Sprechtaste und sagen «Mach»": Jetzt fragt er nur, und Ja und Nein stehen da."""
+    lauf = Lauf(schlaegt_vor(AN_LEA), sendet)
+    lauf.sagt("Mach den Ablauf Bericht melden")
+    karte = [p for p in lauf.d.buehne.post if p["art"] == "karte"][-1]
+    assert karte["aktion"] == "Soll ich es so machen?" and lauf.d.mund.gesagt[-1].endswith("Soll ich es so machen?")
+    karte["tut"](was)
+    lauf.d.arbeit.join(5)
+    assert lauf.d.plan is None and (lauf.d.auftraege[-1][2] is not None) is (was == "ja") and len(lauf.d.auftraege) == (2 if was == "ja" else 1)
 
 
 def test_ablauf_ohne_taste_laeuft_wie_bisher_mit_karten():

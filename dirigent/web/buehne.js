@@ -5,6 +5,9 @@ const figur = $('figur'), blob = figur.querySelector('dirigent-blob'), blase = $
 let leib = blob, griff = null;  // leib: wer die Bewegung bekommt. figuren.js setzt den flüssigen Körper ein, wenn die Grafikkarte mitmacht
 const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let schirm = { links: 0, oben: 0 }, sanft = { x: innerWidth - 110, y: innerHeight - 130, vx: 0, vy: 0 };
+// Wie gross er ist (Einstellung [buehne] figur, setzt bedienung.js). Beim Zeichnen und an der Tafel ist er immer gleich klein, dort zählt 1: Seine Spitze zeigt auf den Punkt genau
+let mass = 1; const figurMass = () => figur.classList.contains('klein') ? 1 : mass, randMass = () => 56 * Math.max(1, mass);  // randMass: so weit bleibt seine Mitte vom Rand des Bildschirms weg
+let umgeben = false;  // sind seine Knöpfe rund um ihn offen (bedienung.js)? Dann rücken Satz und Karte weiter weg
 let ziel = { x: sanft.x, y: sanft.y }, zustand = 'idle', laeuft = false, vorige = 0, maus = { x: -999, y: -999 };
 let arbeit = Promise.resolve(), kapitel = 0, heimweg = 0, blasenUhr = 0, schlaeft = false;
 const HALTEN_MS = 60000;  // Zeichnungen verblassen nach einer Minute, wenn der Dirigent nichts anderes sagt
@@ -36,7 +39,7 @@ function meldePassend(d) {
 }
 function angekommen() {  // die Figur steht sofort an der Stelle, an der sie auf dem alten Bildschirm stand, statt herüberzufliegen
   if (!zieht) return; const [b, h] = zieht; zieht = null; document.body.style.opacity = '';
-  sanft = { x: klemme(sanft.x / b * innerWidth, 56, innerWidth - 56), y: klemme(sanft.y / h * innerHeight, 56, innerHeight - 56), vx: 0, vy: 0 }; ziel = { x: sanft.x, y: sanft.y }; bahn = []; setze();
+  const r = randMass(); sanft = { x: klemme(sanft.x / b * innerWidth, r, innerWidth - r), y: klemme(sanft.y / h * innerHeight, r, innerHeight - r), vx: 0, vy: 0 }; ziel = { x: sanft.x, y: sanft.y }; bahn = []; setze();
   for (const k of lage.keys()) if (k.classList.contains('da')) legeDaneben(k, true);
 }
 const schirmName = () => `${schirm.links},${schirm.oben}`;
@@ -91,7 +94,10 @@ function setze() {
 // Früher suchte jedes Bild neu, und die Blase sprang mitten im Flug auf die andere Seite.
 let unterricht = false, frischesBrett = null;  // die Tafel des laufenden Auftrags: Der Satz dazu steht darunter
 function setzeUnterricht(an) { unterricht = !!an; klein(); if (blase.classList.contains('da')) legeDaneben(blase); }
-function klein() { figur.classList.toggle('klein', unterricht || spitze.classList.contains('an')); }
+function klein() { figur.classList.toggle('klein', abseits || unterricht || spitze.classList.contains('an')); }
+// "Geh weg", und es gibt nur diesen Bildschirm: klein, blass und still in der unteren Ecke, bis man ihn ruft (dirigent/schirme.py). Dort bleibt er auch, während er arbeitet
+let abseits = false;
+const ecke = () => [sanft.x < innerWidth / 2 ? 34 : innerWidth - 34, innerHeight - 78];  // über der Taskleiste, auf seiner Seite
 const lage = new Map([blase, karte].map(k => [k, { x: 0, y: 0, vx: 0, vy: 0, zx: 0, zy: 0, b: 0, h: 0, seite: -1 }]));
 function folge(dt) {
   let unterwegs = false;
@@ -126,11 +132,11 @@ function legeDaneben(k, sofort) {
     k.classList.remove('links', 'oben', 'unten'); k.style.left = p.x + 'px'; k.style.top = p.y + 'px'; return;
   }
   // Rechts, links, oben oder unten neben der Figur: die Stelle, die am wenigsten von den Zeichnungen verdeckt
-  const p = lage.get(k), b = p.b = k.offsetWidth, h = p.h = k.offsetHeight, hin = hindernisse();
+  const p = lage.get(k), b = p.b = k.offsetWidth, h = p.h = k.offsetHeight, hin = hindernisse(), g = figurMass(), ab = umgeben ? 118 * g + 14 : 68 * g, hoch = umgeben ? 88 * g + 14 : 76 * g;
   const platz = (m, seite) => {
-    const fig = { left: m.x - 62, right: m.x + 62, top: m.y - 62, bottom: m.y + 62 };
+    const fig = { left: m.x - 62 * g, right: m.x + 62 * g, top: m.y - 62 * g, bottom: m.y + 62 * g };
     const alle = [...hin, fig, fig, fig];  // die Figur zählt dreifach: der Text darf nie unter ihr liegen
-    const seiten = [[m.x + 68, m.y - h / 2], [m.x - 68 - b, m.y - h / 2], [m.x - b / 2, m.y - 76 - h], [m.x - b / 2, m.y + 76]]
+    const seiten = [[m.x + ab, m.y - h / 2], [m.x - ab - b, m.y - h / 2], [m.x - b / 2, m.y - hoch - h], [m.x - b / 2, m.y + hoch]]
       .map(([l, o]) => [klemme(l, 16, innerWidth - b - 16), klemme(o, 16, innerHeight - h - 16)]);
     const wert = seiten.map(([l, o]) => ueberdeckt(l, o, b, h, alle)), folge = m.x >= innerWidth / 2 ? [1, 0, 2, 3] : [0, 1, 2, 3];  // rechts lieber links
     let i = folge[0]; for (const n of folge) if (wert[n] < wert[i] - 1) i = n;
@@ -151,20 +157,21 @@ function nebenZeichnung(elemente) {
   const teile = elemente.map(e => e.getBoundingClientRect()).filter(q => q.width > 0);
   const r = teile.map(q => bretter().map(b => ({ left: b.l, top: b.o, right: b.r, bottom: b.u })).find(b => b.left <= q.left + 8 && b.right >= q.right - 8 && b.top <= q.top + 8 && b.bottom >= q.bottom - 8) || q);
   if (!r.length) return;
-  const l = Math.min(...r.map(q => q.left)), rr = Math.max(...r.map(q => q.right)), o = Math.min(...r.map(q => q.top)), u = Math.max(...r.map(q => q.bottom)), mx = (l + rr) / 2, my = (o + u) / 2;
-  fliege(...freierPlatz([[rr + 86, my], [l - 86, my], [rr + 86, u - 40], [l - 86, u - 40], [mx, u + 80], [mx, o - 80], [innerWidth - 70, innerHeight - 90], [70, innerHeight - 90], [innerWidth - 70, 80], [70, 80]]));
+  const l = Math.min(...r.map(q => q.left)), rr = Math.max(...r.map(q => q.right)), o = Math.min(...r.map(q => q.top)), u = Math.max(...r.map(q => q.bottom)), mx = (l + rr) / 2, my = (o + u) / 2, g = Math.max(1, figurMass()), a = 86 * g, h = 80 * g, e = 70 * g;
+  fliege(...freierPlatz([[rr + a, my], [l - a, my], [rr + a, u - 40], [l - a, u - 40], [mx, u + h], [mx, o - h], [innerWidth - e, innerHeight - 90 * g], [e, innerHeight - 90 * g], [innerWidth - e, h], [e, h]]));
 }
 function freierPlatz(plaetze) {  // der erste Platz, an dem die Figur nichts verdeckt; sonst der, an dem sie am wenigsten verdeckt
-  const hin = hindernisse(); let best = plaetze[0], wenig = Infinity;
+  const hin = hindernisse(), r = randMass(), g = figurMass(); let best = plaetze[0], wenig = Infinity;
   for (const [x, y] of plaetze) {
-    const px = klemme(x, 56, innerWidth - 56), py = klemme(y, 56, innerHeight - 56), z = ueberdeckt(px - 46, py - 40, 92, 84, hin);
+    const px = klemme(x, r, innerWidth - r), py = klemme(y, r, innerHeight - r), z = ueberdeckt(px - 46 * g, py - 40 * g, 92 * g, 84 * g, hin);
     if (z < wenig - 1) { wenig = z; best = [px, py]; }
   }
   return best;
 }
 let zuletztGelegt = 0, zeigtAuf = '';  // zeigtAuf: Nummer der Marke, auf die die Figur gerade mit ihrer Spitze zeigt (marken.js)
 function fliege(x, y) {
-  const neu = { x: klemme(x, 56, innerWidth - 56), y: klemme(y, 56, innerHeight - 56) };
+  if (abseits) [x, y] = ecke();
+  const r = abseits ? 30 : randMass(), neu = { x: klemme(x, r, innerWidth - r), y: klemme(y, r, innerHeight - r) };
   const dx = neu.x - sanft.x, dy = neu.y - sanft.y, weit = Math.hypot(dx, dy), sprung = Math.hypot(neu.x - ziel.x, neu.y - ziel.y);
   ziel = neu;
   if (ruhig) { sanft = { ...ziel, vx: 0, vy: 0 }; setze(); return legeAlle(); }
@@ -179,27 +186,30 @@ function fliege(x, y) {
 // Neben das Ziel, nicht darauf: man muss sehen, worum es geht.
 const SPITZE = [-50, 44], KLEIN = .62;  // beim Zeichnen: so weit reicht seine Spitze ab der Mitte (Seitenpixel bei voller Grösse), und so klein ist er dabei (figuren.css)
 function fuehrt(x, y, nx, ny) {  // die Tinte fliesst bei x, y. Der alte Tropfen schwebt daneben (nx, ny), der flüssige hat die Spitze darauf
-  if (leib === blob || ruhig) return fliege(nx, ny);
+  if (leib === blob || ruhig || abseits) return fliege(nx, ny);
   const zx = x - SPITZE[0] * KLEIN, zy = y - SPITZE[1] * KLEIN; if (!griff) leib.zeige(...SPITZE);
   if (!griff || Math.hypot(zx - griff.x, zy - griff.y) > 28) griff = { dx: sanft.x - zx, dy: sanft.y - zy };
   griff.x = zx; griff.y = zy; ziel = { x: zx, y: zy }; sanft.x = zx + griff.dx; sanft.y = zy + griff.dy; setze(); anstossen();
 }
 function loslassen() { if (griff) { griff = null; leib.zeige(); } }
 function daneben(x, y) { fliege(x + (x > innerWidth - 170 ? -90 : 90), y + (y > innerHeight - 170 ? -72 : 72)); }
-// Ruheplatz: der Rand in der Nähe der letzten Arbeit, weg von der Maus.
+// Ruheplatz: der Rand in der Nähe der letzten Arbeit, weg von der Maus. Hat der Nutzer sie selbst wohin gezogen (bedienung.js), dann dort.
+let seinPlatz = null;  // setzt bedienung.js, als Anteil des Bildschirms
 function heim(sofort) {
   clearTimeout(heimweg);
   heimweg = setTimeout(() => {
     if (zustand !== 'idle' || zeigtAuf) return;  // im geführten Modus bleibt sie neben ihrer Marke
-    const rand = 100, plaetze = [];
+    if (abseits) return fliege();
+    const rand = 112 * Math.max(1, mass), plaetze = [];  // dort haben auch seine Knöpfe rundum Platz
     for (const fx of [rand, innerWidth - rand]) for (const fy of [.3, .55, .8]) plaetze.push([fx, innerHeight * fy]);
-    const wert = ([x, y]) => Math.hypot(x - sanft.x, y - sanft.y) + (Math.hypot(x - maus.x, y - maus.y) < 320 ? 5000 : 0);
-    fliege(...freierPlatz(plaetze.sort((a, b) => wert(a) - wert(b))));
+    const wert = ([x, y]) => { const weg = Math.hypot(x - sanft.x, y - sanft.y); return weg + (weg > 8 && Math.hypot(x - maus.x, y - maus.y) < 320 ? 5000 : 0); };  // liegt sie schon dort, bleibt sie auch neben der Maus: Dann will er etwas von ihr
+    plaetze.sort((a, b) => wert(a) - wert(b)); if (seinPlatz) plaetze.unshift([seinPlatz[0] * innerWidth, seinPlatz[1] * innerHeight]);
+    fliege(...freierPlatz(plaetze));
   }, sofort ? 0 : 3500);
 }
 function stuecke(text) {
   // Lange Texte wie Untertitel: Satz für Satz, höchstens etwa 120 Zeichen je Stück (21.12.: eine riesige Blase wirkte schlecht)
-  const saetze = String(text).match(/[^.!?]+[.!?]+["»”)]*\s*|[^.!?]+$/g) || [String(text)], aus = [];
+  const saetze = String(text).split(/(?<=[.!?]["»”)]*)\s+/), aus = [];  // der Punkt in "2.5 GB" oder "a.txt" beendet keinen Satz
   for (const satz of saetze.map(x => x.trim()).filter(Boolean)) {
     if (aus.length && (aus.at(-1) + ' ' + satz).length <= 120) aus[aus.length - 1] += ' ' + satz; else aus.push(satz);
   }
@@ -275,7 +285,7 @@ function glatt(p) {
 const gestrichen = new Set(), gezeichnete = () => [...tafel.children, ...document.querySelectorAll('.schild')].filter(e => !e.classList.contains('weg')), vonNr = nrn => gezeichnete().filter(e => nrn.includes(e.dataset.nr));
 function raeume(alt) {
   for (const e of alt) { clearTimeout(uhren.get(e)); uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); }
-  setTimeout(() => alt.forEach(e => e.remove()), 300);
+  setTimeout(() => alt.forEach(e => e.remove()), 300); if (alt.some(e => e.classList.contains('brett'))) schichte();
 }
 function nimm(nrn) { for (const n of nrn) gestrichen.add(n); const alt = vonNr(nrn); raeume(alt); leereBretter(alt.map(e => e.brett)); }
 function leereBretter(liste) { const da = gezeichnete(); raeume([...new Set(liste)].filter(b => b && !b.classList.contains('weg') && !da.some(e => e.brett === b))); }  // ein Brett ohne Tinte darauf geht mit
@@ -284,11 +294,21 @@ function halte(e, ms) {  // mindestens noch so lange; nie kürzer, und was gar n
 }
 function grundVon(f) {  // auf welchem Brett eine Zeichnung steht
   const p = f.punkte && f.form === 'freihand' ? f.punkte : [[f.x, f.y], [f.x2 ?? f.x, f.y2 ?? f.y]], mitte = k => (Math.min(...p.map(q => q[k])) + Math.max(...p.map(q => q[k]))) / 2, [x, y] = seite(mitte(0), mitte(1)), b = bretter().findLast(b => b.l <= x && x <= b.r && b.o <= y && y <= b.u); return b && b.k; }
+// eilig: Eine Tafel wird bewegt, was gerade entsteht, steht sofort fertig da. lassLos, tafelBewegt (bedienung.js): Die Maus lässt sie los, und ihre Griffe kommen erst wieder, wenn sie steht
+let eilig = 0, lassLos = () => {}, tafelBewegt = () => {};
+async function verlege(d) {  // Die Tafel d.nr kommt ins Feld d.k, jede Zeichnung nach ihrem Weg d.je (brett.py). Alles in echten Pixeln
+  const seitlich = u => [u[0], (u[0] * schirm.links + u[1] - schirm.links) / devicePixelRatio, (u[0] * schirm.oben + u[2] - schirm.oben) / devicePixelRatio], kopf = d.nr ? vonNr([d.nr])[0] : null, da = vonNr(Object.keys(d.je || {}));
+  const k = kopf ? kopf.brett : da.find(e => e.brett)?.brett; if (!k || k.classList.contains('weg')) return;
+  const [l, o] = seite(d.k[0], d.k[1]), [r, u] = seite(d.k[2], d.k[3]), wege = new Map(da.map(e => [e, seitlich(d.je[e.dataset.nr])])); if (kopf && d.titel) wege.set(kopf, seitlich(d.titel));
+  const frei = [...new Set(da.map(e => e.brett))].filter(b => b && b !== k && !b.classList.contains('weg'));  // einzelne Formen ohne gemeinsame Tafel: Jede hat ihr eigenes Brett
+  const teil = b => new Map([...wege].filter(([e]) => e.brett === b)), hat = b => { const w = [...teil(b).values()][0] || LAGE0, q = ['l', 'o', 'r', 'u'].map((n, i) => w[0] * +b.dataset[n] + w[1 + i % 2]); return { l: q[0], o: q[1], r: q[2], u: q[3] }; };
+  await Promise.all([tafelGleitet(k, frei.length ? hat(k) : { l, o, r, u }, teil(k)), ...frei.map(b => tafelGleitet(b, hat(b), teil(b)))]);
+}
 async function zeichne(formen, halten, bleibt, k, lektion, l0 = geleert, u0 = lektionGeleert, sofort = false) {  // l0, u0: Stand beim Auftrag, nicht erst wenn die Reihe daran ist
   // k: das Kapitel beim Auftrag. Wischt ein neuer Auftrag vorher (kapitel++), bricht eine flüchtige Zeichnung ab; eine, die
   // stehen bleiben soll, wird sofort fertig gezeichnet, ohne Figur.
   // Ein neuer Auftrag macht Stehenbleibendes sofort fertig; "wisch weg" bricht es ab, sonst käme es nach dem Wischen zurück
-  const neu = [], wo = schirmName(), vorbei = () => l0 !== geleert || (lektion && u0 !== lektionGeleert), ueberholt = () => k !== kapitel || vorbei(), still = () => sofort || zieht || ueberholt(), aus = () => vorbei() || (!sofort && ueberholt() && !bleibt); clearTimeout(heimweg);
+  const neu = [], wo = schirmName(), vorbei = () => l0 !== geleert || (lektion && u0 !== lektionGeleert), ueberholt = () => k !== kapitel || vorbei(), still = () => sofort || zieht || eilig || ueberholt(), aus = () => vorbei() || (!sofort && ueberholt() && !bleibt); clearTimeout(heimweg);
   const markiere = e => { e.dataset.schirm = wo; e.classList.toggle('fremd', wo !== schirmName()); e.gruppe = neu; if (bleibt) e.classList.add('bleibt'); if (lektion) { e.classList.add('lektion'); if (e.classList.contains('brett')) punkteReihe(e); } };
   if (aus()) return;
   formen = formen.filter(f => !gestrichen.has(f.nr)); const vorgaenger = new Map(formen.filter(f => f.ersetzt).map(f => [f, vonNr([f.ersetzt])]).filter(([, l]) => l.length));
@@ -323,7 +343,7 @@ async function zeichne(formen, halten, bleibt, k, lektion, l0 = geleert, u0 = le
       s.classList.add('da'); verblassen(s, halten); neu.push(s);
     }
   }
-  stift(); if (formen.some(f => gestrichen.has(f.nr))) leereBretter(neu.filter(e => e.classList.contains('brett')));
+  stift(); schichte(); if (formen.some(f => gestrichen.has(f.nr))) leereBretter(neu.filter(e => e.classList.contains('brett')));
   if (sofort && blase.classList.contains('da')) legeDaneben(blase, true);
   if (sofort || !still()) nebenZeichnung(neu);
   if (zustand === 'idle') heim();
@@ -340,7 +360,7 @@ function wische(nur) {
 }
 
 // -- Umkreisen: Der Nutzer zeichnet mit der Maus, solange die Sprechtaste gehalten ist -------------------------------------
-// Nur im Zeichenmodus fängt die Fläche die Maus (fast unsichtbarer Hintergrund, damit Windows Klicks hierher leitet).
+// Die Fläche zeigt nur, dass es gilt. Die Maus liest das Hauptprogramm (windows.Mausweg); die Bühne selbst nimmt nie eine an.
 const flaeche = $('flaeche'), NUTZER_HALTEN_MS = 30000;
 let strich = null, strichPunkte = [];
 function zeichenmodus(an) {
@@ -348,22 +368,6 @@ function zeichenmodus(an) {
   if (!an && strich) strichEnde();
 }
 function strichPfad(p) { return glatt(p.length > 1 ? p : [p[0], [p[0][0] + 0.5, p[0][1] + 0.5]]); }
-flaeche.addEventListener('pointerdown', e => {
-  if (!flaeche.classList.contains('an') || e.button !== 0) return;
-  e.preventDefault(); flaeche.setPointerCapture(e.pointerId);
-  strichPunkte = [[e.clientX, e.clientY]];
-  strich = document.createElementNS(NS, 'g'); strich.setAttribute('class', 'nutzer');
-  for (const c of ['k', 'r']) { const p = document.createElementNS(NS, 'path'); p.setAttribute('class', c); strich.append(p); }
-  tafel.append(strich); strichMalen();
-});
-flaeche.addEventListener('pointermove', e => {
-  if (!strich) return;
-  for (const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) {
-    const [lx, ly] = strichPunkte[strichPunkte.length - 1];
-    if (Math.hypot(ev.clientX - lx, ev.clientY - ly) >= 3) strichPunkte.push([ev.clientX, ev.clientY]);
-  }
-  strichMalen();
-});
 function strichMalen() { for (const p of strich.children) p.setAttribute('d', strichPfad(strichPunkte)); }
 function strichEnde() {
   const g = strich, punkte = strichPunkte.slice(0, 2000).map(([x, y]) => [Math.round(x), Math.round(y)]);
@@ -371,7 +375,6 @@ function strichEnde() {
   setTimeout(() => { g.classList.add('weg'); setTimeout(() => g.remove(), 300); }, NUTZER_HALTEN_MS);
   console.log('UMKREIS:' + JSON.stringify({ punkte, dpr: devicePixelRatio }));  // buehne.py leitet das ans Hauptprogramm
 }
-flaeche.addEventListener('pointerup', e => { if (strich) strichEnde(); });
 // Seit 20.12. 23:58 liest das Hauptprogramm den Mausweg selbst (Maus-Hook) und schickt die Punkte in echten Pixeln.
 function nutzerStrich(d) {
   if (!strich) {
@@ -386,7 +389,6 @@ function nutzerStrich(d) {
     setTimeout(() => { g.classList.add('weg'); setTimeout(() => g.remove(), 300); }, NUTZER_HALTEN_MS);
   }
 }
-flaeche.addEventListener('pointercancel', e => { if (strich) strichEnde(); });
 
 // -- Rahmen um das Fenster, in dem er gerade handelt (echte Pixel; nur auf dem Bildschirm der Bühne) ---------------------
 const arbeitBox = $('arbeit');
@@ -490,7 +492,7 @@ function foto(d) {
 const reihe = f => { arbeit = arbeit.then(f).catch(e => console.warn('Zeichnung', e)); };  // eine kaputte Form hält die nächsten nicht auf
 const tu = {
   umzug: ziehUm, passt: meldePassend,
-  schirm: d => { schirm = d; nurHier(); angekommen(); markenNeu(); zeigeArbeit(); sanft.x = klemme(sanft.x, 56, innerWidth - 56); sanft.y = klemme(sanft.y, 56, innerHeight - 56); fliege(sanft.x, sanft.y); if (zustand === 'idle') heim(true); },
+  schirm: d => { const r = randMass(); schirm = d; nurHier(); angekommen(); markenNeu(); zeigeArbeit(); sanft.x = klemme(sanft.x, r, innerWidth - r); sanft.y = klemme(sanft.y, r, innerHeight - r); fliege(sanft.x, sanft.y); if (zustand === 'idle') heim(true); },
   // Den Zustand bestimmt das Hauptprogramm (dirigent/figur.py) und schickt jede Änderung; hier wird nichts selbst zurückgesetzt.
   zustand: d => { setzeZustand(d.zustand); if (d.wort !== undefined) sage(d.wort, d.zustand === 'error' || d.zustand === 'stopped'); },
   pegel: d => { leib.level = d.wert; },
@@ -504,7 +506,7 @@ const tu = {
   raum: d => reihe(async () => { const da = [...tafel.children].filter(e => e.modell && !e.classList.contains('weg')), g = da.findLast(e => !e.classList.contains('fremd')) || da.at(-1); if (!g) return; if (d.dauer_ms) for (const e of g.classList.contains('lektion') ? document.querySelectorAll('.lektion') : g.gruppe) if (uhren.has(e)) { clearTimeout(uhren.get(e)); verblassen(e, d.dauer_ms); }
     if (d.drehe) await g.modell.drehe(d.tempo); else if (d.zoom) g.modell.zoom(d.zoom); else if (d.aendern) { await g.modell.aendere(d.aendern); if (d.hervor) g.modell.hebe(d.hervor); } }),  // das Modell auf der Tafel drehen, aufschneiden, zerlegen
   wischen: d => d && Array.isArray(d.nrn) ? nimm(d.nrn) : wische(d && d.nur),  // nrn: nur diese, alles andere bleibt und wird fertig
-  brett: d => reihe(async () => { const e = vonNr([d.nr])[0], r = feld(d); if (e && e.brett) await waechst(e.brett, { l: r.l + 16, o: r.o + 16, r: r.r - 16, u: r.u - 16 }, () => false); }),  // Claude schreibt noch: Die Tafel wächst mit
+  verlege: d => { lassLos(); if (d.eile) eilig++; reihe(async () => { if (d.eile) eilig--; await verlege(d); }); },  // die stehende Tafel gleitet an einen anderen Ort oder in eine andere Grösse, samt allem darauf
   halte: d => { for (const e of vonNr(Object.keys(d.zeiten || {}))) halte(e, d.zeiten[e.dataset.nr]); },  // an der Tafel wird weitergearbeitet: Sie verblasst als Ganzes
   zettel: d => zeigeZettel(d),
   persistent: d => { figur.classList.toggle('persistent', !!d.an); const a = $('anlauf'); a.textContent = d.text || ''; a.classList.toggle('da', !!d.an && !!d.text); },  // andere Farbe und kreisende Funken: Hier wird ohne Grenze gearbeitet
@@ -519,10 +521,10 @@ const tu = {
     const b = $('kb'); b.style.transition = 'none'; b.style.transform = 'scaleX(0)';
     if (d.sekunden) { b.style.transform = 'scaleX(1)'; b.offsetWidth; b.style.transition = `transform ${d.sekunden}s linear`; b.style.transform = 'scaleX(0)'; }
     const offen = karte.classList.contains('da'); blase.classList.remove('da'); karte.classList.add('da'); setzeZustand('confirm'); zeichen(d.sekunden ? '' : 'frage');  // beim Countdown braucht es kein Ja
-    legeDaneben(karte, !offen); fliege(innerWidth - 110, innerHeight * .6);
+    legeDaneben(karte, !offen); fliege(innerWidth - 112 * Math.max(1, mass), innerHeight * .6);
   },
   karte_weg: () => { karte.classList.remove('da'); zeichen(''); },  // den Zustand danach schickt das Hauptprogramm
-  maus: d => { const [x, y] = seite(d.x, d.y); maus = { x, y }; if (zustand === 'idle' && !laeuft && Math.hypot(x - sanft.x, y - sanft.y) < 92) heim(true); },
+  maus: d => { const [x, y] = seite(d.x, d.y); maus = { x, y }; },  // kommt die Maus zur Figur, bleibt sie: Dann will er etwas von ihr (bedienung.js)
   chips: d => chips(d.chips),
   arbeit: setzeArbeit,
   stoppuhr: stoppuhr,
@@ -533,6 +535,7 @@ const tu = {
   },
   // Modus "immer zuhören": schmaler Magenta-Rand, solange er zuhört; leiser, solange er selbst spricht (dann gilt nur "Stopp")
   rand: d => { const r = $('rand'); r.classList.toggle('an', !!d.an); r.classList.toggle('leise', !!d.leise); },
+  abseits: d => { abseits = !!d.an; figur.classList.toggle('abseits', abseits); klein(); if (abseits) { blase.classList.remove('da'); fliege(); } else heim(true); },
   schlaf: d => { schlaeft = d.an; document.body.style.visibility = d.an ? 'hidden' : 'visible'; },
 };
 // -- Merkzettel: bleiben stehen, bis der Nutzer sie nicht mehr will. Kommt immer als ganzer Stand; bewegt wird nur, was sich ändert ---
@@ -561,7 +564,7 @@ function zeigeZettel(d) {
     }));
   }
   zettelFrisch = performance.now() + 2500; zettelbrett.classList.remove('durch'); zettelPlatz();
-  if (d.an && zustand === 'idle' && ueberdeckt(sanft.x - 46, sanft.y - 40, 92, 84, da().map(k => k.getBoundingClientRect())) > 0) heim(true);  // sie sitzt nie auf dem Zettel
+  if (d.an && zustand === 'idle' && ueberdeckt(sanft.x - 46 * figurMass(), sanft.y - 40 * figurMass(), 92 * figurMass(), 84 * figurMass(), da().map(k => k.getBoundingClientRect())) > 0) heim(true);  // sie sitzt nie auf dem Zettel
 }
 // Passt nicht alles auf den Schirm: erst kleiner, dann Erledigtes einklappen (die Zahl oben zählt es weiter)
 function zettelEng() {
@@ -585,15 +588,19 @@ function zettelPlatz() {
 new MutationObserver(l => { if (l.some(m => [...m.addedNodes].some(e => e.className === 'brett'))) zettelPlatz(); }).observe(document.body, { childList: true });
 new MutationObserver(zettelPlatz).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-u'] });  // eine Tafel wächst
 // Geht die Maus unter ihn, seine oder Morphs, tritt er zurück: Was dort liegt, wird gerade gebraucht. Eben Geändertes bleibt kurz ganz zu sehen
-let zettelFrisch = 0, zettelUhr = 0;
+let zettelFrisch = 0, zettelUhr = 0, amKreuz = () => false;  // ist die Maus gerade an seinem Kreuz (bedienung.js)? Dann ist er gemeint, nicht was darunter liegt
 function zettelMaus() {
   const q = zettelbrett.getBoundingClientRect(), drauf = maus.x > q.left - 8 && maus.x < q.right + 8 && maus.y > q.top - 8 && maus.y < q.bottom + 8;
   clearTimeout(zettelUhr);
-  if (drauf && !strich) { if (performance.now() > zettelFrisch) zettelbrett.classList.add('durch'); }
+  if (drauf && !strich && !amKreuz()) { if (performance.now() > zettelFrisch) zettelbrett.classList.add('durch'); }
   else zettelUhr = setTimeout(() => zettelbrett.classList.remove('durch'), 350);
 }
 { const alt = tu.maus; tu.maus = d => { alt(d); zettelMaus(); }; }
 tu.zettel_wo = d => { const q = zettelbrett.getBoundingClientRect(); melde({ art: 'zettel_wo', nr: d.nr, ok: true, kasten: [q.left, q.top, q.right, q.bottom].map(v => Math.round(v * devicePixelRatio)) }); };  // dorthin zeichnet er dann nicht
 window.befehl = d => { const f = Object.hasOwn(tu, d.art) && tu[d.art]; if (f) f(d); else console.warn('unbekannt', d.art); };
 blob.size = 120; setze(); addEventListener('resize', () => { if (!zieht) tu.schirm(schirm); });
+// Spur für "Es sieht aus, als frässen dunkle Quadrate das Bild auf": Chromium meldet von selbst, wenn ein Bild zu lange dauerte, und die Grafikkarte, wenn sie eine Fläche verlor. Läuft
+// alles, geschieht hier nichts. buehne.py holt es alle drei Sekunden ab (PULS). Eine fehlende Kachel sieht die Seite nicht, nur diese zwei Vorboten
+window.ausfall = { bilder: 0, ms: 0, weg: 0 };
+try { new PerformanceObserver(l => { if (tafel.childElementCount) for (const e of l.getEntries()) if (e.duration >= 100) { ausfall.bilder++; ausfall.ms = Math.max(ausfall.ms, Math.round(e.duration)); } }).observe({ type: 'long-animation-frame' }); } catch { }
 window.bereit = true;

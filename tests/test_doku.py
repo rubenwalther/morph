@@ -8,6 +8,7 @@ import pytest
 
 from dirigent import konfig, weiche
 from dirigent.fuehrung import fuehrwort, soll_selbst
+from dirigent.machselber import ja_zu_allem
 from dirigent.tempo import will_sorgfalt
 
 VORLAGEN = konfig.WURZEL / "werkbank" / "oeffentlich"
@@ -85,6 +86,8 @@ IN_SEINER_LAGE = {
     "Do that again", "Mach das nochmal", "The same, but with Chrome", "Dasselbe, aber mit Chrome",  # nochmal.py
     "File the invoice as always", "Leg die Rechnung ab wie immer",  # nur mit einem gelernten Ablauf (gelernt.py)
     "Summarize this document", "Read the whole page", "Fass das Dokument zusammen", "Lies die ganze Seite",  # Claude nimmt das Werkzeug dokument
+    "Delete the unnecessary lines in this file", "Replace Monday with Tuesday everywhere", "Undo that", "Lösch die unnötigen Zeilen in dieser Datei", "Ersetz überall Montag durch Dienstag", "Mach das rückgängig",  # und text_aendern
+    "Clean up my desktop", "Sort my downloads", "Put the screenshots into one folder", "Räum meinen Desktop auf", "Sortier meine Downloads", "Tu die Screenshots in einen Ordner",  # und dateien (test_dateien.py)
     "That was wrong, I meant the other folder", "Das war falsch, ich meinte den anderen Ordner",  # gewöhnlicher Auftrag, nur notiert
 }
 FRAGT_ER_SELBST = {"Did you mean ...?", "Shall I do that?", "Which chat?", "Morph, ..."}
@@ -93,7 +96,7 @@ FRAGT_ER_SELBST = {"Did you mean ...?", "Shall I do that?", "Which chat?", "Morp
 def geht(satz: str) -> bool:
     s = satz.replace(" ...", " how a heat pump works").removeprefix("Morph, ")
     return (weiche.verstehe(s, PROGRAMME.__contains__, ["morph", "dirigent"]).art not in ("frei", "leer") or bool(weiche.freigabe_wort(s)) or weiche.ja_leicht(s)
-            or weiche.ja_zum_angebot(s) or weiche.ja_mit_namen(s) or bool(fuehrwort(s)) or soll_selbst(s) or will_sorgfalt(s) or weiche.will_dranbleiben(s))
+            or weiche.ja_zum_angebot(s) or weiche.ja_mit_namen(s) or bool(fuehrwort(s)) or soll_selbst(s) or will_sorgfalt(s) or weiche.will_dranbleiben(s) or ja_zu_allem(s) is not None)
 
 
 def test_jeder_befehl_in_den_tabellen_geht():
@@ -109,7 +112,7 @@ def test_jeder_befehl_in_den_tabellen_geht():
 
 
 @pytest.mark.parametrize("satz, art", [
-    ("Chrome left and VS Code right", "anordnen"), ("Paste the model here", "kopie"), ("Check yourself", "pruefdich"), ("What can you do?", "hilfe"),
+    ("Chrome left and VS Code right", "anordnen"), ("Check yourself", "pruefdich"), ("What can you do?", "hilfe"),
     ("Why are you so slow?", "langsam"), ("What do my linear algebra documents say about eigenvalues?", "unterlagen"), ("Why did you do that?", "grund"), ("What can you do here?", "hier"), ("Watch me: file an invoice", "ablauf"),
     ("From now on always answer in one sentence", "gewohnheit"),
     ("Swarm: compare the price of this monitor in four shops", "schwarm"), ("Connect to the chat", "chat"), ("Think more", "denken"), ("Use Opus", "modell"),

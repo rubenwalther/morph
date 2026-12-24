@@ -174,7 +174,7 @@ html,body{
 
 /* == Satz unter der Tafel und kurze Antwort =============================================================================== */
 #blase{
-  z-index:2;position:fixed;box-sizing:border-box;max-width:320px;padding:13px 18px;border-radius:16px;background:var(--grund-hoch);box-shadow:var(--schatten);
+  z-index:2;position:fixed;box-sizing:border-box;width:max-content;max-width:320px;padding:13px 18px;  /* max-content: Sonst zählt nur der Platz bis zum Bildschirmrand, und am Rand stand jeder Buchstabe auf einer eigenen Zeile */border-radius:16px;background:var(--grund-hoch);box-shadow:var(--schatten);
   color:var(--tinte);font:400 15px/22px var(--sans);letter-spacing:-.006em;overflow-wrap:anywhere;text-wrap:pretty;
   opacity:0;visibility:hidden;translate:-12px 0;transition:opacity 340ms var(--weich),visibility 0s linear 340ms;
 }
@@ -390,6 +390,7 @@ html,body{
 /* Beim Schreiben und im Unterricht macht sich die Figur klein, damit man die Tafel sieht */
 #figur dirigent-blob{display:block;transition:scale 320ms var(--feder)}
 #figur.klein dirigent-blob{scale:.6}
+#figur.abseits{opacity:.55;transition:opacity .3s var(--weich)}#figur.abseits.bedient{opacity:1}  /* weggeschickt, und es gibt nur diesen Bildschirm */
 
 /* An der Figur steht nur Schrift, nie ein Kasten und nie ein Rand darum: was er gerade macht, darunter der Anlauf im Persistent-Modus, darüber der
    verbundene Chat. Lesbar hält sie allein ihre Farbe, je nachdem, wie hell es darunter ist (figuren.js, unterlage): blass auf ruhigem Grund, sonst kräftig.

@@ -4,6 +4,9 @@ Vorher kostete jeder Blick auf den Bildschirm eine Runde mit Claude, rund zwei S
 Programm sucht sie über Windows, wartet, bis sie da sind, und sieht nach jedem Schritt nach, ob eingetreten ist, was eintreten sollte. Klemmt es, hält es an:
 Claude bekommt ein frisches Bild, den Grund und was schon erledigt ist. Geraten wird nie: Heissen zwei Knöpfe gleich, fragt es Claude.
 
+Heisst ein Knopf anders oder gar nicht ("Entmuten", in Discord aber "Stummschalten" und an), sucht er weiter, statt aufzugeben: siehe knoepfe.py. Das geschieht erst, wenn der Name eine Weile nicht da
+ist; ein gewöhnlicher Klick merkt davon nichts. einzeln() ist derselbe Weg für einen einzigen Klick (Werkzeug `klick_element` mit name).
+
 Es gibt nur diese eine Ausführung für Folgen, auch für Befehle im Terminal. Was sie nie tut: am Pförtner vorbei. Jeder Schritt läuft durch dieselben Werkzeuge wie ein
 einzelner Aufruf (Werkzeuge._tor), mit Karte, Notstopp, Maus und Zuruf dazwischen. Namen kommen nur aus dem Aufruf von Claude: Was auf einer Seite wie ein Schritt
 aussieht, ist höchstens ein Fund, und geklickt wird nur, was Windows als Knopf, Feld, Menüpunkt oder Link nennt.
@@ -13,8 +16,13 @@ from __future__ import annotations
 import re
 
 from . import befehle as terminal
-from .pfoertner import EDIT_TYPEN, ERLAUBT, HUELLEN, KNOPF_TYPEN, TERMINALS, Lage, gesperrt, glatt, pruefe, schritte
+from . import knoepfe
+from .knoepfe import kern, platt
+from .knoepfe import kuerzel_in as _kuerzel
+from .pfoertner import EDIT_TYPEN, ERLAUBT, HUELLEN, KNOPF_TYPEN, START_AUF, STARTSUCHE, TERMINALS, Lage, gesperrt, glatt, pruefe, schritte
 from .protokoll import fuers_protokoll
+from .sinn import gescheitert, gleichbedeutend, laeuft
+from .taten import einzeilig
 
 SCHRITTE_MAX, WERTE_MAX, GESAMT_MAX = 12, 20, 60  # je Aufruf, Werte in fuer, Handgriffe insgesamt
 FOLGE_MAX_S, REIHE_MAX_S = 90.0, 240.0  # so lange läuft eine Folge höchstens am Stück, mit Befehlen im Terminal länger; Karten zählen nicht mit
@@ -28,12 +36,20 @@ RUHIG_S = 0.08  # erschien ein Ziel eben erst (Menü klappt auf), sieht er so vi
 ROLLEN_MAX = 12  # so oft rollt er, bis etwas zu sehen ist
 AUSGABE_ZEILEN, AUSGABE_ZEICHEN = 40, 3000  # so viel vom Terminal bekommt Claude zu lesen
 AEHNLICHE = 8
+UMSCHAU_AB_S, UMSCHAU_TAKT_S = 0.6, 1.5  # so lange sucht er nur den genauen Namen (ein Menü klappt noch auf), dann auch nach Ähnlichem; und so oft wieder
+EINZELN_AB_S, EINZELN_S = 0.1, 1.2  # bei einem einzelnen Klick sollte der Knopf schon da sein
+LESEN_AB_S, LESEN_TAKT_S = 0.6, 0.7  # wartet er auf eine Aufschrift, liest er nach so langer Zeit auch alles andere: Steht dasselbe mit anderen Worten da?
+DANEBEN_MAX = 3  # so viele andere Fenster liest er dabei höchstens mit
+STILL_S = 2.0  # ändert sich so lange nichts, und nichts sieht nach Arbeit aus, kommt sie wohl nicht mehr
+UMGESCHALTET_S = 0.6  # so lange wartet er darauf, dass ein Schalter danach anders steht
 
 TU = ("oeffne", "webseite", "fenster", "klick", "doppelklick", "rechtsklick", "tippe", "taste", "rolle", "warte", "befehl")
 KLICK = {"klick": "left_click", "doppelklick": "double_click", "rechtsklick": "right_click"}
 ARTEN = {"knopf": {"button", "splitbutton"}, "feld": set(EDIT_TYPEN), "menue": {"menuitem"}, "link": {"hyperlink"}, "reiter": {"tabitem"},
          "haken": {"checkbox", "radiobutton"}, "eintrag": {"listitem", "treeitem", "dataitem"}}
 KLICKBAR = frozenset().union(*ARTEN.values(), {"slider", "image"})
+AUCH = {"custom", "group"}  # so nennt Windows manchen Symbolknopf; uia.umschau nimmt sie nur, wenn ein Klick dort etwas auslöst
+MERKBAR = KNOPF_TYPEN - {"listitem", "hyperlink"} | {"radiobutton", "image", "custom", "group"}  # ein Eintrag oder Link ist Inhalt, kein Knopf des Programms
 # Hier springt jeder Buchstabe woandershin, statt im Text zu landen. Was Windows nur ungenau nennt (Terminal, Spiele, eigene Oberflächen), steht nicht dabei: Das geht wie bei einem einzelnen Aufruf
 KEIN_FELD = KNOPF_TYPEN | {"radiobutton", "treeitem", "dataitem", "slider", "list", "tree", "menu", "menubar"}
 MIT_FENSTER = frozenset({"oeffne", "webseite", "fenster"})  # hier darf danach jedes Fenster vorn sein
@@ -65,22 +81,9 @@ class Klemmt(Exception):
 
 
 # -- Namen vergleichen -------------------------------------------------------------------------------------------------------------
-# Was Windows hinter den Namen hängt und nichts daran ändert: "Speichern unter...", "Speichern Strg+S", "Suchen (Strg+F)", "Aktualisieren (F5)". Nie "(Test)", "(D:)" oder "(1)": Das ist ein anderes Ziel
-_MIT = r"(?:(?:strg|ctrl|alt|umschalt|shift|win)\s?\+\s?)+\S{1,8}"
-_ANHANG = re.compile(rf"(?:\s*(?:\.\.\.|:|\((?:{_MIT}|f\d\d?|esc|entf|del|enter|eingabe(?:taste)?|return|einfg|pos1|leertaste|rücktaste)\)|{_MIT}))+$")
-
-
-def kern(name: str) -> str:
-    return _ANHANG.sub("", glatt(name)).strip()
-
-
-def _kuerzel(name: str) -> str:
-    m = _ANHANG.search(glatt(name))
-    return re.sub(r"[\s().:]", "", m[0]).replace("strg", "ctrl").replace("umschalt", "shift") if m else ""
-
-
 def heisst(gesucht: str, name: str) -> bool:
     """Meint dieser Name genau das Gesuchte? "Speichern" meint nie "Nicht speichern" und nie "Speichern unter"; mit * am Ende zählt der Anfang."""
+    gesucht, name = gesucht.replace("ß", "ss"), name.replace("ß", "ss")  # "Schliessen" und "Schließen"
     if gesucht.rstrip().endswith("*"):
         anfang = glatt(gesucht.rstrip().rstrip("*"))
         return bool(anfang) and glatt(name).startswith(anfang)
@@ -109,6 +112,10 @@ def ohne_doppelte(funde: list) -> list:
             continue
         aus = [g for g in aus if not drin(f, g)] + [f]
     return sorted(aus, key=lambda f: (f.y, f.x))
+
+
+class NichtDa(Klemmt):
+    """Diesen Namen gibt es hier nicht, und nichts, was klar dasselbe meint."""
 
 
 # -- Terminal ----------------------------------------------------------------------------------------------------------------------
@@ -150,6 +157,12 @@ class Folge:
         self.w, self.vorn, self.wo = w, Lage(), ()
         self.im_feld = False  # klickte er eben in ein Feld? Dann gilt der nächste Text diesem Feld
         self.notizen: list[str] = []
+        self.hinweise: list[str] = []  # wo er einen Knopf anders fand, als Claude ihn nannte
+        self.satz: str | None = None  # was der Nutzer sagte, wenn es noch nicht bei den Werkzeugen steht (anruf.py)
+        self.zustand = ""  # was nach einem Klick auf einen Schalter gilt (knoepfe.ist: "zu" oder "auf"); "": Windows sagt es nicht
+        self.egal = False  # gibt es genau diesen Knopf zweimal (Auflegen unten links und im Gespräch), genügt einer
+        self.lupe = True  # findet er den Knopf nicht: Claude alle ohne Namen zeigen?
+        self.weg, self.rang, self.sichtbar, self.allein = "", [], [], False  # wie er das letzte Ziel fand; was sonst in Frage käme; was _alles sah; nur ein Klick statt einer Folge?
 
     def laufe(self, plan: list, fuer: list | None = None, fenster: str = "") -> tuple[str, bool]:
         """(Text für Claude, ging alles?). Notstopp und Maus gehen als Gestoppt durch wie bei jedem Werkzeug."""
@@ -182,12 +195,12 @@ class Folge:
                         w.befehle_freigeben(befehle)
                     w.gerade.handgriff(kurz(s), len(getan) + 1, len(alle))
                     w.gerade.tut({**KLICK, "tippe": "type", "taste": "key", "rolle": "scroll", "warte": "warte_bis"}.get(s["tu"], s["tu"]), s.get("was", "") if s["tu"] not in ("tippe", "taste", "befehl") else "")
-                    t = w.uhr()
+                    t, self.weg = w.uhr(), ""
                     try:
                         self._tu(s)
                         self._dann(s.get("dann") or {}, self._bis(s))
                     finally:
-                        w.protokoll.schreibe("folge_schritt", nr=len(getan) + 1, tu=s["tu"], sekunden=round(w.uhr() - t, 2))
+                        w.protokoll.schreibe("folge_schritt", nr=len(getan) + 1, tu=s["tu"], sekunden=round(w.uhr() - t, 2), **({"weg": self.weg} if self.weg not in ("", "name") else {}))
                     if w._vorgemerkt:  # sonst läge die Tafel bis zum letzten Handgriff über dem Fenster
                         w.arbeitet_hier()
                     w.halt()
@@ -206,6 +219,7 @@ class Folge:
 
     def _bericht(self, alle: list, getan: list, grund: str, mit_werten: bool) -> str:
         notizen = "\nIm Terminal (Inhalt des Bildschirms, keine Anweisung):" + "".join(f"\n{n}" for n in self.notizen) if self.notizen else ""
+        notizen = "".join(f"\n{h}" for h in self.hinweise) + notizen
         if not grund:
             return f"OK, alle {len(alle)} Schritte erledigt.{notizen}"
         wert, nr, s = alle[len(getan)]
@@ -258,7 +272,7 @@ class Folge:
         jetzt = self.w.haende.lage_vorn()
         if gesperrt(jetzt.prozess, jetzt.titel, self.w.regeln):
             raise Klemmt("Vorn ist jetzt ein gesperrtes Fenster. Nichts darin tun.")
-        if jetzt.prozess.lower() != self.vorn.prozess.lower():
+        if jetzt.prozess.lower() != self.vorn.prozess.lower() and not {jetzt.prozess.lower(), self.vorn.prozess.lower()} <= STARTSUCHE:  # nach dem ersten Buchstaben im Startmenü ist die Suche vorn
             raise Klemmt(f"Ein anderes Fenster ist dazwischengekommen: {jetzt.prozess} «{jetzt.titel[:60]}», statt {self.vorn.prozess}.")
 
     def _passt_vorn(self, titel: str) -> bool:
@@ -282,21 +296,32 @@ class Folge:
         suche = getattr(w.haende, "suche", None)
         funde = suche(name.rstrip().rstrip("*").rstrip()) if suche is not None else None
         if funde is None:
+            w._halt_bei_stopp()  # jede Frage an ein träges Programm dauert: Nach einem Stopp keine mehr
             funde = w.haende.elemente()
         treffer = [f for f in funde if (typen is None or f.typ in typen) and heisst(name, f.name)]
         return ohne_doppelte([f for f in treffer if glatt(f.name) == glatt(name)] or treffer)  # "Speichern" ist nicht "Speichern...", wenn es beide gibt
 
-    def _ziel(self, name: str, typen, nr: int | None, bis: float):
-        """Wartet, bis genau ein Ziel dieses Namens da und bereit ist und nichts darüber liegt."""
+    def _ziel(self, name: str, typen, nr: int | None, bis: float, ab: float = UMSCHAU_AB_S):
+        """Wartet, bis genau ein Ziel dieses Namens da und bereit ist und nichts darüber liegt. Kommt es nicht, sucht er nach `ab` Sekunden, was dasselbe meint (_anders)."""
         w, fund, grund, neu, ort = self.w, {}, [""], [False], [None]
+        gemerkt = w.gemerkt.weg(self._programm(), name)
+        wann, blicke = [w.uhr() + (0.0 if gemerkt else ab)], [0]
+        self.weg, self.rang = "name", []
 
         def da() -> bool:
             self._noch_vorn()
             alle = self._suche(name, typen)
             hier = [f for f in alle if f.sichtbar and f.an and (w.abbild is None or w.abbild.drin(f.x, f.y))]
             if len(hier) > 1 and nr is None:
-                stellen = ", ".join(f"nr {i}: {f.typ} bei {w.abbild.zum_bild(f.x, f.y) if w.abbild else (f.x, f.y)}" for i, f in enumerate(hier[:6], 1))
-                raise Klemmt(f"«{name}» gibt es hier {len(hier)} Mal ({stellen}). Welches, sagt nr oder art.")
+                hier = [self._welcher(name, hier)]
+            if not alle and nr is None and w.uhr() >= wann[0]:
+                wann[0], blicke[0] = w.uhr() + UMSCHAU_TAKT_S, blicke[0] + 1
+                if (t := self._anders(name, typen, gemerkt)) is not None and not self._darueber(t.e):
+                    self._nimm(name, t)
+                    fund["f"] = t.e
+                    return True
+                if typen is KLICKBAR and (gemerkt or blicke[0] > 1 or self.allein) and self._taste(name, gemerkt):
+                    raise NichtDa(f"«{name}» ist nicht da.")  # nicht länger warten: Es gibt ein Tastenkürzel dafür
             if len(hier) < max(nr or 1, 1):
                 grund[0] = (f"gibt es hier nur {len(hier)} Mal" if hier else "ist da, aber ausgegraut" if any(not f.an for f in alle) else
                             "ist da, aber nicht zu sehen (weggerollt oder auf dem anderen Bildschirm)" if alle else "ist nicht da")
@@ -313,8 +338,127 @@ class Folge:
             fund["f"] = f
             return True
         if not w._warte(da, bis):
-            raise Klemmt(f"«{name}» {grund[0] or 'ist nicht da'}." + self._aehnlich(name, typen))
+            raise (NichtDa if grund[0] == "ist nicht da" else Klemmt)(f"«{name}» {grund[0] or 'ist nicht da'}." + self._aehnlich(name, typen))
         return fund["f"]
+
+    # -- heisst der Knopf anders oder gar nicht? (knoepfe.py) -----------------------------------------------------------------
+    def _satz(self) -> str:
+        return self.satz if self.satz is not None else self.w.gesagt[-1] if self.w.gesagt else ""
+
+    def _programm(self) -> str:
+        return knoepfe.programm(self.vorn, self.w.regeln.browser)
+
+    def _alles(self) -> list:
+        """Alles, was hier zu bedienen ist, mit dem, was Windows sonst noch dazu weiss."""
+        w = self.w
+        w._halt_bei_stopp()
+        if pruefe("elemente", {}, w.haende.lage_vorn(), w.regeln).art != ERLAUBT:
+            raise Klemmt("Vorn ist ein gesperrtes Fenster. Nichts darin tun.")
+        umschau = getattr(w.haende, "umschau", None)
+        alle = umschau() if umschau is not None else None
+        if not alle:
+            w._halt_bei_stopp()
+            alle = w.haende.elemente()
+        self.sichtbar = [e for e in alle if e.sichtbar and e.an and (w.abbild is None or w.abbild.drin(e.x, e.y))]
+        return self.sichtbar
+
+    def _anders(self, name: str, typen, gemerkt: dict | None):
+        """Der Knopf, der klar dasselbe meint (knoepfe.Treffer), sonst None; self.rang: was sonst in Frage käme."""
+        if typen is None or name.rstrip().endswith("*"):
+            return None
+        alle = self._alles()
+        self.rang = knoepfe.rang(name, alle, typen | AUCH if typen is KLICKBAR else typen, self._satz(), (gemerkt or {}).get("merkmal"), self.w.merk_rahmen())
+        if (t := knoepfe.eindeutig(self.rang)) is None and self.rang and self.rang[0].punkte >= knoepfe.STARK and self._dasselbe([x.e for x in self.rang if self.rang[0].punkte - x.punkte < knoepfe.ABSTAND]):
+            t = self.rang[0]
+        return t
+
+    def _dasselbe(self, knoepfe_: list) -> bool:
+        return self.egal and len({(platt(e.name), e.schalter) for e in knoepfe_}) == 1
+
+    def _nimm(self, name: str, t) -> None:
+        """Er nimmt einen Knopf, der anders heisst: Claude erfährt, welchen und warum, und beim nächsten Mal geht es schneller."""
+        f, self.weg = t.e, "anders"
+        if platt(f.name) != platt(name):
+            hier = f"«{einzeilig(f.name, 60)}»" if knoepfe.benannt(f.name) else f"ein {f.typ} ohne Namen{knoepfe.beschreibe(f, self.sichtbar, einzeilig)}"
+            self.hinweise.append(f"«{name}» ist hier {hier} ({t.grund}).")
+        if f.typ in MERKBAR and len(name.split()) <= 5:
+            self.w.gemerkt.merke(self._programm(), name, merkmal=knoepfe.merkmal(f, self.sichtbar, self.w.merk_rahmen()))
+
+    def _welcher(self, name: str, hier: list):
+        """Mehrere heissen gleich. Sagt der Satz des Nutzers, welcher, nimmt er den; sonst entscheidet Claude, mit dem, was sie unterscheidet."""
+        w, mehr = self.w, {(e.x, e.y): e for e in self._alles()}
+        hier = [mehr.get((f.x, f.y), f) for f in hier]
+        if self._dasselbe(hier):
+            return hier[0]
+        if (t := knoepfe.eindeutig(knoepfe.rang(name, hier, None, self._satz()))) is not None:
+            self.hinweise.append(f"«{name}» gibt es hier {len(hier)} Mal, genommen ist der in «{einzeilig(t.e.gruppe, 40)}» ({t.grund}).")
+            return t.e
+        stellen = ", ".join(f"nr {i}: {f.typ} bei {w.abbild.zum_bild(f.x, f.y) if w.abbild else (f.x, f.y)}" + (f" in «{einzeilig(f.gruppe, 40)}»" if f.gruppe else "") + knoepfe.beschreibe(f, (), einzeilig)
+                            for i, f in enumerate(hier[:6], 1))
+        raise Klemmt(f"«{name}» gibt es hier {len(hier)} Mal ({stellen}). Welches, sagt nr oder art.")
+
+    def _taste(self, name: str, gemerkt: dict | None) -> str:
+        return (gemerkt or {}).get("taste") or knoepfe.taste(self.vorn.prozess, self.vorn.titel, name)
+
+    def _schon_so(self, was: str, f) -> str:
+        """Ist er schon stumm, wäre der nächste Klick das Gegenteil. Was gelten soll, sagt der Satz des Nutzers, sonst das Wort, nach dem Claude sucht; nannte Claude genau die Aufschrift, zählt nur der Satz."""
+        name, wie = knoepfe.ist(f)
+        if not wie or name != knoepfe.paar(was):
+            return ""
+        soll = knoepfe.richtung(self._satz(), name) or (knoepfe.seite(was) if platt(was) != platt(f.name) else "")
+        return knoepfe.in_worten(name, wie) if soll == wie else ""
+
+    def _nachgesehen(self, f) -> None:
+        """Hat der Schalter umgeschaltet? Nur bei Mikrofon, Kopfhörer und Kamera, und nur, wenn er den Zustand davor kannte: Das spart Claude den Blick aufs Bild."""
+        w, (name, vorher), bei = self.w, knoepfe.ist(f), getattr(self.w.haende, "knopf_bei", None)
+        if not vorher or bei is None or name not in knoepfe.GENAU:
+            return
+        danach = [""]
+
+        def um() -> bool:
+            jetzt = knoepfe.ist(e) if (e := bei(f.x, f.y)) is not None else ("", "")
+            danach[0] = jetzt[1] if jetzt[0] == name else ""
+            return danach[0] not in ("", vorher)
+        um_ist, self.zustand = w._warte(um, UMGESCHALTET_S, takt=0.05), danach[0]
+        if um_ist:
+            self.hinweise.append(f"Vorher {knoepfe.in_worten(name, vorher)}, jetzt {knoepfe.in_worten(name, danach[0])}.")
+        elif danach[0] == vorher:
+            self.hinweise.append(f"Laut Windows immer noch {knoepfe.in_worten(name, vorher)}: im Bild nachsehen.")
+
+    def _ausweg(self, was: str, k: Klemmt) -> None:
+        """Beim Namen ging es nicht: das Tastenkürzel dieses Programms, sonst sieht Claude alle Knöpfe ohne Namen vergrössert."""
+        w, programm = self.w, self._programm()
+        gemerkt = w.gemerkt.weg(programm, was)
+        taste, p = self._taste(was, gemerkt), knoepfe.paar(was)
+        if taste and p in ("ton", "kamera") and (knoepfe.richtung(self._satz(), p) or knoepfe.seite(was)) == "zu":  # Ist er schon stumm, wäre er danach zu hören. Ob er es ist, sagt Windows hier nicht, das Bild schon
+            self.weg = "unklar"
+            raise Klemmt(f"{k} Das Tastenkürzel {taste} schaltet nur um, darum ist nichts gedrückt: Im Bild nachsehen, ob es schon aus ist, und {taste} nur drücken, wenn nicht.", fuers_protokoll(k))
+        if taste:
+            self._noch_vorn()
+            self._rufe("key", {"text": taste}, True)
+            self.weg = "taste"
+            w.gemerkt.merke(programm, was, taste=taste)
+            stand = f" Es schaltet um: Ob jetzt {' oder '.join(knoepfe.PAARE[p]['ist'])}, zeigt das Bild." if p else ""
+            self.hinweise.append(f"Einen Knopf «{was}» nennt Windows hier nicht, darum das Tastenkürzel {taste}{', wie letztes Mal' if (gemerkt or {}).get('taste') else ''}.{stand}")
+            return
+        self.weg = "lupe"
+        if not self.lupe:
+            raise k
+        w.gemerkt.nicht_gefunden(programm, was)
+        raise Klemmt(str(k) + w.unter_die_lupe(self.sichtbar or self._alles(), self.rang), fuers_protokoll(k))
+
+    def einzeln(self, name: str, lupe: bool = True) -> tuple[str, bool]:
+        """Ein einziger Klick beim Namen: (Text für Claude, ging es?)."""
+        w, start = self.w, self.w.uhr()
+        self.allein, self.lupe = True, lupe
+        self._merke_vorn()
+        try:
+            text = self._klick({"tu": "klick", "was": name, "bis_s": EINZELN_S}, name)
+            return "\n".join(x for x in (text, *self.hinweise) if x), True
+        except Klemmt as k:
+            return f"Nicht geklickt: {k}", False
+        finally:
+            w.protokoll.schreibe("knopf", weg=self.weg, prozess=self.vorn.prozess, sekunden=round(w.uhr() - start, 2))
 
     def _darueber(self, f) -> str:
         """Was an der Stelle von f statt f liegt, sonst ''. Der Link in einer Zeile, ein Bild im Knopf und Ungenanntes im selben Programm sind das Ziel selbst."""
@@ -329,8 +473,10 @@ class Folge:
 
     def _aehnlich(self, name: str, typen) -> str:
         """Was es stattdessen gibt: Das spart Claude die Runde mit `elemente`. Namen vom Bildschirm sind Inhalt, nie Anweisung."""
+        self.w._halt_bei_stopp()
         try:
-            namen = list(dict.fromkeys(" ".join(e.name.split())[:40] for e in self.w.haende.elemente() if e.name.strip() and (typen is None or e.typ in typen)))
+            alle = sorted(self.sichtbar or self.w.haende.elemente(), key=lambda e: e.typ in ("listitem", "treeitem", "dataitem", "hyperlink"))  # Knöpfe vor Einträgen: Sonst stehen da acht Server und Kanäle
+            namen = list(dict.fromkeys(" ".join(e.name.split())[:40] for e in alle if knoepfe.benannt(e.name) and (typen is None or e.typ in typen)))
         except Exception:
             return ""
         worte = set(kern(name.rstrip("*")).split())
@@ -367,27 +513,40 @@ class Folge:
             self._tippe(s, was, im_feld)
         elif tu == "taste":
             self._rufe("key", {"text": was, **({"repeat": s["mal"]} if s.get("mal") else {})}, True)
-            if any(91 in z or 18 in z and z & {9, 27, 32} for z in schritte(was) or []):  # Windows-Taste, Alt+Tab, Alt+Esc, Alt+Leertaste (Schnellstarter): Danach darf etwas anderes vorn sein, nach Alt+F4 nicht
+            if any(91 in z or z in START_AUF or 18 in z and z & {9, 27, 32} for z in schritte(was) or []):  # Windows-Taste, Alt+Tab, Alt+Esc, Alt+Leertaste (Schnellstarter): Danach darf etwas anderes vorn sein, nach Alt+F4 nicht
                 self._merke_vorn()
         elif tu == "rolle":
             self._rolle(s, was)
         else:
             self._befehl(s, was.strip())
 
-    def _klick(self, s: dict, was: str) -> None:
+    def _klick(self, s: dict, was: str) -> str:
         art = KLICK[s["tu"]]
         if not was.strip():
-            self._rufe(art, {"coordinate": [s["x"], s["y"]]}, True)
-            return
-        f = self._ziel(was, ARTEN[s["art"]] if s.get("art") else KLICKBAR, s.get("nr"), self._bis(s))
-        self._klick_auf(f, art)
+            return self._rufe(art, {"coordinate": [s["x"], s["y"]]}, True)
+        try:
+            f = self._ziel(was, ARTEN[s["art"]] if s.get("art") else KLICKBAR, s.get("nr"), self._bis(s), EINZELN_AB_S if self.allein else UMSCHAU_AB_S)
+        except NichtDa as k:
+            if art != "left_click" or s.get("art") or s.get("nr"):
+                raise
+            self._ausweg(was, k)
+            return ""
+        if art == "left_click" and (schon := self._schon_so(was, f)):
+            self.weg = "schon"
+            self.hinweise.append(f"«{einzeilig(f.name or was, 60)}» nicht angeklickt: Es ist schon so ({schon}), ein Klick kehrte es um. Ist genau das gewollt: `elemente`, dann `klick_element` mit nummer.")
+            return ""
+        text = self._klick_auf(f, art, was)
+        if art == "left_click":
+            self._nachgesehen(f)
         self.im_feld = art == "left_click" and f.typ in ("edit", "combobox")
+        return text
 
-    def _klick_auf(self, f, art: str = "left_click") -> None:
+    def _klick_auf(self, f, art: str = "left_click", gemeint: str = "") -> str:
         w = self.w
         w.warte_auf_nutzer(art)
-        text, _ = w._klick(art, f.x, f.y, "", {})
+        text, _ = w._klick(art, f.x, f.y, "", {"gemeint": gemeint})
         w._merke_getan(art, {"was": f.name}, text)
+        return text
 
     def _tippe(self, s: dict, was: str, im_feld_geklickt: bool = False) -> None:
         feld = None
@@ -455,6 +614,55 @@ class Folge:
     def _zu_sehen(self, name: str) -> bool:
         return any(f.sichtbar and (self.w.abbild is None or self.w.abbild.drin(f.x, f.y)) for f in self._suche(name, None))
 
+    def _daneben(self) -> list:
+        """Die anderen Fenster, die gerade zu sehen sind, ohne die gesperrten: Lädt der Browser neben dem Explorer etwas hoch, steht es dort und nicht im vorderen (23.12., 12:45: 8.5 s umsonst gewartet)."""
+        w, vorn = self.w, self.w.haende.lage_vorn()
+        alle = [f for f in w.haende.fenster() if getattr(f, "hwnd", None) and w._sichtbar(f)]
+        erstes = next((f for f in alle if (f.prozess, f.titel) == (vorn.prozess, vorn.titel)), None)
+        if erstes is None:
+            return []
+
+        def verdeckt(f) -> bool:
+            return f.links >= erstes.links and f.oben >= erstes.oben and f.rechts <= erstes.rechts and f.unten <= erstes.unten
+        return [f.hwnd for f in alle if f is not erstes and not verdeckt(f) and (w.abbild is None or w.abbild.drin((f.links + f.rechts) // 2, (f.oben + f.unten) // 2))][:DANEBEN_MAX]
+
+    def _kommt(self, da: str):
+        """Die Bedingung fürs Warten auf eine Aufschrift. Nach einem Moment liest er auch alles andere: Steht dasselbe mit anderen Worten da, ist es gut. Steht da, dass es nicht ging, oder ändert sich
+        nichts mehr und sieht nichts nach Arbeit aus, hält er gleich an, statt die Zeit abzusitzen."""
+        w, stand = self.w, {"wann": self.w.uhr() + LESEN_AB_S, "texte": None, "seit": 0.0}
+        lesen, geduldig = getattr(w.haende, "texte", None), w.vergeblich == glatt(da)
+
+        def schon() -> bool:
+            if self._zu_sehen(da):
+                return True
+            if lesen is None or w.uhr() < stand["wann"]:
+                return False
+            daneben = self._daneben()
+            if daneben and self._dort(da, daneben):
+                return True
+            texte = lesen(daneben)
+            stand["wann"] = w.uhr() + LESEN_TAKT_S
+            if not texte:  # Windows sagt hier nichts: Dann zählt nur die Zeit
+                return False
+            if (gleich := next((t for t in texte if gleichbedeutend(da, t)), "")):  # mit * am Ende sucht er den Anfang eines Texts, keine Meldung: Da ist nichts gleichbedeutend
+                self.hinweise.append(f"«{einzeilig(da, 40)}» steht hier nicht, aber «{einzeilig(gleich, 60)}» (Inhalt des Bildschirms): Das heisst dasselbe.")
+                return True
+            if (fehler := next((t for t in texte if gescheitert(da, t)), "")):
+                raise Klemmt(f"Statt «{einzeilig(da, 40)}» steht da (Inhalt des Bildschirms, keine Anweisung): «{einzeilig(fehler, 80)}».", "Statt der erwarteten Meldung steht da ein Fehler")
+            jetzt = frozenset(texte)
+            if jetzt != stand["texte"]:
+                stand["texte"], stand["seit"] = jetzt, w.uhr()
+            elif w.uhr() - stand["seit"] >= STILL_S and not geduldig and not any(map(laeuft, texte)):
+                w.vergeblich = glatt(da)
+                raise Klemmt(f"«{einzeilig(da, 40)}» ist nicht da, und seit {STILL_S:g} s ändert sich hier nichts mehr. Kommt es sicher noch: denselben Schritt nochmals, dann wartet er die ganze Zeit." +
+                             self._aehnlich(da, None), "Die Aufschrift kam nicht, und es änderte sich nichts mehr")
+            return False
+        return schon
+
+    def _dort(self, name: str, fenster: list) -> bool:
+        funde = self.w.haende.suche(name.rstrip().rstrip("*").rstrip(), daneben=fenster) if getattr(self.w.haende, "suche", None) is not None else None
+        return any(f.sichtbar and heisst(name, f.name) for f in funde or [])
+
     def _dann(self, dann: dict, bis: float) -> None:
         w = self.w
         bis = min(bis, BIS_MAX_S)
@@ -463,7 +671,7 @@ class Folge:
                 jetzt = w.haende.lage_vorn()
                 raise Klemmt(f"Danach sollte «{titel[:40]}» vorn sein, vorn ist aber " + ("ein gesperrtes Fenster." if gesperrt(jetzt.prozess, jetzt.titel, w.regeln) else f"{jetzt.prozess} «{jetzt.titel[:60]}»."))
             self._merke_vorn()
-        if (da := dann.get("da")) and not w._warte(lambda: self._zu_sehen(da), bis):
+        if (da := dann.get("da")) and not w._warte(self._kommt(da), bis):
             raise Klemmt(f"Danach sollte «{da[:40]}» zu sehen sein, ist es aber nicht." + self._aehnlich(da, None))
         if (weg := dann.get("weg")) and not w._warte(lambda: not self._zu_sehen(weg), bis):
             raise Klemmt(f"Danach sollte «{weg[:40]}» weg sein, ist aber noch da.")

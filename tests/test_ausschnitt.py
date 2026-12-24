@@ -172,6 +172,26 @@ def test_im_videomodus_ist_sie_danach_wieder_in_der_aufnahme(welt):
     assert welt.sicht.wert == 0 and welt.vorhang.an and farben(welt.augen.bild(0)[0]) == {SCHIRM} and welt.sicht.wert == 0
 
 
+def test_die_lupe_zeigt_kleine_stellen_gross_und_gesperrtes_schwarz(welt, monkeypatch):
+    """Knöpfe ohne Namen auf einem Blatt (knoepfe.py), jeder mit seiner Nummer. Ohne die Bühne, und was gesperrt ist, bleibt auch hier schwarz."""
+    geschrieben = []
+
+    def neu(modus, size, farbe): return Bild(size, [farbe] * (size[0] * size[1]))
+
+    def paste(blatt, stueck, ort):
+        for y in range(stueck.height):
+            for x in range(stueck.width):
+                blatt.px[(ort[1] + y) * blatt.width + ort[0] + x] = stueck.px[y * stueck.width + x]
+    monkeypatch.setattr(Bild, "new", neu, raising=False)
+    monkeypatch.setattr(Bild, "paste", paste, raising=False)
+    monkeypatch.setattr(Stift, "text", lambda s, ort, text, **mehr: geschrieben.append((ort, text)), raising=False)
+    monkeypatch.setattr(sys.modules["PIL"], "ImageFont", N(load_default=lambda size: None), raising=False)
+    blatt = welt.augen.lupe(ALLES, [("7", (10, 10, 26, 26)), ("12", (40, 10, 56, 26))])
+    assert json.loads(blatt)["size"] == [224, 130] and SCHIRM in farben(blatt) and (0, 0, 0) not in farben(blatt) and geschrieben == [((56, 117), "7"), ((168, 117), "12")]
+    welt.fenster = [N(hwnd=9, prozess="chrome.exe", titel="PostFinance - Google Chrome", links=0, oben=0, rechts=30, unten=30, klein=False)]
+    assert (0, 0, 0) in farben(welt.augen.lupe(ALLES, [("7", (10, 10, 26, 26))])) and welt.ablauf.count("grab") == 2
+
+
 def test_ausschnitt_des_bildschirms_mit_zeichnung(welt):
     jpeg, masse, _ = welt.augen.mit_buehne(ALLES, None, (0, 0, 60, 40), True)
     assert farben(jpeg) == {SCHIRM, TAFEL} and masse == (60, 40)

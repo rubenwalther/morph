@@ -79,6 +79,7 @@ class Vormerken:
     def _gehoert_dazu(self, formen: list[dict], namen: list[str], steht: list[dict], strom: bool) -> bool | None:
         """None: noch nicht klar."""
         klein = {str(n).strip().lower() for n in namen}
+        steht = [f for f in steht if f["form"] != "tafel" or f.get("text")]  # der Grund ohne Titel gehört zu dem, was darauf steht
         if any(klein & {str(f.get(k, "")).lower() for k in ("name", "nr", "text") if f.get(k)} for f in steht):
             return True
         modell = next((f for f in steht if f["form"] == "modell"), None)

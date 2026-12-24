@@ -6,6 +6,8 @@ die Browser der Helfer im Arbeitsspeicher (RAM). Darum wird hier gemessen, bevor
            Platz haben; ist die Grafikkarte schon voll, hört er gleich auf dem Prozessor
   knapp    er gibt her, was er gerade nicht braucht (lokales Modell, vorgewärmter Claude Code), und sagt es einmal
   voll     dazu schliesst er Helfer, den letzten zuerst
+Dabei sagt er, dass es der Arbeitsspeicher des PCs ist, wer am meisten braucht, auch wenn er es selbst ist, und bietet an, ein Programm zu schliessen (verbraucher,
+zum_schliessen). Geschlossen wird nur nach einem Ja und wie mit dem X oben rechts: Das Programm darf noch nach dem Speichern fragen.
 Gezählt wird unter Windows auch die Zusage (RAM und Auslagerungsdatei zusammen): Ist sie aufgebraucht, stürzen Programme ab, auch wenn
 noch RAM frei scheint. Gemessen wird nur mit Bordmitteln (kernel32, nvml), ohne zusätzliche Pakete.
 """
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import ctypes as C
 import os
+import re
 import sys
 import threading
 import time
@@ -174,13 +177,123 @@ def eigener_verbrauch() -> float | None:
         return None
 
 
+# -- Wer braucht am meisten? -----------------------------------------------------------------------------------------------------------------
+# So nennt man die Programme; was hier fehlt, heisst wie seine Datei
+ALLTAG = {"chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox", "brave": "Brave", "opera": "Opera", "vivaldi": "Vivaldi", "arc": "Arc", "code": "VS Code", "cursor": "Cursor", "devenv": "Visual Studio", "idea64": "IntelliJ",
+          "pycharm64": "PyCharm", "webstorm64": "WebStorm", "clion64": "CLion", "studio64": "Android Studio", "ms-teams": "Teams", "teams": "Teams", "winword": "Word", "excel": "Excel", "powerpnt": "PowerPoint", "outlook": "Outlook",
+          "olk": "Outlook", "onenote": "OneNote", "onedrive": "OneDrive", "whatsapp.root": "WhatsApp", "whatsapp": "WhatsApp", "photoshop": "Photoshop", "afterfx": "After Effects", "adobe premiere pro": "Premiere Pro", "illustrator": "Illustrator",
+          "acrobat": "Acrobat", "obs64": "OBS", "steamwebhelper": "Steam", "steam": "Steam", "epicgameslauncher": "Epic Games", "javaw": "Java", "java": "Java", "vmmem": "Linux (WSL)", "vmmemwsl": "Linux (WSL)", "wslservice": "Linux (WSL)",
+          "msmpeng": "Windows Defender", "vlc": "VLC", "notion": "Notion", "discord": "Discord", "spotify": "Spotify", "slack": "Slack", "zoom": "Zoom", "signal": "Signal", "telegram": "Telegram", "claude": "Claude", "chatgpt": "ChatGPT",
+          "githubdesktop": "GitHub Desktop", "docker desktop": "Docker", "com.docker.backend": "Docker"}
+# Teile von Windows: Dagegen kann der Nutzer nichts tun, darum nennt er sie nicht
+_WINDOWS = re.compile(r"^(?:system|registry|secure system|memory compression|idle|svchost|dwm|csrss|smss|wininit|winlogon|services|lsass|lsaiso|explorer|fontdrvhost|sihost|taskhostw|dllhost|conhost|ctfmon|spoolsv|audiodg|wmiprvse|runtimebroker|"
+                      r"searchhost|searchindexer|searchapp|startmenuexperiencehost|shellexperiencehost|shellhost|textinputhost|applicationframehost|systemsettings|lockapp|widgets|widgetservice|securityhealth\w*|nissrv|nvcontainer|nvdisplay\.container)$")
+_EIGENE = re.compile(r"^(?:pythonw?|dirigent|claude|node|uvx?|qtwebengineprocess|chrome-headless-shell|headless_shell|cmd|conhost|powershell|pwsh|bash|git)$")  # was Morph selbst startet; ein Spotify, das er geöffnet hat, gehört nicht zu ihm
+ICH, MODELL, PROGRAMM = "ich", "modell", "programm"
+NENNEN, AB_GB = 3, 0.3  # so viele nennt er, und nur, was wirklich etwas ausmacht
+
+
+@dataclass(frozen=True)
+class Verbraucher:
+    """Ein Programm mit allem, was dazugehört. art: "ich" (Morph samt Figur, Claude Code und Helfern), "modell" (das lokale Modell in Ollama) oder "programm"."""
+    exe: str  # ohne ".exe", klein
+    gb: float
+    art: str = PROGRAMM
+
+    @property
+    def name(self) -> str:
+        return ALLTAG.get(self.exe) or " ".join(w[:1].upper() + w[1:] for w in re.split(r"[\s_]+", re.sub(r"(?:[\s_-]?(?:x64|x86|win64|64|32))$", "", self.exe)) if w)
+
+
+def _stamm(exe: str) -> str:
+    return exe.lower().removesuffix(".exe")
+
+
+def verbraucher(prozesse=None, privat=None, ich: int | None = None, pfad=None) -> list[Verbraucher]:
+    """Wer wie viel Arbeitsspeicher belegt, das Grösste zuerst, ohne Teile von Windows. Ein Browser ist ein Programm, auch mit vierzig Prozessen; was in einem Programm als
+    Webseite läuft (msedgewebview2), zählt zu ihm. Ist etwas nicht zu messen (fremde Rechte), fehlt es. Gezählt wird wie im Task-Manager: Dort sieht der Nutzer nach."""
+    prozesse, privat = (_prozessliste if prozesse is None else prozesse)(), privat or (lambda pid: _privat(pid, im_ram=True))
+    ich, pfad = os.getpid() if ich is None else ich, pfad or _pfad
+    eltern, exe = {p: e for p, e, _ in prozesse}, {p: _stamm(n) for p, _, n in prozesse}
+    app = os.environ.get("DIRIGENT_APP_PID", "")
+    meine = {ich, *([int(app)] if app.isdigit() else [])}
+    for _ in range(12):  # so tief ist kein Stammbaum
+        neu = {p for p, e in eltern.items() if e in meine and p not in meine and (_EIGENE.match(exe[p]) or "playwright" in pfad(p).lower())}
+        if not neu:
+            break
+        meine |= neu
+    summe: dict[tuple[str, str], int] = {}
+    for p, name in exe.items():
+        wirt, schon = p, set()
+        while exe.get(wirt) == "msedgewebview2" and wirt not in schon:
+            schon.add(wirt)
+            wirt = eltern.get(wirt, 0)
+        name = exe.get(wirt, name)
+        art = ICH if p in meine or wirt in meine else MODELL if name.startswith(("ollama", "llama-server")) else PROGRAMM
+        if art == PROGRAMM and _WINDOWS.match(name):
+            continue
+        schluessel = (art, "" if art == ICH else "ollama" if art == MODELL else name)
+        summe[schluessel] = summe.get(schluessel, 0) + privat(p)
+    gleiche: dict[tuple[str, str], Verbraucher] = {}  # "ms-teams" und "teams" sind für den Nutzer dasselbe
+    for (art, name), roh in summe.items():
+        v = Verbraucher(name, roh / GB, art)
+        alt = gleiche.get((art, v.name))
+        gleiche[(art, v.name)] = v if alt is None else Verbraucher(alt.exe if alt.gb >= v.gb else v.exe, alt.gb + v.gb, art)
+    return sorted(gleiche.values(), key=lambda v: -v.gb)
+
+
+def die_groessten(liste: list[Verbraucher], hoechstens: int = NENNEN) -> list[Verbraucher]:
+    """Die zwei, drei, die es ausmachen: Was gegen das Grösste kaum zählt, bleibt weg."""
+    return [v for v in liste[:hoechstens] if v.gb >= AB_GB and v.gb >= liste[0].gb * 0.12]
+
+
+def zum_schliessen(liste: list[Verbraucher], fenster, vorn: str = "", nie=frozenset(), gesperrt=lambda f: False) -> Verbraucher | None:
+    """Welches Programm er zu schliessen anbietet: das Grösste mit einem Fenster, das er wie mit dem X schliessen kann. Lieber nicht das, in dem der Nutzer gerade arbeitet (vorn), ausser
+    ein anderes brächte kaum etwas. Nie sich selbst, ein Terminal oder etwas, wovon ein Fenster gesperrt ist (Bank, Passwörter)."""
+    offen: dict[str, list] = {}
+    for f in fenster:
+        offen.setdefault(_stamm(f.prozess), []).append(f)
+    geht = [v for v in liste if v.art == PROGRAMM and v.gb >= AB_GB and v.exe in offen and f"{v.exe}.exe" not in nie and not any(gesperrt(f) for f in offen[v.exe])]
+    if not geht:
+        return None
+    andere = next((v for v in geht if v.exe != _stamm(vorn)), None)
+    return andere if andere is not None and andere.gb >= geht[0].gb * 0.3 else geht[0]
+
+
+# "Warum?" gleich nach der Meldung, und dasselbe als ganze Frage zu jeder Zeit
+WARUM = re.compile(r"^(?:(?:und|aber|ja|hä|moment|and|but|wait|ok|okay)\s+)*(?:warum|wieso|weshalb|weswegen|why|how\s+come|wie\s+kommt\s+das|woran\s+liegt\s+(?:das|es)|was\s+(?:braucht|frisst|belegt)\s+(?:denn\s+)?so\s+viel|wer\s+(?:braucht|frisst)\s+so\s+viel|"
+                   r"what\s?(?:s|\s+is)\s+(?:using|eating|taking)\s+(?:it|so\s+much|all\s+(?:of\s+)?(?:it|that)))(?:\s+(?:das|denn|is\s+(?:that|it)|though|so|ist\s+(?:das|er)(?:\s+so)?|voll|full|knapp))*$")
+
+# "Was heisst das jetzt mit dem Speicher?", "Welcher Speicher?", "What should I do?": nur gleich nach der Meldung. Für alles andere weiss Claude, was dastand (__main__._eben_gezeigt)
+WAS_HEISST = re.compile(r"^(?:(?:und|aber|ja|hä|moment|and|but|wait|ok|okay)\s+)*(?:was\s+(?:hei(?:ss|ß)t|bedeutet)\s+(?:das|dies)|was\s+soll\s+das\s+hei(?:ss|ß)en|was\s+(?:meinst\s+du|meinen\s+sie)(?:\s+damit)?|welche[rn]\s+(?:arbeits)?speicher(?:\s+(?:meinst\s+du|meinen\s+sie))?|"
+                        r"was\s+(?:soll|kann|muss)\s+ich\s+(?:(?:da|jetzt|nun|dagegen)\s+)*(?:tun|machen)|what\s+does\s+(?:that|this|it)\s+mean|what\s+do\s+you\s+mean(?:\s+by\s+that)?|(?:which|what)\s+(?:memory|ram)(?:\s+do\s+you\s+mean)?|"
+                        r"what\s+(?:should|can|do|must)\s+i\s+do(?:\s+about\s+(?:it|that))?)(?:\s+(?:jetzt|nun|denn|genau|now|exactly|then|(?:mit|zu)\s+(?:dem|meinem)\s+(?:arbeits)?speicher|(?:with|about)\s+(?:the|my)\s+(?:memory|ram)))*$")
+
+
+def _pfad(pid: int) -> str:
+    """Wo das Programm liegt, sonst leer: Nur so ist ein Browser der Helfer von einem gewöhnlichen zu unterscheiden."""
+    try:
+        if sys.platform != "win32":
+            return os.readlink(f"/proc/{pid}/exe")
+        from . import windows
+        return windows.programmpfad_von_pid(pid)
+    except Exception:
+        return ""
+
+
 def _prozesse() -> list[tuple[int, int]]:
+    return [(p, e) for p, e, _ in _prozessliste()]
+
+
+def _prozessliste() -> list[tuple[int, int, str]]:
+    """(Nummer, Nummer des Vaters, Datei des Programms) von allem, was läuft."""
     if sys.platform != "win32":
         aus = []
         for p in Path("/proc").iterdir():
             if p.name.isdigit():
                 try:
-                    aus.append((int(p.name), int((p / "stat").read_text().rsplit(")", 1)[1].split()[1])))
+                    vorn, hinten = (p / "stat").read_text().rsplit(")", 1)
+                    aus.append((int(p.name), int(hinten.split()[1]), vorn.split("(", 1)[1]))
                 except (OSError, ValueError, IndexError):
                     continue
         return aus
@@ -199,23 +312,24 @@ def _prozesse() -> list[tuple[int, int]]:
     try:
         ok = k.Process32FirstW(griff, C.byref(e))
         while ok:
-            aus.append((e.th32ProcessID, e.th32ParentProcessID))
+            aus.append((e.th32ProcessID, e.th32ParentProcessID, e.szExeFile))
             ok = k.Process32NextW(griff, C.byref(e))
     finally:
         k.CloseHandle(griff)
     return aus
 
 
-def _privat(pid: int) -> int:
+def _privat(pid: int, im_ram: bool = False) -> int:
+    """Eigener Speicher, ohne Geteiltes, samt dem Ausgelagerten. im_ram: nur, was davon wirklich im Arbeitsspeicher liegt, wie im Task-Manager unter "Prozesse"."""
     if sys.platform != "win32":
         try:
-            return sum(int(z.split()[1]) * 1024 for z in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines() if z.startswith(("Private_", "Swap:")))
+            return sum(int(z.split()[1]) * 1024 for z in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines() if z.startswith("Private_" if im_ram else ("Private_", "Swap:")))
         except (OSError, ValueError):
             return 0
 
-    class ZAEHLER(C.Structure):  # PROCESS_MEMORY_COUNTERS_EX
+    class ZAEHLER(C.Structure):  # PROCESS_MEMORY_COUNTERS_EX2; die letzten zwei Felder kennt Windows seit Herbst 2023
         _fields_ = [("cb", C.c_uint32), ("PageFaultCount", C.c_uint32)] + [(n, C.c_size_t) for n in ("PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage",
-                    "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage", "PrivateUsage")]
+                    "QuotaPagedPoolUsage", "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage", "PrivateUsage", "PrivateWorkingSetSize")] + [("SharedCommitUsage", C.c_uint64)]
     k = C.WinDLL("kernel32", use_last_error=True)
     k.OpenProcess.argtypes, k.OpenProcess.restype = [C.c_uint32, C.c_int, C.c_uint32], C.c_void_p
     k.CloseHandle.argtypes = [C.c_void_p]
@@ -224,15 +338,19 @@ def _privat(pid: int) -> int:
     if not griff:
         return 0
     try:
-        z = ZAEHLER()
-        z.cb = C.sizeof(z)
-        return z.PrivateUsage if k.K32GetProcessMemoryInfo(griff, C.byref(z), z.cb) else 0
+        for gross in (C.sizeof(ZAEHLER), ZAEHLER.PrivateWorkingSetSize.offset):  # ein älteres Windows nimmt vielleicht nur die kurze Form
+            z = ZAEHLER()
+            z.cb = gross
+            if k.K32GetProcessMemoryInfo(griff, C.byref(z), gross):
+                return im_ram and z.PrivateWorkingSetSize or z.PrivateUsage
+        return 0
     finally:
         k.CloseHandle(griff)
 
 
 class Waechter:
-    """Sieht alle paar Sekunden nach. entlaste(stufe, messung) gibt her, was geht; sage(stufe, messung) höchstens alle 15 Minuten."""
+    """Sieht alle paar Sekunden nach. entlaste(stufe, messung) gibt her, was geht; sage(stufe, messung) höchstens alle 15 Minuten. Gibt sage False zurück, passte es gerade
+    nicht (er arbeitet noch), und beim nächsten Mal versucht er es wieder."""
 
     def __init__(self, entlaste, sage, protokoll=None, eng=lambda: False, messen=messe, uhr=time.monotonic):
         self.entlaste, self.sage, self.protokoll, self.eng, self.messen, self.uhr = entlaste, sage, protokoll, eng, messen, uhr
@@ -272,8 +390,8 @@ class Waechter:
             return stufe
         self.entlaste(stufe, m)
         if m.ram != GUT and jetzt - self._gesagt.get(stufe, -1e9) >= NOCHMALS_SAGEN_S:  # eine volle Grafikkarte allein ist kein Grund zur Sorge
-            self._gesagt[stufe] = jetzt
-            self.sage(stufe, m)
+            if self.sage(stufe, m) is not False:
+                self._gesagt[stufe] = jetzt
         return stufe
 
     def _schreibe(self, was: str, **mehr) -> None:

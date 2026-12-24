@@ -1,6 +1,7 @@
 """Mehrere Handgriffe auf einmal (folge.py): Ziele beim Namen, jeder Schritt geprüft, jeder durch den Pförtner, und beim Klemmen wird nie geraten."""
 import sys
 from pathlib import Path
+from types import SimpleNamespace as N
 
 import pytest
 
@@ -46,7 +47,7 @@ class Welt(at.Haende):
         return [e if e.name not in self.aus else Element(e.typ, e.name, e.x, e.y, e.rechteck, False) for e in self.elem.values()
                 if name.lower() in e.name.lower() and self.uhr() >= self.ab.get(e.name, 0)]
 
-    def elemente(self): return list(self.elem.values())
+    def elemente(self): return [e for e in self.elem.values() if self.uhr() >= self.ab.get(e.name, 0)]
 
     def lage_bei(self, x, y):
         e = next((e for e in self.elem.values() if (e.x, e.y) == (x, y)), None)
@@ -502,10 +503,10 @@ def test_was_er_selbst_nannte_oder_nur_liest_wartet_auf_nichts():
     assert mach(w, b("git add ."), b("npm install")).startswith("OK") and not w.freigabe.fragen and len(w.freigabe.countdowns) == 1
 
 
-def test_ohne_taste_fragt_jeder_befehl_einzeln():
+def test_auch_ohne_taste_kommt_fuer_alle_befehle_nur_eine_karte():
     welt = Terminal({})
     w = im_terminal(welt, "Führ git add . und npm install aus", taste=False)
-    assert mach(w, b("git add ."), b("npm install")).startswith("OK") and len(w.freigabe.fragen) == 2
+    assert mach(w, b("git add ."), b("npm install")).startswith("OK") and len(w.freigabe.fragen) == 1 and "1. git add .\n2. npm install" in str(w.freigabe.fragen[0][2])
 
 
 def test_nach_einem_fehler_kommt_der_naechste_befehl_nicht():
@@ -700,3 +701,82 @@ def test_ein_umgebrochener_befehl_nimmt_keinen_alten_fehler_mit():
 def test_die_beschreibung_nennt_alles_was_geht():
     text = folge.WERKZEUG["description"]
     assert all(t in text for t in folge.TU) and all(t in text for t in ("fuer", "dann", "fenster", "nr", "art")) and len(text) < 2200
+
+
+# -- Warten auf eine Aufschrift, die so nicht kommt (23.12., 12:45: 8.5 s auf «1 Upload abgeschlossen») -------------------------------------------------
+class Liest(Welt):
+    """Wie uia.texte: was gerade zu lesen ist. ab: [(Uhrzeit nach Beginn, Texte)]; daneben: was in einem Fenster neben dem vorderen steht."""
+    def __init__(self, *ab, daneben=()):
+        super().__init__(("button", "Minimieren"))
+        self.stand, self.nebenan, self.gelesen = list(ab), list(daneben), 0
+        self.vorn = Lage("explorer.exe", "Downloads - Datei-Explorer")
+        fenster = lambda hwnd, prozess, titel, l, r: N(hwnd=hwnd, prozess=prozess, titel=titel, links=l, oben=0, rechts=r, unten=1400, klein=False)  # noqa: E731
+        self.offen = [fenster(1, "explorer.exe", self.vorn.titel, 0, 1280), fenster(2, "brave.exe", "Meine Ablage - Google Drive - Brave", 1280, 2560), fenster(3, "chrome.exe", "PostFinance - Google Chrome", 1280, 2560)]
+
+    def suche(self, name, daneben=()):
+        assert 3 not in daneben  # nie in einem gesperrten Fenster
+        return super().suche(name) if not daneben else [Element("text", t, 2000, 1300) for t in self.nebenan if name.lower() in t.lower()] if 2 in daneben else []
+
+    def texte(self, daneben=()):
+        assert 3 not in daneben
+        self.gelesen += 1
+        t = self.uhr() - 100.0
+        da = next((texte for ab, texte in reversed(self.stand) if t >= ab), None)
+        return None if da is None else [*da, *(self.nebenan if 2 in daneben else ())]
+
+
+UPLOAD = {"tu": "warte", "dann": {"da": "1 Upload abgeschlossen"}, "bis_s": 8}
+
+
+@pytest.mark.parametrize("welt, laenger_als, kuerzer_als, steht", [
+    (Liest((0, ["Upload läuft"]), (3, ["Upload fertig"])), 3, 4, "Das heisst dasselbe"),  # mit anderen Worten
+    (Liest((0, ["Neu"]), daneben=["1 Upload abgeschlossen"]), 0, 1, "OK"),  # genau so, nur im Fenster daneben
+    (Liest((0, ["Neu"]), daneben=["1 Element hochgeladen"]), 0, 1, "Das heisst dasselbe"),
+    (Liest((0, ["Upload fehlgeschlagen"])), 0, 1, "«Upload fehlgeschlagen»"),  # das wird nichts mehr
+    (Liest((0, ["Neu", "Meine Ablage"])), 2, 3.6, "ändert sich hier nichts mehr"),  # nichts deutet auf Arbeit hin
+    (Liest((0, ["Wird hochgeladen \u2026"])), 8, 8.5, "ist es aber nicht"),  # hier läuft noch etwas: die ganze Zeit
+    (Liest(*[(i / 2, [f"{i} von 40"]) for i in range(20)]), 8, 8.5, "ist es aber nicht"),
+    (Liest(), 8, 8.5, "ist es aber nicht")])  # Windows sagt nichts
+def test_er_merkt_frueher_dass_es_schon_dasteht_oder_nicht_mehr_kommt(welt, laenger_als, kuerzer_als, steht):
+    w = bau(welt)
+    text = mach(w, UPLOAD)
+    assert laenger_als <= w.uhr() - 100.0 <= kuerzer_als and steht in text and text.startswith("OK") is (steht in ("OK", "Das heisst dasselbe"))
+
+
+def test_beim_zweiten_mal_wartet_er_die_ganze_zeit():
+    """Vielleicht arbeitet dort doch etwas, ohne es zu zeigen: Claude sagt es, indem er denselben Schritt nochmals schickt."""
+    w = bau(Liest((0, ["Neu"])))
+    assert "nochmals" in mach(w, UPLOAD)
+    w._geklemmt, t = None, w.uhr()
+    mach(w, UPLOAD)
+    assert w.uhr() - t >= 8
+    w.neuer_auftrag()
+    t = w.uhr()
+    mach(w, UPLOAD)
+    assert w.uhr() - t < 4
+
+
+def test_auch_mit_stern_sitzt_er_die_zeit_nicht_ab():
+    """So schickte es Opus 5.6 am 23.12. im Nachbau: nach dem Absenden auf den Anfang der Nachricht warten."""
+    w = bau(Liest((0, ["Neu", "Die Karten"])))
+    assert "ändert sich hier nichts mehr" in mach(w, {"tu": "warte", "dann": {"da": "Die Karten sind fertig*"}}) and w.uhr() - 100.0 < 4
+    w = bau(Liest((0, ["Neu"]), daneben=["Die Karten sind fertig, danke"]))
+    assert mach(w, {"tu": "warte", "dann": {"da": "Die Karten sind fertig*"}}).startswith("OK") and w.uhr() - 100.0 < 1
+
+
+def test_steht_es_da_liest_er_nichts_anderes():
+    welt = Liest((0, ["Neu"]))
+    welt.dazu("text", "1 Upload abgeschlossen")
+    w = bau(welt)
+    assert mach(w, UPLOAD).startswith("OK") and welt.gelesen == 0 and w.uhr() == 100.0
+
+
+@pytest.mark.parametrize("gesucht, da, gleich, daneben", [
+    ("1 Upload abgeschlossen", "Upload abgeschlossen", True, False), ("1 Upload abgeschlossen", "1 upload complete", True, False), ("1 Upload abgeschlossen", "2 Uploads abgeschlossen", False, False),
+    ("1 Upload abgeschlossen", "1 Element wird hochgeladen", False, False), ("1 Upload abgeschlossen", "Dateien hochladen", False, False), ("1 Upload abgeschlossen", "Upload nicht abgeschlossen", False, False),
+    ("1 Upload abgeschlossen", "Upload fehlgeschlagen", False, True), ("Gespeichert", "Alle Änderungen gespeichert", True, False), ("Gespeichert", "Speichern", False, False), ("Fertig", "Done", False, False),
+    ("Rechnung.pdf hochgeladen", "Upload abgeschlossen", False, False), ("Rechnung.pdf hochgeladen", "Rechnung.pdf: Upload abgeschlossen", True, False), ("Download abgeschlossen", "Upload abgeschlossen", False, False),
+    ("Upload abgeschlossen", "Nach dem Upload ist alles fertig", False, False), ("Willkommen", "Willkommen zurück", False, False)])
+def test_ob_eine_meldung_dasselbe_heisst(gesucht, da, gleich, daneben):
+    from dirigent.sinn import gescheitert, gleichbedeutend
+    assert gleichbedeutend(gesucht, da) is gleich and gescheitert(gesucht, da) is daneben

@@ -1,5 +1,5 @@
-"""Das Testfenster für "Prüf dich" (selbsttest.py): ein eigenes Programm mit einem mehrzeiligen Feld, einem Passwortfeld, einem Knopf, einem bunten
-Ziel und viel leerem Grund. Nur dort wird geklickt, getippt, eingefügt und gezogen, nie in einem Programm des Nutzers.
+"""Das Testfenster für "Prüf dich" (selbsttest.py): ein eigenes Programm mit einem mehrzeiligen Feld, einem Passwortfeld, einem Knopf, einem ohne Namen, einem
+bunten Ziel und viel leerem Grund. Nur dort wird geklickt, getippt, eingefügt und gezogen, nie in einem Programm des Nutzers.
 
 Eigener Prozess wie die Bühne: Für Windows ist es ein fremdes Fenster, also läuft alles über denselben Weg wie sonst. Befehle kommen als
 JSON-Zeilen auf der Standardeingabe; was eine "nr" hat, beantwortet es mit einer JSON-Zeile. Es merkt sich nur, was in ihm selbst geschieht. Geht
@@ -17,13 +17,14 @@ import time
 
 TITEL = "Morph Selbsttest"
 FELD, PASSWORT, KNOPF = "Selbsttest Feld", "Selbsttest Passwort", "Selbsttest Knopf"
+SYMBOL = "Selbsttest Symbol"  # nur ein Tooltip: Der Knopf selbst hat keinen Namen, wie in Paint und Discord
 GRUND, ZIEL = (200, 204, 208), (255, 0, 170)  # RGB; das Ziel in einer Farbe, die sonst kaum vorkommt
 LEBT_S = 240  # länger dauert kein Selbsttest: Danach schliesst es sich, auch wenn niemand mehr etwas sagt
 
 
 def plan(b: int, h: int) -> dict[str, tuple[int, int, int, int]]:
     """Wo was liegt (links, oben, Breite, Höhe) in Seitenpixeln: links die Felder, unten rechts das Ziel, dazwischen leerer Grund."""
-    return {"hinweis": (24, 18, max(b - 48, 100), 40), "feld": (24, 72, 360, 150), "passwort": (24, 240, 360, 36), "knopf": (24, 294, 200, 44),
+    return {"hinweis": (24, 18, max(b - 48, 100), 40), "feld": (24, 72, 360, 150), "passwort": (24, 240, 360, 36), "knopf": (24, 294, 200, 44), "symbol": (240, 294, 44, 44),
             "ziel": (max(b - 210, 400), max(h - 190, 60), 48, 48)}
 
 
@@ -156,6 +157,11 @@ def haupt() -> int:
             self.text = QLabel(self)
             self.feld, self.passwort, self.knopf = QPlainTextEdit(self), QLineEdit(self), QPushButton(KNOPF, self)
             self.passwort.setEchoMode(QLineEdit.EchoMode.Password)
+            self.symbol = QPushButton(self)
+            self.symbol.setObjectName("SymbolToggle")
+            self.symbol.setToolTip(SYMBOL)
+            self.symbol.setCheckable(True)
+            self.symbol.setChecked(True)
             for ding, name in ((self.feld, FELD), (self.passwort, PASSWORT), (self.knopf, KNOPF)):
                 ding.setAccessibleName(name)
             self.setStyleSheet("QLabel{color:#11161d;font-size:16px;font-weight:600} QPlainTextEdit,QLineEdit{background:#ffffff;color:#11161d;"
@@ -164,7 +170,7 @@ def haupt() -> int:
 
         def resizeEvent(self, _e):  # noqa: N802 (Qt-Name)
             p = plan(self.width(), self.height())
-            for ding, name in ((self.text, "hinweis"), (self.feld, "feld"), (self.passwort, "passwort"), (self.knopf, "knopf")):
+            for ding, name in ((self.text, "hinweis"), (self.feld, "feld"), (self.passwort, "passwort"), (self.knopf, "knopf"), (self.symbol, "symbol")):
                 ding.setGeometry(*p[name])
 
         def paintEvent(self, _e):  # noqa: N802 (Qt-Name)

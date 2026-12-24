@@ -160,7 +160,7 @@ def test_volle_platte_beim_start_sagt_es_und_ist_kein_absturz(monkeypatch, tmp_p
 def test_erster_start_ohne_internet_sagt_was_fehlt(monkeypatch, da, fehler, erwartet):
     from dirigent import ohr
     d, gesagt = dirigent(), []
-    d.tippen, d.schirm_melden, d.tasten = False, lambda: None, lambda: None
+    d.tippen, d.schirm_melden, d.tasten, d.konsole = False, lambda: None, lambda: None, lambda: None
 
     def laden(*a): raise fehler
     monkeypatch.setattr(haupt, "sag", gesagt.append)

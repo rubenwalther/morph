@@ -1,10 +1,8 @@
 """Die Bühne als eigener Prozess: ein durchsichtiges Fenster über dem ganzen Bildschirm, durch das man hindurchklickt.
 
 Sie bekommt JSON-Zeilen auf der Standardeingabe und zeigt an. Stürzt sie ab, läuft Morph ohne Figur weiter.
-Einzige Ausnahme vom reinen Anzeigen: Im Zeichenmodus ({"art": "umkreisen", "an": true}) fängt sie die Maus, damit der Nutzer
-etwas umkreisen kann, und meldet die Striche als JSON-Zeile {"art": "umkreis", "punkte": [[x, y], ...]} in echten
-Bildschirm-Pixeln auf ihrer Standardausgabe. Das Fenster ist von Bildschirmfotos ausgenommen: Claude sieht weder Figur
-noch Zeichnungen. Im Videomodus (dirigent/videomodus.py) ist es für Aufnahmen sichtbar und nimmt sich vor jedem eigenen Foto
+Das Fenster nimmt nie eine Maus an. Klicks auf seine Knöpfe (Karte, Kreuz, Bedienung an der Figur) fängt bedienung.py, und was ein Klick bewirkt, entscheidet
+das Hauptprogramm: {"art": "klick", ...} auf der Standardausgabe. Das Fenster ist von Bildschirmfotos ausgenommen: Claude sieht weder Figur noch Zeichnungen. Im Videomodus (dirigent/videomodus.py) ist es für Aufnahmen sichtbar und nimmt sich vor jedem eigenen Foto
 kurz aus; Befehle mit "nr" beantwortet sie mit {"art": "antwort", "nr": ..., "ok": ...} auf der Standardausgabe. Umgekehrt ist sie
 für ein Foto MIT Bühne ("foto", Werkzeug ausschnitt) genau so lange sichtbar, wie es dauert.
 Es gibt nur dieses eine Fenster: Bei zwei Bildschirmen zieht es dorthin um, wo etwas zu sehen sein soll (Umzug).
@@ -26,18 +24,21 @@ import threading
 import time
 from pathlib import Path
 
+from . import bedienung
+
 WEB = Path(__file__).parent / "web"
 PRAEFIX = "UMKREIS:"
 ANTWORT = "ANTWORT:"  # die Seite antwortet auf "fertig" und "foto" (buehne.js melde)
 MAX_PUNKTE = 4000
+TAKT_ZIEHT_MS, TAKT_MS, TAKT_RUHIG_MS = 16, 40, 120  # so oft sieht sie nach der Maus: solange er etwas zieht, mit der Haut um den Zeiger oder einem Knopf in der Nähe, und sonst
 DREID = ("", "schlicht", "aus")  # so zeichnet sie 3D-Modelle: wie gewohnt; genau das, was v8 von der Grafikkarte verlangte (modell.js); ohne Grafikkarte, als Standbild
 MESSEN = """(() => {  // "Prüf dich" (selbsttest.py): Bilder je Sekunde, die Grafikkarte, und ob sich das Modell an der Tafel bewegt
   const gl = document.createElement('canvas').getContext('webgl2'), e = gl && gl.getExtension('WEBGL_debug_renderer_info');
   const g = [...document.querySelectorAll('#tafel > *')].findLast(x => x.modell && !x.classList.contains('weg')), wo = () => g ? g.modell.stand().dreh : 0, von = wo(), ab = performance.now();
-  const m = window.messung = { karte: gl ? String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '', bilder: 0, ms: 0, modell: !!g, dreht: false,
+  const m = window.messung = { laengstes_ms: 0, karte: gl ? String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '', bilder: 0, ms: 0, modell: !!g, dreht: false,
     ruhig: matchMedia('(prefers-reduced-motion: reduce)').matches };
   if (gl) gl.getExtension('WEBGL_lose_context')?.loseContext();  // sie gehört der Figur und den Modellen
-  const takt = () => { m.bilder++; m.ms = performance.now() - ab; m.dreht ||= Math.abs(wo() - von) > .02; if (m.ms < DAUER) requestAnimationFrame(takt); };
+  let vor = ab; const takt = () => { const jetzt = performance.now(); m.bilder++; m.laengstes_ms = Math.max(m.laengstes_ms, Math.round(jetzt - vor)); vor = jetzt; m.ms = jetzt - ab; m.dreht ||= Math.abs(wo() - von) > .02; if (m.ms < DAUER) requestAnimationFrame(takt); };
   requestAnimationFrame(takt);
 })()"""
 
@@ -212,8 +213,8 @@ def seite(dreid: str = "") -> str:
     """dreid: wie 3D-Modelle gezeichnet werden (Buehne.DREID)."""
     def lies(name): return (WEB / name).read_text(encoding="utf-8")
     html = lies("buehne.html")
-    for marke, name in (("/*CSS*/", "buehne.css"), ("/*MARKEN_CSS*/", "marken.css"), ("/*FIGUREN_CSS*/", "figuren.css"), ("/*BLOB*/", "dirigent-blob.js"), ("/*MORPH*/", "morph.js"), ("/*TAFEL*/", "tafel.js"), ("/*MODELL*/", "modell.js"),
-                         ("/*BUEHNE*/", "buehne.js"), ("/*MARKEN*/", "marken.js"), ("/*FIGUREN*/", "figuren.js"), ("/*ZEIGER*/", "zeiger.js")):
+    for marke, name in (("/*CSS*/", "buehne.css"), ("/*MARKEN_CSS*/", "marken.css"), ("/*FIGUREN_CSS*/", "figuren.css"), ("/*BEDIENUNG_CSS*/", "bedienung.css"), ("/*SAMMELKARTE_CSS*/", "sammelkarte/sammelkarte.css"), ("/*BRUECKE_CSS*/", "sammelkarte/bruecke.css"), ("/*BLOB*/", "dirigent-blob.js"), ("/*MORPH*/", "morph.js"), ("/*TAFEL*/", "tafel.js"), ("/*MODELL*/", "modell.js"),
+                         ("/*BUEHNE*/", "buehne.js"), ("/*MARKEN*/", "marken.js"), ("/*FIGUREN*/", "figuren.js"), ("/*SAMMELKARTE*/", "sammelkarte/sammelkarte.js"), ("/*BRUECKE*/", "sammelkarte/bruecke.js"), ("/*ZEIGER*/", "zeiger.js"), ("/*SYMBOLE*/", "app/symbole.js"), ("/*BEDIENUNG*/", "bedienung.js")):
         html = html.replace(marke, lies(name).replace("</script", "<\\/script"))
     for marke, name in (("{{HAND}}", "PatrickHand-latin.woff2"), ("{{HAND_EXT}}", "PatrickHand-latin-ext.woff2"), ("{{INTER}}", "Inter-Morph.woff2")):  # die Seite darf nichts laden
         html = html.replace(marke, "data:font/woff2;base64," + base64.b64encode((WEB / name).read_bytes()).decode())
@@ -221,9 +222,9 @@ def seite(dreid: str = "") -> str:
 
 
 # Was eine neu gestartete Bühne wissen muss, um auszusehen wie vorher; je Art gilt der letzte Befehl. Zeichnungen gehören nicht dazu: Vielleicht starb sie daran
-MERKT = {"schirm": "links", "tafel": "ton", "zeiger": "an", "zustand": "zustand", "persistent": "an", "modus": "", "aussehen": "", "zettel": "", "chat": "an", "aufnahme": "an",
-         "schlaf": "an", "karte": "aktion"}
-PULS = """(() => { const b = document.body, f = document.getElementById('figur'); return JSON.stringify({ leer: b.style.opacity === '0', foto: b.classList.contains('foto') || b.classList.contains('nur'),
+MERKT = {"schirm": "links", "tafel": "ton", "bedienung": "", "platz": "", "zeiger": "an", "zustand": "zustand", "persistent": "an", "modus": "", "aussehen": "", "zettel": "", "chat": "an", "aufnahme": "an",
+         "schlaf": "an", "abseits": "an", "lauscht": "", "karte": "aktion"}
+PULS = """(() => { const b = document.body, f = document.getElementById('figur'), a = window.ausfall; window.ausfall = { bilder: 0, ms: 0, weg: 0 }; return JSON.stringify({ ausfall: a, leer: b.style.opacity === '0', foto: b.classList.contains('foto') || b.classList.contains('nur'),
   figur: !!f && +getComputedStyle(f).opacity > .02 }); })()"""
 
 
@@ -261,6 +262,7 @@ class Buehne:
     DREID = DREID
     NEUSTARTS, IN_S = 4, 900.0  # öfter nicht: Dann liegt es an etwas, das ein Neustart nicht behebt
     PULS_S, HAENGT_S, LADEN_S, NACH_3D_S = 5.0, 20.0, 120.0, 45.0
+    AUSFALL_S = 60.0  # höchstens so oft steht im Protokoll, dass Bilder ausfielen
 
     def __init__(self, an: bool = True, protokoll=None, hueten: bool = True, dreid: str | None = None, merkdatei: Path | None = None):
         self.prozess, self.protokoll, self.hueten, self.merkdatei = None, protokoll, hueten, merkdatei
@@ -270,6 +272,7 @@ class Buehne:
         self.bei_aus = lambda grund: None  # sie bleibt weg
         self._stand: dict[str, dict] = {}
         self._neustarts: list[float] = []
+        self._aus, self._aus_um = [0, 0, 0], -1e9  # ausgefallene Bilder, das längste, verlorene Flächen (_ausgefallen)
         self._schluss = self._weg = False
         self._dreid_um, self._gestartet, self._zuletzt = -1e9, 0.0, ""
         self._wechsel = threading.RLock()  # wer den Prozess tauscht. Geschrieben wird ausserhalb: Hängt sie, bliebe sonst auch hängen, wer sie neu starten will
@@ -277,6 +280,8 @@ class Buehne:
         self._an, self._bereit, self._unwohl, self._hueter = an, False, False, None
         self.bei_umkreis = lambda punkte: None  # das Hauptprogramm setzt hier, was mit den Strichen des Nutzers geschieht
         self.bei_pid = lambda pid: None  # und hier, wer die wirkliche Prozessnummer wissen muss (siehe pid)
+        self.bei_klick = lambda k: None  # und hier, was ein Klick auf einen Knopf oder ein getippter Satz bewirkt (bedienung.Bedienung.nimm)
+        self._karten, self._karte_offen, self._karten_sperre = 0, 0, threading.Lock()  # jede Karte hat eine Nummer: Ein Klick gilt nur der, auf der er geschah
         self._pid = 0
         self._post: queue.Queue = queue.Queue(maxsize=500)
         self._antworten: dict[int, dict] = {}  # Antworten der Bühne nach Nummer (frage)
@@ -324,11 +329,27 @@ class Buehne:
                 continue
             stand = self.frage({"art": "puls"}, self.PULS_S)
             grund = krank(stand, time.monotonic() - self._gestartet)
+            self._ausgefallen(stand)
             krank_, stumm = (krank_ + 1 if grund and stand else 0), (stumm + 1 if stand is None else 0)
             self._unwohl = bool(grund) and self.prozess is prozess
             if krank_ >= 2 or stumm * 2 * self.PULS_S > self.HAENGT_S:  # zweimal nacheinander: Nach dem Ruhezustand des PCs stimmen die Zeiten einmal nicht
                 krank_ = stumm = 0
                 self.neu(grund, prozess)
+
+    def _ausgefallen(self, stand: dict | None) -> None:
+        """Fiel auf der Bühne etwas aus (PULS, buehne.js ausfall)? Dann steht es im Protokoll, mit dem freien Speicher der Grafikkarte im selben Augenblick und dem letzten Befehl."""
+        a = (stand or {}).get("ausfall")
+        if isinstance(a, dict):
+            n, ms, weg = (int(a[k]) if _zahl(a.get(k)) else 0 for k in ("bilder", "ms", "weg"))
+            self._aus = [self._aus[0] + n, max(self._aus[1], ms), self._aus[2] + weg]
+        jetzt = time.monotonic()
+        if not (self._aus[0] or self._aus[2]) or not self._aus[2] and jetzt - self._aus_um < self.AUSFALL_S:
+            return
+        (n, ms, weg), self._aus, self._aus_um = self._aus, [0, 0, 0], jetzt
+        if self.protokoll:
+            from .speicher import messe
+            m = messe()
+            self.protokoll.schreibe("buehne_bild", ausgefallen=n, laengstes_ms=ms, grafik_weg=weg, zuletzt=self._zuletzt, vram_frei=m.vram_frei and round(m.vram_frei, 2), vram=m.vram)
 
     def neu(self, grund: str, prozess=None) -> None:
         """Beendet genau diesen Prozess und startet eine neue Bühne."""
@@ -461,8 +482,30 @@ class Buehne:
                 self._antwort_da.wait(rest)
             return self._antworten.pop(nr)
 
+    def bei_karte(self, nr, tue) -> bool:
+        """tue(), wenn die Karte nr noch dasteht. Beides in einem Zug: Geht sie im selben Augenblick zu, landet das Ja nie bei der nächsten. Die räumt zuerst alte Sätze weg
+        (Freigabe._leeren) und bekommt erst danach ihre Nummer."""
+        with self._karten_sperre:
+            if not nr or nr != self._karte_offen:
+                return False
+            tue()
+            return True
+
+    def _nummeriere(self, karte: dict) -> dict:
+        """tut: Diese Karte gehört zu einer blossen Frage (alltag.Alltag._zeig_knopf), nicht zur Freigabe: Was ein Klick darauf bewirkt, steht hier. Escape und die Taste gelten dort nicht, also stehen sie auch nicht auf den Knöpfen."""
+        tut, karte = karte.get("tut"), {k: v for k, v in karte.items() if k != "tut"}
+        with self._karten_sperre:
+            self._karten += 1
+            self._karte_offen, self.karte_tut, nr = self._karten, tut, self._karten
+        return {**karte, "karte": nr, "knoepfe": bedienung.knoepfe(karte), **(bedienung.kuerzel(karte) if tut is None else {})}
+
     def sende(self, befehl: dict) -> None:
         art = befehl.get("art")
+        if art == "karte":
+            befehl = self._nummeriere(befehl)
+        elif art == "karte_weg":
+            with self._karten_sperre:
+                self._karte_offen = 0
         if art in MERKT and (not MERKT[art] or MERKT[art] in befehl):
             self._stand[art] = befehl
         elif art == "karte_weg":
@@ -507,12 +550,14 @@ class Buehne:
                         del self._antworten[alt]
                     self._antwort_da.notify_all()
                 continue
-            punkte = lies_umkreis_zeile(zeile)
-            if punkte:
-                try:
+            punkte, klick = lies_umkreis_zeile(zeile), bedienung.lies_zeile(zeile)
+            try:
+                if punkte:
                     self.bei_umkreis(punkte)
-                except Exception as e:  # noqa: BLE001
-                    self._melde(e)
+                elif klick and prozess is self.prozess:
+                    self.bei_klick(klick)
+            except Exception as e:  # noqa: BLE001
+                self._melde(e)
         if self._schluss:
             return
         try:
@@ -552,26 +597,6 @@ class Buehne:
                 self.prozess.terminate()
 
 
-def _maus_fangen(hwnd: int, an: bool) -> bool:
-    """Windows: WS_EX_TRANSPARENT weg (Maus kommt an) oder wieder dazu (Maus geht durch). WS_EX_NOACTIVATE bleibt gesetzt,
-    damit ein Klick zum Zeichnen das Fenster des Nutzers vorn nicht verdrängt. Gibt zurück, ob Windows die Änderung annahm."""
-    import ctypes as C
-    user32 = C.WinDLL("user32", use_last_error=True)
-    lesen, schreiben, setze_pos = user32.GetWindowLongPtrW, user32.SetWindowLongPtrW, user32.SetWindowPos
-    lesen.restype, lesen.argtypes = C.c_ssize_t, [C.c_void_p, C.c_int]
-    schreiben.restype, schreiben.argtypes = C.c_ssize_t, [C.c_void_p, C.c_int, C.c_ssize_t]
-    setze_pos.restype = C.c_int
-    setze_pos.argtypes = [C.c_void_p, C.c_void_p, C.c_int, C.c_int, C.c_int, C.c_int, C.c_uint]
-    GWL_EXSTYLE, WS_EX_TRANSPARENT, WS_EX_LAYERED, WS_EX_NOACTIVATE = -20, 0x20, 0x80000, 0x08000000
-    stil = lesen(hwnd, GWL_EXSTYLE)
-    neu = (stil & ~WS_EX_TRANSPARENT if an else stil | WS_EX_TRANSPARENT) | WS_EX_LAYERED | WS_EX_NOACTIVATE
-    C.set_last_error(0)
-    if schreiben(hwnd, GWL_EXSTYLE, neu) == 0 and C.get_last_error():
-        return False
-    setze_pos(hwnd, None, 0, 0, 0, 0, 0x0037)  # NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED: neuer Stil gilt sofort
-    return (lesen(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) == (0 if an else WS_EX_TRANSPARENT)
-
-
 def haupt() -> int:
     import signal
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Strg+C beendet das Hauptprogramm, die Bühne folgt still
@@ -584,6 +609,7 @@ def haupt() -> int:
     class Post(QObject):
         da = Signal(str)
         ende = Signal()
+        klick = Signal(object)  # aus dem Faden des Fangs: (wie, Flaeche)
 
     app = QApplication(sys.argv[:1])
     bild = QWebEngineView()
@@ -593,13 +619,14 @@ def haupt() -> int:
     bild.setAttribute(Qt.WA_TranslucentBackground)
     bild.setAttribute(Qt.WA_ShowWithoutActivating)
     bild.setAttribute(Qt.WA_TransparentForMouseEvents)
-    stand = {"bereit": False, "maus": None, "ausgenommen": None, "links": 0, "oben": 0}
+    stand = {"bereit": False, "maus": None, "ausgenommen": None, "links": 0, "oben": 0, "ort": None, "takt": 0, "ton": "dunkel", "schrift": 1.0, "hinweis": "", "eingabe": None, "repariert": 0, "probe": None, "hwnd": 0}
     sicht = Sicht()
     from .zeiger import Zeigerform
     zeigerform = Zeigerform()
     sys.stdout.reconfigure(encoding="utf-8")
     absturzspur()
     puls = {"seite": None, "zieht": None, "leer": None}  # für "puls": seit wann die Seite eine Antwort schuldet, der Umzug dauert, nichts zu sehen ist
+    ausfall = {"bilder": 0, "ms": 0, "weg": 0}  # was die Seite seit dem letzten "puls" davon meldete (buehne.js)
     gemeldet: set[str] = set()
 
     class Seite(QWebEnginePage):
@@ -608,6 +635,26 @@ def haupt() -> int:
         def javaScriptConsoleMessage(self, stufe, text, zeile, quelle):  # noqa: N802 (Qt-Name)
             if isinstance(text, str) and text.startswith(ANTWORT):
                 von_seite(text[len(ANTWORT):])
+                return
+            if isinstance(text, str) and text.startswith(bedienung.FLAECHEN):
+                fang.setze(*(((), False) if umzug.zieht else bedienung.lies_flaechen(text[len(bedienung.FLAECHEN):], stand["links"], stand["oben"], time.monotonic())))
+                fang_blick()
+                if (feld := stand["eingabe"]) is not None and feld.offen:  # zieht er die Figur weg oder die Bühne auf den anderen Bildschirm, geht das Feld mit seiner Fläche mit
+                    for f in fang.flaechen:
+                        if f.tue["was"] == "tippen_ab" and f.tue.get("kasten"):
+                            feld.lege(f.tue["kasten"])
+                return
+            if isinstance(text, str) and text.startswith(bedienung.TAFEL):  # er hat eine Tafel gezogen
+                if (gelegt := bedienung.lies_gelegt(text[len(bedienung.TAFEL):], stand["links"], stand["oben"])) and not umzug.zieht:
+                    melde("klick", **gelegt)
+                return
+            if isinstance(text, str) and text.startswith(bedienung.PLATZ):  # er hat die Figur gezogen
+                if (wo := bedienung.lies_platz(text[len(bedienung.PLATZ):])) is not None:
+                    melde("klick", was="platz", wo=wo)
+                return
+            if isinstance(text, str) and text.startswith(bedienung.EINTIPPEN):
+                for f in bedienung.lies_flaechen(text[len(bedienung.EINTIPPEN):], stand["links"], stand["oben"], time.monotonic())[0][:1]:
+                    eintippen(f.tue.get("kasten") or f.kasten)
                 return
             if not isinstance(text, str) or not text.startswith(PRAEFIX):
                 nr = getattr(stufe, "value", stufe)
@@ -640,13 +687,95 @@ def haupt() -> int:
     seite_obj.setBackgroundColor(QColor(0, 0, 0, 0))
     wartend: list[dict] = []
 
-    def umkreisen(an: bool) -> None:
-        """Zeichenmodus: das Fenster nimmt die Maus an. Qt-Attribut und Windows-Stil müssen beide umschalten."""
-        for w in (bild, bild.focusProxy()):
-            if w is not None:
-                w.setAttribute(Qt.WA_TransparentForMouseEvents, not an)
-        if sys.platform == "win32" and not _maus_fangen(int(bild.winId()), an):
-            print("BUEHNE: Mausfang liess sich nicht umschalten", file=sys.stderr, flush=True)
+    def melde(art: str, **felder) -> None:
+        sys.stdout.write(json.dumps({"art": art, **felder}) + "\n")
+        sys.stdout.flush()
+
+    post = Post()
+    if sys.platform == "win32":
+        from . import windows
+    fang = bedienung.Fang(lambda wie, flaeche: post.klick.emit((wie, flaeche)), windows if sys.platform == "win32" else None,
+                          verdeckt=lambda x, y: bedienung.liegt_darueber(windows, stand["hwnd"], x, y))
+
+    def geklickt(was) -> None:
+        """Ein Knopf wurde gedrückt oder losgelassen. Die Seite zeigt es, das Hauptprogramm entscheidet; nur das Eingabefeld öffnet die Bühne selbst."""
+        wie, flaeche = was
+        tue = flaeche.tue if flaeche is not None else {}
+        ans_bild({"art": "finger", "wie": wie, "tue": tue})
+        if wie != "klick" or not tue["was"]:
+            return
+        if tue["was"] == "tippen" and tue.get("kasten"):
+            eintippen(tue["kasten"])
+        elif tue["was"] in ("tippen_ab", "tippen_zu"):
+            if stand["eingabe"] is not None:
+                stand["eingabe"].ab() if tue["was"] == "tippen_ab" else stand["eingabe"].zu()
+        elif tue["was"] not in bedienung.NUR_SEITE:
+            melde("klick", **tue)
+
+    def eintippen(kasten: list[int]) -> None:
+        def vom_feld(art: str, **felder) -> None:
+            if art == "eingabe":
+                ans_bild({"art": "eingabe", "an": stand["eingabe"].offen})
+            melde(art, **felder)
+        if stand["eingabe"] is None:
+            stand["eingabe"] = bedienung.baue_eingabe(windows if sys.platform == "win32" else None, vom_feld)
+        stand["eingabe"].auf(kasten, stand["ton"], stand["hinweis"], stand["schrift"])
+        affinitaet()  # im Videomodus sichtbar, sonst auf keinem Foto, wie die Bühne
+
+    def fang_blick() -> None:
+        """Sagt dem Fang, wo die Maus ist. Ist ein Knopf in der Nähe, sieht die Bühne öfter hin."""
+        if stand["ort"] is not None:
+            fang.blick(stand["ort"], bool(fang.flaechen) and (sys.platform != "win32" or bedienung.zeiger_zu_sehen(windows.user32)))
+        takt = TAKT_ZIEHT_MS if fang.haelt() else TAKT_MS if zeigerform.an or fang.flaechen else TAKT_RUHIG_MS
+        if takt != stand["takt"]:
+            stand["takt"] = takt
+            uhr.start(takt)
+
+    def fangprobe(b: dict) -> None:
+        """"Prüf dich": mit x und y beginnt die Probe, ohne antwortet sie, was sie sah, und ob die Bühne bis dahin durchklickbar blieb."""
+        if sys.platform != "win32":
+            antworte(b.get("nr"), ok=False, grund="nur unter Windows")
+        elif _zahl(b.get("x")) and _zahl(b.get("y")):
+            x, y = int(b["x"]), int(b["y"])
+            stand["probe"], verdeckt = bedienung.Fangprobe(windows, x, y), bedienung.liegt_darueber(windows, stand["hwnd"], x, y)  # einen Klick von Hand hielte genau das auf
+            QTimer.singleShot(250, lambda: antworte(b.get("nr"), **stand["probe"].stand(), ok=True, verdeckt=verdeckt, repariert=stand["repariert"]))
+        elif stand["probe"] is not None:
+            antworte(b.get("nr"), **stand["probe"].stand(), ok=True, repariert=stand["repariert"])
+            stand["probe"].fang.halt()
+            stand["probe"] = None
+
+    def feldprobe(b: dict) -> None:
+        """"Prüf dich": mit kasten geht das Eingabefeld dort auf und rückt gleich in seine Fläche auf der Seite, ohne geht es wieder zu. Beide Male: Ist es offen, hat es die
+        Tastatur, und wo liegt es wirklich (soll: wo es liegen müsste)?"""
+        if sys.platform != "win32":
+            antworte(b.get("nr"), ok=False, grund="nur unter Windows")
+            return
+        if b.get("kasten"):
+            eintippen([int(v) for v in b["kasten"]])
+        elif stand["eingabe"] is not None:
+            stand["eingabe"].zu()
+        else:
+            antworte(b.get("nr"), ok=False, grund="nie offen")
+            return
+
+        def sage() -> None:
+            feld = stand["eingabe"]
+            l, o, br, h = rechteck(feld) or (0, 0, 0, 0)
+            antworte(b.get("nr"), ok=True, offen=feld.offen, vorn=windows.user32.GetForegroundWindow() == int(feld.winId()), kasten=[l, o, l + br, o + h], soll=feld.kasten)
+        QTimer.singleShot(250, sage)
+
+    def durchlaessig() -> None:
+        """Bei jedem Blick auf die Maus: Nähme die Bühne sie an, ginge am PC kein Klick mehr. Lässt es sich nicht beheben, endet sie; das Hauptprogramm startet eine neue."""
+        stand["hwnd"] = int(bild.winId())
+        wie = bedienung.halte_durchklickbar(windows.user32, stand["hwnd"])
+        if wie == "wieder":
+            stand["repariert"] += 1
+            if stand["repariert"] <= 3:  # sonst füllte es das Protokoll
+                antworte(-2, meldung="Die Bühne nahm die Maus an, jetzt wieder durchklickbar")
+        elif wie:
+            antworte(-1, grund="Die Bühne liess sich nicht durchklickbar halten")
+            bild.hide()
+            os._exit(4)
 
     def ans_bild(b: dict) -> None:
         bild.page().runJavaScript(f"window.befehl({json.dumps(b)})")
@@ -659,6 +788,8 @@ def haupt() -> int:
         wert = sicht.wert
         ok = bool(w.user32.SetWindowDisplayAffinity(int(bild.winId()), wert))
         stand["ausgenommen"] = ok and wert == 0x11
+        if stand["eingabe"] is not None:
+            w.user32.SetWindowDisplayAffinity(int(stand["eingabe"].winId()), wert)
         return ok
 
     def frames_abwarten(n: int = 2) -> bool:
@@ -672,12 +803,12 @@ def haupt() -> int:
             sys.stdout.write(json.dumps({"art": "antwort", "nr": nr, **felder}) + "\n")
             sys.stdout.flush()
 
-    def rechteck() -> tuple[int, int, int, int] | None:
-        """Wo das Fenster wirklich liegt; None, wenn Windows es nicht sagt."""
+    def rechteck(fenster=bild) -> tuple[int, int, int, int] | None:
+        """Wo das Fenster wirklich liegt (links, oben, Breite, Höhe); None, wenn Windows es nicht sagt."""
         from . import windows as w
         try:
             r = w.RECT()
-            return (r.left, r.top, r.right - r.left, r.bottom - r.top) if w.user32.GetWindowRect(int(bild.winId()), w.C.byref(r)) else None
+            return (r.left, r.top, r.right - r.left, r.bottom - r.top) if w.user32.GetWindowRect(int(fenster.winId()), w.C.byref(r)) else None
         except (AttributeError, OSError):
             return None
 
@@ -749,6 +880,8 @@ def haupt() -> int:
                 print("BUEHNE: Windows legt das Fenster nicht genau auf den Bildschirm", file=sys.stderr, flush=True)
             if not affinitaet():
                 print("BUEHNE: Das Fenster lässt sich nicht von Bildschirmfotos ausnehmen", file=sys.stderr, flush=True)
+            if (feld := stand["eingabe"]) is not None and feld.offen:  # sonst läge die Bühne über dem, was er gerade schreibt
+                feld.raise_()
         else:
             bild.setGeometry(b["links"], b["oben"], b["breite"], b["hoehe"])
 
@@ -767,17 +900,25 @@ def haupt() -> int:
             else:
                 vorhang(b)
             return
-        if b.get("art") == "umkreisen" and b.get("fangen"):  # nur noch auf Wunsch; sonst liest das Hauptprogramm die Maus
-            umkreisen(bool(b.get("an")))
+        if b.get("art") == "tafel":
+            stand["ton"] = str(b.get("ton"))
+        if b.get("art") == "bedienung" and _zahl(b.get("schrift")):
+            stand["schrift"] = min(max(float(b["schrift"]), 1.0), 1.3)
+        if b.get("art") == "lauscht":
+            stand["hinweis"] = str((b.get("worte") or {}).get("platzhalter") or "")
         if b.get("art") == "zeiger" and "an" in b:  # nur mit der Haut um den Mauszeiger fragt sie öfter nach der Maus und nach ihrer Form
             zeigerform.an = bool(b["an"])
-            uhr.start(40 if zeigerform.an else 120)
+            fang_blick()
         if b.get("art") == "messen":
             umzug.dann(lambda: messe(b))
             return
+        if b.get("art") in ("fangprobe", "feldprobe"):
+            (fangprobe if b["art"] == "fangprobe" else feldprobe)(b)
+            return
         if b.get("art") == "puls":
             jetzt = time.monotonic()
-            antworte(b.get("nr"), ok=True, geladen=stand["bereit"], **{f"{k}_s": round(jetzt - t, 1) if t is not None else 0 for k, t in puls.items()})
+            antworte(b.get("nr"), ok=True, geladen=stand["bereit"], ausfall=dict(ausfall), **{f"{k}_s": round(jetzt - t, 1) if t is not None else 0 for k, t in puls.items()})
+            ausfall.update(bilder=0, ms=0, weg=0)
             return
         if stand["bereit"]:
             zeige(b)
@@ -829,13 +970,17 @@ def haupt() -> int:
             ort = (p.x, p.y)
         else:
             ort = (QCursor.pos().x(), QCursor.pos().y())
+        if sys.platform == "win32":
+            durchlaessig()
+        stand["ort"] = ort
+        fang_blick()
         form = zeigerform.lies()  # leer, solange [buehne] zeiger aus ist
         if stand["bereit"] and not umzug.zieht and (ort, form) != stand["maus"]:
             stand["maus"] = (ort, form)
             ans_bild({"art": "maus", "x": ort[0], "y": ort[1], **form})
 
-    post = Post()
     post.da.connect(annehmen)
+    post.klick.connect(geklickt)
     post.ende.connect(app.quit)  # Hauptprogramm weg: Fenster auch weg
 
     def leser() -> None:
@@ -846,7 +991,7 @@ def haupt() -> int:
     sys.stdin.reconfigure(encoding="utf-8")
     uhr = QTimer()
     uhr.timeout.connect(maus)
-    uhr.start(120)
+    fang_blick()
 
     def sieh_nach() -> None:
         """Alle drei Sekunden: Rührt sich die Seite noch, und ist sie nicht aus Versehen leer geblieben (Umzug, Foto)?"""
@@ -859,6 +1004,8 @@ def haupt() -> int:
             except (ValueError, TypeError):
                 return
             puls["seite"] = None
+            if isinstance(a := d.get("ausfall"), dict) and all(_zahl(a.get(k)) for k in ausfall):
+                ausfall.update(bilder=ausfall["bilder"] + int(a["bilder"]), ms=max(ausfall["ms"], int(a["ms"])), weg=ausfall["weg"] + int(a["weg"]))
             leer = d.get("leer") or d.get("foto") or not d.get("figur")
             puls["leer"] = (puls["leer"] or time.monotonic()) if leer and not umzug.zieht else None
         if not stand["bereit"]:
@@ -888,16 +1035,13 @@ def fassungen() -> dict:
         return {}
 
 
-def absturzspur() -> None:
-    """Reisst eine Bibliothek sie mit, steht in absturz_buehne.txt, wo jeder Faden gerade war; nur Dateinamen und Zeilen (wie __main__.absturzspur)."""
-    import faulthandler
+def absturzspur(name: str = "absturz_buehne.txt") -> None:
+    """Reisst eine Bibliothek sie mit, steht in dieser Datei, wo jeder Faden gerade war (absturz.py). Auch für die App."""
+    from .absturz import spur
     from .konfig import datenordner
     try:
-        datei = open(datenordner() / "absturz_buehne.txt", "a", encoding="utf-8")  # noqa: SIM115 (bleibt offen, solange sie läuft)
-        datei.write(f"--- Start {time.strftime('%d.%m.%Y %H:%M:%S')}\n")
-        datei.flush()
-        faulthandler.enable(datei, all_threads=True)
-    except (OSError, ValueError, RuntimeError):
+        spur(datenordner() / name)
+    except OSError:
         pass
 
 

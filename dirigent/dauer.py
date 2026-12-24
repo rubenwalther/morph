@@ -248,6 +248,11 @@ class Dauerauftrag:
     def _merke_frei(self, gefragt: float) -> None:
         self._frei_ab = min(gefragt + NOCHMALS_S, self._frei_ab if self._frei_ab is not None else gefragt + NOCHMALS_S)
 
+    def wieder_da(self) -> None:
+        """Er sagte eben mit der Taste "Mach selber": Er ist da, also darf auch das nochmals kommen, worauf er vorhin nicht antwortete. Ein Nein bleibt ein Nein."""
+        with self._sperre:
+            self._still.clear()
+
     def abgelehnt(self, aktion: str, ziel: str) -> bool:
         """Hat der Nutzer genau das in diesem Auftrag schon abgelehnt? Dann gilt sein Nein auch für Harmloses."""
         return self.dran and [aktion, ziel] in self.stand.nein

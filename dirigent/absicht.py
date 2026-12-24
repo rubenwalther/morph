@@ -111,6 +111,55 @@ _LERNEN = re.compile(rf"^\W*(?:(?:ich\s+(?:will|möchte|muss)|lass\s+uns|kannst\
 _LERNWORT = re.compile(r"\b(?:lern\w*|üb(?:e|en)|studier\w*|learn|study|practi[cs]e)\b", re.I)
 
 
+# -- "Lade den ganzen Ordner" -----------------------------------------------------------------------------------------------------------------------
+_ORDNER = r"(?:ordner|folder|verzeichnis|directory)"
+_GANZ = r"(?:ganzen?|gesamten?|komplett(?:en?)?|vollständigen?|whole|entire|full|complete)"
+_DEN = r"(?:den|diesen|dem|diesem|das|dieses|meinen?|meinem|unseren?|the|this|that|my|our)"
+_EINFACH = r"(?:(?:mir|dir|dich|mal|bitte|jetzt|doch|einfach|noch|nochmals?|kurz|gleich|zuerst|please|just|now|again|first)\s+)*"
+_WAS_DARIN = r"(?:(?:alles|alle\s+(?:dateien|unterlagen|dokumente|pdfs)|den\s+(?:ganzen\s+)?inhalt|everything|all(?:\s+(?:the\s+|of\s+the\s+)?(?:files|documents|contents|pdfs))?)\s+(?:aus|von|in|from|of)\s+)?"
+_ORDNERNAME = r"[^\s,.;:!?][^,;:!?]{0,60}?"
+_HINEIN = r"(?:\s+(?:(?:bitte|mal|jetzt|ganz|komplett|einmal|hier|please|now|completely|here)\s+)*(?:rein|hinein|herein|ein|durch|an|neu|nochmals?|hier|ganz|komplett|bitte|mal|in|up|again|here|now|please|completely))?"
+_LADEN_VORN = re.compile(rf"^(?:(?:kannst|könntest|würdest)\s+du\s+|(?:can|could)\s+you\s+)?{_EINFACH}(?P<verb>lade?|lädst|lies|liest|les|nimm|hol|hole|schau|guck|sieh|geh|load|read|take|go|look)\s+{_EINFACH}(?:(?:up|in|through|at)\s+)?{_WAS_DARIN}"
+                         rf"(?P<den>{_DEN})\s+(?P<ganz>{_GANZ}\s+)?(?P<vor>[^\s,.;:!?-]+(?:[\s-]+[^\s,.;:!?-]+){{0,2}}?[\s-]+)?{_ORDNER}(?:\s+(?:namens\s+|called\s+|named\s+)?(?P<nach>{_ORDNERNAME}))??(?P<hinein>{_HINEIN})\s*[.!?]*$", re.I)
+_LADEN_HINTEN = re.compile(rf"^(?:(?:kannst|könntest|würdest)\s+du|ich\s+(?:will|möchte),?\s+dass\s+du|du\s+(?:sollst|kannst))\s+{_EINFACH}{_WAS_DARIN}(?P<den>{_DEN})\s+(?P<ganz>{_GANZ}\s+)?(?P<vor>[^\s,.;:!?-]+(?:[\s-]+[^\s,.;:!?-]+){{0,2}}?[\s-]+)?{_ORDNER}"
+                           rf"(?:\s+(?P<nach>{_ORDNERNAME}))??\s+(?:{_EINFACH})(?:ganz\s+|komplett\s+)?(?:laden|lädst|lesen|liest|einlesen|einliest|reinladen|reinlädst|durchlesen|anschauen|ansehen)\s*[.!?]*$", re.I)
+_LADEN_DAZU = re.compile(rf"^(?:öffne|open)\s+{_EINFACH}{_DEN}\s+(?:{_ORDNER}\s+(?P<nach>{_ORDNERNAME})|(?P<vor>[^\s,.;:!?-]+[\s-]+){_ORDNER})\s+(?:und|and)\s+(?:lies|lade?|read|load)\s+{_EINFACH}(?:alles|ihn|den\s+ganzen|everything|it(?:\s+all)?|all\s+of\s+it)(?:\s+(?:ein|durch|rein))?\s*[.!?]*$", re.I)
+_KEIN_NAME = re.compile(r"(?:^|[\s-])(?:hoch|hinauf|runter|herunter|raus|heraus|weiter|vor|auf|in|ins|im|als|mit|und|oder|nach|zu|zum|zur|an|bei|für|aus|von|vom|on|onto|into|to|from|as|with|and|or|for|out|down|aloud|extension|erweiterung|projekt|project|posteingang|inbox|spam|"
+                        r"mail\w*|e-?mails?|chat|git|repo|repository|vs|code)(?:$|[\s-])", re.I)
+
+
+WEGLEGEN = _voll(rf"(?:vergiss|entlade|forget|unload|close|drop)\s+(?:den|die|diesen|the|this|that|my)\s+(?:{_GANZ}\s+)?(?:{_ORDNER}|unterlagen|documents)(?:\s+(?:wieder|again|now))?", rf"(?:leg|lege|pack|packe|nimm|tue?|put|take)\s+(?:den|die|the|my)\s+(?:{_ORDNER}|unterlagen|documents)\s+(?:wieder\s+)?(?:weg|away)")
+
+
+def laden(text: str) -> tuple | None:
+    """"Lade den ganzen Ordner", "Load the folder Numerics": ("an", Name, "ganz"), ohne Namen der, der offen ist oder im Explorer vorn liegt; ("an", "") für "diesen Ordner": immer der im Explorer; "diesen ganzen Ordner" wie "den ganzen Ordner". None: Das
+    will er nicht. Hochladen, herunterladen und irgendwohin laden ist etwas anderes."""
+    t = re.sub(r"^\W*(?:(?:hey\s+)?(?:morph|morph|dirigent)\W+)?(?:(?:bitte|please|ok|okay|also|so)\W+)*", "", " ".join(text.split()), flags=re.I)
+    m = _LADEN_DAZU.match(t) or _LADEN_HINTEN.match(t) or _LADEN_VORN.match(t)
+    if m is None:
+        return None
+    g = m.groupdict()
+    name = " ".join(x for x in ((g.get("vor") or "").strip(" -"), (g.get("nach") or "").strip(" -\"'«»")) if x)
+    if re.fullmatch(r"hier|here|da|dort|there|offenen?|open|aktuellen?|current|selben|same", name, re.I):
+        name = ""
+    verb, ganz = (g.get("verb") or "").lower(), bool(g.get("ganz")) or re.search(r"\b(?:alles|alle|everything|all)\b", t[:m.end()], re.I) is not None
+    if _KEIN_NAME.search(name) or verb in ("schau", "guck", "sieh", "geh", "go", "look", "nimm", "hol", "hole", "take") and not ganz:  # "Schau dir den Ordner Downloads an" will vielleicht nur sehen, was darin liegt
+        return None
+    ganz = ganz or re.search(rf"\b(?:{_GANZ}|ganz|completely)\b", g.get("hinein") or "", re.I) is not None
+    return ("an", "") if not name and not ganz and re.fullmatch(r"dies\w*|this|that", g.get("den") or "", re.I) else ("an", name, "ganz")
+
+
+def fragt_nach_inhalt(text: str) -> bool:
+    """Gleich nach "Lade den ganzen Ordner": eine Frage, auch mit einem Wort, das sonst etwas zu tun heisst ("Was muss ich bis Freitag abgeben?")."""
+    return re.match(r"(?:(?:und|aber|ok|okay|gut|also|and|but|so)\s+)*(?:was|wie|warum|wieso|weshalb|wann|wo|welche\w*|wer|wem|wozu|worum|gibt\s+es|what|how|why|when|where|which|who|is\s+there|are\s+there)\b", norm(text)) is not None
+
+
+def redet_vom_ordner(text: str) -> bool:
+    """"Schreib mir eine Zusammenfassung vom Ordner": Will er etwas aus ihm? "Schick Tim den Ordner" tut nur etwas damit, dafür braucht niemand den Inhalt."""
+    return re.search(rf"\b(?:{_ORDNER}|{_STOFF})\b", text, re.I) is not None and \
+        re.search(r"\b(?:öffne\w*|schick\w*|sende?|mail\w*|kopier\w*|verschieb\w*|lösch\w*|druck\w*|lad|lade|speicher\w*|leg|lege|räum\w*|sortier\w*|benenn\w*|teil|teile|zip\w*|open|send|copy|move|delete|remove|print|download|upload|save|share|rename)\b", text, re.I) is None
+
+
 def _name(roh: str) -> str:
     roh = roh.strip(" -–")
     while (kurz := _EIGENSCHAFT.sub("", roh).strip(" -–")) != roh:
@@ -139,9 +188,16 @@ def sicher(text: str) -> bool:
     return bool(_VORLESUNG.search(text)) or (s := stoff(text)) is not None and (s.mein or bool(s.vor))
 
 
+# "Was steht im Ordner Numerik zur Kondition?", "Fass mir den Ordner Numerik zusammen": nur, wo es um den Inhalt geht, nie darum, welche Dateien dort liegen
+_IM_ORDNER = re.compile(rf"^\W*(?:(?:was|what)\s+(?:steht|sagt|does\s+it\s+say)\s+(?:(?:da|genau|alles)\s+)*(?:im|in\s+(?:dem|meinem|the|my))|(?:fass\w*|erklär\w*|summari[sz]e|explain)\s+(?:(?:mir|bitte|mal|me|kurz)\s+)*(?P<den>den|the|my|meinen))\s+(?:ganzen\s+|whole\s+)?{_ORDNER}\s+"
+                        rf"(?P<vor>{_ORDNERNAME})(?:\s+(?:zu|zur|zum|über|von|vom|about|on)\s+(?:(?:der|dem|den|die|das|the)\s+)?(?P<nach>[^,;:!?]+?))?(?P<zus>\s+zusammen)?\s*[.!?]*$", re.I)
+
+
 def stoff(text: str) -> Stoff | None:
     """Fragt oder lernt er mit seinen Unterlagen? Sonst None."""
     text = " ".join(text.split())
+    if (m := _IM_ORDNER.match(text)) and not _TUT_ETWAS.search(text) and not _KEIN_NAME.search(m["vor"]) and (m["den"] is None or m["zus"] or not re.match(r"\W*fass", text, re.I)):
+        return Stoff(m["vor"].strip("\"'«» "), m["nach"] or "", True, "fragen")
     if len(text.split()) > 40 or not re.search(_STOFF, text, re.I) or _TUT_ETWAS.search(text):
         return None
     m = STOFF_VORN.search(text) or STOFF.search(text)
@@ -244,9 +300,21 @@ def befehl(t: str, text: str) -> Befehl | None:
     for muster, was in EIGENE:
         if muster.match(t):
             return Befehl("eigene", text, (was,))
+    if WEGLEGEN.match(t):
+        return Befehl("ordner", text, ("aus", ""))
+    if (teile := laden(text)) is not None:
+        return Befehl("ordner", text, teile)
     if (s := stoff(text)) is not None:
         return Befehl("unterlagen", text, (s.vor, s.nach, "mein" if s.mein else "", s.art))
     return None
 
 
-EIGENE = [(NEUSTART, "neustart"), (PROTOKOLL, "protokoll")]
+# "Zeig mir deine Einstellungen": dieselbe Liste wie der Knopf an der Figur. "Die Einstellungen" sind die von Windows. "Ich möchte dir lieber tippen": Das Eingabefeld geht auf.
+# "Lass mich das tippen" heisst dagegen, er will es im Programm selbst tun
+EINSTELLUNGEN = _voll(r"(?:zeige?|öffne|mache?)\s+(?:mir\s+)?(?:alle\s+)?deine\s+einstellungen(?:\s+(?:auf|an))?", r"wo\s+(?:sind|finde\s+ich|sehe\s+ich)\s+deine\s+einstellungen", r"(?:ich\s+(?:will|möchte)|kann\s+ich|lass\s+mich)\s+deine\s+einstellungen\s+(?:sehen|ansehen|anschauen|ändern|öffnen)",
+                      r"(?:show|open)\s+(?:me\s+)?(?:all\s+)?your\s+settings", r"where\s+are\s+your\s+settings")
+_STUMM = r"(?:ich\s+(?:kann|will|möchte|mag|darf)\s+(?:(?:gerade|grad|hier|im\s+moment)\s+)*nicht\s+(?:laut\s+)?(?:reden|sprechen)\s+(?:und\s+|also\s+|darum\s+)?)?"
+TIPPEN = _voll(_STUMM + r"(?:ich\s+(?:möchte|will|würde)|kann\s+ich|darf\s+ich|möchte\s+ich|will\s+ich|lass\s+mich)\s+(?:(?:es|das|lieber|auch|etwas)\s+)*dir\s+(?:(?:es|das|lieber|auch|etwas|hier)\s+)*(?:(?:ein)?tippen|schreiben)",
+               _STUMM + r"(?:ich\s+(?:möchte|will|würde)|möchte\s+ich)\s+lieber\s+tippen(?:\s+(?:als|statt\s+zu)\s+(?:reden|sprechen))?", r"(?:kann|darf)\s+ich\s+(?:auch|statt\s+zu\s+(?:reden|sprechen))\s+tippen", r"(?:ein)?tippen\s+statt\s+(?:sprechen|reden)", r"(?:zeige?|öffne|mache?)\s+(?:mir\s+)?dein\s+eingabefeld(?:\s+auf)?",
+               r"(?:i\s?(?:d|\s+would)\s+rather\s+type|can\s+i\s+type(?:\s+(?:it|to\s+you))?\s+instead|let\s+me\s+type\s+(?:to\s+you|instead)|open\s+your\s+(?:input|text)\s+field|type\s+instead\s+of\s+speaking)")
+EIGENE = [(NEUSTART, "neustart"), (PROTOKOLL, "protokoll"), (EINSTELLUNGEN, "einstellungen"), (TIPPEN, "tippen")]

@@ -37,10 +37,10 @@ import types
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import __version__
+from . import __version__, leitung
 from . import konfig as konfigmodul
 from .protokoll import Protokoll, stelle
-from .testfenster import FELD, GRUND, KNOPF, PASSWORT, TITEL, ZIEL, Testfenster, leer
+from .testfenster import FELD, GRUND, KNOPF, PASSWORT, SYMBOL, TITEL, ZIEL, Testfenster, leer
 from .texte import TEXTE, T, sprache
 
 GEHT, GEHT_NICHT, AUSGELASSEN = "geht", "geht_nicht", "ausgelassen"
@@ -808,7 +808,7 @@ def _ton(u: Pruefstand) -> str:
     """Sagt Windows, welche Programme gerade klingen (ton.py)? Davon lebt das Ja ohne Sprechtaste. Gleich nach "stimme": Da klingt meist noch die eigene.
     In den Bericht kommt nur, wie viele es sind, nie welche."""
     from .ton import LUECKE_S, TAKT_S, windows_sitzungen
-    if not konfigmodul.ja_ohne_taste(u.k):
+    if not (konfigmodul.ja_ohne_taste(u.k) or konfigmodul.karten(u.k) == "wichtig"):
         raise Ausgelassen(T("kon.s.a.ton_aus"))
     klang, gehoert, dauer = u.d.mund.toent, set(), 0
     mit_stimme = klang.is_set()
@@ -825,6 +825,22 @@ def _ton(u: Pruefstand) -> str:
     return T("kon.s.d.ton", n=len(gehoert), ms=dauer)
 
 
+@pruefung("headset", frist=10)
+def _headset(u: Pruefstand) -> str:
+    """Stecken Mikrofon und Ausgabe im selben Headset (ton.dasselbe_headset)? Beide Antworten sind in Ordnung: Hier steht nur, was er darüber weiss und was daraus folgt."""
+    from .ton import windows_headset
+    if u.d.ohr is None:
+        raise Ausgelassen(T("mikrofon.keines"))
+    name = u.d.ohr.geraet()
+    dasselbe, mikro, ausgabe = windows_headset(name)
+    namen = {"mikro": mikro.name if mikro else name, "ausgabe": ausgabe.name if ausgabe else "?"}
+    if dasselbe:
+        return T("kon.s.d.headset_ja", **namen)
+    warum = T("kon.s.headset.kein_mikro" if mikro is None else "kon.s.headset.keine_kennung" if dasselbe is None else "kon.s.headset.anderes" if mikro.kennung.lower() != ausgabe.kennung.lower() else
+              "kon.s.headset.kein_kopfhoerer")
+    return T("kon.s.d.headset_unbekannt" if dasselbe is None else "kon.s.d.headset_nein", warum=warum, **namen)
+
+
 @pruefung("ordner")
 def _ordner(u: Pruefstand) -> str:
     datei, inhalt = u.daten / "selbsttest.tmp", "Äöü €\n" * 200
@@ -834,6 +850,63 @@ def _ordner(u: Pruefstand) -> str:
     frei = shutil.disk_usage(u.daten).free / 1024 ** 3
     u.soll(frei >= 1, T("kon.s.f.platte", gb=f"{frei:.1f}"))
     return T("kon.s.d.ordner", gb=f"{frei:.0f}")
+
+
+@pruefung("dateien", frist=15)
+def _dateien(u: Pruefstand) -> str:
+    """Ordnet in einem eigenen Ordner in den Downloads und holt alles zurück (dateien.py). Angefasst wird nur dieser Ordner, und danach ist er weg."""
+    from . import dateien
+    d = dateien.Dateien(None, dateien.Platte(), dateien.Buch())
+    fehlt = [ort for ort in dateien.ORTE if ort not in d._wurzeln()]
+    u.soll(not {"desktop", "downloads"} & set(fehlt), T("kon.s.f.dateien_ort", orte=", ".join(T(f"dateien.ort.{o}") for o in fehlt)))
+    name = f"Morph Selbsttest {os.urandom(4).hex()}"
+    eigen = Path(d.wurzel("downloads")) / name
+    u.danach(lambda: shutil.rmtree(eigen) if eigen.is_dir() else None)
+    (eigen / "Texte").mkdir(parents=True)
+    vorher = {"a.txt": "neu", "b.png": "bild", "offen.txt": "offen", "Texte/a.txt": "alt"}
+    for n, text in vorher.items():
+        (eigen / n).write_text(text, encoding="utf-8")
+    if sys.platform == "win32":  # ein Tunnel aus dem Ordner hinaus: Den darf er nicht einmal sehen
+        import _winapi
+        _winapi.CreateJunction(str(u.daten), str(eigen / "Tunnel"))
+        u.danach(lambda: os.rmdir(eigen / "Tunnel"))  # nimmt nur den Tunnel, vor dem Ordner
+
+    def liegt() -> dict:
+        return {str(p.relative_to(eigen)).replace("\\", "/"): p.read_text(encoding="utf-8") for o in (eigen, eigen / "Texte", eigen / "Bilder") if o.is_dir() for p in o.iterdir() if p.is_file()}
+    u.soll("Tunnel" not in d.tu(f"Downloads/{name}"), T("kon.s.f.dateien_tunnel"))
+    t = time.perf_counter()
+    with open(eigen / "offen.txt", encoding="utf-8"):  # solange gibt Windows sie nicht her
+        d.tu(f"Downloads/{name}", [{"ordner": "Texte", "was": ["a.txt", "offen.txt"]}, {"ordner": "Bilder", "was": ["*.png"]}])
+    soll, ist = {"Texte/a.txt": "alt", "Texte/a (2).txt": "neu", "Bilder/b.png": "bild", "offen.txt": "offen"}, liegt()
+    u.soll(ist == soll, T("kon.s.f.dateien_ordnen", ist=", ".join(sorted(ist))))
+    d.tu(zurueck=True)
+    ist = liegt()
+    u.soll(ist == vorher and not (eigen / "Bilder").exists(), T("kon.s.f.dateien_zurueck", ist=", ".join(sorted(ist))))
+    return T("kon.s.d.dateien", n=len(dateien.ORTE) - len(fehlt), von=len(dateien.ORTE), ms=ms(t)) + (" " + T("kon.s.d.dateien_wolke") if d._wolke(d.wurzel("desktop")) else "")
+
+
+@pruefung("papierkorb", frist=20)
+def _papierkorb(u: Pruefstand) -> str:
+    """Legt eine eigene Datei in den Papierkorb und holt sie wieder heraus (dateien.py, papierkorb.py). Der übrige Papierkorb bleibt, wie er ist."""
+    from . import dateien
+    d = dateien.Dateien(None, dateien.Platte(), dateien.Buch())
+    name = f"Morph Selbsttest {os.urandom(4).hex()}"
+    eigen, inhalt = Path(d.wurzel("downloads")) / name, f"Prüfung {name}"
+    u.danach(lambda: shutil.rmtree(eigen) if eigen.is_dir() else None)
+    eigen.mkdir()
+    datei = eigen / "probe.txt"
+    datei.write_text(inhalt, encoding="utf-8")
+    u.danach(lambda: d.tu(zurueck=True) if d.buch.laeufe and d.buch.laeufe[-1].offen() else None)  # klappte etwas nicht, bleibt sie nicht im Papierkorb liegen
+    t = time.perf_counter()
+    d.tu(f"Downloads/{name}", weg=[{"gruppe": "Probe", "was": ["probe.txt"]}])
+    hin = ms(t)
+    u.soll(not datei.exists(), T("kon.s.f.papierkorb_hin", grund=d.schlusssatz()))
+    ort = d.platte.im_korb(str(datei), d.buch.laeufe[-1].schritte[-1].nach)
+    u.soll(bool(ort), T("kon.s.f.papierkorb_wo"))
+    t = time.perf_counter()
+    d.tu(zurueck=True)
+    u.soll(datei.is_file() and datei.read_text(encoding="utf-8") == inhalt and not d.platte.gibt_es(ort), T("kon.s.f.papierkorb_zurueck", grund=d.schlusssatz()))
+    return T("kon.s.d.papierkorb", hin=hin, zurueck=ms(t))
 
 
 @pruefung("speicher")
@@ -847,6 +920,32 @@ def _speicher(u: Pruefstand) -> str:
         text += " " + T("speicher.vram", frei=f"{m.vram_frei:.1f}", ganz=f"{m.vram_ganz:.0f}")
     u.soll(m.ram == GUT, T("kon.s.f.speicher", text=text))
     return text
+
+
+@pruefung("verbraucher")
+def _verbraucher(u: Pruefstand) -> str:
+    """Findet er heraus, wer wie viel Speicher braucht (speicher.verbraucher)? Danach bietet er an, etwas zu schliessen. In den Bericht kommen nur Zahlen, nie, was der Nutzer offen hat."""
+    from .speicher import ICH, PROGRAMM, verbraucher
+    t = time.perf_counter()
+    liste = verbraucher()
+    dauer, ich, andere = ms(t), sum(v.gb for v in liste if v.art == ICH), [v.gb for v in liste if v.art == PROGRAMM and v.gb > 0]
+    u.soll(ich > 0.01, T("kon.s.f.verbraucher_ich"))
+    u.soll(andere, T("kon.s.f.verbraucher_keine"))
+    return T("kon.s.d.verbraucher", n=len(andere), gb=f"{max(andere):.1f}", ich=f"{ich:.1f}", ms=dauer)
+
+
+@pruefung("schirmnamen")
+def _schirmnamen(u: Pruefstand) -> str:
+    """Heisst jeder Bildschirm anders, und findet er ihn unter seinem Namen wieder (ordnen.py)? Ob "links" wirklich links steht, sieht der Nutzer im Bericht."""
+    from .ordnen import nach_namen, schirm_namen
+    from .schirme import liste
+    m = u.w.monitore()
+    if len(m) < 2:
+        raise Ausgelassen(T("kon.s.a.ein_schirm"))
+    namen = schirm_namen(m)
+    for i, name in enumerate(namen):  # "2. von links" sagt niemand, der heisst in den Einstellungen nach seiner Nummer
+        u.soll(namen.count(name) == 1 and (" von " in name or nach_namen(m, name, tuple(m[i]["bereich"][:2])) == i), T("kon.s.f.schirmnamen", namen=liste(namen)))
+    return T("kon.s.d.schirmnamen", namen=liste(namen))
 
 
 @pruefung("claude", frist=35)
@@ -883,6 +982,19 @@ def _claude(u: Pruefstand) -> str:
         warm = hirn._warm
         raise GehtNicht(T("kon.s.f.vorwaermen", fassung=fassung, grund=(warm.fehlertext(1.0).strip()[-200:] if warm is not None else "") or "-"))
     return T("kon.s.d.claude_warm", fassung=fassung, ms=dauer)
+
+
+@pruefung("app", frist=32)
+def _app(u: Pruefstand) -> str:
+    """Geht das Fenster der App auf (appfenster.py), kommt es nach vorn, und liegt es auf einem Bildschirm? Ist es zu, zeigt sie es dafür kurz, und sie fragt die Seite etwas."""
+    if not leitung.app_da():
+        raise Ausgelassen(T("kon.s.a.app"))
+    a = u.d.fuer_app.probe(28.0)
+    u.soll(a, T("kon.s.f.app_still"))
+    u.soll(a.get("ok") is True, T("kon.s.f.app", grund=str(a.get("grund") or "-")))
+    u.soll(a.get("liegt") is not False, T("kon.s.f.app_weg"))
+    u.soll(a.get("vorn") is not False, T("kon.s.f.app_hinten"))
+    return T("kon.s.d.app_da" if a.get("schon_da") else "kon.s.d.app", ms=int(a.get("ms") or 0))
 
 
 @pruefung("mikrofon", frist=12)
@@ -1150,7 +1262,7 @@ def _modell(u: Pruefstand) -> str:
         if gruende or seine and dreid != seine:
             u.neue_buehne(dreid)
         m, grund = _modell_messen(u)
-        u.d.protokoll.schreibe("selbsttest_3d", fassung=dreid or "voll", geht=bool(m), grund=grund)
+        u.d.protokoll.schreibe("selbsttest_3d", fassung=dreid or "voll", geht=bool(m), grund=grund, laengstes_ms=m.get("laengstes_ms"))
         if m or seine is None:
             break
         gruende.append(f"{T(FASSUNG[dreid][0])}: {grund}")
@@ -1228,6 +1340,39 @@ def _klick(u: Pruefstand) -> str:
     return ", ".join(aus)
 
 
+@pruefung("knoepfe", frist=15, hand=True)
+def _knoepfe(u: Pruefstand) -> str:
+    """Die Knöpfe auf der Karte und an der Figur (bedienung.py): Hört der Fang mit, und geht ein Klick von Morph selbst trotzdem durch, ohne als Ja zu gelten?"""
+    x, y = u.mitte("ziel")
+    u._buehne_hin(u.buehne)
+    a = u.buehne.frage({"art": "fangprobe", "x": x, "y": y}, 4.0)
+    u.soll(a and a.get("ok") and a.get("hoert"), T("kon.s.f.knoepfe_taub"))
+    u.soll(not a.get("verdeckt"), T("kon.s.f.knoepfe_verdeckt"))
+    u.fenster.leere()
+    u.klick(x, y)
+    da = u.warte(lambda: "hoch" in u.arten(), 1.5)
+    a = u.buehne.frage({"art": "fangprobe"}, 4.0) or {}
+    u.soll(da, T("kon.s.f.knoepfe_weg"))
+    u.soll(a.get("sah"), T("kon.s.f.knoepfe_taub"))
+    u.soll(not a.get("gemeldet"), T("kon.s.f.knoepfe_ja"))
+    u.soll(not a.get("repariert"), T("kon.s.f.knoepfe_buehne"))
+    return T("kon.s.d.knoepfe", n=a["sah"])
+
+
+@pruefung("eingabefeld", frist=15, hand=True)
+def _eingabefeld(u: Pruefstand) -> str:
+    """Eintippen an der Figur (bedienung.baue_eingabe): Nimmt das Feld die Tastatur, liegt es genau an seinem Platz, und hat sie danach wieder das Programm davor? Getippt wird nichts."""
+    x, y = u.mitte("feld")
+    u.danach(lambda: u.buehne.frage({"art": "feldprobe"}, 3.0))
+    a = u.buehne.frage({"art": "feldprobe", "kasten": [x - 120, y - 14, x + 120, y + 14]}, 5.0) or {}
+    u.soll(a.get("offen") and a.get("vorn"), T("kon.s.f.eingabefeld"))
+    weit = max(abs(i - j) for i, j in zip(a["kasten"], a["soll"]))
+    u.soll(weit <= 2, T("kon.s.f.eingabefeld_ort", px=weit))
+    a = u.buehne.frage({"art": "feldprobe"}, 5.0) or {}
+    u.soll(a.get("offen") is False and u.warte(lambda: u.w.user32.GetForegroundWindow() == u.fenster.hwnd, 1.5), T("kon.s.f.eingabefeld_zurueck"))
+    return T("kon.s.d.eingabefeld", px=weit)
+
+
 @pruefung("felder", frist=20, hand=True)
 def _felder(u: Pruefstand) -> str:
     """Sagt Windows, welches Feld den Fokus hat und wie Knöpfe heissen? Davon lebt der Pförtner. Fremde Namen kommen nie in den Bericht."""
@@ -1243,8 +1388,21 @@ def _felder(u: Pruefstand) -> str:
     u.soll(u.haende.lage_bei(*u.mitte("passwort")).passwort, T("kon.s.f.passwort"))
     t = time.perf_counter()
     liste = u.haende.elemente()
+    dauer_liste = ms(t)
     u.soll(any(e.name == KNOPF for e in liste), T("kon.s.f.elemente", n=len(liste)))
-    return T("kon.s.d.felder", ms=dauer, n=len(liste), liste=ms(t))
+    return T("kon.s.d.felder", ms=dauer, n=len(liste), liste=dauer_liste) + ". " + _symbol(u)
+
+
+def _symbol(u: Pruefstand) -> str:
+    """Ein Knopf ohne Namen (knoepfe.py): Gibt Windows alle Knöpfe auf einmal her, und was sagt es über diesen? Fehlt davon etwas, ist das kein Fehler, aber es steht im Bericht."""
+    t = time.perf_counter()
+    alle = u.haende.umschau()
+    dauer, ort = ms(t), u.mitte("symbol")
+    u.soll(alle is not None and any(e.name == KNOPF for e in alle), T("kon.s.f.umschau"))
+    e = next((e for e in alle if e.typ in ("button", "checkbox") and math.dist((e.x, e.y), ort) <= KLICK_PX), None)  # einen Umschalter nennt Qt Kontrollkästchen
+    u.soll(e is not None, T("kon.s.f.symbol", n=len(alle)))
+    ja = lambda x: T("kon.s.ja" if x else "kon.s.nein")  # noqa: E731
+    return T("kon.s.d.symbol", ms=dauer, typ=e.typ, tooltip=ja(SYMBOL in (e.hilfe, e.name)), kennung=ja("Symbol" in e.kennung), schalter=ja(e.schalter))
 
 
 def steht(u: Pruefstand, soll: str) -> None:
@@ -1337,15 +1495,37 @@ def _folge(u: Pruefstand) -> str:
     return T("kon.s.d.folge", ms=ganz, suche=dauer)
 
 
-def eigenes_terminal(titel: str) -> subprocess.Popen:
-    """Eine PowerShell in einem eigenen Fenster, nie als Tab in einem, das schon offen ist: conhost.exe davor übergeht das Terminal, das in Windows eingestellt ist."""
+KLASSISCH, WINDOWS_ENTSCHEIDET = "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}", "{00000000-0000-0000-0000-000000000000}"  # die Wahl unter "Standardterminal" in Windows
+
+
+def windows_terminal() -> str:
+    """Der Pfad von wt.exe, wenn Windows auf diesem PC eine PowerShell im Windows Terminal öffnet; "" heisst in der klassischen Konsole. So kommt auch Morph zu seinem Terminal."""
+    if sys.platform != "win32":
+        return ""
+    import winreg
+    pfad = shutil.which("wt") or str(Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WindowsApps" / "wt.exe")
+    if not os.path.lexists(pfad):  # ein Verweis auf eine App: exists() scheitert daran
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Console\%%Startup") as k:
+            wahl = str(winreg.QueryValueEx(k, "DelegationTerminal")[0]).upper()
+    except OSError:  # nie gewählt
+        wahl = WINDOWS_ENTSCHEIDET
+    return "" if wahl == KLASSISCH or wahl == WINDOWS_ENTSCHEIDET and sys.getwindowsversion().build < 22621 else pfad  # seit Windows 11 22H2 nimmt Windows von sich aus das neue
+
+
+def eigenes_terminal(titel: str, wt: str = "") -> subprocess.Popen:
+    """Eine PowerShell in einem eigenen Fenster, nie als Tab in einem, das schon offen ist: im Windows Terminal (wt) mit "-w new", sonst in der klassischen Konsole. conhost.exe davor
+    übergeht das Terminal, das in Windows eingestellt ist."""
     system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
-    return subprocess.Popen([str(system / "conhost.exe"), str(system / "WindowsPowerShell" / "v1.0" / "powershell.exe"), "-NoLogo", "-NoProfile", "-NoExit", "-Command",
-                             f"$Host.UI.RawUI.WindowTitle = '{titel}'"], cwd=system)
+    shell = [str(system / "WindowsPowerShell" / "v1.0" / "powershell.exe"), "-NoLogo", "-NoProfile"]
+    if wt:
+        return subprocess.Popen([wt, "-w", "new", "new-tab", "--title", titel, "--suppressApplicationTitle", *shell], cwd=system)
+    return subprocess.Popen([str(system / "conhost.exe"), *shell, "-NoExit", "-Command", f"$Host.UI.RawUI.WindowTitle = '{titel}'"], cwd=system)
 
 
 def _was_kommt_an(u: Pruefstand, hwnd: int) -> str:
-    """Der Befehl kam nicht an. Kommt überhaupt etwas an, und auf welchem Weg? Nur im eigenen Fenster, nie mit Enter."""
+    """Der Befehl kam nicht an. Kommt überhaupt etwas an, und auf welchem Weg? Nur im eigenen Fenster, nie mit Enter. Ein Zeichen: ohne Taste, wie er in alle anderen Fenster tippt."""
     w = u.w
 
     def kommt(tue) -> bool:
@@ -1354,20 +1534,48 @@ def _was_kommt_an(u: Pruefstand, hwnd: int) -> str:
         tue()
         return bool(u.warte(lambda: u.haende.terminal() != vorher, 1.5, 0.05))
     menue = w.menue_zu()  # stand ein Menü offen, ist es jetzt zu
-    zeichen = kommt(lambda: u.hand.tippe("a", lambda: u.sicher(hwnd)))
+    zeichen = kommt(lambda: w._sende([w._zeichen(97), w._zeichen(97, True)]))
     taste = kommt(lambda: w._sende([w._taste(66), w._taste(66, True)]))
-    return T("kon.s.f.terminal_wege", **{n: T("kon.s.ja" if v else "kon.s.nein") for n, v in (("menue", menue), ("zeichen", zeichen), ("taste", taste))})
+    nachricht = kommt(lambda: w.sende_zeichen(hwnd, "c")) if w.klassische_konsole(hwnd) else False
+    return T("kon.s.f.terminal_wege", **{n: T("kon.s.ja" if v else "kon.s.nein") for n, v in (("menue", menue), ("zeichen", zeichen), ("taste", taste), ("nachricht", nachricht))})
 
 
 @pruefung("terminal", frist=45, hand=True)
 def _terminal(u: Pruefstand) -> str:
-    """Zwei Befehle, die nur etwas anzeigen, im eigenen Fenster: Liest er die Eingabezeile, wartet er auf das Ende, und kommt dabei keine Karte? Prüft das
-    klassische Konsolenfenster; das Windows Terminal nennt seinen Text auf einem eigenen Weg."""
+    """Das Terminal, das dieser PC wirklich benutzt. Auf dem PC des Nutzers ist es das Windows Terminal; geprüft war lange nur die klassische Konsole, und die stand rot da, obwohl dort nie jemand tippt."""
+    return _zwei_befehle(u, windows_terminal())
+
+
+@pruefung("konsole", frist=45, hand=True)
+def _konsole(u: Pruefstand) -> str:
+    """Die klassische Konsole. Benutzt dieser PC sie nicht, ist es kein Fehler, wenn sie nicht geht: Der Grund steht trotzdem da."""
+    if not windows_terminal():
+        return T("kon.s.d.konsole_gleich")
+    try:
+        return _zwei_befehle(u, "")
+    except (GehtNicht, OSError) as e:
+        raise Ausgelassen(T("kon.s.a.konsole", grund=e)) from None
+
+
+def _zwei_befehle(u: Pruefstand, wt: str) -> str:
+    """Zwei Befehle, die nur etwas anzeigen, im eigenen Fenster: Kommt an, was er tippt, liest er die Eingabezeile, wartet er auf das Ende, und kommt dabei keine Karte?"""
     from .befehle import zeile
     titel, hwnd = f"{TITEL} Terminal", 0
-    prozess = eigenes_terminal(titel)
+    fremde = {f.hwnd for f in u.w.alle_fenster()}
+    prozess = eigenes_terminal(titel, wt)
+
+    def da() -> int:
+        return next((f.hwnd for f in u.w.alle_fenster() if f.titel.endswith(titel) and f.hwnd not in fremde), 0)
 
     def zu():
+        if wt:  # wt.exe ist da längst zu Ende, und das Terminal hält vielleicht auch die Fenster des Nutzers: nur dieses Fenster schliessen, nie das Programm
+            if hwnd or da():
+                u.w.schliesse(hwnd or da())
+            for _ in range(80):  # vier Sekunden
+                if not da():
+                    return
+                time.sleep(0.05)
+            raise OSError(T("kon.s.f.terminal_offen"))
         if hwnd and prozess.poll() is None:
             u.w.schliesse(hwnd)
         try:
@@ -1377,7 +1585,9 @@ def _terminal(u: Pruefstand) -> str:
             prozess.wait(1)
     u.danach(zu)
     t = time.perf_counter()
-    hwnd = u.warte(lambda: next((f.hwnd for f in u.w.alle_fenster() if f.titel.endswith(titel)), 0), 8.0, 0.1)
+    hwnd = u.warte(da, 8.0, 0.1)
+    if wt and not hwnd:  # das sagt nichts darüber, ob er darin tippen kann
+        raise Ausgelassen(T("kon.s.a.terminal_auf"))
     u.soll(hwnd, T("kon.s.f.terminal_auf"))
     u.soll(u.warte(lambda: u.w.nach_vorn(hwnd), 2.0, 0.2), T("kon.s.f.terminal_vorn"))
     u.soll(u.warte(lambda: (da := u.haende.terminal()) is not None and (leer := zeile(da[1])) is not None and leer.shell == "powershell", 6.0, 0.1),
@@ -1398,7 +1608,7 @@ def _terminal(u: Pruefstand) -> str:
         da, typ = u.haende.terminal(), u.haende.lage_fokus().typ
         letzte = next((z.strip() for z in reversed((da[1] if da else "").splitlines()) if z.strip()), "-")
         raise GehtNicht(T("kon.s.f.terminal_halt", grund=antwort.split("\n", 1)[0][:260], zeile=letzte[-80:], typ=typ or "-") + " " + _was_kommt_an(u, hwnd))
-    return T("kon.s.d.terminal", n=len(befehle), ms=dauer, auf=auf, echo=f"{w.echo_s:.1f}")
+    return T("kon.s.d.terminal", n=len(befehle), ms=dauer, auf=auf, echo=f"{w.echo_s:.1f}", wo=T("kon.s.wt" if wt else "kon.s.conhost"))
 
 
 @pruefung("ziehen", frist=20, hand=True)
@@ -1712,7 +1922,7 @@ def _pruefe(d, sag, fragen: bool) -> None:
     d.selbsttest, ziel = ergebnisse, schreibe(text, u.daten)
     schlecht = [e for e in ergebnisse if e.stand == GEHT_NICHT]
     d.protokoll.schreibe("selbsttest", art="ende", schlecht=[e.name for e in schlecht], gestoppt=gestoppt, sekunden=round(time.monotonic() - start, 1))
-    for zeile in text.splitlines():  # auch im Protokollfenster der App zu lesen; was nicht geht, dort rot
+    for zeile in text.splitlines():  # auch in der App unter Protokoll zu lesen; was nicht geht, dort rot
         sag(("  ! " if any(zeile.startswith(f"- {T(f'kon.s.n.{e.name}')} [{e.name}]") for e in schlecht) else "  ") + zeile)
     sag(f"  {ziel}")
     if gestoppt:  # er wollte Ruhe: nur zeigen
@@ -1736,7 +1946,7 @@ def _zeige_datei(d) -> None:
     """Den Ordner mit dem Bericht öffnen, die Datei darin ist gewählt."""
     ziel = konfigmodul.datenordner() / BERICHT
     if not ziel.is_file():
-        d.antwort(T("kon.s.keiner"))
+        d.alltag._biete("Prüf dich", T("kon.s.keiner"))
         return
     if sys.platform == "win32":
         subprocess.Popen(f'explorer /select,"{ziel}"')  # explorer zerlegt seine Zeile selbst, eine Liste mit Anführungszeichen versteht er nicht

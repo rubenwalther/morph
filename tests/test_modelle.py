@@ -117,7 +117,7 @@ def test_anderer_auftrag_raeumt_es_weg_und_spaeter_kommt_es_ohne_aufbau_wieder()
     w.wische_fluechtige("Öffne Spotify")
     assert not w.modell_da() and gesendet(w, "wischen")
     w._w_zeichne([{"form": "modell", "vorlage": "Triebwerk"}])
-    f = gesendet(w, "zeichne")[-1]["formen"][0]
+    f = next(f for f in gesendet(w, "zeichne")[-1]["formen"] if f["form"] == "modell")
     assert len(f["teile"]) == 3 and "steht" not in f
     w._w_zeichne([{"form": "modell", "name": "T", "vorlage": "Triebwerk"}, {"form": "kasten", "text": "Schub"}], vorher_wischen=True)
     assert next(f for f in gesendet(w, "zeichne")[-1]["formen"] if f["form"] == "modell")["steht"] == "Triebwerk"
@@ -183,7 +183,7 @@ def test_saetze_zum_vergroessern(satz, wert):
     assert (b.art, b.teile) == ("raum", ("zoom", wert))
 
 
-@pytest.mark.parametrize(("satz", "art"), [("Öffne Zoom", "oeffnen"), ("Zoom öffnen", "oeffnen"), ("Zoom in", "frei"), ("Zoom rein", "frei"), ("Zeig mir das grösser", "frei"), ("Go to YouTube", "frei")])
+@pytest.mark.parametrize(("satz", "art"), [("Öffne Zoom", "oeffnen"), ("Zoom öffnen", "oeffnen"), ("Zoom in", "frei"), ("Zoom rein", "frei"), ("Zeig mir das grösser", "tafel"), ("Go to YouTube", "frei")])
 def test_das_programm_zoom_bleibt_ein_programm(satz, art):
     assert weiche.verstehe(satz, lambda n: n.lower() == "zoom").art == art
 
@@ -320,3 +320,34 @@ def test_die_buehne_verlaengert_nur_was_mit_dem_modell_gezeichnet_wurde():
     assert "e.gruppe = neu;" in buehne and "document.querySelectorAll('.lektion') : g.gruppe) if (uhren.has(e))" in buehne  # sonst verlor eine Notiz, die 24 h steht, nach 60 s ihre Tafel
     assert "f.hervor.length && !f.zoom) await leuchte" in buehne  # hervor flöge sonst gleich wieder weg vom Teil
     assert "[t.ort, t.verdeckt] = zuvor[i]" in JS  # das Nachsehen ändert nichts am Bild: Die Namen sprängen beim Abflug
+
+
+# -- Verwandte Wörter (verwandt.py) -----------------------------------------------------------------------------------------------------------
+TURBOFANS = ["Turbofan, ganz", "Turbofan, zerlegt", "Turbofan in Betrieb", "Turbofan mit zwei Wellen"]
+
+
+@pytest.mark.parametrize("wort, titel, soll", [
+    ("triebwerk", [*TURBOFANS, "Turbofan"], "Turbofan"), ("Triebwerk", TURBOFANS, "Turbofan, ganz"),  # 23.12., 11:32: Claude musste nochmals ran
+    ("das zerlegte Triebwerk", TURBOFANS, "Turbofan, zerlegt"), ("Triebwerk in Betrieb", TURBOFANS, "Turbofan in Betrieb"), ("Mantelstromtriebwerk", TURBOFANS, "Turbofan, ganz"), ("jet engine", TURBOFANS, "Turbofan, ganz"),
+    ("Turbofan", ["Strahltriebwerk"], "Strahltriebwerk"), ("Velo", ["Fahrrad"], "Fahrrad"), ("Hirn", ["Das Gehirn", "Herz"], "Das Gehirn"), ("Akku", ["Lithium-Ionen-Batterie"], "Lithium-Ionen-Batterie"), ("heart", ["Herz"], "Herz"),
+    ("Kläranlage", ["ARA Werdhölzli"], "ARA Werdhölzli"), ("Dieselmotor", ["Verbrennungsmotor"], "Verbrennungsmotor"),
+    ("Triebwrk", ["Triebwerk"], "Triebwerk"), ("Triebwerk", ["Turbofan", "Triebwerk"], "Triebwerk"), ("Motorblock", ["V8-Motorblock"], "V8-Motorblock"),
+    # Nichts Falsches: eine andere Art, zweierlei zur Wahl, ein Wort, das nirgends steht, oder es handelt nur davon
+    ("Raketentriebwerk", TURBOFANS, None), ("Turbojet", TURBOFANS, None), ("Triebwerk einer Rakete", TURBOFANS, None), ("Triebwerk", ["Turbofan", "Turbojet"], None), ("Triebwerk", ["Halterung für den Turbofan"], None),
+    ("Triebwerk mit Nachbrenner", TURBOFANS, None), ("Dieselmotor", ["Ottomotor"], None), ("Auto", ["Automat"], None), ("Raketentriebwerk", ["Triebwerk"], None), ("Uhrwerk", ["Turbofan"], None), ("Wärmepumpe", ["Kreiselpumpe"], None), ("", TURBOFANS, None)])
+def test_verwandte_woerter_finden_das_gemerkte_modell(wort, titel, soll):
+    from dirigent.modelle import finde_titel
+    assert finde_titel(wort, titel) == soll
+
+
+def test_verwandt_im_ganzen_aufruf():
+    """Zeigen geht ohne Umweg über Claude. Ein ganzes neues Modell, das nur verwandt heisst, wird dagegen nie in das alte eingebaut."""
+    m = Modelle()
+    m.merke({**TRIEBWERK, "text": "Turbofan, ganz"})
+    assert m.loese({"form": "modell", "vorlage": "triebwerk"})[1]["text"] == "Turbofan, ganz" and m.vorlage({"vorlage": "Düsentriebwerk"}) == "Turbofan, ganz"
+    neu = [{**t, "text": f"Teil {i}"} for i, t in enumerate(TRIEBWERK["teile"])]
+    assert len(neu) > 2 and len(m.loese({"form": "modell", "text": "Triebwerk", "vorlage": "triebwerk", "teile": neu})[0]["teile"]) == len(neu)
+
+
+def test_dreh_das_triebwerk_meint_den_turbofan_an_der_tafel():
+    assert meint("Dreh das Triebwerk ein wenig", "Turbofan, ganz", []) and not meint("Zeig mir das Herz", "Turbofan, ganz", []) and not meint("Wie geht ein Turbojet?", "Turbofan, ganz", [])

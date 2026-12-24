@@ -163,7 +163,7 @@ def test_ein_schlafendes_headset_meldet_er_nur_einmal(d, monkeypatch):
 
 
 @pytest.mark.parametrize("satz, art", [
-    ("Schalte das Mikrofon bitte aus", "schlaf"), ("Schalt das Mikrofon jetzt aus", "schlaf"), ("Schalte mein Mikro in Teams stumm", "frei"), ("Schalte das Mikrofon in Zoom aus", "frei"),
+    ("Schalte das Mikrofon bitte aus", "schlaf"), ("Schalt das Mikrofon jetzt aus", "schlaf"), ("Schalte mein Mikro in Teams stumm", "sofort"), ("Schalte das Mikrofon in Zoom aus", "frei"),
     ("Use the microphone to record my voice", "frei"), ("Benutze das Mikrofon für die Aufnahme in OBS", "frei"), ("Schalte das Mikrofon leiser", "frei"),
     ("Nimm das Mikrofon vom Headset", "mikrofon"), ("Nimm das Mikrofon Webcam bitte", "mikrofon")])
 def test_nicht_jeder_satz_mit_mikrofon_wechselt_es(satz, art):

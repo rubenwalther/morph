@@ -248,7 +248,7 @@ def dirigent(gesund=True):
     b.wieder = lambda grund: b.wieder_.append(grund) or True
     b.frage = lambda befehl, frist: {"ok": True, "geladen": True} if gesund else None
     d.augen = N(zeiger_schirm=lambda: 1, schirm=lambda nr: (-1680, 0, 1680, 1050))
-    d.werkzeuge = N(_als_abbild=lambda s: s, buehne_auf=lambda a: b.post.append(("auf", a)))
+    d.werkzeuge = N(_als_abbild=lambda s: s, buehne_auf=lambda a: b.post.append(("auf", a)), bleibt_nicht_fort=lambda: b.post.append(("nicht mehr weg",)))
     return d
 
 

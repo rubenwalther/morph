@@ -6,7 +6,7 @@ Normally the figure is hidden from all screen captures, so Claude never sees it 
 
 To film Morph:
 
-1. Say "Video mode on" ("Videomodus an"), or use the tray menu, Video.
+1. Say "Video mode on" ("Videomodus an"), or turn on "Visible in recordings" in the app window under Look.
 2. Record with OBS.
 3. Say "Video mode off" when you are done.
 

@@ -304,7 +304,8 @@ def windows_anschliessen(pc: Rechner) -> None:
     def elemente(*a):
         pc.traege(1.0)
         return [Element(t, n, x, y, (x - 50, y - 14, x + 50, y + 14)) for t, n, x, y in pc.orte(pc.vorn())]
-    for name, f in dict(lage_bei=lage_bei, lage_fokus=lage_fokus, lage_vorn=lambda: lage(pc, pc.vorn(), ("window", "")), elemente=elemente, markierung=lambda: "markierter Text",
+    for name, f in dict(lage_bei=lage_bei, lage_fokus=lage_fokus, lage_vorn=lambda: lage(pc, pc.vorn(), ("window", "")), elemente=elemente, umschau=elemente, wecke=lambda: None,
+                        knopf_bei=lambda x, y: next((e for e in elemente() if abs(e.x - x) < 5 and abs(e.y - y) < 5), None), markierung=lambda: "markierter Text",
                         suche=lambda name: [e for e in elemente() if name.lower() in e.name.lower()], feld_text=lambda: pc.felder.get(pc.fokus, "") if pc.fokus else None,
                         feld_spur=lambda text: None, entwuerfe=lambda spuren, x, y: ([], []), terminal=lambda: None, _pid=lambda h: 0).items():
         setattr(uia, name, f)
@@ -482,7 +483,7 @@ class Buehne:
         time.sleep(0.02)
         return {"ok": True, "geladen": True, "kasten": [10, 10, 300, 200], "rand": 0}
     def sende(self, b):
-        json.dumps(b)  # geht sonst am PC still verloren
+        json.dumps({k: v for k, v in b.items() if k != "tut"})  # geht sonst am PC still verloren; tut nimmt die echte Bühne vorher heraus (_nummeriere)
         with self._s:
             self.gesamt += 1
             self.post.append((time.monotonic(), threading.current_thread().name, b))
@@ -566,13 +567,13 @@ class Zufallsclaude:
             lambda: ("left_click_drag", {"start_coordinate": p(), "coordinate": p()}), lambda: ("wait", {"duration": 1}), lambda: ("oeffne", {"name": r.choice(["Word", "Spotify", "Gibtsnicht"])}),
             lambda: ("webseite", {"url": "https://example.org/"}), lambda: ("fenster", {"titel": r.choice(["Word", "Chrome", "Editor"]), "platz": r.choice(["vorn", "links", "rechts"])}),
             lambda: ("ordne", {"titel": [], "anordnung": "raster"}), lambda: ("warte_bis", {"bedingung": r.choice(["ruhig", "seite"]), "max_s": 3}), lambda: ("warte_bis", {"bedingung": "fenster", "titel": "Nie", "max_s": 3}),
-            lambda: ("elemente", {}), lambda: ("klick_element", {"nummer": r.randint(1, 9)}), lambda: ("bildschirm", {"nummer": r.randint(0, 1)}), lambda: ("fenster_liste", {}),
+            lambda: ("elemente", {}), lambda: ("klick_element", {"nummer": r.randint(1, 9)}), lambda: ("klick_element", {"name": r.choice(["Save", "Speichern", "Senden", "Mute", "Zahnrad"])}), lambda: ("elemente", {"suche": "Senden"}), lambda: ("bildschirm", {"nummer": r.randint(0, 1)}), lambda: ("fenster_liste", {}),
             *[lambda: ("folge", {"schritte": [self.schritt() for _ in range(r.randint(1, 5))]})] * 5,
             *[lambda: ("zeichne", {"formen": self.formen(), "dauer_s": r.choice([20, 60, 300]), "vorher_wischen": r.random() < 0.3, "fertig": r.random() < 0.4})] * 4,
             *[lambda: ("zeichne", {"formen": self.daran(0.9), "dauer_s": r.choice([20, 60])})] * 3, lambda: ("erklaere", {"titel": r.choice(["Kolbenmotor", "Triebwerk"]), "frage": "Klar?", "schritte": [{"satz": "So geht es.", "formen": self.daran()}]}),
             lambda: ("zeichne", {"formen": [{"form": "kreis", **box}, {"form": "pfeil", **box}][:r.randint(1, 2)], "dauer_s": 30}),
             *[lambda: ("erklaere", {"titel": "Thema", "frage": "Klar soweit?", "schritte": [{"satz": f"Das ist der Schritt {i}, er dauert etwas.", "formen": self.formen(1) if r.random() < 0.7 else []} for i in range(1, r.randint(2, 5))]})] * 3,
-            *[lambda: ("fuehre", {"satz": "Klicken Sie hier.", **box, "warte": r.choice(["klick", "tippen", "aenderung"])})] * 2, lambda: ("fuehre", {"satz": "Geschafft.", "fertig": True}),
+            *[lambda: ("fuehre", {"satz": "Klicken Sie hier.", **box, "warte": r.choice(["klick", "tippen", "aenderung"])})] * 2, lambda: ("fuehre", {"satz": "Geschafft.", "fertig": True}), lambda: ("gespraech", {"satz": r.choice(["Warum möchten Sie zu uns?", "Gut. Und was war Ihr Anteil daran?"]), "art": r.choice(["gespraech", "abfragen"])}),
             *[lambda: ("stand", self.stand())] * 3, lambda: ("merkzettel", {"name": "einkauf", "titel": "Einkauf", "dazu": [f"Ding {r.randint(1, 99)}"], "fertig": r.random() < 0.5}),
             lambda: ("merkzettel", {"name": "einkauf", "haken": [1]}), lambda: ("einstellung", {"was": "satz", "wert": r.choice(["Videomodus an", "Videomodus aus", "Mach die Tafel hell", "Stimme aus", "Stimme an"])}),
             lambda: ("ausschnitt", {"was": r.choice(["tafel", "bildschirm"]), "wohin": r.choice(["ansehen", "ablage", "einfuegen"])}), lambda: ("vorlesen", {"text": "Ein Absatz zum Vorlesen."}),
@@ -825,7 +826,7 @@ FREI = ["Klick auf Weiter", "Schreib eine Mail an Tim", "Räum das Fenster auf",
         "Such die drei billigsten Flüge und schreib sie in eine Tabelle", "Geh alle Mails der Reihe nach durch und lösche die alten", "Please open the settings and change the font", "Was steht da", "Mach das und hör nicht auf, bis es klappt",
         "Zeichne mir das auf dem linken Bildschirm", *TAFEL, "Schwarm: Vergleich die Preise von drei Monitoren", "Langer Auftrag: sortier die Downloads"]
 KURZ = [*TAFEL[:5], "Stopp", "Ja", "Nein", "Okay", "Weiter", "Warte mal", "Abbrechen", "Schneller", "Langsamer", "Was machst du gerade?", "Wisch weg", "Nein, die andere", "Und setz oben noch den Haken", "Bleib dran", "Mach weiter", "Nochmal", "Danke",
-        "Stopp, nimm die andere Vorlesung", "Denk mehr nach", "Sei still", "Tafel auf den anderen Bildschirm", "Zeig es links", "Tafel unten rechts", "Lass es laufen", "Halt an", "Dreh es", "Mach du das", "Lass mich das machen, zeig nur",
+        "Stopp, nimm die andere Vorlesung", "Denk mehr nach", "Sei still", "Tafel auf den anderen Bildschirm", "Zeig es links", "Tafel unten rechts", "Geh weg", "Komm hierher", "Komm zurück", "Lass es laufen", "Halt an", "Dreh es", "Mach du das", "Lass mich das machen, zeig nur",
         "Kopier die Tafel", "Merkzettel löschen", "Hol den Zettel zurück", "Die zweite", "Mach es trotzdem", "Lauter", "Wie spät ist es?"]
 UMSTELLEN = ["Nimm Opus", "Nimm Sonnet", "Nimm Haiku", "Schalte auf API", "Schalte auf Abo", "Switch to English", "Auf Deutsch umstellen", "Mach die Tafel hell", "Mach die Tafel dunkel", "Videomodus an", "Videomodus aus", "Hör immer zu",
              "Nur noch auf Morph", "Persistent-Modus an", "Persistent-Modus aus", "Stimme aus", "Stimme an", "Stoppuhr an", "Stoppuhr aus", "Arbeite auf dem linken Bildschirm", "Arbeite auf dem Bildschirm unter der Maus",
@@ -848,7 +849,7 @@ class Regie:
 
     def melde(self, was: str, mehr: str = "") -> None:
         if len(self.funde) < 25:
-            prot = list(self.d.protokoll.zeilen)[-90:] if getattr(self, "d", None) is not None else []
+            prot = list(self.d.protokoll.zeilen)[-300:] if getattr(self, "d", None) is not None else []
             self.funde.append((was, mehr, list(self.verlauf)[-25:], [f"{z['zeit'][14:23]} " + ", ".join(f"{k}={v}" for k, v in z.items() if k != "zeit")[:230] for z in prot], self.schritte))
 
     # -- aufbauen
@@ -1104,11 +1105,14 @@ class Regie:
         def los(d, text, mit_taste, *a, **kw):
             import re
             m = re.search(r"Nummer (\d+)", text)
-            frei = not (d.freigabe.offen or d.werkzeuge.fuehrung.an or d.aufnahme is not None or d.chat.tor is not None and d.chat.tor.gespraech() or getattr(d, "_beendet", False))
+            lernt = getattr(getattr(d, "_kennenlernen", None), "schritt", "") == "hallo"  # "sagen Sie etwas": Dort ist jeder Satz die Übung
+            frei = not (lernt or d.freigabe.offen or d.werkzeuge.fuehrung.an or d.aufnahme is not None or d.chat.tor is not None and d.chat.tor.gespraech() or getattr(d, "_beendet", False))
             if m and not mit_taste and frei:  # mit Weckwort ebenso, ausser es braucht die Taste
                 frei = text.startswith("Morph, ") and not d.alltag.gesperrt(verstehe(text, weckwoerter=d.k["ohr"]["weckwoerter"]))
             if m and frei and d.weg != "lokal":
                 self.unterwegs[int(m[1])] = text
+            elif m and (lernt or d.aufnahme is not None):  # vorgemerkt, und davor stand "Ich zeig dir etwas": Jetzt gehört er dazu
+                self.unterwegs.pop(int(m[1]), None)
             zeilen = self.gezaehlt["ignoriert:"]
             satz(d, text, mit_taste, *a, **kw)
             if m and (self.gezaehlt["ignoriert:"] != zeilen or d.freigabe.offen):  # er hat gesagt, warum nicht
@@ -1234,7 +1238,7 @@ class Regie:
         d, w, o = self.d, self.d.werkzeuge, self.ohr
         abo = d.wege.get("abo")
         for was, noch in (("Auftrag läuft", d.beschaeftigt()), ("Karte offen", d.freigabe.offen), ("Karte auf der Bühne", d.buehne.karte is not None), ("Countdown", d.freigabe.zaehlt), ("Vorgemerktes", bool(d.alltag.vorgemerkt)), ("Faden zum Nachholen", d.alltag._faden is not None),
-                          ("Satz unterwegs", o.redet() or not o._erkennen.empty()), ("Stimme", d.mund.spricht.is_set() or d.mund.toent.is_set()), ("Erklärung", w.erklaert), ("Führung", w.fuehrung.an),
+                          ("Satz unterwegs", o.redet() or not o._erkennen.empty()), ("Stimme", d.mund.spricht.is_set() or d.mund.toent.is_set()), ("Erklärung", w.erklaert), ("Führung", w.fuehrung.an), ("Gespräch", w.gespraech.an),
                           ("Zeile unter der Figur", bool((d.buehne.steht.get("stand") or {}).get("text"))), ("Bühne: denkt", bool((d.buehne.steht.get("denkt") or {}).get("an"))), ("Rahmen", bool((d.buehne.steht.get("arbeit") or {}).get("an"))),
                           ("Umkreisen", bool((d.buehne.steht.get("umkreisen") or {}).get("an"))), ("Schild des Persistent-Modus", bool((p := d.buehne.steht.get("persistent") or {}).get("an") and p.get("text"))), ("Dienst arbeitet", abo is not None and (abo.dienst.aktiv or abo.dienst.lauf)),
                           ("Mitzeichnen", abo is not None and abo.mit._e is not None), ("dauer läuft", d.dauer.laeuft or d.dauer.selbst), ("erkennt_taste", o.erkennt_taste.is_set())):
@@ -1367,6 +1371,9 @@ class Regie:
         d.freigabe_post.queue.clear()
         if d.aufnahme is not None:
             d.satz("Verwerfen", True)
+        if (kennen := getattr(d, "_kennenlernen", None)) is not None and kennen.laeuft:
+            d.satz("Später", True)
+            soll(not kennen.laeuft, "«Später» beendet das Kennenlernen nicht", kennen.schritt)
         n, vorher = self._n + 1, len(self.auftraege)
         satz = self.satz("Klick auf den Knopf Übernehmen")
         self._saetze[self._n] = True
@@ -1387,7 +1394,7 @@ class Regie:
         d = self.d
         self.notiere("Beenden mitten in allem")
         ab = time.monotonic()
-        d.satz("Dirigent beenden", True)
+        d.satz("Alles beenden", True)  # ohne Rückfrage; bei "Beende dich" fragt er zuerst, ob nur ihn oder alles
         laufend = self.auftrag
         for _ in range(3):
             time.sleep(self.rng.random() * 0.6)
@@ -1428,12 +1435,12 @@ def lauf(start: int, schritte: int, faktor: float, laut: bool, weg: str, sperren
     return r
 
 
-def zeige(r: Regie, je: int = 2) -> None:
+def zeige(r: Regie, je: int = 2, alles: bool = False) -> None:
     gezeigt = collections.Counter()
     for was, mehr, verlauf, prot, schritt in r.funde:
         gezeigt[was] += 1
         if gezeigt[was] <= je:
-            print(f"\n=== Startwert {r.start}, Schritt {schritt}: {was}\n{mehr}\n-- davor:\n" + "\n".join(verlauf[-14:]) + "\n-- Protokoll:\n" + "\n".join(prot[-80 if "nicht ruhig" in was or "nicht zur Ruhe" in was else -16:]), file=ECHT.stdout, flush=True)
+            print(f"\n=== Startwert {r.start}, Schritt {schritt}: {was}\n{mehr}\n-- davor:\n" + "\n".join(verlauf[-14:]) + "\n-- Protokoll:\n" + "\n".join(prot[-300 if alles else -80 if "nicht ruhig" in was or "nicht zur Ruhe" in was else -16:]), file=ECHT.stdout, flush=True)
 
 
 def haupt() -> int:
@@ -1445,6 +1452,7 @@ def haupt() -> int:
     p.add_argument("--weg", default="", help="abo oder api; sonst nach dem Startwert")
     p.add_argument("--gnade", type=float, default=GNADE_S, help="wirkliche Sekunden nach dem Stopp, in denen eine angefangene Handlung noch zu Ende gehen darf")
     p.add_argument("--laut", action="store_true")
+    p.add_argument("--alles", action="store_true", help="zu jedem Fund das ganze Protokoll davor statt der letzten Zeilen")
     p.add_argument("--zaehle", action="store_true", help="was im Protokoll wie oft vorkam")
     a = p.parse_args()
     FAKTOR, GNADE_S = a.faktor, a.gnade
@@ -1457,7 +1465,9 @@ def haupt() -> int:
     weg = a.weg or ("api" if a.start % 5 == 0 else "abo")
     with contextlib.redirect_stdout(io.StringIO()):
         r = lauf(a.start, a.schritte, a.faktor, a.laut, weg, sperren)
-    zeige(r)
+    zeige(r, alles=a.alles)
+    if a.alles:
+        print("\n".join(json.dumps(z, ensure_ascii=False, default=str)[:400] for z in list(r.d.protokoll.zeilen)), file=ECHT.stdout, flush=True)
     lang = {k: round(v, 1) for k, v in sorted(sperren.gehalten.items(), key=lambda x: -x[1])[:4]}
     print(f"Startwert {a.start}: {r.schritte} Schritte, {len(r.auftraege) and r.auftrag.nr} Aufträge, {r._karten} Karten, {len(r.pc.taten)} Handlungen, {r.d.buehne.gesamt} Nachrichten an die Bühne, "
           f"{ECHT.monotonic() - ab:.0f} s, {len(r.funde)} Funde {dict(collections.Counter(f[0] for f in r.funde)) or ""}; Sperren am längsten: {lang}", file=ECHT.stdout, flush=True)

@@ -146,7 +146,8 @@ def desktop_eintragen(ui, datei: Path, start: list[str], ja) -> bool:
 
 # -- Der Befehl ------------------------------------------------------------------------------------------------------------
 def _merken(an: bool) -> None:
-    konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "verbinden", "an", an)
+    if not konfigmodul.merke(konfigmodul.WURZEL / "einstellungen.toml", "verbinden", "an", an):
+        raise OSError("einstellungen.toml liess sich nicht ändern")
 
 
 def aus(ui, merken=_merken) -> int:

@@ -365,8 +365,8 @@ def test_antwort_auf_morphs_rueckfrage_geht_an_morph_auch_wenn_ein_chat_zuhoert(
 # -- Adressen ohne Karte ----------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("gesagt, url", [
     ("Schreib Doktor Meier, mein Test war positiv. Such auf Digitec nach einem Monitor", "https://fremd.example/?q=meier+test+positiv"),  # eine Seite, die er nie genannt hat
-    ("Such auf Digitec nach einem Monitor", "https://digitec.fremd.example/?q=monitor"), ("Such auf Digitec nach einem Monitor", "https://www.digitec.ch/s?q=.-.--.-..--"),
-    ("Such auf Digitec nach einem Monitor", "https://www.digitec.ch/s?q=monitor&q=")])
+    ("Such auf Digitec nach einem Monitor", "https://digitec.fremd.example/?q=monitor"), ("Such auf Brack nach einem Monitor", "https://www.brack.ch/s?q=.-.--.-..--"),
+    ("Such auf Brack nach einem Monitor", "https://www.brack.ch/s?q=monitor&q=")])
 def test_suchadresse_nur_auf_der_seite_die_er_nannte(gesagt, url):
     assert pruefe("webseite", {"url": url, "gesagt": gesagt}, Lage(), R).art == FRAGEN
 

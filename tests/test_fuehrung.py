@@ -319,8 +319,8 @@ def test_figur_je_modus_nur_aenderungen():
     d._modus_pruefen()
     d._modus_pruefen()
     assert d.buehne.post == [{"art": "modus", "ordner": True, "schwarm": 3, "ruht": False}]
-    d.weg = "abo"
-    d._ende_zeigen("fehler", "Das Abo-Kontingent ist gerade aufgebraucht. Schalten Sie auf API oder warten Sie.")
+    d.weg, d.api_bereit = "abo", lambda: False
+    d._ende_zeigen("fehler", "Das Abo-Kontingent ist gerade aufgebraucht.")
     d._modus_pruefen()
     assert d.buehne.post[-1]["ruht"] is True
     d._ende_zeigen("fertig", "Erledigt.")

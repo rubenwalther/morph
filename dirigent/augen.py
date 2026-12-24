@@ -5,7 +5,7 @@ import contextlib
 import io
 import time
 
-from .koordinaten import BILD_TOKENS, Abbild
+from .koordinaten import BILD_TOKENS, Abbild, resized_size
 from .pfoertner import IMMER_GESPERRT, gesperrt
 
 FOTO_LINIE = (63, 227, 204)  # Farbe der Linie um den Grund bei einem Foto seiner Zeichnungen (web/buehne.css .fotolinie)
@@ -67,6 +67,7 @@ def fensterlage(fenster) -> tuple:
 
 class Augen:
     uhr = staticmethod(time.monotonic)
+    bleibt = staticmethod(lambda: None)  # von den Werkzeugen (schirme.bleibt_auf): der Bildschirm des letzten Auftrags, solange die Maus nichts Neues sagt
     _host_seit: dict = {}  # hwnd von TextInputHost -> seit wann bildschirmgross; nie verändert, nur ersetzt
 
     def __init__(self, hole_fenster, regeln, hole_cursor):
@@ -127,8 +128,11 @@ class Augen:
         return None if nr is None else self.schirm(nr)
 
     def arbeits_schirm(self) -> int:
-        """Der Bildschirm für den nächsten Auftrag und das Bild beim Sprechen: der gewählte, sonst der unter der Maus."""
-        nr = self.fester_schirm()
+        """Der Bildschirm für den nächsten Auftrag und das Bild beim Sprechen: der gewählte, sonst der des letzten Auftrags, wenn es gleich weitergeht, sonst der unter der Maus."""
+        if (nr := self.fester_schirm()) is not None:
+            return nr
+        ecke = self.bleibt()
+        nr = next((i for i, s in enumerate(self.alle()) if s[:2] == ecke), None) if ecke is not None else None
         return self.zeiger_schirm() if nr is None else nr
 
     def anzahl(self) -> int:
@@ -240,15 +244,56 @@ class Augen:
         jetzt = stichprobe(roh.bgra)
         return len(jetzt) == len(probe) and bool((np.abs(jetzt - probe) > 12).mean() < 0.002)
 
-    def ausschnitt(self, a: Abbild, bereich) -> bytes:
+    def _nah(self, a: Abbild):
+        """Der Bildschirm in voller Auflösung, Gesperrtes schwarz."""
         from PIL import ImageDraw
         foto, schwarz, _ = self._foto(a, "zoom")
         stift = ImageDraw.Draw(foto)
         for x0, y0, x1, y1 in schwarz:
             (l, o), (r, u) = a.zum_schirm(x0, y0), a.zum_schirm(x1, y1)
             stift.rectangle((l - a.links - 3, o - a.oben - 3, r - a.links + 3, u - a.oben + 3), fill="black")
+        return foto
+
+    def lupe(self, a: Abbild, kaesten: list[tuple[str, tuple[int, int, int, int]]]) -> bytes:
+        """Kleine Stellen (Beschriftung, Rechteck in echten Pixeln) vergrössert auf einem Blatt, jede mit ihrer Beschriftung darunter: Symbole ohne Namen, die im verkleinerten Bild nicht zu erkennen sind."""
+        from PIL import Image, ImageDraw, ImageFont
+        foto, breit = self._nah(a), max(k[2] - k[0] for _, k in kaesten) > 200
+        b, h, spalten, zeile = (690, 200, 2, 26) if breit else (112, 104, 8, 26)
+        blatt = Image.new("RGB", (min(len(kaesten), spalten) * b, -(-len(kaesten) // spalten) * (h + zeile)), (226, 229, 233))
+        stift, schrift = ImageDraw.Draw(blatt), ImageFont.load_default(20)
+        for i, (name, (l, o, r, u)) in enumerate(kaesten):
+            stueck = foto.crop((max(l - a.links - 3, 0), max(o - a.oben - 3, 0), min(r - a.links + 3, foto.width), min(u - a.oben + 3, foto.height)))
+            faktor = min((b - 12) / stueck.width, (h - 8) / stueck.height, 5)
+            stueck = stueck.resize((max(int(stueck.width * faktor), 1), max(int(stueck.height * faktor), 1)), Image.LANCZOS)
+            x, y = i % spalten * b, i // spalten * (h + zeile)
+            blatt.paste(stueck, (x + (b - stueck.width) // 2, y + (h - stueck.height) // 2 + 2))
+            stift.text((x + b // 2, y + h + zeile // 2), name, fill=(20, 24, 30), font=schrift, anchor="mm")
+        return self._jpeg(blatt)
+
+    def ausschnitt(self, a: Abbild, bereich) -> bytes:
+        foto = self._nah(a)
         (l, o), (r, u) = a.zum_schirm(*bereich[:2]), a.zum_schirm(*bereich[2:])
         return self._gross(foto.crop((l - a.links, o - a.oben, max(r - a.links, l - a.links + 1), max(u - a.oben, o - a.oben + 1))))
+
+    def seite(self, a: Abbild, bereich) -> bytes:
+        """Wie ausschnitt, aber ein grosses Stück bleibt so scharf, wie es am Bildschirm ist, soweit Claude es unverkleinert annimmt (dokument.py: viel Text auf einem Bild)."""
+        from PIL import Image
+        foto = self._nah(a)
+        (l, o), (r, u) = a.zum_schirm(*bereich[:2]), a.zum_schirm(*bereich[2:])
+        stueck = foto.crop((l - a.links, o - a.oben, max(r - a.links, l - a.links + 1), max(u - a.oben, o - a.oben + 1)))
+        ziel = resized_size(*stueck.size)
+        if ziel[0] <= stueck.width * min(1400 / stueck.width, 1000 / stueck.height, 4):
+            return self._gross(stueck)
+        return self._jpeg(stueck if ziel == stueck.size else stueck.resize(ziel, Image.LANCZOS))
+
+    def zeilen(self, a: Abbild, bereich) -> list[bytes]:
+        """Je Pixelzeile ein paar Bytes aus der Mitte des Bereichs: Daran sieht dokument.verschiebung, wie weit gerollt wurde. Es verlässt den PC nie."""
+        import numpy as np
+        (l, o), (r, u) = a.zum_schirm(*bereich[:2]), a.zum_schirm(*bereich[2:])
+        b = max(r - l, 8)
+        with self._mss.mss() as s, self.vorhang("vergleich"):
+            roh = s.grab({"left": l + b * 3 // 8, "top": o, "width": max(b * 3 // 8, 1), "height": max(u - o, 1)})
+        return [z.tobytes() for z in np.frombuffer(roh.bgra, np.uint8).reshape(roh.size[1], -1)[:, 1::12]]
 
     def _gross(self, stueck) -> bytes:
         """Ein Ausschnitt für Claude: so gross, dass er ihn gut lesen kann."""
@@ -297,6 +342,21 @@ class Augen:
         if foto.size != (a.bild_breite, a.bild_hoehe):  # wie jedes gewöhnliche Bild: Die Koordinaten stimmen
             foto = foto.resize((a.bild_breite, a.bild_hoehe), Image.LANCZOS, reducing_gap=3.0)
         return self._jpeg(foto), foto.size, schwarz
+
+    def stelle(self, x: int, y: int, rand: int = 20):
+        """Was um diesen Punkt gerade zu sehen ist, roh, nur für dieselbe_stelle: Es verlässt den PC nie, und niemand schaut es an. None: Es ging nicht."""
+        import numpy as np
+        try:
+            with self._mss.mss() as s, self.vorhang("stelle"):
+                return np.frombuffer(s.grab({"left": x - rand, "top": y - rand, "width": 2 * rand, "height": 2 * rand}).bgra, np.uint8).astype(np.int16)
+        except Exception:  # am Rand des Bildschirms, Bildschirm gesperrt
+            return None
+
+    @staticmethod
+    def dieselbe_stelle(vorher, jetzt) -> bool:
+        """Sieht es dort noch gleich aus? Ein wenig darf sich ändern (ein Schimmer, ein blinkender Punkt), ein anderer Knopf nicht."""
+        import numpy as np
+        return vorher is not None and jetzt is not None and len(vorher) == len(jetzt) > 0 and float((np.abs(jetzt - vorher) > 24).mean()) < 0.04
 
     def ruhe(self, hoechstens: float = 0.6) -> bool:
         """Wartet, bis sich auf dem Bildschirm nichts mehr bewegt: zwei gleiche Blicke nacheinander, höchstens 0.6 Sekunden

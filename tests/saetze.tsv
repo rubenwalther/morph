@@ -192,11 +192,11 @@ Die Zeichnung nach unten rechts	tafel	ort
 Tafel weiter nach rechts	tafel	ort
 Die Tafel soll nach oben	tafel	ort
 Move the drawing to the right side	tafel	ort
-Tafel kleiner	tafel	mal
-Mach die Tafel ein bisschen grösser	tafel	mal
-Die Tafel etwas kleiner bitte	tafel	mal
-Make the board smaller	tafel	mal
-Board bigger	tafel	mal
+Tafel kleiner	tafel	um
+Mach die Tafel ein bisschen grösser	tafel	um
+Die Tafel etwas kleiner bitte	tafel	um
+Make the board smaller	tafel	um
+Board bigger	tafel	um
 Wisch weg	wischen	-
 Wisch das mal weg	wischen	-
 Tafel wischen	wischen	-
@@ -301,7 +301,9 @@ Disable persistence mode	persistent	aus
 Kein Persistent Modus mehr	persistent	aus
 Was heisst persistent	frei	-
 Was ist der Persistent Modus	hilfe	persistent
-Erklär mir den Persistent Mode	frei	-
+Erklär mir den Persistent Mode	hilfe	persistent
+Persistent mode, what is that	hilfe	persistent
+What s persistent mode	hilfe	persistent
 Wie viel kostet der Persistent Modus	frei	-
 What does persistent mean	frei	-
 Is persistent mode on	stand	-
@@ -615,7 +617,7 @@ Could you think more	denken	+1
 Set the thinking effort to maximum	denken	max
 Move the board to the top left	tafel	ort
 Can you move the board to the right	tafel	ort
-Make the whiteboard a little smaller	tafel	mal
+Make the whiteboard a little smaller	tafel	um
 Clear the whiteboard	wischen	-
 Please hide my notes	zettel	aus
 Can you show my notes	zettel	an
@@ -1281,6 +1283,25 @@ Spiel die Musik weiter	sofort	musik
 Nächstes Lied	sofort	musik
 Spiel das nächste Lied	sofort	musik
 Skip this song	sofort	musik
+Ruf Alex auf Discord an	sofort	anruf
+Kannst du bitte Lea auf WhatsApp anrufen?	sofort	anruf
+Ruf Tom per Video auf Teams an	sofort	anruf
+Call Alex on Discord	sofort	anruf
+Give Tom a call on Teams	sofort	anruf
+Leg auf	sofort	auflegen
+Hang up	sofort	auflegen
+Beende den Anruf	sofort	auflegen
+Entmute mich	sofort	mikro
+Unmute me	sofort	mikro
+Schalt mich in Discord stumm	sofort	mikro
+Mute me	sofort	mikro
+Ruf ihn nochmal an	frei	-
+Ruf Lea an und frag, wann sie kommt	frei	-
+Soll ich Lea anrufen?	frei	-
+Wer hat mich auf Discord angerufen?	frei	-
+Ruf die Seite vom Verband auf	frei	-
+Call it a day	frei	-
+Leg das Dokument auf den Desktop	frei	-
 Wie spät ist es?	sofort	uhr
 Wie viel Uhr ist es gerade?	sofort	uhr
 What time is it?	sofort	uhr
@@ -1320,8 +1341,8 @@ Seite vor	frei	-
 Pause	frei	-
 Weiter	weiter	-
 Play	frei	-
-Grösser	frei	-
-Kleiner	frei	-
+Grösser	tafel	das
+Kleiner	tafel	das
 Höher	frei	-
 Mach die Musik in Spotify leiser	frei	-
 Mach das Video lauter als die Musik	frei	-
@@ -1426,3 +1447,68 @@ Ist die Tafel hell	frei	-
 Schreib weiss auf die Tafel	frei	-
 Change the white box on the board	frei	-
 Mach die Tafel weiß	aussehen	hell
+# "Mach selber" (machselber.py): kein fester Befehl, sondern die Antwort auf eine Karte, ein Zuruf oder ein Auftrag. Er darf nirgends anders landen
+Mach selber	frei	-
+Mach du das	frei	-
+Mach's doch selber	frei	-
+Kannst du das nicht selber machen?	frei	-
+Do it yourself	frei	-
+You do it	frei	-
+Das mach ich selber	frei	-
+# Sein Name, der des Nutzers, und der erste Start (namen.py)
+Nenn dich ab jetzt Nova	name	dich
+Ich nenne dich einfach Atlas	name	dich
+Ab heute heisst du Kepler	name	dich
+Call yourself Nova from now on	name	dich
+From now on I'll call you Nova	name	dich
+Ich heisse Anna	name	mich
+Nenn mich einfach Alex	name	mich
+Duz mich bitte	name	anrede
+Du kannst mich ruhig duzen	name	anrede
+Richte dich neu ein	einrichtung	-
+Stell dich nochmals vor	einrichtung	-
+Set yourself up again please	einrichtung	-
+Ich heisse die Gäste willkommen	frei	-
+Nenn mir den Namen der Datei	frei	-
+Wie ist der Name der Datei	frei	-
+Schreib, ich heisse Anna	frei	-
+Richte den Drucker neu ein	frei	-
+Stell dich auf einen langen Abend ein	frei	-
+Nenn die Tabelle Umsatz	frei	-
+Ruf mich an, wenn du fertig bist	frei	-
+# Aus dem Test mit einem Kollegen (23.12.2026)
+Geh weg	abseits	weg
+Verpiss dich vom Monitor	abseits	weg
+Get off my monitor	abseits	weg
+You re in the way	abseits	weg
+Go to the other screen	abseits	anderen
+Geh auf den oberen Bildschirm	abseits	oberen
+Komm zurück	abseits	her
+Come back here	abseits	hier
+Move here	abseits	hier
+Come over here	abseits	hier
+Move to my mouse	abseits	hier
+Stay here	abseits	hier
+Komm hierher	abseits	hier
+Komm zur Maus	abseits	hier
+Bleib hier	abseits	hier
+Move this here	frei	-
+Move the window here	frei	-
+Geh weg von dieser Seite	frei	-
+Work on the top screen	arbeitsschirm	oben
+Arbeite auf dem unteren Bildschirm	arbeitsschirm	unten
+Shut yourself down	beenden	dirigent
+Shut yourself off please	beenden	dirigent
+Warum ist der Arbeitsspeicher voll	speicher	warum
+What is using my RAM	speicher	warum
+Lade den ganzen Ordner	ordner	an
+Lad den Ordner Numerik rein	ordner	an
+Load the whole folder	ordner	an
+Load this whole folder	ordner	an
+Lade diesen ganzen Ordner	ordner	an
+Load the folder Physics	ordner	an
+Lade den Ordner hoch	frei	-
+Lade den Ordner Numerik herunter	frei	-
+Upload the folder	frei	-
+Was steht im Ordner Numerik zur Kondition	unterlagen	Numerik
+Forget the folder	ordner	aus

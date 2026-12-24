@@ -307,7 +307,7 @@ def macht_vor():
 def test_fertig_und_verwerfen_brauchen_taste_oder_weckwort(satz):
     d = macht_vor()
     d.satz(satz, False)  # ein Video im Hintergrund
-    assert d.aufnahme is not None and d.aufnahme.enden == [] and any("Dirigent, fertig" in str(p) for p in d.buehne.post)
+    assert d.aufnahme is not None and d.aufnahme.enden == [] and [p["aktion"] for p in d.buehne.post if p["art"] == "karte"] == ["Soll ich die Aufnahme verwerfen?" if satz == "Abbrechen" else "Sind Sie fertig?"]
     for wort, taste in ((f"Dirigent, {satz}", False), (satz, True)):
         d = macht_vor()
         d.satz(wort, taste)
@@ -380,10 +380,10 @@ def test_ohne_taste_gilt_das_ausschalten_nur_fuer_den_laufenden_auftrag(d_mit_da
     from dirigent.weiche import verstehe
     d.antwort = d.mund.sage
     d.fest(verstehe("Persistent-Modus aus"))
-    assert not d._grenzenlos() and d.gemerkt() and "laufenden Auftrag" in d.mund.gesagt[-1]
+    assert not d._grenzenlos() and d.gemerkt() and "Für diesen Auftrag ist er aus" in d.mund.gesagt[-1]
     d.beschaeftigt = lambda: False
     d.fest(verstehe("Persistent-Modus aus"))
-    assert d.gemerkt() and "gehaltener Sprechtaste" in d.mund.gesagt[-1]
+    assert d.gemerkt() and d.mund.gesagt[-1] == "Soll ich den Persistent-Modus ganz ausschalten?"
     d._mit_taste_jetzt = True
     d.fest(verstehe("Persistent-Modus aus"))
     assert not d.gemerkt()
@@ -414,7 +414,7 @@ def test_eine_spaete_ordnersuche_gilt_nicht_mehr(monkeypatch, tmp_path):
     from dirigent import ordner
     from dirigent.weiche import verstehe
     d, frei, an = dirigent(), threading.Event(), []
-    d.ordner = N(an=an.append, aus=lambda: an.append("aus"), an_ist=True, name="x")
+    d.ordner = N(an=lambda pfad, **_: an.append(pfad), aus=lambda: an.append("aus"), an_ist=True, name="x")
     d.antwort = d.mund.sage
     monkeypatch.setattr(ordner, "finde", lambda name, wurzeln: frei.wait(5) and [tmp_path / name])
     d._wissen(verstehe("Ordner-Modus Analysis"), "")

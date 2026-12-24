@@ -161,7 +161,7 @@ def test_holt_er_es_her_ist_es_am_alten_ort_weg():
     zeichne(w, MODELL, bleiben=True)
     auftrag(w, "Zeig mir das Triebwerk auf dem rechten Bildschirm", MAUS_LINKS)
     zeichne(w, {"form": "modell", "text": "Triebwerk", "vorlage": "Triebwerk"}, bleiben=True)
-    assert orte(w) == {(0, 0)} and {"art": "wischen", "nrn": ["f1"]} in w.buehne.post
+    assert orte(w) == {(0, 0)} and {"art": "wischen", "nrn": ["f1", "f2"]} in w.buehne.post
 
 
 def test_unterbrochene_erklaerung_laesst_auch_nichts_doppelt_zurueck(w, monkeypatch):
@@ -204,7 +204,9 @@ def test_tafel_zieht_auf_den_anderen_bildschirm_und_zurueck(w):
     assert orte(w) == {(0, 0)} and [p["art"] for p in w.buehne.post] == ["schirm", "wischen", "zeichne"] and w.buehne.post[2]["sofort"] is True
     neu, a = {f["form"]: f for _, _, f in w.zeichnungen}, Abbild.von(*HAUPT)
     assert all(0 <= f["x"] < f["x2"] <= 3440 and 0 <= f["y"] < f["y2"] <= 1440 for f in formen(w))
-    assert neu["tabelle"]["y2"] - neu["tabelle"]["y"] >= 0.9 * (vorher["tabelle"]["y2"] - vorher["tabelle"]["y"])  # so gross geschrieben wie vorher
+    hoch = lambda f, schirm: (f["y2"] - f["y"]) / Abbild.von(*schirm).bild_hoehe  # noqa: E731
+    assert hoch(neu["tabelle"], HAUPT) >= 0.8 * hoch(vorher["tabelle"], LINKS)  # im Verhältnis so gross geschrieben wie vorher
+    assert abs((neu["tafel"]["x"] + neu["tafel"]["x2"]) / 2 - w._als_abbild(HAUPT).bild_breite / 2) <= 1  # und auch dort in der Mitte
     r = rahmen(list(neu.values()))
     assert r[2] <= a.bild_breite and r[3] <= a.bild_hoehe
     assert w.abbild.links == -1680  # Claude sieht und klickt weiter dort, wo er war
@@ -267,7 +269,7 @@ def test_ein_klick_rechnet_immer_mit_dem_bild_das_claude_sah(w):
 # -- Marken, Karte und Figur: dort, wo er handelt ---------------------------------------------------------------------------------------------
 def test_zeigt_oder_klickt_er_auf_ein_fenster_kommt_die_buehne_dorthin(w):
     auftrag(w, "Und was macht die Turbine genau?", MAUS_HAUPT)
-    w.runde([at.ruf("zeichne", formen=[{"form": "kreis", "x": 500, "y": 300, "x2": 600, "y2": 360}])])
+    w.runde([at.ruf("zeichne", formen=[{"form": "kreis", "x": 100, "y": 100, "x2": 200, "y2": 160}])])
     marke = next(p for p in w.buehne.post if p["art"] == "marken")["setze"][0]
     assert liegt(w) == 0 and marke["x"] >= 0
     zeichne(w, {"form": "liste", "eintraege": ["dazu"]})

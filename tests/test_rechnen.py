@@ -57,7 +57,7 @@ def test_satz_und_zeichnung_in_einer_runde(tmp_path):
     h.melde = gemeldet.append
     e = h.auftrag("zeichne x quadrat minus 2")
     assert (e.art, e.text, e.runden) == ("fertig", "So sieht die Parabel aus.", 1) and gemeldet == []  # der Schlusssatz kommt genau einmal
-    f = w.buehne.post[-1]["formen"][0]
+    f = next(f for f in w.buehne.post[-1]["formen"] if f["form"] == "graph")  # davor liegt ihr Grund
     assert len(f["kurven"][0]["stuecke"][0]) == 81 and f["kurven"][0]["stuecke"][0][0] == [-1, -1]
 
 

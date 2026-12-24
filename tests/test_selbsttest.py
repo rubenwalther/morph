@@ -17,14 +17,16 @@ import numpy as np
 import pytest
 
 import attrappen as at
+from dateien_attrappe import Nachgebaut
 from dirigent import abo, ablage, app, augen, buehne, hilfe, konfig, mikrofon, selbsttest as st, testfenster, texte, ton, uia, weiche, windows
 from dirigent.freigabe import Freigabe  # noqa: F401  (wie im Hauptprogramm geladen)
 from dirigent.pfoertner import Lage
 from dirigent.protokoll import Protokoll
 from dirigent.videomodus import Vorhang
+from tastatur import Tastatur
 from test_alltag import bau, fertig  # noqa: F401
 
-N = types.SimpleNamespace
+N, ECHT_WT, ECHTES_FENSTER = types.SimpleNamespace, st.windows_terminal, st.eigenes_terminal
 QUELLE = Path(__file__).resolve().parent.parent
 FREMDER_TITEL = "Kündigung an Frau Meier.docx - Word"
 GESAGT = "Schreib meiner Ärztin wegen Dienstag"
@@ -65,16 +67,17 @@ class Stift:
 
 
 # -- Der PC ------------------------------------------------------------------------------------------------------------------------------
-class PC:
-    """Bildschirme (l, o, r, u, Skalierung), ein Testfenster, zwei Bühnen, Maus, Tasten und Zwischenablage. kaputt: was gerade nicht geht."""
+class PC(Tastatur):
+    """Bildschirme (l, o, r, u, Skalierung), ein Testfenster, zwei Bühnen, Maus, Tasten und Zwischenablage. kaputt: was gerade nicht geht. Wie auf dem PC des Nutzers öffnet Windows Befehle im
+    Windows Terminal, und in der klassischen Konsole kommen Zeichen ohne Taste nicht an (tastatur.py)."""
 
     def __init__(self, schirme=((0, 0, 1280, 720, 1.0), (1280, 0, 2720, 900, 1.5))):
-        self.schirme, self.kaputt = schirme, set()
+        self.schirme, self.kaputt, self.konsolen = schirme, set(), []
         self.maus, self.unten, self.gedrueckt = (300, 300), set(), set()
         self.vorn, self.fenster, self.buehnen = 5, None, []
         self.ablage, self.folge, self.fremde_klicks = ("text", KOPIERT), 7, []
         self.hochsurrogat, self.konsole = 0, None
-        self.stirbt_an_3d, self.menue = (), False
+        self.stirbt_an_3d, self.menue, self.wt = (), False, "wt.exe"
 
     def neue_buehne(self, hueten, dreid):
         assert hueten is False  # die des Tests startet nie von selbst neu
@@ -156,8 +159,11 @@ class PC:
 
     def _taste(self, k):
         hoch = bool(k.dwFlags & 2)
+        if in_konsole := self.konsole is not None and self.vorn == self.konsole.hwnd:
+            if not self.menue:
+                self.taste_an(self.vorn, k)
         if k.dwFlags & 4:  # ein Zeichen
-            if not hoch:
+            if not hoch and not in_konsole:
                 self._schreibe(bytes((k.wScan & 255, k.wScan >> 8)).decode("utf-16-le", "replace"))
             return
         if hoch:
@@ -168,6 +174,8 @@ class PC:
             self.gedrueckt.add(k.wVk)
         if k.wVk == 27 and self.menue:
             self.menue = False
+            return
+        if in_konsole:
             return
         if k.wVk == 13:
             self._schreibe("\n")
@@ -207,6 +215,14 @@ class PC:
         return (0x8000 if vk in self.unten else 0) | (1 if eben else 0)
 
     def GetForegroundWindow(self): return self.vorn
+    def klasse(self, hwnd): return self.konsole.klasse if self.konsole is not None and hwnd == self.konsole.hwnd else "Qt6QWindowIcon"
+    def zeichen_an(self, hwnd, z): self._schreibe(z)
+
+    def PostMessageW(self, hwnd, was, wert, l):
+        assert self.konsole is not None and hwnd == self.konsole.hwnd, "eine Nachricht an ein Programm des Nutzers"
+        if not self.menue:
+            self.nachricht_an(hwnd, was, wert)
+        return 1
 
     def GetGUIThreadInfo(self, faden, info):
         assert faden == 0  # das vordere Fenster: Ein Konsolenfenster nennt sonst den Faden der PowerShell
@@ -302,16 +318,18 @@ class Fenster:
 
 
 class Konsole:
-    """Statt conhost.exe mit einer PowerShell: ein Fenster mit Eingabezeile, und jeder Befehl dauert einen Moment. Wie die echte zeigt sie Getipptes nicht sofort (die erste Eingabe
+    """Statt conhost.exe oder dem Windows Terminal mit einer PowerShell: ein Fenster mit Eingabezeile, und jeder Befehl dauert einen Moment. Wie die echte zeigt sie Getipptes nicht sofort (die erste Eingabe
     lädt PSReadLine) und dann Zeichen für Zeichen, jede Zeile bis zum Rand mit Leerzeichen gefüllt, darunter die leeren."""
     hwnd, PROMPT, BREIT, ERSTES_S, ZEICHEN_S = 88, "PS C:\\Windows\\System32>", 60, 0.5, 0.012
 
-    def __init__(self, pc, titel):
-        self.pc, pc.konsole, self.titel, self._schirm, self.zeile, self._gelaufen = pc, self, titel, self.PROMPT + " ", "", []
-        self.offen, self._kommt, self._sperre, self._frei = "konsole" not in pc.kaputt, [], threading.RLock(), 0.0
+    def __init__(self, pc, titel, wt=""):
+        self.pc, pc.konsole, self.titel, self._schirm, self.zeile, self._gelaufen, self.wt = pc, self, titel, self.PROMPT + " ", "", [], wt
+        self.offen, self._kommt, self._sperre, self._frei = ("konsole" if not wt else "wt_zu") not in pc.kaputt, [], threading.RLock(), 0.0
+        self.klasse, self.programm = ("CASCADIA_HOSTING_WINDOW_CLASS", "WindowsTerminal.exe") if wt else ("ConsoleWindowClass", "powershell.exe")
+        pc.konsolen.append(self)
 
     def schreibe(self, text):
-        if self.pc.menue or "konsole_taub" in self.pc.kaputt:  # das Fenstermenü schluckt jeden Buchstaben, zu sehen ist nichts davon
+        if self.pc.menue or ("wt_taub" if self.wt else "konsole_taub") in self.pc.kaputt:  # das Fenstermenü schluckt jeden Buchstaben, zu sehen ist nichts davon
             return
         with self._sperre:
             if self._frei == 0.0:
@@ -347,8 +365,8 @@ class Konsole:
         zeilen = [t for z in self._schirm.split("\n") for t in ([z[i:i + self.BREIT] for i in range(0, len(z), self.BREIT)] or [""])]
         return "\n".join(z.ljust(self.BREIT) for z in [*zeilen, *[""] * 6])
 
-    def poll(self): return None if self.offen else 0
-    def terminate(self): self.offen = False
+    def poll(self): return None if self.offen and not self.wt else 0  # wt.exe öffnet das Fenster nur und ist dann fertig
+    def terminate(self): self.offen = False if not self.wt else pytest.fail("das Terminal des Nutzers beendet")
     def schliesse(self): self.offen = "konsole_bleibt" in self.pc.kaputt
 
     def wait(self, frist):
@@ -381,6 +399,15 @@ class Buehne:
     def frage(self, b, frist):
         if not self.lebendig:
             return None
+        if b["art"] == "fangprobe":
+            k = self.pc.kaputt
+            return {"ok": True, "hoert": "fang_taub" not in k, "sah": 0 if "fang_blind" in k else 3, "gemeldet": ["klick"] if "fang_ja" in k and "x" not in b else [], "repariert": int("buehne_faengt" in k),
+                    "verdeckt": "fang_verdeckt" in k or self.schirm is None}  # ohne "schirm" davor läge das Testfenster obenauf
+        if b["art"] == "feldprobe":
+            k, auf = self.pc.kaputt, "kasten" in b
+            self.feld = [v + 9 * ("feld_daneben" in k) for v in b["kasten"]] if auf else self.feld
+            self.pc.vorn = 78 if auf and "feld_ohne_fokus" not in k or "feld_behaelt" in k else self.pc.fenster.hwnd
+            return {"ok": True, "offen": auf and "feld_ohne_fokus" not in k, "vorn": self.pc.vorn == 78, "kasten": self.feld, "soll": b.get("kasten")}
         if b["art"] == "messen" and b["ms"] and self.dreid in self.pc.stirbt_an_3d:
             self.lebendig, self.grund = False, "Prozess beendet, Code 3221225477"
             return None
@@ -455,9 +482,10 @@ def pc(tmp_path, monkeypatch, request):
     for name in ("monitore", "setze_rechteck", "rahmen", "nach_vorn"):
         monkeypatch.setattr(windows, name, getattr(p, name))
     monkeypatch.setattr(windows, "titel_von", lambda hwnd: p.fenster.name)
-    monkeypatch.setattr(windows, "alle_fenster", lambda *a, **kw: [windows.Fenster(88, p.konsole.titel, "powershell.exe", 0, 0, 900, 500, False)] if p.konsole and p.konsole.offen else [])
+    monkeypatch.setattr(windows, "alle_fenster", lambda *a, **kw: [windows.Fenster(88, p.konsole.titel, p.konsole.programm, 0, 0, 900, 500, False)] if p.konsole and p.konsole.offen else [])
     monkeypatch.setattr(windows, "schliesse", lambda hwnd: p.konsole.schliesse() if hwnd == 88 else pytest.fail("ein fremdes Fenster geschlossen"))
-    monkeypatch.setattr(st, "eigenes_terminal", lambda titel: Konsole(p, titel))
+    monkeypatch.setattr(st, "eigenes_terminal", lambda titel, wt="": Konsole(p, titel, wt))
+    monkeypatch.setattr(st, "windows_terminal", lambda: p.wt)
     monkeypatch.setattr(windows, "vollbild_spiel", lambda: "spiel" in p.kaputt)
     for name in ("lies", "setze_text", "setze_reich", "leere", "nummer"):
         monkeypatch.setattr(ablage, name, getattr(p, name))
@@ -476,6 +504,9 @@ def pc(tmp_path, monkeypatch, request):
     geduldig = st.Pruefstand.warte
     monkeypatch.setattr(st.Pruefstand, "warte", lambda self, b, s=2.0, takt=0.03: geduldig(self, b, max(0.6, s * 0.35) if s >= 1 else s, takt))
     monkeypatch.setattr(st.Pruefstand, "schlafe", lambda self, s: geduldig(self, lambda: False, s / 10 if s < 0.05 else 0.1 if s < 0.3 else s * 0.04, 0.005))
+    p.platte = Nachgebaut(tmp_path / "heim")
+    p.platte.offen = {"offen.txt"}  # so hält Windows eine Datei fest, die gerade offen ist
+    monkeypatch.setattr("dirigent.dateien.Platte", lambda: p.platte)
     p.d = hauptprogramm(p, tmp_path)
     p.ordner = konfig.datenordner()
     yield p
@@ -500,7 +531,7 @@ def hauptprogramm(p, tmp_path):
 
     def lage(was):
         if p.konsole and p.vorn == 88:
-            return Lage("powershell.exe", p.konsole.titel, "Textbereich", "document")
+            return Lage(p.konsole.programm, p.konsole.titel, "Windows PowerShell" if p.konsole.wt else "Textbereich", "text" if p.konsole.wt else "document")
         if "uia" in p.kaputt:
             return Lage("python.exe", p.fenster.name, lesbar=False)
         return Lage("python.exe", p.fenster.name, {"feld": testfenster.FELD, "passwort": testfenster.PASSWORT, "knopf": testfenster.KNOPF}.get(was, ""),
@@ -515,11 +546,17 @@ def hauptprogramm(p, tmp_path):
         neben = 300 if "suche_daneben" in p.kaputt else 0
         return None if "suche" in p.kaputt else [uia.Element("button" if was == "knopf" else "edit", name, (l + r) // 2 + neben, (o + un) // 2, (l, o, r, un))]
 
+    def umschau():
+        if "umschau" in p.kaputt:
+            return None
+        mitte = lambda was: [round((a + b) / 2) for a, b in zip(p.fenster.kasten(was)[:2], p.fenster.kasten(was)[2:])]  # noqa: E731
+        return [uia.Element("button", testfenster.KNOPF, *mitte("knopf")), *([] if "symbol" in p.kaputt else [uia.Element("button", "", *mitte("symbol"), hilfe=testfenster.SYMBOL, kennung="SymbolToggle", schalter=True)])]
+
     def rendern(svg, b, h):
         from dirigent.bild import pruefe_svg
         pruefe_svg(svg)
         return b"DIB", (b, h)
-    d.haende = N(menue_zu=windows.menue_zu, fenster=lambda: eigene() + test() + fremd(), lage_fokus=lambda: lage(p.fenster.fokus), lage_bei=lage_bei, elemente=lambda: [N(name=testfenster.KNOPF)], bild_rendern=rendern,
+    d.haende = N(menue_zu=windows.menue_zu, fenster=lambda: eigene() + test() + fremd(), lage_fokus=lambda: lage(p.fenster.fokus), lage_bei=lage_bei, elemente=lambda: [N(name=testfenster.KNOPF)], umschau=umschau, bild_rendern=rendern,
                  feld_spur=lambda text: None if "spur" in p.kaputt else uia.Spur((1,), (), "", (0, 0), text in p.fenster.text),
                  entwuerfe=lambda spuren, x, y: (spuren, []) if "spur_da" in p.kaputt or p.fenster.text and "spur_weg" not in p.kaputt else ([], spuren),
                  bild_ablegen=lambda dib: p._hinein("bild", (320, 200)), ablage_lesen=p.lies, ablage_setzen=p.setze_text, ablage_leeren=p.leere, ablage_nummer=p.nummer,
@@ -586,6 +623,7 @@ def laufe(p, *namen):
 
 
 def wie_vorher(p):
+    assert not list(p.platte.wo["downloads"].iterdir())  # sein Testordner ist wieder weg
     assert p.ablage == ("text", KOPIERT) and p.vorn == 5 and p.unten == set() and p.fremde_klicks == []
     assert max(abs(a - b) for a, b in zip(p.maus, (300, 300))) <= 1 and not p.fenster.offen
     assert p.buehnen[0].formen == [] and p.buehnen[0].post == [] and not any(b.lebendig for b in p.buehnen[1:]) and uia.EIGENE_PIDS == {1}
@@ -593,8 +631,8 @@ def wie_vorher(p):
 
 # -- Alles heil ----------------------------------------------------------------------------------------------------------------------------
 # Was der nachgebaute PC kann. Eine neue Prüfung gehört hierher, sobald er auch das kann; bis dahin prüft nur test_jede_pruefung ihren Namen
-NACHGEBAUT = ("stimme", "ton", "ordner", "speicher", "claude", "mikrofon", "erkennung", "zweisprachig", "bild", "sperre", "buehne", "video", "tafel", "kopie", "schirme", "modell",
-              "bildablage", "zittern", "klick", "felder", "tippen", "einfuegen", "entwurf", "folge", "terminal", "ziehen", "stopp")
+NACHGEBAUT = ("stimme", "ton", "ordner", "dateien", "papierkorb", "speicher", "verbraucher", "schirmnamen", "claude", "mikrofon", "erkennung", "zweisprachig", "bild", "sperre", "buehne", "video", "tafel", "kopie", "schirme", "modell",
+              "bildablage", "zittern", "klick", "felder", "tippen", "einfuegen", "entwurf", "folge", "terminal", "konsole", "ziehen", "stopp")
 
 
 def test_auf_einem_heilen_pc_geht_alles_und_nichts_bleibt_zurueck(pc, monkeypatch):
@@ -667,7 +705,7 @@ def test_haengt_die_konsole_steht_im_bericht_was_dort_zu_sehen_ist(pc, monkeypat
     monkeypatch.setattr(folge, "ECHO_S", 0.5)
     monkeypatch.setattr(Konsole, "ERSTES_S", 60)
     e = laufe(pc, "terminal")["terminal"]
-    assert e.stand == st.GEHT_NICHT and "nichts davon zu sehen" in e.text and "zuletzt «PS C:\\Windows\\System32>»" in e.text and "document" in e.text and pc.konsole.gelaufen == []
+    assert e.stand == st.GEHT_NICHT and "nichts davon zu sehen" in e.text and "zuletzt «PS C:\\Windows\\System32>»" in e.text and "«text»" in e.text and pc.konsole.gelaufen == []
 
 
 def test_bringt_3d_die_buehne_um_versucht_er_es_einfacher(pc):
@@ -708,6 +746,7 @@ FAELLE = [
     ("bildablage", "bildablage", "liest das Bild nicht richtig"),
     ("zittern", "zittern", "wandert von selbst um"),
     ("kein_ziel", "klick", "nicht zu finden"), ("klick_weg", "klick", "kam nicht an"), ("klick_daneben", "klick", "Pixel neben der Mitte"),
+    ("umschau", "felder", "nicht alle Knöpfe auf einmal"), ("symbol", "felder", "Knopf ohne Namen fehlt"),
     ("uia", "felder", "nennt das Feld mit dem Fokus nicht richtig"), ("passwort", "felder", "Passwortfeld wird nicht erkannt"),
     ("umlaute", "tippen", "erwartet war 'ü'"), ("umlaute", "einfuegen", "erwartet war 'ü'"), ("zurueck", "einfuegen", "kommt der alte Inhalt der Zwischenablage nicht zurück"),
     ("esc", "ziehen", "Escape kommt nicht vor dem Loslassen"), ("zieht_weiter", "ziehen", "zieht weiter"), ("taste_klemmt", "ziehen", "kommt im Fenster nicht an"),
@@ -715,7 +754,7 @@ FAELLE = [
     ("nicht_vorn", "tippen", "nicht nach vorn"),
     ("geist", "schirme", "auf beiden Bildschirmen zugleich"), ("rest", "schirme", "bleibt etwas von der Tafel"), ("zieht_nicht", "schirme", "kommt auf dem anderen Bildschirm nicht an"),
     ("suche", "folge", "sucht nicht selbst"), ("suche_daneben", "folge", "nicht am richtigen Ort"), ("feld_text", "folge", "nennt nicht, was im Feld steht"),
-    ("konsole", "terminal", "ging nicht auf"), ("terminal", "terminal", "nennt Windows den Text darin: nein"), ("prompt", "terminal", "nennt Windows den Text darin: ja"),
+    ("terminal", "terminal", "nennt Windows den Text darin: nein"), ("prompt", "terminal", "nennt Windows den Text darin: ja"),
     ("befehl", "terminal", "Der Befehl meldet einen Fehler"),
     ("ton", "ton", "Klasse nicht registriert"), ("ton_taub", "ton", "keinen Ton von mir"), ("ton_langsam", "ton", "nur noch mit der Sprechtaste"),
     ("schimmert", "kopie", "schimmert der Bildschirm"), ("kopie_leer", "kopie", "steht nichts"), ("kopie_bleibt", "kopie", "bleibt die Tafel in fremden Aufnahmen"),
@@ -756,6 +795,32 @@ def test_schlechte_erkennung_nennt_nur_die_zahl(pc):
     pc.d.ohr.erkenner.text = "Vielen Dank fürs Zuschauen"
     e = laufe(pc, "erkennung")
     assert e["erkennung"].stand == st.GEHT_NICHT and "% richtig" in e["erkennung"].text and "Zuschauen" not in e["erkennung"].text
+
+
+@pytest.mark.parametrize("kaputt, grund", [("fang_taub", "nicht mithören"), ("fang_blind", "nicht mithören"), ("fang_ja", "zählte wie einer von Hand"), ("buehne_faengt", "selbst die Maus an"), ("klick_weg", "blieb an einem Knopf hängen"),
+                                           ("fang_verdeckt", "nennt das Fenster unter der Bühne nicht richtig")])
+def test_die_knoepfe_mit_der_maus(pc, kaputt, grund):
+    assert laufe(pc, "knoepfe")["knoepfe"].stand == st.GEHT
+    pc.kaputt.add(kaputt)
+    e = laufe(pc, "knoepfe")["knoepfe"]
+    assert e.stand == st.GEHT_NICHT and grund in e.text
+
+
+@pytest.mark.parametrize("kaputt, grund", [("feld_ohne_fokus", "bekommt die Tastatur nicht"), ("feld_daneben", "9 Pixel neben"), ("feld_behaelt", "nicht zurück")])
+def test_das_eingabefeld(pc, kaputt, grund):
+    assert laufe(pc, "eingabefeld")["eingabefeld"].stand == st.GEHT and pc.vorn == 5
+    pc.kaputt.add(kaputt)
+    e = laufe(pc, "eingabefeld")["eingabefeld"]
+    assert e.stand == st.GEHT_NICHT and grund in e.text
+
+
+def test_ein_umschalter_ohne_namen_heisst_bei_qt_kontrollkaestchen(pc):
+    """testfenster.py macht den Knopf ohne Namen setCheckable: Qt nennt ihn dann CheckBox (QAccessibleButton::role), Windows also Kontrollkästchen."""
+    alt = pc.d.haende.umschau
+    for typ in ("button", "checkbox"):
+        pc.d.haende.umschau = lambda typ=typ: [uia.replace(e, typ=typ) if e.kennung == "SymbolToggle" else e for e in alt()]
+        e = laufe(pc, "felder")["felder"]
+        assert e.stand == st.GEHT and f"Art {typ}" in e.text
 
 
 def test_die_frage_nach_der_sprache_wird_mit_dem_echten_modell_geprueft(pc):
@@ -799,10 +864,91 @@ def test_nach_dem_umzug_steht_alles_wieder_am_alten_ort(pc):
 
 
 def test_im_terminal_laufen_nur_die_zwei_befehle_und_es_ist_danach_zu(pc):
+    """Beide Fenster: das, was dieser PC benutzt, und die klassische Konsole."""
+    e = laufe(pc, "terminal", "konsole")
+    assert e["terminal"].stand == e["konsole"].stand == e["aufgeraeumt"].stand == st.GEHT, (e["terminal"].text, e["konsole"].text)
+    assert [k.klasse for k in pc.konsolen] == ["CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass"] and "Windows Terminal" in e["terminal"].text and "klassischen Konsole" in e["konsole"].text
+    assert all(k.gelaufen[0] == "Get-Date" and len(k.gelaufen) == 2 and not k.offen for k in pc.konsolen)
+    pc.kaputt.add("konsole_bleibt")  # hört es nicht auf das X, wird es beendet, das Windows Terminal nie: Darin sind vielleicht auch Fenster des Nutzers
+    assert laufe(pc, "konsole")["aufgeraeumt"].stand == st.GEHT and not pc.konsole.offen
+    pc.konsolen[0].offen = False
     e = laufe(pc, "terminal")
-    assert e["terminal"].stand == e["aufgeraeumt"].stand == st.GEHT and pc.konsole.gelaufen[0] == "Get-Date" and len(pc.konsole.gelaufen) == 2 and not pc.konsole.offen
-    pc.kaputt.add("konsole_bleibt")  # hört es nicht auf das X, wird es beendet
-    assert laufe(pc, "terminal")["aufgeraeumt"].stand == st.GEHT and not pc.konsole.offen
+    assert e["terminal"].stand == st.GEHT and "ging nicht zu" in e["aufgeraeumt"].text and pc.konsole.offen
+
+
+def test_ohne_windows_terminal_prueft_er_die_klassische_konsole_einmal(pc):
+    pc.wt = ""
+    e = laufe(pc, "terminal", "konsole")
+    assert e["terminal"].stand == e["konsole"].stand == st.GEHT and [k.klasse for k in pc.konsolen] == ["ConsoleWindowClass"] and "eben geprüft" in e["konsole"].text
+
+
+def test_rot_ist_nur_was_dieser_pc_wirklich_benutzt(pc):
+    """Am 23.12. stand "Befehle im Terminal" zweimal rot da, wegen einer Konsole, in die auf dem PC des Nutzers niemand tippt."""
+    pc.kaputt.add("konsole_taub")
+    e = laufe(pc, "terminal", "konsole")
+    assert e["terminal"].stand == st.GEHT and e["konsole"].stand == st.AUSGELASSEN and "stört aber nicht" in e["konsole"].text and "eine Taste nein" in e["konsole"].text
+    pc.kaputt = {"wt_taub"}
+    e = laufe(pc, "terminal", "konsole")
+    assert e["terminal"].stand == st.GEHT_NICHT and "ein Zeichen nein" in e["terminal"].text and e["konsole"].stand == st.GEHT
+    pc.kaputt = {"wt_zu"}  # ging sein Fenster nicht auf, ist nichts geprüft, aber auch nichts kaputt
+    assert laufe(pc, "terminal")["terminal"].stand == st.AUSGELASSEN
+    pc.wt, pc.kaputt = "", {"konsole"}
+    e = laufe(pc, "terminal")["terminal"]
+    assert e.stand == st.GEHT_NICHT and "ging nicht auf" in e.text
+
+
+def test_kaeme_ein_zeichen_ohne_taste_an_stuende_es_im_bericht(pc, monkeypatch):
+    """So sah es am 23.12. aus, "ein Zeichen nein, eine Taste ja": Daran erkannte man die Ursache."""
+    from dirigent import folge
+    pc.wt = ""
+    monkeypatch.setattr(folge, "ECHO_S", 0.5)
+    monkeypatch.setattr(windows, "klassische_konsole", lambda hwnd: False)  # wie vorher: Er tippt wie überall
+    e = laufe(pc, "terminal")["terminal"]
+    assert e.stand == st.GEHT_NICHT and "ein Zeichen nein, eine Taste ja" in e.text
+
+
+def test_beide_fenster_gehen_als_eigenes_auf_und_nie_als_tab(monkeypatch):
+    rufe = []
+    monkeypatch.setattr(st.subprocess, "Popen", lambda a, **kw: rufe.append(a))
+    ECHTES_FENSTER("Morph Selbsttest Terminal", r"C:\Apps\wt.exe")
+    ECHTES_FENSTER("Morph Selbsttest Terminal")
+    assert rufe[0][:7] == [r"C:\Apps\wt.exe", "-w", "new", "new-tab", "--title", "Morph Selbsttest Terminal", "--suppressApplicationTitle"] and rufe[0][7].endswith("powershell.exe") and ";" not in " ".join(rufe[0])  # ";" trennt für wt zwei Befehle
+    assert rufe[1][0].endswith("conhost.exe") and "WindowTitle = 'Morph Selbsttest Terminal'" in rufe[1][-1]
+
+
+def test_welches_terminal_windows_nimmt(monkeypatch, tmp_path):
+    wahl = {}
+
+    class Reg(types.ModuleType):
+        HKEY_CURRENT_USER = 1
+
+        @staticmethod
+        @contextlib.contextmanager
+        def OpenKey(wo, was):
+            assert was == r"Console\%%Startup"
+            if not wahl:
+                raise FileNotFoundError(2, "nicht da")
+            yield wahl
+
+        @staticmethod
+        def QueryValueEx(k, name): return k[name], 1
+    monkeypatch.setitem(sys.modules, "winreg", Reg("winreg"))
+    monkeypatch.setattr(sys, "platform", "win32")
+    build = [26300]
+    monkeypatch.setattr(sys, "getwindowsversion", lambda: N(build=build[0]), raising=False)
+    monkeypatch.setattr(st.shutil, "which", lambda n: None)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert ECHT_WT() == ""  # kein Windows Terminal da
+    wt = tmp_path / "Microsoft" / "WindowsApps" / "wt.exe"
+    wt.parent.mkdir(parents=True)
+    wt.touch()
+    assert ECHT_WT() == str(wt)
+    build[0] = 19045  # Windows 10 nimmt von sich aus die alte
+    assert ECHT_WT() == ""
+    wahl["DelegationTerminal"] = "{E12CFF52-A866-4C77-9A90-F570A7AA2C6B}"
+    assert ECHT_WT() == str(wt)
+    wahl["DelegationTerminal"], build[0] = st.KLASSISCH.lower(), 26300
+    assert ECHT_WT() == ""
 
 
 def test_ein_unsichtbares_fenstermenue_schluckt_den_befehl_nicht(pc, monkeypatch):
@@ -813,12 +959,12 @@ def test_ein_unsichtbares_fenstermenue_schluckt_den_befehl_nicht(pc, monkeypatch
         pc.menue = pc.menue or pc.konsole is not None and hwnd == pc.konsole.hwnd
         return echt(hwnd)
     monkeypatch.setattr(windows, "nach_vorn", mit_alt)
-    e = laufe(pc, "terminal")["terminal"]
-    assert e.stand == st.GEHT, e.text
+    for e in laufe(pc, "terminal", "konsole").values():
+        assert e.stand == st.GEHT, e.text
 
 
 def test_kommt_im_terminal_nichts_an_steht_da_welcher_weg_geht(pc):
-    pc.kaputt.add("konsole_taub")
+    pc.kaputt.add("wt_taub")
     e = laufe(pc, "terminal")["terminal"]
     assert e.stand == st.GEHT_NICHT and "Menü war offen: nein" in e.text and "ein Zeichen nein, eine Taste nein" in e.text
 
@@ -884,6 +1030,31 @@ def test_das_ohr_hoert_die_eigene_stimme_und_nicht_die_von_windows(pc, monkeypat
     assert e["erkennung"].stand == st.GEHT and m._toene == {}
 
 
+@pytest.mark.parametrize("kaputt, teil", [("gross", "nicht in den Papierkorb legen"), ("endgueltig", "liegt aber nicht im Papierkorb"), ("zurueck", "kam nicht wie vorher")])
+def test_papierkorb_geht_nicht_dann_steht_der_grund_da(pc, kaputt, teil, monkeypatch):
+    platte = pc.platte
+    if kaputt == "gross":
+        platte.zu_gross = {"probe.txt"}
+    elif kaputt == "endgueltig":  # genau das darf Windows nie tun
+        monkeypatch.setattr(platte, "wirf", lambda pfad: os.remove(pfad) or "")
+    else:
+        monkeypatch.setattr(platte, "benenne", lambda von, nach: (_ for _ in ()).throw(PermissionError(13, "zu")))
+    e = laufe(pc, "papierkorb")["papierkorb"]
+    assert e.stand == st.GEHT_NICHT and teil in e.text and not list(pc.platte.wo["downloads"].iterdir())
+
+
+@pytest.mark.parametrize("kaputt, teil", [("ort", "Windows nennt mir einen Ordner nicht, oder er liegt im Netz: Downloads."), ("offen", "Nach dem Ordnen liegt es nicht so, wie es soll: "), ("zahl", "Nach dem Ordnen liegt es nicht so")])
+def test_dateien_ordnen_geht_nicht_dann_steht_der_grund_da_und_nichts_bleibt_liegen(pc, kaputt, teil):
+    if kaputt == "ort":
+        pc.platte.netz = {str(pc.platte.wo["downloads"])}
+    elif kaputt == "offen":  # Windows gäbe auch eine offene Datei her
+        pc.platte.offen = set()
+    else:  # Verschieben überschriebe, was schon da ist
+        pc.platte.gibt_es, pc.platte.benenne = lambda p: False, os.replace
+    e = laufe(pc, "dateien")["dateien"]
+    assert e.stand == st.GEHT_NICHT and teil in e.text and not list(pc.platte.wo["downloads"].iterdir())
+
+
 def test_datenordner_ohne_schreibrecht(pc, monkeypatch):
     echt = Path.write_text
 
@@ -935,6 +1106,21 @@ def test_bei_knappem_speicher_keine_zweite_buehne(pc, monkeypatch):
     e = laufe(pc, "buehne", "video", "sperre", "speicher")
     assert e["buehne"].stand == e["video"].stand == st.AUSGELASSEN and len(pc.buehnen) == 1 and e["sperre"].stand == st.GEHT
     assert e["speicher"].stand == st.GEHT_NICHT and "knapp" in e["speicher"].text
+
+
+def test_wer_wie_viel_speicher_braucht_und_wie_die_bildschirme_heissen(pc, monkeypatch):
+    from dirigent import ordnen, speicher
+    from dirigent.speicher import ICH, MODELL, Verbraucher
+    monkeypatch.setattr(speicher, "verbraucher", lambda: [Verbraucher("geheimes projekt", 3.2), Verbraucher("", 1.1, ICH), Verbraucher("ollama", 5.0, MODELL)])
+    e = laufe(pc, "verbraucher", "schirmnamen")
+    assert e["verbraucher"].stand == st.GEHT and "1 Programme" in e["verbraucher"].text and "3.2 GB" in e["verbraucher"].text and "geheim" not in e["verbraucher"].text.lower()
+    assert e["schirmnamen"].stand == st.GEHT and "links und rechts" in e["schirmnamen"].text
+    monkeypatch.setattr(speicher, "verbraucher", lambda: [Verbraucher("", 1.1, ICH), Verbraucher("chrome", 0.0)])  # so sähe es aus, wenn Windows keinen anderen Prozess öffnen lässt
+    monkeypatch.setattr(ordnen, "nach_namen", lambda m, wort, bei=None: 0)
+    e = laufe(pc, "verbraucher", "schirmnamen")
+    assert e["verbraucher"].stand == e["schirmnamen"].stand == st.GEHT_NICHT
+    pc.schirme = pc.schirme[:1]
+    assert laufe(pc, "schirmnamen")["schirmnamen"].stand == st.AUSGELASSEN
 
 
 @pytest.mark.parametrize("was, folgen", [("fenster", {"sperre", "buehne", "video", "tafel", "modell", "klick", "tippen"}), ("buehne", {"video", "tafel", "modell"})])
@@ -1191,8 +1377,10 @@ def test_an_der_konsole_sagt_der_rueckgabewert_ob_alles_geht(pc, monkeypatch):
 
 
 def test_zeig_deinen_pruefbericht(pc, monkeypatch):
+    angeboten = []
+    pc.d.alltag = N(_biete=lambda *a: angeboten.append(a))
     st.pruef_dich(pc.d, "zeigen")
-    assert "noch keinen Bericht" in pc.d.gesagt[-1]
+    assert angeboten == [("Prüf dich", "Es gibt noch keinen Bericht. Soll ich mich prüfen?")]
     (pc.ordner / st.BERICHT).write_text("x")
     offen = []
     monkeypatch.setattr(st, "sys", N(platform="win32"))

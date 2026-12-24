@@ -138,7 +138,7 @@ def _koerper(t: dict, gross: float) -> list:
     art, p, r, rand = t["art"], t["punkte"], t["r"], gross * 0.05  # so weit weg von der Kante trifft eine Leitung auf
     if art in ("kugel", "ring") and len(p) < 2:
         p = [p[0], _plus(p[0], [0, 0, 1] if art == "ring" else [0, 1, 0])]
-    um, aus = t.get("um"), []
+    um, aus = t.get("um") if t.get("mal", 1) > 1 else None, []  # ohne mal ist es nur die Achse, um die es sich dreht
     achse = _eins(_plus(um[1], um[0], -1)) if um else None
     for k in range(t.get("mal", 1)):
         def ort(q):
@@ -542,8 +542,9 @@ def fuer_sich(teile: list[dict], weg: list[int], neue: list[dict], finde: Callab
     return bool(alt and neu) and any(not l <= m <= h for m, l, h in zip(_Ding(neu).mitte, *_Ding(alt).kasten))
 
 
-def ersetze(teile: list[dict], weg: list[int], neue: list[dict], name: str, finde: Callable) -> tuple[list[dict], set[int]]:
+def ersetze(teile: list[dict], weg: list[int], neue: list[dict], name: str, finde: Callable, je: tuple[dict, list] | None = None) -> tuple[list[dict], set[int]]:
     """Statt der Teile weg stehen dort die neuen, feineren: Sie sind für sich gebaut, irgendwie gross um 0 herum, und kommen genau an diesen Platz.
+    je: Mehrere wurden ersetzt, und die neuen heissen wieder so: (wer welche Nummern hatte, je neuem Teil sein Name; ohne Namen gehört es zum nächsten).
     Gibt alle Teile und die Nummern der neuen zurück."""
     alt = _Bau(teile, finde)
     platz = _Ding([k for i in weg if i in alt.dinge for k in alt.dinge[i].koerper]) if any(i in alt.dinge for i in weg) else None
@@ -577,9 +578,14 @@ def ersetze(teile: list[dict], weg: list[int], neue: list[dict], name: str, find
             t |= {k: round(t[k] * s, alt.stellen + 2) for k in ("r", "r2", "innen", "dicke") if k in t}
             t |= {"schritt": [v * s for v in t["schritt"]]} if t.get("schritt") else {}
             t |= {"profil": [[a, r * s] for a, r in t["profil"]]} if t.get("profil") else {}
-    aussen = next((g[:g.index(name)] if name in g else g for i in weg for g in [teile[i].get("gruppe", [])] if g), [])  # ein Teil eines schon genaueren Teils
-    for t in neue:
-        t["gruppe"] = [*aussen, name]
+    aussen = lambda name, weg: next((g[:g.index(name)] if name in g else g for i in weg for g in [teile[i].get("gruppe", [])] if g), [])  # noqa: E731  ein Teil eines schon genaueren Teils
+    fertig = _Bau(neue, finde).dinge if je else {}
+    for i, t in enumerate(neue):
+        n, w = name, weg
+        if je:
+            n = je[1][i] or min(je[0], key=lambda n: min((math.dist(alt.dinge[k].mitte, fertig[i].mitte) for k in je[0][n] if k in alt.dinge and i in fertig), default=math.inf))  # noqa: B023
+            w = je[0][n]
+        t["gruppe"] = [*aussen(n, w), n]
     enden = []  # Leitungen ohne von und nach, die am alten Teil endeten, finden danach das neue
     for i, t in enumerate(teile):
         if platz and i not in weg and i in alt.dinge and t["art"] in BIEGSAM and not (t.get("von") or t.get("nach")):

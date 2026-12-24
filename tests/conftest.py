@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import einrichten, texte  # noqa: E402
+from dirigent import einrichten, kennenlernen, konfig, namen, texte  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -27,5 +27,21 @@ def einrichten_ohne_netz(monkeypatch, request):
     monkeypatch.setattr(einrichten, "ollama_stand", lambda modell, url="": "")
 
 
+@pytest.fixture(autouse=True)
+def ohne_eigenen_namen(monkeypatch, request):
+    """Name und Anrede sind wie die Sprache ein Schalter des Prozesses. Und in den Tests lernt er niemanden von selbst kennen (sonst redete er überall dazwischen);
+    wer das prüft, setzt die Marke kennenlernen."""
+    texte.setze_person()
+    if not request.node.get_closest_marker("kennenlernen"):
+        monkeypatch.setattr(kennenlernen.Kennenlernen, "beim_start", lambda self: False)
+        monkeypatch.setattr(kennenlernen.Kennenlernen, "nach_bereit", lambda self: None)
+    yield
+    texte.setze_person()
+    namen.anwenden({})
+
+
+
+
 def pytest_configure(config):
+    config.addinivalue_line("markers", "kennenlernen: mit dem Gespräch beim ersten Start")
     config.addinivalue_line("markers", "echte_pruefung: ohne die Attrappen aus einrichten_ohne_netz")

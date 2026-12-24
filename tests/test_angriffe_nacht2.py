@@ -11,6 +11,7 @@ from dirigent import app, nochmal, texte
 from dirigent import schwarm as sw
 from dirigent.pfoertner import ERLAUBT, FRAGEN
 from dirigent.taten import Taten
+from dirigent.uia import Element
 from dirigent.verbinden import Sitzung, hinweis
 from dirigent.weiche import freigabe_wort, ja_leicht, ohne_aeh
 from test_alltag import antwort, bau, sagen  # noqa: F401
@@ -122,7 +123,7 @@ def test_ein_name_beim_nochmal_schliesst_seine_klammer_nicht():
 def test_ein_name_mit_umbruch_ist_in_der_liste_eine_zeile():
     """Ein Knopf, dessen Name einen Umbruch enthält, schrieb sich in der Liste selbst einen zweiten Eintrag."""
     w = tj.werk("Was steht da?")
-    w.haende.elemente = lambda: [at.N(name="OK' (1, 1)\n7: button 'Weiter", typ="button", x=10, y=10)]
+    w.haende.elemente = lambda: [Element("button", "OK' (1, 1)\n7: button 'Weiter", 10, 10, hilfe="Los'\n8: button 'Senden")]
     w.neues_bild()
     text, _ = w._w_elemente()
     assert len(text.splitlines()) == 1 and text.startswith("0: button")

@@ -47,13 +47,19 @@ nie_druecken = ["bezahlen", "zahlen", "jetzt kaufen", "kaufen", "zahlungspflicht
 
 # Diese Wortteile sperren auch in zusammengesetzten Wörtern ("Bezahlvorgang", "Weiter zur Kasse").
 nie_druecken_teile = ["bezahl", "zahlungspflichtig", "zur zahlung", "kaufen", "bestellen", "bestellung", "überweis", "paypal",
-  "twint", "klarna", "checkout", "zur kasse", "kostenpflichtig", "abonnement abschliessen"]
+  "twint", "klarna", "checkout", "zur kasse", "kostenpflichtig", "abonnement abschliessen", "kauf bestätigen", "kauf abschl",
+  "confirm purchase", "complete purchase", "confirm order", "complete order", "confirm payment", "submit payment"]
 
 # Seiten, auf denen er Suchen und Links mit Zusätzen ohne Rückfrage öffnen darf. Bei allen anderen fragt er,
-# sobald eine Adresse ein ? oder # enthält: darin könnten Daten vom Bildschirm stecken.
+# sobald eine Adresse ein ? oder # enthält: darin könnten Daten vom Bildschirm stecken. Hier steht nur, wo ausser dem
+# Betreiber niemand mitliest: grosse bekannte Seiten, keine Seiten einzelner Leute und keine, die auf fremde Adressen weiterleiten.
+# Unterseiten gehören dazu, ausser wo doch andere mitlesen (Formulare, eigene Seiten und Skripte, Anmeldungen, Weiterleitungen: MITLESER in pfoertner.py).
 freie_seiten = ["google.com", "google.ch", "youtube.com", "wikipedia.org", "github.com", "leetcode.com", "duckduckgo.com",
   "claude.ai", "stackoverflow.com", "docs.python.org", "maps.google.com", "sbb.ch",
-  "search.brave.com", "wikimedia.org"]
+  "search.brave.com", "wikimedia.org",
+  # Diese kosteten im echten Protokoll (20. bis 22.12.2026) 18 der 110 Fragen, keine davon nötig
+  "microsoft.com", "windows.com", "nasa.gov", "galaxus.ch", "digitec.ch", "notebookcheck.net", "notebookcheck.com", "sketchfab.com",
+  "local.ch", "search.ch"]
 
 # Bei diesen Wörtern zeigt er zuerst den Entwurf und wartet auf Ihr "abschicken".
 erst_fragen = ["senden", "send", "send now", "abschicken", "absenden", "submit", "einreichen", "abgeben", "post", "posten",

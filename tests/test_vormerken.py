@@ -14,7 +14,8 @@ WINDRAD = {"form": "modell", "text": "Windrad", "teile": [{"art": "zylinder", "p
 KREISLAUF = [{"form": "tafel", "text": "Gärung"}, {"form": "netz", "name": "ablauf", "text": "Ablauf", "knoten": [{"id": "a", "text": "Hefe"}, {"id": "b", "text": "Alkohol"}], "kanten": [{"von": "a", "nach": "b"}]}]
 
 
-def steht(d): return [f.get("text") or f["form"] for _, _, f in d.werkzeuge.zeichnungen if "marke" not in f]
+def da(d): return [f for _, _, f in d.werkzeuge.zeichnungen if "marke" not in f and (f["form"] != "tafel" or f["text"])]  # ohne den Grund, wenn er keinen Titel hat
+def steht(d): return [f.get("text") or f["form"] for f in da(d)]
 def gewischt(d): return [p for p in d.buehne.post if p["art"] == "wischen" and p.get("nur") != "nutzer"]
 
 
@@ -72,9 +73,9 @@ def hoert(monkeypatch):
 def test_claude_weiss_was_dasteht_und_wie_es_weitergeht(bau, hoert):  # noqa: F811
     d = mit(bau(), WINDRAD)
     sagen(d, "Das hängt nicht zusammen")
-    assert "«f1» modell" in liste(d) and "Rotor" in liste(d) and "gleicher name, bei modell vorlage" in liste(d)
+    assert "«f2» modell" in liste(d) and "Rotor" in liste(d) and "gleicher name, bei modell vorlage" in liste(d)
     sagen(d, "Und was macht der Rotor genau?")
-    assert "«f1» modell" in liste(d) and "gleicher name, bei modell vorlage" not in liste(d)  # da steht es ohnehin fest
+    assert "«f2» modell" in liste(d) and "gleicher name, bei modell vorlage" not in liste(d)  # da steht es ohnehin fest
     sagen(d, "Such im Browser nach Rekursion")
     assert "modell bei" not in liste(d) and "gleicher name" not in liste(d)
 
@@ -93,7 +94,7 @@ def test_mach_da_noch_einen_generator_dran(bau):  # noqa: F811
     d = mit(bau(), WINDRAD)
     d.claude.antworten = zeichnet({"form": "modell", "text": "Windrad", "vorlage": "Windrad", "teile": [{"art": "quader", "punkte": [[-3, 8, -8], [3, 13, 0]], "text": "Generator"}]})
     sagen(d, "Mach da noch einen Generator dran")
-    modell, = [f for _, _, f in d.werkzeuge.zeichnungen]
+    modell, = da(d)
     assert [t.get("text") for t in modell["teile"]] == ["Turm", "Rotor", "Generator"] and not gewischt(d)
     assert any(p["art"] == "raum" and "aendern" in p for p in d.buehne.post)  # an Ort und Stelle, nicht neu
 
@@ -127,8 +128,8 @@ def test_geaendertes_und_neues_liegen_nie_uebereinander(bau):  # noqa: F811
     d, neu = mit(bau(), NETZ, WETTER), [WERK, {"form": "kasten", "text": "Regen", "name": "b"}, NETZ]
     d.claude.antworten = zeichnet(*neu)
     sagen(d, "Das stimmt nicht")
-    da = [f for _, _, f in d.werkzeuge.zeichnungen]
-    assert {f["text"] for f in neu} <= set(steht(d)) and not [(a["text"], b["text"]) for i, a in enumerate(da) for b in da[i + 1:] if Werkzeuge._uebereinander(a, b)]
+    alle = da(d)
+    assert {f["text"] for f in neu} <= set(steht(d)) and not [(a["text"], b["text"]) for i, a in enumerate(alle) for b in alle[i + 1:] if Werkzeuge._uebereinander(a, b)]
 
 
 # -- Er zeichnet etwas anderes: Das Alte geht, kurz davor ----------------------------------------------------------------------------------------

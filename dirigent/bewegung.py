@@ -2,7 +2,8 @@
 
 Schaufeln, Zahnräder, Wellen, Räder, Kolben und Rohre erkennt das Programm selbst: an der Form, am Namen und daran, was woran sitzt (zusammen.py).
 Claude sagt nur, was man so nicht wissen kann (je Teil lauf und tempo). Heraus kommt ein Plan, je Teil ein Eintrag, und den spielt die Bühne ohne
-Claude ab (modell.js, bewege): eine Drehung um eine Achse, ein Hin und Her oder Marken, die im Rohr wandern, und wem das Teil dabei folgt.
+Claude ab (modell.js, bewege): eine Drehung um eine Achse (ganz herum, oder ein Stück und zurück wie eine Unruh), ein Hin und Her oder Marken, die im
+Rohr wandern, und wem das Teil dabei folgt.
 
 Reine Rechnung, und nur, wenn etwas laufen soll: Das gewöhnliche Zeichnen kostet sie nichts. Im Zweifel steht ein Teil still.
 """
@@ -12,6 +13,7 @@ import math
 import re
 import time
 
+from .tafel import teil
 from .zusammen import _Bau, _eins, _kreuz, _luecke, _mal, _plus, _quer
 
 ARTEN = ("dreht", "pendelt", "fliesst", "steht")
@@ -47,6 +49,15 @@ KEIN_FLUSS = _endet(r"geländer|griff|henkel|bügel|stange|strebe|kabel|draht|se
                     r"strand|backbone|flagellum|flagella|bond|fibre|fiber|nerve|root|stem|dampfer")
 SONNE, MOND = _endet(r"sonne|sun|stern|star"), _endet(r"mond|moon")
 PLANET = _endet(r"merkur|venus|erde|mars|jupiter|saturn|uranus|neptun|pluto|planet|komet|mercury|earth|neptune|comet")
+ZEIGER = _endet(r"zeiger|hand")
+UHRZEIT = ((re.compile(r"sekunde|second"), 1.0), (re.compile(r"minute|(?:gro(?:ss|ß)|lang)er?\s|long\s|big\s"), 1 / 60), (re.compile(r"stunde|hour|(?:klein|kurz)er?\s|short\s|little\s"), 1 / 720))  # so schnell gegen den Sekundenzeiger
+NUR_ZEIT = re.compile(r"(?:(?:der|die|the)\s+)?(?:stunden?|hours?|minuten?|minutes?|sekunden?|seconds?)")  # so nennt Claude die Zeiger auch
+ZIFFERBLATT = re.compile(r"zifferblatt|\bdial\b|(?:clock|watch)\s?face")
+UNRUH = _endet(r"unruh(?:reif|ring|rad|feder|spirale|welle|schenkel|speiche|schraube)?|spiralfeder|balance\s?(?:wheel|spring|staff)|hairspring")
+HEMMUNG = re.compile(r"unruh|hemmung|escapement|balance\s?wheel")
+ANKER = _endet(r"anker(?:gabel)?|ankerpaletten?|pallet(?:\s?fork)?|(?:pallet|escapement)\s?(?:lever|anchor)")  # nur in einer Uhr: Der Anker eines Elektromotors dreht sich
+PENDEL = _endet(r"pendel(?:stange|stab|scheibe|linse|gewicht|kugel|arm)?|pendulum(?:\s?(?:rod|bob|arm|weight))?")
+SCHWUNG = {"unruh": (1.9, 2.6), "anker": (0.16, 2.6), "pendel": (0.3, 2.0), "": (0.5, 2.0)}  # was hin und her schwingt: (so weit nach jeder Seite, so oft gegen eine Runde des Schnellsten)
 
 
 def _heisst(muster: re.Pattern, text: str) -> int:
@@ -61,10 +72,14 @@ class _Plan:
         self.teile, self.dazu = teile, dazu
         self.bau = _Bau(teile, lambda name, t: [])
         self.dinge, self.gross, self.genau = self.bau.dinge, self.bau.gross, self.bau.genau
+        self.achsen: dict[int, tuple] = {}
+        self.zeiger: dict[int, float] = {}  # Zeiger einer Uhr und wie schnell sie gegen den Sekundenzeiger sind
+        self.uhr, self.vorn = None, 1  # ihre gemeinsame Achse, und auf welcher Seite man die Uhr abliest
+        self._finde_zeiger()
+        self.hemmung = bool(self.zeiger) or any(HEMMUNG.search(self.text(i).lower()) for i in self.dinge)
         self.art = [self._art(i) if i in self.dinge else "" for i in range(len(teile))]
         self.plan: list[dict | None] = [None] * len(teile)
         self._vater = list(range(len(teile)))  # was zusammen läuft
-        self.achsen: dict[int, tuple] = {}
         self.kurbeln: list[tuple] = []  # (Kolben, Pleuel, was ihn mitnimmt, Achse, Enden des Pleuels, Richtung des Kolbens, Arm)
 
     # -- Fragen an ein Teil --
@@ -76,6 +91,12 @@ class _Plan:
 
     def _art(self, i: int) -> str:
         t = self.teile[i]
+        if i in self.zeiger:
+            return "dreht"
+        if self._schwingt(i, self.dazu.get(i) or t.get("lauf") or ""):
+            return "schwingt"
+        if self.ist(PENDEL, i) and t.get("lauf") != "dreht":  # die Scheibe unten am Pendel ist kein Rad
+            return ""
         if gesagt := self.dazu.get(i) or t.get("lauf"):
             return gesagt if gesagt not in ("dreht", "pendelt") or not (self.ist(PLEUEL, i) or gesagt == "dreht" and self.ist(KURBEL, i)) else ""  # die gehen mit dem, woran sie sitzen
         if t["art"] in ("linie", "pfeil"):
@@ -93,6 +114,65 @@ class _Plan:
         if lang and not self.ist(KEIN_FLUSS, i) and not self.ist(PLEUEL, i) and (self.ist(FLUSS, i) or t["art"] == "rohr" and t.get("von") and t.get("nach")):
             return "fliesst"
         return ""
+
+    # -- Uhren und was hin und her schwingt --
+    def _finde_zeiger(self) -> None:
+        """Am Namen, oder daran, dass lange Teile sich verschieden schnell um dieselbe Achse drehen. Alle drehen sich danach um eine gemeinsame Achse."""
+        lang = [i for i in self.dinge if self.teile[i].get("mal", 1) == 1 and self.teile[i].get("lauf") != "steht" and self.teile[i]["art"] in ("platte", "quader", "linie", "pfeil", "zylinder", "drehkoerper")]
+        uhr = any(self.ist(ZEIGER, i) or ZIFFERBLATT.search(self.text(i).lower()) or self.ist(UNRUH, i) for i in self.dinge)
+        self.zeiger = {i: v for i in lang if (self.ist(ZEIGER, i) or (uhr or "um" in self.teile[i]) and NUR_ZEIT.fullmatch(self.text(i).strip().lower())) and (v := next((v for m, v in UHRZEIT if m.search(self.text(i).lower())), None))}
+        if not self.zeiger:
+            namenlos = [i for i in lang if (t := self.teile[i]).get("lauf") == "dreht" and t.get("tempo") and "um" in t and not self.text(i) and self.abstand(self.dinge[i].mitte, self.achse(i)) > 0.15 * self.dick(i, self.achse(i))]
+            namenlos = [i for i in namenlos if self.gleiche_achse(self.achse(namenlos[0]), self.achse(i))]
+            tempo = sorted({abs(self.teile[i]["tempo"]) for i in namenlos}, reverse=True)
+            stufen = (1.0, 1 / 60, 1 / 720) if len(tempo) == 3 and tempo[0] > 5 * tempo[2] else (1 / 60, 1 / 720) if len(tempo) == 2 and 8 < tempo[0] / tempo[1] < 27 else (1.0, 1 / 60) if len(tempo) == 2 and 27 <= tempo[0] / tempo[1] < 100 else ()
+            self.zeiger = {i: stufen[tempo.index(abs(self.teile[i]["tempo"]))] for i in namenlos if stufen}
+        if not self.zeiger:
+            return
+        schnell = max(self.zeiger.values())
+        self.zeiger = {i: v / schnell for i, v in self.zeiger.items()}
+        rund = sorted((i for i in self.dinge if i not in self.zeiger and self.teile[i]["art"] in ("ring", "zylinder", "drehkoerper", "zahnrad") and self.teile[i].get("mal", 1) == 1), key=lambda i: -self.dinge[i].raum)
+        eigen = [self.achse(i) for i in self.zeiger if "um" in self.teile[i]]
+        u = eigen[0][1] if eigen else self.achse(rund[0])[1] if rund else [0.0, 0.0, 1.0]
+        orte = [a[0] for a in eigen] + [self.achse(i)[0] for i in rund if abs(_mal(self.achse(i)[1], u)) > 0.99] + [e for i in self.zeiger for e in self.enden(i)]
+        daran = lambda p: sum(self.dinge[i].naechster(_plus(p, u, _mal(_plus(self.dinge[i].mitte, p, -1), u)))[0] <= 0.04 * self.gross for i in self.zeiger)  # noqa: E731  wie viele Zeiger an diese Achse reichen
+        self.uhr = max(orte, key=daran), u  # bei gleich vielen der erste: was Claude selbst als Achse nannte
+        for i in self.zeiger:
+            self.achsen[i] = self.uhr
+        blatt = next((i for i in self.dinge if ZIFFERBLATT.search(self.text(i).lower())), None)
+        if blatt is not None and _mal(_plus(self.dinge[blatt].mitte, self.dinge[min(self.zeiger)].mitte, -1), u) > self.genau:  # die Zeiger liegen hinter dem Blatt: Man liest sie von der anderen Seite ab
+            self.vorn = -1
+
+    def _schwingt(self, i: int, gesagt: str) -> bool:
+        """Eine Unruh, ein Pendel, ein Hebel: Es dreht sich ein Stück und wieder zurück, statt zu kreisen oder zu gleiten."""
+        t = self.teile[i]
+        if gesagt in ("steht", "fliesst") or t.get("mal", 1) > 1:
+            return False
+        if self.ist(UNRUH, i) or self.hemmung and self.ist(ANKER, i):
+            if self.ist(ANKER, i) and "um" not in t and t["art"] == "quader":  # sonst drehte er sich um seine Senkrechte
+                self.achsen[i] = self.dinge[i].mitte, self.uhr[1] if self.uhr else [0.0, 0.0, 1.0]
+            return t["art"] not in ("linie", "pfeil", "rohr", "kugel") and not (t["art"] == "feder" and not gesagt)
+        if self.ist(PENDEL, i):
+            a, b = sorted(self.enden(i), key=lambda p: p[1])
+            if "um" in t:
+                return True
+            if b[1] - a[1] < 0.6 * math.dist(a, b) or b[1] - a[1] < 1.5 * max(self.dinge[i].mass[0], self.dinge[i].mass[2]):  # die Scheibe unten geht mit der Stange mit
+                return False
+            self.achsen[i] = b, [0.0, 0.0, 1.0]
+            return True
+        if gesagt != "pendelt" or self.ist(KOLBEN, i) or self.ist(PLEUEL, i) or KOLBEN_DABEI.search(self.text(i).lower()):
+            return False
+        if t["art"] in ("ring", "zahnrad", "schaufeln") or any(self.ist(UNRUH, j) and j != i and self.gleiche_achse(self.achse(i), self.achse(j)) for j in self.dinge if self.hemmung):  # auch die Welle der Unruh
+            return True
+        return "um" in t and not (t["art"] in ("zylinder", "drehkoerper", "feder", "quader") and abs(_mal(self.richtung(i), self.achse(i)[1])) > 0.99 and self.abstand(self.dinge[i].mitte, self.achse(i)) < 0.02 * self.gross)  # längs seiner Achse: Es gleitet
+
+    def _schwinge(self, i: int) -> dict:
+        wie = "unruh" if self.ist(UNRUH, i) else "pendel" if self.ist(PENDEL, i) else "anker" if self.hemmung and self.ist(ANKER, i) else ""
+        weit, w = SCHWUNG[wie]
+        if not wie and (tempo := abs(self.teile[i].get("tempo", 1.0))):
+            w *= min(max(tempo, 0.25), 2.0)
+        a = self.achse(i)
+        return {"um": a, "schwingt": weit, "w": w, "z": 1, **({"folgt": True} if self.abstand(self.dinge[i].mitte, a) > 0.2 * self.dick(i, a) else {})}
 
     def achse(self, i: int) -> tuple[list, list]:
         """Worum es sich dreht: (Punkt, Richtung). Alle schauen gleich herum, egal, von welcher Seite Claude ihre Achse angab."""
@@ -158,9 +238,10 @@ class _Plan:
             while satz[i] != i:
                 i = satz[i]
             return i
+        wellen = [i for i in self.dinge if i not in raeder and not self.art[i] and self.teile[i]["art"] == "zylinder" and "mal" not in self.teile[i]]  # auch ohne Namen
         for n, i in enumerate(raeder):
             for j in raeder[n + 1:]:
-                if kopf(i) != kopf(j) and not self.je(i) and not self.je(j) and self.gleiche_achse(self.achse(i), self.achse(j)) and not self._anders(i, j) and self.steckt(i, j):
+                if kopf(i) != kopf(j) and not self.je(i) and not self.je(j) and self.gleiche_achse(self.achse(i), self.achse(j)) and not self._anders(i, j) and (self.steckt(i, j) or self._eine_welle(i, j, wellen)):
                     satz[max(kopf(i), kopf(j))] = min(kopf(i), kopf(j))
         gesagt: dict[int, float] = {}
         for i in raeder:
@@ -170,14 +251,17 @@ class _Plan:
         raeder = [i for i in raeder if self.art[i] == "dreht"]
         for i in raeder:
             t, je = self.teile[i], self.je(i)
-            tempo = t["tempo"] if t.get("tempo") and not bahn.get(i) else w[kopf(i)]
             rund = t["art"] in ("zylinder", "drehkoerper", "ring", "kugel") and not t.get("um")
-            self.plan[i] = {"um": self.achse(i), "w": tempo, **({"je": True} if je else {}), **({"bahn": bahn[i][0], "wb": bahn[i][1], "folgt": True} if i in bahn else {}), **({"strich": self.achse(i)} if rund else {}),
+            self.plan[i] = {"um": self.achse(i), "w": w[kopf(i)], **({"je": True} if je else {}), **({"bahn": bahn[i][0], "wb": bahn[i][1], "folgt": True} if i in bahn else {}), **({"strich": self.achse(i)} if rund else {}),
                             "z": t["anzahl"] if t["art"] in ("schaufeln", "zahnrad") else t.get("mal", 1) if t.get("um") else 1}
-            if t.get("um") and t.get("mal", 1) == 1:
+            if i in self.zeiger or t.get("um") and t.get("mal", 1) == 1:
                 self.plan[i]["folgt"] = True
             self.binde(i, kopf(i))
-        self._nimm_mit(raeder)
+        schwingen = [i for i, a in enumerate(self.art) if a == "schwingt"]
+        for i in sorted(schwingen, key=lambda i: not (self.ist(UNRUH, i) or self.ist(PENDEL, i))):  # der Steg der Unruh hat oft keinen Namen: Er schwingt mit ihr
+            mit = next((j for j in schwingen if self.plan[j] and (self.ist(UNRUH, j) or self.ist(PENDEL, j)) and self.gleiche_achse(self.achse(j), self.achse(i))), None)
+            self.plan[i] = self._schwinge(i) | ({k: self.plan[mit][k] for k in ("schwingt", "w")} if mit is not None else {})
+        self._nimm_mit(schwingen + raeder)
 
     def je(self, i: int) -> bool:
         """Mehrere davon, und jedes dreht sich um seine eigene Achse: Räder eines Wagens, Planetenräder."""
@@ -198,10 +282,21 @@ class _Plan:
             return False
         u = self.achse(i)[1]
         (l, h), (m, n) = (sorted(sum(e[k] * u[k] for k in range(3)) for e in self.dinge[x].kasten) for x in (i, j))
-        return min(h, n) > max(l, m)
+        return min(h, n) > max(l, m) - (0.05 * self.gross if self.ist(WELLE, i) or self.ist(WELLE, j) else 0)
+
+    def _eine_welle(self, i: int, j: int, wellen: list[int]) -> bool:
+        """Zwei Räder hintereinander, die sich nicht berühren: Claude gab beiden dasselbe Tempo, oder eine Welle geht durch beide. Auf der Achse der Zeiger liegen mehrere Wellen ineinander."""
+        if self.teile[i].get("tempo") and self.teile[i].get("tempo") == self.teile[j].get("tempo"):
+            return True
+        rotor = [k for k in (i, j) if self.teile[k]["art"] == "schaufeln" or self.teile[k].get("mal", 1) > 1 and "um" in self.teile[k]]
+        if len(rotor) == 1 and self.teile[i + j - rotor[0]]["art"] == "zahnrad":  # das Zahnrad hinter dem Rotor eines Windrads: Die Welle dazwischen steckt in der Gondel
+            return True
+        return not (self.uhr and self.gleiche_achse(self.achse(i), self.uhr)) and any(self.teile[k]["r"] < min(self.dick(i, self.achse(i)), self.dick(j, self.achse(j))) and self.gleiche_achse(self.achse(k), self.achse(i)) and self.nah(k, i) and self.nah(k, j) for k in wellen)
 
     def _anders(self, i: int, j: int) -> bool:
-        """Claude gab beiden ein eigenes Tempo: zwei Wellen ineinander."""
+        """Claude gab beiden ein eigenes Tempo: zwei Wellen ineinander. Und ein Zeiger geht nur mit seinesgleichen, nie mit dem Rad dahinter."""
+        if i in self.zeiger or j in self.zeiger:
+            return self.zeiger.get(i) != self.zeiger.get(j)
         a, b = self.teile[i].get("tempo"), self.teile[j].get("tempo")
         return bool(a and b and a != b)
 
@@ -257,25 +352,40 @@ class _Plan:
         kanten = [(i, j, f) for i, j, f in kanten if self.art[i] == self.art[j] == "dreht" and i not in bahn and j not in bahn]
         for i, j, _ in kanten:
             self.binde(i, j)
-        offen = [k for k in gesagt if k not in w] + [kopf(i) for i in raeder]
-        for start in offen:
+        for start in dict.fromkeys([*(k for k in gesagt if k not in w), *(kopf(i) for i in raeder)]):
             if start in w:
                 continue
-            w[start], lauf = gesagt.get(start, 1.0), [start]
+            v, lauf = {start: 1.0}, [start]  # erst nur das Verhältnis: Zwei Räder, die ineinandergreifen, drehen sich immer gegenläufig und nach ihren Zähnen, was Claude auch dazu sagt
             for k in lauf:
                 for i, j, f in kanten:
                     for a, b, g in ((i, j, f), (j, i, 1 / f)):
-                        if kopf(a) == k and kopf(b) not in w:
-                            w[kopf(b)] = gesagt.get(kopf(b), w[k] * g)
+                        if kopf(a) == k and kopf(b) not in v and kopf(b) not in w:
+                            v[kopf(b)] = v[k] * g
                             lauf.append(kopf(b))
-            schnell = max(abs(w[k]) for k in lauf)
-            if len(lauf) > 1 and not any(k in gesagt for k in lauf):  # in einem Getriebe ist das schnellste Rad das Mass
-                for k in lauf:
-                    w[k] /= schnell
+            mal = self._tempo(v, gesagt, {k: [i for i in raeder if kopf(i) == k] for k in v})
+            w |= {k: x * mal for k, x in v.items()}
         for i in raeder:
             if i not in w and i in traeger and self.plan[i]:
                 w[kopf(i)] = self.plan[i]["w"]
         return w, bahn
+
+    def _tempo(self, v: dict, gesagt: dict, raeder: dict) -> float:
+        """Womit das Verhältnis v zum Tempo wird: was Claude zuerst sagte, sonst ist das schnellste Rad das Mass. In einer Uhr geben die Zeiger es vor."""
+        mal = next((gesagt[k] / v[k] for k in gesagt if k in v), None)
+        if self.uhr is None:
+            return mal if mal else 1 / max(map(abs, v.values()))
+        alle = [(k, i) for k, l in raeder.items() for i in l]
+        zeiger = next((self.zeiger[i] / v[k] for k, i in alle if i in self.zeiger), None)
+        sekunde = next((1 / v[k] for k, i in alle if self.ist(RAD, i) and UHRZEIT[0][0].search(self.text(i).lower()) and any(UHRZEIT[0][0].search(self.text(j).lower()) for j in self.zeiger)), None)
+        if mal and not zeiger and (j := next((j for j, z in self.zeiger.items() if z == 1 and self.teile[j].get("tempo")), None)) is not None:  # sein Mass ist sein eigener schnellster Zeiger
+            mal /= abs(self.teile[j]["tempo"])
+        for k, i in alle:  # ein Rad, dem Claude dasselbe Tempo gab wie einem Zeiger
+            for j in sorted(self.zeiger, key=lambda j: -self.zeiger[j]):
+                if not zeiger and not sekunde and self.teile[i].get("tempo") and abs(self.teile[i]["tempo"]) == abs(self.teile[j].get("tempo", 0)):
+                    sekunde = self.zeiger[j] / v[k]
+        mal = abs(zeiger or sekunde or mal or 1 / max(map(abs, v.values())))
+        mitte = next((k for k, i in alle if self.gleiche_achse(self.achse(i), self.uhr)), next(iter(v)))  # was auf der Achse der Zeiger sitzt, dreht sich wie sie im Uhrzeigersinn
+        return math.copysign(mal, -self.vorn * v[mitte])
 
     def _nimm_mit(self, raeder: list[int]) -> None:
         """Was an etwas sitzt, das sich dreht, dreht sich mit: Haube, Speichen, Schrauben, Kurbelzapfen."""
@@ -289,7 +399,7 @@ class _Plan:
                 if not (warum := self._sitzt(i, k, achse, nummern)):
                     continue
                 t = self.teile[i]
-                self.plan[i] = {"um": achse, "w": w * (0.4 if warum == "waelzt" else 1), "z": t.get("mal", 1) if t.get("um") else 1}
+                self.plan[i] = {"um": achse, "w": w * (0.4 if warum == "waelzt" else 1), "z": t.get("mal", 1) if t.get("um") else 1, **({"schwingt": self.plan[k]["schwingt"]} if "schwingt" in self.plan[k] else {})}
                 if t["art"] in ("zylinder", "drehkoerper", "ring", "kugel") and "um" not in t and self.gleiche_achse(achse, self.achse(i)):
                     self.plan[i]["strich"] = achse
                 elif t.get("mal", 1) == 1 and (weg := self.abstand(self.dinge[i].mitte, achse)) > self.dick(i, achse) - weg:  # es liegt ganz neben der Achse
@@ -305,7 +415,11 @@ class _Plan:
         kranz = t.get("mal", 1) > 2 and "um" in t and all(self.abstand(p, achse) < 0.02 * self.gross for p in t["um"])
         if self.ist(PLEUEL, i) or self.ist(FLUSS, i) and t["art"] == "rohr":
             return ""
+        if self.ist(UNRUH, i) and self.ist(UNRUH, k) or self.ist(PENDEL, i) and self.ist(PENDEL, k):
+            return "sitzt" if self.nah(i, k, 5) or rund else ""
         if self.plan[k].get("folgt") and not t.get("an"):
+            return ""
+        if self.uhr and (k in self.zeiger or kranz and self.dick(i, achse) > 1.05 * self.dick(k, achse)):  # die Stundenstriche gehen nicht mit dem Rad dahinter mit
             return ""
         if kranz and self.ist(KUGELN, i) or self.ist(KAEFIG, i) and (rund or kranz):  # Kugellager: Sie wälzen sich zwischen dem Ring, der sich dreht, und dem, der steht
             return "waelzt" if self.nah(i, k, 3) or self.ist(KAEFIG, i) else ""
@@ -431,17 +545,24 @@ class _Plan:
 
     # -- alles --
     def baue(self) -> list[dict | None]:
-        if any(a == "dreht" for a in self.art):
+        if any(a in ("dreht", "schwingt") for a in self.art):
             self.drehe()
         self.pendle()
         self.kreise()
         for i, a in enumerate(self.art):
             if a == "fliesst":
                 self.plan[i] = {"fliesst": self.teile[i].get("tempo") or 1.0}
-        schnell = max((abs(p.get(k, 0)) for p in self.plan if p for k in ("w", "wb")), default=0)
+        for i, p in enumerate(self.plan):  # an einem Rad bleibt der Punkt seines Schilds stehen; auf einem Arm, einem Träger oder drei Flügeln läge dort bald etwas anderes: Er geht mit
+            if p and "um" in p and not p.get("folgt") and "schwingt" not in p and (self.teile[i]["art"] in ("quader", "platte", "rohr") or 1 < self.teile[i].get("mal", 1) <= 6 and "um" in self.teile[i]):
+                p["zeigt"] = True
+        if self.zeiger:  # eine Uhr läuft als Ganzes: Hielte ein Teil allein mit, stimmte das Verhältnis nicht mehr
+            for i, p in enumerate(self.plan):
+                if p and "um" in p:
+                    self.binde(i, min(self.zeiger))
+        schnell = max((abs(p.get(k, 0)) for p in self.plan if p and "schwingt" not in p for k in ("w", "wb")), default=0) / (2.5 if self.zeiger else 1)  # in einer Uhr sind die Zeiger das Mass, das Hemmungsrad darf ihnen vorauseilen
         for p in self.plan:  # tempo ist ein Verhältnis: Das Schnellste braucht ein paar Sekunden je Runde, der Rest entsprechend länger
             for k in ("w", "wb"):
-                if p and k in p and schnell > 1:
+                if p and k in p and schnell > 1 and "schwingt" not in p:
                     p[k] /= schnell
         fluss = max((abs(p["fliesst"]) for p in self.plan if p and "fliesst" in p), default=0)
         for p in self.plan:
@@ -449,8 +570,8 @@ class _Plan:
                 p["fliesst"] /= fluss
         stellen = self.bau.stellen + 2
         rund = lambda v: [rund(x) for x in v] if isinstance(v, (list, tuple)) else round(v, stellen) if isinstance(v, float) else v  # noqa: E731
-        fest = ("w", "wb", "ab", "fliesst")  # keine Masse des Modells: genau
-        return [None if p is None else {k: round(v, 6) if k in fest else [p[k][0] and rund(p[k][0]), [round(x, 6) for x in p[k][1]]] if k in ("um", "bahn", "strich") else [[round(x, 6) for x in v[0]], v[1], rund(v[2]), rund(v[3])] if k == "schub" else rund(v)
+        fest = ("w", "wb", "ab", "fliesst", "schwingt")  # keine Masse des Modells: genau
+        return [None if p is None else {k: round(v, 9) if k in fest else [p[k][0] and rund(p[k][0]), [round(x, 6) for x in p[k][1]]] if k in ("um", "bahn", "strich") else [[round(x, 6) for x in v[0]], v[1], rund(v[2]), rund(v[3])] if k == "schub" else rund(v)
                                         for k, v in p.items()} | {"zug": self.zug(i)} for i, p in enumerate(self.plan)]
 
 
@@ -467,14 +588,368 @@ def plane(teile: list[dict], dazu: dict[int, str] | None = None) -> list[dict | 
 def passend(teile: list[dict]) -> None:
     """An Ort und Stelle, vor dem Zeichnen. Kostet nur, wo es Zahnräder, einen Pleuel oder Schaufeln in einem Gehäuse gibt."""
     try:
-        einrasten(teile)
+        gedreht = [t for t in teile if t["art"] == "zahnrad" and "winkel" not in t]
+        for genau in (False, True) if any(t["art"] == "zahnrad" for t in teile) else ():
+            _raeume(teile, genau)
+            einrasten(teile)
+            if genau or not any(w.stoesst() for w in _werke(_Plan(teile, {}))):  # oft ist es damit gut; sonst nochmals, und diesmal rückt auch, was nur wenig danebenliegt
+                break
+            for t in gedreht:
+                t.pop("winkel", None)
         _wellen(teile)
+        if any("zeiger" in (n := t.get("text", "").lower()) or "hand" in n or t.get("lauf") == "dreht" and "um" in t for t in teile):
+            _staffle(teile)
         if any("pleuel" in (n := t.get("text", "").lower()) or "schubstange" in n or "rod" in n for t in teile):
             _kroepfe(teile)
             _kurbeltrieb(teile)
         _schaufeln(teile)
     except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError, OverflowError):  # dann so, wie Claude es angab
         pass
+
+
+# -- Was doppelt dasteht ---------------------------------------------------------------------------------------------------------------
+# Claude schickt ein Teil manchmal nochmals unter einem anderen Namen ("Stunden", später "Stundenzeiger"), und das Programm hängte es an: Auf des Nutzers Uhr vom 23.12. hatte jeder Zeiger
+# einen Zwilling. Dasselbe Teil ist, was denselben Zweck hat und am selben Platz sitzt; bei den Zeigern einer Uhr genügt, dass sie sich um dasselbe drehen. Zwei Räder stehen nebeneinander und bleiben zwei
+def _zeit(name: str) -> int:
+    """1 Sekunden-, 2 Minuten-, 3 Stundenzeiger; 0: kein Zeiger. Strenger als ZEIGER: "Sekundenzeiger-Welle" und "Stundenzeiger 2" sind etwas anderes."""
+    n = name.strip().lower()
+    if not NUR_ZEIT.fullmatch(n) and not re.search(r"(?:zeiger|hand)$", n) and not re.match(r"(?:zeiger|hand)\W", n) or re.search(r"\d", n):
+        return 0
+    return next((k for k, (m, _) in enumerate(UHRZEIT, 1) if m.search(n)), 0)
+
+
+def _ein_zweck(a: str, b: str) -> bool:
+    """Heissen sie nach derselben Sache? "Gehäuse" und "Motorgehäuse", "Hours" und "Stundenzeiger", aber nicht "Kolben" und "Kolbenring"."""
+    a, b = sorted((a.strip().lower(), b.strip().lower()), key=len)
+    if _zeit(a) or _zeit(b):
+        return _zeit(a) == _zeit(b)
+    return a == b or len(a) > 3 and b.endswith(a)
+
+
+def _ein_platz(p: _Plan, i: int, j: int) -> bool:
+    if i not in p.dinge or j not in p.dinge:
+        return False
+    a, b, s, t = p.dinge[i], p.dinge[j], p.teile[i], p.teile[j]
+    if i in p.zeiger and j in p.zeiger:
+        def nabe(k: int, d) -> tuple[list, float]:  # worum dieser Zeiger sich dreht, und wie lang er von dort aus ist
+            um = p.teile[k].get("um")
+            mitte = um[0] if um else d.naechster(_plus(p.uhr[0], p.uhr[1], _mal(_plus(d.mitte, p.uhr[0], -1), p.uhr[1])))[1]
+            return mitte, p.dick(k, (mitte, p.uhr[1]))
+        (m, lang), (n, kurz) = sorted((nabe(i, a), nabe(j, b)), key=lambda x: -x[1])  # ersetzte Zeiger sitzen oft etwas daneben und sind kleiner
+        return p.abstand(n, (m, p.uhr[1])) <= 0.5 * lang and kurz > 0.4 * lang
+    if s["art"] != t["art"] or s.get("mal", 1) != t.get("mal", 1) or any(abs(s.get(k, 0) - t.get(k, 0)) > 0.12 * max(s.get(k, 0), t.get(k, 0), s["r"], t["r"]) for k in ("r", "r2", "innen")):
+        return False
+    spiel = 0.003 * p.gross
+    if any(abs(m - n) > 0.3 * max(x, y) + spiel or abs(x - y) > 0.12 * max(x, y) + spiel for m, n, x, y in zip(a.mitte, b.mitte, a.mass, b.mass)):
+        return False
+    fern = lambda q, r: max(min(math.dist(v, w) for w in r) for v in q)  # noqa: E731  zwei gekreuzte Streben haben denselben Kasten
+    return s["art"] == "quader" or max(fern(s["punkte"], t["punkte"]), fern(t["punkte"], s["punkte"])) <= 0.12 * max(*a.mass, *b.mass) + spiel
+
+
+def ohne_doppelte(teile: list[dict]) -> tuple[list[dict], dict[str, str]]:
+    """(jedes Teil nur einmal, alter Name in Kleinbuchstaben → der, der jetzt gilt). Das spätere gilt; was es nicht sagt (Farbe, Lauf, Achse), hat es vom früheren. Beim Namen gewinnt der ganze:
+    "Stundenzeiger" vor "Stunden". Kostet nur, wo zwei nach derselben Sache heissen."""
+    namen = [str(t.get("text") or "") for t in teile]
+    paare = [(i, j) for j in range(len(teile)) for i in range(j) if namen[i] and namen[j] and _ein_zweck(namen[i], namen[j])]
+    if not paare:
+        return teile, {}
+    try:
+        p = _Plan([teil(t) for t in teile], {})
+        weg = {}
+        for i, j in reversed(paare):
+            if i not in weg and j not in weg and _ein_platz(p, i, j):
+                weg[i] = j
+    except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError, OverflowError, AttributeError):  # was daran falsch ist, sagt danach tafel.py
+        return teile, {}
+    neu = {}
+    for i, j in weg.items():
+        t = teile[j]
+        t |= {k: teile[i][k] for k in ("farbe", "lauf", "tempo", "um") if k in teile[i] and k not in t and (k != "um" or i in p.zeiger)}
+        if NUR_ZEIT.fullmatch(t["text"].strip().lower()) and not NUR_ZEIT.fullmatch(namen[i].strip().lower()):
+            t["text"] = namen[i]
+        neu |= {n.lower(): j for n in (namen[i], namen[j])}
+    neu = {n: teile[j]["text"] for n, j in neu.items() if n != teile[j]["text"].lower()}
+    aus = [t for i, t in enumerate(teile) if i not in weg]
+    for t in aus:
+        t |= {k: neu[t[k].strip().lower()] for k in ("an", "von", "nach") if isinstance(t.get(k), str) and t[k].strip().lower() in neu}
+    return aus, neu
+
+
+_hohl = lambda t: t.get("r2", 0) > t["r"]  # noqa: E731  ein Hohlrad: Die Zähne stehen nach innen
+_modul = lambda t: 2 * t["r"] / t["anzahl"]  # noqa: E731  so hoch steht ein Zahn über den Teilkreis hinaus
+
+
+class _Werk:
+    """Alle einfachen Zahnräder auf gleich gerichteten Achsen, von vorn gesehen: je Achse ein Punkt, an dem ihre Räder sitzen. Und worin sie stecken."""
+    def __init__(self, p: _Plan, raeder: list[int]):
+        self.p, self.teile, self.u = p, p.teile, p.achse(raeder[0])[1]
+        self.x, self.y = _quer(self.u)
+        self.raeder, self.rest = raeder, 150_000  # so viel darf loese rechnen, rund eine Zehntelsekunde
+        self.hoch = {i: self.spanne(i) for i in p.dinge}
+        self.ort = {i: self.flach(p.achse(i)[0]) for i in raeder}
+        self.achse: dict[int, int] = {i: i for i in raeder}  # welche Räder auf derselben Achse sitzen: dieselbe Zahl
+        for n, i in enumerate(raeder):
+            for j in raeder[n + 1:]:
+                nah, gross = math.dist(self.ort[i], self.ort[j]), max(self.teile[i]["r"], self.teile[j]["r"])
+                lose = nah < 0.4 * gross and not (p.text(i) and p.text(j)) and -0.02 * p.gross < self.gemeinsam(i, j) <= 0.02 * p.gross  # ein Ritzel ohne eigenen Namen, das auf einem Rad sitzt, nur daneben
+                if nah < 0.02 * p.gross or lose:
+                    self.achse |= {k: self.achse[i] for k, a in self.achse.items() if a == self.achse[j]}
+        self.gruppen = {a: [i for i in raeder if self.achse[i] == a] for a in dict.fromkeys(self.achse.values())}
+        self.huellen = [h for h in map(self._huelle, p.dinge) if h]
+        self.nabe = self.flach(p.uhr[0]) if p.uhr and abs(_mal(self.u, p.uhr[1])) > 0.99 else next((h[1] for h in self.huellen if h[0] == "rund"), None) if any(MITTE.search(p.text(i).lower()) for i in raeder) else None  # solange Claude noch zeichnet, fehlen die Zeiger oft: Dann ist es die Mitte des Gehäuses
+        uhr = {a for a, l in self.gruppen.items() if self.nabe and any(self.dort(i, 0.02 * p.gross) or MITTE.search(p.text(i).lower()) and self.dort(i, 0.6 * self.teile[i]["r"]) for i in l)}  # das Minutenrad sitzt auf der Achse der Zeiger
+        rotor = [p.achse(i) for i in p.dinge if self.teile[i]["art"] == "schaufeln" or "um" in self.teile[i] and self.teile[i].get("mal", 1) > 1 and not p.uhr]
+        self.fest = uhr | {a for a, l in self.gruppen.items() if any(p.gleiche_achse(p.achse(i), r) for i in l for r in rotor)}  # auf der Achse der Rotorblätter bleibt es auch
+        self.mitte = {a: self.nabe if a in uhr else self.ort[max(l, key=lambda i: self.teile[i]["r"])] for a, l in self.gruppen.items()}
+        paare = []
+        for n, i in enumerate(raeder):
+            for j in raeder[n + 1:]:
+                if self.achse[i] != self.achse[j] and (hoch := self.gemeinsam(i, j)) > 0.01 * p.gross:
+                    paare.append((abs(math.dist(self.ort[i], self.ort[j]) / self.soll(i, j) - 1) + 0.5 - 0.5 * hoch / min(self.hoch[k][1] - self.hoch[k][0] for k in (i, j)), i, j))
+        self.paare = [(i, j) for _, i, j in sorted(paare)]
+        self.greift: dict[tuple, float] = {}  # was ineinandergreifen soll, und wie weit es auseinanderliegt (1: genau richtig)
+        self.kante: dict[frozenset, tuple] = {}  # je zwei Achsen ein Paar, das greift; ein zweites geht nur mit demselben Achsabstand
+        zuege, dreht = {i: a if a not in self.fest else i for i, a in self.achse.items()}, dict.fromkeys(raeder, 1.0)  # Räder auf einer Welle drehen sich gleich, nur auf der Achse der Zeiger jedes für sich
+        for i, j in self.paare:  # was am ehesten greift, zuerst; ein Kreis aus drei Rädern klemmte: Dort greift das letzte Paar nicht
+            q, g, achsen = math.dist(self.ort[i], self.ort[j]) / self.soll(i, j), self.teile[i]["anzahl"] / self.teile[j]["anzahl"], frozenset((self.achse[i], self.achse[j]))
+            klein, gross = sorted(self.teile[k]["r"] for k in (i, j))
+            if (schon := self.kante.get(achsen)) and abs(self.soll(i, j) / self.soll(*schon) - 1) > 0.1 or q < (0.3 if klein < 0.5 * gross else 0.45) or not p.eingriff(i, j, 0.7):
+                continue
+            if zuege[i] == zuege[j]:
+                if abs(-dreht[i] * g / dreht[j] - 1) > 0.02:
+                    continue
+            else:
+                f, weg = -dreht[i] * g / dreht[j], zuege[j]
+                for k in raeder:
+                    if zuege[k] == weg:
+                        zuege[k], dreht[k] = zuege[i], dreht[k] * f
+            self.greift[i, j] = q
+            self.kante.setdefault(achsen, (i, j))
+        self.reifen = [i for i in p.dinge if p.ist(UNRUH, i) and self.teile[i]["art"] in ("ring", "zylinder", "drehkoerper") and abs(_mal(p.achse(i)[1], self.u)) > 0.99]
+
+    def flach(self, q) -> tuple[float, float]:
+        return _mal(q, self.x), _mal(q, self.y)
+
+    def dort(self, i: int, weit: float) -> bool:
+        return math.dist(self.ort[i], self.nabe) <= weit
+
+    def spanne(self, i: int) -> list[float]:
+        """Von wo bis wo es längs der Achsen reicht."""
+        t = self.teile[i]
+        if t["art"] in ("zahnrad", "zylinder", "schaufeln", "drehkoerper") and "mal" not in t and abs(_mal(_eins(_plus(t["punkte"][1], t["punkte"][0], -1)), self.u)) > 0.99:
+            return sorted(_mal(q, self.u) for q in t["punkte"])
+        l, h = self.p.dinge[i].kasten
+        return [f(_mal([(l, h)[a][0], (l, h)[b][1], (l, h)[c][2]], self.u) for a in (0, 1) for b in (0, 1) for c in (0, 1)) for f in (min, max)]
+
+    def gemeinsam(self, i: int, j: int) -> float:
+        """So weit liegen sie in derselben Ebene; negativ: so viel Luft ist dazwischen."""
+        return min(self.hoch[i][1], self.hoch[j][1]) - max(self.hoch[i][0], self.hoch[j][0])
+
+    def soll(self, i: int, j: int) -> float:
+        return self.teile[i]["r"] + self.teile[j]["r"]
+
+    def luft(self, i: int, j: int) -> float:
+        """So weit bleiben zwei Räder auseinander, die nicht ineinandergreifen: mehr, als eingriff noch gelten lässt."""
+        return max(2.3 * max(_modul(self.teile[i]), _modul(self.teile[j])), 0.075 * self.soll(i, j))
+
+    def _huelle(self, i: int):
+        """Ein Gehäuse um die Räder herum: ("rund", Mitte, innerer Radius, Nummer) oder ("eckig", (links, unten), (rechts, oben), Nummer)."""
+        t, p = self.teile[i], self.p
+        dabei = [k for k in self.raeder if self.gemeinsam(i, k) > 0]
+        if i in self.raeder or not dabei or "mal" in t or p.ist(UNRUH, i) or not (p.ist(STEHT, i) or t["art"] == "ring" or t.get("innen")):
+            return None
+        groesstes = max(self.teile[k]["r"] for k in dabei)
+        if t["art"] in ("ring", "zylinder", "drehkoerper") and abs(_mal(p.achse(i)[1], self.u)) > 0.99:
+            innen = t["r"] - t.get("r2", 0.15 * t["r"]) if t["art"] == "ring" else t.get("innen") or (0.97 * t["r"] if t.get("glas") else 0) if t["art"] == "zylinder" else min(r for _, r in t["profil"]) - t["dicke"] if t.get("dicke") else 0
+            m = self.flach(p.achse(i)[0])
+            if innen > 1.2 * groesstes and sum(math.dist(m, self.ort[k]) < innen for k in dabei) > 0.6 * len(dabei):
+                return "rund", m, innen, i
+        if t["art"] == "quader" and p.ist(STEHT, i) and all(max(map(abs, a)) > 0.99 for a in (self.u, self.x, self.y)):
+            a, b = (self.flach(q) for q in p.dinge[i].kasten)
+            l, h = tuple(map(min, a, b)), tuple(map(max, a, b))
+            if min(h[0] - l[0], h[1] - l[1]) > 2.4 * groesstes and all(l[k] < self.ort[n][k] < h[k] for n in dabei for k in (0, 1)):
+                return "eckig", l, h, i
+        return None
+
+    def ebenen(self) -> dict[int, float]:
+        """Greifen zwei Achsen schon mit einem Paar ineinander, müssen ihre übrigen Räder aneinander vorbei: So viel rückt eines längs der Achse weg."""
+        aus: dict[int, float] = {}
+        for i, j in self.paare:
+            kante = self.kante.get(frozenset((self.achse[i], self.achse[j])))
+            if not kante or (i, j) in self.greift or self.soll(*kante) >= self.soll(i, j) + self.luft(i, j):
+                continue
+            frei = [k for k in (i, j) if k not in aus and not any(k in q for q in self.greift)] or [k for k in (i, j) if k not in aus and k not in kante]
+            if frei:
+                k, sonst = frei[0], j if frei[0] == i else i
+                oben = sum(self.hoch[k]) >= sum(self.hoch[sonst])
+                aus[k] = (self.hoch[sonst][1] - self.hoch[k][0] if oben else self.hoch[sonst][0] - self.hoch[k][1]) + (0.006 if oben else -0.006) * self.p.gross
+        return aus
+
+    def zuviel(self, h, ort, r: float) -> list[float]:
+        """Der Weg, auf dem ein Kreis wieder ganz im Gehäuse ist."""
+        if h[0] == "rund":
+            weg = [m - o for m, o in zip(h[1], ort)]
+            d = math.hypot(*weg)
+            return [w * (d + r - h[2]) / d for w in weg] if d + r > h[2] and d > 1e-9 else [0.0, 0.0]
+        return [max(l + r - o, 0.0) or min(g - r - o, 0.0) for l, g, o in zip(h[1], h[2], ort)]
+
+    def stoesst(self) -> list[tuple[int, int]]:
+        """Was sich hier sichtbar durchdringt: zwei Räder tiefer als ihre Zähne, oder ein Rad und das Gehäuse."""
+        aus = [(i, j) for i, j in self.paare if math.dist(self.ort[i], self.ort[j]) < self.soll(i, j) - max(1.5 * max(_modul(self.teile[i]), _modul(self.teile[j])), 0.04 * self.soll(i, j))]
+        return [q for q in aus if min(math.dist(self.ort[q[0]], self.ort[q[1]]), 1e9) > 0.02 * self.p.gross] + [(i, h[3]) for i in self.raeder for h in self.huellen if self.gemeinsam(i, h[3]) > 0.01 * self.p.gross and math.hypot(*self.zuviel(h, self.ort[i], self.teile[i]["r"] + 1.1 * _modul(self.teile[i]))) > 0.004 * self.p.gross]
+
+    def loese(self, s: float) -> dict | None:
+        """Die Achsen rücken, bis alles stimmt: Was greift, berührt sich am Teilkreis, der Rest hat Luft. s: so viel kleiner sind alle Räder. None: So geht es nicht."""
+        nabe = next((h[1] for h in self.huellen if h[0] == "rund"), None) or [sum(o[k] for o in self.ort.values()) / len(self.ort) for k in (0, 1)]
+        ort = {a: [n + (v - n) * s for v, n in zip(m, nabe)] if a not in self.fest else list(m) for a, m in self.mitte.items()}
+        ort |= {a: [o + 0.002 * (n + 1) * self.p.gross / len(ort) for o in m] for n, (a, m) in enumerate(ort.items()) if a not in self.fest}  # genau übereinander kämen sie nie aneinander vorbei
+        ort |= {("reif", i): list(self.flach(self.p.achse(i)[0])) for i in self.reifen}
+        r = {i: self.teile[i]["r"] * s for i in self.raeder}
+        aussen = {i: r[i] + 1.1 * _modul(self.teile[i]) * s for i in self.raeder} | {("reif", i): self.p.dick(i, self.p.achse(i)) for i in self.reifen}
+        wo = self.achse | {("reif", i): ("reif", i) for i in self.reifen}
+        schwer = {a: 0.0 if a in self.fest else 1 / sum(aussen[i] ** 2 for i in l) for a, l in (self.gruppen | {("reif", i): [("reif", i)] for i in self.reifen}).items()}
+        bedingungen = [(i, j, r[i] + r[j] + (0 if (i, j) in self.greift else self.luft(i, j) * s), (i, j) in self.greift) for i, j in self.paare if (i, j) in self.greift or frozenset((self.achse[i], self.achse[j])) not in self.kante]
+        bedingungen += [(i, ("reif", j), aussen[i] + aussen["reif", j] + 0.01 * self.p.gross, False) for i in self.raeder for j in self.reifen if self.gemeinsam(i, j) > 0]
+        rand = lambda h: 0.015 * (h[2] if h[0] == "rund" else min(g - l for l, g in zip(h[1], h[2])))  # noqa: E731
+        waende = [(k, h, aussen[k] + rand(h)) for k in aussen for h in self.huellen if self.gemeinsam(k[1] if isinstance(k, tuple) else k, h[3]) > 0]
+        vorher = math.inf
+        for runde in range(400):
+            self.rest -= len(bedingungen) + len(waende)
+            if self.rest < 0:  # sechzig Räder auf einem Haufen: Lieber bleibt es, wie es ist, als dass die Tafel wartet
+                return None
+            schlimm = 0.0
+            for i, j, soll, genau in bedingungen:
+                a, b = wo[i], wo[j]
+                weg = [q - o for o, q in zip(ort[a], ort[b])]
+                d, g = math.hypot(*weg), schwer[a] + schwer[b]
+                if g == 0 or not genau and d >= soll:
+                    continue
+                weg, d = (weg, d) if d > 1e-9 else ([1.0, 0.0], 1.0)
+                f = (d - soll) / d / g
+                schlimm = max(schlimm, abs(d - soll))
+                for k in (0, 1):
+                    ort[a][k] += weg[k] * f * schwer[a]
+                    ort[b][k] -= weg[k] * f * schwer[b]
+            for k, h, aus in waende:
+                a, weg = wo[k], self.zuviel(h, ort[wo[k]], aus)
+                schlimm = max(schlimm, math.hypot(*weg))
+                if schwer[a]:
+                    ort[a] = [o + w for o, w in zip(ort[a], weg)]
+            if schlimm < 0.0005 * self.p.gross:
+                return ort
+            if runde % 40 == 39:
+                if schlimm > 0.8 * vorher:  # es wird nicht mehr besser
+                    return None
+                vorher = schlimm
+        return None
+
+
+MITTE = re.compile(r"minutenrad|stundenrad|zentral?rad|viertelrohr|(?:cent(?:er|re)|minute|hour)\s?wheel|cannon\s?pinion")
+
+
+def _werke(p: _Plan) -> list[_Werk]:
+    """Die Räderwerke eines Modells, je Richtung der Achsen eines. Was um ein Hohlrad oder mehrmals im Kreis steht, ist ein Planetengetriebe und hat seine eigene Ordnung."""
+    alle = [i for i in p.dinge if p.teile[i]["art"] == "zahnrad"]
+    hohl = [i for i in alle if _hohl(p.teile[i]) or "mal" in p.teile[i]]
+    frei, aus = [i for i in alle if i not in hohl and not any(p.eingriff(i, k, 0.4) or p.gleiche_achse(p.achse(i), p.achse(k)) for k in hohl)], []
+    while frei:
+        gleich = [i for i in frei if abs(_mal(p.achse(i)[1], p.achse(frei[0])[1])) > 0.99]
+        frei = [i for i in frei if i not in gleich]
+        aus.append(_Werk(p, gleich))
+    return aus
+
+
+def _raeume(teile: list[dict], genau: bool = False) -> None:
+    """Zahnräder, die tief ineinander oder im Gehäuse stecken: Sie rücken auseinander, bis sie mit den Zähnen greifen, mitsamt ihren Wellen. Reicht der
+    Platz im Gehäuse nicht, wird das ganze Werk etwas kleiner. Was nur wenig danebenliegt, macht einrasten. Findet es keine Lösung, bleibt alles, wie es war."""
+    for _ in range(3):
+        p = _Plan(teile, {})
+        werke = _werke(p)
+        ebenen = [(i, weg, w.u) for w in werke for i, weg in w.ebenen().items() if abs(weg) < 0.12 * p.gross]
+        for i, weg, u in ebenen:
+            teile[i]["punkte"] = [_plus(q, u, weg) for q in teile[i]["punkte"]]
+        if not ebenen:
+            break
+    for werk in werke:
+        schief = any(math.dist(werk.ort[i], werk.mitte[werk.achse[i]]) > 0.02 * p.gross for i in werk.raeder)
+        klemmt = [(i, j) for i, j in werk.paare if (i, j) in werk.greift and werk.greift[i, j] < 0.88 or (i, j) not in werk.greift and math.dist(werk.ort[i], werk.ort[j]) < 0.88 * werk.soll(i, j)]
+        if not schief and not klemmt and not any(genau or j not in werk.raeder for _, j in werk.stoesst()):
+            continue
+        s, ort = next(((s, o) for s in (1 - 0.04 * n for n in range(11)) if (o := werk.loese(s))), (1.0, None))
+        if ort is None:
+            continue
+        nabe = {}  # Nummer: (Weg, wird es kleiner?)
+        for a, l in werk.gruppen.items():
+            r = max(teile[i]["r"] for i in l)
+            for i in l:
+                nabe[i] = ([n - o for n, o in zip(ort[a], werk.ort[i])], True)
+            for i in p.dinge:  # Wellen, Trommeln und was daran sitzt, gehen mit
+                t = teile[i]
+                if i in nabe or i in werk.raeder or i in p.zeiger or werk.nabe and math.dist(werk.nabe, werk.flach(p.dinge[i].mitte)) < 0.02 * p.gross or i in werk.reifen or any(h[3] == i for h in werk.huellen) or "mal" in t or t["art"] in ("linie", "pfeil", "rohr"):
+                    continue
+                hier = min(l, key=lambda k: math.dist(werk.ort[k], werk.flach(p.dinge[i].mitte)))  # noqa: B023
+                neben = math.dist(werk.ort[hier], werk.flach(p.dinge[i].mitte))
+                achsig = t["art"] in ("zylinder", "drehkoerper", "ring", "feder", "kugel") and neben < max(0.02 * p.gross, 0.06 * r) and p.dick(i, p.achse(hier)) < 1.3 * r
+                if achsig or not p.text(i) and neben < 0.8 * r and p.dick(i, p.achse(hier)) < 1.1 * r and p.nah(i, hier):
+                    nabe[i] = (nabe[hier][0], achsig and t.get("r", 0) > 0.4 * r)
+        for i in werk.reifen:
+            weg = [n - o for n, o in zip(ort["reif", i], werk.flach(p.achse(i)[0]))]
+            nabe |= {k: (weg, False) for k in p.dinge if k == i or k not in nabe and k not in werk.raeder and k not in p.zeiger and "mal" not in teile[k] and not any(h[3] == k for h in werk.huellen)
+                     and math.dist(werk.flach(p.dinge[k].mitte), werk.flach(p.dinge[i].mitte)) < 0.3 * teile[i]["r"] and p.dick(k, p.achse(i)) < 1.2 * p.dick(i, p.achse(i))}
+        for i, (weg, kleiner) in nabe.items():
+            schub = _plus([v * weg[0] for v in werk.x], werk.y, weg[1])
+            teile[i] |= {k: [_plus(q, schub) for q in teile[i][k]] for k in ("punkte", "um") if teile[i].get(k)}
+            if kleiner and s < 1:
+                teile[i] |= {k: teile[i][k] * s for k in ("r", "r2", "innen") if k in teile[i]} | ({"profil": [[a, r * s] for a, r in teile[i]["profil"]]} if "profil" in teile[i] else {})
+
+
+def _staffle(teile: list[dict]) -> None:
+    """Die Zeiger einer Uhr fahren weder durcheinander noch durch die Stundenstriche: der Stundenzeiger zuunterst, der Sekundenzeiger zuoberst, und die Achse reicht bis zu ihm."""
+    p = _Plan(teile, {})
+    if not p.zeiger:
+        return
+    achse, vor = p.uhr, [p.vorn * v for v in p.uhr[1]]
+    spanne = lambda i: sorted(_mal(e, vor) for e in p.dinge[i].kasten)  # noqa: E731
+    boden, luft, vorher = -math.inf, 0.004 * p.gross, max(spanne(i)[1] for i in p.zeiger)
+    for i in sorted(p.zeiger, key=lambda i: (p.zeiger[i], spanne(i)[0])):
+        (l, h), weit, hoch = spanne(i), p.dick(i, achse), 0.0
+        for _ in range(5):
+            neu = max(boden - l, hoch)
+            for j in p.dinge:
+                a, b = spanne(j)
+                if j in p.zeiger or teile[j].get("glas") or teile[j]["art"] in ("linie", "pfeil") or a >= h + neu - luft / 2 or b <= l + neu + luft / 2:
+                    continue
+                q = _plus(achse[0], achse[1], _mal(_plus([v * (max(a, l + neu) + min(b, h + neu)) / 2 for v in vor], achse[0], -1), achse[1]))
+                d = p.dinge[j].naechster(q)[0]
+                if d < 0.98 * weit and not (d <= 0 and p.dick(j, achse) < 0.35 * weit):  # die Achse und die Nabe, auf denen er sitzt, sind ihm nicht im Weg
+                    neu = max(neu, b + luft - l)
+            if neu <= hoch:
+                break
+            hoch = neu
+        if hoch > 0.15 * p.gross:  # das ist kein kleiner Fehler mehr
+            hoch = 0.0
+        if hoch > 0:
+            teile[i] |= {k: [_plus(q, vor, hoch) for q in teile[i][k]] for k in ("punkte", "um") if teile[i].get(k)}
+            p.bau.miss(i)
+        boden = max(boden, h + hoch + luft)
+    oben = max(spanne(i)[1] for i in p.zeiger)
+    welle = min((i for i in p.dinge if teile[i]["art"] == "zylinder" and "mal" not in teile[i] and p.gleiche_achse(achse, p.achse(i)) and spanne(i)[0] < vorher), key=lambda i: teile[i]["r"], default=None)
+    if oben > vorher and welle is not None and vorher - 0.1 * p.gross < spanne(welle)[1] < oben:
+        t, k = teile[welle], max((0, 1), key=lambda k: _mal(teile[welle]["punkte"][k], vor))
+        t["punkte"][k] = _plus(t["punkte"][k], vor, oben + luft - spanne(welle)[1])
+
+
+def stoesse(teile: list[dict]) -> str:
+    """Für Claude, kurz: was sich noch durchdringt, nachdem das Programm zurechtgerückt hat, was es konnte. Leer: nichts."""
+    if not any(t["art"] == "zahnrad" for t in teile):
+        return ""
+    try:
+        p = _Plan(teile, {})
+        name = lambda i: p.text(i) or f"z{i + 1}"  # noqa: E731
+        paare = list(dict.fromkeys(f"{name(i)} und {name(j)}" for w in _werke(p) for i, j in w.stoesst()))
+    except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError, OverflowError):
+        return ""
+    return f" Es stecken noch ineinander: {', '.join(paare[:4])}. Beim nächsten Ändern auseinanderrücken oder in eine andere Ebene setzen." if paare else ""
 
 
 def einrasten(teile: list[dict]) -> None:
@@ -484,8 +959,15 @@ def einrasten(teile: list[dict]) -> None:
     if len(zahn) < 2:
         return
     p = _Plan([teile[i] for i in zahn], {})
-    hohl, parallel = (lambda t: t.get("r2", 0) > t["r"]), (lambda i, j: abs(_mal(p.achse(i)[1], p.achse(j)[1])) > 0.99)
-    fest, dreht = {0: None}, {0: 1.0}
+    parallel = lambda i, j: abs(_mal(p.achse(i)[1], p.achse(j)[1])) > 0.99  # noqa: E731
+    fertig: set[int] = set()
+    for start in range(len(zahn)):  # jedes Räderwerk für sich: In einer Uhr hängen sie nur über ihre Wellen zusammen
+        if start not in fertig:
+            fertig |= _raste_ein(teile, zahn, p, start, parallel)
+
+
+def _raste_ein(teile: list[dict], zahn: list[int], p: _Plan, start: int, parallel) -> set[int]:
+    fest, dreht = {start: None}, {start: 1.0}
     for _ in zahn:
         for i in sorted(fest):
             for j in range(len(zahn)):
@@ -494,14 +976,18 @@ def einrasten(teile: list[dict]) -> None:
                 a, b = p.teile[i], p.teile[j]
                 if parallel(i, j):
                     d = p.abstand(p.achse(j)[0], p.achse(i))
-                    if len(fest) == 1 and not hohl(a) and not hohl(b):
+                    if len(fest) == 1 and not _hohl(a) and not _hohl(b):
                         f = d / (a["r"] + b["r"])
                         a["r"], b["r"] = a["r"] * f, b["r"] * f
-                    elif 0.88 < (r := a["r"] + d if hohl(b) else a["r"] - d if hohl(a) else d - a["r"]) / b["r"] < 1.12:
-                        b |= {"r": r} | ({"r2": b["r2"] + r - b["r"]} if hohl(b) else {})
+                    elif 0.88 < (r := a["r"] + d if _hohl(b) else a["r"] - d if _hohl(a) else d - a["r"]) / b["r"] < 1.12:
+                        b |= {"r": r} | ({"r2": b["r2"] + r - b["r"]} if _hohl(b) else {})
+                    passt = round(a["anzahl"] * b["r"] / a["r"])
+                    if abs(b["anzahl"] / passt - 1) > 0.12 and 6 <= passt <= 80 and not re.search(rf"\b{b['anzahl']}\b", b.get("text", "")):  # grobe Zähne in feinen: So greift nichts
+                        b["anzahl"] = passt
+                        e = p.eingriff(i, j, 0.12) or e
                 fest[j], dreht[j] = i, dreht[i] * e[0]
                 for k in fest:
-                    if k not in (i, j) and parallel(j, k) and not hohl(b) and not hohl(p.teile[k]) and (g := p.eingriff(k, j)) and abs(dreht[k] * g[0] / dreht[j] - 1) > 0.02:
+                    if k not in (i, j) and parallel(j, k) and not _hohl(b) and not _hohl(p.teile[k]) and (g := p.eingriff(k, j)) and abs(dreht[k] * g[0] / dreht[j] - 1) > 0.02:
                         _ruecke(teile, zahn[j], zahn[i], zahn[k], p.achse(j)[1])
                         p.achsen.pop(j, None)
                         p.bau.miss(j)
@@ -509,7 +995,7 @@ def einrasten(teile: list[dict]) -> None:
                 if "winkel" in b or abs(a["r"] / a["anzahl"] * b["anzahl"] / b["r"] - 1) > 0.15 or not parallel(i, j):
                     continue
                 hin = e[1]
-                dort = hin if hohl(a) or hohl(b) else [-v for v in hin]  # im Hohlrad liegt der Eingriff für beide auf derselben Seite
+                dort = hin if _hohl(a) or _hohl(b) else [-v for v in hin]  # im Hohlrad liegt der Eingriff für beide auf derselben Seite
 
                 def lage(t, richtung):  # (Winkel dieser Richtung, die Richtung quer dazu), gemessen wie in modell.js
                     u = _eins(_plus(t["punkte"][1], t["punkte"][0], -1))
@@ -519,13 +1005,14 @@ def einrasten(teile: list[dict]) -> None:
                 stelle = (wa - math.radians(a.get("winkel", 0.0))) / (2 * math.pi) * a["anzahl"]
                 ziel = stelle + 0.5 if _mal(ta, tb) > 0 else 0.5 - stelle
                 b["winkel"] = round(math.degrees(wb - (ziel % 1) * 2 * math.pi / b["anzahl"]) % (360 / b["anzahl"]), 4)
+    return set(fest)
 
 
 def _wellen(teile: list[dict]) -> None:
     """Ragt die Welle eines Rads in die Zähne eines anderen, endet sie davor. Ihr eigenes Rad behält sie."""
     zahn = [t for t in teile if t["art"] == "zahnrad" and "mal" not in t]
     for t in teile if len(zahn) > 1 else ():
-        if t["art"] != "zylinder" or "mal" in t:
+        if t["art"] != "zylinder" or "mal" in t or t["r"] > 0.7 * max(z["r"] for z in zahn):  # ein Gehäuse um die Räder ist keine Welle
             continue
         p, u = t["punkte"][0], _eins(_plus(t["punkte"][1], t["punkte"][0], -1))
         ort = lambda q: _mal(_plus(q, p, -1), u)  # noqa: E731, B023
@@ -913,6 +1400,19 @@ def laeuft(f: dict, seit: float = 0.0) -> bool:
     return bool(l) and l.get("an") is not False and time.monotonic() < l.get("bis", seit + LAUF_S + 6)
 
 
+RUNDE_S = 6.5  # so lange dreht es sich nach "Dreh es" einmal herum (RUNDE_MS in modell.js)
+
+
+def _in_der_runde(w, f: dict) -> bool:
+    """Dreht es sich noch von "Dreh es"? Die Bühne meldet es nicht, und sagte er es zweimal, sind es zwei Runden: lieber etwas zu lange ja."""
+    return time.monotonic() - w.gedreht < 2 * RUNDE_S / f.get("tempo", 1.0) + 1
+
+
+def regt_sich(w) -> bool:
+    """Läuft oder dreht sich gerade ein Modell an der Tafel? Wartet auf keine Sperre."""
+    return any(f.get("form") == "modell" and (laeuft(f, seit) or _in_der_runde(w, f)) for seit, _, f in list(w.zeichnungen))
+
+
 def befehl(d, b, text: str):
     """Einstieg im Hauptprogramm: Meint der Satz das Modell an der Tafel, wird daraus der feste Befehl ("raum", ("laufe", ...)), sonst bleibt b, wie es ist."""
     from .weiche import ohne_weckwort
@@ -930,7 +1430,7 @@ def befehl(d, b, text: str):
         return b
     if was == "bloss" and d.beschaeftigt() and time.monotonic() - zuletzt > 20:  # "Schneller!" gilt dem Auftrag, an dem Claude gerade ist
         return b
-    if was == "aus" and not dreht or (auftrag := bestimme(f, "tempo" if was == "bloss" else was, name, wie, dreht)) is None:
+    if was == "aus" and not dreht and not (_in_der_runde(w, f) and not name) or (auftrag := bestimme(f, "tempo" if was == "bloss" else was, name, wie, dreht)) is None:
         return b
     return type(b)("raum", text, ("laufe", auftrag))
 
@@ -943,11 +1443,14 @@ def merke(alt: dict | None, neu: dict) -> dict:
 
 
 def halte_an(w) -> None:
-    """Notstopp: Auch das Modell steht. Wartet auf keine Sperre."""
+    """Notstopp: Auch das Modell steht, ob es lief oder sich nach "Dreh es" drehte. Wartet auf keine Sperre."""
+    regte = regt_sich(w)
     for seit, _, f in list(w.zeichnungen):
         if f.get("form") == "modell" and laeuft(f, seit):
             f["lauf"] = {**f["lauf"], "an": False}
-            w.buehne.sende({"art": "raum", "aendern": {"lauf": {"an": False}}})
+    w.gedreht = -1e9
+    if regte:
+        w.buehne.sende({"art": "raum", "aendern": {"lauf": {"an": False}}})
 
 
 def bestimme(f: dict, was: str, name: str, wie: str, dreht: bool) -> dict | None:

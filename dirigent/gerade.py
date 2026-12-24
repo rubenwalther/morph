@@ -3,6 +3,7 @@
 Unter der Figur steht immer nur eines, klein und blass, höchstens 40 Zeichen (Nachricht "stand" an die Bühne):
 - plan(): die Schritte eines längeren Auftrags ("2 von 5: Preise vergleichen"). Sie gehen vor.
 - tut(): sonst, was er eben tut ("öffnet Spotify"). Was er tippt, steht nie da.
+- gedanke(): was Claude neben einen Handgriff schrieb ("Der Ordner ist verdeckt"), so viel davon, wie Platz hat. Laut wird das nie (satzstrom.py).
 - denkt(): zwischen zwei Handgriffen, und nur, wenn er gründlicher nachdenkt als sonst: Dann rätselt niemand, warum es dauert.
 satz() ist die sofortige Antwort auf "Was machst du gerade?", ohne Claude und ohne die Arbeit zu unterbrechen. Was er getan hat, merkt sich taten.py, nicht dieses Modul.
 handgriff() ist der Schritt einer Folge (folge.py), für diese Antwort.
@@ -19,7 +20,7 @@ from .texte import T
 
 WAS_MAX, ZEILE_MAX, AUFTRAG_MAX = 60, 40, 80  # gesprochen; unter der Figur; so viel vom Auftrag nennt er
 # Werkzeug -> Schlüssel "gerade.tut.<...>"; was hier fehlt, ändert die Zeile nicht
-_TUT = {**{n: n for n in ("oeffne", "fenster", "ordne", "type", "scroll", "zeichne", "erklaere", "merkzettel", "befehl", "schwarm")}, "webseite": "oeffne", "key": "type", "hold_key": "type",
+_TUT = {**{n: n for n in ("oeffne", "fenster", "ordne", "type", "scroll", "zeichne", "erklaere", "merkzettel", "befehl", "schwarm", "gespraech", "dateien", "anruf")}, "webseite": "oeffne", "key": "type", "hold_key": "type", "text_aendern": "type",
         **dict.fromkeys(("left_click", "right_click", "middle_click", "double_click", "triple_click", "klick_element"), "klick"), "left_click_drag": "zieht", "bild_einfuegen": "bild", "ausschnitt": "bild",
         **dict.fromkeys(("screenshot", "zoom", "elemente", "bildschirm", "markierung"), "sieht"), **dict.fromkeys(("ordner", "anleitung"), "liest"), **dict.fromkeys(("wait", "warte_bis"), "wartet")}
 
@@ -39,7 +40,7 @@ class Gerade:
         self._leer()
 
     def _leer(self) -> None:
-        self._auftrag, self._tut = "", ""
+        self._auftrag, self._tut, self._gedanke = "", "", ""
         self._plan, self._handgriff, self.angekuendigt, self.seit = ("", 0, 0), ("", 0, 0), False, self.uhr()
 
     def beginne(self, auftrag: str = "") -> None:
@@ -62,6 +63,15 @@ class Gerade:
             self._tut = self.beschreibe(werkzeug, ding)
             self._zeige()
 
+    def gedanke(self, text: str) -> None:
+        """Der erste Satz oder Halbsatz, der ganz in die Zeile passt; passt keiner, bleibt da, was er tut. Gilt, bis Claude wieder dran ist."""
+        satz = " ".join(re.split(r"(?<=[.!?:])\s", text.strip())[0].split()).rstrip(" .:")
+        teile = satz.split(", ")
+        kurz = next((t for n in range(len(teile), 0, -1) if len(t := ", ".join(teile[:n])) <= ZEILE_MAX), "")
+        with self._sperre:
+            self._gedanke = kurz if len(kurz.split()) > 1 else ""
+            self._zeige()
+
     @staticmethod
     def beschreibe(werkzeug: str, ding: str = "") -> str:
         art, ding = _TUT.get(werkzeug, ""), " ".join(str(ding).split())
@@ -74,10 +84,13 @@ class Gerade:
     def denkt(self) -> None:
         """Claude ist wieder dran."""
         self._kopf(True)
-        if self.gruendlich():
-            with self._sperre:
+        with self._sperre:
+            davor, self._gedanke = self._gedanke, ""
+            if self.gruendlich():
                 self._tut = T("gerade.tut.gruendlich")
-                self._zeige()
+            elif not davor:
+                return
+            self._zeige()
 
     def plan(self, offen, erledigt=(), wartet=()) -> None:
         """Die Schritte eines längeren Auftrags; der erste offene ist der, an dem er arbeitet. Was auf den Nutzer wartet, zählt mit, sonst schrumpfte die Zahl."""
@@ -91,7 +104,7 @@ class Gerade:
 
     def zeile(self) -> str:
         was, nr, von = self._plan
-        zeile = T("gerade.zeile", nr=nr, von=von, was=was) if was and von > 1 else was or self._tut
+        zeile = T("gerade.zeile", nr=nr, von=von, was=was) if was and von > 1 else was or self._gedanke or self._tut
         return zeile if len(zeile) <= ZEILE_MAX else zeile[:ZEILE_MAX - 1].rstrip() + "…"
 
     def satz(self) -> str:

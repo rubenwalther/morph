@@ -120,7 +120,7 @@ def test_abgeschickt_wird_mit_einer_karte_die_den_ganzen_text_zeigt(fokus):
     e = tippe(w, LANG + "\n", "Return")
     assert e[1]["is_error"] and (p.feld, p.weg_damit) == (LANG, [])
     (aktion, _, inhalt), = w.freigabe.fragen
-    assert (aktion, inhalt) == ("Abschicken", LANG)
+    assert aktion.startswith("Abschicken") and inhalt == LANG  # und an wen, wo Feld oder Titel es nennen
     p = Programm(fokus)
     w = bau(p, ja=True)
     tippe(w, LANG, "Return")

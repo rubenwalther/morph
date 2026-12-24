@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import werkzeuge  # noqa: E402
+from dirigent import konfig, werkzeuge  # noqa: E402
 from dirigent.weiche import verstehe  # noqa: E402
 from test_alltag import bau, blasen, fertig  # noqa: E402,F401
 
@@ -28,6 +28,45 @@ def test_was_im_app_menue_steht_kann_auch_claude_umstellen():
     assert menue and [(t, s) for t, s in menue if (verstehe(s).art, verstehe(s).teile) not in kann] == []
 
 
+def test_worauf_er_hoert_steht_auch_in_seiner_liste():
+    """Im Fenster ein Klick, und Claude sagte: "ganz auf die Taste kann ich selbst nicht schalten ... in der Datei einstellungen.toml". Jede Wahl dort hat einen Satz."""
+    from dirigent import einstellungen
+    wahl = {"morph": "name"}
+    assert {wahl.get(b.teile[0], b.teile[0]) for b in map(verstehe, werkzeuge.UMSTELLEN) if b.art == "ohr"} == set(einstellungen.HOERT_WERTE)
+
+
+@pytest.mark.parametrize("satz, gilt", [("Hör nur auf die Taste", "taste"), ("Hör ab jetzt nur noch zu, wenn ich die Taste drücke", "taste"), ("Only listen when I hold the key", "taste"), ("Nur mit der Taste", "taste"),
+                                        ("Hör wieder auf deinen Namen", "name"), ("Hör wieder auf Morph", "name"), ("Nur noch auf Morph", "name"), ("Hör immer zu", "immer"), ("Hör auf, Morph", None)])
+def test_worauf_er_hoert_auch_gesagt(bau, satz, gilt):  # noqa: F811
+    """Und es stimmt danach auch: "Ab jetzt höre ich nur noch auf Morph" liess früher das Mikrofon zu, wenn nur die Taste eingestellt war."""
+    from dirigent import einstellungen
+    for davor in einstellungen.HOERT_WERTE:
+        d = bau()
+        einstellungen.setze(d, einstellungen.HOERT, davor)
+        d.satz(satz, True)
+        fertig(d)
+        assert einstellungen.hoert(d.k.werte) == (gilt or davor) and d.ohr.zuhoeren.is_set() is ((gilt or davor) != "taste"), davor
+        assert gilt is None or einstellungen.hoert(konfig.lies(konfig.WURZEL).werte) == gilt
+        assert gilt != "taste" or d.mund.gesagt[-1].startswith(("Ab jetzt höre ich nur noch zu, wenn Sie", "From now on I only listen while"))
+
+
+@pytest.mark.parametrize("wert, seite", [("Zeig mir deine Einstellungen", "einstellungen"), ("Zeig mir dein Protokoll", "protokoll")])
+def test_sein_fenster_oeffnet_er_selbst(bau, wert, seite, monkeypatch, capsys):  # noqa: F811
+    """"Mach mal dein Fenster mit den Einstellungen auf": "Das Fenster kann ich nicht selbst aufmachen, aber es öffnet sich, wenn Sie ...", so der echte Claude."""
+    from dirigent import leitung
+    monkeypatch.setenv("DIRIGENT_APP_PID", "1")
+    gesendet = []
+    monkeypatch.setattr(leitung, "app_da", lambda: True)
+    monkeypatch.setattr(leitung, "sende", lambda art, daten=None: gesendet.append(art))
+    d = bau()
+    d.werkzeuge.einstellen = d.claude_stellt_um
+    d.claude.antworten = [at.antwort(at.ruf("einstellung", was="satz", wert=wert)), at.antwort(at.text("OK"))]
+    d.satz("Mach mal das Fenster dazu auf, ich will etwas nachsehen", True)
+    fertig(d)
+    assert gesendet == ["einstellungen"] if seite == "einstellungen" else "protokoll" in capsys.readouterr().out
+    assert d.alltag.angebot is None
+
+
 def test_das_aussehen_stellt_er_selbst_um(bau):  # noqa: F811
     d = bitte(bau(), "Mir gefällt das so dunkel nicht, geht das auch freundlicher?", "Mach die Tafel hell")
     assert d.gemacht == [("aussehen", ("hell",))] and d.alltag.angebot is None
@@ -35,7 +74,7 @@ def test_das_aussehen_stellt_er_selbst_um(bau):  # noqa: F811
 
 def test_die_sperre_fuer_zahlwoerter_geht_nur_nach_einem_ja_auf(bau):  # noqa: F811
     d = bitte(bau(), "Nimm bitte die Sperre für Bezahlseiten weg", "Zahlwörter-Sperre aus")
-    assert d.gemacht == [] and "Soll ich das tun?" in d.mund.gesagt[-1]
+    assert d.gemacht == [] and "Soll ich Fenster mit Wörtern wie Payment freigeben?" in d.mund.gesagt[-1]
 
 
 def bitte(d, satz, wert, taste=True, davor=None):
@@ -55,7 +94,7 @@ def test_mit_taste_geschieht_es_gleich(bau):  # noqa: F811
 
 def test_mehr_rechte_nur_nach_einem_ja_mit_taste(bau):  # noqa: F811
     d = bitte(bau(), "Kannst du bitte in den Modus gehen, wo du mir die ganze Zeit zuhörst", "Hör immer zu")
-    assert d.gemacht == [] and "«Hör immer zu»: Soll ich das tun?" in d.mund.gesagt[-1]
+    assert d.gemacht == [] and "Soll ich ab jetzt immer zuhören" in d.mund.gesagt[-1]
     d.satz("Ja", False)
     assert d.gemacht == []  # auch ein Video sagt Ja
     d.satz("Ja", True)

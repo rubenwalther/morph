@@ -36,7 +36,7 @@ BESCHREIBUNG = {
     "left_click_drag": "Mit gedrückter linker Taste von start_coordinate nach coordinate ziehen (Zeichnen, Verschieben).",
     "mouse_move": "Maus nach coordinate=[x, y] bewegen, ohne zu klicken.",
     "scroll": "Rollen bei coordinate: scroll_direction up, down, left oder right, scroll_amount Schritte.",
-    "type": "Text tippen, dort wo der Cursor steht. Umbrüche im Text schicken in Chats und Formularen nichts ab, das macht erst key Return.",
+    "type": "Text tippen, dort wo der Cursor steht. Umbrüche im Text schicken in Chats und Formularen nichts ab, das macht erst key Return. Nie, um in einem langen Text etwas zu löschen: `text_aendern`.",
     "key": "Taste oder Kürzel drücken, z.B. 'Return', 'ctrl+s', 'alt+Tab'. repeat: wie oft.",
     "hold_key": "Taste für duration Sekunden halten.",
     "wait": "Kurz blind warten, duration Sekunden, höchstens 1.5. Worauf Sie warten (Fenster, Seite, Ruhe), sagt warte_bis: "

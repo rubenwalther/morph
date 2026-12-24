@@ -2,9 +2,7 @@
 
 Morph is a voice-controlled desktop agent for Windows: you talk, it looks at your screen and does the work with Claude. It can also explain things by drawing on a board over your screen. Speech recognition runs on your PC, and before it sends, deletes or installs something, it shows you what it will do.
 
-
 https://github.com/user-attachments/assets/b9c5f83b-e865-43e3-98d5-f1ec82037da9
-
 
 <img width="2240" height="380" alt="states" src="https://github.com/user-attachments/assets/e928c12e-5158-4793-b4e1-5a561dd0ed18" />
 
@@ -22,17 +20,21 @@ Say it in your own words, in English or German.
 | "Show me how to export a PDF" (experimental) | It does not click. It marks the next place and waits until you have clicked there. |
 | "Find the three cheapest flights to Seattle and put them into a table" (experimental) | It notices by itself that this takes longer, shows the current step under the figure, and tries another way when one fails. |
 
+## New in version 9.1
+
+It asks much less. Say "Stop asking" on a card, or choose "Cards only for important things" in the settings, and it simply does whatever can be undone and concerns nobody else. Text for other people, deleting, paying and installing still wait for your yes. When there is a lot to confirm, it asks once: "Delete the old screenshots and installers" brings one card with everything on it, and "Yes, but keep the PDFs" takes those out.
+
+"Clean up my desktop" takes seconds, and "Undo that" puts everything back. "Call Alex on Discord" finds the person and calls. "Play the interviewer" practices a conversation with you, with a coding task if the job calls for it.
+
+It has its own window now, with the last tasks and all settings, and three drops come out of the figure when you point at it. At the first start it gets to know you, and you can give it a name.
+
 ## New in version 9
 
-Hold the right Shift key and say "Show me how a jet engine is built". Through Claude Code, Claude already has your screen before you finish the sentence, and the first parts stand on the board while it is still working out the rest. Then say "Show me the turbine in more detail": that one part gets finer pieces, the rest stays as it is. "Let it run" makes the turbine turn. "Paste the model here" puts a picture of it where you are writing.
+Hold the right Shift key and say "Show me how a jet engine is built". Through Claude Code, Claude already has your screen before you finish the sentence, and the first parts stand on the board while it is still working out the rest. "Show me the turbine in more detail" gives that one part finer pieces, and "Let it run" makes it turn.
 
-It also asks less. What you asked for in so many words, like "Click Commit changes", it shows for a second and then does. A message that Claude worded still waits for your yes. And it keeps at long tasks without being told to: it says what it is going to do, and looks at the result before it says it is done.
+You also no longer have to know what something is called. "What do my linear algebra documents say about eigenvalues?" finds the folder by itself, and "File the invoice as always" is enough for something you have shown it once.
 
-And you no longer have to know what something is called. "What do my linear algebra documents say about eigenvalues?" finds the folder by itself, and "File the invoice as always" is enough for something you have shown it once.
-
-You also see who has the mouse. While Morph moves it, a thin skin of its liquid lies around the pointer, and the moment you take over, it flows back into the figure. A few pale words under the figure say what it is doing. The board has a new look: dark, or light after "Make the board light". With two screens it stays where it is, until you say "Board to the other screen".
-
-Version 9 has run on one Windows 11 PC so far. Its self-check passed 27 of 28 points there, among them clicking, typing, the board on two screens and 3D models at 61 frames per second. The open one is typing into the old console window. Say "Check yourself", and Morph tests more than 25 things on your PC and writes a report. Everything that changed: [What is new](docs/changelog.md).
+Version 9.1 has been tried by hand on one Windows 11 PC, where most of it worked. Not every part has been tried there yet. The self-check of version 9 passed 27 of 28 points on that PC, among them clicking, typing, the board on two screens and 3D models at 61 frames per second. Say "Check yourself", and Morph tests more than 25 things on your PC and writes a report. Everything that changed: [What is new](docs/changelog.md).
 
 ## Install
 
@@ -55,7 +57,7 @@ Run the same line again to update. More: [installing by hand, updating, uninstal
 ## Quick start
 
 1. **Choose how it thinks.** The installer asks at the end: API key, Claude Code or local model.
-2. **Start it** with the "Morph" shortcut on your desktop, or with `cd "$HOME\morph"; uv run morph start`. The first start downloads the speech model.
+2. **Start it** with the "Morph" shortcut on your desktop, or with `cd "$HOME\morph"; uv run morph start`. The first start downloads the speech model. Meanwhile Morph introduces itself and [goes through the first steps with you](docs/installation.md#first-start).
 3. **Hold the right Shift key**, say "Open the calculator and work out 12 times 13", and let go. Without the key, start with "Morph, ...".
 4. **Approve or discard.** When a draft card waits for you, hold right Shift and say "yes", or say "no".
 5. **Stop it at any time** with the Pause key, Esc twice, or "stop".
@@ -70,7 +72,7 @@ Here and there you will still read "dirigent", the old working name: the Python 
 - **What leaves your PC:** never the audio. Claude gets your sentence as text and screenshots of your screen; banks and password managers on its list are black on them. If it thinks through Claude Code, the first screenshot goes out **while you are still speaking to it**, even if you then only say "Open Spotify". One line turns that off: `vorausdenken = false`. More: [Privacy](docs/privacy.md).
 - **Speed:** median 2.9 s from the end of a sentence to the first action, measured before version 9 in [ten tasks in a row](docs/ten-tasks.md) on my PC with an NVIDIA GPU. Without one, speech recognition is slower.
 - **Cost:** with an API key you pay per use, about 6 cents per task in those ten, and there are limits per task, day and month. With Claude Code it uses the quota of your subscription. More: [How Morph talks to Claude](docs/claude.md).
-- **How well it is tested:** opening, clicking, typing, arranging windows, drawing and explaining have run on my own Windows PCs. Asking about your documents, workflows, habits, "Show me how", the chat connection and most of what is new in version 9 have only passed automated tests, not yet everyday use on Windows. The full list: [Known limits](docs/known-limits.md).
+- **How well it is tested:** opening, clicking, typing, arranging windows, drawing and explaining have run on my own Windows PCs. Asking about your documents, workflows, habits, "Show me how", the chat connection and much of what is new since version 9 have only passed automated tests, not yet everyday use on Windows. The full list: [Known limits](docs/known-limits.md).
 
 ## More it can do
 

@@ -1,0 +1,87 @@
+/* Die Sammelkarte: einmal fragen statt vierunddreissigmal. Jede Datei ist ein kleines Blatt.
+   Alle Klassen beginnen mit sk-, alle Farben kommen aus buehne.css. Eigene Farben haben nur die Blätter. Bewegt wird nur transform, opacity und scale. */
+:root{--sk-blatt:#4a4f53;--sk-blatt-kante:#8b9398;--sk-blatt-strich:#c3cacd;--sk-feld:rgba(255,255,255,.055)}
+:root[data-tafel="hell"]{--sk-blatt:#e6eaec;--sk-blatt-kante:#7f898e;--sk-blatt-strich:#5b656a;--sk-feld:rgba(0,0,0,.035)}
+
+/* == Die Karte neben der Figur ============================================================================================== */
+.sk-platz{position:fixed;left:0;top:0;z-index:4;pointer-events:none;transition:transform 240ms var(--weich)} .sk-platz.sk-sofort{transition:none}
+.sk-karte{
+  position:relative;box-sizing:border-box;display:flex;flex-direction:column;width:436px;padding:20px 20px 18px;border-radius:18px;
+  background:var(--grund-hoch);color:var(--tinte);box-shadow:0 0 0 1.75px var(--gelb),var(--schatten);font:400 14px/20px var(--sans);text-align:left;
+  opacity:0;visibility:hidden;scale:.94;transform-origin:100% 50%;transition:opacity 140ms var(--weich),scale 140ms var(--weich),visibility 0s linear 140ms;
+}
+.sk-karte.sk-rechts{transform-origin:0 50%} .sk-karte.sk-oben{transform-origin:50% 100%} .sk-karte.sk-unten{transform-origin:50% 0}
+.sk-karte.sk-da{opacity:1;visibility:visible;scale:1;pointer-events:auto;transition:opacity 200ms var(--weich),scale 240ms var(--feder),visibility 0s}
+.sk-karte.sk-ruhig{box-shadow:var(--schatten)}  /* gelber Rand heisst: Er wartet auf Sie. Sobald es läuft, ist er weg */
+.sk-karte *,.sk-pille *{box-sizing:border-box}
+.sk-karte button,.sk-pille button{margin:0;border:0;color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;cursor:pointer}
+.sk-karte:focus{outline:none}
+.sk-karte :is(button,.sk-liste):focus-visible,.sk-pille button:focus-visible,.sk-tasten :is(button,.sk-liste):focus{outline:2px solid var(--mint);outline-offset:2px}
+.sk-karte .sk-liste:focus-visible,.sk-tasten .sk-liste:focus,.sk-karte .sk-g:focus-visible,.sk-tasten .sk-g:focus{outline-offset:-2px}
+.sk-karte svg.sk-i,.sk-pille svg.sk-i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sk-karte [hidden]{display:none!important}
+
+.sk-kopf{flex:none;display:flex;align-items:center;gap:14px}
+.sk-zahl{flex:none;margin-left:-2px;font:500 46px/48px var(--sans);letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.sk-kopf>div{min-width:0} .sk-kopf b{display:block;font:500 17px/23px var(--sans);letter-spacing:-.012em;overflow-wrap:anywhere} .sk-kopf small{display:block;font:400 13.5px/20px var(--sans);color:var(--matt);overflow-wrap:anywhere} .sk-kopf small:empty{display:none}
+
+/* == Die Mitte: Gruppen, Zeilen, Nachrichten oder Befehle. Passt sie nicht, rollt nur sie ==================================== */
+.sk-mitte{flex:0 1 auto;min-height:0;margin:12px -20px 0;padding:0 20px;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--sk-blatt-kante) transparent}
+.sk-g{position:relative;display:grid;grid-template-columns:var(--sk-spalte,158px) 1fr 16px;gap:10px 14px;align-items:center;width:calc(100% + 16px);margin:0 -8px!important;padding:10px 8px;border-radius:12px;background:none}
+.sk-gruppe+.sk-gruppe>.sk-g::before{content:"";position:absolute;left:8px;right:8px;top:0;height:1px;background:var(--haar)}
+.sk-g:hover,.sk-g.sk-drauf{background:var(--sk-feld)} .sk-g[aria-disabled="true"]{background:none;cursor:default}
+.sk-g b{display:block;font-weight:500;line-height:19px;overflow-wrap:anywhere} .sk-g small{display:block;font:400 13px/18px var(--sans);color:var(--matt)}
+.sk-karte .sk-g>svg.sk-i{width:16px;height:16px;color:var(--matt);transition:rotate 180ms var(--weich)} .sk-g[aria-expanded="true"]>svg.sk-i{rotate:180deg}
+.sk-misst .sk-g b{width:max-content}
+.sk-feld{display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0} .sk-feld.sk-klein{gap:3px} .sk-feld.sk-viel{gap:2px}
+[data-eng="2"] .sk-g{padding:6px 8px}
+/* eng 3: ein sehr niedriger Bildschirm. Die Gruppen werden zu einzelnen Zeilen. eng 4: Solange eine offen ist, sieht man nur sie */
+:is([data-eng="3"],[data-eng="4"]) .sk-feld{display:none} :is([data-eng="3"],[data-eng="4"]) .sk-g{grid-template-columns:1fr 16px;padding:8px} :is([data-eng="3"],[data-eng="4"]) .sk-g>span:first-child{display:flex;justify-content:space-between;gap:12px;align-items:baseline} :is([data-eng="3"],[data-eng="4"]) .sk-g small{flex:none}
+:is([data-eng="2"],[data-eng="3"],[data-eng="4"]) .sk-sag:not(.sk-immer){display:none} [data-eng="4"] .sk-gruppe:not(.sk-auf){display:none} [data-eng="4"] .sk-auf>.sk-g::before{display:none}
+.sk-legende{margin:4px 0 0;font:400 13px/18px var(--sans);color:var(--matt)}
+
+/* Ein Blatt, und wo es viele sind, ein Korn */
+.sk-d{display:block;flex:none;overflow:visible;transition:opacity 180ms}
+.sk-bl{fill:var(--sk-blatt);stroke:var(--sk-blatt-kante);stroke-width:1} .sk-st{fill:none;stroke:var(--sk-blatt-strich);stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}
+.sk-korn{width:7px;height:8.5px;border:.75px solid var(--sk-blatt-kante);border-radius:1.5px;background:var(--sk-blatt)} .sk-korn.sk-k-bild{width:9.5px;height:7px} .sk-korn.sk-k-paket{width:8px;height:8px} .sk-korn.sk-k-ordner{width:9px;height:7px}
+.sk-fein .sk-korn{width:5px;height:6px;border-radius:1px} .sk-fein .sk-korn.sk-k-bild{width:6.7px;height:5px} .sk-fein .sk-korn.sk-k-paket{width:5.5px;height:5.5px} .sk-fein .sk-korn.sk-k-ordner{width:6.5px;height:5px}
+.sk-d.sk-raus{opacity:.7} .sk-d.sk-raus .sk-bl{fill:none;stroke-dasharray:2.5 2.5} .sk-d.sk-raus .sk-st{opacity:0} .sk-korn.sk-raus{background:none;opacity:.5} .sk-korn.sk-teils{opacity:.6} .sk-d.sk-fort{opacity:0}
+
+/* Die Zeilen einer Gruppe. Gezeichnet sind immer nur die, die man sieht */
+.sk-liste{position:relative;margin:2px 0 0;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--sk-blatt-kante) transparent;border-radius:8px} .sk-hoehe{position:relative}
+.sk-z{display:flex;align-items:center;gap:11px;height:36px;border-top:1px solid var(--haar);cursor:pointer} .sk-hoehe>.sk-z{position:absolute;left:0;right:0;top:0} .sk-flach>.sk-z:first-child{border-top:0}
+.sk-z:hover,.sk-z.sk-drauf{background:var(--sk-feld)} .sk-liste:focus-visible .sk-z.sk-aktiv,.sk-tasten .sk-liste:focus .sk-z.sk-aktiv{background:var(--taste)}
+.sk-sym{flex:none;display:grid;place-items:center;width:23px} .sk-name{flex:1;min-width:0;display:flex;white-space:pre;direction:ltr;unicode-bidi:isolate} .sk-vorn{min-width:0;overflow:hidden;text-overflow:ellipsis} .sk-hinten{flex:none}
+.sk-flach .sk-z{height:auto;min-height:36px;padding:7px 0} .sk-flach .sk-x{margin:-3px 0} .sk-flach .sk-name{display:block;white-space:pre-wrap;overflow-wrap:anywhere}  /* bei wenigen Dateien steht jeder Name ganz da */
+.sk-z em{flex:none;font:400 13px/20px var(--sans);color:var(--matt);font-variant-numeric:tabular-nums}
+.sk-karte .sk-x{flex:none;display:grid;place-items:center;width:28px;height:28px;padding:0;border-radius:8px;background:none;color:var(--matt)} .sk-karte .sk-x svg.sk-i{width:15px;height:15px} .sk-x:hover,.sk-x.sk-drauf,.sk-z:hover .sk-x{background:var(--taste);color:var(--tinte)}
+.sk-bleibt :is(.sk-name,p,code){color:var(--matt)} .sk-bleibt em,.sk-n .sk-bleibt-wort,.sk-c .sk-bleibt-wort{color:var(--mint)!important}
+/* Ein Zeichen, das man sonst nicht sähe. Es könnte eine Datei tarnen, darum steht es da */
+.sk-verdeckt{display:inline-block;margin:0 2px;padding:0 4px;border-radius:4px;background:var(--taste);color:var(--tinte);box-shadow:0 0 0 1px var(--gelb);font:500 11px/15px var(--mono);letter-spacing:0;white-space:nowrap;direction:ltr;unicode-bidi:isolate;vertical-align:1px}
+.sk-warn{display:flex;gap:9px;margin:2px 0 10px;font:400 13px/19px var(--sans)} .sk-karte .sk-warn svg.sk-i{width:18px;height:18px}
+
+.sk-mehr{flex:none;display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:28px;padding:4px 8px;border-radius:8px;background:var(--sk-feld)!important;font:500 13px/19px var(--sans)!important;color:var(--tinte)} .sk-mehr:hover,.sk-mehr.sk-drauf{background:var(--taste)!important} .sk-karte .sk-mehr svg.sk-i{width:14px;height:14px} .sk-mehr.sk-hoch svg.sk-i{rotate:180deg} .sk-karte .sk-mehr{margin-top:4px;text-align:center}
+
+.sk-n{padding:13px 0 12px;border-top:1px solid var(--haar)} .sk-n:first-child{border-top:0;padding-top:2px} .sk-n>div{display:flex;align-items:center;gap:8px;min-height:28px} .sk-n b{min-width:0;font-weight:500;overflow-wrap:anywhere} .sk-n small{flex:none;font:400 13px/20px var(--sans);color:var(--matt)} .sk-n .sk-x,.sk-n .sk-ok{margin-left:auto} .sk-n p{margin:2px 26px 0 0;font:400 15px/22px var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext}
+.sk-c{display:grid;grid-template-columns:18px 1fr auto 28px;column-gap:8px;align-items:start;padding:8px 0;border-top:1px solid var(--haar)} .sk-c:first-child{border-top:0;padding-top:2px} .sk-c>i{font:500 13px/21px var(--sans);color:var(--matt)} .sk-c code{font:400 13.5px/21px var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate;tab-size:4} .sk-c small{grid-column:2;font:400 13px/18px var(--sans);color:var(--matt);overflow-wrap:anywhere} .sk-c .sk-bleibt-wort{grid-column:3;grid-row:1;font:400 13px/21px var(--sans)} .sk-c .sk-x{grid-row:1/3;grid-column:4}
+.sk-karte .sk-ok{color:var(--mint)} .sk-c>i svg.sk-ok{width:18px;height:18px;margin-top:1px}
+
+/* == Der Fuss: gefragt, gehört, unterwegs ================================================================================== */
+.sk-fuss{flex:none} .sk-knoepfe{display:flex;gap:10px;margin-top:16px}
+.sk-knoepfe button{display:flex;align-items:center;justify-content:center;gap:10px;flex:1;min-height:46px;padding:8px 13px;border-radius:12px;background:var(--taste);font:500 15px/20px var(--sans);text-align:center} .sk-knoepfe .sk-ja{flex:1.6;background:var(--gelb);color:var(--auf-gelb)} .sk-knoepfe small{flex:none;font:500 12.5px/18px var(--sans);opacity:.85}
+.sk-schmal .sk-knoepfe small{display:none}
+.sk-knoepfe button:is(:hover,.sk-drauf){filter:brightness(1.07)} .sk-knoepfe button:active{scale:.985} .sk-knoepfe button[aria-disabled="true"]{background:var(--taste);color:var(--matt);cursor:default;filter:none}
+.sk-sag{margin-top:12px;font:400 13px/19px var(--sans);color:var(--matt)} .sk-sag b{font-weight:500;color:var(--tinte)}
+.sk-hinweis{margin-top:14px;padding:9px 14px;border-radius:12px;background:var(--sk-feld);font:400 13.5px/20px var(--sans);overflow-wrap:anywhere}
+.sk-gehoert{display:flex;align-items:center;gap:11px;min-height:46px;margin-top:16px;padding:10px 14px;border-radius:12px;background:var(--sk-feld);font:500 15.5px/21px var(--sans);overflow-wrap:anywhere} .sk-karte .sk-gehoert svg.sk-i{color:var(--mint)} .sk-gehoert>span{min-width:0}
+
+/* == Danach: eine kurze Zeile ================================================================================================ */
+.sk-pille{display:flex;align-items:center;gap:12px;box-sizing:border-box;width:max-content;max-width:100%;min-height:48px;padding:6px 16px 6px 14px;border-radius:15px;background:var(--grund-hoch);color:var(--tinte);box-shadow:var(--schatten);font:400 15px/20px var(--sans);opacity:0;visibility:hidden;translate:10px 0;transition:opacity 140ms var(--weich),translate 140ms var(--weich),visibility 0s linear 140ms}
+.sk-pille.sk-rechts{translate:-10px 0} .sk-pille:is(.sk-oben,.sk-unten){translate:0 8px} .sk-pille.sk-da{opacity:1;visibility:visible;translate:0 0;pointer-events:auto;transition:opacity 180ms var(--weich),translate 240ms var(--weich),visibility 0s}
+.sk-pille>svg.sk-i{color:var(--mint)} .sk-pille.sk-teil>svg.sk-i{color:inherit} .sk-pille>span{min-width:0;overflow-wrap:anywhere} .sk-pille small{display:block;font:400 13px/18px var(--sans);color:var(--matt)} .sk-pille:has(button){padding-right:6px}
+.sk-pille button{flex:none;display:flex;align-items:center;gap:7px;min-height:36px;margin-left:6px;padding:8px 13px;border-radius:11px;background:var(--taste);font:500 14px/20px var(--sans)} .sk-pille button:is(:hover,.sk-drauf){filter:brightness(1.1)} .sk-pille button svg.sk-i{width:17px;height:17px} .sk-pille button[aria-disabled="true"]{color:var(--matt);cursor:default}
+
+/* == In der Luft ============================================================================================================= */
+.sk-luft{position:fixed;inset:0;z-index:5;overflow:hidden;pointer-events:none} .sk-flug{position:absolute;left:0;top:0;will-change:transform,opacity}
+
+@media (prefers-reduced-motion:reduce){.sk-platz,.sk-karte svg.sk-i{transition:none!important} .sk-karte{scale:1;transition:opacity 160ms linear,visibility 0s linear 160ms} .sk-pille,.sk-pille:is(.sk-rechts,.sk-oben,.sk-unten){translate:0 0;transition:opacity 160ms linear,visibility 0s linear 160ms} :is(.sk-karte,.sk-pille).sk-da{transition:opacity 160ms linear,visibility 0s} .sk-knoepfe button:active{scale:1}}

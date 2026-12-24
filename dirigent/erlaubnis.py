@@ -148,6 +148,7 @@ class Plan:
 
 class Erlaubnis:
     """Das Ja zu einem Plan, für genau einen Lauf."""
+    titel = ""  # wie der Ablauf heisst: In der App stünde sonst nur "Ja" unter "Zuletzt"
 
     def __init__(self, regeln: tuple[Regel, ...], stopp, uhr=time.monotonic, jetzt=time.time):
         self.regeln, self.stopp, self.uhr = tuple(regeln), stopp, uhr

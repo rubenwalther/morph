@@ -33,6 +33,7 @@ import json
 import math
 import os
 import queue
+import re
 import secrets
 import shutil
 import subprocess
@@ -51,6 +52,7 @@ from .texte import T, grundsprache
 from .mcp_dienst import McpDienst, nichts
 from .protokoll import stelle
 from .satzstrom import ohne_denken
+from .werkzeuge import SELBST_GEPRUEFT
 
 ZEITGRENZE_S = 300  # bei gründlichem Denken doppelt so lang; Wartezeit auf die Karte des Nutzers und den Schwarm zählt nicht mit
 MAL = {"high": 2, "xhigh": 3, "max": 4}
@@ -92,18 +94,23 @@ def befehl(claude: list[str], modell: str, systemdatei: Path, mcpdatei: Path, gr
             *(STROM if strom else ()), *((TEILE,) if teile else ())]
 
 
-def nachricht(text: str, bild: bytes | None = None) -> str:
+def nachricht(text: str, bild: bytes | None = None, vorne: str = "", ttl: str = "1h") -> str:
     """Der Auftrag für einen vorgewärmten Claude Code: genau eine JSON-Zeile mit Zeilenende ("exactly one StdinMessage per
     line", Claude Code 2.1.353). Die Form {"type": "user", "message": {"role": "user", "content": [...]}} ist die des Agent SDK
     und der Doku zu Headless (aus der Erinnerung, hier nicht nachgelesen). Stimmt sie nicht, kommt keine Quittung, und der
     Auftrag läuft kalt wie früher.
     bild (seit 21.12.): das erste Bildschirmfoto als JPEG, vor dem Text, als image-Block in der Form der Anthropic Messages API
     ({"type": "image", "source": {"type": "base64", ...}}). UNGEPRÜFT mit echtem Claude Code: ob er den Block annimmt und das
-    Bild unverkleinert weitergibt (sonst stimmen Klicks nicht). Nimmt er ihn nicht an, läuft es ab dann ohne Bild (ohne_bild)."""
+    Bild unverkleinert weitergibt (sonst stimmen Klicks nicht). Nimmt er ihn nicht an, läuft es ab dann ohne Bild (ohne_bild).
+    vorne (23.12.): der ganze Ordner (ordner.py), noch vor dem Bild und mit eigener Marke für den Zwischenspeicher: Alles bis dorthin ist bei der nächsten Frage gleich und muss nicht nochmals
+    gelesen werden. Unter Linux mit Claude Code 2.1.353 gegen eine nachgebaute API nachgesehen: Er reicht die Marke unverändert weiter, setzt selbst drei (vier sind erlaubt), und auf dem Abo gelten
+    seine eine Stunde. Darum ttl "1h": Eine kürzere vor einer längeren lehnt die API ab. Geht es schief, siehe AboHirn._ohne_ordner."""
     inhalt = [{"type": "text", "text": text}]
     if bild:
         inhalt.insert(0, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                       "data": base64.b64encode(bild).decode()}})
+    if vorne:
+        inhalt.insert(0, {"type": "text", "text": vorne, "cache_control": {"type": "ephemeral", **({"ttl": ttl} if ttl != "5m" else {})}})
     return json.dumps({"type": "user", "message": {"role": "user", "content": inhalt}}, ensure_ascii=False) + "\n"
 
 
@@ -386,13 +393,15 @@ class Antwort:
         """Steht dieser Aufruf in der laufenden Antwort? Unter der Sperre gerufen."""
         return ruf is not None and self._neu.wait_for(lambda: any(k == ruf for k, _ in self.rufe), KENNT_S)
 
-    def schluss(self, ruf: str | None, name: str, eingabe: dict, gut: bool) -> str | None:
-        """Ein Aufruf ist ausgeführt. Der Schlusssatz, wenn damit alles getan und gesagt ist, sonst None. Dieselbe Regel wie auf dem API-Weg."""
+    def schluss(self, ruf: str | None, name: str, eingabe: dict, gut: bool, vom_programm: str = "") -> str | None:
+        """Ein Aufruf ist ausgeführt. Der Schlusssatz, wenn damit alles getan und gesagt ist, sonst None. Dieselbe Regel wie auf dem API-Weg.
+        vom_programm: Mit diesem Satz sagt das Programm selbst, was geschah (Werkzeug dateien), oder OK, wenn es nachsah und es geklappt hat (SELBST_GEPRUEFT)."""
         with self._neu:
             if ruf is None:
                 return None
+            gut = gut and (name not in SELBST_GEPRUEFT or bool(vom_programm))  # das Programm sah selbst nach, ob es klappte
             self.getan[ruf] = (name, eingabe, gut)
-            if not gut or not (name == "erklaere" or name in (*SCHLIESST, "fuehre") and any(e.get("fertig") is True for _, e, _ in self.getan.values())):
+            if not gut or not (name == "erklaere" or name in (*SCHLIESST, *SELBST_GEPRUEFT, "fuehre", "dateien") and any(e.get("fertig") is True for _, e, _ in self.getan.values())):
                 return None
             if not self._kennt(ruf) or not self._neu.wait_for(lambda: self.zu or self.rufe[-1:] != [(ruf, name)], SCHLUSS_WARTE_S):
                 return None
@@ -405,6 +414,10 @@ class Antwort:
             return str(eingabe.get("frage") or "").strip() or None  # der Lehrer schliesst mit seiner Frage
         if len(alle) == 1 and name == "fuehre":
             return str(eingabe.get("satz") or "").strip() or satz or None
+        if name == "dateien":
+            return vom_programm or None if eingabe.get("fertig") is True and all(n == "dateien" for n, _, _ in alle) else None
+        if name in SELBST_GEPRUEFT:
+            return (satz or vom_programm) if eingabe.get("fertig") is True and all(n in SELBST_GEPRUEFT for n, _, _ in alle) else None
         fertig = [e.get("fertig") for _, e, _ in alle]
         return satz if satz and all(n in SCHLIESST for n, _, _ in alle) and True in fertig and False not in fertig else None
 
@@ -465,7 +478,7 @@ class Lauf:
             satz = ohne_denken(" ".join(t for t in texte if t))
             if satz:
                 self.texte.append(satz)
-                if rufe and not (self.strom is not None and self.strom.spricht_davon):  # Zwischenstand vor einer Aktion in die Blase; hört man ihn, steht er schon da
+                if rufe and not (self.strom is not None and self.strom.an):  # sonst entscheidet der Strom, was davon ihm gilt (satzstrom.py)
                     self.melde(satz)
         elif e.get("type") == "result":
             self.ende = e
@@ -486,7 +499,9 @@ class Lauf:
         if t.get("type") == "message_start":
             self.strom.nachricht()
         elif t.get("type") == "content_block_start" and (t.get("content_block") or {}).get("type") == "tool_use":
-            self.strom.aktion()
+            self.strom.aktion(str(t["content_block"].get("name") or "").rpartition("__")[2])
+        elif t.get("type") == "message_stop":
+            self.strom.zu()
         elif t.get("type") == "content_block_start":
             self.strom.stueck(" ")  # zwei Textblöcke sind zwei Sätze
         elif t.get("type") == "content_block_delta" and (t.get("delta") or {}).get("type") == "text_delta":
@@ -528,6 +543,7 @@ class AboHirn:
         self._voraus: voraus.Versuch | None = None
         self._warm_sperre = threading.Lock()  # für alle drei
         self._bild_sperre = threading.Lock()  # nie zwei Aufnahmen zugleich: Kommt der Satz, während das Bild fürs Vorausdenken entsteht, nimmt der Auftrag dieses
+        self._ordner_ttl = "1h"  # wie lange der ganze Ordner im Zwischenspeicher bleibt (nachricht); "": Diese Fassung nimmt ihn so nicht, dann sucht Claude darin
         self._zu = False  # beendet: nichts mehr starten
         self.systemdatei = self.daten / "system.txt"
         self.anweisung_schreiben()
@@ -571,6 +587,26 @@ class AboHirn:
         if text is not None and (sorgfalt := sorgfalt_fuer(self.werkzeuge)):
             teile.append(sorgfalt)
         return teile
+
+    # -- der ganze Ordner vor der Nachricht (ordner.py) -------------------------------------------------------------------
+    def _vorne(self, voraus: bool = False) -> str:
+        """Nur für einen vorgewärmten: Der andere bekommt seinen Auftrag als blossen Text, da gäbe es keinen Zwischenspeicher."""
+        if not self._ordner_ttl or self.sitzung is not None or (hole := getattr(self.werkzeuge, "ordner_vorne", None)) is None:
+            self._ohne_vorne()
+            return ""
+        return hole(voraus=voraus)
+
+    def _ohne_vorne(self) -> None:
+        getattr(self.werkzeuge, "ordner_ohne", lambda: None)()
+
+    def _ohne_ordner(self, grund: str) -> bool:
+        """Lehnte die API die Nachricht wegen des Ordners ab? Zuerst liegt es an der Dauer (ausserhalb des Abos gelten fünf Minuten), dann geht es eben nicht."""
+        marke = re.search(r"cache_control|\bttl\b", grund, re.I)
+        if not self._ordner_ttl or not (marke or re.search(r"prompt is too long|too[ _]large|exceeds the maximum", grund, re.I)):
+            return False
+        self._ordner_ttl = "5m" if self._ordner_ttl == "1h" and marke else ""
+        self.protokoll.schreibe("zusatz_weg", name="ordner", grund=grund[:200])
+        return True
 
     def verbinde(self, sitzung) -> None:
         """Ab jetzt mit dem Verlauf dieses Chats antworten; None: wieder ohne."""
@@ -718,9 +754,10 @@ class AboHirn:
                 v.bild = self.werkzeuge.voraus_bild() if self._voraus is v else None  # der Satz war schneller
             if v.bild is None:
                 raise OSError("kein Bild")
+            v.vorne = self._vorne(voraus=True)  # ging es zuletzt um den Ordner, liest Claude ihn schon, während der Nutzer noch spricht
             v.teile = self._teile(None, abbild=v.bild["abbild"], davor=v.bild)
             bitte = voraus.BITTE.format(code=getattr(self.werkzeuge, "zuruf_code", ""))
-            if not v.p.schreibe(stelle_um(v.p, v.stufe) + nachricht("\n".join([*v.teile, bitte]), v.bild["jpeg"])):
+            if not v.p.schreibe(stelle_um(v.p, v.stufe) + nachricht("\n".join([*v.teile, bitte]), v.bild["jpeg"], v.vorne, self._ordner_ttl)):
                 raise OSError("Claude Code nimmt nichts an")
             v.gesendet = self.uhr()
         except Exception as e:
@@ -756,7 +793,7 @@ class AboHirn:
         self.protokoll.schreibe("voraus", ergebnis="verworfen", grund=grund, **v.zeiten(self.uhr()))
         return _beende_nebenher(v.p)
 
-    def _nimm_versuch(self, claude: list[str], stufe: str | None, markierung=None):
+    def _nimm_versuch(self, claude: list[str], stufe: str | None, markierung=None, vorne: str = ""):
         """Der Satz ist da: der Versuch, wenn er an der Schranke wartet und noch passt, sonst None (dann läuft es wie ohne ihn)."""
         with self._warm_sperre:
             v, self._voraus = self._voraus, None
@@ -764,7 +801,8 @@ class AboHirn:
             return None
         dauer = getattr(self.werkzeuge, "dauer", None)
         grund = ("Markierung" if markierung is not None else "langer Auftrag" if dauer is not None and dauer.laeuft else "veraltet" if v.p.schluessel != self._schluessel(claude, v.stufe) else
-                 "andere Denkstufe" if not self._stufe_reicht(v, stufe) else "kaum begonnen" if v.gesendet is None else "")
+                 "andere Denkstufe" if not self._stufe_reicht(v, stufe) else "kaum begonnen" if v.gesendet is None else
+                 "der Ordner fehlt" if vorne and v.vorne != vorne else "der Ordner gehört nicht dazu" if v.vorne and not vorne else "")  # nie bekommt ein anderer Auftrag seine Unterlagen zu sehen
         warte_s = 0.0
         while not grund:
             v.lies(warte_s)
@@ -926,7 +964,8 @@ class AboHirn:
             return ende("fehler", "Claude Code ist auf diesem PC nicht installiert.")
         self._dienst_bereit()
         schluessel = self._schluessel(claude, gruendlichkeit)
-        v = None if kalt else self._nimm_versuch(claude, gruendlichkeit, markierung)
+        vorne = "" if kalt else self._vorne()
+        v = None if kalt else self._nimm_versuch(claude, gruendlichkeit, markierung, vorne)
         if v is not None and not self._gib_satz(v, text, lauf):
             v = None
         p = v.p if v is not None else None if kalt else self._nimm_warm(schluessel)
@@ -939,7 +978,7 @@ class AboHirn:
             if not self.ohne_bild and self.k["gehirn"].get("vorab_bild", True):
                 bild = self._erstes_bild()  # spart die erste Runde, in der Claude sonst screenshot ruft
             info["mit_bild"] = bild is not None
-            eingabe = nachricht(self._prompt(text, markierung, self.werkzeuge.abbild if bild else None), bild)
+            eingabe = nachricht(self._prompt(text, markierung, self.werkzeuge.abbild if bild else None), bild, vorne, self._ordner_ttl)
             davor, umgestellt = getattr(p, "stufe", None), stelle_um(p, gruendlichkeit)
             eingabe = umgestellt + eingabe
         else:
@@ -947,6 +986,8 @@ class AboHirn:
                 p = self._starte(claude, gruendlichkeit, strom=False)
             except OSError as e:
                 return ende("fehler", f"Claude Code liess sich nicht starten ({type(e).__name__}).")
+            self._ohne_vorne()
+            vorne = ""
             eingabe = self._prompt(text, markierung)
         # War einer in Reserve, lädt schon während der Arbeit der nächste: Dann findet auch ein Satz gleich danach wieder zwei vor (jeder fünfte kam im
         # Protokoll weniger als 10 s nach dem letzten Auftrag, und bis beide nacheinander geladen sind, dauert es am PC rund 5 s)
@@ -1010,6 +1051,11 @@ class AboHirn:
             return ende("fehler", "Claude Code hat meine Werkzeuge nicht erreicht, darum habe ich nichts getan. Bitte den "
                                   "Auftrag nochmals geben.")
         r = lauf.ende
+        if vorne:
+            u = (r or {}).get("usage") or {}
+            info["ordner_zeichen"], info["cache_lesen"], info["cache_schreiben"] = len(vorne), u.get("cache_read_input_tokens"), u.get("cache_creation_input_tokens")
+            if lauf.werkzeuge == 0 and r is not None and (r.get("is_error") or r.get("subtype") != "success") and self._ohne_ordner(str(r.get("result") or "") + str(r.get("errors") or "")):
+                raise _Nochmals("ohne Ordner")
         if r is not None and bild is not None and lauf.werkzeuge == 0 and (r.get("is_error") or r.get("subtype") != "success") \
                 and "image" in str(r.get("result") or "").lower():
             self.ohne_bild = True  # Claude Code oder die Schnittstelle lehnt das Bild ab: ab jetzt ohne, diesmal kalt nochmals
@@ -1039,7 +1085,7 @@ class AboHirn:
         if "max_turns" in str(r.get("subtype")):
             return ende("grenze", "Ich habe aufgehört, weil Claude Code zu viele Schritte gebraucht hat.")
         if any(w in str(r.get("result")).lower() for w in ("limit", "usage")):
-            return ende("fehler", "Das Abo-Kontingent ist gerade aufgebraucht. Warten Sie, oder sagen Sie «Schalte auf API», das kostet Guthaben.")
+            return ende("fehler", "Das Abo-Kontingent ist gerade aufgebraucht.")
         grund = str(r.get("result") or r.get("subtype") or "").strip()
         if any(w in grund.lower() for w in ("login", "log in", "api key", "authenticat")):
             return ende("fehler", "Claude Code ist mit diesem Konto nicht angemeldet: " + grund[:120])
@@ -1070,7 +1116,7 @@ class AboHirn:
     def _schluss(self, p, lauf: Lauf, ruf: str | None, name: str, eingabe: dict, ergebnis: dict) -> None:
         """Vom Werkzeug-Dienst, nach jedem Aufruf und bevor Claude Code sein Ergebnis bekommt. Ist alles gesagt und gezeichnet, endet der Auftrag hier: Sonst
         fragte Claude Code nochmals bei Claude an, nur um dasselbe zu hören (am PC im Median 2.2 s je Zeichnung), und so lange bliebe der Satz stumm."""
-        satz = lauf.antwort.schluss(ruf, name, eingabe, not ergebnis["isError"])
+        satz = lauf.antwort.schluss(ruf, name, eingabe, not ergebnis["isError"], self.werkzeuge.dateien.schluss if name == "dateien" else "OK" if self.werkzeuge.steht else "")
         zuruf = any(f"[Zuruf {self.werkzeuge.zuruf_code}]" in str(b.get("text")) for b in ergebnis["content"])  # was er dazu rief, muss Claude noch lesen
         if satz is None or zuruf or self.werkzeuge.stopp.is_set():
             return

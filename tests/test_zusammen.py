@@ -335,7 +335,7 @@ def test_verdorbene_gruppe_reisst_nichts_mit(tmp_path):
 
 
 def test_von_weitem_ein_name_von_nahem_alle():
-    assert "nur: t.t.gruppe && !f.zerlegt ? 'nah' : ''" in JS and "(n.nur === 'nah' ? tiefe : n.nur ? 1 - tiefe : 1)" in JS and "q.nur !== 'fern'" in JS
+    assert "nur: gruppe3(t) && !f.zerlegt ? 'nah' : ''" in JS and "(n.nur === 'nah' ? tiefe : n.nur ? 1 - tiefe : 1)" in JS and "q.nur !== 'fern'" in JS
 
 
 @mit_node

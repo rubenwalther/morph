@@ -15,11 +15,13 @@ from dataclasses import dataclass
 
 from .erlaubnis import empfaenger
 from .pfoertner import (CHAT_FELD, CHAT_PROGRAMME, CHAT_TITEL, CTRL, EINRICHTEN, ENTER, LOESCHEN, MAIL, MAIL_TITEL, SELBST_GENUEGT, Entscheid, Lage, Regeln, _nachrichtenfeld, glatt,
-                        hat_wort, schritte)
+                        hat_wort, schritte, unter_leuten)
 from .weiche import fragt, norm
 
 KI_PROGRAMME = frozenset({"claude.exe", "chatgpt.exe"})
 KI_SEITEN = frozenset({"claude", "chatgpt", "gemini", "google gemini", "copilot", "microsoft copilot"})
+OHNE_NOTE = {"leetcode": ("leetcode.com", "www.leetcode.com", "leetcode.cn"), "neetcode": ("neetcode.io", "www.neetcode.io")}  # Übungsseiten, auf denen er abgeben darf, so oft er will, und ihre Adressen. Nie Code Expert: Dort zählt es für die Note
+KI_ADRESSEN = frozenset({"claude.ai", "chatgpt.com", "chat.openai.com", "gemini.google.com", "copilot.microsoft.com"})
 BROWSERNAMEN = frozenset({"google chrome", "brave", "microsoft edge", "mozilla firefox", "opera", "vivaldi", "arc", "persönlich", "personal"})
 
 _TRENNER = re.compile(r"[,;:.!\n]+|\s(?:und|dann|danach|anschliessend|and|then)\s", re.I)
@@ -39,7 +41,7 @@ _KNOPF_REST = re.compile(r"(?:\s+(?:knopf|button|taste|key|link|oben|unten|recht
 # So viel mehr darf auf dem Knopf stehen, als er sagte: Es ändert nichts daran, was er tut ("Commit changes", "Nachricht senden"), anders als "Commit and push"
 _ZUSATZ = frozenset("nachricht message mail email e kommentar comment antwort änderungen änderung changes change jetzt now timer stoppuhr prompt formular form".split())
 _ES = (r"(?:\s+(?:das|es|s|ihn|sie|dies|die|den|dem|der|diese|diesen|dieses|meine|meinen|alles|it|this|that|the|my|bitte|mal|jetzt|gleich|so|nun|now|please|nachricht|message|mail|email|e|"
-       r"antwort|reply|kommentar|comment|änderung|änderungen|change|changes|formular|form|beitrag|post|prompt|text|frage|datei|file|bild|picture|dokument|document))*")
+       r"antwort|reply|kommentar|comment|änderung|änderungen|change|changes|formular|form|beitrag|post|prompt|text|frage|datei|file|bild|picture|dokument|document|du|selber|selbst|doch|einfach|yourself))*")
 _AB = r"(?:\s+(?:ab|los|raus|weg|off))?"
 _SENDEN = rf"(?:schick(?:e|s)?|sende?|send){_ES}{_AB}|(?:das\s+|es\s+|die\s+\w+\s+)?(?:abschicken|absenden|senden)"
 _BEFEHL = {  # Wort im Knopf -> was der Nutzer sagt, wenn er genau das will. Löschen, Installieren, Kündigen und Bewerben fehlen: Dort muss er den Knopf nennen oder zustimmen
@@ -86,20 +88,52 @@ class Stueck:
 
 
 def an_ki(lage: Lage) -> bool:
-    """Geht es an Claude, ChatGPT oder Gemini statt an einen Menschen? Im Browser nach dem Namen der Seite am Schluss des Titels."""
+    """Geht es sicher an Claude, ChatGPT oder Gemini statt an einen Menschen? Im Browser zählt die Adresse, die Windows dort liest: So wie im Titel kann sich auch ein Server in Discord oder ein Forum nennen."""
+    return lage.prozess.lower() in KI_PROGRAMME or lage.adresse in KI_ADRESSEN and nennt_sich_ki(lage)
+
+
+def nennt_sich_ki(lage: Lage) -> bool:
+    """Sieht es im Browser so aus, nach dem Namen der Seite am Schluss des Titels?"""
     p = lage.prozess.lower()
-    if p in KI_PROGRAMME:
-        return True
-    if p in CHAT_PROGRAMME or p in MAIL or p.endswith("webview2.exe"):
+    if p in KI_PROGRAMME or p in CHAT_PROGRAMME or p in MAIL or p.endswith("webview2.exe"):
         return False
+    return seite(lage) in KI_SEITEN
+
+
+def seite(lage: Lage) -> str:
+    """Der Name der Seite am Schluss des Titels, ohne den des Browsers: "Two Sum - LeetCode - Brave" gibt "leetcode"."""
     teile = [t for t in re.split(r"\s[-\u2013\u2014|\u00b7]\s", glatt(lage.titel)) if t not in BROWSERNAMEN]
-    return bool(teile) and teile[-1] in KI_SEITEN
+    return teile[-1] if teile else ""
 
 
-def an_menschen(lage: Lage, stuecke, regeln: Regeln) -> bool:
-    """Steht dort, wo Morph geschrieben hat, sicher oder wahrscheinlich eine Nachricht an jemanden?"""
+def will(satz: str, muster: re.Pattern) -> bool:
+    """Verlangt er das in einem klaren Befehl, also ohne "nicht", "wenn" oder "zeig mir zuerst"?"""
+    return any(muster.search(t) for t in _befehle(satz))
+
+
+_SUCHT = re.compile(r"\b(?:such\w*|find\w*|google\w*|search\w*|look\s+(?:for|up)|schlag\w*)\b")
+SUCHWOERTER_MAX = 8
+
+
+def gesucht(satz: str, stuecke) -> bool:
+    """Sind es nur Suchwörter? "Such auf Reddit nach Wärmepumpen": Sein ganzer Satz ist eine Suche, und was Morph tippte, ist kurz und kein Satz an jemanden. "Such Lea und gratulier ihr" ist mehr."""
+    from .machselber import _SATZ
+    s, neue = norm(satz or ""), [x for x in stuecke if not x.alt]
+    return bool(neue) and bool(_SUCHT.search(s)) and not re.search(rf"\b{_SCHREIBT}\b|\b(?:und|dann|danach|and|then)\b", s) and \
+        not any(x.fremd or len(x.text.split()) > SUCHWOERTER_MAX or _SATZ.search(x.text) for x in neue)
+
+
+def _kommentar(titel: str, stuecke) -> bool:
+    """Auf YouTube sucht man meistens; steht dort ein Satz, ist es wohl ein Kommentar."""
+    from .machselber import _SATZ
+    return re.search(r"(?:^| - )youtube(?= - |$)", titel) is not None and any(_SATZ.search(x.text) for x in stuecke if not x.alt)
+
+
+def an_menschen(lage: Lage, stuecke, regeln: Regeln, satz: str = "") -> bool:
+    """Steht dort, wo Morph geschrieben hat, sicher oder wahrscheinlich eine Nachricht an jemanden? satz: der Auftrag, wie der Nutzer ihn sagte."""
     p, titel = lage.prozess.lower(), glatt(lage.titel)
     return not an_ki(lage) and (p in CHAT_PROGRAMME or p in MAIL or bool(CHAT_TITEL.search(titel) or MAIL_TITEL.search(titel)) or
+                                unter_leuten(lage, regeln) and not gesucht(satz, stuecke) or p in regeln.browser and _kommentar(titel, stuecke) or
                                 any(_nachrichtenfeld(Lage(p, "", s.name, "edit"), regeln) and not CHAT_FELD.search(glatt(s.name)) for s in stuecke))
 
 
@@ -133,6 +167,11 @@ def _befehle(satz: str, stuecke=()) -> list[str]:
 def _beschriftung(name: str) -> list[str]:
     """Die Wörter auf dem Knopf, ohne das Tastenkürzel dahinter ("Senden (Strg+Enter)")."""
     return _worte(re.sub(r"\((?:strg|ctrl|alt|umschalt|shift|cmd|\u2318)[^)]*\)", "", glatt(name)))
+
+
+def nur_dieses_wort(lage: Lage, wort: str) -> bool:
+    """Steht auf dem Knopf, im Namen und in der Aufschrift, nichts als dieses Wort und was nichts daran ändert ("Commit changes", nie "Commit and push")?"""
+    return bool(lage.element.strip()) and all(set(_worte(wort)) <= set(w) and set(w) - set(_worte(wort)) <= _ZUSATZ for w in (_beschriftung(lage.element), _beschriftung(lage.sichtbar)) if w)
 
 
 def _knopf_genannt(teile: list[str], name: str, wort: str) -> bool:

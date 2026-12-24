@@ -4,7 +4,7 @@
 schon etwas anderes heisst ("Weiter", "Zurück", "Pause", "Schneller", "Grösser"), steht hier nie. Im Zweifel antwortet Claude: tu() gibt dann False.
 
 Jeder Handgriff geht durch dasselbe Tor wie einer von Claude (werkzeuge.fuehre_aus: Pförtner, gesperrte Fenster, Notstopp, Maus des Nutzers). Er sieht aber
-vorher nach, ob der Pförtner ihn ohne Frage erlaubt: Aus einem kurzen Satz entsteht nie eine Karte. Nichts hier schliesst, löscht oder schickt etwas ab.
+vorher nach, ob der Pförtner ihn ohne Frage erlaubt: Aus einem kurzen Satz entsteht nie eine Karte. Nichts hier schliesst, löscht oder schickt etwas ab. Anrufe stehen in anruf.py.
 Tasten für Tabs und Seiten gehen nur an einen Browser, der gerade vorn ist.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ import datetime as dt
 import re
 import time
 
+from . import anruf
 from .pfoertner import ERLAUBT, gesperrt, pruefe
 from .protokoll import fuers_protokoll
 from .texte import T, programmname
@@ -90,18 +91,33 @@ def befehl(t: str, kennt_ziel=lambda name: False) -> tuple[str, ...] | None:
     for muster in ZU:
         if (m := muster.match(t)) and m["name"] not in ORTE and not re.search(r"\b(?:und|and)\b", m["name"]) and kennt_ziel(m["name"]):
             return "zu", m["name"]
-    return None
+    return anruf.befehl(t)
 
 
 def gilt(d, b, text: str, direkt: bool):
     """Vom Hauptprogramm, wenn der Satz da ist. Sonst ist es ein gewöhnlicher Satz: während er arbeitet (Claude bekommt ihn als Zuruf), als Antwort auf seine Frage,
     wenn ihn im Modus "immer" auch der Fernseher gesagt haben kann, oder wenn die Tafel gemeint sein könnte."""
+    if b.art == "frei" and direkt and not d.beschaeftigt() and _zurueckholen(d, text):
+        return type(b)("sofort", text, ("rueckgaengig",))
     if b.art != "sofort":
         return b
     fragt = d.alltag.erwartet_antwort() or getattr(d.alltag, "_frage_kommt", False)  # auch, solange seine Frage noch zu hören ist
     if not direkt or fragt or d.beschaeftigt() and not (b.teile[0] in NEBENHER and d.redet_nur()) or (b.teile[-1] == "bloss" and (d.werkzeuge.tafel_steht() or d.werkzeuge.modell_da())):
         return type(b)("frei", text)
     return b
+
+
+def _zurueckholen(d, text: str) -> bool:
+    """"Mach das rückgängig", und das Letzte war ein Aufräumen von Morph (dateien.py): Dafür braucht es kein Claude. Meint er vielleicht etwas anderes, sieht Claude nach."""
+    from .weiche import ohne_weckwort
+    dateien = getattr(getattr(d, "werkzeuge", None), "dateien", None)
+    return dateien is not None and not (d.alltag.erwartet_antwort() or getattr(d.alltag, "_frage_kommt", False)) and dateien.meint_zurueck(ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text)
+
+
+def _rueckgaengig(d) -> bool:
+    _handle(d, "dateien", {"zurueck": True}, kasten=False)
+    d.antwort(d.werkzeuge.dateien.schlusssatz())
+    return True
 
 
 def tu(d, b) -> bool:
@@ -117,7 +133,7 @@ def tu(d, b) -> bool:
         d._eigenes_fenster_weg()
         if d.stopp.is_set():
             return True
-        ok = {"rollen": _rolle, "ganz": _ganz, "tab": _tab, "laut": _laut, "ton": _ton, "musik": _musik, "fenster": _fenster, "zu": _zu}[art](d, *wert)
+        ok = anruf.sofort(d, art, *wert) if art in ("anruf", "auflegen", "mikro") else {"rollen": _rolle, "ganz": _ganz, "tab": _tab, "laut": _laut, "ton": _ton, "musik": _musik, "fenster": _fenster, "zu": _zu, "rueckgaengig": _rueckgaengig}[art](d, *wert)
     except Gestoppt:
         d._zeig_nur(T("blase.gestoppt"))
         return True

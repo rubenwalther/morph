@@ -51,6 +51,12 @@ class Verzeichnis:
             return ("seite", self.seiten[nah[0]]) if nah[0] in self.seiten else ("app", self.eintraege[nah[0]])
         return None
 
+    def installiert(self, name: str) -> str:
+        """Das Ziel des Programms, das genau so heisst (auch in der anderen Sprache), sonst "". Anders als `finde` rät es nie: Danach richtet sich der Pförtner."""
+        k = schluessel(name)
+        namen = [k] + sorted(next((g for g in GRUPPEN if k in g), set()) - {k})
+        return next((self.eintraege[n] for n in namen if n in self.eintraege), "") or next((SYSTEM[n] for n in namen if n in SYSTEM), "")
+
     def aehnlich(self, name: str) -> list[str]:
         return difflib.get_close_matches(schluessel(name), list(self.eintraege) + list(self.seiten), n=5, cutoff=0.5)
 

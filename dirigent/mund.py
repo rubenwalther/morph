@@ -135,6 +135,27 @@ def piper_holen(name: str, ordner, melde=print):
 
 
 AUSREDEN_S = 45.0  # so lange lässt er den Nutzer höchstens ausreden, bevor er etwas sagt
+_BEIWERK = frozenset("es das sie ihn ab s bitte jetzt mal ja jo doch ok okay yes please now it that".split())
+
+
+def _verwandt(a: str, b: str) -> bool:
+    """Dasselbe Wort, auch gebeugt oder zusammengesetzt: "mach" und "mache", "schick" und "abschicken"."""
+    if a == b:
+        return True
+    kurz, lang = sorted((a, b), key=len)
+    return len(lang) - len(kurz) <= 2 and lang.startswith(kurz) or len(kurz) >= 4 and (kurz in lang or lang.startswith(kurz[:4]))
+
+
+def meine_worte(gehoert: str, gesagt: list[str], weckwoerter) -> bool:
+    """Könnte dieses Ja (ohne den Namen davor; leer: nur der Name) seine eigene Stimme sein? gesagt: was er dabei selbst laut sagte (Mund.worte_seit). Aus dem Lautsprecher
+    kommt nur, was er sagte: Dann fiele darin sein Name oder jedes Wort des Ja ("Ich mache es trotzdem"). Eines davon genügt, damit es nicht gilt."""
+    from .weiche import ab_weckwort, norm
+    if any(ab_weckwort(satz, weckwoerter) is not None for satz in gesagt):
+        return True
+    eigene, ja = norm(" ".join(gesagt)).split(), [w for w in norm(gehoert).split() if w not in _BEIWERK]
+    if gehoert.strip() and not ja:  # nur "Ja" oder "Okay": Es ist seine Stimme, wenn er eines dieser Wörter eben selbst sagte
+        return bool(set(norm(gehoert).split()) & set(eigene))
+    return bool(gehoert) and all(any(_verwandt(w, e) for e in eigene) for w in [w for w in ja if len(w) > 2] or ja)  # "do it anyway": "anyway" genügt
 
 
 class Mund:
@@ -153,6 +174,7 @@ class Mund:
         self.warte = lambda: False  # vom Hauptprogramm: Redet der Nutzer gerade mit ihm? Dann beginnt kein Satz
         self.wartet = False  # ein Satz ist bereit, aber der Nutzer redet noch
         self.gesagt: collections.deque = collections.deque(maxlen=4)  # (wann, Satz): was zuletzt zu hören war
+        self._klang = collections.deque(maxlen=60)
         self.beim_sprechen = lambda an: None  # das Hauptprogramm setzt hier den Zustand der Figur
         self._post: queue.Queue = queue.Queue()  # (Runde, Satz, was dabei dasteht, zeige, Sprache[, Stimme]), None: nur aufwachen
         self._runde = 0  # jede Unterbrechung beginnt eine neue: Was zu einer alten gehört, ist nie mehr zu hören
@@ -238,6 +260,13 @@ class Mund:
 
     def piper_vorladen(self) -> None:
         self._piper_laden()
+
+    gesprochen: list | None = None  # (wann, Satz): was er zuletzt laut sagte
+    _klang: collections.deque | tuple = ()  # [bis wann (None: noch zu hören), Satz]
+
+    def worte_seit(self, wann: float) -> list[str]:
+        """Was seit `wann` von ihm zu hören war, auch was da schon klang. Nur das kann in einer Aufnahme von da an seine eigene Stimme sein."""
+        return [satz for bis, satz in tuple(self._klang) if bis is None or bis >= wann]
 
     def sage(self, text: str, zeige=None, stimme: str = "") -> None:
         """zeige(satz): gerufen, sobald dieser Satz zu hören ist. stimme: nur für die Hörprobe, sonst die gewählte."""
@@ -341,6 +370,7 @@ class Mund:
 
     def _einer(self, runde: int, satz: str, zeig: str, zeige, sprache: str = "de", stimme: str = "") -> None:
         gezeigt, self._faden.sprache, self._faden.stimme = [], sprache, stimme
+        self.gesprochen = [*(self.gesprochen or [])[-7:], (time.monotonic(), satz)]  # damit er ein "Stopp" des Nutzers von seinen eigenen Worten unterscheidet
 
         def beginnt() -> None:
             if zeige is not None and not gezeigt and self._runde == runde:
@@ -379,6 +409,7 @@ class Mund:
         if self._runde != runde:
             return
         self.gesagt.append((time.monotonic(), satz))
+        self._klang.append(klang := [None, satz])
         try:
             if ton is not None:
                 try:
@@ -391,6 +422,7 @@ class Mund:
         except Exception as e:
             self._weg_fehlt(self._windows, e)
         finally:
+            klang[0] = time.monotonic()
             beginnt()  # keine Stimme geht: Der Text kommt trotzdem
 
     def _melde(self, an: bool) -> None:

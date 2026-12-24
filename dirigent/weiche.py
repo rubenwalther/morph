@@ -5,7 +5,9 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
-from . import schirme
+from . import namen, schirme
+from .machselber import frag_nicht_mehr, ich_selber, mach_selber
+from .ordnen import lagename, lageworte
 
 ABSCHICKEN = {"abschicken", "schick ab", "schick das ab", "schicks ab", "schick es ab", "ja abschicken",
               "ja perfekt schick das ab", "perfekt schick das ab", "ja schick das ab", "ja schick ab"}
@@ -82,7 +84,7 @@ ORDNER_AN = re.compile(_VORN + r"(?:(?:(?:mach|schalte?|turn\s+on|enable)\s+(?:d
                        r"|(?:nimm|nutze?|verwende|benutze?|arbeite|lerne?|lies)\s+(?:ab\s+jetzt\s+)?(?:nur\s+)?(?:noch\s+)?(?:mit\s+|aus\s+)?(?:den|dem)\s+ordner\s+(?P<b>.+?)(?:\s+ein)?"
                        r"|(?:use|learn|read|work\s+with)\s+(?:only\s+)?the\s+folder\s+(?P<c>.+?)|(?:nimm|nutze?|lerne?|lies|use|learn|read)\s+(?:nur\s+|only\s+)?(?P<d>diesen\s+ordner|this\s+folder)(?:\s+ein)?)\s*[.!?]*$", re.I)
 # Danach steht ein Satz, kein Ordnername
-KEIN_ORDNERNAME = re.compile(r",|^(?:structure|names|on|is|ist|finde)\b|\b(?:nicht|weiter)\b|\b(?:und|and)\s+(?:\w+\s+)?(?:verschieb|schick|benenn|kopier|lösch|zip|send|move|copy|delete|rename)\w*", re.I)
+KEIN_ORDNERNAME = re.compile(r",|^(?:structure|names|on|is|ist|finde)\b|^(?:wieder\s+)?weg$|\b(?:nicht|weiter)\b|\b(?:und|and)\s+(?:\w+\s+)?(?:verschieb|schick|benenn|kopier|lösch|zip|send|move|copy|delete|rename)\w*", re.I)
 KEIN_LERNEN = re.compile(r"^(?:hause|der|des|einer|eines|of)\b|\bmit\s+mir$|\bist\s+(?:online|neu)\b", re.I)
 _ABLAUF = r"(?:ablauf|workflow|work\s+flow)"
 ABLAUF_LERNEN = re.compile(_VORN + rf"(?:schau(?:\s+mir)?(?:\s+mal)?(?:\s+jetzt)?\s+zu|sieh\s+mir(?:\s+mal)?\s+zu|guck\s+mir(?:\s+mal)?\s+zu|watch\s+me|watch\s+what\s+i\s+do|nimm\s+(?:den\s+|einen\s+)?{_ABLAUF}\s+auf|lerne?\s+(?:mal\s+)?(?:den\s+|einen\s+neuen\s+|einen\s+|diesen\s+)?{_ABLAUF}|neuer\s+{_ABLAUF}|"
@@ -171,6 +173,9 @@ ZUHOEREN_AUS = re.compile(rf"^(?:(?:schalte?|mach|mache|deaktivier\w*|turn|switc
 # "Persistent-Modus an": jeder Auftrag läuft, bis er erledigt ist. Mit den Hörfehlern der Spracherkennung
 _PERSISTENT = r"(?:den\s+|the\s+)?(?:persist\w*|persisten\w*|persister\w*|persistence|hartnäckig\w*|dranbleib\w*|bleib\s+dran)\s?(?:modus|mode|modi|mod|mood|moods)"
 PERSISTENT = re.compile(rf"^(?:(?:(?P<da>deaktivier\w*|disable|stop\s+using|stop|end|beende)|aktivier\w*|enable|start)\s+|(?:mach|mache|schalt|schalte|stell|stelle|turn|switch)\s+(?:(?P<v>on|off|an|ein|aus)\s+)?)?{_PERSISTENT}(?:\s+(?:wieder\s+)?(?P<w>an|ein|aus|ab|on|off|einschalten|anschalten|ausschalten|aktivieren|deaktivieren|beenden))?$|^kein(?:en)?\s+(?P<d>{_PERSISTENT})\s+mehr$")
+# "Bleib immer dran, bis es erledigt ist": So heisst der Schalter im Fenster. Ohne "immer" gilt es nur diesem Auftrag (BLEIB_DRAN)
+IMMER_DRAN = re.compile(r"^(?:(?:bleib|bleibe|bleiben\s+sie)\s+(?:ab\s+(?:jetzt\s+)?)?immer\s+dran|immer\s+dranbleiben)(?:\s+bis\s+(?:es|alles|du)\s+(?:erledigt|fertig)\s+(?:ist|bist))?$|"
+                        r"^always\s+(?:keep\s+(?:at\s+it|going)|stay\s+on\s+it)(?:\s+until\s+(?:it|you|everything)\s?(?:s|re|is|are)\s+(?:done|finished))?$")
 # "Prüf dich": der Selbsttest (selbsttest.py). Nur, wenn er selbst gemeint ist: "Prüf das" und "Zeig mir den Prüfbericht" gehen an Claude
 _SELBSTTEST = r"(?:selbst\s?(?:test|check)|selbst\s?prüfung|self\s?(?:test|check))"
 PRUEF_DICH = re.compile(rf"^(?:(?:über)?(?:prüf|prüfe|prüft|prüfen)|teste?|checke?|kontrolliere?)\s+dich(?:\s+(?:selbst|selber|einmal|jetzt|ganz|komplett|durch))*$|^(?:check|test)\s+yourself(?:\s+now)?$|"
@@ -222,9 +227,39 @@ def aussehen(t: str) -> str | None:
     return "hell" if w.startswith(("hell", "weiss", "light", "bright", "white")) else "klassisch" if w.startswith(("klass", "alt", "bisher", "classic", "old")) else "dunkel"
 
 
+# "Mach dich grösser", "Grössere Schrift": wie gross die Figur und die Schrift sind ([buehne] figur, schrift). "Mach die Schrift grösser" kann auch das Dokument meinen, das
+# vorn steht: Das entscheidet Claude
+_ETWAS_G = r"(?:(?:noch|wieder|etwas|viel|ein\s+(?:bisschen|wenig|stück)|bisschen|a\s+(?:little\s+)?bit|a\s+little|a\s+lot|much|even)\s+)*"
+_GROSS = r"(?P<{0}>grösser|größer|groesser|bigger|larger|kleiner|smaller|riesig|huge|ganz\s+gross|gross|groß|big|large|klein|small|tiny|normal(?:\s+gross|\s+size)?)"
+FIGUR_GROSS = re.compile(rf"^(?:(?:mach|mache|make)\s+(?:dich|yourself|(?:die|the|deine|your)\s+(?:figur|figure))\s+(?:wieder\s+)?{_ETWAS_G}{_GROSS.format('a')}|(?:kannst|könntest)\s+du\s+dich\s+{_ETWAS_G}{_GROSS.format('b')}\s+machen|"
+                         rf"(?:werde?|get|be|sei)\s+{_ETWAS_G}{_GROSS.format('c')}|(?:die\s+)?figur\s+{_ETWAS_G}{_GROSS.format('d')}|(?:du\s+bist|you\s+are|you\s+re)\s+(?:mir\s+)?(?:viel\s+|etwas\s+|much\s+|way\s+)?(?:zu|too)\s+(?P<zu>klein|gross|groß|small|big|large)(?:\s+for\s+me)?)$")
+SCHRIFT_GROSS = re.compile(rf"^(?:(?:(?:mach|mache|make|stell|stelle)\s+)?(?:deine|your)\s+(?:schrift(?:grösse|größe)?|text|font)\s+(?:auf\s+|to\s+)?{_ETWAS_G}{_GROSS.format('a')}|(?:(?:nimm|benutze?|use|ich\s+(?:möchte|will|brauche)|i\s+(?:want|need))\s+)?(?:(?:eine?|a)\s+)?{_ETWAS_G}"
+                           r"(?P<b>grössere|größere|kleinere|sehr\s+gross[e]?|sehr\s+große|grosse|große|normale|normal|bigger|larger|smaller|very\s+large|very\s+big|large|big)\s+(?:schrift(?:grösse|größe)?|text(?:\s+size)?|font(?:\s+size)?))$")
+
+
+def groesse(t: str) -> tuple[str, str] | None:
+    """("figur" oder "schrift", "groesser", "kleiner" oder die Stufe als Zahl); None, wenn es nicht so ein Satz ist. t: norm(text)."""
+    for was, muster, sehr in (("figur", FIGUR_GROSS, "1.5"), ("schrift", SCHRIFT_GROSS, "1.3")):
+        if not (m := muster.match(t)):
+            continue
+        if zu := m.groupdict().get("zu"):
+            return was, "groesser" if zu in ("klein", "small") else "kleiner"
+        w = " ".join(next(x for n, x in m.groupdict().items() if x and n != "zu").replace("ß", "ss").replace("groess", "gröss").split())
+        if w.startswith(("grösser", "bigger", "larger")):
+            return was, "groesser"
+        if w.startswith(("kleiner", "smaller")):
+            return was, "kleiner"
+        return was, "1.0" if w.startswith("normal") else sehr if w.startswith(("sehr", "very", "riesig", "huge", "ganz")) else ("0.8" if was == "figur" else "1.0") if w in ("klein", "small", "tiny") else "1.25" if was == "figur" else "1.15"
+    return None
+
+
 PRUEF_BERICHT = re.compile(r"^(?:zeig|zeige|öffne)\s+(?:mir\s+)?deinen\s+prüf\s?bericht$|^(?:show|open)\s+(?:me\s+)?your\s+(?:check|self\s?(?:test|check))\s+report$")
 SPEICHER = re.compile(r"^(?:wie\s*viel|wieviel)\s+(?:arbeits)?speicher\s+(?:ist\s+(?:noch\s+)?frei|hast\s+du(?:\s+noch)?(?:\s+frei)?|hat\s+(?:er|es)|brauchst\s+du|habe\s+ich\s+noch|bleibt)$|^speicher(?:stand|\s+anzeigen)$|"
-                      r"^(?:wie\s*viel|wieviel)\s+(?:ram|vram)\s+(?:ist\s+(?:noch\s+)?frei|brauchst\s+du)$|^how\s+much\s+(?:memory|ram|vram)\s+(?:is\s+(?:free|left)|do\s+you\s+(?:use|need))$")
+                      r"^(?:wie\s*viel|wieviel)\s+(?:ram|vram)\s+(?:ist\s+(?:noch\s+)?frei|brauchst\s+du)$|^how\s+much\s+(?:memory|ram|vram)\s+(?:is\s+(?:still\s+)?(?:free|left)|do\s+you\s+(?:use|need))$")
+# "Warum ist der Speicher voll?", "What is using my RAM?": wer ihn braucht, ohne Claude (speicher.py). Ist die Platte gemeint, steht sie im Satz
+_RAM = r"(?:(?:der|den|dein|mein|meinen|the|my|your|the\s+pc\s?s)\s+)?(?:arbeits\s?speicher|speicher|ram|memory)"
+SPEICHER_WARUM = re.compile(rf"^(?:warum|wieso|weshalb|why)\s+(?:ist|is|wird)\s+{_RAM}\s+(?:(?:so|fast|schon\s+wieder|immer|almost|nearly|always|getting)\s+)*(?:voll|knapp|full|low)$|^(?:warum|wieso|weshalb|why)\s+(?:ist|is)\s+(?:(?:so|fast|almost)\s+)*(?:wenig|little)\s+{_RAM}\s+(?:frei|free|left)$|"
+                            rf"^(?:was|wer|welche[sr]?\s+programme?|what|which\s+programs?|who)\s+(?:braucht|brauchen|belegt|belegen|frisst|fressen|verbraucht|verbrauchen|(?:is|s)\s+(?:using|eating|taking)|are\s+using|uses?|is\s+eating|is\s+taking|takes?|eats?)\s+(?:(?:(?:so|zu|gerade|denn|da)\s+)*(?:viel|am\s+meisten|den\s+ganzen|meinen\s+ganzen)\s+|(?:up\s+)?(?:all\s+(?:of\s+)?|the\s+most\s+|most\s+of\s+|so\s+much\s+)?)?{_RAM}$")
 # "Tafel unten rechts", "Schieb die Tafel nach links", "Tafel kleiner", "Tafel wo Platz ist": ohne Claude, auch während er erklärt
 _TAFEL = r"(?:tafeln?|whiteboard|board|zeichnung|skizze|drawing|blackboard)"
 _SENK, _WAAG = {"oben": "oben", "unten": "unten", "unte": "unten", "top": "oben", "upper": "oben", "bottom": "unten", "lower": "unten"}, {"links": "links", "rechts": "rechts", "left": "links", "right": "rechts"}
@@ -232,7 +267,30 @@ _ORT = rf"(?P<ort>(?:(?:{'|'.join([*_SENK, *_WAAG])}|mitte|center|centre|middle)
 TAFEL_ORT = re.compile(rf"^(?:kannst\s+du\s+)?(?:(?:schieb|schiebe|verschieb|verschiebe|pack|packe|setz|setze|stell|stelle|leg|lege|mach|tu|zeig|zeichne|häng|move|put|push|place|shift|show)\s+)?(?:(?:die|das|the|deine|your)\s+)?{_TAFEL}\s+"
                        rf"(?:(?:soll|muss|weiter|bitte|ganz|nach|to|in|an|auf|at|on|the|die|der|dem|den|ecke|corner|rand|bildschirmrand|seite|side|unten\s+in|oben\s+in)\s+)*{_ORT}\s*(?:(?:hin|in|der|ecke|corner|side|seite|rand|vom|of|the|bildschirm|screen|am|on|schieben|verschieben|stellen|setzen|legen)\s*)*$")
 TAFEL_MASS = re.compile(rf"^(?:(?:mach|make|zeig)\s+)?(?:(?:die|das|the)\s+)?{_TAFEL}\s+(?:(?:etwas|viel|noch|ein\s+bisschen|bisschen|a\s+bit|a\s+little|much|even)\s+)*(?P<mass>kleiner|grösser|größer|groesser|smaller|bigger|larger)$")
-TAFEL_FREI = re.compile(rf"^(?:(?:die|das|the)\s+)?{_TAFEL}\s+(?:wieder\s+)?(?:wo\s+(?:es\s+)?platz\s+(?:ist|hat)|automatisch|normal|wo\s+du\s+willst|irgendwo|wherever\s+there\s+is\s+(?:room|space)|automatic|anywhere)$")
+# Was man sagt, wenn eine Tafel dasteht, ohne sie so zu nennen: "Mach das grösser", "Nutz den ganzen Bildschirm", "Schieb das in die Mitte", "Wieder wie vorher". Steht keine da, ist es ein
+# gewöhnlicher Satz (__main__._tafel_gemeint): "Mach das grösser" meint dann etwas im Programm
+_DIES = r"(?:(?:das|es|sie|die|dies(?:es)?|ihn|it|this|that)(?:\s+(?:ding|ganze|thing))?|(?:(?:die|das|den|der|diese|dieses|the|this|that|your)\s+)?(?:tafeln?|whiteboard|board|zeichnung|skizze|erklärung|drawing|sketch|(?:3\s?d\s?)?mod(?:ell|el)|diagramm?|grafik|picture))"
+_KANN_ES = r"(?:(?:kannst|könntest|würdest)\s+du\s+(?:mir\s+)?|(?:can|could|would)\s+you\s+)?"
+_ETWAS = r"(?:(?:noch|wieder|etwas|viel|ein\s+(?:bisschen|wenig|stück)|bisschen|a\s+(?:little\s+)?bit|a\s+little|a\s+lot|much|even)\s+)*"
+_MASSWORT = r"(?:kleiner|grösser|größer|groesser|smaller|bigger|larger)"
+DAS_MASS = re.compile(rf"^(?:{_KANN_ES}(?:mach|mache|zeig|zeige|zieh|ziehe|make|show)\s+(?:mir\s+)?{_DIES}\s+{_ETWAS}{_MASSWORT}|(?:kannst|könntest)\s+du\s+(?:mir\s+)?{_DIES}\s+{_ETWAS}{_MASSWORT}\s+(?:machen|zeigen|ziehen)|"
+                      rf"(?:(?:und|and)\s+)?{_ETWAS}{_MASSWORT}|(?:geht|ginge)\s+(?:das|es)\s+(?:auch\s+)?{_ETWAS}{_MASSWORT}|{_DIES}\s+(?:soll|muss|should\s+be|darf)\s+{_ETWAS}{_MASSWORT}(?:\s+(?:sein|werden))?)$")
+DAS_VERGROESSERN = re.compile(rf"^(?:{_KANN_ES}(?:vergrösser|vergrößer|vergroesser|verkleiner)e?\s+{_DIES}(?:\s+(?:etwas|noch|wieder|ein\s+(?:bisschen|wenig)))?|(?:kannst|könntest)\s+du\s+{_DIES}\s+{_ETWAS}(?:vergrössern|vergrößern|verkleinern)|{_KANN_ES}(?:enlarge|shrink)\s+{_DIES})$")
+DAS_ZU = re.compile(rf"^(?:(?:{_DIES}\s+(?:ist|is)|that\s?s|it\s?s)\s+(?:mir\s+)?)?(?:viel\s+|etwas\s+|ein\s+bisschen\s+|much\s+|way\s+|a\s+bit\s+)?(?:zu|too)\s+(?P<zu>klein|gross|groß|small|big|large)(?:\s+for\s+me)?$")  # "Das ist mir zu klein"
+VORREDE = re.compile(rf"^(?:{_DIES}\s+(?:ist|is)\s+(?:mir\s+)?(?:viel\s+|etwas\s+|much\s+|way\s+)?(?:zu|too)\s+(?:klein|gross|groß|small|big|large)|(?:ich\s+(?:kann|seh|sehe)|i\s+(?:can\s?t|cannot))\s+(?:das|es|this|that|it)?\s*(?:nicht|kaum)?\s*(?:lesen|sehen|erkennen|read|see)?)\s+(?=(?:mach|mache|zeig|zeige|make|show|nutz|nutze|use|schieb|schiebe|move)\b)")  # "Ich kann das kaum lesen, mach das grösser"
+_GANZER = r"(?:den\s+|the\s+|my\s+|meinen\s+)?(?:ganze[nr]?|gesamte[nr]?|komplette[nr]?|volle[nr]?|whole|entire|full)\s+(?:bildschirm|schirm|monitor|screen|display)"
+_VOLL = r"(?:(?:im|in|als|auf|auf\s+den|in\s+den|to|in|into|go)\s+)?(?:vollbild(?:modus)?|full\s?screen(?:\s+mode)?)"
+DAS_GANZ = re.compile(rf"^(?:{_KANN_ES}(?:nutze?|benutze?|nimm|verwende?|fülle?|brauche?|use|take|fill)\s+(?:dafür\s+|dazu\s+)?{_GANZER}(?:\s+(?:dafür|dazu|aus|damit|for\s+(?:it|this|that)))?|(?:kannst|könntest)\s+du\s+(?:dafür\s+)?{_GANZER}\s+(?:dafür\s+)?(?:nutzen|benutzen|nehmen|verwenden|füllen)|"
+                      rf"{_KANN_ES}(?:mach|mache|zeig|zeige|stell|stelle|zieh|make|show|put)\s+(?:mir\s+)?{_DIES}\s+(?:(?:auf|über|on|across|to)\s+{_GANZER}|{_VOLL}|bildschirmfüllend|so\s+gross\s+(?:wie\s+(?:möglich|es\s+geht)|es\s+geht)|as\s+(?:big|large)\s+as\s+possible|ganz\s+gross)|"
+                      rf"(?:kannst|könntest)\s+du\s+{_DIES}\s+(?:(?:auf|über)\s+{_GANZER}|{_VOLL}|ganz\s+gross)\s+(?:machen|zeigen|stellen|ziehen)|{_DIES}\s+(?:(?:auf|über|on)\s+{_GANZER}|{_VOLL}))$")
+_IN_DIE_MITTE = r"(?:in\s+die|auf\s+die|to\s+the|in\s+the|into\s+the|to|in)\s+(?:mitte|center|centre|middle)(?:\s+(?:vom|des|of\s+the)\s+(?:bildschirms?|screen))?"
+DAS_MITTE = re.compile(rf"^(?:{_KANN_ES}(?:zentriere?|center|centre)\s+{_DIES}|(?:kannst|könntest)\s+du\s+{_DIES}\s+(?:zentrieren|{_IN_DIE_MITTE}\s+(?:schieben|setzen|stellen|rücken|legen|machen|tun|holen))|"
+                       rf"{_KANN_ES}(?:schieb|schiebe|verschieb|verschiebe|pack|packe|setz|setze|stell|stelle|rück|rücke|leg|lege|mach|mache|tu|hol|hole|move|put|push|place|shift|bring)\s+{_DIES}\s+(?:wieder\s+|back\s+)?{_IN_DIE_MITTE}|(?:{_DIES}\s+)?(?:wieder\s+)?{_IN_DIE_MITTE}(?:\s+(?:damit|bitte))?)$")
+DAS_ORT = re.compile(rf"^{_KANN_ES}(?:schieb|schiebe|verschieb|verschiebe|pack|packe|setz|setze|stell|stelle|rück|rücke|leg|lege|move|put|push|place|shift)\s+(?:das|es|sie|it|this|that)\s+(?:(?:weiter|etwas|ganz|nach|to|in|an|auf|at|on|the|die|der|den|ecke|corner|rand|seite|side)\s+)*"
+                     rf"{_ORT}\s*(?:(?:hin|in|der|ecke|corner|side|seite|rand|vom|of|the|bildschirm|screen|schieben|verschieben|stellen|setzen|legen)\s*)*$")
+DAS_VORHER = re.compile(rf"^(?:{_KANN_ES}(?:mach|mache|stell|stelle|setz|setze|schieb|schiebe|leg|lege|put|make|set|move)\s+{_DIES}\s+)?(?:(?:wieder|zurück|back|again)\s+)*(?:(?:so\s+)?wie\s+(?:(?:es|sie|das)\s+)?(?:vorher|zuvor|davor|(?<=wieder\swie\s)(?:vorhin|eben))(?:\s+war)?|(?:to\s+)?(?:how|(?:the\s+)?way)\s+(?:it|that)\s+was(?:\s+before)?|like\s+(?:it\s+was\s+)?before|as\s+(?:it\s+was\s+)?before)(?:\s+(?:machen|stellen))?$|"
+                        rf"^(?:die\s+)?tafel\s+(?:wieder\s+)?wie\s+(?:vorher|vorhin|zuvor)$")
+TAFEL_FREI = re.compile(rf"^(?:(?:die|das|the)\s+)?{_TAFEL}\s+(?:wieder\s+)?(?:wo\s+(?:es\s+)?platz\s+(?:ist|hat)|automatisch|normal(?:\s+gross|\s+size)?|wo\s+du\s+willst|irgendwo|wherever\s+there\s+is\s+(?:room|space)|automatic|anywhere)$")
 
 
 # Steht ein räumliches Modell auf der Tafel: drehen, aufschneiden, zerlegen, von oben ansehen, ohne Claude. Ohne Modell ist es ein gewöhnlicher Auftrag
@@ -329,18 +387,36 @@ def kopie_befehl(t: str) -> tuple | None:
     return None
 
 
+def _ort(m) -> str | None:
+    w = m["ort"].split()
+    senk, waag = [_SENK[x] for x in w if x in _SENK], [_WAAG[x] for x in w if x in _WAAG]
+    return None if len(senk) > 1 or len(waag) > 1 else " ".join(senk + waag) or "mitte"
+
+
 def tafel_befehl(t: str) -> tuple | None:
-    """("ort", "unten rechts"), ("mal", 0.8), ("ort", "") für automatisch; None, wenn es nicht darum geht. t: norm(text)."""
+    """("ort", "unten rechts"), ("ort", "") für den gewohnten Platz, ("um", 1) oder -1 für grösser und kleiner: gilt auch für die nächsten Tafeln. ("das", "groesser"), "kleiner", "ganz",
+    "vorher" oder ein Ort: gilt der einen, die dasteht, und nur wenn eine dasteht. None, wenn es nicht darum geht. t: norm(text)."""
+    t = VORREDE.sub("", t)
     if TAFEL_FREI.match(t):
         return "ort", ""
     if m := TAFEL_MASS.match(t):
-        return "mal", 0.8 if m["mass"] in ("kleiner", "smaller") else 1.25
-    if m := TAFEL_ORT.match(t):
-        w = m["ort"].split()
-        senk, waag = [_SENK[x] for x in w if x in _SENK], [_WAAG[x] for x in w if x in _WAAG]
-        if len(senk) > 1 or len(waag) > 1:
-            return None
-        return "ort", " ".join(senk + waag) or "mitte"
+        return "um", -1 if m["mass"] in ("kleiner", "smaller") else 1
+    if (m := TAFEL_ORT.match(t)) and (ort := _ort(m)):
+        return "ort", ort
+    if DAS_MASS.match(t):
+        return "das", "kleiner" if re.search(r"\b(?:kleiner|smaller)\b", t) else "groesser"
+    if m := DAS_ZU.match(t):
+        return "das", "groesser" if m["zu"] in ("klein", "small") else "kleiner"
+    if DAS_VERGROESSERN.match(t):
+        return "das", "kleiner" if re.search(r"verkleiner|shrink", t) else "groesser"
+    if DAS_GANZ.match(t):
+        return "das", "ganz"
+    if DAS_MITTE.match(t):
+        return "das", "mitte"
+    if DAS_VORHER.match(t):
+        return "das", "vorher"
+    if (m := DAS_ORT.match(t)) and (ort := _ort(m)):
+        return "das", ort
     return None
 
 
@@ -480,20 +556,35 @@ SCHWARM_MODELL = re.compile(
 # für Karten, Konten und Passwörter bleiben immer gesperrt. Nur ganze Sätze; Hörfehler "Zahlwort", "Zahl Wörter".
 _ZW = r"(?:die\s+)?zahl\s?w(?:ö|oe|o)rt(?:er|e)?\s?sperre"
 ZAHLWOERTER_AN = re.compile(r"^" + _ZW + r"\s+(?:an|ein|einschalten|anschalten)$|^(?:schalte?|mach)\s+" + _ZW + r"\s+(?:an|ein)$|"
-                            r"^zahl\s?w(?:ö|oe|o)rter\s+(?:wieder\s+)?sperren$")
+                            r"^zahl\s?w(?:ö|oe|o)rter\s+(?:wieder\s+)?sperren$|^sperre?\s+(?:wieder\s+)?(?:die\s+)?kassen(?:\s+und\s+rechnungen)?$|^kassen\s+und\s+rechnungen\s+(?:wieder\s+)?sperren$")  # so heisst der Schalter im Fenster
 ZAHLWOERTER_AUS = re.compile(r"^" + _ZW + r"\s+(?:aus|ausschalten|weg)$|^(?:schalte?|mach)\s+" + _ZW + r"\s+aus$|"
                              r"^zahl\s?w(?:ö|oe|o)rter\s+(?:freigeben|frei|nicht\s+(?:mehr\s+)?sperren)$")
+# "Karten nur bei Wichtigem" / "Karten immer", gemerkt in [freigabe] karten. Für einen einzelnen Auftrag genügt "Hör auf zu fragen"
+# (machselber.frag_nicht_mehr); das hier gilt, bis er es wieder umstellt, und braucht darum die Taste, einen Klick oder die Tastatur.
+_WICHTIG = r"(?:bei\s+(?:den\s+)?(?:wichtig(?:em|es|en)?(?:\s+(?:sachen|dingen))?)|wenn\s+(?:es|s|etwas|was)\s+(?:wirklich\s+)?wichtig\s+ist|wenn\s+s\s+wichtig\s+ist)"
+_WICHTIG_EN = r"(?:(?:for|about|on|with)\s+(?:the\s+)?important\s+(?:things|stuff|ones)|(?:when|if)\s+(?:it\s?s|it\s+is|something\s+is)\s+(?:really\s+)?important|when\s+it\s+(?:really\s+)?matters)"
+_AB_JETZT = r"(?:(?:ab\s+jetzt|ab\s+sofort|künftig|in\s+zukunft|bitte|nur|noch|mir|mich|die|from\s+now\s+on|please|me)\s+)*"
+KARTEN_WICHTIG = re.compile(rf"^(?=.*\b(?:karten?|frage?n?)\b){_AB_JETZT}(?:(?:zeige?|mach|bring|frage?)\s+)?{_AB_JETZT}(?:karten?\s+)?(?:(?:ab\s+jetzt|künftig|noch)\s+)*nur\s+(?:noch\s+)?(?:karten\s+)?{_WICHTIG}(?:\s+(?:fragen|zeigen|karten(?:\s+zeigen)?))?$|"
+                            rf"^keine\s+karten\s+mehr(?:\s+(?:ausser|nur)\s+(?:noch\s+)?{_WICHTIG})?$|^frage?\s+(?:mich\s+)?nie\s+(?:mehr|wieder)$|"
+                            rf"^{_AB_JETZT}(?:only\s+(?:show\s+(?:me\s+)?cards|ask(?:\s+me)?)|(?:show\s+(?:me\s+)?)?cards\s+only|ask(?:\s+me)?\s+only)\s+{_WICHTIG_EN}$|^no\s+more\s+cards$|^never\s+ask\s+(?:me\s+)?again$")
+KARTEN_IMMER = re.compile(r"^(?:(?:zeige?|mach)\s+)?(?:mir\s+)?(?:die\s+)?karten\s+(?:wieder\s+)?immer(?:\s+(?:zeigen|an))?$|^zeige?\s+(?:mir\s+)?wieder\s+(?:alle|immer(?:\s+die)?|jedes\s+mal)\s+(?:die\s+)?karten?$|"
+                          r"^frage?\s+(?:mich\s+)?(?:ab\s+jetzt\s+|bitte\s+)*wieder\s+(?:immer|bei\s+allem|jedes\s+mal)$|^(?:always\s+show\s+(?:me\s+)?(?:the\s+)?cards|cards\s+(?:every\s+time|always)|show\s+(?:me\s+)?(?:all\s+(?:the\s+)?|every\s+)cards?\s+again|ask\s+(?:me\s+)?(?:about\s+everything|every\s+time)\s+again)$")
 # Zuhören ohne Weckwort: "Hör immer zu" / "Nur noch auf Morph". Nur ganze, kurze Sätze.
 OHR_IMMER = re.compile(r"^(?:ab\s+)*(?:hör|höre|hoer|hören\s+sie)\s+(?:ab\s+)?(?:mir\s+)?(?:immer|dauernd|ständig|die\s+ganze\s+zeit|"
                        r"ohne\s+(?:morph|weckwort|das\s+weckwort))\s+zu$|^(?:immer|dauernd|ständig)\s+zuhören(?:\s+an)?$|"
                        r"^dauerzuhören\s+(?:an|ein)$|^(?:zuhören\s+)?ohne\s+(?:morph|weckwort)(?:\s+zuhören)?$")
 OHR_WECKWORT = re.compile(r"^(?:(?:hör|höre|hoer|hören\s+sie)\s+)?(?:ab\s+)?nur\s+(?:noch\s+)?(?:(?:auf|mit)\s+)?(?:morph|das\s+weckwort|weckwort)"
                         r"(?:\s+hören)?$|^dauerzuhören\s+aus$|^(?:hör|höre)\s+nicht\s+mehr\s+(?:immer|dauernd|ständig)\s+zu$|"
-                        r"^nicht\s+mehr\s+(?:immer|dauernd|ständig)\s+zuhören$|^(?:wieder\s+)?mit\s+weckwort$")
+                        r"^nicht\s+mehr\s+(?:immer|dauernd|ständig)\s+zuhören$|^(?:wieder\s+)?mit\s+weckwort$|"
+                        r"^(?:hör|höre|hören\s+sie)\s+(?:ab\s+)?wieder\s+auf\s+(?:morph|das\s+weckwort|weckwort)$|^(?:hör|höre|hören\s+sie)\s+(?:ab\s+)?(?:(?:nur|noch|wieder)\s+)*auf\s+(?:deinen|ihren)\s+namen$")  # nie "Hör auf Morph": Das heisst Schluss
+_TASTE = r"(?:die|der|meine|meiner)\s+(?:sprech\s?)?taste"
+OHR_TASTE = re.compile(rf"^(?:ab\s+)?(?:(?:hör|höre|hoer|hören\s+sie)\s+)?(?:ab\s+)?nur\s+(?:noch\s+)?(?:auf|mit)\s+{_TASTE}(?:\s+(?:hören|zuhören|zu))?$|"
+                       rf"^(?:ab\s+)?(?:hör|höre|hoer|hören\s+sie)\s+(?:mir\s+)?(?:ab\s+)?nur\s+(?:noch\s+)?(?:dann\s+)?zu\s+(?:wenn|solange)\s+ich\s+(?:auf\s+)?{_TASTE}\s+(?:drücke|halte|gedrückt\s+halte)$|"
+                       r"^(?:only\s+listen|listen\s+only)\s+(?:to|for|with)\s+(?:the|my)\s+(?:push\s+to\s+talk\s+)?key$|^(?:only\s+listen|listen\s+only)\s+(?:when|while|if)\s+i(?:\s+m)?\s+(?:hold|holding|press|pressing)\s+(?:down\s+)?(?:the|my)\s+(?:push\s+to\s+talk\s+)?key$|^push\s+to\s+talk\s+only$")
 # Das zweite Konto ("Nimm das zweite Konto", "Zweitkonto"); der Wert für [gehirn] konto ist konfig.ZWEITKONTO
 KONTO_VORSILBE = r"privat|zweit"  # "Privatkonto", "Zweitkonto" als ein Wort
 ZWEIT_WORT = r"zweit\w*|second"
-# "Dirigent beenden" / "Beende dich" beendet den Dirigenten (die App bleibt in der Taskleiste), "Alles beenden" auch die App
+# "Beende dich" / "Shut yourself down": Er fragt "Nur mich, oder alles?" (beenden_antwort); "Alles beenden" schliesst ohne Rückfrage auch die App
 #. Nur ganze Sätze, nie für Claude: Das Modell kann den Dirigenten nicht selbst ausschalten.
 _WECK_VORN = r"^(?:(?:hey|he|ok|okay|hallo)\s+)?(?:(?:morph|dirigent)\s+)?"
 # "Stoppuhr an" / "Stoppuhr aus": links am Bildschirmrand die Zeit vom Satzende bis
@@ -532,27 +623,33 @@ def tolerant(t: str, text: str = "") -> Befehl | None:
 
 # "Arbeite auf dem linken Bildschirm" / "Work on the left screen": [augen] bildschirm. Nur ganze
 # Sätze. "Arbeite auf jedem Bildschirm" / "Folge der Maus" stellt zurück auf den Bildschirm unter der Maus (Vorgabe).
+_LAGE = r"(?:linken|rechten|oberen|unteren|mittleren)(?:\s+(?:linken|rechten|oberen|unteren))?"
+_ECKE = r"(?:links|rechts|oben|unten)(?:\s+(?:links|rechts|oben|unten))?"
 _ARBEITE = r"^(?:arbeite|arbeit|arbeiten\s+sie|bleib|bleibe|bleiben\s+sie)\s+(?:ab\s+jetzt\s+|bitte\s+|nur\s+(?:noch\s+)?|jetzt\s+|immer\s+)*"
-ARBEITSSCHIRM = re.compile(_ARBEITE + r"(?:auf|am)\s+(?:dem\s+)?(?P<wo>linken|rechten|haupt)\s?(?:bildschirm|monitor)(?:\s+bitte)?$|"
+ARBEITSSCHIRM = re.compile(_ARBEITE + rf"(?:auf|am)\s+(?:dem\s+)?(?:(?P<wo>{_LAGE}|haupt)\s?(?:bildschirm|monitor)|(?:bildschirm|monitor)\s+(?P<ecke>{_ECKE}))(?:\s+bitte)?$|"
                            + _ARBEITE + r"(?:auf|an)\s+(?P<alle>allen|jedem)\s+(?:bildschirmen|bildschirm|monitoren|monitor)$|"
                            r"^(?P<maus>folge|folg)\s+(?:wieder\s+)?der\s+maus$")
-ARBEITSSCHIRM_EN = re.compile(r"^(?:work|stay)\s+(?:only\s+|from\s+now\s+on\s+)*(?:on|at)\s+(?:the\s+)?(?P<wo>left|right|main|primary)\s+"
+ARBEITSSCHIRM_EN = re.compile(r"^(?:work|stay)\s+(?:only\s+|from\s+now\s+on\s+)*(?:on|at)\s+(?:the\s+)?(?P<wo>(?:(?:top|bottom|upper|lower)\s+)?(?:left|right)|top|bottom|upper|lower|middle|center|main|primary)\s+"
                               r"(?:screen|monitor|display)(?:\s+(?:from\s+now\s+on|now|please))?$|"
                               r"^work\s+on\s+(?P<alle>all|every|any)\s+(?:screens?|monitors?|displays?)$|^(?P<maus>follow)\s+the\s+mouse(?:\s+again)?$")
-SCHIRM_WAHL = {"linken": "links", "rechten": "rechts", "haupt": "haupt", "left": "links", "right": "rechts", "main": "haupt",
-               "primary": "haupt"}
-
 
 def arbeitsschirm(t: str, text: str = "") -> Befehl | None:
-    """Fester Befehl Arbeitsbildschirm (t: norm(text)): teile ("links"), ("rechts"), ("haupt") oder ("maus")."""
+    """Fester Befehl Arbeitsbildschirm (t: norm(text)): teile ("links"), ("oben"), ("rechts unten"), ("haupt") oder ("maus")."""
     m = ARBEITSSCHIRM.match(t) or ARBEITSSCHIRM_EN.match(t)
     if not m:
         return None
-    return Befehl("arbeitsschirm", text or t, (SCHIRM_WAHL[m["wo"]] if m["wo"] else "maus",))
+    wo = m["wo"] or m.groupdict().get("ecke") or ""
+    return Befehl("arbeitsschirm", text or t, (schirmwort(wo) if wo else "maus",))
+
+
+def schirmwort(wo: str) -> str:
+    """"linken", "top", "rechten unteren", "main": "links", "oben", "rechts unten", "haupt", so steht es in den Einstellungen."""
+    return lagename(lageworte(wo)) or "haupt"
 
 
 BEENDEN_DIRIGENT = re.compile(_WECK_VORN + r"(?:beende\s+dich(?:\s+selbst)?|beenden\s+sie\s+sich|dirigent\s+beenden|"
-                              r"beende\s+(?:den\s+)?dirigenten?|(?:morph|morf)\s+beenden|dirigent\s+beende\s+dich|schalte?\s+dich\s+(?:selbst\s+)?aus)$")
+                              r"beende\s+(?:den\s+)?dirigenten?|(?:morph|morf)\s+beenden|dirigent\s+beende\s+dich|(?:bitte\s+)?(?:(?:schalte?|mach|mache)\s+dich\s+(?:(?:selbst|selber|bitte|jetzt|mal|ganz)\s+)*(?:aus|ab)|fahre?\s+dich\s+(?:(?:selbst|selber|bitte|jetzt|mal)\s+)*(?:runter|herunter)|"
+                              r"(?:kannst|könntest)\s+du\s+dich\s+(?:(?:selbst|selber|bitte|jetzt|mal)\s+)*(?:beenden|ausschalten|abschalten|ausmachen|herunterfahren|runterfahren)|beende\s+dich\s+(?:selber|jetzt|bitte)))$")
 BEENDEN_ALLES = re.compile(_WECK_VORN + r"(?:alles\s+beenden|beende\s+alles|alles\s+ausschalten|schalte?\s+alles\s+aus)$")
 
 
@@ -564,6 +661,42 @@ def beenden(text: str) -> str | None:
     if BEENDEN_DIRIGENT.match(t) or BEENDEN_DIRIGENT_EN.match(t):
         return "dirigent"
     return None
+
+
+# Die Antwort auf "Nur mich, oder alles?". Verstanden wird sie nur, wenn der ganze Satz daraus besteht: "Öffne alles in Word" ist ein neuer Auftrag
+_BEENDE_NICHT_NUR = re.compile(r"\b(?:nicht|not)\s+(?:nur|bloss|just|only)\s+(?:dich|mich|du|you|yourself|me)\b")
+_BEENDE_NICHT_ALLES = re.compile(r"\b(?:(?:aber\s+)?nicht\s+(?:alles|die\s+app|beides)|not\s+(?:everything|all(?:\s+of\s+it)?|the\s+app|both))\b")
+_BEENDE_ALLES = re.compile(r"\b(?:alles(?:\s+zusammen)?|beides|beide|das\s+ganze|(?:auch\s+)?(?:die|deine|the)\s+(?:ganze\s+|whole\s+|entire\s+)?(?:app|programm|program|thing)(?:\s+(?:auch|too|as\s+well|mit))?|komplett|ganz|vollständig|everything|both(?:\s+of\s+(?:them|you))?|"
+                           r"all(?:\s+of\s+(?:it|them|you))?|the\s+lot|completely|entirely|(?:das|the)\s+(?:zweite|second)(?:\s+one)?|zweiteres|letzteres|the\s+latter)\b")
+_BEENDE_IHN = re.compile(r"\b(?:(?:nur|bloss|einfach|just|only)\s+)?(?:dich(?:\s+(?:selbst|selber|allein|alleine))?|du(?:\s+(?:selbst|allein))?|mich|yourself|you(?:\s+(?:alone|only))?|me|morph|(?:sie|sich)(?:\s+(?:selbst|selber|allein|alleine))?|den\s+(?:assistenten|helfer)|die\s+figur|the\s+(?:assistant|figure|helper))\b(?:\s+(?:only|nur|allein))?|"
+                         r"\b(?:nur|just|only)\s+(?:das|that|eins|eines|one)\b|\b(?:das|the)\s+(?:erste|first)(?:\s+one)?\b|\bersteres\b|\bthe\s+former\b")
+_BEENDE_NICHTS = re.compile(r"\b(?:gar\s+nichts|nichts(?:\s+davon)?|kein(?:e?s)?(?:\s+von\s+beiden)?|weder\s+noch|doch\s+nicht|lieber\s+nicht|nothing(?:\s+at\s+all)?|neither(?:\s+of\s+them)?|none(?:\s+of\s+(?:it|them))?|never\s?mind|cancel|abbrechen|vergiss\s+(?:es|das)|forget\s+(?:it|that)|"
+                            r"lass(?:\s+(?:es|das))?(?:\s+(?:sein|gut\s+sein))?|leave\s+it|bleib(?:\s+(?:an|da|hier|so))?|stay(?:\s+(?:on|here))?|(?:bitte\s+)?nicht|don\s?t|do\s+not|nein|nee|nö|nope|no|egal\s+lass)\b")
+_BEENDE_FUELL = frozenset("ja jo jep jawohl yes yeah yep sure ok okay gut klar genau also dann mal bitte danke halt einfach jetzt please thanks thank now just then well hm na äh oh und and mach mache beende beenden schliess schliesse schliessen schalte schalt ausschalten "
+                          "ausmachen machen fahren zumachen zu aus ab runter herunter fahr quit exit close shut turn switch off down it es das that kill end stop i mean meine ich want will wollte only nur egal whatever do so selbst".split())
+
+
+def beenden_antwort(text: str, weckwoerter=()) -> str:
+    """Was er auf "Nur mich, oder alles?" sagt: "dirigent" (nur ihn), "alles", "nichts" oder "" (keine Antwort darauf). Ein blosses "Ja" meint, was er zuerst sagte: nur ihn. Hört er sein eigenes
+    "Nur mich, oder alles?", steht beides darin, und es heisst nichts. weckwoerter: "Nur Morph" ist auch nur er."""
+    heisst = {norm(w) for w in weckwoerter if norm(w)}
+    heisst |= WECK_VARIANTEN if "morph" in heisst else set()
+    t = norm(text)
+    for w in heisst:
+        t = re.sub(rf"\b{re.escape(w)}\b", "dich", t)
+    t = re.sub(r"\b(beenden|machen|schalten|schliessen|fahren)\s+sie\b", r"\1", t)  # "Beenden Sie alles": Hier ist "Sie" keine Wahl
+    if len(t.split()) > 9 or not t or re.search(r"\balles\s+(?:klar|gut|okay|ok|super|bestens)\b|\ball\s+(?:right|good|clear|fine)\b", t):  # "Alles klar" ist keine Wahl
+        return ""
+    rest, alles = _BEENDE_NICHT_NUR.subn(" ", t)
+    rest, ihn = _BEENDE_NICHT_ALLES.subn(" ", rest)
+    rest, n = _BEENDE_ALLES.subn(" ", rest)
+    alles += n
+    rest, n = _BEENDE_IHN.subn(" ", rest)
+    ihn += n
+    rest, nichts = _BEENDE_NICHTS.subn(" ", rest)
+    if any(w not in _BEENDE_FUELL for w in rest.split()) or alles and ihn:
+        return ""
+    return "alles" if alles else "dirigent" if ihn else "nichts" if nichts else "dirigent" if ja_zum_angebot(text) or t in ("egal", "whatever") else ""
 
 
 # Was Whisper aus Stille oder Rauschen erfindet: im Modus "immer" nie ein Auftrag
@@ -583,7 +716,7 @@ def halluzination(text: str) -> bool:
 
 # "Ordne die Chrome-Fenster nebeneinander", "Kachle alle Fenster auf dem linken Bildschirm", "Ordne die Helfer an"
 ORDNEN_VERB = re.compile(r"^(?:ordne|ordnen|kachle|kachel|kacheln|verteil|verteile|leg|lege|stell|stelle)\b\s*")
-ORDNEN_SCHIRM = re.compile(r"\s*\b(?:auf|am)\s+(?:dem\s+|den\s+)?(linken|rechten|ersten|zweiten|diesen|diesem|anderen|hauptbildschirm|"
+ORDNEN_SCHIRM = re.compile(r"\s*\b(?:auf|am)\s+(?:dem\s+|den\s+)?(" + _LAGE + r"|ersten|zweiten|diesen|diesem|anderen|hauptbildschirm|"
                            r"haupt)\s*(?:bildschirm|monitor)?\b")
 ORDNEN_ART = (("nebeneinander", "nebeneinander"), ("untereinander", "untereinander"), ("übereinander", "untereinander"),
               ("drittel", "drittel"), ("drei spalten", "drittel"), ("raster", "raster"), ("gekachelt", "raster"))
@@ -629,12 +762,12 @@ LINKS_RECHTS = re.compile(r"^(?:(?:mach|stell|stelle|leg|lege|pack|schieb|tu|set
 @dataclass(frozen=True)
 class Befehl:
     art: str  # stopp, beenden (teile: "dirigent" oder "alles"), weiter, schlaf, wischen, vorlesen, kosten, weg, modell, schnell, denken, schliessen, oeffnen, anordnen,
-    #           ohr (teile: "immer" oder "morph"), ordnen (teile: Anordnung, Bildschirm, Namen...), schwarm (teile: Auftrag im
+    #           ohr (teile: "immer", "morph" oder "taste"), ordnen (teile: Anordnung, Bildschirm, Namen...), schwarm (teile: Auftrag im
     #           Wortlaut), schwarm_zu, schwarm_weg (teile: api, abo, gemini oder agy), schwarm_modell (teile: haiku, sonnet
-    #           oder opus), zahlwoerter (teile: "an" oder "aus"),
+    #           oder opus), zahlwoerter (teile: "an" oder "aus"), karten (teile: "immer" oder "wichtig"),
     #           stoppuhr (teile: "an" oder "aus"), videomodus (teile: "an" oder "aus"), sprache (teile: "de" oder "en"),
-    #           aussehen (teile: "dunkel", "hell" oder "klassisch"), sofort (teile: siehe sofort.befehl),
-    #           arbeitsschirm (teile: "links", "rechts", "haupt" oder "maus"), kontingent, chat (teile: siehe chat_befehl), frei, leer
+    #           aussehen (teile: "dunkel", "hell" oder "klassisch"), groesse (teile: siehe groesse), sofort (teile: siehe sofort.befehl),
+    #           arbeitsschirm (teile: "links", "oben", "rechts unten", "haupt" oder "maus"), abseits (teile: "weg", "her" oder welcher Bildschirm), kontingent, chat (teile: siehe chat_befehl), frei, leer
     text: str = ""
     teile: tuple[str, ...] = field(default=())
 
@@ -665,6 +798,66 @@ def stopp_am_anfang(text: str) -> bool:
     return bool(t) and (t in STOPP or (w[0] in ("stopp", "stop") and not any(x.startswith(nie) for x in w[1:4])))
 
 
+# So ruft man, wenn etwas schiefläuft: "Nein, stopp!", "Oh nein, stopp", "Warte mal, stopp", "Okay stopp, das ist der falsche Chat"
+_VOR_STOPP = frozenset("nein ne nee nö oh ach ey hey he hallo äh moment warte wart mal bitte jetzt sofort okay ok gut ja doch aber halt ich sage sagte sag "
+                       "no nope wait please now just i said say scheisse scheiss shit fuck verdammt mist morph morph dirigent "
+                       # so redet er mit ihm (dieselben wie in machselber._FLUCH): "Digga stopp", "Oh Gott, stopp", "Einfach stopp"
+                       "alter alte bro brudi bruder digga digger diggah dude mate buddy junge man mann mensch kumpel boah whoa woah wow gott god eh och komm einfach fucking verdammte".split())
+_STOPP_VERHOERT = {"stoppt": "stopp", "stoppe": "stopp", "stoppen": "stopp", "stops": "stop"}
+_HALT_FALSCH = re.compile(r"^halt\s+(?:falsch\w*|nicht\b|nein\b|das\s+ist\s+(?:falsch\w*|der\s+falsche|die\s+falsche|das\s+falsche))")
+
+
+# "Hör auf zu klicken", "Hör jetzt sofort auf", "Hör auf mit dem Scheiss". Nie "Hör auf mich" und "Hör auf Lea": Das heisst zuhören. Und nie, was nur seinem Reden oder Fragen gilt: Dafür hält er nicht an
+_AUFHOEREN = re.compile(r"^höre?\s+(?:(?:jetzt|sofort|bitte|mal|doch|endlich|verdammt|einfach)\s+)*auf(?:\s+(?:jetzt|sofort|bitte|endlich|damit)\b|\s+(?:mit\s+(?!(?:de[mnr]|diese\w*|deine\w*)$)\w|zu\s+\w{4})|$)")
+_NUR_DAS_REDEN = re.compile(r"\b(?:\w*frag\w*|\w*rede[nt]?|gerede|sprechen|labern|gelaber|quatschen|bestätig\w*)\b")
+_NICHT_SENDEN = re.compile(r"^(?:(?:nein|halt|stopp|morph|no|bitte|please|noch)\s+)*(?:nicht\s+(?:ab)?(?:schicken|senden)|(?:schick|sende?)(?:\s+(?:es|das|sie))?\s+(?:noch\s+)?nicht(?:\s+ab)?|(?:don\s?t|do\s+not)\s+send(?:\s+(?:it|that|this))?)(?:\s+(?:bitte|please|yet))?$")
+
+
+def nicht_senden(text: str) -> bool:
+    """"Nicht abschicken!", mitten in der Arbeit gerufen: Er hält an. Als Zuruf erführe es Claude erst nach dem Handgriff, der gerade läuft, und der schickt vielleicht ab."""
+    return bool(_NICHT_SENDEN.match(norm(text)))
+
+
+def stopp_gemeint(text: str) -> bool:
+    """Will er, dass Morph aufhört, während der gerade arbeitet oder redet? Wie stopp_am_anfang, nur darf davor stehen, was einem da so herausrutscht.
+    Lieber einmal zu viel angehalten als einmal zu wenig. "Stop asking" heisst das Gegenteil (machselber.frag_nicht_mehr)."""
+    if frag_nicht_mehr(text):
+        return False
+    w = [_STOPP_VERHOERT.get(x, x) for x in norm(text).replace("ß", "ss").split()]
+    if _HALT_FALSCH.match(" ".join(w)):
+        return True
+    for i in range(min(len(w), 6)):
+        if stopp_am_anfang(rest := " ".join(w[i:])) or _AUFHOEREN.match(rest) and not _NUR_DAS_REDEN.search(rest):
+            return True
+        if w[i] not in _VOR_STOPP:
+            return False
+    return False
+
+
+# Dahinter kommt nichts Neues: "Stopp das Interview", "Stopp die Bewegung", "Stopp, du Idiot"
+_WAS_LAEUFT = re.compile(r"^(?:mit\s+)?(?:(?:das|dem|die|der|den|dein\w*|diese\w*|the|this|that|your)\s+)?(?:interview|gespräch|abfragen|abfragerei|üben|übung|reden|gerede|erklären|erklärung|erklärerei|bewegung|animation|modell|drehen|arbeit|auftrag|quatsch|mist|"
+                         r"unsinn|scheiss|explanation|motion|model|talking|task|nonsense)$|^(?:du\s+)?(?:idiot|depp|trottel|dummkopf|esel)$|^(?:ist\s+)?(?:schluss|genug|ruhe)(?:\s+damit)?$|^reicht\s+s$|^enough$")
+_AM_RAND = re.compile(r"^(?:(?:und|and|ja|jetzt|sofort|bitte|mal|doch|endlich|einfach|now|please|just|damit)\s+)+|(?:\s+(?:jetzt|sofort|bitte|mal|doch|endlich|danke|wieder|now|please|thanks))+$")
+
+
+def will_nur_halten(text: str) -> bool:
+    """"Nein, stopp", "Stopp, vergiss es", "Stopp, ich mach das selber", "Stopp das Interview": Er will nur, dass Morph aufhört. "Stopp, falsche Sitzung" und "Stopp, nimm die andere"
+    verlangen danach noch etwas."""
+    worte = list(re.finditer(r"\w+", text))
+    stopp = next((m for m in worte[:6] if stopp_gemeint(text[m.start():]) and _STOPP_VERHOERT.get(m[0].lower(), m[0].lower()) not in _VOR_STOPP - {"halt"}), None)
+    if stopp is None or not stopp_gemeint(text):
+        return False
+    rest = text[stopp.end():]
+    if stopp[0].lower() in ("hör", "höre", "halt"):  # "Hör auf zu klicken", "Hör jetzt auf mit dem Scheiss": Womit, gehört noch dazu
+        rest = re.sub(r"^(?:\s+(?:jetzt|sofort|bitte|mal|doch|endlich|verdammt|einfach))*\s+(?:auf|an)\b(?:\s+damit\b|\s+(?:mit|zu)\s(?:(?!\s+(?:und|and|sondern)\s)[^,.;:!?\n])*)?", "", rest, flags=re.I)
+    for teil in re.split(r"[,.;:!?\n]+", rest):
+        t = _AM_RAND.sub("", _AM_RAND.sub("", norm(teil)))
+        if t and not (t in STOPP or t in VERWERFEN or all(w in _VOR_STOPP or w in ("stopp", "stop") for w in t.split()) or _WAS_LAEUFT.match(t) or _ABSAGE.match(t) or LASSEN.match(t) or STILL.match(t)
+                      or DANK.match(t) or nur_gehoert(t) or ich_selber(teil)):
+            return False
+    return True
+
+
 def ab_weckwort(text: str, weckwoerter) -> str | None:
     """Ab dem letzten Weckwort irgendwo im Satz ("... und die Hefe Morph, was heisst das" → "Morph, was heisst das"), sonst None. Nur für Aufnahmen, in
     denen er selbst noch zu hören war, als der Nutzer ihn ansprach."""
@@ -673,16 +866,22 @@ def ab_weckwort(text: str, weckwoerter) -> str | None:
     return None if i is None else " ".join(teile[i:])
 
 
+GRUSS = ("hey", "hej", "he", "ok", "okay", "hallo", "hei", "so", "hi", "hello")  # das darf vor seinem Namen stehen
+ANREDE = ("du", "ja", "und", "also")  # das nur, wenn er ihn wirklich anredet: "Du Morph, was steht da?", nicht "Und Morph hat gestern ..."
+
+
 def ohne_weckwort(text: str, weckwoerter) -> str | None:
-    """Der Rest nach dem Weckwort oder None. Duldet Hörfehler ('Javis', 'Jarvice') und 'hey' davor."""
+    """Der Rest nach dem Weckwort oder None. Duldet Hörfehler ('Javis', 'Jarvice') und 'hey' davor. "Ja, Morph" heisst "Morph, ja"."""
     teile = text.strip().split()
     for i in range(min(2, len(teile))):
-        wort = norm(teile[i])
-        if i == 1 and norm(teile[0]) not in ("hey", "hej", "he", "ok", "okay", "hallo", "hei", "so", "hi", "hello"):
+        wort, davor = norm(teile[i]), norm(teile[0]) if i else ""
+        if i == 1 and davor not in GRUSS + ANREDE:
             break
-        if ("morph" in weckwoerter and wort in WECK_VARIANTEN) or \
-                any(difflib.SequenceMatcher(None, wort, w).ratio() >= 0.8 for w in weckwoerter):
-            return " ".join(teile[i + 1:]).lstrip(" ,.:;!?")
+        n = 1 if "morph" in weckwoerter and wort in WECK_VARIANTEN else namen.ruft([wort, *(norm(x) for x in teile[i + 1:i + 2])], 0, weckwoerter)
+        if n and davor in ANREDE and teile[i + n:] and teile[i + n - 1][-1:] not in ",.:;!?":
+            return None
+        if n:
+            return " ".join(teile[i + n:]).lstrip(" ,.:;!?") or ("ja" if davor == "ja" else "")
     return None
 
 
@@ -694,7 +893,7 @@ _MACH = r"(?:mach|machs|mach\s+(?:das|es|s)|schick\s+(?:das|es|s|sie)(?:\s+ab)?|
 JA_MACH = re.compile(rf"^(?:(?:{_GUT}|passt)\s+)+{_MACH}$|^(?:ja\s+)?(?:passt|einverstanden)$|^(?:mach\s+(?:das|es)|leg\s+los|los\s+geht\s?s|freigeben|senden|do\s+it)$")  # nie "los" allein: So klingt auch "lass"
 JA_LOESCH = re.compile(r"^(?:ja\s+|ok\s+|okay\s+|yes\s+)*(?:lösch(?:e|en)?(?:\s+(?:das|es|sie|ihn))?|delete(?:\s+(?:it|that|them))?)$")  # nur, wenn die Karte vom Löschen spricht
 LOESCHKARTE = re.compile(r"lösch|entfern|papierkorb|delet|remove|trash", re.I)
-_FUELL_KARTE = re.compile(r"\b(?:bitte|mal|jetzt|gern|gerne|einfach|also|dann|so|please|now)\b")  # nie "halt" und "doch": "doch nicht"
+_FUELL_KARTE = re.compile(r"\b(?:bitte|mal|jetzt|gern|gerne|einfach|also|dann|so|endlich|(?<=mach )schon|please|now)\b")  # nie "halt" und "doch": "doch nicht"
 FAST_JA = re.compile(rf"^(?:(?:{_GUT}|mach|weiter|passt|continue)\s*)+$")
 _NEIN = r"nein|nee+|ne|nö|nope|no|halt|falsch|wrong|cancel"
 NEIN_VORN = re.compile(rf"^(?:{_NEIN})\b|^(?:lass|vergiss)\s+(?:es|das|mal|gut)\b|^(?:weg\s+damit|anders|doch\s+anders|forget\s+it|never\s*mind)\b")
@@ -720,8 +919,10 @@ def freigabe_wort(text: str, karte: str = "") -> str:
     Kleine Hörfehler ("ab schicken", "abschicke") werden geduldet; ein "nicht" oder "nein" verwirft immer, auch mit einem Satz dahinter.
     karte: was auf der Karte steht. "Lösch es" ist nur dort ein Ja, wo es ums Löschen geht, sonst meint es den Entwurf."""
     t = norm(text)
-    if not fragt(text) and (t in ABSCHICKEN or (LOESCHKARTE.search(karte) and JA_LOESCH.match(t))):
+    if not fragt(text) and (t in ABSCHICKEN or (LOESCHKARTE.search(karte) and JA_LOESCH.match(t))) or mach_selber(text) == "ja":  # "Mach selber, frag nicht" ist trotz des "nicht" ein Ja
         return "ja"
+    if ich_selber(text):  # "Das mach ich selber": kein Wunsch zum Entwurf, er will es selbst tun
+        return "nein"
     if WARTE.match(t):
         return "warte"
     if t in VERWERFEN or NEIN_VORN.match(t) or _ABSAGE.match(_NEIN_VORSPANN.sub("", t)) or (len(t) <= 30 and (re.search(r"\b(nicht|nein|nö|stopp|abbrechen|verwerf)", t)
@@ -729,7 +930,7 @@ def freigabe_wort(text: str, karte: str = "") -> str:
         return "nein"
     if fragt(text):
         return ""
-    if JA_MACH.match(ohne := re.sub(r"\s+", " ", _FUELL_KARTE.sub(" ", t)).strip()) or JA_TROTZDEM.match(ohne):  # "Mach es trotzdem" steht so auf der Karte
+    if JA_MACH.match(ohne := re.sub(r"\s+", " ", _FUELL_KARTE.sub(" ", t)).strip()) or JA_TROTZDEM.match(ohne) or ohne in ABSCHICKEN_UNSCHARF:  # "Mach es trotzdem" steht so auf der Karte
         return "ja"
     if len(t) <= 30:
         if difflib.get_close_matches(t, list(VERWERFEN_UNSCHARF), n=1, cutoff=0.8):
@@ -750,8 +951,12 @@ def unklar(text: str) -> bool:
     """Jeder Satz, der nicht klar "Mach weiter" heisst ("Der Anhang", "Ja, schick das an Tom", "Passt das?"), während etwas von selbst abläuft: lieber
     stehen bleiben und fragen, wie lang er auch ist. Was Whisper aus Rauschen erfindet, zählt nicht, eine Frage immer."""
     worte = norm(text).split()
+    if mach_selber(text) == "ja":  # auch als Bitte: "Kannst du bitte aufhören zu fragen?"
+        return False
     if worte and fragt(text):
         return True
+    if ja_leicht(text) or mach_selber(text) == "frag":  # "Ja, sieht gut aus", "Frag nicht immer": Er will ja, dass es weitergeht
+        return False
     return bool(worte) and not LAUFEN.match(norm(text)) and freigabe_wort(text) != "ja" and not halluzination(text) and \
         (not all(w in WEITER_SO for w in worte) or all(w in ("alles", "das", "es", "so", "bitte", "do", "it") for w in worte))
 
@@ -759,7 +964,7 @@ def unklar(text: str) -> bool:
 def bremst(text: str) -> bool:
     """Für alles, was von selbst weiterliefe (Countdown, Bedenkzeit): Hier genügt ein Wort irgendwo im Satz, denn Anhalten macht nur sicherer
     ("Nein, schreib Dienstag", "Ich will das doch nicht senden")."""
-    if LAUFEN.match(norm(text)):
+    if LAUFEN.match(norm(text)) or mach_selber(text) in ("ja", "frag"):  # das "nicht" in "Frag nicht" gilt dem Fragen
         return False
     return freigabe_wort(text) in ("nein", "warte") or bool(BREMSE.search(norm(text)))
 
@@ -784,11 +989,20 @@ def ja_leicht(text: str) -> bool:
 JA_TROTZDEM = re.compile(r"^(?:(?:ja|jo|ok|okay|yes|doch)\s+)*(?:(?:mach|tu|schick|sende?)\s+(?:es|das|sie|ihn)(?:\s+ab)?\s+trotzdem(?:\s+ab)?|trotzdem\s+(?:machen|abschicken|senden)|(?:do|send)\s+(?:it|that)\s+anyway|go\s+ahead\s+anyway)$")
 
 
+# Er wird ungeduldig: gemeint ist wohl ja, gesagt hat er es nicht. Die Karte bleibt, statt dass Claude dieselbe nochmals bringt
+_DRAENGT = re.compile(r"^(?:(?:ja+|doch|man|mann|mensch|boah|ey|hey|na|och|oh|verdammt|bitte|jetzt)\s+)*(?:(?:ich\s+hab(?:e)?|hab(?:e)?\s+ich)(?:\s+(?:doch|schon|dir|gerade|eben|bereits|ja))*\s+gesagt|sag(?:e)?\s+ich\s+doch|das\s+machst\s+du|du\s+machst\s+das|passt\s+schon?|ja+\s+doch|doch|los|"
+                      r"mach(?:\s+(?:schon|hin|vorwärts|endlich))+|wird\s?s\s+bald|(?:i\s+)?(?:already\s+)?(?:said|told\s+you)\s+yes|come\s+on|hurry(?:\s+up)?|you\s+do\s+it)(?:\s+(?:jetzt|endlich|schon|mann|man))*$")
+
+
+def draengt(text: str) -> bool:
+    return bool(_DRAENGT.match(norm(text)))
+
+
 def ja_mit_namen(text: str) -> bool:
-    """Ist das nach dem Weckwort ein ganzer, klarer Satz, der eine wartende Karte auch ohne Sprechtaste freigeben darf ("mach es trotzdem", "ja, mach", "schick es ab")? Ein blosses
+    """Ist das nach dem Weckwort ein ganzer, klarer Satz, der eine wartende Karte auch ohne Sprechtaste freigeben darf ("mach es trotzdem", "mach selber", "ja, mach", "schick es ab")? Ein blosses
     "Ja", "Passt" oder ein Hörfehler genügt hier nie."""
     t = re.sub(r"\s+", " ", re.sub(r"\b(?:bitte|jetzt|please|now)\b", " ", norm(text))).strip()
-    return not fragt(text) and (bool(JA_TROTZDEM.match(t)) or ((t in ABSCHICKEN or bool(JA_MACH.match(t))) and not re.fullmatch(r"(?:ja )?(?:passt|einverstanden)|send|submit|confirm", t)))
+    return not fragt(text) and (bool(JA_TROTZDEM.match(t)) or mach_selber(text, genau=True) == "ja" or ((t in ABSCHICKEN or bool(JA_MACH.match(t))) and not re.fullmatch(r"(?:ja )?(?:passt|einverstanden)|send|submit|confirm", t)))
 
 
 _MEINTE = r"(?:(?:ja|jo|jep|yes|yeah|yep)\s+)?(?:(?:ganz\s+)?(?:genau|richtig|stimmt|korrekt|exakt)|exactly|right|correct|that\s?s\s+right)"
@@ -820,6 +1034,8 @@ def nein_zum_angebot(text: str) -> str | None:
 def ja_zum_angebot(text: str) -> bool:
     """Ein Ja zu "Soll ich das gleich tun?" braucht ein Ja. "Alles klar" und "Gut" nehmen nur die Erklärung zur Kenntnis, "Aus" und "Weiter" meinen etwas anderes."""
     t = norm(text)
+    if mach_selber(text) == "ja":
+        return True
     if fragt(text) or re.search(r"\b(?:aus|off|weiter|continue)\b", t):
         return False
     return bool(JA_GENAU.match(t)) or bool(re.search(r"\b(?:ja|jawohl|jo|jep|ok|okay|mach|machs|passt|einverstanden|yes|yeah|yep|sure|do it|go ahead)\b", t)) and (freigabe_wort(text) == "ja" or fast_ja(text))
@@ -850,7 +1066,18 @@ def aenderung(text: str) -> str:
     return "" if fast_ja(text) or freigabe_wort(text) in ("ja", "warte") else text.strip()
 
 
-EINSTELLUNGEN = ("modell", "konto", "weg", "denken", "schnell")  # dürfen mit "und" verbunden kommen
+
+# So klingt eine Korrektur an dem, was auf der Karte steht. Ohne Taste zählt nur das, sonst wäre jedes Gerede im Zimmer eine (aenderung nimmt fast jeden Satz)
+_AENDERT = re.compile(r"^(?:(?:nein|nee|ne|nö|no|nope|ja|yes|yeah|ok|okay|aber|but|doch|bitte|please|morph) )*(?:(?:schreib(?:e|s)?|sag|setz|nimm|write|say|put|use|add|remove|drop|change|replace|änder\w*|ersetz\w*|streich\w*|lösch\w*|füge?) (?!(?:mir|ihm|ihr|ihnen|dir|me|him|her|them)\b)\w|"
+                      r"(?:mach|make) (?:es|das|den text|it|that|the text) \w*(?:er|loser|freundlich\w*|höflich\w*|formal\w*|shorter|longer)\b|lass (?:den|die|das|dem)? ?.{2,40} weg$|leave out \w|(?:nicht )?(?:an|to) \w+(?: (?:sondern )?(?:an|to) \w+)?$|not to \w)", re.I)
+
+
+def korrigiert(text: str) -> bool:
+    """"Nein, schreib Dienstag statt Montag", "Ja, aber an Tom", "Mach es kürzer": will er am Entwurf auf der Karte etwas anders? Nur klare Fälle, für Sätze ohne Taste."""
+    return len(text) <= 160 and not fragt(text) and bool(_AENDERT.match(norm(text))) and bool(aenderung(text))
+
+
+EINSTELLUNGEN = ("modell", "konto", "weg", "denken", "schnell", "name")  # dürfen mit "und" verbunden kommen
 
 # -- Englisch: dieselben festen Befehle auf Englisch. Sie gelten immer, auch mit [ohr] sprache
 # = "de": Wer Englisch spricht, kann "stop" sagen. Nur ganze Sätze, wie die deutschen; alles andere geht an Claude.
@@ -911,9 +1138,9 @@ VIDEOMODUS_AN_EN = re.compile(r"^" + _VIDEO_EN + r"\s+(?:on|start)$|^(?:start|en
                               + r"(?:\s+on)?$|^(?:turn|switch)\s+" + _VIDEO_EN + r"\s+on$")
 VIDEOMODUS_AUS_EN = re.compile(r"^" + _VIDEO_EN + r"\s+(?:off|stop|end)$|^(?:stop|end|exit|leave|disable|turn\s+off|switch\s+off)\s+"
                                + _VIDEO_EN + r"(?:\s+off)?$|^(?:turn|switch)\s+" + _VIDEO_EN + r"\s+off$")
-BEENDEN_DIRIGENT_EN = re.compile(_WECK_VORN + r"(?:quit|exit|shut\s+down|shut\s+yourself\s+down|turn\s+yourself\s+off|"
+BEENDEN_DIRIGENT_EN = re.compile(_WECK_VORN + r"(?:(?:please|now|just|can\s+you|could\s+you|would\s+you)\s+)*(?:quit|exit|shut\s+down|shut\s+yourself\s+(?:down|off)|turn\s+yourself\s+(?:down|off)|(?:power|switch)\s+yourself\s+(?:down|off)|(?:kill|terminate|end)\s+yourself|"
                                  r"switch\s+yourself\s+off|quit\s+yourself|close\s+yourself|(?:quit|exit|close)\s+(?:the\s+)?"
-                                 r"(?:dirigent|morph))$")
+                                 r"(?:dirigent|morph|morph))(?:\s+(?:please|now))*$")
 BEENDEN_ALLES_EN = re.compile(_WECK_VORN + r"(?:(?:quit|exit|close|shut\s+down|turn\s+off|switch\s+off)\s+everything|"
                               r"(?:quit|exit)\s+all|shut\s+everything\s+down|turn\s+everything\s+off|switch\s+everything\s+off)$")
 # "Swarm: <task>" oder "Send your helpers: <task>", wie SCHWARM auf dem rohen Text; "swarm of bees ..." ist kein Auftrag
@@ -939,7 +1166,7 @@ SCHWARM_MODELL_EN = re.compile(r"^(?:(?:hey\s+)?(?:morph|dirigent)\s+)?" + _HELF
 # "Payment-word block on" / "off" (wie ZAHLWOERTER_AN und ZAHLWOERTER_AUS)
 _ZW_EN = r"(?:the\s+)?payment\s?words?\s+(?:block|lock|filter)"
 ZAHLWOERTER_AN_EN = re.compile(r"^" + _ZW_EN + r"\s+on$|^(?:turn|switch)\s+on\s+" + _ZW_EN + r"$|^(?:turn|switch)\s+" + _ZW_EN
-                               + r"\s+on$|^enable\s+" + _ZW_EN + r"$|^block\s+payment\s+words(?:\s+again)?$")
+                               + r"\s+on$|^enable\s+" + _ZW_EN + r"$|^block\s+(?:payment\s+words|checkouts?(?:\s+and\s+(?:bills|invoices))?)(?:\s+again)?$")
 ZAHLWOERTER_AUS_EN = re.compile(r"^" + _ZW_EN + r"\s+off$|^(?:turn|switch)\s+off\s+" + _ZW_EN + r"$|^(?:turn|switch)\s+" + _ZW_EN
                                 + r"\s+off$|^disable\s+" + _ZW_EN + r"$|^(?:allow|unblock)\s+payment\s+words$")
 LINKS_RECHTS_EN = re.compile(r"^(?:put\s+|place\s+|move\s+|show\s+)?(?:the\s+)?(.+?)\s+(?:on\s+the\s+|to\s+the\s+)?left\s+(?:and\s+)?"
@@ -947,7 +1174,7 @@ LINKS_RECHTS_EN = re.compile(r"^(?:put\s+|place\s+|move\s+|show\s+)?(?:the\s+)?(
 SCHLIESSEN_EN = re.compile(r"^(?:close|quit|exit|shut)\s+(?:the\s+|my\s+)?(.+?)(?:\s+window)?$")
 OEFFNEN_EN = re.compile(r"^(?:open|start|launch|run|bring\s+up|pull\s+up)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)$")
 ORDNEN_VERB_EN = re.compile(r"^(?:arrange|tile|organi[sz]e|lay\s+out|line\s+up|stack|put|place)\b\s*")
-ORDNEN_SCHIRM_EN = re.compile(r"\s*\b(?:on|to)\s+(?:the\s+|my\s+)?(left|right|first|second|this|other|main|primary)\s+(?:screen|monitor|display)\b")
+ORDNEN_SCHIRM_EN = re.compile(r"\s*\b(?:on|to)\s+(?:the\s+|my\s+)?((?:(?:top|bottom|upper|lower)\s+)?(?:left|right)|top|bottom|upper|lower|middle|center|first|second|this|other|main|primary)\s+(?:screen|monitor|display)\b")
 SCHIRM_EN = {"left": "linken", "right": "rechten", "first": "ersten", "second": "zweiten", "this": "diesem", "other": "anderen",
              "main": "haupt", "primary": "haupt"}  # die Wörter, die ordnen.schirm_wort kennt
 ORDNEN_ART_EN = (("side by side", "nebeneinander"), ("next to each other", "nebeneinander"), ("on top of each other", "untereinander"),
@@ -964,7 +1191,7 @@ def ordnen_en(t: str, kennt_ziel) -> Befehl | None:
         return None
     verb, rest, schirm = m[0].strip(), t[m.end():], ""
     if (ms := ORDNEN_SCHIRM_EN.search(rest)):
-        schirm, rest = SCHIRM_EN[ms[1]], (rest[:ms.start()] + " " + rest[ms.end():])
+        schirm, rest = SCHIRM_EN.get(ms[1], ms[1]), (rest[:ms.start()] + " " + rest[ms.end():])
     art = next((a for wort, a in ORDNEN_ART_EN if wort in rest), "untereinander" if verb == "stack" else "")
     for wort, _ in ORDNEN_ART_EN:
         rest = rest.replace(wort, " ")
@@ -1143,7 +1370,7 @@ DAS_WEG = re.compile(r"^(?:(?:und|jetzt|bitte|mal|kannst\s+du|könntest\s+du|can
 
 # Befehle, die etwas umstellen oder schliessen: über das Weckwort nur, wenn [freigabe] einstellungen_nur_mit_taste = false
 NUR_TASTE = ("modell", "schnell", "konto", "denken", "weg", "videomodus", "zahlwoerter", "ohr", "schwarm_weg", "schwarm_modell",
-             "arbeitsschirm", "sprache", "schliessen", "stimme", "mikrofon", "pruefdich", "vergleich", "knapp", "eigene")
+             "arbeitsschirm", "sprache", "schliessen", "stimme", "mikrofon", "pruefdich", "vergleich", "knapp", "eigene", "name")
 
 
 _MIKRO = r"(?:mikro(?:fon|phon|phone)?|micro(?:phone|phon)?|mic|headset)"
@@ -1153,6 +1380,17 @@ MIKRO_FRAGE_FUELL = frozenset("du mich gerade jetzt eigentlich denn da das ist e
                               "are is do you use using used me hear hearing listening listen to through on active now right currently with connected selected".split())
 MIKRO_NIMM = re.compile(rf"^(?:bitte\s+)?(?:nimm|benutz(?:e)?|verwende|nutze?|wechsle?|wechsel|schalte?|hör(?:e)?|use|switch|take)\s+(?:(?:auf|zum|über|zu|to|via)\s+)?(?:(?:das|dem|the|my|mein(?:em)?)\s+)?"
                         rf"(?:(?P<neu>neue[sn]?|andere[sn]?|new|other)\s+{_MIKRO}|(?P<standard>standard|default)[\s-]*{_MIKRO}|{_MIKRO}\s+(?P<name>[\w][\w .-]{{2,40}}?))(?:\s+(?:um|bitte|please))?$")
+
+# So weckt man ihn, wenn er gerade nicht mithört. Hört er schon mit, meint "Mach das Mikrofon an" das von Discord und geht an Claude (__main__._satz)
+WIEDER_ZUHOEREN = re.compile(rf"^(?:(?:kannst|könntest)\s+du\s+|(?:can|could)\s+you\s+)?(?:(?:schalte?|mache?|stelle?|turn|switch)\s+)?(?:(?:das|dein|mein|the|your|my)\s+)?{_MIKRO}\s+(?:(?:wieder|back)\s+)*(?:an|ein|on|einschalten|anschalten|anmachen|einstellen|aktivieren)(?:\s+again)?$|"
+                             rf"^(?:(?:aktiviere?|(?:turn|switch)\s+(?:back\s+)?on|unmute)\s+)(?:(?:das|dein|mein|the|your|my)\s+)?{_MIKRO}(?:\s+(?:wieder|again))?$|"
+                             r"^(?:(?:du\s+(?:kannst|darfst|sollst)|kannst\s+du)\s+(?:mir\s+)?(?:wieder\s+)?(?:zuhören|mithören)|höre?\s+(?:mir\s+)?(?:wieder\s+)?(?:zu|mit)|(?:wieder\s+)?zuhören(?:\s+(?:an|ein))?|wach\s+(?:wieder\s+)?auf|aufwachen|"
+                             r"(?:you\s+can\s+|start\s+)?listen(?:ing)?(?:\s+to\s+me)?(?:\s+again)?|wake\s+up)$")
+
+
+def wieder_zuhoeren(text: str) -> bool:
+    return bool(WIEDER_ZUHOEREN.match(" ".join(FUELLWOERTER.sub(" ", norm(text)).split())))
+
 
 # "Schalte das Mikrofon bitte aus", "Schalte mein Mikro in Teams stumm", "Use the microphone to record": kein Name eines Geräts
 KEIN_MIKRONAME = re.compile(r"^(?:für|zum|und|for|to|and|settings|einstellungen)\b|\b(?:an|aus|ein|auf|ab|zu|on|off|stumm|mute|leiser|lauter|quieter|louder)$")
@@ -1170,7 +1408,7 @@ def mikrofon_befehl(t: str, text: str) -> Befehl | None:
 def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
     """Darf dieser feste Befehl nur mit gehaltener Sprechtaste, getippt oder aus dem Menü kommen? '' (nein), "immer" oder
     "einstellung". Immer: ohne Weckwort zuhören, auf die bezahlte API umstellen (auch die Helfer), alles beenden, Zahlwörter-Sperre
-    aus. Was nur sicherer macht (Zahlwörter-Sperre an, nur noch auf das Weckwort), geht immer."""
+    aus. Was nur sicherer macht (Zahlwörter-Sperre an, nur noch auf das Weckwort oder die Taste), geht immer."""
     if b.art == "mehrere":
         gruende = [nur_mit_taste(t, einstellungen) for t in b.teile]
         return "immer" if "immer" in gruende else next((g for g in gruende if g), "")
@@ -1192,10 +1430,12 @@ def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
         return "immer" if b.teile[:1] == ("an",) else ""
     if b.art == "zahlwoerter":
         return "immer" if b.teile[:1] == ("aus",) else ""
+    if b.art == "karten":  # wieder mehr Karten zu zeigen, macht es nur sicherer
+        return "immer" if b.teile[:1] == ("wichtig",) else ""
     if b.art == "mikrofon" and b.teile[:1] == ("welches",):
         return ""
-    if b.art == "eigene" and b.teile[:1] != ("neustart",):  # das Protokoll zeigt nur; eine neue Fassung ist ein neues Programm auf diesem PC
-        return "" if b.teile[:1] == ("protokoll",) else "immer"
+    if b.art == "eigene" and b.teile[:1] not in (("neustart",), ("tippen",)):  # Protokoll und Einstellungen zeigen nur; eine neue Fassung ist ein neues Programm auf diesem PC
+        return "" if b.teile[:1] in (("protokoll",), ("einstellungen",)) else "immer"
     if b.art == "pruefdich" and b.teile[:1] == ("zeigen",):  # nur der Ordner; prüfen braucht Maus und Bildschirm
         return ""
     if b.art == "denken" and b.teile[1:] != ("immer",):  # geht von selbst wieder vorbei
@@ -1207,12 +1447,33 @@ def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
     return "einstellung" if einstellungen and b.art in NUR_TASTE else ""
 
 
+def nur_echte_taste(b: Befehl) -> bool:
+    """Was auch bei "Karten: Nur bei Wichtigem" nie über seinen Namen geht, sondern nur mit gehaltener Taste, getippt oder angeklickt: "Hör immer zu", auf die API umstellen,
+    einen Chat verbinden, alles beenden, Seiten zum Bezahlen freigeben, diese Einstellung selbst. Und eine neue Fassung holen: Das ist ein neues Programm auf diesem PC."""
+    if b.art == "mehrere":
+        return any(nur_echte_taste(t) for t in b.teile)
+    return b.art in ("ohr", "weg", "schwarm_weg", "chat", "karten", "beenden", "zahlwoerter", "eigene") and nur_mit_taste(b) == "immer"
+
+
 def ist_dauer(text: str) -> bool:
     return verstehe(text).art == "dauer"
 
 
 # "Now take it apart", "Und jetzt zoom auf die Turbine": So redet man, wenn man an der Tafel etwas nacheinander will
 VORWEG = re.compile(r"^(?:(?:und|and|so|okay|ok|gut|good|great|super|perfekt|perfect|jetzt|now|nun|dann|then|als\s+nächstes|next)\s+)+")
+
+
+_DAS = frozenset("das es die den sie alles it that this".split())
+
+
+def _verhoert(t: str, menge) -> bool:
+    """Ein Hörfehler von einem dieser Befehle? Jedes Wort muss für sich ähnlich sein. Nur als Ganzes verglichen lag "Teil den Bildschirm" neben "wisch den Bildschirm", "Ausführen"
+    neben "aufhören" und "Wie bitte?" (ohne das Füllwort) neben "wipe": Dann war die Tafel weg."""
+    w = [x for x in t.split() if x != "du"]  # "Mach du das weg"
+
+    def nah(a: str, b: str) -> bool:
+        return a == b or {a, b} <= _DAS or difflib.SequenceMatcher(None, a, b).ratio() >= (0.88 if len(w) == 1 else 0.7)
+    return any(len(s.split()) == len(w) and all(map(nah, w, s.split())) for s in difflib.get_close_matches(" ".join(w), list(menge), n=5, cutoff=0.82))
 
 
 def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl:
@@ -1223,6 +1484,11 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
     # Ganz vorn: "Sag dem Chat, er soll auf Opus wechseln" stellt hier nichts um, der Rest gehört dem Chat
     if (teile := chat_befehl((ohne_weckwort(text, weckwoerter) if weckwoerter else None) or text)) is not None:
         return Befehl("chat", text, teile)
+    ohne = (ohne_weckwort(text, weckwoerter) if weckwoerter else None) or text
+    if (teile := namen.verstanden(ohne, norm(ohne))) is not None:  # "Nenn dich Nova", "Nenn mich Alex", "Sag du zu mir"
+        return Befehl("name", text, teile)
+    if namen.RICHTE_EIN.match(norm(ohne)):  # "Richte dich neu ein"
+        return Befehl("einrichtung", text)
     if stufe := denkt_immer(norm((ohne_weckwort(text, weckwoerter) if weckwoerter else None) or text)):  # vor "Ab jetzt immer ..." (gewohnheit)
         return Befehl("denken", text, (stufe, "immer"))
     if t in SCHWARM_ZU:
@@ -1272,10 +1538,16 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
             return b
         if (b := arbeitsschirm(u, text)) is not None:  # "Arbeite auf dem linken Bildschirm" / "Work on the left screen"
             return b
+        if wohin := schirme.geh_befehl(u):  # "Geh weg", "Get off my monitor", "Geh auf den anderen Bildschirm", "Komm zurück"
+            return Befehl("abseits", text, (wohin,))
+    if KARTEN_WICHTIG.match(n := norm(ohne)) or KARTEN_IMMER.match(n):
+        return Befehl("karten", text, ("wichtig" if KARTEN_WICHTIG.match(n) else "immer",))
     if ZAHLWOERTER_AUS.match(t) or ZAHLWOERTER_AN.match(t):
         return Befehl("zahlwoerter", text, ("aus" if ZAHLWOERTER_AUS.match(t) else "an",))
     if ton := aussehen(re.sub(r"\s+", " ", FUELLWOERTER.sub(" ", t)).strip()):  # vor "Zeig die Tafel ..." und "Mach ..."
         return Befehl("aussehen", text, (ton,))
+    if gross := groesse(re.sub(r"\s+", " ", FUELLWOERTER.sub(" ", t)).strip()):
+        return Befehl("groesse", text, gross)
     if VIDEOMODUS_AUS.match(t) or VIDEOMODUS_AN.match(t):  # vor "Mach ... aus" und "Starte ..." (öffnen)
         return Befehl("videomodus", text, ("aus" if VIDEOMODUS_AUS.match(t) else "an",))
     if (b := englisch(t, text, kennt_ziel, weckwoerter)) is not None:  # englische feste Befehle, unabhängig von [ohr] sprache
@@ -1297,6 +1569,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         return Befehl("ohr", text, ("morph",))
     if ZUHOEREN_AN.match(ohne_fuell):
         return Befehl("ohr", text, ("immer",))
+    if IMMER_DRAN.match(t):
+        return Befehl("persistent", text, ("an",))
     if m := PERSISTENT.match(t):
         aus = m["da"] or m["d"] or (m["w"] or m["v"] or "an") in ("aus", "ab", "off", "ausschalten", "deaktivieren", "beenden")
         return Befehl("persistent", text, ("aus" if aus else "an",))
@@ -1304,6 +1578,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         return Befehl("pruefdich", text, ("los" if PRUEF_DICH.match(t) else "zeigen",))
     if SPEICHER.match(t):
         return Befehl("speicher", text)
+    if SPEICHER_WARUM.match(t):
+        return Befehl("speicher", text, ("warum",))
     if kopie := kopie_befehl(t):
         return Befehl("kopie", text, kopie)
     if b := schirme.befehl(t, kennt_ziel):  # "Tafel auf den anderen Bildschirm", "Schieb Brave auf den linken Bildschirm"
@@ -1327,6 +1603,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
     if OHR_IMMER.match(t):
         return Befehl("ohr", text, ("immer",))
     weck = [re.escape(norm(w)) for w in weckwoerter if norm(w)]
+    if OHR_TASTE.match(t):
+        return Befehl("ohr", text, ("taste",))
     if OHR_WECKWORT.match(t) or (weck and OHR_WECKWORT.match(re.sub(r"\b(?:" + "|".join(weck) + r")\b", "weckwort", t))):
         return Befehl("ohr", text, ("morph",))
     if KOSTEN.match(t):
@@ -1357,9 +1635,9 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
         return Befehl("schnell", text, ("aus" if (m[1] or m[2]) in ("aus", "ab", "off", "ausschalten", "abschalten") else "an",))
     if m := WEG.match(t):
         return Befehl("weg", text, ("api" if m[1] in ("api", "schlüssel") else "lokal" if m[1] in ("lokal", "ollama") else "abo",))
-    if len(t) <= 25:  # Hörfehler bei kurzen Befehlen ("lese vor", "stop halt")
+    if 5 <= len(t) <= 25:  # Hörfehler bei kurzen Befehlen ("lese vor", "stop halt")
         for menge, art in ((STOPP - _STOPP_HOEFLICH, "stopp"), (WISCHEN, "wischen"), (VORLESEN, "vorlesen")):
-            if difflib.get_close_matches(t, list(menge), n=1, cutoff=0.82):
+            if _verhoert(t, menge):
                 return Befehl(art, text)
     if (m := SCHLIESSEN.match(t)) and (t.startswith(("schliess", "schließ", "beende")) or t.endswith(" zu")) \
             and " und " not in f" {m[1]} " and kennt_ziel(m[1]):
