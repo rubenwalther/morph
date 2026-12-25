@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .erlaubnis import empfaenger
 from .pfoertner import (CHAT_FELD, CHAT_PROGRAMME, CHAT_TITEL, CTRL, EINRICHTEN, ENTER, LOESCHEN, MAIL, MAIL_TITEL, SELBST_GENUEGT, Entscheid, Lage, Regeln, _nachrichtenfeld, glatt,
@@ -22,6 +22,9 @@ KI_PROGRAMME = frozenset({"claude.exe", "chatgpt.exe"})
 KI_SEITEN = frozenset({"claude", "chatgpt", "gemini", "google gemini", "copilot", "microsoft copilot"})
 OHNE_NOTE = {"leetcode": ("leetcode.com", "www.leetcode.com", "leetcode.cn"), "neetcode": ("neetcode.io", "www.neetcode.io")}  # Übungsseiten, auf denen er abgeben darf, so oft er will, und ihre Adressen. Nie Code Expert: Dort zählt es für die Note
 KI_ADRESSEN = frozenset({"claude.ai", "chatgpt.com", "chat.openai.com", "gemini.google.com", "copilot.microsoft.com"})
+# Auf denselben Rechnern liegen auch veröffentlichte Seiten und Helfer, die jemand anderes gemacht hat: Was man dort eingibt, bekommt vielleicht er. Als KI zählt darum nur ein eigenes Gespräch
+_KI_GESPRAECH = re.compile(r"(?:claude\.ai(?:/(?:new|recents|chats|projects|(?:chat|project)/[^/]+|code(?:/(?!artifact)[^/]+)?))?|chat(?:gpt|\.openai)\.com(?:/(?:c/[^/]+|g/g-p-[^/]+(?:/.*)?))?|"
+                           r"gemini\.google\.com(?:/u/\d+)?(?:/app(?:/[^/]+)?)?|copilot\.microsoft\.com(?:/chats(?:/[^/]+)?)?)/?")
 BROWSERNAMEN = frozenset({"google chrome", "brave", "microsoft edge", "mozilla firefox", "opera", "vivaldi", "arc", "persönlich", "personal"})
 
 _TRENNER = re.compile(r"[,;:.!\n]+|\s(?:und|dann|danach|anschliessend|and|then)\s", re.I)
@@ -85,11 +88,18 @@ class Stueck:
     fremd: bool = False  # eingefügt statt getippt (Zwischenablage, Bild): nie diktiert
     alles: bool = False  # Strg+A: Der nächste Text ersetzt diesen
     genau: bool = True  # steht es sicher noch so im Feld? Nach einer Pfeiltaste oder Rückgängig vielleicht nicht
+    da: bool = True  # kam es überhaupt an? False: abgelehnt, bevor das erste Zeichen dastand
+    ort: object | None = field(default=None, compare=False)  # auf welcher Seite (seiten.Ort); None heisst unbekannt
 
 
 def an_ki(lage: Lage) -> bool:
     """Geht es sicher an Claude, ChatGPT oder Gemini statt an einen Menschen? Im Browser zählt die Adresse, die Windows dort liest: So wie im Titel kann sich auch ein Server in Discord oder ein Forum nennen."""
     return lage.prozess.lower() in KI_PROGRAMME or lage.adresse in KI_ADRESSEN and nennt_sich_ki(lage)
+
+
+def ki_rechner(rechner: str, weg: str) -> str:
+    """Was in Lage.adresse steht. Auf dem Rechner einer KI hängt der Anfang des Wegs daran, sobald es nicht sicher ein eigenes Gespräch ist ("claude.ai/public"): Dann gilt sie als irgendeine Seite."""
+    return f"{rechner}/{weg.split('/')[1]}" if rechner in KI_ADRESSEN and weg.strip("/") and not _KI_GESPRAECH.fullmatch(rechner + weg) else rechner
 
 
 def nennt_sich_ki(lage: Lage) -> bool:

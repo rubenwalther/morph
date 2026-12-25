@@ -13,12 +13,13 @@ zeichnet erst er weiter: Dort ändert Claude meist etwas, und das weiss man erst
 
 Aus dem Strom entstehen nur Zeichnungen auf der eigenen Bühne, nie eine Handlung am PC, auch nicht der Anfang einer Folge: Die wartet immer auf den
 ganzen, geprüften Aufruf. Darum gibt es hier keine Liste, die man erweitern könnte, sondern für jedes der zwei Werkzeuge einen eigenen Leser, und
-keiner davon ruft ein Werkzeug auf.
+keiner davon ruft ein Werkzeug auf. Beim Aufruf `reflex` sagt er nur, dass er sich einen schreibt (ReflexEntsteht).
 """
 from __future__ import annotations
 
 import copy
 import json
+import re
 import threading
 import time
 
@@ -122,6 +123,7 @@ class Eingabe:
         self.strom = JsonStrom()
         self.stuecke, self.erstes_t, self.letztes_t = 0, None, None  # kam die Eingabe wirklich in Stücken? (Protokoll "eingabe")
         self.gezeigt_t: float | None = None
+        self.davor: list | None = None  # was dastand, bevor er davon etwas zeigte: So lässt es sich zurücknehmen (austausch.py)
         self.ende = ""  # "uebergabe": Der eigentliche Aufruf ist da; "abbruch": Er kommt nicht mehr
         self.rohe: list = []  # Formen oder Schritte, wie Claude sie schrieb, die schon stehen
         self.gelegt: list[dict] = []  # die gezeichneten Formen dazu, mit ihrer Nummer
@@ -133,6 +135,32 @@ class Eingabe:
     def lies(self, feld: str):
         w = self.strom.wurzel
         return w.get(feld) if isinstance(w, dict) else None
+
+
+class ReflexEntsteht:
+    """Merkt schon am Anfang des Aufrufs `reflex`, dass Claude ein Programm schreibt: Bis es ganz dasteht, vergehen einige Sekunden, und so lange wüsste der Nutzer nicht, was geschieht
+   . Bekommt jedes Ereignis des Stroms, von Claude Code (abo.py) und von der API (hirn.py). Er sagt es nur; ausgeführt wird daraus nie etwas."""
+    TU = re.compile(r'"tu"\s*:\s*"(\w+)"')
+
+    def __init__(self, sammlung=lambda: None, darf=lambda: True):
+        self.sammlung, self.darf = sammlung, darf  # reflexe.Reflexe oder None; dieselben Schranken wie für den Aufruf selbst
+        self._stelle, self._text = None, ""  # welcher Block der Antwort das ist; None: keiner, oder schon entschieden
+
+    def ereignis(self, e) -> None:
+        von = (lambda x, n: x.get(n)) if isinstance(e, dict) else (lambda x, n: getattr(x, n, None))
+        try:
+            art = von(e, "type")
+            if art == "content_block_start" and (b := von(e, "content_block")) is not None and von(b, "type") == "tool_use":
+                self._stelle, self._text = von(e, "index") if str(von(b, "name") or "").rpartition("__")[2] == "reflex" else None, ""
+            elif art == "content_block_delta" and self._stelle is not None and von(e, "index") == self._stelle and (d := von(e, "delta")) is not None and von(d, "type") == "input_json_delta":
+                self._text += str(von(d, "partial_json") or "")
+                if (tu := self.TU.search(self._text)) is None and '"programm"' not in self._text and len(self._text) < 20_000:
+                    return
+                self._stelle = None
+                if (tu is None or tu[1] in ("sofort", "ueben", "mitlesen")) and (r := self.sammlung()) is not None and r.uebt is None and self.darf():  # übt er schon, steht die Karte da
+                    r.schreibt()
+        except Exception:  # nur ein Satz: Der Aufruf selbst geht seinen Weg
+            self._stelle = None
 
 
 class Mitzeichner:
@@ -228,6 +256,11 @@ class Mitzeichner:
             return None
         return e if e.rohe or e.modell else None
 
+    def steht_schon(self, name: str) -> bool:
+        """Ist von dem Aufruf, der jetzt kommt, schon etwas zu sehen?"""
+        e = self._e
+        return e is not None and e.name == name and bool(e.rohe or e.modell)
+
     @staticmethod
     def _warte_auf(e: Eingabe) -> None:
         if e.faden is not None and e.faden is not threading.current_thread():
@@ -289,6 +322,7 @@ class Mitzeichner:
             if not self.w.schon_erklaert(schritte):  # nach einem Fehler schickt Claude alles nochmals: Was er schon hörte, nicht wieder
                 self._merke(e)
                 self.gesprochen = True
+                self.w.sinn_merken(e.strom.wurzel)
                 self.w.erklaere_weiter(schritte, str(e.angaben["titel"] or ""), str(e.angaben["wo"] or ""), e.angaben["spur"] is True, n)
             e.rohe = schritte
 
@@ -298,6 +332,8 @@ class Mitzeichner:
             if not e.angaben:
                 e.angaben = {k: copy.deepcopy(e.strom.wurzel.get(k)) for k in ("dauer_s", "bleiben", "wo", "vorher_wischen", "spur")}
             with self.w._tafel_sperre:
+                if e.davor is None and getattr(self.w, "austausch", None) is not None:
+                    e.davor = self.w.austausch.schritte.bild()
                 if e.ende or self.w.stopp.is_set() or not getattr(self.w, f"vorgezogen_{art}")(e, *daten):
                     return
             self._merke(e)
@@ -305,6 +341,8 @@ class Mitzeichner:
     def _naechstes(self, e: Eingabe) -> tuple:
         """Was jetzt zu zeichnen ist. Unter der Sperre gerufen."""
         formen = e.lies("formen") or []
+        if any(isinstance(f, dict) and f.get("dazu") for f in formen):  # nur das Neue zu etwas, das dasteht: Daraus macht erst der Aufruf das Ganze (austausch.py)
+            return None, None
         fertig, m = e.strom.fertige(formen), e.modell
         if m is not None and len(e.rohe) == m["stelle"]:  # es wächst noch
             form = formen[m["stelle"]]
@@ -312,14 +350,14 @@ class Mitzeichner:
                 return ("modell_fertig", form), None
             teile, warten = e.strom.fertige(form.get("teile")), m["ab"] + MODELL_TAKT_S - self.uhr()
             return (("modell", formen[:m["stelle"]], {**form, "teile": form["teile"][:teile]}), None) if teile > m["teile"] and warten <= 0 else (None, warten if teile > m["teile"] else None)
-        if e.rohe:
-            return (("dazu", formen[len(e.rohe):fertig]), None) if fertig > len(e.rohe) else (None, None)
-        davor = 1 if fertig and formen[0].get("form") == "tafel" else 0
-        if len(formen) <= davor:
+        if e.rohe and fertig > len(e.rohe):
+            return ("dazu", formen[len(e.rohe):fertig]), None
+        davor = len(e.rohe) or (1 if fertig and formen[0].get("form") == "tafel" else 0)
+        if len(formen) <= davor or e.rohe and m is not None:  # ein zweites Modell kommt als Ganzes
             return None, None
         erste = formen[davor]
         if fertig > davor:  # ob noch etwas kommt, zeigt das nächste Zeichen; ist es die einzige, kommt der Aufruf ohnehin gleich
             return (("beginn", formen[:davor + 1]), None) if len(formen) > davor + 1 else (None, None)
-        if isinstance(erste, dict) and erste.get("form") == "modell" and erste.get("text") and not {"vorlage", "ohne", "zoom", "x"} & set(erste) and e.strom.fertige(erste.get("teile")) >= MODELL_AB:
+        if isinstance(erste, dict) and erste.get("form") == "modell" and erste.get("text") and not {"vorlage", "ohne", "zoom", "x"} & set(erste) and (da := e.strom.fertige(erste.get("teile"))) and (da >= MODELL_AB or erste["teile"][0].get("art") == "flaeche"):  # eine Fläche sagt schon allein etwas
             return ("modell", formen[:davor], {**erste, "teile": erste["teile"][:e.strom.fertige(erste["teile"])]}), None
         return None, None

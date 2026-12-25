@@ -288,6 +288,7 @@ class Ordner:
         self.verlangt = False  # sagte er selbst "Lade den ganzen Ordner"? Dann darf er grösser sein
         self.gefragt = False  # handelt dieser Auftrag davon? (ohnemodi.vor_auftrag)
         self.weiter = False  # und der letzte? Dann wohl auch der nächste: So bekommt Claude ihn schon, während der Nutzer noch spricht (voraus.py)
+        self.nachgesehen = False  # sah Claude in diesem Auftrag selbst darin nach?
         self._faden = threading.local()  # .dabei: Hat die Nachricht, die dieser Faden gerade baut, den ganzen Ordner vorne? Vorausdenken und Auftrag bauen je ihre eigene
         self._leeren()
 
@@ -297,6 +298,7 @@ class Ordner:
         self._vorkommen: dict[str, int] = {}
         self._laenge = 0
         self.dateien: dict[str, int] = {}  # Datei -> Seiten
+        self.gefunden = 0  # so viele Dateien will er lesen
         self.nicht: dict[str, str] = {}  # Datei -> warum nicht
         self.ausgelassen: list[str] = []  # wegen ihres Namens nie geöffnet
         self.fertig = False
@@ -367,7 +369,7 @@ class Ordner:
         with self._sperre:
             if lauf != self._lauf:
                 return
-            self.ausgelassen = ausgelassen
+            self.ausgelassen, self.gefunden = ausgelassen, len(gefunden)
         def hole(p: Path) -> tuple:
             """(Stempel, Texte oder None, warum nicht)"""
             if lauf != self._lauf:  # inzwischen aus oder ein anderer Ordner

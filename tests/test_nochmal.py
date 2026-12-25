@@ -327,7 +327,7 @@ def test_worte_eines_chats_und_eines_ablaufs_werden_nicht_zum_letzten_auftrag():
     assert n.hoere("Mach das nochmal") == "Mach den Ablauf Vorlesung ablegen" and not n.wiederholt
 
 
-# -- Befunde der Gegenprüfung vom 23.12. (Carbon 1, 7, 8) ---------------------------------------------------------------------------------
+# -- Befunde der Gegenprüfung vom 23.12. ---------------------------------------------------------------------------------
 @pytest.mark.parametrize("taste", ["ctrl+a", "Delete", "BackSpace", "Return", "ctrl+Return", "ctrl+w", "alt+F4", "ctrl+x", "ctrl+z", "Escape", "Tab", "space", "ctrl+s", "alt+Tab", "alt+Left", "F5", "a", "ctrl+Tab BackSpace"])
 def test_taste_die_etwas_aendern_abschicken_oder_schliessen_kann_nie_blind(taste):
     assert folge_aus("Mach das Feld leer", [tat("key", text=taste)]) is None

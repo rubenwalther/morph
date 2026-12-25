@@ -45,14 +45,15 @@ from types import SimpleNamespace
 
 from . import voraus
 from .mitzeichnen import Mitzeichner
-from .hirn import SYSTEM, Ergebnis, antwortsprache, sprachzeile, system_fuer, tempo
+from .hirn import SYSTEM, Ergebnis, antwortsprache, sprachzeile, system_fuer, tempo, zeitzeile
 from .kosten import preis
 from .tempo import sorgfalt_fuer, wahl_fuer
 from .texte import T, grundsprache
-from .mcp_dienst import McpDienst, nichts
+from .mcp_dienst import WERKZEUG_FRIST_MS, McpDienst, nichts, volle_namen
 from .protokoll import stelle
 from .satzstrom import ohne_denken
-from .werkzeuge import SELBST_GEPRUEFT
+from .werkzeuge import LISTE_STAND, SELBST_GEPRUEFT, schliesst_sicher
+from .zeigen import gesagtes
 
 ZEITGRENZE_S = 300  # bei gründlichem Denken doppelt so lang; Wartezeit auf die Karte des Nutzers und den Schwarm zählt nicht mit
 MAL = {"high": 2, "xhigh": 3, "max": 4}
@@ -176,6 +177,7 @@ def umgebung(konto: str = "privat") -> dict[str, str]:
     # setzt damit eager_input_streaming an jedem Werkzeug und reicht die Stücke sofort weiter. Anthropic prüft das JSON dann nicht mehr; kaputtes
     # lässt Claude Code selbst liegen (es kommt kein Aufruf an), und alles andere prüfen die Werkzeuge ohnehin.
     env.setdefault("CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING", "1")
+    env["MCP_TOOL_TIMEOUT"] = str(WERKZEUG_FRIST_MS)
     if konto == ZWEITKONTO:
         env["CLAUDE_CONFIG_DIR"] = str(Path.home() / f".claude-{ZWEITKONTO}")
     return env
@@ -301,14 +303,18 @@ def _zeitpunkt(wert) -> float | None:
     return None if s is None or s <= 0 else s / 1000 if s > 1e11 else s
 
 
-def _neu_ab(wert, jetzt: float) -> str:
-    """" (neu ab 18:30 Uhr)" in Ortszeit, ab einem halben Tag mit Wochentag; "" ohne brauchbare Angabe."""
+def _wann(wert, jetzt: float, tage: int = 30, sprache: str | None = None) -> str:
+    """"18:30 Uhr" in Ortszeit, ab einem halben Tag mit Wochentag; "" ohne brauchbare Angabe oder später als in so vielen Tagen."""
     s = _zeitpunkt(wert)
-    if s is None or not jetzt < s < jetzt + 30 * 86400:
+    if s is None or not jetzt < s < jetzt + tage * 86400:
         return ""
     ort = dt.datetime.fromtimestamp(s)
-    wann = T("kontingent.uhr", uhr=f"{ort:%H:%M}") if s - jetzt < 43200 else T("kontingent.tag", tag=T("kontingent.tage").split("|")[ort.weekday()], uhr=f"{ort:%H:%M}")
-    return T("kontingent.neu", wann=wann)
+    return T("kontingent.uhr", sprache, uhr=f"{ort:%H:%M}") if s - jetzt < 43200 else T("kontingent.tag", sprache, tag=T("kontingent.tage", sprache).split("|")[ort.weekday()], uhr=f"{ort:%H:%M}")
+
+
+def _neu_ab(wert, jetzt: float) -> str:
+    """" (neu ab 18:30 Uhr)"; "" ohne brauchbare Angabe."""
+    return T("kontingent.neu", wann=wann) if (wann := _wann(wert, jetzt)) else ""
 
 
 def kontingent_satz(stand, jetzt: float | None = None) -> str:
@@ -334,7 +340,70 @@ def kontingent_satz(stand, jetzt: float | None = None) -> str:
     return T("kontingent.satz", teile=", ".join(teile)) if teile else T("kontingent.ohne_zahl" if str(stand.get("status")).startswith("allowed") else "kontingent.unbekannt")
 
 
-SCHLIESST = ("zeichne", "zeige", "merkzettel")  # damit darf eine Antwort enden, wenn sie auch etwas sagt und fertig: true dabei steht (wie hirn.Hirn.auftrag)
+# -- Woran ein Auftrag scheiterte ----------------------------------------------------------------------------------------------------
+# Claude Code sagt es in einem englischen Satz, dazu nennt er am Stand des Abos (rate_limit_event) und an seiner Antwort (error) eine Art. Der Satz allein führte irre: "temporarily limiting requests
+# (not your usage limit)" ist eine kurze Drosselung und kein leeres Kontingent. Die Muster gelten den Sätzen des Programms (gelesen in Claude Code 2.1.357 und im Protokoll), nie denen des Nutzers
+# Zuerst, was das Abo oder die Drosselung meint: Auch dort überschreitet eine Anfrage ("request would exceed") etwas, nur eben nicht die Länge
+_GRUENDE = (("drossel", r"not your usage limit"),
+            ("kontingent", r"\b(?:hit|reached|exceeded) your\b(?:(?!\brate\b|\bper\b).){0,40}\blimit|\b(?:usage|session|weekly|monthly|hour) limit (?:reached|hit)|\bout of (?:\w+ )?usage"
+                           r"|(?<!\brate[ -])\blimit reached\W+resets\b|\bexceeds? your\b.{0,40}\bbudget"),
+            ("drossel", r"temporarily limiting|too many requests|\brate.?limit|\b429\b"),
+            ("zu_lang", r"\b(?:prompt|input|context|request|conversation)\b.{0,40}\b(?:too (?:long|large)|exceeds?\b)|\bcontext (?:limit|window)|too many total text bytes"),
+            ("antwort_zu_lang", r"output token"),
+            ("guthaben", r"credit balance"),
+            ("abgemeldet", r"not logged in|not signed in|/login\b|\blog in\b|\bapi key\b|authenticat|\boauth\b|error:? 401\b"),
+            ("ueberlastet", r"overloaded|high load|\b529\b"))
+_LEER = re.compile(r"(?<!\brate[ -])\blimit (?:reached|hit)\b", re.I)  # so heisst es auch bei einem Modell ("Fable limit reached"). Ohne die Art sagt es zu wenig: "Subagent nesting limit reached"
+_ARTEN = {"authentication_failed": "abgemeldet", "billing_error": "guthaben", "max_output_tokens": "antwort_zu_lang", "overloaded": "ueberlastet"}
+_SAETZE = {"kontingent": "abo.kontingent", "drossel": "hirn.bremst", "ueberlastet": "hirn.ueberlastet", "zu_lang": "abo.zu_lang", "antwort_zu_lang": "hirn.zu_lang", "guthaben": "hirn.kein_guthaben", "abgemeldet": "abo.abgemeldet"}
+_MONATE = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_RESETS = re.compile(r"\bresets?\b(?: at)?\s+(?:([a-z]{3})[a-z]*\.? (\d{1,2})(?:,| at)*\s+)?(\d{1,2})(?::(\d\d))?\s*([ap]m)?\b", re.I)
+EBEN_S = 600.0  # nennt der Satz eine Uhrzeit, die eben vorbei ist, meint er nicht morgen
+
+
+def _aus_dem_satz(meldung: str, jetzt: float) -> float | None:
+    """"resets 6pm (Europe/Zurich)", "resets Dec 27, 9am": wann, in Ortszeit, denn Claude Code läuft auf demselben PC. None, wenn nichts Brauchbares dasteht."""
+    if (m := _RESETS.search(meldung)) is None:
+        return None
+    monat, tag, stunde, minute, haelfte = m[1], m[2], int(m[3]), int(m[4] or 0), (m[5] or "").lower()
+    if haelfte and not 1 <= stunde <= 12 or not haelfte and m[4] is None:
+        return None
+    ort = dt.datetime.fromtimestamp(jetzt)
+    try:
+        um = ort.replace(hour=stunde % 12 + 12 * (haelfte == "pm") if haelfte else stunde, minute=minute, second=0, microsecond=0)
+        if monat:
+            um = um.replace(day=1, month=_MONATE.index(monat.lower()) + 1).replace(day=int(tag))
+            um = um.replace(year=um.year + (um < ort - dt.timedelta(days=180)))
+        elif (ort - um).total_seconds() > EBEN_S:
+            um += dt.timedelta(days=1)
+    except ValueError:
+        return None
+    return um.timestamp()
+
+
+def fehlergrund(meldung: str, stand=None, art: str = "", jetzt: float | None = None) -> tuple[str, str]:
+    """(Kennwort fürs Protokoll, Satz für den Nutzer). stand: was Claude Code in diesem Lauf über das Abo meldete; art: "error" seiner Antwort. "unbekannt" hat keinen Satz: Dann zählt, was Claude Code
+    selbst schrieb. Deutsch wie alle Sätze über das Ende eines Auftrags, auf Englisch bringt sie texte.uebersetze."""
+    jetzt = time.time() if jetzt is None else jetzt
+    leer = isinstance(stand, dict) and stand.get("status") == "rejected" and not stand.get("isUsingOverage")  # abgewiesen heisst: Das Kontingent ist weg, ausser es geht auf dazugekauftem Guthaben weiter
+    wort = next((w for w, muster in _GRUENDE if re.search(muster, meldung, re.I)), "")
+    if art == "rate_limit" and wort not in ("kontingent", "drossel"):  # die Art weiss es genauer als der Satz: abgewiesen, weil es zu viel war. Nennt er, wann es wieder geht, ist es das Kontingent
+        wort = "kontingent" if _LEER.search(meldung) or _aus_dem_satz(meldung, jetzt) is not None else "drossel"
+    wort = wort or ("kontingent" if leer else _ARTEN.get(art, "unbekannt"))
+    if leer and wort == "drossel":
+        wort = "kontingent"
+    if wort == "unbekannt":
+        return wort, ""
+    satz = T(_SAETZE[wort], "de")
+    if wort == "kontingent":
+        ab = _zeitpunkt(stand.get("resetsAt")) if leer else _aus_dem_satz(meldung, jetzt)
+        ab = _aus_dem_satz(meldung, jetzt) if ab is None else ab
+        if wann := _wann(ab if ab is None else math.ceil(min(ab, 1e11) / 60) * 60, jetzt, tage=6, sprache="de"):  # nie eine Minute zu früh, und "Donnerstag" ist nur der nächste
+            satz = f"{satz} {T('abo.wieder_ab', 'de', wann=wann)}"
+    return wort, satz
+
+
+SCHLIESST = ("zeichne", "zeige", "merkzettel", "tafel")  # damit darf eine Antwort enden, wenn sie auch etwas sagt und fertig: true dabei steht (wie hirn.Hirn.auftrag)
 KENNT_S = 0.3  # so lange darf der Strom hinter dem Aufruf zurück sein, den er ankündigt (gelesen wird er in einem anderen Faden)
 SCHLUSS_WARTE_S = 1.0  # so lange wartet ein Aufruf, der der letzte sein könnte, höchstens darauf, dass Claude die Antwort zu Ende schreibt
 
@@ -399,9 +468,9 @@ class Antwort:
         with self._neu:
             if ruf is None:
                 return None
-            gut = gut and (name not in SELBST_GEPRUEFT or bool(vom_programm))  # das Programm sah selbst nach, ob es klappte
+            gut = gut and (name not in SELBST_GEPRUEFT or name == "warte_bis" and eingabe.get("fertig") is not True or bool(vom_programm))  # das Programm sah selbst nach, ob es klappte
             self.getan[ruf] = (name, eingabe, gut)
-            if not gut or not (name == "erklaere" or name in (*SCHLIESST, *SELBST_GEPRUEFT, "fuehre", "dateien") and any(e.get("fertig") is True for _, e, _ in self.getan.values())):
+            if not gut or not (name in ("erklaere", "vorschlag") or name in (*SCHLIESST, *SELBST_GEPRUEFT, "fuehre", "dateien") and any(e.get("fertig") is True for _, e, _ in self.getan.values())):
                 return None
             if not self._kennt(ruf) or not self._neu.wait_for(lambda: self.zu or self.rufe[-1:] != [(ruf, name)], SCHLUSS_WARTE_S):
                 return None
@@ -410,16 +479,20 @@ class Antwort:
             alle, satz = [self.getan[k] for k, _ in self.rufe], ohne_denken(self.text)
         if not all(g for _, _, g in alle):
             return None
+        if not (alle := [x for x in alle if x[0] != "vorschlag"]):  # der kostet nie eine Runde mehr: Es gilt, was ohne ihn gälte
+            return satz or None
         if len(alle) == 1 and name == "erklaere":
             return str(eingabe.get("frage") or "").strip() or None  # der Lehrer schliesst mit seiner Frage
         if len(alle) == 1 and name == "fuehre":
             return str(eingabe.get("satz") or "").strip() or satz or None
+        if len(alle) == 1 and name == "zeige" and (selbst := gesagtes(eingabe)):
+            return " ".join(filter(None, (satz, selbst)))  # gesprochen hat es das Programm schon, zu jeder Stelle
         if name == "dateien":
             return vom_programm or None if eingabe.get("fertig") is True and all(n == "dateien" for n, _, _ in alle) else None
         if name in SELBST_GEPRUEFT:
-            return (satz or vom_programm) if eingabe.get("fertig") is True and all(n in SELBST_GEPRUEFT for n, _, _ in alle) else None
+            return (satz or vom_programm) if eingabe.get("fertig") is True and schliesst_sicher([n for n, _, _ in alle]) else None
         fertig = [e.get("fertig") for _, e, _ in alle]
-        return satz if satz and all(n in SCHLIESST for n, _, _ in alle) and True in fertig and False not in fertig else None
+        return satz if satz and all(n in (*SCHLIESST, "austausch") for n, _, _ in alle) and True in fertig and False not in fertig else None
 
 
 class Lauf:
@@ -435,6 +508,7 @@ class Lauf:
         self.antwort = Antwort()
         self.phase = ""  # was er gerade tut, für die Blase: denkt, schreibt:<Werkzeug>, spricht, ueberlast
         self.ueberlast, self.stufe_nein = 0, False  # wie oft Anthropic abwies; diese Fassung stellt die Denkstufe nicht um
+        self.abo_stand, self.fehlerart = None, ""  # was dieser Lauf über das Abo meldete, und die Art des Fehlers an der letzten Antwort: beides für fehlergrund
 
     def zeile(self, roh: str, t: float | None = None) -> None:
         """t: wann die Zeile kam. Was schon im Leerlauf kam (vorgewärmt), zählt mit 0 Sekunden."""
@@ -458,8 +532,10 @@ class Lauf:
             self.ueberlast, self.phase = self.ueberlast + 1, "ueberlast"
         if e.get("type") == "control_response" and (e.get("response") or {}).get("subtype") == "error":
             self.stufe_nein = True
-        if e.get("type") == "rate_limit_event" and self.kontingent:
-            self.kontingent(e.get("rate_limit_info"))
+        if e.get("type") == "rate_limit_event":
+            self.abo_stand = e.get("rate_limit_info")
+            if self.kontingent:
+                self.kontingent(self.abo_stand)
         if e.get("type") == "user" and self.mit is not None:
             self.mit.ergebnis([b.get("tool_use_id") for b in (e.get("message") or {}).get("content") or [] if isinstance(b, dict) and b.get("type") == "tool_result"])
         inhalt = (e.get("message") or {}).get("content") or [] if e.get("type") == "assistant" else []
@@ -468,6 +544,7 @@ class Lauf:
         if self.erstes_s is None and e.get("type") == "assistant":
             self.erstes_s = seit
         if e.get("type") == "assistant":
+            self.fehlerart = str(e.get("error") or "")
             texte = [b.get("text", "").strip() for b in inhalt if isinstance(b, dict) and b.get("type") == "text"]
             rufe = [b for b in inhalt if isinstance(b, dict) and b.get("type") == "tool_use"]
             if self.denken:
@@ -490,6 +567,8 @@ class Lauf:
         self.antwort.teil(t)
         if self.mit is not None:
             self.mit.teil(t)
+            self.mit.w.reflex_entsteht.ereignis(t)
+            self.mit.w.taetig.ereignis(t)
         if t.get("type") == "content_block_start" and isinstance(b := t.get("content_block"), dict):
             self.phase = {"thinking": "denkt", "tool_use": "schreibt:" + str(b.get("name") or "").rpartition("__")[2]}.get(b.get("type"), "spricht")
         elif t.get("type") == "message_start":
@@ -551,7 +630,7 @@ class AboHirn:
     def anweisung_schreiben(self) -> None:
         """Die Anweisung für Claude Code (--system-prompt-file) für die eingestellte Sprache; nach dem Umschalten der Sprache
         neu (ein vorgewärmter Claude Code hat die alte gelesen und wird verworfen)."""
-        self.systemdatei.write_text(system_fuer(grundsprache(), SYSTEM + ABO_ZUSATZ), encoding="utf-8")
+        self.systemdatei.write_text(volle_namen(system_fuer(grundsprache(), SYSTEM + ABO_ZUSATZ)), encoding="utf-8")
 
     def _prompt(self, text: str, markierung=None, abbild=None) -> str:
         """abbild: Das erste Bild liegt der Nachricht bei (nur vorgewärmt); dann nennt der Text seine Grösse."""
@@ -561,7 +640,7 @@ class AboHirn:
         """Alles ausser dem Auftrag. text None: Der Nutzer spricht noch, und `davor` ist das Bild dazu (werkzeuge.voraus_bild). Was erst mit dem Satz
         feststeht, fehlt dann und kommt mit ihm: die Antwortsprache, und die Zeichnungen, denn was nur kurz dastand, geht mit dem Auftrag weg."""
         fenster, nummer = (self.werkzeuge.fenster_text_erst(), getattr(self.werkzeuge.augen, "nummer", 0) or 0) if davor is None else (davor["fenster"], davor["nummer"])
-        teile = [f"Zeit: {dt.datetime.now():%A %d.%m.%Y %H:%M}", f"Offene Fenster: {fenster}"]
+        teile = [zeitzeile(), f"Offene Fenster: {fenster}"]
         if abbild is not None:
             teile.append(f"Bild: Das Bild in dieser Nachricht ist der aktuelle Bildschirm {nummer}, {abbild.bild_breite}x"
                          f"{abbild.bild_hoehe} Pixel. Koordinaten beziehen sich darauf. Zu Beginn kein screenshot.")
@@ -628,7 +707,7 @@ class AboHirn:
         wenn sie sich nicht umstellen lässt."""
         stufe = gruendlichkeit if gruendlichkeit in EFFORT else None
         return (tuple(claude), self.k["gehirn"]["modell"], self.k["gehirn"].get("konto", "privat"),
-                stufe if self.ohne_stufe else stufe is not None, self.ohne_teile, self.dienst.url, self.dienst.token, getattr(self.sitzung, "id", None))
+                stufe if self.ohne_stufe else stufe is not None, self.ohne_teile, self.dienst.url, self.dienst.token, getattr(self.sitzung, "id", None), LISTE_STAND[0])
 
     def _starte(self, claude: list[str], gruendlichkeit: str | None, strom: bool) -> Prozess:
         mcpdatei = self.daten / f"mcp-{os.getpid()}-{secrets.token_hex(4)}.json"  # je Prozess eine: der vorgewärmte lebt länger
@@ -913,6 +992,8 @@ class AboHirn:
                 kalt = kalt or n.wie == "kalt"
 
     def _versuch(self, text: str, markierung, start: float, kalt: bool) -> Ergebnis:
+        if text.startswith("(Vom Programm, nicht vom Nutzer:)"):  # was der Nutzer sagt, bleibt Wort für Wort
+            text = volle_namen(text)
         self.werkzeuge.neuer_auftrag()
         gruendlichkeit, wahl = self._gruendlichkeit(), wahl_fuer(self.werkzeuge, self.k)
         zeitgrenze = ZEITGRENZE_S * MAL.get(gruendlichkeit, 1)
@@ -934,6 +1015,8 @@ class AboHirn:
             e.zeiten["start_s"] = lauf.start_s or 0.0
             e.zeiten.update(self.werkzeuge.satz_zeiten(start + lauf.erstes_s if lauf.erstes_s is not None else None, self.uhr()))
             info["runden"], info["aus_tokens"] = e.runden, e.aus
+            if lauf.antwort.nr:  # wie oft er bei Claude anfragte, und was davon aus dem Zwischenspeicher kam: Daran sieht man, ob Bündeln und Verlauf etwas kosten
+                info["anfragen"], info["aus_speicher"], info["neu_gelesen"] = lauf.antwort.nr, lauf.antwort.nutzung["cache_read_input_tokens"], lauf.antwort.nutzung["input_tokens"] + lauf.antwort.nutzung["cache_creation_input_tokens"]
             if (lauf.ende or {}).get("eigenes_ende"):
                 info["eigenes_ende"] = True  # ohne die Runde, in der Claude nur noch einmal dasselbe gesagt hätte
             if (denk := (u.get("output_tokens_details") or {}).get("thinking_tokens")) is not None:  # zeigt, ob er dachte oder schrieb
@@ -1068,28 +1151,31 @@ class AboHirn:
                 self.verwerfen()  # der vorgewärmte hätte --effort
                 raise _Nochmals("ohne_effort")
             self._nachlauf("ohne Ergebnis")
-            self.protokoll.schreibe("abo_fehler", rc=p.proc.returncode, grund=fehler)
+            wort, satz_dazu = fehlergrund(fehler, lauf.abo_stand, lauf.fehlerart)
+            self.protokoll.schreibe("abo_fehler", rc=p.proc.returncode, grund=fehler, art=wort)
             if self.sitzung is not None and (satz := self._zweig_fehler(fehler)):
                 return ende("fehler", satz)
-            if any(w in fehler.lower() for w in ("login", "log in", "not logged", "anmeld", "authenticat", "oauth", "api key")):
-                from .konfig import ZWEITKONTO, ZWEITKONTO_NAME
-                zweit = self.k["gehirn"].get("konto") == ZWEITKONTO
-                return ende("fehler", f"Claude Code ist mit dem {ZWEITKONTO_NAME} nicht angemeldet." if zweit else
-                            "Claude Code ist nicht angemeldet. Im Terminal claude starten und /login wählen.")
+            if satz_dazu:
+                return ende("fehler", self._mit_konto(wort, satz_dazu))
             return ende("fehler", f"Claude Code brach ab, ohne fertig zu werden: {fehler.strip()[-160:] or 'ohne Meldung'}")
         if r.get("subtype") == "success" and not r.get("is_error"):
             return ende("fertig", ohne_denken(r.get("result") or "") or (lauf.texte[-1] if lauf.texte else "") or "Erledigt.")
-        self.protokoll.schreibe("abo_fehler", rc=p.proc.returncode, grund=str(r.get("subtype")) + " " + str(r.get("result") or "")[:300])
+        meldung = str(r.get("result") or "") or " ".join(str(x) for x in (r.get("errors") if isinstance(r.get("errors"), list) else ()))
+        wort, satz_dazu = fehlergrund(meldung, lauf.abo_stand, lauf.fehlerart)
+        self.protokoll.schreibe("abo_fehler", rc=p.proc.returncode, grund=str(r.get("subtype")) + " " + str(r.get("result") or "")[:300], art=wort)
         if self.sitzung is not None and (satz := self._zweig_fehler(str(r.get("result") or "") + str(r.get("errors") or "") + fehler)):
             return ende("fehler", satz)
         if "max_turns" in str(r.get("subtype")):
             return ende("grenze", "Ich habe aufgehört, weil Claude Code zu viele Schritte gebraucht hat.")
-        if any(w in str(r.get("result")).lower() for w in ("limit", "usage")):
-            return ende("fehler", "Das Abo-Kontingent ist gerade aufgebraucht.")
-        grund = str(r.get("result") or r.get("subtype") or "").strip()
-        if any(w in grund.lower() for w in ("login", "log in", "api key", "authenticat")):
-            return ende("fehler", "Claude Code ist mit diesem Konto nicht angemeldet: " + grund[:120])
+        if satz_dazu:
+            return ende("fehler", self._mit_konto(wort, satz_dazu))
+        grund = (meldung or str(r.get("subtype") or "")).strip()
         return ende("fehler", f"Claude Code meldet: {grund[:160] or 'Fehler ohne Text'}")
+
+    def _mit_konto(self, wort: str, satz: str) -> str:
+        """Beim zweiten Konto sagt er, welches abgemeldet ist: /login im Terminal gälte dem ersten."""
+        from .konfig import ZWEITKONTO, ZWEITKONTO_NAME
+        return f"Claude Code ist mit dem {ZWEITKONTO_NAME} nicht angemeldet." if wort == "abgemeldet" and self.k["gehirn"].get("konto") == ZWEITKONTO else satz
 
     @staticmethod
     def _zweig_fehler(meldung: str) -> str:

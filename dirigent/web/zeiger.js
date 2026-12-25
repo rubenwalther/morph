@@ -1,4 +1,4 @@
-// Wer hat die Maus? Führt Morph sie, liegt eine dünne Haut aus seiner Masse um den Zeiger, unten ein hängender Tropfen. Greift der Nutzer zu oder ist der Auftrag zu Ende, fliesst sie
+// Wer hat die Maus? Führt Morph sie, liegt eine dünne Haut aus seiner Masse um den Zeiger, unten ein hängender Tropfen. Greift der Nutzer zu, arbeitet er ohne sie weiter oder ist der Auftrag zu Ende, fliesst sie
 // zurück in die Figur. Vorgabe aus: [buehne] zeiger = true in einstellungen.toml schaltet sie ein. Der Mauszeiger von Windows bleibt, wie er ist: Die Haut liegt nur auf der Bühne
 // darunter, stürzt das Programm ab, ist sie mit ihr weg. Sie hört auf Nachrichten, die beim Klicken und Ziehen ohnehin kommen (tippe, zug), und zwar erst nach dem Klick: Sie kann
 // nichts bremsen. Wo geklickt wurde, sagt die Welle, in welchem Fenster er arbeitet, der Rahmen. Hier steht nur, wem die Maus gerade gehört.
@@ -24,8 +24,9 @@ const zeigerStil = document.createElement('style'); zeigerStil.textContent = `
 #zeiger .glanz{fill:#fff;fill-opacity:.9;transition:transform 170ms cubic-bezier(.3,.9,.3,1)}
 #zeiger.strich .oben{stop-opacity:.2} #zeiger.strich .mitte{stop-opacity:.5}`;
 document.head.append(zeigerStil); document.body.append(zeiger);
+const OHNE_MAUS_MS = 4000;  // so lange nach dem letzten Klick, Rollen oder Ziehen arbeitet er ohne sie weiter: Dann geht die Haut, und man sieht, dass die Maus frei ist
 const NAH = 6, MITTE = { x: 6, y: 12 };  // so weit darf die Maus weg sein, bevor sie dem Nutzer gehört; um diese Mitte zieht sich die Haut in die Länge
-let zeigerAn = false, soll = null, gezogen = 0, fliesst = false, zuletzt = 0, wohin = null, tr = { x: 0, y: 0, vx: 0, vy: 0 }, form = 'perle', gross = 1, liegt = '', klick = false;
+let zeigerAn = false, frei = 0, soll = null, gezogen = 0, fliesst = false, zuletzt = 0, wohin = null, tr = { x: 0, y: 0, vx: 0, vy: 0 }, form = 'perle', gross = 1, liegt = '', klick = false;
 function lege(f) { if (f === liegt) return; liegt = f; haut.style.setProperty('d', `path("${HAUT[f]}")`); glanz.style.transform = `translate(${GLANZ[f][0]}px,${GLANZ[f][1]}px) rotate(-24deg)`; zeiger.classList.toggle('strich', f === 'strich'); }
 function druck() { klick = false; if (!ruhig) gestalt.animate([{ scale: 1 }, { scale: .8, offset: .3 }, { scale: 1.06, offset: .68 }, { scale: 1 }], { duration: 300, easing: 'ease-out' }); }  // ein Klick: Sie zieht sich kurz zusammen
 function zeigerMale() {
@@ -46,11 +47,11 @@ function zeigerTakt(jetzt) {
 function zeigerLos() { if (!fliesst) { fliesst = true; zuletzt = performance.now(); requestAnimationFrame(zeigerTakt); } }
 function zeigerHin(x, y) {  // Morph hat die Maus eben hierhin gestellt (echte Pixel)
   if (!zeigerAn || schlaeft) return; const [px, py] = seite(x, y); if (px < 0 || py < 0 || px > innerWidth || py > innerHeight) return zeigerWeg();  // auf dem anderen Bildschirm
-  soll = { x: px, y: py }; wohin = soll;
+  soll = { x: px, y: py }; wohin = soll; clearTimeout(frei); frei = setTimeout(() => { if (soll) zeigerHeim(); }, OHNE_MAUS_MS);
   if (!zeiger.classList.contains('da')) { Object.assign(tr, { x: sanft.x - MITTE.x, y: sanft.y - MITTE.y, vx: 0, vy: 0 }); lege('perle'); }  // sie löst sich aus der Figur
   if (ruhig) { Object.assign(tr, wohin); lege(form); } zeigerMale(); zeiger.classList.add('da'); if (!ruhig) zeigerLos();
 }
-function zeigerWeg() { soll = wohin = null; gezogen = 0; klick = false; zeiger.classList.remove('da'); }
+function zeigerWeg() { clearTimeout(frei); soll = wohin = null; gezogen = 0; klick = false; zeiger.classList.remove('da'); }
 function zeigerHeim() { soll = null; gezogen = 0; klick = false; zeiger.classList.remove('blind'); if (ruhig) zeigerWeg(); else { wohin = 'heim'; zeigerLos(); } }
 const alt = { ...tu }, dazu = (art, f) => { tu[art] = d => { alt[art](d); f(d); }; }; let lag = '';
 dazu('tippe', d => { klick = true; zeigerHin(d.x, d.y); });

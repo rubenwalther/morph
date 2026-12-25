@@ -1,4 +1,4 @@
-"""Das Aussehen (v9): Farben, Schrift und die neuen Nachrichten der Bühne. Gerechnet wird mit den Werten aus buehne.css, gelaufen wird in node mit Attrappen."""
+"""Das Aussehen (0.9.0): Farben, Schrift und die neuen Nachrichten der Bühne. Gerechnet wird mit den Werten aus buehne.css, gelaufen wird in node mit Attrappen."""
 import base64
 import json
 import re

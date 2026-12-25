@@ -66,9 +66,9 @@ def d(bau, monkeypatch):  # noqa: F811
     d = bau()
     d.haende.offen = fenster("chrome.exe", "chrome.exe", "ms-teams.exe")
     d.haende.vorn = N(prozess="notepad.exe", titel="Editor", element="", typ="", passwort=False, lesbar=True, sichtbar="", wert="")
-    d.frei = [0.6]
+    d.frei_gb = [0.6]
     monkeypatch.setattr(sp, "verbraucher", lambda: liste())
-    monkeypatch.setattr(sp, "messe", lambda: Messung(d.frei[0], 16.0, 9.0))
+    monkeypatch.setattr(sp, "messe", lambda: Messung(d.frei_gb[0], 16.0, 9.0))
     return d
 
 
@@ -94,7 +94,7 @@ def test_erst_nach_dem_ja_geht_es_zu_und_so_dass_es_noch_fragen_kann(d, satz, ta
     d._speicher_sagen("voll", KNAPP)
     alt = d.w.schliesse
     d.w.schliesse = lambda h: (alt(h), setattr(d.haende, "offen", [f for f in d.haende.offen if f.hwnd != h]))
-    d.frei[0] = 6.4
+    d.frei_gb[0] = 6.4
     sagen(d, satz, taste=taste)
     assert d.zu == [1, 2]  # beide Fenster, jedes wie mit dem X (windows.schliesse ist WM_CLOSE)
     warte_auf(lambda: d.mund.gesagt)
@@ -175,8 +175,8 @@ def test_fragt_er_anders_nach_weiss_claude_was_dastand(d):
     sagen(d, "Rechne 12 mal 13")
     d._speicher_sagen("voll", KNAPP)
     text = bekommt(d, "Hängt das mit meinem langsamen Browser zusammen?")
-    assert "Eben zeigten Sie dem Nutzer von sich aus: «Der Arbeitsspeicher Ihres PCs ist fast voll, noch 0.6 GB frei." in text
-    assert "Eben zeigten" not in bekommt(d, "Rechne 3 mal 4")  # nur dem nächsten
+    assert "Eben fragten Sie den Nutzer: «Der Arbeitsspeicher Ihres PCs ist fast voll, noch 0.6 GB frei." in text
+    assert "Eben fragten" not in bekommt(d, "Rechne 3 mal 4")  # nur dem nächsten
 
 
 def test_nach_drei_minuten_meint_er_wohl_etwas_anderes(d):

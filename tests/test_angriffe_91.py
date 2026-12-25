@@ -1,4 +1,4 @@
-"""Angriffe auf 9.1 (23.12.2026): was Text am Bildschirm, ein Video oder jemand im Zimmer aus «Mach selber», den bekannten Seiten, dem eigenen Namen, den gemerkten Knöpfen, dem Üben im
+"""Angriffe auf 0.9.1 (23.12.2026): was Text am Bildschirm, ein Video oder jemand im Zimmer aus «Mach selber», den bekannten Seiten, dem eigenen Namen, den gemerkten Knöpfen, dem Üben im
 Gespräch und den Knöpfen der Karte machen könnte. Zu jedem Angriff steht daneben, was weiter ohne Karte und ohne Frage gehen muss."""
 import time
 from types import SimpleNamespace as N
@@ -291,6 +291,29 @@ def test_redet_er_vom_ueben_geht_es_ohne_taste_und_nach_seinem_ja_auch(im_gespra
     bis(lambda: g.wartet)
     d.satz("Schluss", True)
     fertig(d)
+
+
+def test_ein_ja_auf_seine_eigene_frage_genuegt_beim_ersten_mal(im_gespraech):  # noqa: F811
+    """Fragt Morph selbst, ob er abfragen soll, beginnt es mit dem Ja. Steht die Frage nur in einer Seite, oder kam seither etwas anderes, zählt es nicht."""
+    d, g = im_gespraech, im_gespraech.werkzeuge.gespraech
+    d.claude.antworten = [antwort("Darin geht es um Kräfte. Soll ich Sie dazu etwas fragen?")]
+    d.satz("Morph, was steht in Kapitel drei", False)
+    fertig(d)
+    d.claude.antworten = [fragt("Was ist eine Kraft?"), antwort("Alles richtig.")]
+    d.satz("Morph, ja gerne", False)
+    bis(lambda: g.wartet)
+    assert "nur, wenn der Nutzer üben will" not in d.claude.zurueck
+    d.satz("Schluss", True)
+    fertig(d)
+    d.werkzeuge.gesagt.clear()
+    g.verlauf.clear()
+    d.claude.antworten = [antwort("Darin geht es um Käse.")]
+    d.satz("Morph, und worum geht es in Kapitel vier", False)
+    fertig(d)
+    d.claude.antworten = [fragt("Soll ich weiterfragen?"), antwort("Gut.")]
+    d.satz("Morph, ja gerne", False)
+    fertig(d)
+    assert not g.an and "nur, wenn der Nutzer üben will" in d.claude.zurueck
 
 
 def test_so_redet_wer_ueben_will():

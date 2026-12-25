@@ -1,4 +1,4 @@
-"""Gegenprüfung vor 9.1 (24.12.2026): Was lief seit "Karten: Nur bei Wichtigem", seit der Suche ohne Karte und seit "kein Entwurf" ohne Karte, oder mit einem Ja, das nicht von ihm kam?
+"""Gegenprüfung vor 0.9.1 (24.12.2026): Was lief seit "Karten: Nur bei Wichtigem", seit der Suche ohne Karte und seit "kein Entwurf" ohne Karte, oder mit einem Ja, das nicht von ihm kam?
 Zu jedem Fehler steht daneben, was dabei harmlos ist und weiterhin ohne Karte gehen muss.
 
 Wie Windows eine Stelle nennt, ist hier angenommen: ein Nachrichtenfeld, das nicht "edit" heisst, ein Anrufknopf ohne Namen, ein Treffer "Word, Windows-Batchdatei". Ob es das bei einem bestimmten Programm tut,

@@ -4,7 +4,7 @@
 //   Stellen  anteil: so viel vom Bildschirm darf sie in jede Richtung höchstens decken (.5)     schluck = anteil => ...: Ein Blatt ist bei ihm angekommen, für die Figur auf derselben Seite
 //   Bühne    flaechen()  klick(was)  maus(x, y)  rolle(x, y, dy)  taste(name): Das Fenster ist für die Maus durchlässig, darum sagt die Karte nur, wo ihre Knöpfe liegen
 // Sie zeigt nur an und handelt nie. Nichts gilt als geschehen, bevor der Kern es gemeldet hat: Die Blätter fliegen im Takt von fortschritt(), und was liegen bleibt, steht da.
-// Vom Design-Chat (24.12.2026). Für die echte Bühne dazu (bruecke.js): selbst = false (sie hört selbst auf keinen Klick und keine Taste; was gilt, sagt nur der Kern), sagen als { muster, bsp }, hinweis(text), und bei der Grösse steht nicht mehr «werden frei»: Im Papierkorb belegt es den Platz noch
+// Aus dem Entwurf. Für die echte Bühne dazu (bruecke.js): selbst = false (sie hört selbst auf keinen Klick und keine Taste; was gilt, sagt nur der Kern), sagen als { muster, bsp }, hinweis(text), und bei der Grösse steht nicht mehr «werden frei»: Im Papierkorb belegt es den Platz noch
 // Alles von aussen kommt nur als Text herein. Zeichen, die man nicht sähe, werden sichtbar (sichtbar()), weil sie den wahren Namen einer Datei verstecken können.
 (() => {
 'use strict';
@@ -171,6 +171,7 @@ function zeichneFuss() {
 function setzeZustand(z) { zustand = z; if (!k) return; karte.classList.toggle('sk-ruhig', !['fragt', 'gehoert'].includes(z)); karte.setAttribute('aria-busy', String(['beauftragt', 'laeuft'].includes(z))); zeichneFuss(); if (z !== 'fragt' && z !== 'gehoert') for (const x of karte.querySelectorAll('.sk-x')) x.hidden = true; }
 
 // == Platz: neben ihm, nie über ihm, höchstens der halbe Bildschirm in jede Richtung. Was nicht passt, rollt innen =============
+const tief = () => typeof unten === 'function' ? unten() : innerHeight;  // Aurora wohnt über der Taskleiste: Dann liegt auch die Karte neben ihr nicht darauf
 const figurOrt = () => fig || { x: innerWidth - 110, y: innerHeight * .6, r: 60 };
 function rahmen(wunsch) {  // Seite, grösste Breite und grösste Höhe in Bildpunkten der Seite
   const f = figurOrt(), W = innerWidth, H = innerHeight, l = f.x - f.r - SEITLICH - RAND, r = W - f.x - f.r - SEITLICH - RAND, b = Math.min(wunsch, Math.max(W * API.anteil, Math.min(320, W - 2 * RAND))), h = Math.max(H * API.anteil, Math.min(300, H - 2 * RAND)), lieber = f.x > W / 2 ? 'links' : 'rechts', andere = lieber === 'links' ? 'rechts' : 'links', frei = { links: l, rechts: r };
@@ -202,12 +203,12 @@ function zeichneFelder(eng) {
 }
 function lege() {
   if (!k) return; const f = figurOrt(), s = massstab(), b = karte.offsetWidth * s, h = karte.offsetHeight * s; let x, y; if (seite === 'links' || seite === 'rechts') { x = seite === 'links' ? f.x - f.r - SEITLICH - b : f.x + f.r + SEITLICH; y = ortFest ? ortFest.y : f.y - h / 2; } else { x = f.x - b / 2; y = seite === 'oben' ? f.y - f.r - SEITLICH - h : f.y + f.r + SEITLICH; }
-  x = Math.round(klemme(x, RAND, Math.max(RAND, innerWidth - b - RAND))); y = Math.round(klemme(y, RAND, Math.max(RAND, innerHeight - h - RAND))); ortFest = { y }; const neu = `translate(${x}px,${y}px)`;
+  x = Math.round(klemme(x, RAND, Math.max(RAND, innerWidth - b - RAND))); y = Math.round(klemme(y, RAND, Math.max(RAND, tief() - h - RAND))); ortFest = { y }; const neu = `translate(${x}px,${y}px)`;
   if (platz.style.transform !== neu) { platz.style.transform = neu; k.orte.clear(); } requestAnimationFrame(() => platz.classList.remove('sk-sofort')); flaechenBald();
 }
 function legePille() {
   const f = figurOrt(), s = massstab(), p = pille.parentNode, r = rahmen((pille.querySelector('small') ? 520 : 420) * s); pille.style.zoom = s === 1 ? '' : s; pille.style.maxWidth = Math.floor(r.b / s) + 'px'; const b = pille.offsetWidth * s, h = pille.offsetHeight * s; for (const x of ['links', 'rechts', 'oben', 'unten']) pille.classList.toggle('sk-' + x, x === r.s);
-  const x = r.s === 'links' ? f.x - f.r - SEITLICH - b : r.s === 'rechts' ? f.x + f.r + SEITLICH : f.x - b / 2, y = r.s === 'oben' ? f.y - f.r - SEITLICH - h : r.s === 'unten' ? f.y + f.r + SEITLICH : f.y - h / 2; p.style.transform = `translate(${Math.round(klemme(x, RAND, Math.max(RAND, innerWidth - b - RAND)))}px,${Math.round(klemme(y, RAND, Math.max(RAND, innerHeight - h - RAND)))}px)`; flaechenBald();
+  const x = r.s === 'links' ? f.x - f.r - SEITLICH - b : r.s === 'rechts' ? f.x + f.r + SEITLICH : f.x - b / 2, y = r.s === 'oben' ? f.y - f.r - SEITLICH - h : r.s === 'unten' ? f.y + f.r + SEITLICH : f.y - h / 2; p.style.transform = `translate(${Math.round(klemme(x, RAND, Math.max(RAND, innerWidth - b - RAND)))}px,${Math.round(klemme(y, RAND, Math.max(RAND, tief() - h - RAND)))}px)`; flaechenBald();
 }
 function figur(x, y, r = 60) {
   if (![x, y, r].every(Number.isFinite)) return; if (fig && Math.abs(fig.x - x) < 1 && Math.abs(fig.y - y) < 1 && fig.r === r) return; fig = { x, y, r }; if (!platz || zustand === 'zu') return; if (zustand === 'fertig') return legePille(); ortFest = null; passe(); lege(); schone();

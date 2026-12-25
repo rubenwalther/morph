@@ -1,0 +1,17 @@
+{
+ "id": "ordnerblick",
+ "vertrag": 1,
+ "version": "1.0",
+ "name": {"de": "Ordnerblick", "en": "Folder glance"},
+ "satz": {"de": "Räumt er im Hintergrund auf, sehen Sie kurz, was er gefunden hat und wohin es geht.", "en": "When it tidies in the background, you briefly see what it found and where it goes."},
+ "art": "funktion",
+ "anlass": "wenn er im Hintergrund Dateien sucht, ordnet oder verschiebt",
+ "hoechstens": "jedes Mal, aber nie zwei übereinander",
+ "dauer_s": 6,
+ "braucht": ["ordner", "eintraege", "gesamt", "punkt"],
+ "regler": [
+  {"id": "ansicht", "name": {"de": "Ansicht", "en": "View"}, "werte": [{"de": "Rolle", "en": "list"}, {"de": "Raster", "en": "grid"}], "standard": 0},
+  {"id": "ab", "name": {"de": "Ab wie vielen Dateien", "en": "From how many files"}, "werte": [{"de": "immer", "en": "always"}, {"de": "ab 10", "en": "10 and up"}, {"de": "ab 100", "en": "100 and up"}], "standard": 0},
+  {"id": "dauer", "name": {"de": "Wie lange er bleibt", "en": "How long it stays"}, "werte": [{"de": "kurz", "en": "short"}, {"de": "normal", "en": "normal"}, {"de": "länger", "en": "longer"}], "standard": 1}
+ ]
+}

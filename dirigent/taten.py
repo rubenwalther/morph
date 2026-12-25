@@ -111,7 +111,7 @@ class Taten:
         self._ziel.da = ("", "", -1)
         if nummer != self.von_claude or name in OHNE_TOR:  # von einer Handlung, die nie geschah
             typ = vorn = ""
-        if name not in _ART or name == "ausschnitt" and (daten or {}).get("wohin") == "ansehen" or name == "dateien" and not any((daten or {}).get(k) for k in ("ordnen", "umbenennen", "weg", "zurueck")):
+        if name not in _ART or name == "ausschnitt" and (daten or {}).get("wohin") == "ansehen" or name == "dateien" and not any((daten or {}).get(k) for k in ("ordnen", "umbenennen", "weg", "zurueck", "schreiben")):
             return
         d, wie = daten or {}, ""
         treffer = re.match(r"OK: (\w*) ?'(.+)'", ergebnis)
@@ -227,7 +227,7 @@ class Taten:
         if t.name == "text_aendern":
             return T("tat.text.zurueck" if t.daten.get("zurueck") else "tat.text")
         if t.name == "dateien":
-            return T("tat.dateien.zurueck" if t.daten.get("zurueck") else "tat.dateien.weg" if t.daten.get("weg") else "tat.dateien")
+            return T("tat.dateien.zurueck" if t.daten.get("zurueck") else "tat.dateien.weg" if t.daten.get("weg") else "tat.dateien.neu" if t.daten.get("schreiben") else "tat.dateien")
         if t.name == "ausschnitt":
             return T("tat.kopiert" if t.wie == "ablage" else "tat.bild")
         name = {"klick_element": "klick", "left_click": "klick", "double_click": "doppelklick", "triple_click": "klick", "right_click": "rechtsklick", "middle_click": "klick", "type": "tippen", "bild_einfuegen": "bild",

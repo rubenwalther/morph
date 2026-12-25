@@ -1,4 +1,4 @@
-"""Ein Satz, ein Weg: jeweils ein ganzer Satz vom Ohr bis zum Schluss, durch alle Teile von v9 zusammen (Vorausdenken, Denkstufe, Bestätigungen, Zeichnen im Strom, Folgen,
+"""Ein Satz, ein Weg: jeweils ein ganzer Satz vom Ohr bis zum Schluss, durch alle Teile von 0.9.0 zusammen (Vorausdenken, Denkstufe, Bestätigungen, Zeichnen im Strom, Folgen,
 lange Aufträge). Nachgebaut sind nur Windows und Claude Code; Hauptprogramm, Abo-Weg, Werkzeug-Dienst, Pförtner und Karte sind die echten."""
 import json
 import threading
@@ -28,6 +28,7 @@ def bis(bedingung, s=10.0):
 def weg(bau_alltag, tmp_path, monkeypatch):  # noqa: F811
     gebaut = []
     monkeypatch.setattr(dauer, "WARTE_S", (0.0, 0.0, 0.0))
+    monkeypatch.setattr(dauer, "SPUERBAR_S", 0.0)
 
     def neu(welt=None, ja=True, sprache="de", **gehirn):
         d = bau_alltag(opus=True)
@@ -255,9 +256,8 @@ def test_stopp_an_der_schranke(weg):
     assert r.c.ergebnisse[0]["isError"] and d.haende.taten() == [] and d.abo._voraus is None
 
 
-@pytest.mark.parametrize("wie", ["stopp", "maus"])
 @pytest.mark.parametrize("stelle", ["Datei", "Kopie", "karte", "danach"])
-def test_stopp_und_maus_an_jeder_stelle_der_folge(weg, wie, stelle):
+def test_stopp_an_jeder_stelle_der_folge(weg, stelle):  # die Maus beendet nichts mehr: test_maus_pause.py, test_folge.py
     welt = outlook()
     d = weg(welt)
     r = Regie(d)
@@ -265,10 +265,7 @@ def test_stopp_und_maus_an_jeder_stelle_der_folge(weg, wie, stelle):
     r.nimmt()
 
     def halt():
-        if wie == "stopp":
-            d.satz("Stopp", True)
-        else:
-            welt.uebernommen = lambda: True
+        d.satz("Stopp", True)
     if stelle == "karte":
         echt = d.freigabe.countdown, d.freigabe.frage
         d.freigabe.countdown = lambda *a, **kw: (halt(), False)[1]
@@ -305,9 +302,7 @@ def test_nein_die_andere_mitten_in_der_folge(weg):
     r.nimmt()
     welt.bei["Weiter"] = lambda: d.satz("Nein, die andere", True)
     text = r.tut("folge", schritte=[k("Weiter"), k("Rot"), k("Fertig")])
-    assert "Angehalten" in text and welt.geklickt() == ["Weiter"]
-    r.naechster()  # und der Satz kommt gleich als Nächstes dran, mit dem Verlauf davor
-    assert "Auftrag: Nein, die andere" in r.gelesen[-1] and "Klick dich durch" in r.gelesen[-1]
+    assert "HALT bei Schritt 2 von 3" in text and "«Nein, die andere»" in text and welt.geklickt() == ["Weiter"] and not d.stopp.is_set()  # im selben Auftrag, statt von vorn
     r.schliesst("OK")
     zu_ende(d)
 

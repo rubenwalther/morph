@@ -39,21 +39,22 @@ def kennt(n):
 
 
 # -- Schalter ------------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("wert,erwartet", [("de", "de"), ("en", "en"), ("en-US", "en"), ("English", "en"), ("", "de"),
-                                           (None, "de"), ("fr", "de")])
-def test_sprache_aus_ohr_sprache(wert, erwartet):
-    assert konfig.sprache({"ohr": {"sprache": wert}}) == erwartet
-    assert konfig.sprache({}) == "de"  # ältere Datei ohne [ohr] sprache: Deutsch wie bisher
+@pytest.mark.parametrize("vorgabe", ["de", "en"])  # privat Deutsch, öffentlich Englisch
+@pytest.mark.parametrize("wert,erwartet", [("de", "de"), ("Deutsch", "de"), ("German", "de"), ("en", "en"), ("en-US", "en"), ("English", "en"), ("", None), (None, None), ("fr", None), (3, None)])
+def test_sprache_aus_ohr_sprache(monkeypatch, wert, erwartet, vorgabe):
+    monkeypatch.setattr(konfig, "VORGABE_SPRACHE", vorgabe)
+    assert konfig.sprache({"ohr": {"sprache": wert}}) == (erwartet or vorgabe) and konfig.sprache({}) == konfig.sprache({"ohr": 3}) == vorgabe
 
 
 def test_privat_deutsch_oeffentlich_englisch():
     import tomllib
     pfad = konfig.WURZEL / "werkbank" / "oeffentlich" / "einstellungen.toml"
     if pfad.exists():  # im eigenen Repo: die eigenen Einstellungen bleiben deutsch, die öffentliche Vorlage ist englisch
-        assert konfig.sprache(konfig.lies()) == "de"
+        assert konfig.sprache(konfig.lies()) == "de" == konfig.VORGABE_SPRACHE
         vorlage = pfad.read_text(encoding="utf-8").replace("{{WECKWORT}}", "morph").replace("{{PRODUKT}}", "Morph")
     else:  # in der öffentlichen Fassung ist einstellungen.toml die Vorlage
         vorlage = (konfig.WURZEL / "einstellungen.toml").read_text(encoding="utf-8")
+        assert konfig.VORGABE_SPRACHE == "en"
     werte = tomllib.loads(vorlage)
     assert konfig.sprache(werte) == "en" and werte["buehne"]["video_stumm"] is True
     assert pfad.exists() or 'sprache = "de"' in (konfig.WURZEL / "docs" / "voices-and-languages.md").read_text(encoding="utf-8")
@@ -282,7 +283,8 @@ def test_sprachregel_abo_und_lokal(tmp_path):
     texte.setze("en")
     a.anweisung_schreiben()
     en = a.systemdatei.read_text(encoding="utf-8")
-    assert de == hirn.SYSTEM + abo.ABO_ZUSATZ and en == hirn.ENGLISCH + hirn.SYSTEM + abo.ABO_ZUSATZ
+    voll = abo.volle_namen(hirn.SYSTEM + abo.ABO_ZUSATZ)  # auf dem Abo-Weg heissen die Werkzeuge so, wie man sie dort rufen muss
+    assert de == voll and en == hirn.ENGLISCH + voll and "`mcp__dirigent__einstellung`" in de and "`einstellung`" not in de
     assert "Deutsch, Sie-Form" not in lokal.SYSTEM and "Sprache seines Auftrags" in lokal.SYSTEM
     assert hirn.system_fuer("en", lokal.SYSTEM).startswith("Language: The user speaks English")
     quelle = (konfig.WURZEL / "dirigent" / "lokal.py").read_text(encoding="utf-8")
@@ -328,7 +330,7 @@ def test_stumm_sagt_nichts_und_laesst_an_in_ruhe():
     assert m._post.empty() and m.an is True
     m.stumm = False
     m.sage("Hallo")
-    assert m._post.get_nowait() == (0, "Hallo", "Hallo", None, "de")
+    assert m._post.get_nowait()[:5] == (0, "Hallo", "Hallo", None, "de")
 
 
 # -- Das Hauptprogramm auf Englisch: nichts Deutsches zu hören oder zu sehen ------------------------------------------------
@@ -600,7 +602,8 @@ def test_stumm_zeigt_reine_ansagen_in_der_blase(tmp_path, monkeypatch):
     texte.setze("en")
     echt.stumm = True
     d.blase("Stopped", rot=True)
-    echt.sage("Stopped.")  # stand schon in der Blase: bleibt rot, wie es war
+    echt.sage("Stopped.")  # stand schon in der Blase: bleibt rot, wie es war, nur lange genug zum Lesen
     echt.sage("The microphone stopped sending sound. I'm restarting the recording.")  # sonst nur zu hören
-    saetze = [p["text"] for p in d.buehne.post if p.get("art") == "sage"]
+    assert [p for p in d.buehne.post if p.get("art") == "sage"][:2] == [{"art": "sage", "text": "Stopped", "rot": True}, {"art": "sage", "text": "Stopped", "lesen": True, "rot": True}]
+    saetze = list(dict.fromkeys(p["text"] for p in d.buehne.post if p.get("art") == "sage"))
     assert saetze == ["Stopped", "The microphone stopped sending sound. I'm restarting the recording."] and echt._post.empty()

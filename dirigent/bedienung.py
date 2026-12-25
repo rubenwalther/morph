@@ -7,7 +7,7 @@ beim Umkreisen). Trifft ein Klick einen Knopf, gehört er Morph; jeder andere ge
 
 Bliebe eine Bühne, die die Maus annimmt, einmal stehen, käme niemand mehr an seinen PC. Hier kann das nicht geschehen:
   - Eine Fläche ist höchstens so gross wie ein Knopf, alle zusammen wie ein paar (HOECHSTENS, SUMME). Was grösser ist, gilt nicht.
-  - Von einer Tafel gilt nur das Stück um die Maus. Sie schliesst sich am Kreuz auch, wenn das Hauptprogramm nicht mehr antwortet.
+  - Von einer Tafel gilt nur das Stück um die Maus, ebenso von Karte, Satz und Helfern ("nichts"): Ein Klick darauf soll nicht unbemerkt das Fenster darunter treffen. Gehen Satz oder Helfer unter der Maus auf, gehen die Klicks weiter hindurch, bis sie einmal weg war: Morph legt sich nicht über die Arbeit. Die Tafel schliesst sich am Kreuz auch, wenn das Hauptprogramm nicht mehr antwortet.
   - Sie gilt nur, solange die Seite sie immer wieder meldet (GILT_S). Hängt die Seite oder stürzt sie ab, geht jeder Klick sofort wieder durch.
   - Endet der Prozess, nimmt Windows den Fang weg. Hängt er, übergeht ihn Windows nach spätestens einer Sekunde.
 
@@ -22,6 +22,8 @@ Nachrichten: Seite an Bühne {"f": [{"tue": {"was": "ja", "karte": 3}, "k": [l, 
 {"art": "getippt", "text": "..."}. Hat er eine Tafel gezogen (die Seite bewegt sie selbst),
 sagt sie am Schluss, wo sie steht: TAFEL:{"nr": "f3", "k": [l, o, r, u], "dpr": 1.25}, ans Hauptprogramm als Klick "gelegt" mit "id" und "kasten" in echten Pixeln.
 Hat er die Figur gezogen, kommt PLATZ:[0.25, 0.67], ihr Ort als Anteil des Bildschirms, ans Hauptprogramm als Klick "platz" mit "wo".
+Zieht er sie oder eine Tafel über die Kante auf den nächsten Bildschirm: HINUEBER:{"was": "figur", "bei": [x, y]}, die Maus in echten Pixeln, ans Hauptprogramm als Klick "hinueber". Es holt die Bühne
+dorthin (schirme.Tafelort.hinueber), noch während er hält.
 """
 from __future__ import annotations
 
@@ -42,9 +44,11 @@ from .konfig import datenordner
 from .texte import T, TEXTE, grundsprache
 
 FLAECHEN, TAFEL, PLATZ = "FLAECHEN:", "TAFEL:", "PLATZ:"
+HINUEBER = "HINUEBER:"
+EINTEILUNG = "EINTEILUNG:"  # die Maus ist auf einer Tafel: wie sich ordnet, was darauf steht, falls er gleich an der Ecke zieht
 EINTIPPEN = "EINTIPPEN:"  # er sagte, er wolle lieber tippen: wo das Feld hingehört, geschrieben wie FLAECHEN
-WAS = frozenset({"ja", "nein", "nichtmehr", "figur", "halt", "mikro", "tippen", "tippen_ab", "tippen_zu", "einstellungen", "tafel", "zettel", "blase", "marke", "chips", "stoppuhr", "fertig", "zieh", "gelegt", "platz", "posten", "sammel", "zurueck"})
-NUR_SEITE = frozenset({"figur", "chips", "zieh", "sammel"})  # das macht die Seite allein
+WAS = frozenset({"ja", "nein", "nichtmehr", "figur", "halt", "mikro", "tippen", "tippen_ab", "tippen_zu", "einstellungen", "tafel", "zettel", "blase", "marke", "chips", "stoppuhr", "fertig", "zieh", "gelegt", "einteilen", "platz", "posten", "sammel", "zurueck", "schau_zu", "hervor", "figur_weg", "pille", "reflexzug", "hinueber", "nichts"})
+NUR_SEITE = frozenset({"figur", "chips", "zieh", "sammel", "pille", "reflexzug", "nichts"})  # das macht die Seite allein; "nichts": Er traf eine Fläche, die deckt, aber keinen Knopf
 ZUSTIMMEN = frozenset({"ja", "nichtmehr"})  # damit erlaubt er etwas: Hier zählt ein Klick nur, wenn er sicher aus seiner Hand kommt und dieser Karte galt
 HOECHSTENS, SUMME, ANZAHL = (260, 100), 60_000, 24  # Seitenpixel: Breite und Höhe einer Fläche, alle zusammen (rund drei Prozent eines Bildschirms), und wie viele
 
@@ -97,7 +101,16 @@ def _sauber(tue) -> dict | None:
         aus["kasten"] = k
     if (wo := _anteile(tue.get("wo"))) is not None:
         aus["wo"] = wo
+    if (plan := _plan(tue.get("plan"))) is not None:
+        aus["plan"] = plan
+    if isinstance(bei := tue.get("bei"), list) and len(bei) == 2 and all(map(_zahl, bei)):
+        aus["bei"] = [round(v) for v in bei]
     return aus
+
+
+def _plan(p) -> list | None:
+    """Nach welchem Plan die Seite geordnet hat, was auf einer Tafel steht, und mit welchem Faktor (einteilung.py)."""
+    return [int(p[0]), float(p[1])] if isinstance(p, list) and len(p) == 2 and all(map(_zahl, p)) and 0 <= p[0] < 100 and 0 < p[1] < 10 else None
 
 
 def lies_flaechen(text: str, links: int, oben: int, jetzt: float) -> tuple[list[Flaeche], bool]:
@@ -129,7 +142,26 @@ def lies_gelegt(text: str, links: int, oben: int) -> dict | None:
             return None
     except (ValueError, TypeError, KeyError):
         return None
-    return {"was": "gelegt", "id": nr[:80], "kasten": [links + round(k[0] * dpr), oben + round(k[1] * dpr), links + round(k[2] * dpr), oben + round(k[3] * dpr)]}
+    plan = _plan(d.get("plan"))
+    return {"was": "gelegt", "id": nr[:80], "kasten": [links + round(k[0] * dpr), oben + round(k[1] * dpr), links + round(k[2] * dpr), oben + round(k[3] * dpr)], **({"plan": plan} if plan else {}), **({"bei": [links, oben]} if d.get("drueben") is True else {})}
+
+
+def lies_hinueber(text: str) -> dict | None:
+    """Er zieht die Figur oder eine Tafel über die Kante: was, und wo die Maus ist (echte Pixel), als Klick fürs Hauptprogramm."""
+    try:
+        d = json.loads(text)
+        was, bei = d["was"], d["bei"]
+    except (ValueError, TypeError, KeyError):
+        return None
+    return {"was": "hinueber", "id": was, "bei": [round(v) for v in bei]} if was in ("figur", "tafel") and isinstance(bei, list) and len(bei) == 2 and all(map(_zahl, bei)) else None
+
+
+def lies_einteilung(text: str) -> dict | None:
+    try:
+        nr = json.loads(text)["nr"]
+    except (ValueError, TypeError, KeyError):
+        return None
+    return {"was": "einteilen", "id": nr[:80]} if isinstance(nr, str) else None
 
 
 class Fang:
@@ -542,14 +574,18 @@ def kuerzel(karte: dict) -> dict:
     return {"kurz": kurz}
 
 
-def groesse(werte: dict) -> dict[str, float]:
-    """[buehne] figur und schrift: wie gross die Figur ist und die Schrift auf Karte, Satz, Zettel und Hinweisen. Steht Unsinn in der Datei, gilt die gewöhnliche."""
-    return {k: konfigmodul.groesse(werte, k) for k in ("figur", "schrift")}
+def groesse(werte: dict) -> dict[str, float | bool]:
+    """[buehne] figur und schrift: wie gross die Figur ist und die Schrift auf Karte, Satz, Zettel und Hinweisen. Steht Unsinn in der Datei, gilt die gewöhnliche. klein: Hat er nichts zu tun, macht er sich
+    klein am Rand. stamm: Sie hat einen festen Platz unten in der Mitte und kehrt immer dorthin zurück. Aurora hat ihn immer."""
+    teil = werte.get("buehne")
+    an = {n: True for k, n in (("klein", "klein"), ("stammplatz", "stamm")) if isinstance(teil, dict) and teil.get(k) is True}
+    return {k: konfigmodul.groesse(werte, k) for k in ("figur", "schrift")} | an | ({"stamm": True} if konfigmodul.skin(werte)["wer"] == "aurora" else {})
 
 
 class Bedienung:
     """Was ein Klick bewirkt, was die Figur über das Zuhören zeigt, wie gross sie ist und wo sie wohnt. d: das Hauptprogramm."""
     PLATZ = "figur_platz.json"  # im Ordner der Daten: wohin er sie zuletzt gezogen hat
+    HEIM = "figur_heim.json"  # dazu: "auf", der Bildschirm (Ecke), auf dem das war; "heim", der, auf dem sie wohnt; "stamm", ob es der Stammplatz ist; "davor", wo sie wohnte, bevor es den gab
     TIPPT_HOECHSTENS_S = 180.0  # länger wartet Morph nicht auf ein offenes Eingabefeld
 
     def __init__(self, d):
@@ -558,6 +594,7 @@ class Bedienung:
         self._stumm = False  # hat er das Mikrofon mit der Maus ausgeschaltet?
         self._gezeigt: tuple | None = None
         self._gross: dict | None = None
+        self._daheim: dict | None = None  # was in HEIM steht
 
     # -- Wie gross, und wo --
     def zeige_groesse(self) -> None:
@@ -565,11 +602,61 @@ class Bedienung:
         jetzt = groesse(getattr(getattr(self.d, "k", None), "werte", None) or {})
         if self._gross is None:
             self._gross = {"figur": 1.0, "schrift": 1.0}
+            self._stamm_gewechselt(jetzt, True)
             if (wo := self._gemerkt()) is not None:
-                self.d.buehne.sende({"art": "platz", "wo": wo})
+                self.d.buehne.sende(self._ort(wo))
         if jetzt != self._gross:
-            self._gross = jetzt
+            stamm, self._gross = jetzt.get("stamm") != self._gross.get("stamm"), jetzt
+            if stamm:
+                self._stamm_gewechselt(jetzt)
             self.d.buehne.sende({"art": "bedienung", **jetzt})
+
+    def _stamm_gewechselt(self, jetzt: dict, start: bool = False) -> None:
+        """Eben eingeschaltet, beginnt der Stammplatz unten in der Mitte, auch wenn sie davor anderswo lag. Zieht er sie danach weg, ist dort der neue. Schaltet er ihn aus, wohnt sie wieder, wo sie davor wohnte."""
+        an = jetzt.get("stamm", False)
+        if an == self._heimat().get("stamm", False):
+            return
+        war, auf, davor = self._gemerkt(), self._heimat().get("auf"), self._heimat().get("davor")
+        wo, dort = (None, None) if an else davor or (war, auf)
+        self._merke_heimat(stamm=an, auf=dort, davor=(war, auf) if an and war else None)
+        if wo != war:
+            (datenordner() / self.PLATZ).write_text(json.dumps(wo), encoding="utf-8")
+            if not start:
+                self.d.buehne.sende(self._ort(wo))
+        if hasattr(w := getattr(self.d, "werkzeuge", None), "buehne_nochmal"):
+            w.buehne_nochmal()  # sie erfährt, wie hoch die Taskleiste ist
+
+    def _heimat(self) -> dict:
+        if self._daheim is None:
+            try:
+                d = json.loads((datenordner() / self.HEIM).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                d = None
+            d = d if isinstance(d, dict) else {}
+            ecke = lambda v: tuple(v) if isinstance(v, list) and len(v) == 2 and all(isinstance(z, int) and not isinstance(z, bool) for z in v) else None  # noqa: E731
+            self._daheim = {k: v for k in ("auf", "heim") if (v := ecke(d.get(k)))} | {"stamm": d.get("stamm") is True}
+            if isinstance(v := d.get("davor"), list) and len(v) == 2 and (wo := _anteile(v[0])):
+                self._daheim["davor"] = (wo, ecke(v[1]))
+        return self._daheim
+
+    def _merke_heimat(self, **neu) -> None:
+        self._daheim = {k: v for k, v in (self._heimat() | neu).items() if v is not None}
+        (datenordner() / self.HEIM).write_text(json.dumps(self._daheim), encoding="utf-8")
+
+    def heim(self) -> tuple | None:
+        """Der Bildschirm, auf dem sie wohnt (seine Ecke), weil er sie dorthin zog."""
+        return self._heimat().get("heim")
+
+    def wohnt(self, ecke: tuple | None) -> None:
+        self._merke_heimat(heim=ecke)
+
+    def selbst_gewaehlt(self, ecke: tuple) -> bool:
+        """Steht sie auf diesem Bildschirm dort, wo er sie haben will? Dann sucht sie sich nichts anderes, was auch immer darunter liegt. Auf einem anderen gilt der Platz nur, solange er nichts verdeckt."""
+        h = self._heimat()
+        return h["auf"] == ecke if "auf" in h else h.get("stamm", False) or self._gemerkt() is not None
+
+    def _ort(self, wo: list[float]) -> dict:
+        return {"art": "platz", "wo": wo, **({"auf": list(auf)} if (auf := self._heimat().get("auf")) else {})}
 
     def _gemerkt(self) -> list[float] | None:
         try:
@@ -577,13 +664,33 @@ class Bedienung:
         except (OSError, ValueError):
             return None
 
+    def _figur_weg(self, k: dict) -> None:
+        """Das Kreuz an ihm: "Geh weg", nur geklickt. Es ist kein Stopp, aber ab jetzt ist er still, bis man ihn ruft (weggehen.Stille)."""
+        self.d.geh("weg", klick=True)
+
+    def _hervor(self, k: dict) -> None:
+        """Ein Klick auf die Kuppe, das Stück, das an der Kante von ihm herausschaut: Er ist zurückgerufen. Zieht er ihn daran heraus, kommt stattdessen "platz"."""
+        if self.d.werkzeuge.weggeschickt():
+            self.d.geh("her")
+
     def _platz(self, k: dict) -> None:
-        """Er hat sie weggezogen: Dort wohnt sie jetzt, auch nach einem Neustart, auf jedem Bildschirm an derselben Stelle. Holt er sie aus der Ecke, in die er sie schickte, ist sie zurück."""
+        """Er hat sie weggezogen: Dort wohnt sie jetzt, auch nach einem Neustart, und muss sie auf einen anderen Bildschirm, dort an derselben Stelle. Holt er sie aus der Ecke, in die er sie schickte, ist sie zurück."""
         if (wo := _anteile(k.get("wo"))) is not None:
-            if getattr(w := getattr(self.d, "werkzeuge", None), "_klein", False):
-                w.bleibt_nicht_fort()
-            self.d.buehne.sende({"art": "platz", "wo": wo})  # merkt es sich für den Fall, dass sie neu starten muss
+            if (stille := getattr(self.d, "stille", None)) is not None:
+                stille.ende()
+            if k.get("auf"):  # auf der zweiten Bühne, die nur steht, solange er übt (reflexkarte.py): Seine eigene bleibt, wo sie ist
+                self._merke_heimat(auf=tuple(k["auf"]))
+            elif hasattr(w := getattr(self.d, "werkzeuge", None), "figur_gelegt"):
+                w.figur_gelegt()
+                self._merke_heimat(auf=tuple(w._liegt[:2]) if w._liegt is not None and len(w._alle()) > 1 else None)  # gibt es nur einen, gilt der Platz überall
+            if konfigmodul.skin(getattr(getattr(self.d, "k", None), "werte", None))["wer"] == "aurora":  # sie wohnt immer unten in der Mitte, neu ist höchstens der Bildschirm
+                return
+            self.d.buehne.sende(self._ort(wo))  # merkt es sich für den Fall, dass sie neu starten muss
             (datenordner() / self.PLATZ).write_text(json.dumps(wo), encoding="utf-8")
+
+    def _hinueber(self, k: dict) -> None:
+        if k.get("bei"):
+            self.d.werkzeuge.hinueber(*k["bei"], k.get("id") == "tafel")
 
     # -- Klicks --
     def nimm(self, k: dict) -> None:
@@ -619,7 +726,8 @@ class Bedienung:
             if self._faden is None or not self._faden.is_alive():
                 self._faden = threading.Thread(target=self._reihe, daemon=True)
                 self._faden.start()
-        d.protokoll.schreibe("klick", was=was, **({"gilt": gilt} if gilt is not None else {}))
+        if was != "einteilen":  # das fragt die Bühne von selbst, sobald die Maus auf einer Tafel ist
+            d.protokoll.schreibe("klick", was=was, **({"gilt": gilt} if gilt is not None else {}))
 
     def _reihe(self) -> None:
         while True:
@@ -655,7 +763,7 @@ class Bedienung:
             d.figur.schlafen(False)
             if not self._nur_taste():
                 d.ohr.zuhoeren.set()
-            d.blase(T("bedien.mikro.taste", taste=d.freigabe.tastenname) if self._nur_taste() else T("bedien.mikro.immer") if d.immer() else T("bedien.mikro.an", weck=d.weckname()))
+            d.blase(T("bedien.mikro.taste", taste=d.freigabe.tastenname) if self._nur_taste() else T("bedien.mikro.immer") if d.immer() or getattr(d, "frei", lambda: False)() else T("bedien.mikro.an", weck=d.weckname()))
 
     def mikro_aus(self) -> None:
         """Mit der Maus ausgeschaltet, an der Figur oder in der App."""
@@ -683,8 +791,14 @@ class Bedienung:
         self.d.buehne.sende({"art": "wischen", "nrn": nrn})  # auch was nur noch die Bühne kennt
 
     def _gelegt(self, k: dict) -> None:
-        if k.get("id") and k.get("kasten"):
-            self.d.werkzeuge.tafel_gelegt(k["id"], k["kasten"])
+        if k.get("id") and k.get("kasten") and k.get("bei"):  # auf einem anderen Bildschirm losgelassen (seine Ecke)
+            self.d.werkzeuge.tafel_drueben(k["id"], k["kasten"], tuple(k["bei"]))
+        elif k.get("id") and k.get("kasten"):
+            self.d.werkzeuge.tafel_gelegt(k["id"], k["kasten"], *([k["plan"]] if k.get("plan") else []))
+
+    def _einteilen(self, k: dict) -> None:
+        if k.get("id"):
+            self.d.werkzeuge.tafel_einteilung(k["id"])
 
     def _marke(self, k: dict) -> None:
         w = self.d.werkzeuge
@@ -705,6 +819,11 @@ class Bedienung:
         """"Rückgängig" neben dem, was die Sammelkarte eben tat: wie gesagt."""
         self.d.satz(T("sammel.zurueck"), True)
 
+    def _schau_zu(self, k: dict) -> None:
+        """"Beenden" an der Pille: Er schaut nicht mehr zu. Woran er sonst gerade arbeitet, läuft weiter."""
+        if (z := getattr(self.d, "zuschauer", None)) is not None:
+            z.ende("klick")
+
     def _stoppuhr(self, k: dict) -> None:
         self.d.stoppuhr(False)
 
@@ -716,24 +835,50 @@ class Bedienung:
     def _nur_taste(self) -> bool:
         """So eingestellt: Dann ist es nichts Besonderes, dass das Mikrofon sonst zu ist."""
         k = getattr(self.d, "k", None)
-        return k is not None and not (k["ohr"]["immer_zuhoeren"] or self.d.immer())
+        return k is not None and not (k["ohr"]["immer_zuhoeren"] or self.d.immer() or getattr(self.d, "frei", lambda: False)())
 
     def _hoert(self) -> str:
-        """name, immer, taste oder aus. Bei "Nur auf die Taste" ist das Mikrofon ohne Taste immer zu: Ob er es ausgeschaltet hat, weiss dann nur die Figur, und dort sieht auch das Fenster nach."""
+        """name, frei, frei_name (frei, aber gerade in einem Anruf), immer, taste oder aus. Bei "Nur auf die Taste" ist das Mikrofon ohne Taste immer zu: Ob er es ausgeschaltet hat, weiss dann nur die Figur, und dort sieht auch das Fenster nach."""
         if self.d.ohr.zuhoeren.is_set():
-            return "immer" if self.d.immer() else "name"
+            if (g := getattr(self.d, "_gemeint", None)) is not None:
+                return "frei_name" if g.nur_name() else "frei"
+            return "immer" if getattr(self.d, "hoert_alles", self.d.immer)() else "name"
         return "taste" if self._nur_taste() and not self.d.figur.schlaeft else "aus"
+
+    PLOPP_S = 2.0  # so oft sieht er nach, ob es klingen darf
+    _plopp_um, _plopp_an = -1e9, False
+
+    def _plopp(self) -> None:
+        """Darf es leise klingen, wenn Aurora heimkommt? Die Bühne weiss es im Voraus: Bis zur Landung wäre keine Zeit zu fragen."""
+        if (jetzt := time.monotonic()) - self._plopp_um < self.PLOPP_S:
+            return
+        self._plopp_um = jetzt
+        if (an := self._plopp_darf()) != self._plopp_an:
+            self._plopp_an = an
+            self.d.buehne.sende({"art": "plopp", "an": an})
+
+    def _plopp_darf(self) -> bool:
+        """Nie, wenn er still ist, in einem Anruf, während der Nutzer etwas aufnimmt oder hört. Im Zweifel nein."""
+        d, h = self.d, getattr(self.d, "_horcher", None)
+        try:
+            if not konfigmodul.plopp(d.k) or not d.mund.zeigt_mit or getattr(d, "aufnahme", None) is not None or (d.k.werte.get("buehne") or {}).get("videomodus") is True or d.redet_er():
+                return False
+            jetzt = time.monotonic()
+            return not (d.in_besprechung() or h is not None and (h.anruf() or h.mikrofon_andere(jetzt - 1.0, jetzt) or h.laeuft()[0]))
+        except Exception:  # noqa: BLE001
+            return False
 
     def pruefe(self) -> None:
         """Aus der Tastenschleife: was wirklich ist, nie was zuletzt eingestellt wurde. Gesendet wird nur eine Änderung."""
         d, sprache = self.d, grundsprache()
         o = getattr(d, "ohr", None)
         self.zeige_groesse()
+        self._plopp()
         wie = "weg" if o is None else "taub" if getattr(o, "taub", lambda: False)() else self._hoert()
-        jetzt = (wie, sprache, d.weckname() if wie == "name" else "", self.stumm())
+        jetzt = (wie, sprache, d.weckname() if wie in ("name", "frei_name") else "", self.stumm())
         if jetzt == self._gezeigt:
             return
         self._gezeigt = jetzt
         d.buehne.sende({"art": "lauscht", "wie": wie, "stumm": jetzt[3], "satz": T(f"bedien.hoert.{wie}", sprache, weck=jetzt[2]),
-                        "worte": {k: T(f"bedien.{k}", sprache) for k in ("halt", "tippen", "einstellungen", "fertig", "platzhalter", "zu_tafel", "zu_zettel", "zu_tippen_zu", "zu_sonst")}
+                        "worte": {k: T(f"bedien.{k}", sprache) for k in ("halt", "tippen", "einstellungen", "fertig", "platzhalter", "zu_tafel", "zu_zettel", "zu_tippen_zu", "zu_figur_weg", "zu_sonst")}
                         | {"klick": T(f"bedien.klick.{wie}", sprache, weck=jetzt[2]) if f"bedien.klick.{wie}" in TEXTE else ""}})

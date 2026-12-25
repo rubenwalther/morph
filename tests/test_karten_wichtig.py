@@ -424,6 +424,9 @@ def test_stop_asking_mitten_in_der_arbeit_macht_danach_weiter(bau):  # noqa: F81
     d = wie_am_pc(bau())
     d.claude.warte = threading.Event()
     sprich(d, "Morph, sortier meine Downloads")
+    ende = time.monotonic() + 5
+    while not d.claude.auftraege and time.monotonic() < ende:  # erst wenn er wirklich daran ist
+        time.sleep(0.005)
     nr = next(_nr)
     d.ohr.begonnen[nr] = time.monotonic()
     d.teilstueck("Morph, stop", False, False, nr)

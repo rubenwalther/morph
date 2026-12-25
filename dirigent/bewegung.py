@@ -585,8 +585,10 @@ def plane(teile: list[dict], dazu: dict[int, str] | None = None) -> list[dict | 
 
 
 # -- Damit beim Laufen nichts durcheinander hindurchfährt: ein paar Prozent an den Massen, schon im ruhenden Modell ---------------------------------
-def passend(teile: list[dict]) -> None:
-    """An Ort und Stelle, vor dem Zeichnen. Kostet nur, wo es Zahnräder, einen Pleuel oder Schaufeln in einem Gehäuse gibt."""
+def passend(teile: list[dict]) -> bool:
+    """An Ort und Stelle, vor dem Zeichnen. Kostet nur, wo es Zahnräder, einen Pleuel oder Schaufeln in einem Gehäuse gibt. True: Ein Gehäuse umschliesst jetzt, was vorher herausragte, dann sieht man es nur
+    noch aufgeschnitten."""
+    zu = False
     try:
         gedreht = [t for t in teile if t["art"] == "zahnrad" and "winkel" not in t]
         for genau in (False, True) if any(t["art"] == "zahnrad" for t in teile) else ():
@@ -602,9 +604,11 @@ def passend(teile: list[dict]) -> None:
         if any("pleuel" in (n := t.get("text", "").lower()) or "schubstange" in n or "rod" in n for t in teile):
             _kroepfe(teile)
             _kurbeltrieb(teile)
+        zu = _raum_fuer_schaufeln(teile)
         _schaufeln(teile)
     except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError, OverflowError):  # dann so, wie Claude es angab
         pass
+    return zu
 
 
 # -- Was doppelt dasteht ---------------------------------------------------------------------------------------------------------------
@@ -1239,6 +1243,196 @@ def _kolbenraum(teile: list[dict], p: _Plan, kolben: int, stab: int, achse, a, b
         _laengs(t, d, x, max(y, oben + ganz_oben + 0.01 * p.gross), hoch)
 
 
+# -- Schaufeln und was um sie herum steht --
+# Claude gibt Gehäuse oft als vollen Körper an, und in einer Grösse, in die seine Schaufeln nicht passen. Fest steht dann nur, was sich nie durchdringt: Was sich dreht, hat in dem, was steht, Platz
+_TOPF = r"behälter|tank|becken|gefä(?:ss|ß)|becher|topf|schüssel|kessel|trog|container|vessel|bowl|jar|beaker|tub|pot"
+GEFAESS = _endet(_TOPF)  # darin dreht sich etwas, nie davor
+HUELLE = _endet(rf"gehäuse|mantel|hülle|verkleidung|haube|housing|casing|case|cover|shell|cowl|cowling|shroud|nacelle|{_TOPF}")
+LUFT, WAND, KUERZER = 1.04, 0.06, 1.25  # so viel Luft lässt eine Hülle, so dick ist ihre Wand; bis zu so viel zu lange Schaufeln werden kürzer, darüber wird die Hülle weiter
+
+
+def _breit(t: dict, s: float) -> float:
+    """Wie weit ein Zylinder oder Drehkörper an dieser Stelle seiner Achse (0 bis 1) hinausreicht."""
+    return _radius(t["profil"], s) if t["art"] == "drehkoerper" else t["r"] + (t.get("r2", t["r"]) - t["r"]) * s
+
+
+def _spitze(t: dict) -> float:
+    """So weit reichen die Ecken der verwundenen Blätter: etwas weiter als r2."""
+    halb, w = math.dist(*t["punkte"][:2]) / 2, math.radians(t.get("winkel", 30.0)) * 1.4
+    return math.hypot(t["r2"], halb * abs(math.sin(w)) + min(halb * 0.32, t["r2"] * 1.2 / t["anzahl"]) / 2)
+
+
+def _reihen(teile: list[dict]) -> list[tuple]:
+    """Jeder Kranz Schaufeln: (Teil, Mitte, Richtung, halbe Tiefe)."""
+    aus = []
+    for t in teile:
+        if t["art"] == "schaufeln" and ("um" not in t or t.get("mal", 1) == 1):
+            a, b = t["punkte"][:2]
+            u, halb = _eins(_plus(b, a, -1)), math.dist(a, b) / 2
+            aus += [(t, _plus(_plus(a, u, halb), t.get("schritt", (0, 0, 0)), k), u, halb) for k in range(t.get("mal", 1))]
+    return aus
+
+
+def _raum_fuer_schaufeln(teile: list[dict]) -> bool:
+    """Was um Schaufeln herum steht, umschliesst sie oder hört vor ihnen auf. Eine volle Hülle wird hohl, eine viel zu enge weiter, und was aussen an ihr sitzt, rückt mit. Ein grosser Kranz am Ende einer
+    einzigen Hülle, in die alles andere passt, steht vor ihr: der Propeller, der Rotor vor der Gondel. True: Eine Hülle ist weiter geworden."""
+    reihen, weiter = _reihen(teile), []
+    if not reihen:
+        return False
+    rund = [t for t in teile if t["art"] in ("zylinder", "drehkoerper") and "mal" not in t and t.get("lauf") not in ("dreht", "pendelt") and not (_heisst(DREHT, t.get("text", "")) > _heisst(STEHT, t.get("text", "")))]
+    huellen = [t for t in rund if _heisst(HUELLE, t.get("text", "")) and _heisst(HUELLE, t["text"]) >= _heisst(DREHT, t["text"])]
+    darin = {id(h): [x for x in huellen if x is not h and _drin(x, h)] for h in rund}  # wie es angegeben ist, bevor etwas weiter wird
+    for h in sorted(rund, key=lambda t: max(_breit(t, x / 8) for x in range(9))):  # von innen nach aussen: Was aussen liegt, richtet sich nach dem, was innen weiter wurde
+        c, v, lang, auf = _auf_der_achse(h, reihen)
+        for davor in (True, False) if not _heisst(GEFAESS, h.get("text", "")) else ():  # ein Kranz, dessen Mitte schon ausserhalb liegt, ragt nur noch ein Stück hinein
+            weg = [q[1] + 1.15 * q[2] if davor else q[1] - 1.15 * q[2] for q in auf if (q[1] < 0 if davor else q[1] > lang) and q[3] > (h.get("innen") or (_breit(h, 0 if davor else 1) - h["dicke"] if h.get("dicke") else 0))]
+            if weg:
+                _kuerze(h, max(weg) if davor else min(weg), davor, c, v, lang)
+                c, v, lang, auf = _auf_der_achse(h, reihen)
+        innere = _innere([x for x in darin[id(h)] if any(x is y for y in weiter)], c, v, lang)  # wurde eine Hülle in ihr weiter, braucht auch die Platz
+        if not auf and all(r <= 0.97 * _breit(h, x) for x, _, r in innere):
+            continue
+        ist = any(h is x for x in huellen) or all(q[3] <= KUERZER * _breit(h, min(max(q[1] / lang, 0), 1)) for q in auf)  # wie auch immer es heisst: Die Schaufeln sind darin
+        drin = darin[id(h)] if ist else []
+        draussen = [q for q in auf if q[3] > KUERZER * _breit(h, min(max(q[1] / lang, 0), 1))]
+        vorn = [q for q in draussen if not 0.2 * lang < q[1] < 0.8 * lang and not drin and not _heisst(GEFAESS, h.get("text", ""))]
+        if vorn and (not ist or len(vorn) == len(draussen)) or not ist:  # sie hört davor auf
+            for t, s, halb, _ in vorn if ist else [q for q in auf if not 0.3 * lang < q[1] < 0.7 * lang]:
+                c, v, lang, _ = _auf_der_achse(h, ())
+                s = _mal(_plus(_plus(*t["punkte"][:2]), [2 * x for x in c], -1), v) / 2 if "mal" not in t else s
+                _kuerze(h, s + 1.15 * halb if s < lang / 2 else s - 1.15 * halb, s < lang / 2, c, v, lang)
+            c, v, lang, auf = _auf_der_achse(h, reihen)
+            auf, draussen = [q for q in auf if q[3] <= KUERZER * _breit(h, min(max(q[1] / lang, 0), 1))], []  # was in ihr bleibt, braucht dort trotzdem Platz
+            if not ist or not auf:
+                continue
+        alt = dict(h, punkte=[c, _plus(c, v, lang)], **({"profil": [list(p) for p in h["profil"]]} if "profil" in h else {}))
+        noetig, voll = [(min(max(q[1] / lang, 0), 1), q[2] / lang, LUFT * q[3]) for q in auf] + innere, not h.get("innen") and not h.get("dicke")
+        if not draussen and all(r <= 0.97 * _breit(h, x) for x, _, r in innere):
+            innen = max(n for _, _, n in noetig)
+            aussen = min(_breit(h, x) for x, _, _ in noetig)
+            hohl = h.get("innen") or aussen - h.get("dicke", aussen)
+            if voll and not (h.get("glas") and innen <= (1 - WAND) * aussen):  # voll angegeben und hohl gemeint
+                if h["art"] == "zylinder":
+                    h["innen"] = min(max(innen, 0.88 * aussen), (1 - WAND) * aussen)
+                else:
+                    h["dicke"] = max(min(aussen - innen, 0.12 * aussen), WAND * aussen)
+                _stirnen(teile, h, noetig, c, v, lang)
+            elif 0 < hohl < 0.88 * innen / LUFT:  # hohl, aber so dickwandig, dass sie in der Wand steckten
+                h |= {"innen": min(innen, (1 - WAND) * aussen)} if h["art"] == "zylinder" else {"dicke": max(aussen - innen, WAND * aussen)}
+            continue
+        wand = WAND * max(n for _, _, n in noetig)
+        profil = sorted([[x, _breit(h, x)] for x in {0.0, 1.0, *(p[0] for p in h.get("profil", ()))}] + [[min(max(x + d * halb * 1.3, 0.0), 1.0), 0.0] for x, halb, _ in noetig for d in (-1, 1)])
+        for p in profil:
+            p[1] = max(p[1] or _breit(alt, p[0]), *(n + wand for x, halb, n in noetig if abs(p[0] - x) <= 1.31 * halb), 0.0)
+        erste, letzte = min(noetig), max(noetig)  # vor dem ersten und nach dem letzten Kranz bleibt sie so weit: keine Stufe am Rand
+        for p in profil:
+            p[1] = max(p[1], erste[2] + wand if p[0] < erste[0] < 0.25 else 0, letzte[2] + wand if p[0] > letzte[0] > 0.75 else 0)
+        h |= {"art": "drehkoerper", "profil": [p for i, p in enumerate(profil) if not i or p[0] - profil[i - 1][0] > 1e-6], "dicke": max(wand, h.get("dicke", 0.0) if h.get("dicke", 0) < 2 * wand else wand), "r": 0.0}
+        h.pop("innen", None)
+        h.pop("r2", None)
+        _rueckt_mit(teile, alt, h)
+        if voll:
+            _stirnen(teile, h, noetig, c, v, lang)
+        weiter.append(h)
+    return bool(weiter)
+
+
+def _stirnen(teile: list[dict], h: dict, noetig: list[tuple], c: list, v: list, lang: float) -> None:
+    """Ein flaches Gehäuse (Pumpe, Getriebe) bleibt auch hohl vorn und hinten zu, bis auf ein Loch für das, was dort hineinführt. Ein langes ist ein Kanal und bleibt offen."""
+    gross = max(_breit(h, x / 8) for x in range(9))
+    if lang > 0.9 * gross:
+        return
+    profil = [list(p) for p in h["profil"]] if h["art"] == "drehkoerper" else [[0.0, h["r"]], [1.0, h.get("r2", h["r"])]]
+    dicke = h.get("dicke") or min(_breit(h, 0), _breit(h, 1)) - h["innen"]
+    for ende in (0.0, 1.0):
+        rein = [t["r"] for t in teile if t is not h and t["art"] in ("zylinder", "rohr") and len(t["punkte"]) == 2 and any(math.dist(_plus(c, v, ende * lang), _plus(c, v, _mal(_plus(p, c, -1), v))) < 0.6 * lang for p in t["punkte"])
+                and all(math.hypot(*_plus(w := _plus(p, c, -1), v, -_mal(w, v))) < 0.05 * gross for p in t["punkte"]) and min(_mal(_plus(p, c, -1), v) / lang for p in t["punkte"]) < ende + 0.05 and max(_mal(_plus(p, c, -1), v) / lang for p in t["punkte"]) > ende - 0.05]
+        weg = min(abs(x - ende) - 1.15 * halb for x, halb, _ in noetig)  # so viel Platz ist bis zum ersten Kranz
+        loch = max([1.08 * r + dicke for r in rein if r < 0.6 * gross], default=0.3 * gross)
+        if weg > 0.03 and loch < 0.8 * gross:
+            tief, rand = min(weg, 0.12), _breit(h, ende)
+            profil = [p for p in profil if abs(p[0] - ende) > tief] + [[ende, loch], [abs(ende - tief), max(rand, _breit(h, abs(ende - tief)))]]
+    h |= {"art": "drehkoerper", "profil": sorted(profil), "dicke": dicke, "r": 0.0}
+    h.pop("innen", None)
+    h.pop("r2", None)
+
+
+def _auf_der_achse(h: dict, reihen) -> tuple[list, list, float, list]:
+    """Anfang, Richtung und Länge des Körpers, und welche Kränze sich auf seiner Achse in ihm drehen: (Teil, so weit auf der Achse, halbe Tiefe, Spitze). Eine Welle oder Nabe, auf der sie sitzen, zählt nicht."""
+    c, e = h["punkte"][:2]
+    v, lang, auf = _eins(_plus(e, c, -1)), math.dist(c, e), []
+    for t, m, u, halb in reihen:
+        w = _plus(m, c, -1)
+        s = _mal(w, v)
+        if abs(_mal(u, v)) > 0.995 and math.hypot(*_plus(w, v, -s)) < 0.05 * t["r2"] and -1.15 * halb < s < lang + 1.15 * halb and _breit(h, min(max(s / lang, 0), 1)) > 1.1 * t["r"]:
+            auf.append((t, s, halb, _spitze(t)))
+    return c, v, lang, auf
+
+
+def _innere(huellen: list[dict], c: list, v: list, lang: float) -> list[tuple]:
+    """Wie weit die Hüllen in dieser reichen, an neun Stellen auf ihrer Achse: (Stelle, halbe Breite, Platz)."""
+    aus = []
+    for x in huellen:
+        a, b = (_mal(_plus(p, c, -1), v) / lang for p in x["punkte"][:2])
+        aus += [(a + (b - a) * k / 8, abs(b - a) / 16, 1.03 * _breit(x, k / 8)) for k in range(9) if 0 <= a + (b - a) * k / 8 <= 1]
+    return aus
+
+
+def _drin(x: dict, h: dict) -> bool:
+    """Liegt diese Hülle in jener, auf derselben Achse?"""
+    c, e = h["punkte"][:2]
+    v, lang, m = _eins(_plus(e, c, -1)), math.dist(c, e), [(a + b) / 2 for a, b in zip(*x["punkte"][:2])]
+    w = _plus(m, c, -1)
+    s = _mal(w, v)
+    return 0 < s < lang and math.hypot(*_plus(w, v, -s)) < 0.1 * _breit(h, s / lang) and _breit(x, 0.5) < _breit(h, s / lang)
+
+
+def _kuerze(h: dict, bis: float, vorn: bool, c: list, v: list, lang: float) -> None:
+    """Der Körper fängt erst dort an oder hört dort auf (bis: so weit auf seiner Achse). Ein Viertel bleibt ihm mindestens."""
+    bis = min(max(bis, 0.0), 0.75 * lang) if vorn else max(min(bis, lang), 0.25 * lang)
+    a, b = (bis, lang) if vorn else (0.0, bis)
+    if h["art"] == "drehkoerper":
+        mitte = [p for p in h["profil"] if a / lang < p[0] < b / lang]
+        h["profil"] = [[(x * lang - a) / (b - a), r] for x, r in [[a / lang, _breit(h, a / lang)], *mitte, [b / lang, _breit(h, b / lang)]]]
+    elif "r2" in h:
+        h["r"], h["r2"] = _breit(h, a / lang), _breit(h, b / lang)
+    h["punkte"] = [_plus(c, v, a), _plus(c, v, b)]
+
+
+def _rueckt_mit(teile: list[dict], alt: dict, neu: dict) -> None:
+    """Was aussen an der alten Hülle sass, sitzt danach auf der neuen."""
+    c, e = alt["punkte"]
+    v, lang = _eins(_plus(e, c, -1)), math.dist(c, e)
+
+    def ort(p) -> tuple[float, float, list]:  # wo auf der Achse, wie weit daneben, in welcher Richtung
+        w = _plus(p, c, -1)
+        s = _mal(w, v)
+        quer = _plus(w, v, -s)
+        return s / lang, math.hypot(*quer), _eins(quer)
+    mehr = lambda s: _breit(neu, min(max(s, 0), 1)) - _breit(alt, min(max(s, 0), 1))  # noqa: E731
+    for t in teile:
+        if t is neu or t["art"] in ("schaufeln", "flaeche"):
+            continue
+        p = t["punkte"]
+        m = [(a + b) / 2 for a, b in zip(p[0], p[1] if len(p) == 2 else p[0])] if len(p) < 3 else [sum(q[i] for q in p) / len(p) for i in range(3)]
+        s, weit, hin = ort(m)
+        if not -0.02 < s < 1.02 or (d := mehr(s)) <= 0:
+            continue
+        aussen = _breit(alt, min(max(s, 0), 1))
+        achse = len(p) >= 2 and t["art"] in ("zylinder", "drehkoerper", "ring", "zahnrad", "feder") and abs(_mal(_eins(_plus(p[1], p[0], -1)), v)) > 0.995
+        if achse and weit < 0.05 * aussen:
+            if (_breit(t, 0.5) if t["art"] in ("zylinder", "drehkoerper") else t["r"]) > 0.95 * aussen:
+                for k in ("r", "innen") + (("r2",) if t["art"] == "zylinder" else ()):
+                    if t.get(k):
+                        t[k] += d
+                if "profil" in t:
+                    t["profil"] = [[x, r + d] for x, r in t["profil"]]
+        elif t["art"] in ("rohr", "linie", "pfeil"):  # nur das Ende, das an ihr sass
+            t["punkte"] = [_plus(q, r, mehr(x)) if 0.9 * aussen < w < 1.05 * (aussen + d) else q for q in p for x, w, r in [ort(q)]]
+        elif weit > 0.9 * aussen:
+            t["punkte"] = [_plus(q, hin, d) for q in p]
+
+
 def _schaufeln(teile: list[dict]) -> None:
     """Schaufeln, die gerade noch durch ihr Gehäuse ragen, werden ein wenig kürzer."""
     huellen = [t for t in teile if (t["art"] == "zylinder" and t.get("innen") or t["art"] == "drehkoerper" and t.get("dicke")) and "mal" not in t]
@@ -1247,8 +1441,6 @@ def _schaufeln(teile: list[dict]) -> None:
             continue
         a, b = t["punkte"]
         u, halb = _eins(_plus(b, a, -1)), math.dist(a, b) / 2
-        w = math.radians(t.get("winkel", 30.0)) * 1.4
-        spitze = lambda r: math.hypot(r, halb * abs(math.sin(w)) + min(halb * 0.32, t["r2"] * 1.2 / t["anzahl"]) / 2)  # noqa: E731, B023  die Ecken der verwundenen Blätter liegen weiter aussen
         for k in range(t.get("mal", 1)):
             m = _plus(_plus(a, u, halb), t.get("schritt", (0, 0, 0)), k)
             for h in huellen:
@@ -1259,8 +1451,8 @@ def _schaufeln(teile: list[dict]) -> None:
                     continue
                 stellen = [s for s in (_mal(w2, v) + f * halb for f in (-1, -0.5, 0, 0.5, 1)) if 0 <= s <= lang]
                 innen = [h["innen"] if h["art"] == "zylinder" else _radius(h["profil"], s / lang) - h["dicke"] for s in stellen]
-                if innen and 0.88 * spitze(t["r2"]) < min(innen) < 1.01 * spitze(t["r2"]):
-                    t["r2"] *= 0.98 * min(innen) / spitze(t["r2"])
+                if innen and _spitze(t) / KUERZER * (1 - WAND) * 0.99 < min(innen) < 1.01 * _spitze(t):
+                    t["r2"] = max(t["r2"] * 0.98 * min(innen) / _spitze(t), t["r"] * 1.05)
 
 
 def _radius(profil: list, s: float) -> float:

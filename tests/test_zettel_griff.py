@@ -354,7 +354,7 @@ def test_er_geht_der_tafel_und_der_maus_aus_dem_weg():
     """Attrappe: ein Zettel von 320 mal 200 Pixeln rechts oben auf 1920 mal 1080."""
     js = """
     let jetzt = 0, tafeln = [], maus = { x: -99, y: -99 }, strich = null, uhren = [], hoehe = 200; const ruhig = true, innerWidth = 1920, innerHeight = 1080, devicePixelRatio = 1, performance = { now: () => jetzt }, melde = d => gemeldet.push(d), gemeldet = [];
-    const setTimeout = f => uhren.push(f), clearTimeout = () => { uhren = []; }, MutationObserver = class { constructor(f) { this.f = f; } observe() {} }, document = { body: {} }, k = new Set(), tu = { maus: d => { maus = d; } };
+    const setTimeout = f => uhren.push(f), clearTimeout = () => { uhren = []; }, MutationObserver = class { constructor(f) { this.f = f; } observe() {} }, document = { body: {} }, k = new Set(), tu = { maus: d => { maus = d; } }, regung = () => {}, kantenMaus = () => {}, blase = {}, karte = {}, chipsBox = { classList: { contains: () => false } };
     const zettelbrett = { style: {}, children: [1], classList: { add: x => k.add(x), remove: (...x) => x.forEach(y => k.delete(y)), contains: x => k.has(x), toggle: (x, an) => an ? k.add(x) : k.delete(x) }, offsetWidth: 320, get offsetHeight() { return Math.min(hoehe, parseFloat(this.style.maxHeight) || 9999); },
       get scrollHeight() { return hoehe; }, get clientHeight() { return this.offsetHeight; }, getBoundingClientRect() { const l = k.has('links') ? 16 : 1584; return { left: l, right: l + 320, top: 16, bottom: 16 + this.offsetHeight }; } };
     const bretter = () => tafeln, lage = () => [[...k].sort().join(' '), zettelbrett.style.maxHeight || ''], aus = {};

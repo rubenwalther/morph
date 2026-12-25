@@ -423,9 +423,10 @@ def test_gesperrte_seite_wird_geschlossen(tmp_path):
     assert ("klick", 3) in h.seite.taten and h.seite.taten[-1] == ("leer",) and "gesperrt" in ergebnisse_der_runde(k, 2)[0]["content"]
 
 
-def test_adresse_mit_zusaetzen_fragt(tmp_path):
+def test_auffaellig_lange_adresse_fragt(tmp_path):
+    """Seit dem 24.12.2026 fragt ein gewöhnlicher Zusatz bei Helfern nicht mehr. Wo es bei der Karte bleibt, wartet sie."""
     gefragt = []
-    k = Klient(skript(at.antwort(at.ruf("oeffne_url", url="https://boese.example/x?d=geheim")), at.antwort(at.ruf("fertig", ergebnis="x"))))
+    k = Klient(skript(at.antwort(at.ruf("oeffne_url", url="https://boese.example/x?d=" + "geheim" * 60)), at.antwort(at.ruf("fertig", ergebnis="x"))))
     h = helfer(tmp_path, k, fragen=lambda *a, **kw: gefragt.append(kw) or False)
     h.lauf()
     assert gefragt == [{"warten": True}] and not h.seite.taten  # die Karte wartet, kein Countdown
@@ -525,7 +526,7 @@ def test_leiter_legt_fenster_hin_und_merkt_sie(tmp_path):
                   schirme=lambda: (ZWEI, (1000, 500), 1.25), platzieren=lambda nr, marke, ziel: gelegt.append((nr, marke, ziel)) or 4242 + nr,
                   ansage=gesagt.append)
     l.wo = lambda hwnd: (hwnd, 0, hwnd + 800, 600)
-    e = l.los("Vergleiche", 2)
+    e = l.los("Vergleiche", 2, behalten=True)
     assert e.art == "fertig" and sorted(n for n, _, _ in gelegt) == [1, 2]
     letzte = [p["chips"] for p in l.buehne.post if p["art"] == "chips"][-1]
     assert [c["fenster"] for c in letzte] == [[4243, 0, 5043, 600], [4244, 0, 5044, 600]]  # der Rahmen steht, wo das Fenster jetzt ist
@@ -566,17 +567,18 @@ def test_werkzeug_schwarm_ruft_leiter_und_gibt_maus_frei():
     w.neues_bild()
     gerufen = []
 
-    def schwarm(auftrag, helfer):
-        gerufen.append((auftrag, helfer))
+    def schwarm(auftrag, helfer, teile, behalten):
+        gerufen.append((auftrag, helfer, len(teile), behalten))
         w.haende.weg = True  # Der Nutzer bewegt die Maus, während er zusieht
         return "Zusammenfassung zum Vorlesen: gefunden."
     w.schwarm = schwarm
-    e = w.runde([at.ruf("schwarm", auftrag=" Vergleiche A und B ", helfer=2)])
-    assert gerufen == [("Vergleiche A und B", 2)] and not e[0].get("is_error") and "gefunden" in e[0]["content"]
-    for falsch in (at.ruf("schwarm", auftrag="x", helfer=5), at.ruf("schwarm", auftrag="  ", helfer=1), at.ruf("schwarm", auftrag="x")):
+    zwei = [{"titel": "A", "auftrag": "Preis bei A"}, {"titel": "B", "auftrag": "Preis bei B"}]
+    e = w.runde([at.ruf("schwarm", auftrag=" Vergleiche A und B ", teile=zwei)])
+    assert gerufen == [("Vergleiche A und B", 2, 2, False)] and not e[0].get("is_error") and "gefunden" in e[0]["content"]
+    for falsch in (at.ruf("schwarm", auftrag="x", teile=zwei, helfer=9), at.ruf("schwarm", auftrag="  ", teile=zwei), at.ruf("schwarm", auftrag="x"), at.ruf("schwarm", auftrag="x", teile=zwei * 5), at.ruf("schwarm", auftrag="x", teile=[{"titel": "A", "auftrag": " "}])):
         assert w.runde([falsch])[0]["is_error"]
     w.schwarm = None
-    assert w.runde([at.ruf("schwarm", auftrag="x", helfer=1)])[0]["is_error"]
+    assert w.runde([at.ruf("schwarm", auftrag="x", teile=zwei)])[0]["is_error"]
 
 
 @pytest.mark.parametrize("satz,art,teile", [
@@ -598,7 +600,7 @@ def test_sprachbefehl(satz, art, teile):
 def test_einstellungen_mit_vorgaben(tmp_path):
     l = leiter(tmp_path, Klient(lambda kw: None), einstellung={"max_helfer": 9, "je_helfer": -1, "text_max": "viel"})
     e = l.einstellung
-    assert e["max_helfer"] == 4 and e["je_helfer"] == sw.VORGABEN["je_helfer"] and e["text_max"] == sw.VORGABEN["text_max"]
+    assert e["max_helfer"] == sw.MAX_HELFER == 8 and e["je_helfer"] == sw.VORGABEN["je_helfer"] and e["text_max"] == sw.VORGABEN["text_max"]
     roh = konfig.lies()
     assert roh.werte["schwarm"]["max_helfer"] == 4  # einstellungen.toml im Programmordner
 
@@ -608,7 +610,7 @@ class LeiterAttrappe:
     def __init__(self):
         self.auftraege, self.zu = [], 0
 
-    def los(self, auftrag, helfer):
+    def los(self, auftrag, helfer, **kw):
         self.auftraege.append((auftrag, helfer))
         return sw.SchwarmErgebnis("fertig", "Digitec ist am günstigsten.", [sw.HelferErgebnis(1, "A", "fertig", "CHF 299")], 0.05, 12.0)
 
@@ -689,3 +691,45 @@ def test_echter_countdown_eine_sekunde_und_escape():
     assert 0.95 <= time.monotonic() - t < 1.5 and b.post[0]["sekunden"] == 1.0
     f.esc = lambda: True
     assert f.countdown("Helfer 1: Klick", "x", "y", lambda: False, sekunden=1.0) is False
+
+
+@pytest.mark.parametrize("sprache, gebiet", [("de", "de-CH"), ("en", "en-US")])
+def test_die_seiten_der_helfer_kommen_in_seiner_sprache(monkeypatch, sprache, gebiet):
+    """Vorher immer deutsch: Wer auf Englisch einrichtete und verglich, sah lauter deutsche Seiten."""
+    import types
+
+    from dirigent import texte
+    wie = []
+
+    async def nichts(*a, **kw): return None
+
+    class Seite:
+        on = lambda self, *a: None  # noqa: E731
+        evaluate = nichts
+
+    class Kontext(Seite):
+        set_default_timeout = set_default_navigation_timeout = lambda self, ms: None
+        route = nichts
+        async def new_page(self): return Seite()
+
+    class Browser:
+        close = nichts
+        async def new_context(self, **kw):
+            wie.append(kw["locale"])
+            return Kontext()
+
+    async def launch(**kw): return Browser()
+    async def start(): return types.SimpleNamespace(chromium=types.SimpleNamespace(launch=launch))
+    modul = types.ModuleType("playwright.async_api")
+    modul.async_playwright = lambda: types.SimpleNamespace(start=start)
+    monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.async_api", modul)
+    davor = texte.grundsprache()
+    texte.setze(sprache)
+    try:
+        haus = sw.Browserhaus()
+        haus.fenster(1, None, threading.Event())
+    finally:
+        texte.setze(davor)
+        haus._schleife.call_soon_threadsafe(haus._schleife.stop)
+    assert wie == [gebiet]

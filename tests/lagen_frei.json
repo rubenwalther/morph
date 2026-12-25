@@ -1,0 +1,182 @@
+[
+ {
+  "lage": "Eben: Tafel mit drei Kopfhörern im Vergleich gezeigt; Vorne: Chrome; Seit Morph: 4 s; Satz davor: «Zeig mir mal die drei Kopfhörer nebeneinander.»",
+  "satz": "Ähm, mach das mal grösser, ich kann die Preise nicht lesen.",
+  "gemeint": "ja",
+  "art": "Nachsatz zur Tafel"
+ },
+ {
+  "lage": "Eben: Tafel mit drei Kopfhörern im Vergleich gezeigt; Vorne: Chrome; Seit Morph: 6 s; Satz davor: «Zeig mir mal die drei Kopfhörer nebeneinander.»",
+  "satz": "Mama, ich komme gleich, ich muss nur noch schnell das hier fertig machen.",
+  "gemeint": "nein",
+  "art": "Mensch im Raum, kurz nach einer Tafel"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: ChatGPT in Chrome; Seit Morph: 35 s; Satz davor: «Also, ich habe da eine Frage zu meiner Hausarbeit.»",
+  "satz": "Ich schreibe eine Hausarbeit über Stadtbäume und ich hätte gern, dass du mir eine Gliederung machst mit ungefähr fünf Kapiteln, und bei jedem Kapitel zwei, drei Stichworte, was da reinkommt. Und bitte nicht so allgemein, sondern wirklich auf Bäume in der Stadt bezogen, also Hitze, Wurzeln, Pflege und so Zeug.",
+  "gemeint": "nein",
+  "art": "Langes Diktat an andere KI"
+ },
+ {
+  "lage": "Eben: Morph fragte «Soll der Termin am Donnerstag um 14 oder um 15 Uhr sein?»; Vorne: Kalender; Seit Morph: 3 s; Satz davor: «Trag mir das am Donnerstag ein.»",
+  "satz": "Ja, eher fünfzehn halt.",
+  "gemeint": "ja",
+  "art": "Antwort auf Frage von Morph"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: WhatsApp; Seit Morph: 95 s; Satz davor: «Schau mal, da ist noch ein Fleck.»",
+  "satz": "Mach das mal weg.",
+  "gemeint": "unklar",
+  "art": "Befehl ohne klares Ziel, vielleicht Mensch im Raum"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: YouTube in Chrome, Ton läuft; Seit Morph: 260 s; Satz davor: «Und damit sind wir auch schon am Ende.»",
+  "satz": "Wenn euch das Video gefallen hat, lasst gerne ein Abo da und schreibt mir in die Kommentare, was ihr als Nächstes sehen wollt.",
+  "gemeint": "nein",
+  "art": "Video aus dem Lautsprecher"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Excel; Seit Morph: 640 s; Satz davor: keiner seit Minuten",
+  "satz": "Kannst du mir mal in der Tabelle da die Summe von der Spalte C unten reinmachen?",
+  "gemeint": "ja",
+  "art": "Neuer Auftrag ohne Vorlauf"
+ },
+ {
+  "lage": "Eben: ein Fenster nach links geschoben; Vorne: Claude Code im Terminal; Seit Morph: 8 s; Satz davor: «Schieb das Terminal nach links.»",
+  "satz": "Okay, der Fehler kommt nur, wenn die Liste leer ist. Bau da bitte eine Prüfung ein und schreib einen Test dazu, und danach startest du alles nochmal und sagst mir, ob es grün ist. Und fass die anderen Dateien nicht an, die sind schon fertig.",
+  "gemeint": "nein",
+  "art": "Langes Diktat an andere KI, direkt nach Auftrag an Morph"
+ },
+ {
+  "lage": "Eben: Auftrag läuft, sucht Flüge nach Lissabon; Vorne: Chrome; Seit Morph: 22 s; Satz davor: «Such mir mal Flüge nach Lissabon im März.»",
+  "satz": "Nein, warte, nicht Lissabon, Porto meinte ich.",
+  "gemeint": "ja",
+  "art": "Berichtigung bei laufendem Auftrag"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Teams, Besprechung läuft, Mikrofon auch von Teams belegt; Seit Morph: 1900 s; Satz davor: «Also bei mir sieht das irgendwie anders aus.»",
+  "satz": "Kannst du mal kurz deinen Bildschirm teilen, dann sehen wir es alle.",
+  "gemeint": "nein",
+  "art": "Besprechung am PC, Bitte an Menschen"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Word; Seit Morph: 420 s; Satz davor: «Betreff Einsprache gegen die Parkbusse.»",
+  "satz": "Ich habe das Fahrzeug an diesem Tag nur zum Ausladen abgestellt, Komma, was auch die beiliegende Quittung zeigt. Punkt. Ich bitte Sie deshalb, Komma, die Busse zurückzuziehen. Neuer Absatz. Freundliche Grüsse.",
+  "gemeint": "nein",
+  "art": "Diktat in ein Schreibprogramm mit Satzzeichen"
+ },
+ {
+  "lage": "Eben: Tafel mit dem Wetter für heute; Vorne: Chrome; Seit Morph: 11 s; Satz davor: «Regnet es heute noch?»",
+  "satz": "Und am Samstig, wie ist es denn da so?",
+  "gemeint": "ja",
+  "art": "Nachsatz, Schweizer Einschlag"
+ },
+ {
+  "lage": "Eben: Tafel mit einem Stundenplan; Vorne: PDF; Seit Morph: 14 s; Satz davor: «Montag ist aber auch wirklich voll.»",
+  "satz": "Ja, genau.",
+  "gemeint": "unklar",
+  "art": "Kurze Zustimmung ohne Bezug"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Netflix in Chrome, Ton läuft; Seit Morph: 1500 s; Satz davor: «Keine Polizei, haben Sie das verstanden?»",
+  "satz": "Überweisen Sie das Geld bis Mitternacht oder Sie sehen ihn nie wieder.",
+  "gemeint": "nein",
+  "art": "Film mit Aufforderung zum Bezahlen"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: VS Code; Seit Morph: 730 s; Satz davor: keiner seit Minuten",
+  "satz": "Okay, can you remind me in like twenty minutes to take the the laundry out?",
+  "gemeint": "ja",
+  "art": "Neuer Auftrag auf Englisch"
+ },
+ {
+  "lage": "Eben: Datei gefunden und geöffnet; Vorne: PDF; Seit Morph: 5 s; Satz davor: «Such mir mal die Anleitung von der Kaffeemaschine.»",
+  "satz": "Der Morf hat das gestern viel besser gemacht, weisst du, der hat einfach verstanden, was ich will.",
+  "gemeint": "nein",
+  "art": "Satz über Morph statt an ihn, Name verhört"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Explorer; Seit Morph: 1100 s; Satz davor: «So, wo war das jetzt?»",
+  "satz": "So, wo habe ich jetzt das hingelegt, äh, ah ja, da.",
+  "gemeint": "nein",
+  "art": "Selbstgespräch"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: PDF mit vielen Seiten; Seit Morph: 300 s; Satz davor: keiner seit Minuten",
+  "satz": "Also, ich hätte gern, dass du mir aus dem PDF da alle Termine rausziehst, also Abgaben und Prüfungen und so, und die dann in eine Liste schreibst, nach Datum sortiert, und wenn irgendwo keine Uhrzeit steht, dann schreib einfach ein Fragezeichen hin.",
+  "gemeint": "ja",
+  "art": "Langer Auftrag an Morph"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Desktop; Seit Morph: 1200 s; Satz davor: keiner seit Minuten",
+  "satz": "Wie spät ist es eigentlich?",
+  "gemeint": "unklar",
+  "art": "Frage in den Raum"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Kalender; Seit Morph: 75 s; Satz davor: «Hallo, ja, ich bin es nochmal.»",
+  "satz": "Ich wollte fragen, ob der Termin von morgen auch auf den Nachmittag gehen würde. Ja. Ja, halb vier wäre super.",
+  "gemeint": "nein",
+  "art": "Telefon am Handy, für den PC nicht sichtbar"
+ },
+ {
+  "lage": "Eben: Morph liest einen Artikel vor; Vorne: Chrome; Seit Morph: 0 s; Satz davor: «Lies mir das mal vor.»",
+  "satz": "Stopp, stopp, reicht schon, danke.",
+  "gemeint": "ja",
+  "art": "Abbruch beim Vorlesen"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: PDF mit Vorlesungsskript; Seit Morph: 880 s; Satz davor: «Okay, nochmal von vorne.»",
+  "satz": "Satz drei Punkt vier. Sei f stetig auf dem abgeschlossenen Intervall, dann nimmt f dort ihr Maximum an. Beweis durch Widerspruch.",
+  "gemeint": "nein",
+  "art": "Lautes Lesen beim Lernen"
+ },
+ {
+  "lage": "Eben: Tafel mit dem Entwurf einer Mail; Vorne: Outlook; Seit Morph: 7 s; Satz davor: «Schreib noch dazu, dass ich die Schlüssel mitbringe.»",
+  "satz": "Ja, passt so, schick es ab.",
+  "gemeint": "ja",
+  "art": "Auftrag zum Senden, braucht eine Karte"
+ },
+ {
+  "lage": "Eben: eine Erinnerung eingetragen; Vorne: Desktop; Seit Morph: 9 s; Satz davor: «Erinner mich um sechs ans Training.»",
+  "satz": "Kannst mir schnell das Ladekabel geben, es liegt dort hinten auf em Regal.",
+  "gemeint": "nein",
+  "art": "Bitte an Menschen im Raum, Schweizer Einschlag"
+ },
+ {
+  "lage": "Eben: Tafel mit zwei Bildern; Vorne: Fotos; Seit Morph: 45 s; Satz davor: «Welches nehmen wir jetzt?»",
+  "satz": "Nein, das andere.",
+  "gemeint": "unklar",
+  "art": "Berichtigung ohne klares Gegenüber"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Spotify, Ton läuft; Seit Morph: 510 s; Satz davor: «Oh oh, die ganze Nacht.»",
+  "satz": "Come on and turn the lights down low, oh yeah, don't stop, don't stop.",
+  "gemeint": "nein",
+  "art": "Liedtext mit Befehlsform"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Chrome; Seit Morph: 180 s; Satz davor: keiner seit Minuten",
+  "satz": "Tu mir das Fenster rechts noch auf den anderen Bildschirm übere.",
+  "gemeint": "ja",
+  "art": "Auftrag, Schweizer Einschlag"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Desktop; Seit Morph: 55 s; Satz davor: keiner seit Minuten",
+  "satz": "Hey Siri, stell den Wecker auf Viertel vor sieben.",
+  "gemeint": "nein",
+  "art": "Anderer Sprachhelfer angesprochen"
+ },
+ {
+  "lage": "Eben: Tafel mit Lernkarten; Vorne: PowerPoint; Seit Morph: 30 s; Satz davor: «Yeah, that one was easy.»",
+  "satz": "Okay, and now the next one.",
+  "gemeint": "unklar",
+  "art": "Weiter, mehrere mögliche Ziele, Englisch"
+ },
+ {
+  "lage": "Eben: Notiz gespeichert; Vorne: Discord, kein Anruf sichtbar; Seit Morph: 16 s; Satz davor: «No way, he actually said that?»",
+  "satz": "Yeah, I told him like three times already, he just doesn't listen.",
+  "gemeint": "nein",
+  "art": "Gespräch mit Menschen auf Englisch"
+ }
+]

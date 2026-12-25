@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import befehle, konfig, texte  # noqa: E402
+from dirigent import befehle, gitordner, konfig, texte  # noqa: E402
 from dirigent.befehle import einordnen, genannt, heikel, liest, zeile  # noqa: E402
 from dirigent.pfoertner import VERBOTEN, Lage, pruefe  # noqa: E402
 from dirigent.protokoll import Protokoll  # noqa: E402
@@ -25,6 +25,12 @@ def deutsch():
     texte.setze("de")
     yield
     texte.setze("de")
+
+
+@pytest.fixture(autouse=True)
+def ein_gewoehnliches_projekt(monkeypatch):
+    """C:\\projekt gibt es hier nicht, und einen Ordner, den er nicht sieht, fragt er nach. Was git in fremden Ordnern startet, steht in test_haerten.py."""
+    monkeypatch.setattr(gitordner, "startet_mehr", lambda ordner, shell="": False)
 
 
 # -- Liest nur -----------------------------------------------------------------------------------------------------------------------
@@ -174,7 +180,7 @@ def test_eine_reihe_von_claude_bekommt_eine_einzige_karte():
 
 @pytest.mark.parametrize("mehr", [{"taste": False}, {"fremde": True}])
 def test_auch_ohne_taste_kommt_fuer_die_ganze_reihe_nur_eine_karte(mehr):
-    """Entscheid 10: mehrere Befehle, eine Karte, ein Ja. Ohne Taste fragte bis 9.1 jeder Schritt einzeln. Ohne sein Ja läuft auch hier nichts, nicht einmal, was nur liest."""
+    """Entscheid 10: mehrere Befehle, eine Karte, ein Ja. Ohne Taste fragte bis 0.9.1 jeder Schritt einzeln. Ohne sein Ja läuft auch hier nichts, nicht einmal, was nur liest."""
     w = werk("Bring das Projekt auf den neusten Stand", **mehr)
     reihe = ["git status", "git pull", "uv sync"]
     w.befehle_freigeben(reihe)

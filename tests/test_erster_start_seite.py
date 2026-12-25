@@ -1,6 +1,7 @@
 """Das Gespräch (kennenlernen.py) und die Seite (web/app/einrichten.js) zusammen, beide echt: Jeder Klick im Browser geht durch aus_app(), jede Änderung kommt mit fuer_app() zurück.
 Dazwischen steht nur, was in der App die Leitung tut. Ohne Browser überspringen sich die Tests."""
 import json
+import os
 import re
 import sys
 import time
@@ -16,6 +17,9 @@ from test_app_seiten import bis as warte_auf  # noqa: E402
 from test_kennenlernen import los, schritt, warte_bis  # noqa: E402,F401
 
 pytestmark = pytest.mark.kennenlernen
+
+
+BILDER = os.environ.get("BELEGE")  # ein Ordner: Dann legt der Test dort Bilder ab
 
 
 class Paar:
@@ -46,7 +50,7 @@ class Paar:
                 if not self.k.aus_app(n):
                     self.fremd.append(n)
                 if n == {"art": "bereit"}:  # die App schickt dann alles, was sie weiss, und zuletzt den Schritt (appfenster.py)
-                    self.hinein += [{"art": "fenster", "leiste": "eigen"}, {"art": "einstellungen", "werte": {"buehne.schrift": 1, "mund.an": True, "ohr.mikrofon": ""}, "wahl": {"ohr.mikrofon": [{"wert": "Rode", "name": "Rode NT-USB"}]}}]
+                    self.hinein += [{"art": "fenster", "leiste": "eigen"}, {"art": "einstellungen", "werte": {"buehne.schrift": 1, "mund.redet": "normal", "ohr.mikrofon": ""}, "wahl": {"ohr.mikrofon": [{"wert": "Rode", "name": "Rode NT-USB"}]}}]
                     self.schicke()
             if not (raus or self.hinein):
                 return self
@@ -131,8 +135,13 @@ def test_mit_der_maus_von_vorn_bis_hinten(paar):
     assert konfig.aussehen(d.k) == "hell" and p.pg.evaluate("document.documentElement.dataset.tafel") == "hell"
     p.weiter()
     d.apps.finde = lambda n: ("app", n) if n == "rechner" else None
-    p.klick(".wahl:first-child")
+    p.klick(".wahl:nth-child(2)")
     warte_bis(lambda: d.apps.auf == ["rechner"])
+    fertig(d)
+    p.warte(2)
+    assert schritt(d) == "auftrag" and "wofür ich denken muss" in p.zeile()  # Programme öffnet er ohne Claude
+    p.klick(".wahl:first-child")
+    warte_bis(lambda: d.claude.auftraege == ["Zeichne mir das Sonnensystem"])
     fertig(d)
     p.warte(2)
     assert p.titel() == "So einfach ist das"
@@ -271,8 +280,15 @@ def test_womit_soll_ich_denken(paar, monkeypatch):
         p.k.klick({"tat": "weiter"})
     p.pump()
     assert p.titel() == "Womit soll ich denken?" and p.pg.locator(".wahl").count() == 3 and p.pg.locator("main input").count() == 0  # hier wird nichts eingegeben
+    assert "Ihre Sätze als Text und Bilder Ihres Bildschirms an Anthropic, nie der Ton" in p.zeile() and "bezahltes" in p.pg.inner_text(".wahl:nth-child(1)")  # vor der Wahl, auch wenn man sie bei der Installation übersprang
+    if BILDER:
+        p.pg.screenshot(path=f"{BILDER}/v92i-haerten_2_wohin_vor_der_wahl.png")
     p.klick(".wahl:nth-child(1)")
-    assert "Claude Code" in p.zeile() and "claude.ai/install" in p.pg.inner_text(".mehr")
+    assert "Claude Code" in p.zeile() and "claude.ai/install" in p.pg.inner_text(".mehr") and "/exit" in p.pg.inner_text(".mehr") and "Windows-Taste, powershell tippen, Enter" in p.pg.inner_text(".mehr")  # wer nie ein Terminal sah, fände es nicht, oder bliebe darin
+    if BILDER:
+        p.pg.screenshot(path=f"{BILDER}/v92i-haerten_1_claude_code_fehlt.png")
+    unten, fuss = p.pg.evaluate("[document.querySelector('.wahl:nth-child(3)').getBoundingClientRect().bottom,document.querySelector('footer').getBoundingClientRect().top]")
+    assert unten <= fuss + 1
     p.klick(".wahl:nth-child(2)")
     verbinden = {"art": "tu", "was": "verbinden", "weg": "api"}
     assert "Schlüssel" in p.zeile() and p.pg.locator("main input").count() == 0 and p.fremd.count(verbinden) == 1  # den Dialog öffnet die App
@@ -280,9 +296,64 @@ def test_womit_soll_ich_denken(paar, monkeypatch):
     assert p.fremd.count(verbinden) == 2
     monkeypatch.setattr(p.d, "api_bereit", lambda: True)
     p.warte(1)
-    assert p.titel() in ("Verbunden", "Jetzt ein erster Auftrag")
+    assert p.titel() in ("Gefunden", "Jetzt ein erster Auftrag")  # "Verbunden" steht nirgends, bevor Claude geantwortet hat
     p.warte(2)
     assert p.zeigt() == schritt(p.d) == "auftrag"
+
+
+@pytest.mark.parametrize("sprache, du, schrift, breite", [("de", False, 1, 880), ("de", True, 1.3, 460), ("en", False, 1, 880)])
+def test_wohin_die_bilder_gehen_steht_da_und_hat_einen_schalter(paar, sprache, du, schrift, breite):
+    """Wer nur die Installationszeile kopiert, erfuhr nirgends, dass Bilder seines Bildschirms an Anthropic gehen, mit Claude Code schon beim Sprechen."""
+    def vorher(d):
+        d.weg = "abo"
+        if du:
+            namen._merke(d, "nutzer", "anrede", "du")
+            namen._gilt(d)
+    p = paar(sprache, vorher, breite=breite)
+    p.pg.evaluate("s=>nachricht({art:'einstellungen',werte:{'buehne.schrift':s}})", schrift)
+    while schritt(p.d) != "auftrag":
+        assert not p.pg.locator("text=Anthropic").count()
+        p.k.klick({"tat": "weiter"})
+        p.pump()
+    satz = p.pg.locator(".probe .nachsatz")
+    assert satz.is_visible() and {"de": "Bilder deines Bildschirms" if du else "Bilder Ihres Bildschirms", "en": "pictures of your screen"}[sprache] in satz.inner_text() and "Anthropic" in satz.inner_text()
+    schalter = p.pg.locator(".leiser input")
+    if BILDER:
+        p.pg.screenshot(path=f"{BILDER}/v92g-oeffentlich_1_bilder_an_anthropic_{sprache}_{breite}.png")
+    ort = "['.probe .leiser','footer'].map(q=>document.querySelector(q).getBoundingClientRect()).map(r=>[r.top,r.bottom])"
+    if breite < 800:  # schmal und mit der grössten Schrift muss man auch zu den Beispielen rollen; gesagt hat er es schon
+        p.pg.evaluate("document.querySelector('.probe .leiser').scrollIntoView({block:'end'})")
+    (oben, unten), (fuss, _) = p.pg.evaluate(ort)
+    assert schalter.is_checked() and 0 < oben < unten <= fuss + 1  # ganz zu sehen, über der Fusszeile
+    p.klick(".leiser")
+    assert p.fremd[-1] == {"art": "setze", "id": "gehirn.vorausdenken", "wert": False} and not schalter.is_checked()
+    p.d.k["gehirn"]["vorausdenken"] = False  # was die App damit tut
+    p.pump()
+    assert not schalter.is_checked()
+    p.d.weg = "api"
+    p.warte(1)
+    assert satz.is_visible() and not schalter.is_visible()  # mit Guthaben geht keines voraus
+    p.d.weg = "lokal"
+    p.warte(1)
+    assert not satz.is_visible()
+
+
+@pytest.mark.parametrize("sprache, bittet, offen", [("de", "wofür ich denken muss", "Ob ich auch denken kann"), ("en", "Now something that does", "Whether I can think as well")], ids=["de", "en"])
+def test_die_seite_verspricht_nicht_mehr_als_er(paar, sprache, bittet, offen):
+    """Vorher stand nach "Öffne den Rechner" auch auf der Seite "So geht es mit allem", obwohl Claude noch nie geantwortet hatte."""
+    p = paar(sprache, lambda d: setattr(d, "weg", "abo"))
+    while schritt(p.d) != "auftrag":
+        p.k.klick({"tat": "weiter"})
+    p.pump().sagt("Öffne Spotify" if sprache == "de" else "Open Spotify")
+    p.warte(3)
+    assert p.zeigt() == schritt(p.d) == "auftrag" and bittet in p.zeile() and p.pg.locator(".wahl:not([disabled])").count() == 3
+    assert p.pg.evaluate("document.querySelector('.probe .leiser').getBoundingClientRect().bottom <= document.querySelector('footer').getBoundingClientRect().top + 1")  # gleich geht das erste Bild hinaus: Wohin, steht noch ganz da
+    if BILDER:
+        p.pg.wait_for_timeout(600)
+        p.pg.screenshot(path=f"{BILDER}/v92g-oeffentlich_3_ohne_claude_beweist_nichts_{sprache}.png")
+    p.sagt("Wie viel Uhr ist es?" if sprache == "de" else "What time is it?")
+    p.warte(1.5)
+    assert p.k.stand == "gut" and offen in p.zeile() and not p.pg.locator("text=/mit allem|with everything/").count()
 
 
 def test_die_seite_laedt_neu_und_ist_wieder_beim_schritt(paar):

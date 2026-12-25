@@ -144,7 +144,7 @@ def test_faehrt_man_hin_loesen_sich_drei_tropfen_und_er_bleibt_stehen(auf):
     s.warte(400)
     assert "tippen" not in s.knoepfe()
     ort = s.hin()
-    assert s.knoepfe() == ["einstellungen", "tippen", "mikro", "figur"] and s.figur() == list(ort)  # die Figur liegt zuunterst
+    assert s.knoepfe() == ["figur_weg", "einstellungen", "tippen", "mikro", "figur"] and s.figur() == list(ort)  # so, wie sie übereinander liegen: die Figur zuunterst
     assert s.ort_von("einstellungen")[1] < s.ort_von("tippen")[1] < s.ort_von("mikro")[1] and all(s.ort_von(w)[0] < x - 50 for w in ("einstellungen", "tippen", "mikro"))
     s.geh(*s.ort_von("tippen")[:2])
     s.warte(600)
@@ -220,14 +220,14 @@ def test_ein_klick_aufs_mikrofon_schaltet_zuerst_aus(auf):
 def test_solange_er_arbeitet_ist_oben_anhalten(auf):
     s = auf()
     s.hin()
-    assert s.knoepfe()[0] == "einstellungen"
+    assert "einstellungen" in s.knoepfe() and "halt" not in s.knoepfe()
     s.sende(art="zustand", zustand="thinking")
     s.warte(400)
-    assert s.knoepfe()[0] == "halt" and s.klick(*s.ort_von("halt")[:2]) and s.tat[-1] == {"was": "halt"}
+    assert "halt" in s.knoepfe() and "einstellungen" not in s.knoepfe() and s.klick(*s.ort_von("halt")[:2]) and s.tat[-1] == {"was": "halt"}
     s.sende(art="zustand", zustand="idle")
     s.sende(art="stand", text="wartet auf Kontingent")  # er ruht, aber es läuft noch etwas
     s.warte(400)
-    assert s.knoepfe()[0] == "halt"
+    assert "halt" in s.knoepfe() and "einstellungen" not in s.knoepfe()
 
 
 def test_wohin_man_ihn_zieht_dort_wohnt_er(auf):
@@ -317,7 +317,7 @@ def test_auf_jedem_bildschirm_liegt_er_ganz_darauf(auf, breite, hoehe, wo):
 
 
 # -- Die Karte ----------------------------------------------------------------------------------------------------------------------------
-def test_senden_und_nein_mit_kuerzel_und_neben_den_knoepfen_geht_jeder_klick_durch(auf):
+def test_senden_und_nein_mit_kuerzel_und_neben_den_knoepfen_bewirkt_ein_klick_nichts(auf):
     s = auf()
     nr = s.karte()
     s.steht()
@@ -326,8 +326,12 @@ def test_senden_und_nein_mit_kuerzel_und_neben_den_knoepfen_geht_jeder_klick_dur
     assert s.js("[...document.querySelectorAll('#karte .knopf')].map(e => [...e.children].map(k => k.textContent))") == [["Senden", "zweimal ⇧"], ["Nein", "Esc"]]
     assert s.js("document.querySelector('#karte .hk').textContent") == "Etwas ändern? Rechte Umschalttaste halten und sagen, was anders sein soll." and s.js("getComputedStyle(document.querySelector('#karte .h')).display") == "none"
     l, o, r, u = s.kasten("#karte")
-    for x, y in ((l + 40, o + 30), ((l + r) / 2, (o + u) / 2), (l + 30, u - 12)):
-        assert not s.klick(x, y)
+    for x, y in ((l + 40, o + 30), ((l + r) / 2, (o + u) / 2), (l + 30, u - 12)):  # auf der Karte: Auch das Fenster darunter bekommt ihn nicht
+        s.geh(x, y)
+        s.warte(450)
+        assert s.klick() and s.tat.pop() == {"was": "nichts"} and s.durch == 0
+    s.geh(l + 40, o - 60)
+    assert not s.klick()  # gleich daneben gehört er dem Fenster
     for was in ("ja", "nein"):  # wo der Knopf zu sehen ist, dort und nur dort gilt er
         q, (x, y, _) = s.kasten(f"#karte .knopf.{was}"), s.ort_von(was)
         assert abs((q[0] + q[2]) / 2 - x) <= 1 and abs((q[1] + q[3]) / 2 - y) <= 1 and q[2] - q[0] <= b.HOECHSTENS[0]

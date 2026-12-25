@@ -26,7 +26,7 @@ def zeile(**d): return "APP:" + json.dumps(d)
 
 
 # -- Herein nur, was die Seite schicken darf ----------------------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("n", [{"art": "bereit"}, {"art": "setze", "id": "mund.tempo", "wert": 1.15}, {"art": "setze", "id": "mund.an", "wert": False}, {"art": "tu", "was": "auftrag", "text": "Öffne den Kalender"},
+@pytest.mark.parametrize("n", [{"art": "bereit"}, {"art": "setze", "id": "mund.tempo", "wert": 1.15}, {"art": "setze", "id": "mund.nicht_hineinreden", "wert": False}, {"art": "tu", "was": "auftrag", "text": "Öffne den Kalender"},
                                {"art": "tu", "was": "nochmal", "nr": 4}, {"art": "tu", "was": "mikrofon", "auf": "aus"}, {"art": "tu", "was": "pegel", "an": True}, {"art": "schritt", "von": "name", "nach": ""},
                                {"art": "tu", "was": "einrichten", "tat": "wahl", "wert": "du", "feld": "Alex", "gang": 7}, {"art": "seite", "seite": "einstellungen", "rubrik": "darf"}])
 def test_was_die_seite_schickt_kommt_an(n):
@@ -35,7 +35,7 @@ def test_was_die_seite_schickt_kommt_an(n):
 
 @pytest.mark.parametrize("d, was", [
     ({"art": "gibtsnicht"}, "gibtsnicht"), ({"art": "tu", "was": "loesche"}, "tu loesche"), ({"art": "tu"}, "tu None"), ({"art": "setze", "id": "gehirn.max_runden", "wert": 200}, "setze (id)"),
-    ({"art": "setze", "id": "mund.an", "wert": {"x": 1}}, "setze (wert)"), ({"art": "setze", "id": "mund.an"}, "setze (wert)"), ({"art": "tu", "was": "nochmal", "nr": True}, "tu nochmal (nr)"), ({"art": "tu", "was": "nochmal", "nr": "4"}, "tu nochmal (nr)"),
+    ({"art": "setze", "id": "mund.nicht_hineinreden", "wert": {"x": 1}}, "setze (wert)"), ({"art": "setze", "id": "mund.nicht_hineinreden"}, "setze (wert)"), ({"art": "tu", "was": "nochmal", "nr": True}, "tu nochmal (nr)"), ({"art": "tu", "was": "nochmal", "nr": "4"}, "tu nochmal (nr)"),
     ({"art": "tu", "was": "mikrofon", "auf": "laut"}, "tu mikrofon (auf)"), ({"art": "tu", "was": "anhoeren", "stimme": "x" * 500}, "tu anhoeren (stimme)"), ({"art": ["tu"]}, "?"), ({"art": "seite", "seite": "https://x.example"}, "seite (seite)")])
 def test_alles_andere_wird_verworfen(d, was):
     assert f.lies("APP:" + json.dumps(d)) == (None, was)
@@ -131,12 +131,25 @@ def test_ein_nein_kommt_mit_seinem_grund(v):
 
 def test_geht_er_mittendrin_aus_bleibt_keine_antwort_offen(v):
     for w in (True, False, True):
-        v.von_seite(zeile(art="setze", id="mund.an", wert=w))
+        v.von_seite(zeile(art="setze", id="mund.nicht_hineinreden", wert=w))
     v.von_seite(zeile(art="setze", id="name", wert="Kiwi"))
     v.k.an = False
     v.kern_weg("Mikrofon gesperrt")
     assert len([n for n in v.s if n["art"] == "abgelehnt"]) == 4 and not +v.offen
     assert v.s[-1] == {"art": "lage", "zustand": "aus", "grund": "Mikrofon gesperrt"} and {"art": "zuletzt", "eintraege": []} in v.s
+
+
+def test_scheitert_er_an_einer_datei_oeffnet_die_app_genau_diese(v):
+    v.k.an = False
+    v.kern_weg("einstellungen.toml, Zeile 158: ...", datei="einstellungen.toml")
+    assert v.s[-1] == {"art": "lage", "zustand": "aus", "grund": "einstellungen.toml, Zeile 158: ...", "datei": "einstellungen.toml"}
+    v.h.clear()
+    v.von_seite(zeile(art="tu", was="datei"))
+    assert v.h == [("datei", {"art": "tu", "was": "datei"})] and not v.k.kam  # welche, fragt die App die Einstellungen selbst (konfig.kaputt), nie die Seite
+    v.von_seite(zeile(art="tu", was="datei", datei="C:/anderes.toml"))
+    assert not any("anderes" in str(x) for x in v.h)
+    v.kern_an()
+    assert v.s[-1] == {"art": "lage", "zustand": "laedt"}
 
 
 def test_ohne_ihn_geht_es_in_die_datei(v):
@@ -182,7 +195,7 @@ def test_eingespielt_gilt_nicht_solange_er_arbeitet(v):
     v.von_seite(zeile(art="tu", was="auftrag", text="Halt, nimm Word"))
     assert [d.get("was") for _, d in v.k.kam] == ["anhalten", "auftrag"]
     v.vom_kern("lage", {"zustand": "ruht", "mikrofon": "name"})
-    v.von_seite(zeile(art="setze", id="mund.an", wert=False), fremd=True)  # ein Fernzugriff von aussen darf, solange er nichts tut
+    v.von_seite(zeile(art="setze", id="mund.nicht_hineinreden", wert=False), fremd=True)  # ein Fernzugriff von aussen darf, solange er nichts tut
     assert v.k.kam[-1][0] == "setze"
 
 
@@ -429,7 +442,7 @@ def test_eine_stimme_hoeren_und_laden(d, monkeypatch, tmp_path):
 
 def test_auch_ein_programmfehler_ist_eine_antwort(d, monkeypatch):
     monkeypatch.setattr(einstellungen, "setze", lambda *a: 1 / 0)
-    d.klick("setze", id="mund.an", wert=False)
+    d.klick("setze", id="mund.nicht_hineinreden", wert=False)
     assert "ZeroDivisionError" in d.letzte("gesetzt")["fehler"]
 
 

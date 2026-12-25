@@ -183,12 +183,15 @@ def test_die_erste_form_steht_da_waehrend_claude_noch_schreibt():
     assert s.steht() == ["tafel", "netz", "liste", "kasten"] and not e.get("is_error")  # nichts doppelt
     nachher = {n: feld(f) for n, f in da(s.w).items()}
     assert nachher["tafel"] == vorher["tafel"] and len(gesendet(s.w, "zeichne")) == 3  # die Tafel stand von Anfang an fest, und nichts wurde neu gezeichnet
-    for n in ("ablauf", "zutaten"):  # erst wenn alles dasteht, gleitet es zusammen in die Mitte
-        (l, o, r, u), (l2, o2, r2, u2) = vorher[n], nachher[n]
-        p = gesendet(s.w, "verlege")[-1]["je"][da(s.w)[n]["nr"]]
-        assert abs((r2 - l2) / (r - l) - p[0]) < 0.02 and abs((u2 - o2) / (u - o) - p[0]) < 0.02
-    inhalt = [f for n, f in nachher.items() if n != "tafel"]
-    assert abs(min(f[0] for f in inhalt) + max(f[2] for f in inhalt) - nachher["tafel"][0] - nachher["tafel"][2]) <= 6
+    p = gesendet(s.w, "verlege")[-1]
+    for n in ("ablauf", "zutaten"):  # erst wenn alles dasteht, gleitet jedes an seinen Platz; was dabei in seinem Feld weiter wird (das Netz), setzt die Seite neu
+        (l, o, r, u), (l2, o2, r2, u2), nr = vorher[n], nachher[n], da(s.w)[n]["nr"]
+        assert (nr in p["je"]) != (nr in p["neu"])
+        if nr in p["je"]:
+            assert abs((r2 - l2) / (r - l) - p["je"][nr][0]) < 0.02 and abs((u2 - o2) / (u - o) - p["je"][nr][0]) < 0.02
+    t, netz, liste, satz = (nachher[n] for n in ("tafel", "ablauf", "zutaten", "merke"))
+    assert satz[3] <= liste[1] and satz[0] == liste[0] and max(satz[2], liste[2]) < netz[0]  # links der Satz und was dazugehört, rechts das Bild
+    assert abs(netz[1] + netz[3] - t[1] - t[3]) < 0.04 * (t[3] - t[1])
     assert text(e).startswith("OK Platz: netz «ablauf»") and "kasten «merke»" in text(e)
     assert all(z[1] >= 299 for z in s.w.zeichnungen) and gesendet(s.w, "wischen") == []
 
@@ -210,7 +213,7 @@ def test_eine_einzige_form_wartet_auf_den_aufruf():
 
 def test_die_tafel_steht_frueh_fest_und_waechst_nur_gleitend():
     """Während Claude schreibt, steht sie still. Reicht der Platz nicht, gleitet sie auf die nächste feste Grösse, immer um die Mitte, und trägt am Schluss alles."""
-    s = Schreiber({"formen": [TAFEL, NETZ, LISTE, MERKE, {**LISTE, "name": "l2", "text": "Mehr"}, {**NETZ, "name": "n2", "text": "Nochmals"}]})
+    s = Schreiber({"formen": [TAFEL, NETZ, LISTE, MERKE, {**LISTE, "name": "l2", "text": "Mehr"}, {**NETZ, "name": "n2", "text": "Nochmals"}, {**LISTE, "name": "l3", "text": "Und mehr", "eintraege": ["Ein Eintrag, der mehrere Zeilen braucht, weil er so viel zu sagen hat"] * 7}]})
     s.schreibt(', {"form": "liste"')
     bis(lambda: len(s.formen()) == 2)
     zuerst = da(s.w)["tafel"]
@@ -513,7 +516,7 @@ def test_derselbe_name_aendert_sich_an_seiner_stelle():
 
 
 def test_volle_tafel_dann_die_naechste():
-    gross = lambda i: {**LISTE, "name": f"l{i}", "text": f"Liste {i}", "eintraege": [f"Eintrag Nummer {j} mit etwas Text" for j in range(7)]}  # noqa: E731
+    gross = lambda i: {**LISTE, "name": f"l{i}", "text": f"Liste {i}", "eintraege": [f"Eintrag Nummer {j} mit etwas Text" for j in range(11)]}  # noqa: E731
     schritte = [{"satz": f"Satz {i} dazu.", "formen": [gross(i)]} for i in range(6)]
     s = Schreiber({"titel": "Viel", "frage": "Klar?", "schritte": schritte}, "erklaere")
     s.schreibt('Text"]}]}')
@@ -543,7 +546,7 @@ def test_ein_fehler_in_einem_spaeteren_schritt_dann_wird_schon_gehoertes_uebersp
 
 def test_die_naechste_tafel_nimmt_mit_was_noch_gezeigt_wird():
     """Schritt 1 stand schon da, als der Aufruf kam. Zeigt ein späterer Schritt auf einer neuen Tafel wieder darauf, steht es auch dort."""
-    gross = lambda i: {**LISTE, "name": f"l{i}", "text": f"Liste {i}", "eintraege": [f"Eintrag Nummer {j} mit etwas Text" for j in range(7)]}  # noqa: E731
+    gross = lambda i: {**LISTE, "name": f"l{i}", "text": f"Liste {i}", "eintraege": [f"Eintrag Nummer {j} mit etwas Text" for j in range(11)]}  # noqa: E731
     schritte = [{"satz": "Das Netz.", "formen": [NETZ]}, *({"satz": f"Satz {i} dazu.", "formen": [gross(i)]} for i in range(4)), {"satz": "Und nochmals das Netz.", "hebe": [{"name": "ablauf"}]}]
     s = Schreiber({"titel": "Viel", "frage": "Klar?", "schritte": schritte}, "erklaere")
     s.schreibt('"nach": "b"}]}]}')

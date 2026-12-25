@@ -15,7 +15,7 @@ from dirigent.protokoll import Protokoll
 STOERT = """(() => {
   const da = e => { const s = getComputedStyle(e); return s.visibility === 'visible' && +s.opacity > .5 && !e.closest('.weg'); }, dinge = [];
   const k = (name, e) => { const r = e.getBoundingClientRect(); if (r.width && da(e)) dinge.push({ name, l: r.left, o: r.top, r: r.right, u: r.bottom }); };
-  const m = document.getElementById('bedienung').getBoundingClientRect(), g = parseFloat(document.getElementById('figur').style.getPropertyValue('--g')) || 1, klein = document.getElementById('figur').classList.contains('klein') ? .62 : 1;
+  const f = document.getElementById('figur'), w = new DOMMatrix(f.style.transform), m = f.classList.contains('versteckt') ? document.getElementById('bedienung').getBoundingClientRect() : { left: w.e, top: w.f }, g = parseFloat(document.getElementById('figur').style.getPropertyValue('--g')) || 1, klein = document.getElementById('figur').classList.contains('klein') ? .62 : 1;
   dinge.push({ name: 'figur', x: m.left, y: m.top + 4 * g * klein, a: 35 * g * klein });
   if (document.querySelector('#figur.bedient')) for (const e of document.querySelectorAll('.tropfen')) if (da(e)) { const r = e.getBoundingClientRect(); dinge.push({ name: 'tropfen ' + JSON.parse(e.dataset.tue).was, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2, a: r.width / 2 }); }
   for (const [n, q] of [['karte', '#karte.da'], ['satz', '#blase.da'], ['wort', '.wort.satz.da'], ['kreuzwort', '.wort.da:not(.satz)'], ['eingabe', '#platte.da'], ['zettel', '#zettel:not(.aus) .zettelkarte'], ['zeile', '#stand .da']]) for (const e of document.querySelectorAll(q)) k(n, e);
@@ -154,7 +154,10 @@ class ImBrowser:
         return (l + r) / 2 / self.dpr, (o + u) / 2 / self.dpr, (r - l) / 2 / self.dpr
 
     def kasten(self, wahl): return self.js("q => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }", wahl)
-    def figur(self): return self.js("(() => { const r = document.getElementById('bedienung').getBoundingClientRect(); return [r.left, r.top]; })()")
+    def figur(self):  # wo ihr Körper ist. In der Kante zählt der Kasten der Knöpfe; sonst liegen die bei Aurora an ihrem Platz, auch wenn sie unterwegs ist
+        return self.js("(() => { const f = document.getElementById('figur'), r = document.getElementById('bedienung').getBoundingClientRect(), m = new DOMMatrix(f.style.transform); return f.classList.contains('versteckt') || f.classList.contains('kuppe') ? [r.left, r.top] : [m.e, m.f]; })()")
+
+    def knopfplatz(self): return self.js("(() => { const r = document.getElementById('bedienung').getBoundingClientRect(); return [r.left, r.top]; })()")
 
     def steht(self, ms=9000):
         """Wartet, bis sich nichts mehr bewegt (auf einem beschäftigten Rechner dauert das länger), und gibt die Mitte der Figur."""

@@ -7,11 +7,15 @@ Modell war weg, bevor Claude überhaupt antwortete. Jetzt merkt ein solcher Satz
   er handelt in einem Fenster, das sie verdeckt                                sie geht
   er antwortet nur mit Worten                                                  sie bleibt, bis ihre Zeit um ist
 Sicher ist es an zwei Stellen, dort bleibt es wie bisher: Klingt der Satz nach der Tafel (modelle.meint_tafel), bleibt sie. Verlangt er klar etwas anderes ("Öffne
-Spotify"), geht sie gleich. Marken gehören zu einem Fenster und gehen wie immer mit dem neuen Auftrag.
+Spotify"), geht sie gleich.
+
+Dasselbe gilt für die Stelle, auf die er zuletzt zeigte: "Übersetz mir das" oder "Und was heisst das?" handelt genau von ihr. Sie geht, sobald Claude etwas anderes zeigt, zeichnet oder in einem Fenster
+handelt, sonst kurz nach dem letzten Wort der Antwort.
 """
 from __future__ import annotations
 
 import re
+import time
 
 from .modelle import _ANDERES as ANDERES
 from .modelle import _DARAN as DARAN
@@ -19,6 +23,7 @@ from .modelle import kern, worte
 from .tafel import INHALT
 
 HALTEN_S = 60  # klingt es nach ihr, steht sie noch mindestens so lange: Claude braucht einen Moment, bis er daran weiterzeichnet
+MARKE_DANACH_S = 4.0  # so lange nach dem letzten Wort der Antwort steht eine Marke von vorher noch
 TEILE_KURZ = 500  # so viele Zeichen über die Teile eines Modells bekommt Claude, wenn der Satz nicht danach klingt, dass es darum geht
 # Zeigt der Satz auf etwas, das dasteht ("Das stimmt nicht", "da noch einen dran")? Entscheidet nur, wenn Claude etwas ohne Namen und ohne Bezug dazu zeichnet
 _BEZUG = re.compile(r"\b(?:da|dran|drauf|drin|noch|nicht so|so nicht|fehl(?:t|en|er)\w*|falsch\w*|richtig\w*|stimmt|verbinde\w*|zusammen\w*|teile?n?|anders|besser|there|too|also|missing|wrong|right|fix|another|connect\w*|parts?)\b", re.I)
@@ -48,6 +53,34 @@ class Vormerken:
             with self._auf(self._abbild_von(ort) or self._ort):
                 self._halte(HALTEN_S)
         return True
+
+    # -- die Marke von vorhin ------------------------------------------------------------------------------------------------------------------
+    _marken_alt: frozenset = frozenset()  # Marken, die schon vor diesem Satz dastanden
+    _marken_ruhe: float = 0.0  # seit wann er schweigt
+
+    def marken_warten(self, satz: str, nur_gezeigte: bool = False) -> bool:
+        """Ein neuer Satz: Vielleicht handelt er von der Stelle, die er eben zeigte. False: Sie geht gleich. nur_gezeigte: Der Satz klingt nach der Tafel, dann gehört ein Kreis von Claudes Hand dazu und
+        bleibt wie sie; nur die Stelle aus `zeige` geht nach der Antwort."""
+        self._marken_alt = frozenset() if not satz.strip() or ANDERES.search(satz.strip()) else frozenset(self.marken.gezeigte() if nur_gezeigte else self.marken.fluechtige())
+        self.marken.halte(self._marken_alt, HALTEN_S)
+        return bool(self._marken_alt)
+
+    def alte_marken_weg(self) -> None:
+        ids, self._marken_alt = self._marken_alt, frozenset()
+        if ids:
+            self.marken.nimm(ids)
+            with self._tafel_sperre:
+                self.zeichnungen = [z for z in self.zeichnungen if z[2].get("marke") not in ids]
+
+    def marken_nach_der_antwort(self) -> None:
+        """Aus der Tastenschleife: Die Antwort ist zu Ende, und er zeigte nichts Neues."""
+        if not self._marken_alt:
+            return
+        spricht = getattr(self.mund, "spricht", None)
+        if self._war is not None or spricht is not None and spricht.is_set():
+            self._marken_ruhe = time.monotonic()
+        elif time.monotonic() - self._marken_ruhe > MARKE_DANACH_S:
+            self.alte_marken_weg()
 
     def _wartende(self) -> list[dict]:
         return [f for f in self._stehen_da() if f.get("nr") in self._vorgemerkt] if self._vorgemerkt else []

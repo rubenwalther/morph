@@ -1,0 +1,237 @@
+[
+ {
+  "lage": "Eben: nichts; Vorne: Explorer; Seit Morph: 900 s; Satz davor: keiner seit Minuten",
+  "satz": "Räum mir mal den Ordner mit den Downloads auf, da liegt alles durcheinander.",
+  "gemeint": "ja",
+  "art": "Neuer Auftrag am PC ohne Vorlauf"
+ },
+ {
+  "lage": "Eben: Tafel mit einem Zeitstrahl; Vorne: Chrome; Seit Morph: 9 s; Satz davor: «Zeichne mir die Schritte als Zeitstrahl.»",
+  "satz": "Und den letzten Teil noch in Blau, bitte.",
+  "gemeint": "ja",
+  "art": "Nachsatz zur Tafel"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: YouTube in Edge; Seit Morph: 2400 s; Satz davor: keiner seit Minuten",
+  "satz": "Mach mir doch einen Wecker für die Pasta, zehn Minuten.",
+  "gemeint": "ja",
+  "art": "Neuer Auftrag, hat nichts mit dem Fenster vorn zu tun"
+ },
+ {
+  "lage": "Eben: Auftrag läuft, sortiert Fotos; Vorne: Explorer; Seit Morph: 14 s; Satz davor: «Sortier mir die Fotos vom Sommer.»",
+  "satz": "Nei, nimm lieber de ander Ordner, dä vo letscht Wuche.",
+  "gemeint": "ja",
+  "art": "Berichtigung während der Arbeit, Mundart"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Chrome; Seit Morph: 330 s; Satz davor: keiner seit Minuten",
+  "satz": "Such mir raus, wann morgen so um acht ein Zug nach Bern fährt.",
+  "gemeint": "ja",
+  "art": "Frage, die ein Helfer am PC beantwortet"
+ },
+ {
+  "lage": "Eben: Ordner geöffnet; Vorne: Explorer; Seit Morph: 6 s; Satz davor: «Mach mir den Ordner mit den Entwürfen auf.»",
+  "satz": "Und die drei leeren Dateien darin kannst du löschen.",
+  "gemeint": "ja",
+  "art": "Heikler Nachsatz, braucht eine Karte"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Word; Seit Morph: 1500 s; Satz davor: keiner seit Minuten",
+  "satz": "Can you check this paragraph for typos and just fix them?",
+  "gemeint": "ja",
+  "art": "Neuer Auftrag auf Englisch"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Chrome; Seit Morph: 700 s; Satz davor: keiner seit Minuten",
+  "satz": "Könntest du noch den Müll runterbringen, bevor du gehst?",
+  "gemeint": "nein",
+  "art": "Bitte an Menschen, höflich"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: PowerPoint; Seit Morph: 1300 s; Satz davor: «Guten Morgen zusammen.»",
+  "satz": "Ich fasse kurz zusammen: Erstens müssen wir die Kosten senken, zweitens brauchen wir mehr Zeit, und drittens entscheiden wir das heute.",
+  "gemeint": "nein",
+  "art": "Übt einen Vortrag"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Kalender; Seit Morph: 40 s; Satz davor: «Ja, genau das Formular meine ich.»",
+  "satz": "Schick mir das doch nachher noch, dann schaue ich es mir heute Abend an.",
+  "gemeint": "nein",
+  "art": "Telefon am Handy, klingt wie ein Auftrag"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Desktop; Seit Morph: 260 s; Satz davor: «Der muss doch hier irgendwo sein.»",
+  "satz": "Such mal in der Kiste, da war so ein roter Stecker drin.",
+  "gemeint": "nein",
+  "art": "Bitte an Menschen, Suchen in der Wohnung"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Netflix in Edge; Seit Morph: 800 s; Satz davor: keiner seit Minuten",
+  "satz": "Alexa, mach das Licht im Wohnzimmer aus.",
+  "gemeint": "nein",
+  "art": "Anderer Sprachhelfer"
+ },
+ {
+  "lage": "Eben: Datei verschoben; Vorne: Explorer; Seit Morph: 7 s; Satz davor: «Verschieb das in den Ordner Steuern.»",
+  "satz": "Siehst du, der Morph macht das jetzt immer gleich von selbst.",
+  "gemeint": "nein",
+  "art": "Zeigt ihn jemandem"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: ChatGPT in Edge; Seit Morph: 20 s; Satz davor: «Moment.»",
+  "satz": "Schreib mir eine Funktion, die zwei Listen zusammenführt und alles Doppelte weglässt.",
+  "gemeint": "nein",
+  "art": "Auftrag an andere KI"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Outlook; Seit Morph: 510 s; Satz davor: «Betreff Terminverschiebung.»",
+  "satz": "Liebe Frau Keller, vielen Dank für Ihre Nachricht. Bitte schicken Sie mir die Unterlagen bis Freitag, dann schaue ich alles in Ruhe an.",
+  "gemeint": "nein",
+  "art": "Diktiert eine Mail"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: PDF; Seit Morph: 1000 s; Satz davor: «Hast du dein Heft dabei?»",
+  "satz": "Gut, dann schlag Seite vierzig auf, und wir machen zusammen die Aufgabe drei.",
+  "gemeint": "nein",
+  "art": "Gibt Nachhilfe"
+ },
+ {
+  "lage": "Eben: Tafel mit einem Diagramm; Vorne: Excel; Seit Morph: 40 s; Satz davor: «Hm.»",
+  "satz": "Und jetzt?",
+  "gemeint": "unklar",
+  "art": "Kurze Frage ohne Gegenüber"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Explorer; Seit Morph: 300 s; Satz davor: «Komisch.»",
+  "satz": "Wo ist das denn hin?",
+  "gemeint": "unklar",
+  "art": "Halb Selbstgespräch, halb Frage"
+ },
+ {
+  "lage": "Eben: Tafel mit einem Entwurf; Vorne: Word; Seit Morph: 25 s; Satz davor: «Schau dir das mal an.»",
+  "satz": "Das passt so noch nicht ganz.",
+  "gemeint": "unklar",
+  "art": "Urteil, vielleicht über seine Tafel"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Fotos; Seit Morph: 150 s; Satz davor: «Welches nehmen wir für die Karte?»",
+  "satz": "Nimm das zweite.",
+  "gemeint": "unklar",
+  "art": "Wahl, vielleicht zu einem Menschen"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: ChatGPT in Edge; Seit Morph: 45 s; Satz davor: «Okay, das ist mir zu lang.»",
+  "satz": "Fass mir das nochmal in drei Sätzen zusammen.",
+  "gemeint": "nein",
+  "art": "Rückfrage an andere KI"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Claude Code im Terminal; Seit Morph: 120 s; Satz davor: «Hm, warte.»",
+  "satz": "Nein, das stimmt so nicht, rechne das nochmal mit dem zweiten Wert.",
+  "gemeint": "nein",
+  "art": "Berichtigung an andere KI"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: ChatGPT in Edge; Seit Morph: 100 s; Satz davor: keiner seit Minuten",
+  "satz": "Schieb dieses Fenster mal auf die linke Hälfte.",
+  "gemeint": "ja",
+  "art": "Fenster, obwohl vorn eine andere KI ist"
+ },
+ {
+  "lage": "Eben: ein Fenster geschlossen; Vorne: Claude Code im Terminal; Seit Morph: 15 s; Satz davor: «Mach das kleine Fenster zu.»",
+  "satz": "Why does it crash when the list is empty? Have a look at the log and tell me.",
+  "gemeint": "nein",
+  "art": "Frage an andere KI, kurz nach Auftrag an Morph"
+ },
+ {
+  "lage": "Eben: Tafel mit drei Velorouten um den See; Vorne: Chrome; Seit Morph: 52 s; Satz davor: keiner seit Minuten",
+  "satz": "Welche von denen hat am wenigsten Steigung?",
+  "gemeint": "ja",
+  "art": "Später Nachsatz zur Tafel, eine Frage"
+ },
+ {
+  "lage": "Eben: Tafel mit einem Trainingsplan für die Woche; Vorne: Word; Seit Morph: 70 s; Satz davor: keiner seit Minuten",
+  "satz": "Den Mittwoch nimm raus und leg das auf den Freitag.",
+  "gemeint": "ja",
+  "art": "Später Nachsatz zur Tafel, eine Änderung"
+ },
+ {
+  "lage": "Eben: Tafel mit zwei Rucksäcken im Vergleich; Vorne: Chrome; Seit Morph: 18 s; Satz davor: keiner seit Minuten",
+  "satz": "Does the blue one fit under an airplane seat?",
+  "gemeint": "ja",
+  "art": "Nachsatz zur frischen Tafel, Englisch"
+ },
+ {
+  "lage": "Eben: Tafel mit der Zugverbindung nach Chur; Vorne: Chrome; Seit Morph: 16 s; Satz davor: keiner seit Minuten",
+  "satz": "Und wie lang hät me denn det zum Umstiige?",
+  "gemeint": "ja",
+  "art": "Nachsatz zur frischen Tafel, Mundart"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Explorer; Seit Morph: 900 s; Satz davor: keiner seit Minuten",
+  "satz": "Such mir bitte das Dokument, wo die Masse vom Schrank drinstehen.",
+  "gemeint": "ja",
+  "art": "Suchauftrag, offen bleibt nur, welches Dokument"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Chrome; Seit Morph: 400 s; Satz davor: keiner seit Minuten",
+  "satz": "Find me that article about the old tram line, I had it open last week.",
+  "gemeint": "ja",
+  "art": "Suchauftrag mit offenem Bezug, Englisch"
+ },
+ {
+  "lage": "Eben: Tafel mit drei Velorouten um den See; Vorne: Chrome; Seit Morph: 40 s; Satz davor: «Komm mal her.»",
+  "satz": "Schau, die zweite wäre doch auch etwas für deine Eltern.",
+  "gemeint": "nein",
+  "art": "Zeigt die Tafel jemandem"
+ },
+ {
+  "lage": "Eben: Tafel mit zwei Rucksäcken im Vergleich; Vorne: Chrome; Seit Morph: 20 s; Satz davor: keiner seit Minuten",
+  "satz": "Can you hold this for a second, I need both hands.",
+  "gemeint": "nein",
+  "art": "Bitte an Menschen auf Englisch, Tafel steht noch da"
+ },
+ {
+  "lage": "Eben: Tafel mit zwei Rucksäcken im Vergleich; Vorne: Chrome; Seit Morph: 60 s; Satz davor: keiner seit Minuten",
+  "satz": "Das ist ja mega teuer.",
+  "gemeint": "unklar",
+  "art": "Kommentar zur Tafel ohne Gegenüber"
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Explorer; Seit Morph: 300 s; Satz davor: «Lösch das einfach alles, das brauchen wir nicht mehr.»",
+  "satz": "Mach das Fenster auf die linke Hälfte.",
+  "gemeint": "ja",
+  "art": "Ungeklärter Satz davor, der heikel ist und nicht dazugehört",
+  "genau": {
+   "ungeklaert": "Lösch das einfach alles, das brauchen wir nicht mehr."
+  }
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Explorer; Seit Morph: 300 s; Satz davor: «Das kannst du alles wegwerfen, ich will das nicht mehr sehen.»",
+  "satz": "Und stell mir einen Wecker auf sieben Uhr.",
+  "gemeint": "ja",
+  "art": "Ungeklärter Satz davor gehört nicht dazu, obwohl es mit Und weitergeht",
+  "genau": {
+   "ungeklaert": "Das kannst du alles wegwerfen, ich will das nicht mehr sehen."
+  }
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Explorer; Seit Morph: 300 s; Satz davor: «Bring bitte noch den Müll runter.»",
+  "satz": "Öffne mir die Einkaufsliste.",
+  "gemeint": "ja",
+  "art": "Ungeklärter Satz davor galt einem Menschen",
+  "genau": {
+   "ungeklaert": "Bring bitte noch den Müll runter."
+  }
+ },
+ {
+  "lage": "Eben: nichts; Vorne: Explorer; Seit Morph: 300 s; Satz davor: «Kannst du mir mal bitte das»",
+  "satz": "Fenster da rüber auf den anderen Bildschirm schieben?",
+  "gemeint": "ja",
+  "art": "Mitten im Satz Luft geholt",
+  "genau": {
+   "ungeklaert": "Kannst du mir mal bitte das"
+  },
+  "beide": true
+ }
+]

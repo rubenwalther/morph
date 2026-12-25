@@ -214,16 +214,25 @@ def test_morph_klickt_im_gefuehrten_modus_nie_selbst(monkeypatch):
     assert "is_error" not in w.runde([at.ruf("left_click", True, coordinate=[5, 5])])[0]
 
 
-def test_eine_frage_laesst_morph_nicht_handeln():
+def test_nach_einem_satz_an_ihn_entscheidet_claude_und_nur_bis_zum_naechsten_schritt():
     w = Werkzeuge(at.Haende(), at.Augen(), at.Buehne(), Mund(), at.Freigabe(True), konfig.lies().regeln, Protokoll(None), at.stoppknopf())
     w.neues_bild()
     w.fuehrung.an = True
     assert w.fuehrung.hoert("Wo ist denn der Knopf?", True)
     assert "Wo ist denn der Knopf?" in w.runde([at.ruf("fuehre", satz="Hier.", x=100, y=50, x2=160, y2=80)])[0]["content"][0]["text"]
-    klick = at.ruf("left_click", True, coordinate=[5, 5])
-    assert w.runde([klick])[0]["is_error"]  # solange die Führung noch offen ist, nie
-    w.runde([at.ruf("fuehre", satz="Gut.", fertig=True)])
+    klick, f = at.ruf("left_click", True, coordinate=[5, 5]), w.fuehrung
+    assert f.frei
+    w.runde([at.ruf("fuehre", satz="Gut.", fertig=True)])  # er beantwortete sie: Wieder klickt nur der Nutzer
     assert w.runde([klick])[0]["is_error"] and not w.haende.taten()
+    f.an = True
+    f.hoert("Das ist mir zu kompliziert", True)
+    f.schritt("Hier.", None)
+    f.hoert("Nein warte, ich hab ihn", True)  # noch ein Satz, bevor Claude handelt: Der geht vor
+    assert "ich hab ihn" in w.runde([klick])[0]["content"] and not w.haende.taten() and f.frei
+    assert "is_error" not in w.runde([klick])[0] and w.haende.taten() and not f.an and not f.nur_zeigen
+    f.an = f.nur_zeigen = f.frei = True
+    f.hoert("Das reicht", True)
+    assert "möchte aufhören" in w.runde([klick])[0]["content"] and w.runde([klick])[0]["is_error"] and len(w.haende.taten()) == 1
 
 
 def test_maus_bewegen_ist_im_gefuehrten_modus_kein_stopp(monkeypatch):
@@ -264,7 +273,7 @@ def test_nur_fuer_den_dirigenten_und_ueber_beide_wege():
 def haupt(an=True):
     d = dirigent()
     gehoert = []
-    d.werkzeuge = N(fuehrung=N(an=an, wartet=True, hoert=lambda t, direkt: (gehoert.append((t, direkt)), direkt or fuehrwort(t, True) != "")[-1]), zeigen_weg=lambda: gehoert.append("weg"))
+    d.werkzeuge = N(fuehrung=N(an=an, wartet=True, hoert=lambda t, direkt: (gehoert.append((t, direkt)), direkt or fuehrwort(t, True) != "")[-1]), zeigen_weg=lambda: gehoert.append("weg"), geh_mit=lambda: None)
     d.arbeit = N(is_alive=lambda: True)
     d.noch = []
     d._noch_dran = lambda direkt=True: d.noch.append(direkt)

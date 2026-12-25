@@ -1,0 +1,17 @@
+{
+ "id": "arbeitsplatz",
+ "vertrag": 1,
+ "version": "1.0",
+ "name": {"de": "Arbeitsplatz merken", "en": "Remember my workspace"},
+ "satz": {"de": "„Merk dir das so“, und morgen genügt „Wie gestern“.", "en": "“Remember this”, and tomorrow “like yesterday” is enough."},
+ "wofuer": "wenn er sich die Anordnung seiner Fenster merken lassen will (was: merken) oder sie wieder so will wie vorher, wie gestern, wie beim Lernen (was: zurueck); name: wie er den Platz nennt; vergessen löscht einen",
+ "art": "funktion",
+ "anlass": "auf Zuruf",
+ "hoechstens": "jedes Mal",
+ "dauer_s": 4,
+ "braucht": ["fenster", "arbeitsplatz"],
+ "regler": [
+  {"id": "staerke", "name": {"de": "Stärke", "en": "Strength"}, "werte": [{"de": "leise", "en": "quiet"}, {"de": "normal", "en": "normal"}, {"de": "kräftig", "en": "bold"}], "standard": 1},
+  {"id": "farbe", "name": {"de": "Farbe", "en": "Colour"}, "werte": [{"de": "Mint", "en": "Mint"}, {"de": "Eis", "en": "Ice"}, {"de": "Flieder", "en": "Lilac"}], "standard": 0}
+ ]
+}

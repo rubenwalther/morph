@@ -159,7 +159,7 @@ class Merkzettel:
         self._von_mir, self._seine = set(), set()  # Haken, die aus `stand` kamen; Einträge, die der Nutzer selbst angefasst hat
         self._gestrichen: tuple[float, str, list] | None = None  # (wann, Zettel, [(Nummer, Eintrag)]): lässt sich zurückholen
         self._gezeigt = -1e9
-        self.frage, self.abbild, self.mit_stand, self.tafel_steht = None, lambda: None, lambda: False, lambda: False  # siehe anschliessen
+        self.frage, self.abbild, self.mit_stand, self.tafel_steht, self.dauert = None, lambda: None, lambda: False, lambda: False, lambda: True  # siehe anschliessen
         self._kasten, self._version, self._misst = None, 0, False  # (Version, Rechteck in echten Pixeln): wo die Zettel wirklich stehen
         self._sperre = threading.RLock()
         self._lade()
@@ -168,6 +168,7 @@ class Merkzettel:
         """Vom Hauptprogramm: wen der Zettel fragt. Er liest nur, was die anderen wissen."""
         self.frage, self.abbild = getattr(buehne, "frage", None), lambda: werkzeuge.abbild
         self.mit_stand = lambda: bool(getattr(dauer, "nimmt_stand", dauer.laeuft))
+        self.dauert = lambda: getattr(dauer, "wirklich_lang", True) or not self.mit_stand()
         self.tafel_steht = lambda: bool(werkzeuge._auf_der_tafel())
         zurufe = werkzeuge.zurufe
         werkzeuge.zurufe = lambda: [*zurufe(), *self.neues()]
@@ -182,7 +183,7 @@ class Merkzettel:
             raise ZettelFehler("merkzettel braucht einen name")
         with self._sperre:
             da = self.zettel.get(n)
-            if n == EIGEN and fertig is not None and (self.ab in self.zettel or da is None and not self._braucht_liste(eintraege or ())):
+            if n == EIGEN and fertig is not None and (self.ab in self.zettel or (da is None or self._erste) and not self._braucht_liste(eintraege or ())):
                 return da or {}
             if n == EIGEN and fertig is not None:
                 if da is not None and self._erste:  # die Schritte eines früheren Auftrags: aufheben, nicht überschreiben
@@ -464,10 +465,11 @@ class Merkzettel:
                            eintraege=[*erledigt[-(29 - len(vorn) - len(hinten)):], *vorn, *(f"⏳ {x}" for x in hinten), *([f"… {mehr}"] if mehr else [])])
 
     def _braucht_liste(self, eintraege) -> bool:
-        """Die Schritte eines langen Auftrags stehen nie doppelt da. Eine Liste sind sie ab drei, und zwei Sachen, die auf den Nutzer warten, stehen immer da."""
+        """Die Schritte eines langen Auftrags stehen nie doppelt da. Eine Liste sind sie ab drei und erst, wenn es wirklich dauert (dauer.wirklich_lang); zwei Sachen, die auf den Nutzer warten, stehen immer da."""
         if self.schritte_an is False:
             return False
-        return bool(self.schritte_an) or len(eintraege) >= SCHRITTE_AB or sum(str(x).startswith("⏳") for x in eintraege) > 1
+        wartet = sum(str(x).startswith("⏳") for x in eintraege)
+        return bool(self.schritte_an) or wartet > 1 or len(eintraege) >= SCHRITTE_AB and (wartet > 0 or self.dauert())
 
     def _hake_nach(self, offen, erledigt, wartet) -> None:
         """Was Claude als erledigt meldet, bekommt auf dem Zettel seinen Haken, und steht es doch wieder offen, geht der Haken weg. Was der Nutzer selbst angefasst hat, bleibt."""

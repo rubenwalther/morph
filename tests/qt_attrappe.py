@@ -76,8 +76,16 @@ def lade(monkeypatch, browser=None) -> Schleife:
         @staticmethod
         def fromLocalFile(p): return QUrl("file://" + str(p))
         def isLocalFile(self): return self.t.startswith("file://")
-        def toLocalFile(self): return self.t.removeprefix("file://").split("#")[0]
+        def toLocalFile(self): return self.t.removeprefix("file://").split("#")[0].split("?")[0]
+        def setQuery(self, f): self.t += "?" + f
         def scheme(self): return self.t.split(":")[0]
+
+    QEvent = N(Type=N(WindowStateChange=105))
+
+    class QPalette:
+        ColorRole = N(Window=10, WindowText=0)
+        def __init__(self, p=None): self.farben = dict(p.farben) if p else {}
+        def setColor(self, rolle, farbe): self.farben[rolle] = farbe
 
     class QWidget(QObject):
         def __init__(self, eltern=None): self.masse_, self.ort, self.offen, self.titel, self.stand_ = (0, 0), (100, 100), False, "", 0  # stand_: 1 minimiert, 2 gross
@@ -85,6 +93,10 @@ def lade(monkeypatch, browser=None) -> Schleife:
         def setWindowIcon(self, i): pass
         def setObjectName(self, n): self.name = n
         def setStyleSheet(self, t): assert t.startswith(f"#{self.name}{{")  # sonst erben es die Dialoge
+        def palette(self): return self.__dict__.setdefault("palette_", QPalette())
+        def setPalette(self, p): self.palette_ = p
+        def devicePixelRatioF(self): return 1.0
+        def changeEvent(self, e): pass
         def setAttribute(self, w, an=True): pass
         def setMinimumSize(self, b, h): self.mindestens = (b, h)
         def resize(self, b, h):
@@ -96,16 +108,27 @@ def lade(monkeypatch, browser=None) -> Schleife:
         def x(self): return self.ort[0]
         def y(self): return self.ort[1]
         def move(self, x, y): self.ort = (x, y)
+        def geometry(self): return N(x=lambda: self.ort[0] + 8, y=lambda: self.ort[1] + 31, width=self.width, height=self.height)  # innen, ohne Rand und Titelleiste
+        def setGeometry(self, x, y, b, h):
+            self.ort = (x - 8, y - 31)
+            self.resize(b, h)
         def screen(self): return next((f for f in alle() if f.da(self.ort)), alle()[0])
         def isVisible(self): return self.offen
         def isMaximized(self): return bool(self.stand_ & 2)
         def isMinimized(self): return bool(self.stand_ & 1)
         def windowState(self): return self.stand_
-        def setWindowState(self, z): self.stand_ = z
+        def setWindowState(self, z):
+            war, self.stand_ = self.stand_, z
+            if war != z:
+                self.changeEvent(N(type=lambda: QEvent.Type.WindowStateChange))
         def show(self): self.offen = True
-        def showNormal(self): self.stand_, self.offen = 0, True  # hebt beides auf, minimiert und gross
+        def showNormal(self):  # hebt beides auf, minimiert und gross
+            self.offen = True
+            self.setWindowState(0)
         def hide(self): self.offen = False
-        def showMinimized(self): self.stand_, self.offen = self.stand_ | 1, True
+        def showMinimized(self):
+            self.offen = True
+            self.setWindowState(self.stand_ | 1)
         def raise_(self): pass
         def activateWindow(self): self.vorn = True
         def isActiveWindow(self): return self.offen and getattr(self, "vorn", False)
@@ -131,7 +154,7 @@ def lade(monkeypatch, browser=None) -> Schleife:
         LifecycleState = N(Active=0, Frozen=1, Discarded=2)
         renderProcessTerminated = Signal()
         def __init__(self, profil, eltern): self.profil, self.view, self.stand, self.regeln = profil, eltern, 0, {}
-        def setBackgroundColor(self, f): pass
+        def setBackgroundColor(self, f): self.grund = f
         def settings(self): return N(setAttribute=self.regeln.__setitem__)
         def setLifecycleState(self, w): self.stand = w
         def runJavaScript(self, js, welt=0, danach=None):
@@ -246,8 +269,8 @@ def lade(monkeypatch, browser=None) -> Schleife:
     alle = lambda: [flaeche(*f) for f in s.schirme]  # noqa: E731
     schirme = N(screens=alle, primaryScreen=lambda: alle()[0], screenAt=lambda p: next((f for f in alle() if f.da(p)), None))
     lage = type("QVBoxLayout", (QObject,), {"setContentsMargins": lambda self, *a: None, "addWidget": lambda self, w: None})
-    for name, inhalt in {"PySide6": {}, "PySide6.QtCore": {"QCoreApplication": N(instance=lambda: None), "QObject": QObject, "Qt": qt, "QTimer": QTimer, "Signal": Signal, "QUrl": QUrl},
-                         "PySide6.QtGui": {"QAction": QAction, "QCursor": N(pos=lambda: s.maus), "QColor": str, "QGuiApplication": schirme}, "PySide6.QtNetwork": {"QLocalServer": QLocalServer, "QLocalSocket": QLocalSocket},
+    for name, inhalt in {"PySide6": {}, "PySide6.QtCore": {"QCoreApplication": N(instance=lambda: None), "QEvent": QEvent, "QObject": QObject, "Qt": qt, "QTimer": QTimer, "Signal": Signal, "QUrl": QUrl},
+                         "PySide6.QtGui": {"QAction": QAction, "QCursor": N(pos=lambda: s.maus), "QColor": str, "QGuiApplication": schirme, "QPalette": QPalette}, "PySide6.QtNetwork": {"QLocalServer": QLocalServer, "QLocalSocket": QLocalSocket},
                          "PySide6.QtWidgets": {"QApplication": QApplication, "QInputDialog": QInputDialog, "QLineEdit": N(EchoMode=N(Password=2)), "QMenu": QMenu, "QMessageBox": QMessageBox, "QSystemTrayIcon": QSystemTrayIcon,
                                                "QVBoxLayout": lage, "QWidget": QWidget},
                          "PySide6.QtWebEngineCore": {"QWebEnginePage": QWebEnginePage, "QWebEngineProfile": QWebEngineProfile, "QWebEngineSettings": QWebEngineSettings, "QWebEngineUrlRequestInterceptor": QWebEngineUrlRequestInterceptor},

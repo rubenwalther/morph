@@ -97,7 +97,7 @@ def befehl(t: str, kennt_ziel=lambda name: False) -> tuple[str, ...] | None:
 def gilt(d, b, text: str, direkt: bool):
     """Vom Hauptprogramm, wenn der Satz da ist. Sonst ist es ein gewöhnlicher Satz: während er arbeitet (Claude bekommt ihn als Zuruf), als Antwort auf seine Frage,
     wenn ihn im Modus "immer" auch der Fernseher gesagt haben kann, oder wenn die Tafel gemeint sein könnte."""
-    if b.art == "frei" and direkt and not d.beschaeftigt() and _zurueckholen(d, text):
+    if b.art == "frei" and direkt and not d.beschaeftigt() and (_zurueckholen(d, text) or _letzten_schritt(d, text)):
         return type(b)("sofort", text, ("rueckgaengig",))
     if b.art != "sofort":
         return b
@@ -114,7 +114,24 @@ def _zurueckholen(d, text: str) -> bool:
     return dateien is not None and not (d.alltag.erwartet_antwort() or getattr(d.alltag, "_frage_kommt", False)) and dateien.meint_zurueck(ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text)
 
 
+def _letzten_schritt(d, text: str) -> bool:
+    """Dasselbe für alles andere, was Morph eben tat: eine Zeichnung, ein Text, ein Fenster (austausch.py)."""
+    from .weiche import ohne_weckwort
+    a = getattr(getattr(d, "werkzeuge", None), "austausch", None)
+    return a is not None and not (d.alltag.erwartet_antwort() and not a.nachher or getattr(d.alltag, "_frage_kommt", False)) and a.schritte.gleich_zurueck(ohne_weckwort(text, d.k["ohr"]["weckwoerter"]) or text)
+
+
 def _rueckgaengig(d) -> bool:
+    a = getattr(d.werkzeuge, "austausch", None)
+    if a is not None and a.schritte.liste and a.schritte.liste[-1].art not in ("datei", "fest"):
+        was = a.schritte.liste[-1].was
+        d.werkzeuge.halt()
+        try:
+            a.schritte.nimm()
+        finally:
+            d.werkzeuge.haende.loslassen()
+        d._zeig_nur(T("austausch.zurueck", was=was))
+        return True
     _handle(d, "dateien", {"zurueck": True}, kasten=False)
     d.antwort(d.werkzeuge.dateien.schlusssatz())
     return True

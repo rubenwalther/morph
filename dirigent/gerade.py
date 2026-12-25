@@ -20,7 +20,7 @@ from .texte import T
 
 WAS_MAX, ZEILE_MAX, AUFTRAG_MAX = 60, 40, 80  # gesprochen; unter der Figur; so viel vom Auftrag nennt er
 # Werkzeug -> Schlüssel "gerade.tut.<...>"; was hier fehlt, ändert die Zeile nicht
-_TUT = {**{n: n for n in ("oeffne", "fenster", "ordne", "type", "scroll", "zeichne", "erklaere", "merkzettel", "befehl", "schwarm", "gespraech", "dateien", "anruf")}, "webseite": "oeffne", "key": "type", "hold_key": "type", "text_aendern": "type",
+_TUT = {**{n: n for n in ("oeffne", "fenster", "ordne", "type", "scroll", "zeichne", "erklaere", "merkzettel", "befehl", "schwarm", "gespraech", "dateien", "anruf", "nachlesen", "papier", "reflex")}, "webseite": "oeffne", "key": "type", "hold_key": "type", "text_aendern": "type",
         **dict.fromkeys(("left_click", "right_click", "middle_click", "double_click", "triple_click", "klick_element"), "klick"), "left_click_drag": "zieht", "bild_einfuegen": "bild", "ausschnitt": "bild",
         **dict.fromkeys(("screenshot", "zoom", "elemente", "bildschirm", "markierung"), "sieht"), **dict.fromkeys(("ordner", "anleitung"), "liest"), **dict.fromkeys(("wait", "warte_bis"), "wartet")}
 
@@ -63,6 +63,12 @@ class Gerade:
             self._tut = self.beschreibe(werkzeug, ding)
             self._zeige()
 
+    def ort(self, text: str) -> None:
+        """In welchem Ordner er gerade ist ("Downloads, 48 Dateien"). Bleibt stehen, bis er etwas anderes tut."""
+        with self._sperre:
+            self._tut = " ".join(text.split())
+            self._zeige()
+
     def gedanke(self, text: str) -> None:
         """Der erste Satz oder Halbsatz, der ganz in die Zeile passt; passt keiner, bleibt da, was er tut. Gilt, bis Claude wieder dran ist."""
         satz = " ".join(re.split(r"(?<=[.!?:])\s", text.strip())[0].split()).rstrip(" .:")
@@ -79,7 +85,7 @@ class Gerade:
             ding = re.sub(r"^https?://(?:www\.)?|[/?#].*$", "", ding)
         if not art or not ding and art in ("oeffne", "fenster"):
             return ""
-        return T(f"gerade.tut.{art}.ohne" if art == "klick" and not ding else f"gerade.tut.{art}", ding=ding)
+        return T(f"gerade.tut.{art}.ohne" if art in ("klick", "nachlesen", "papier") and not ding else f"gerade.tut.{art}", ding=ding)
 
     def denkt(self) -> None:
         """Claude ist wieder dran."""

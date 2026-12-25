@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,6 +21,10 @@ from types import SimpleNamespace
 from . import __version__
 from .protokoll import stelle
 from .werkzeuge import EIGENE, EIGENE_NAMEN, MITGLIEDER, NUR_DIRIGENT, VORIGER_FEHLER, Gestoppt, bildblock, nichts_folgt
+
+# So lange wartet Claude Code auf ein Werkzeug. Ohne Angabe hört er bei einem Dienst über HTTP nach genau 60 s auf ("The operation timed out."), nachgemessen am 24.12.2026 mit 2.1.357, während hier alles
+# weiterläuft: Der Schwarm brauchte an dem Tag 97, 134 und 128 s, und jedes Mal hatte Claude ihn schon aufgegeben, bevor die Ergebnisse kamen. Dasselbe geschah an jeder Karte, die länger als eine Minute stand
+WERKZEUG_FRIST_MS = 4 * 3_600_000  # ein Schwarm mit mehr Teilen als Plätzen darf lange dauern; "Stopp" hält ihn jederzeit an
 
 KASTEN = tuple(n for n, f in MITGLIEDER.items() if "gesperrt" not in f)
 MAX_KOERPER = 1 << 20
@@ -36,13 +41,19 @@ BESCHREIBUNG = {
     "left_click_drag": "Mit gedrückter linker Taste von start_coordinate nach coordinate ziehen (Zeichnen, Verschieben).",
     "mouse_move": "Maus nach coordinate=[x, y] bewegen, ohne zu klicken.",
     "scroll": "Rollen bei coordinate: scroll_direction up, down, left oder right, scroll_amount Schritte.",
-    "type": "Text tippen, dort wo der Cursor steht. Umbrüche im Text schicken in Chats und Formularen nichts ab, das macht erst key Return. Nie, um in einem langen Text etwas zu löschen: `text_aendern`.",
+    "type": "Text tippen, dort wo der Cursor steht. Umbrüche im Text schicken in Chats und Formularen nichts ab, das macht erst key Return. Nie, um in einem Text etwas zu löschen oder ein Wort zu ersetzen, auch nicht in dem, was Sie eben tippten: `text_aendern`.",
     "key": "Taste oder Kürzel drücken, z.B. 'Return', 'ctrl+s', 'alt+Tab'. repeat: wie oft.",
     "hold_key": "Taste für duration Sekunden halten.",
     "wait": "Kurz blind warten, duration Sekunden, höchstens 1.5. Worauf Sie warten (Fenster, Seite, Ruhe), sagt warte_bis: "
             "es kommt zurück, sobald es so weit ist, mit neuem Bild.",
     "cursor_position": "Nennt die Position des Mauszeigers im letzten Bild.",
 }
+
+
+def volle_namen(text: str) -> str:
+    """Alle Texte an Claude nennen ein Werkzeug kurz, `folge` etwa: So heisst es auf dem API-Weg. Bei Claude Code heisst es mcp__dirigent__folge, und unter dem kurzen Namen kam manchmal nur "No such tool available" zurück.
+    Dass es so ist, stand in ABO_ZUSATZ, der kurze Name aber 46 Mal im Rest. Darum steht hier überall der, unter dem man es rufen kann."""
+    return re.sub(r"`([a-z_]+)`", lambda m: f"`mcp__dirigent__{m[1]}`" if m[1] in EIGENE_NAMEN or m[1] in KASTEN else m[0], text)
 
 
 def nichts(*a) -> None:
@@ -63,11 +74,11 @@ def werkzeugliste() -> list[dict]:
     aus = []
     for name in KASTEN:
         felder = MITGLIEDER[name]
-        aus.append({"name": name, "description": BESCHREIBUNG.get(name, name),
+        aus.append({"name": name, "description": volle_namen(BESCHREIBUNG.get(name, name)),
                     "inputSchema": {"type": "object", "properties": {f: _feld_schema(a) for f, a in felder.items()},
                                     "required": [f for f, a in felder.items() if not a.endswith("?")], "additionalProperties": False}})
     for w in EIGENE:
-        aus.append({"name": w["name"], "description": w["description"], "inputSchema": w["input_schema"]})
+        aus.append({"name": w["name"], "description": volle_namen(w["description"]), "inputSchema": json.loads(volle_namen(json.dumps(w["input_schema"], ensure_ascii=False)))})
     return aus
 
 
@@ -84,6 +95,8 @@ def mcp_inhalt(inhalt) -> list[dict]:
     return aus or [{"type": "text", "text": "OK"}]
 
 
+JE_ZUG = 8  # so viele Aktionen höchstens je Antwort, über den ganzen Auftrag gerechnet: die Notbremse gegen eine, die nicht endet
+
 class McpDienst:
     def __init__(self, werkzeuge, protokoll=None, max_aufrufe: int = 80, liste: list[dict] | None = None, ausfuehren=None,
                  name: str = "dirigent"):
@@ -93,7 +106,8 @@ class McpDienst:
         self.token = secrets.token_urlsafe(32)
         self.gestoppt = ""  # gesetzt, sobald der Auftrag anhalten muss; abo.py beendet dann Claude Code
         self.grenze = False  # gestoppt, weil der Auftrag zu viele Aktionen hatte (dann sagt er das so)
-        self.aufrufe = 0
+        self.aufrufe = self.zuege = 0  # zuege: wie viele Antworten mit Aktionen; mehrere Aktionen in derselben zählen als eine
+        self._gezaehlt = None
         self.aktiv = 0  # Aufrufe, die gerade laufen (nach einer Zeitgrenze etwa noch eine offene Karte)
         self.lauf = ""  # Kennung des Claude Code, der gerade den Auftrag hat (abo.py): Ein anderer handelt nie, auch kein eben beendeter
         self.getan = nichts  # (Kennung des Aufrufs, Name, Eingabe, Ergebnis), vom Abo-Weg, nach jedem Aufruf und vor der Antwort darauf: Ist der Auftrag damit fertig?
@@ -195,6 +209,7 @@ class McpDienst:
             return False
         try:
             self.gestoppt, self.aufrufe, self.grenze, self._ohne_bild, self._gescheitert = "", 0, False, None, None
+            self.zuege, self._gezaehlt = 0, None
         finally:
             self._sperre.release()
         return True
@@ -206,7 +221,7 @@ class McpDienst:
     def konfig(self, lauf: str = "") -> dict:
         """Inhalt der --mcp-config-Datei für Claude Code. lauf: So erkennt der Dienst, von welchem Claude Code ein Aufruf kommt."""
         kopf = {"Authorization": f"Bearer {self.token}"} | ({LAUF: lauf} if lauf else {})
-        return {"mcpServers": {self.name: {"type": "http", "url": self.url, "headers": kopf}}}
+        return {"mcpServers": {self.name: {"type": "http", "url": self.url, "headers": kopf, "timeout": WERKZEUG_FRIST_MS}}}
 
     # -- JSON-RPC -----------------------------------------------------------------------------------------------------
     def antwort(self, anfrage, lauf: str | None = None) -> dict | None:
@@ -295,16 +310,19 @@ class McpDienst:
             if name not in KASTEN and name not in EIGENE_NAMEN:
                 return self._fehler(f"Werkzeug '{name}' gibt es nicht. Vorhanden: {', '.join(KASTEN + tuple(EIGENE_NAMEN))}")
             self.aufrufe += 1
-            if self.aufrufe > self.max_aufrufe:
+            nr, statt = self._davor(name, ruf)
+            if nr is None or nr != self._gezaehlt:  # was in derselben Antwort steht, zählt einmal: Wer ein Brett in acht Zügen auf einmal löst, soll nicht mitten im Spiel aufhören müssen
+                self.zuege, self._gezaehlt = self.zuege + 1, nr
+            if self.zuege > self.max_aufrufe or self.aufrufe > JE_ZUG * self.max_aufrufe:
                 self.gestoppt, self.grenze = f"mehr als {self.max_aufrufe} Aktionen in einem Auftrag", True
                 return self._fehler(f"Angehalten: {self.gestoppt}.")
-            nr, statt = self._davor(name, ruf)
             if statt is not None:
                 return statt
             block = SimpleNamespace(type="tool_use", id=f"mcp_{self.aufrufe}", name=name, input=argumente if isinstance(argumente, dict) else {})
             if name in KASTEN:
                 block.toolset_name = "computer"
             self.aktiv += 1
+            self.werkzeuge.antwort_jetzt = nr
             if nr is not None:
                 antwort = self.antwort_da
                 self.werkzeuge.folgt = lambda: antwort.folgt(ruf)
@@ -320,8 +338,11 @@ class McpDienst:
                 return self._fehler(f"Programmfehler: {type(e).__name__}")
             finally:
                 self.aktiv -= 1
-                self.werkzeuge.folgt = nichts_folgt
-            return self._danach(name, nr, {"content": mcp_inhalt(ergebnis.get("content")), "isError": bool(ergebnis.get("is_error"))})
+                self.werkzeuge.folgt, self.werkzeuge.antwort_jetzt = nichts_folgt, None
+            inhalt = mcp_inhalt(ergebnis.get("content"))
+            if name == "reflex" or ergebnis.get("is_error"):  # Worte des Programms; was andere Werkzeuge vorlesen, bleibt, wie es dasteht
+                inhalt = [b | {"text": volle_namen(b["text"])} if b["type"] == "text" else b for b in inhalt]
+            return self._danach(name, nr, {"content": inhalt, "isError": bool(ergebnis.get("is_error"))})
 
     def _rufe_eigen(self, name, argumente) -> dict:
         """Für die Helfer: nur die Werkzeuge aus `liste`, nie eines des Dirigenten (Maus, Tastatur) und nie eines aus

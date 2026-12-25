@@ -80,7 +80,7 @@ SATZ = [(0.0, 0.45, "Morph,"), (0.5, 0.9, "öffne"), (0.95, 1.1, "mir"), (1.1, 1
 def test_mitten_im_satz_hoert_die_figur_zu_und_bleibt_es_bis_zum_schluss(monkeypatch):
     s = Szene(monkeypatch, SATZ).spiele(5)
     assert s.folge() == ["idle", "listening", "thinking"] and s.d.auftraege == ["öffne mir den Kalender von morgen"]
-    assert s.ab("listening") - 0.45 <= 0.4  # so lange nach seinem Namen; bis v9 kam der Zustand gar nie
+    assert s.ab("listening") - 0.45 <= 0.4  # so lange nach seinem Namen; bis 0.9.0 kam der Zustand gar nie
     assert s.ab("thinking") >= 2.7 and max(s.pegel) > 0.3  # sie bewegt sich mit der Stimme, wie mit der Sprechtaste
     assert s.voraus and s.voraus[0] < 1.0  # und Claude liest schon
 
@@ -114,8 +114,15 @@ def test_war_es_doch_nicht_sein_name_hoert_sie_gleich_wieder_auf(monkeypatch):
     assert s.folge() == ["idle", "listening", "idle"] and s.d.auftraege == [] and s.zeigt[-1][0] < 3.3
 
 
+def test_war_der_name_verhoert_nennt_das_protokoll_genau_das(monkeypatch):
+    """Dass er verhört war, merkt das Ohr schon, während der Satz noch läuft, also bevor er verteilt wird: Ein "ohne_zeichen" hiesse, Morph habe einen Satz an ihn verschluckt."""
+    s = Szene(monkeypatch, SATZ, erkannt=lambda worte, bis: "Morph" if bis < 1.0 else "Service öffnet den Kalender").spiele(5)
+    was = [z["ereignis"] for z in s.d.protokoll.zeilen]
+    assert was.index("verhoert_name") < was.index("satz") and [z["grund"] for z in s.d.protokoll.zeilen if z["ereignis"] == "ruf_ohne_folge"] == ["verhoert"]
+
+
 def test_wer_nach_dem_namen_lange_redet_wird_zu_ende_gehoert(monkeypatch):
-    """"Morph", Pause, und dann ein langer Satz: Er begann im Hörfenster von acht Sekunden, war aber erst danach fertig. Bis v9 ging er still verloren."""
+    """"Morph", Pause, und dann ein langer Satz: Er begann im Hörfenster von acht Sekunden, war aber erst danach fertig. Bis 0.9.0 ging er still verloren."""
     lang = [(7.0 + i * 0.4, 7.35 + i * 0.4, f"wort{i}") for i in range(20)]
     s = Szene(monkeypatch, SATZ[:1] + lang).spiele(18)
     assert s.folge() == ["idle", "listening", "thinking"] and len(s.d.auftraege) == 1 and s.d.auftraege[0].endswith("wort19")

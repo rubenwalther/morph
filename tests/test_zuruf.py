@@ -61,6 +61,18 @@ def test_ein_satz_dazu_kommt_mit_dem_naechsten_ergebnis_und_nicht_nochmals(bau):
     assert d.claude.auftraege == []
 
 
+def test_eine_frage_mitten_hinein_beantwortet_er_sofort_ein_auftrag_dazu_nicht(bau):  # noqa: F811
+    from dirigent.satzstrom import Satzstrom
+    d, ende = arbeitet(bau)
+    d.strom = Satzstrom(lambda s: None)
+    d.satz("Morph, wie viele hast du schon geschafft?", True)
+    assert "Fragt er etwas, antworten Sie gleich" in text(d.werkzeuge.runde([at.ruf("wische")])[0]) and d.strom._gefragt
+    d.strom.beginne()
+    d.satz("Morph, nimm auch die vom November", True)
+    assert "Fragt er" not in text(d.werkzeuge.runde([at.ruf("wische")])[0]) and not d.strom._gefragt
+    ende.set()
+
+
 def test_kommt_kein_werkzeug_mehr_ist_der_satz_gleich_danach_dran(bau):  # noqa: F811
     d, ende = arbeitet(bau)
     d.satz("Fass die Vorlesung zusammen", True)
@@ -77,10 +89,15 @@ def test_beim_durchsprechen_und_lernen_kommt_nichts_hinein(bau):  # noqa: F811
     ende.set()
 
 
-def test_nein_mit_weckwort_haelt_an_und_kommt_gleich_dran(bau):  # noqa: F811
+def test_nein_mit_weckwort_gilt_dem_laufenden_auftrag_und_beim_lernen_kommt_es_gleich_dran(bau):  # noqa: F811
+    """Beendet wird nur mit einem klaren Stopp: Claude hört die Berichtigung, bevor er noch etwas tut (test_maus_pause.py). Wo ihn mitten im Auftrag kein Satz erreicht, beginnt er damit neu."""
     d, ende = arbeitet(bau)
+    d.werkzeuge.erstes_werkzeug = "oeffne"  # er hat schon etwas getan
     d.satz("Morph, nein, nimm die andere", False)
-    assert d.stopp.is_set() and "nimm die andere" in d.alltag.vorgemerkt[0][1]
+    assert not d.stopp.is_set() and d.werkzeuge._erst_zuruf and "nimm die andere" in d.alltag.vorgemerkt[0][1]
+    d.werkzeuge.darf_ablauf = "Rechnung"
+    d.satz("Morph, nein, nimm die dritte", False)
+    assert d.stopp.is_set() and "nimm die dritte" in d.alltag.vorgemerkt[0][1]
     ende.set()
 
 
@@ -251,8 +268,8 @@ def test_eine_rueckfrage_bleibt_an_derselben_tafel():
     erklaert(w, {"satz": "Sie macht Gas.", "hebe": [{"name": "ablauf"}]}, {"satz": "Dazu braucht sie das.", "formen": [LISTE]}, titel="Hefe")
     nachher = da(w)
     assert not gesendet(w, "wischen") and feld(nachher["tafel"]) == feld(vorher["tafel"])
-    weg = {tuple(b - a for a, b in zip(feld(vorher[n]), feld(nachher[n]))) for n in vorher if n != "tafel"}
-    assert len(weg) == 1 and len(set(next(iter(weg))[::2])) == 1 and gesendet(w, "verlege")  # was dasteht, macht als Ganzes Platz, gleitend und gleich gross
+    assert gesendet(w, "verlege") and not gesendet(w, "zeichne")[1:]  # was dasteht, macht Platz: Es gleitet, neu gezeichnet wird es nicht
+    assert all(nachher[n]["gr"] > 0.8 * vorher[n]["gr"] for n in vorher if n != "tafel")  # und bleibt so gut zu lesen
     assert "zutaten" in nachher and gesendet(w, "hebe")[0]["ziele"][0]["name"] == "ablauf"
 
 

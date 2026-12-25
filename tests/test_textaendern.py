@@ -76,6 +76,8 @@ class Notizblock(at.Haende):
                 self.text = self.alt.pop()
             elif kombi in ("ctrl+Home", "Left"):
                 self.von = self.bis = 0
+            elif kombi == "ctrl+End":
+                self.von = self.bis = len(self.text)
 
     def tippe(self, text, halt):
         super().tippe(text, halt)
@@ -83,6 +85,28 @@ class Notizblock(at.Haende):
 
     def fenster_text(self):
         return Fenstertext(self.text.replace("\n", "\r")[:10] + SICHT + self.text.replace("\n", "\r")[10:], "muster")
+
+
+class Feld(Notizblock):
+    """Ein Programm, das Windows das Feld mit dem Cursor nennt. luegt: Beim so vielten Markieren trifft Windows das Falsche."""
+
+    def __init__(self, text=TEXT, luegt=None, wo=("discord.exe", "#allgemein - Discord", "Nachricht an #allgemein"), **kw):
+        super().__init__(text, **kw)
+        if wo:
+            self.vorn, self.fokus = Lage(wo[0], wo[1]), Lage(wo[0], wo[1], wo[2], "edit")
+        self.luegt, self.gewaehlt = luegt, 0
+        self.von = self.bis = len(text)
+
+    def feld_ganz(self): return self.text.replace("\n", "\r"), self.bis == len(self.text)
+
+    def feld_waehlen(self, davor, alt):
+        self.gewaehlt += 1
+        self.von = len(davor) + (1 if self.gewaehlt == self.luegt else 0)
+        self.bis = self.von + len(alt)
+        return self.text[:self.von].replace("\n", "\r"), self.text[self.von:self.bis].replace("\n", "\r")
+
+
+def tasten(h): return [t[1] for t in h.taten() if t[0] in ("taste", "tippe")]
 
 
 class Word(Notizblock):
@@ -195,12 +219,13 @@ def test_markiert_windows_etwas_anderes_loescht_er_es_nicht():
 
 
 @pytest.mark.parametrize("vorn, fokus", [
-    (Lage("chrome.exe", "Entwurf - Gmail - Google Chrome"), Lage("chrome.exe", "Entwurf - Gmail - Google Chrome", "Nachrichtentext", "edit")),
-    (Lage("slack.exe", "Lea (DM) - Arbeit - Slack"), Lage("slack.exe", "Lea (DM) - Arbeit - Slack", "Nachricht an Lea", "edit")),
+    (Lage("chrome.exe", "Posteingang - Gmail - Google Chrome"), Lage("chrome.exe", "Posteingang - Gmail - Google Chrome", "Posteingang", "document")),  # in keinem Feld: Entf träfe die Mail
+    (Lage("outlook.exe", "Posteingang - Outlook"), Lage("outlook.exe", "Posteingang - Outlook", "Nachricht", "document")),
+    (Lage("chrome.exe", "Anmelden - Google Chrome"), Lage("chrome.exe", "Anmelden - Google Chrome", "Passwort", "edit", passwort=True)),
     (Lage("WindowsTerminal.exe", "PowerShell"), Lage("WindowsTerminal.exe", "PowerShell", "", "text")),
     (Lage("Code.exe", "a.py - Visual Studio Code"), Lage("Code.exe", "a.py - Visual Studio Code", "Terminal 1, powershell", "edit")),  # Strg+C bräche dort ab, was läuft
     (Lage("Notepad.exe", "a.txt \u2013 Editor"), Lage("Notepad.exe", "a.txt \u2013 Editor", "Datei", "menuitem"))])
-def test_nur_im_text_eines_editors_nie_im_chat_browser_oder_terminal(vorn, fokus):
+def test_nur_wo_man_schreibt_nie_im_terminal_in_der_offenen_mail_oder_im_passwortfeld(vorn, fokus):
     h = Notizblock()
     h.vorn, h.fokus = vorn, fokus
     tu(bau(h), True, zeilen_weg=["asdf"])
@@ -353,3 +378,126 @@ def test_windows_markiert_genau_die_gemeinte_stelle(windows):  # noqa: F811
     assert uia_text.waehle("\nEnde", "Ende", 0) == "\rEnde"  # die letzte Zeile, mit dem Umbruch davor
     Stueck_.wahl = None
     assert uia_text.waehle("gibt es nicht", "gibt es nicht", 0) is None and uia_text.waehle("test", "test", 9) is None and Stueck_.wahl is None
+
+
+# -- "Schreib steh hier statt steh" ------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("wo", [None, ("discord.exe", "#allgemein - Discord", "Nachricht an #allgemein"), ("chrome.exe", "Neue Nachricht - Gmail - Google Chrome", "Nachrichtentext")])
+def test_ein_wort_wird_ersetzt_und_sonst_sieht_man_nichts(wo):
+    """Im Editor, in einem Chat und in einer Mail im Browser: kein Strg+A, kein Einfügen, die Zwischenablage bleibt unberührt, und der Cursor steht danach wieder am Ende."""
+    h = Feld("Hoi Tim, ich steh am Bahnhof", wo=wo)
+    w = bau(h)
+    a = tu(w, ersetzen=[{"alt": "ich steh am", "neu": "ich steh hier am"}])
+    assert h.text == "Hoi Tim, ich steh hier am Bahnhof" and tasten(h) == ["hier am", "ctrl+End"] and h.ablage == ("text", "vom Nutzer") and h.nr == 7
+    assert h.von == h.bis == len(h.text) and "1 Stelle ersetzt" in a and "Zeichen für Zeichen" in a and not w.freigabe.fragen
+    tu(w, zurueck=True)
+    assert h.text == "Hoi Tim, ich steh am Bahnhof"
+
+
+@pytest.mark.parametrize("text, alt, neu, markiert, getippt", [
+    ("Hoi, ich steh am Bahnhof", "ich steh am Bahnhof", "ich steh hier am Bahnhof", "am", "hier am"), ("ich steh da", "steh", "steh hier", "steh", "steh hier"), ("um acht am See", "um acht am See", "um neun am See", "acht", "neun"),
+    ("steh da", "steh da", "ich steh da", "steh", "ich steh"), ("a b c", "a b c", "a c", "b c", "c"), ("eins\nzwei drei", "eins\nzwei drei", "eins\nzwei vier", "drei", "vier"), ("Bahnhof", "Bahnhof", "Bahnhöfe", "Bahnhof", "Bahnhöfe")])
+def test_nur_die_woerter_die_anders_sind(text, alt, neu, markiert, getippt):
+    (s,) = ta.plane(text, [], [{"alt": alt, "neu": neu}])
+    k = ta.knapp(text, s)
+    assert (text[k.ab:k.bis], k.neu) == (markiert, getippt) and ta.fuehre_aus(text, [k]) == ta.fuehre_aus(text, [s])
+
+
+def test_knapp_aendert_nie_etwas_anderes():
+    import random
+    z = random.Random(3)
+    wort = lambda: "".join(z.choice("ab \n") for _ in range(z.randint(0, 7)))  # noqa: E731
+    for _ in range(4000):
+        davor, alt, neu, danach = wort(), wort(), wort(), wort()
+        s = ta.Stelle(len(davor), len(davor) + len(alt), neu)
+        k = ta.knapp(davor + alt + danach, s)
+        assert ta.fuehre_aus(davor + alt + danach, [k]) == davor + neu + danach and k.ab <= k.bis, (davor, alt, neu, danach)
+
+
+@pytest.mark.parametrize("luegt, zwei", [(1, False), (1, True), (2, True)])
+def test_trifft_windows_die_stelle_nicht_gilt_der_weg_mit_dem_ganzen_text(luegt, zwei):
+    h = Feld("eins zwei drei vier", luegt=luegt, wo=None)
+    a = tu(bau(h), ersetzen=[{"alt": "zwei", "neu": "2"}] + ([{"alt": "vier", "neu": "4"}] if zwei else []))
+    assert h.text == ("eins 2 drei 4" if zwei else "eins 2 drei vier") and len(h.alt) == 1 and tasten(h).count("ctrl+v") == 1 and "Zeichen für Zeichen" in a  # genau ein Schritt: Davor hat er nichts angefasst
+
+
+def test_mitten_darin_trifft_windows_daneben_dann_sagt_er_genau_was_anders_ist():
+    h = Feld("eins zwei drei vier", luegt=4, wo=None)  # zwei zum Prüfen, eine zum Ersetzen, die nächste daneben
+    a = tu(bau(h), True, ersetzen=[{"alt": "zwei", "neu": "2"}, {"alt": "vier", "neu": "4"}])
+    assert h.text == "eins zwei drei 4" and "«zwei» liess sich nicht sicher markieren" in a and "1 Stelle ersetzt" in a and h.von == h.bis
+
+
+def test_viele_stellen_gehen_im_editor_auf_einmal():
+    h = Feld("a b a b a b a b", wo=None)
+    tu(bau(h), ersetzen=[{"alt": "a", "neu": "c", "alle": True}])
+    assert h.text == "c b c b c b c b" and len(h.alt) == 1 and not h.gewaehlt
+
+
+def test_steht_das_wort_mehrmals_da_oder_kommt_ein_anderes_programm_aendert_er_nichts():
+    h = Feld("steh auf, ich steh hier", art="reich")
+    assert "kommt 2-mal vor" in tu(bau(h), True, ersetzen=[{"alt": "steh", "neu": "stehe"}]) and h.text == "steh auf, ich steh hier" and h.von == h.bis and tasten(h) == []  # auch kein Strg+A: Das sähe man
+    h = Feld("ich steh hier")
+    waehlen = h.feld_waehlen
+
+    def dazwischen(davor, alt):
+        h.vorn = h.fokus = Lage("chrome.exe", "Bank - Google Chrome", "Suche", "edit")
+        return waehlen(davor, alt)
+    h.feld_waehlen = dazwischen
+    assert "abgebrochen" in tu(bau(h), True, ersetzen=[{"alt": "steh", "neu": "stehe"}]) and h.text == "ich steh hier"
+
+
+def test_im_chat_geht_ein_umbruch_nie_als_enter_hinaus_und_formatierung_nie_verloren():
+    h = Feld("Punkt eins")
+    tu(bau(h), ersetzen=[{"alt": "Punkt eins", "neu": "Punkt eins\nPunkt zwei"}])
+    assert h.text == "Punkt eins\nPunkt zwei" and "Return" not in tasten(h) and "ctrl+v" in tasten(h)
+    h = Feld("Hoi @Tim, ich steh da", luegt=1, art="reich")  # daneben markiert, und kopiert käme die Erwähnung nur als Text zurück
+    assert "Geändert ist nichts" in tu(bau(h), True, ersetzen=[{"alt": "steh", "neu": "stehe"}]) and h.text == "Hoi @Tim, ich steh da" and "ctrl+v" not in tasten(h)
+
+
+def test_die_karte_vor_dem_senden_zeigt_den_geaenderten_text():
+    h = Feld("")
+    w = bau(h)
+    h.unter = {}
+    w.runde([at.ruf("type", kasten=True, text="ich steh am Bahnhof")])
+    tu(w, ersetzen=[{"alt": "steh", "neu": "stehe schon"}])
+    w.runde([at.ruf("key", kasten=True, text="Return")])
+    assert w.freigabe.fragen and "ich stehe schon am Bahnhof" in str(w.freigabe.fragen[-1]) and "ich steh am" not in str(w.freigabe.fragen[-1])
+
+
+def test_windows_markiert_im_feld_und_nie_im_verlauf_daneben(windows):  # noqa: F811
+    """Der Chat zeigt dasselbe Wort auch im Verlauf: Es zählt nur das Feld mit dem Cursor."""
+    text = "ich steh da\rund steh hier"
+    feld = El(50004, "Nachricht an Lea")
+    muster = at.N(DocumentRange=Stueck_(text, 0, len(text)), GetSelection=lambda: Liste([Stueck_.wahl]))
+    feld.GetPattern = lambda nr: muster if nr == 10014 else None
+    Stueck_.wahl = Stueck_(text, len(text), len(text))
+    windows(El(50033, kinder=[El(50030, "Verlauf", text="steh steh steh"), feld]), fokus=feld)
+    assert uia_text.feld_lesen() == (text, True)
+    assert uia_text.feld_waehlen("ich steh da\nund ", "steh") == ("ich steh da\rund ", "steh") and (Stueck_.wahl.a, Stueck_.wahl.e) == (16, 20)
+    assert uia_text.feld_waehlen("ich steh da", "\nund steh") == ("ich steh da", "\rund steh") and uia_text.feld_waehlen("", "fehlt") is None
+    feld.CurrentIsPassword = feld.IsPassword = True
+    feld.Element.CurrentName = feld.Name = "Kartennummer"
+    assert uia_text.feld_lesen() is None and uia_text.feld_waehlen("", "steh") is None
+
+
+@pytest.mark.parametrize("kann", ["findet nichts", "findet immer das erste", "wirft", "zählt anders"])
+def test_wo_sich_nichts_suchen_laesst_zaehlt_er_ab(windows, monkeypatch, kann):  # noqa: F811
+    """Der Prüfbericht vom 24.12.: Im eigenen Testfeld (Qt) markierte Windows nicht genau das Wort, und zwar sofort (0.1 s, gewartet hätte er 0.6 s). In Notepad ging es um 16:05."""
+    text = "steh auf 🙂\nich steh hier, steh"
+
+    def finde(self, was, rueckwaerts, egal):
+        if kann == "wirft":
+            raise OSError("nicht unterstützt")
+        i = self.text.find(was)
+        return Stueck_(self.text, i, i + len(was)) if kann == "findet immer das erste" and i >= 0 else None
+    monkeypatch.setattr(Stueck_, "FindText", finde)
+    if kann == "zählt anders":  # Qt rechnet in UTF-16: Ein Emoji sind zwei
+        weit = lambda t, n: next((i for i in range(len(t) + 1) if len(t[:i].encode("utf-16-le")) // 2 >= n), len(t))  # noqa: E731
+        monkeypatch.setattr(Stueck_, "MoveEndpointByUnit", lambda s, welches, e, n: setattr(s, "e", s.e + weit(s.text[s.e:], n) if n >= 0 else s.e + n))
+    feld = El(50004, "Selbsttest Feld")
+    muster = at.N(DocumentRange=Stueck_(text, 0, len(text)), GetSelection=lambda: Liste([Stueck_.wahl]))
+    feld.GetPattern = lambda nr: muster if nr == 10014 else None
+    windows(El(50033, kinder=[feld]), fokus=feld)
+    assert uia_text.feld_waehlen("steh auf 🙂\nich ", "steh") == ("steh auf 🙂\nich ", "steh") and (Stueck_.wahl.a, Stueck_.wahl.e) == (15, 19)
+    assert uia_text.feld_waehlen("steh auf 🙂", "\nich") == ("steh auf 🙂", "\nich")
+    davor = Stueck_.wahl
+    assert uia_text.feld_waehlen("steht nicht da ", "steh") != ("steht nicht da ", "steh") and (kann == "findet immer das erste" or Stueck_.wahl is davor)

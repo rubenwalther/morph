@@ -4,7 +4,7 @@
 :root[data-tafel="hell"]{--sk-blatt:#e6eaec;--sk-blatt-kante:#7f898e;--sk-blatt-strich:#5b656a;--sk-feld:rgba(0,0,0,.035)}
 
 /* == Die Karte neben der Figur ============================================================================================== */
-.sk-platz{position:fixed;left:0;top:0;z-index:4;pointer-events:none;transition:transform 240ms var(--weich)} .sk-platz.sk-sofort{transition:none}
+.sk-platz{position:fixed;left:0;top:0;z-index:10;pointer-events:none;transition:transform 240ms var(--weich)} .sk-platz.sk-sofort{transition:none}
 .sk-karte{
   position:relative;box-sizing:border-box;display:flex;flex-direction:column;width:436px;padding:20px 20px 18px;border-radius:18px;
   background:var(--grund-hoch);color:var(--tinte);box-shadow:0 0 0 1.75px var(--gelb),var(--schatten);font:400 14px/20px var(--sans);text-align:left;
@@ -82,6 +82,6 @@
 .sk-pille button{flex:none;display:flex;align-items:center;gap:7px;min-height:36px;margin-left:6px;padding:8px 13px;border-radius:11px;background:var(--taste);font:500 14px/20px var(--sans)} .sk-pille button:is(:hover,.sk-drauf){filter:brightness(1.1)} .sk-pille button svg.sk-i{width:17px;height:17px} .sk-pille button[aria-disabled="true"]{color:var(--matt);cursor:default}
 
 /* == In der Luft ============================================================================================================= */
-.sk-luft{position:fixed;inset:0;z-index:5;overflow:hidden;pointer-events:none} .sk-flug{position:absolute;left:0;top:0;will-change:transform,opacity}
+.sk-luft{position:fixed;inset:0;z-index:11;overflow:hidden;pointer-events:none} .sk-flug{position:absolute;left:0;top:0;will-change:transform,opacity}
 
 @media (prefers-reduced-motion:reduce){.sk-platz,.sk-karte svg.sk-i{transition:none!important} .sk-karte{scale:1;transition:opacity 160ms linear,visibility 0s linear 160ms} .sk-pille,.sk-pille:is(.sk-rechts,.sk-oben,.sk-unten){translate:0 0;transition:opacity 160ms linear,visibility 0s linear 160ms} :is(.sk-karte,.sk-pille).sk-da{transition:opacity 160ms linear,visibility 0s} .sk-knoepfe button:active{scale:1}}

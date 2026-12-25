@@ -248,13 +248,16 @@ def test_ein_gesperrtes_fenster_nennt_er_nicht_und_liest_nichts_darin():
     assert "gesperrtes Fenster" in text and "PostFinance" not in text and welt.geklickt() == ["Weiter"]
 
 
-def test_der_nutzer_nimmt_mitten_in_der_folge_die_maus():
+def test_der_nutzer_nimmt_mitten_in_der_folge_die_maus(monkeypatch):
+    """Er lässt los und wartet; Claude erfährt, welche Schritte schon getan sind, und der Auftrag geht weiter."""
+    from dirigent import werkzeuge as wz
+    for name, s in (("MAUS_RUHE_S", 0.1), ("MAUS_WARTE_S", 0.3)):
+        monkeypatch.setattr(wz, name, s)
     welt = Welt(("button", "Weiter"), ("button", "Fertig"))
     w = bau(welt)
-    welt.bei["Weiter"] = lambda: setattr(welt, "uebernommen", lambda: True)
-    with pytest.raises(Gestoppt, match="Maus"):
-        w.runde([at.ruf("folge", schritte=[k("Weiter"), k("Fertig")])])
-    assert welt.geklickt() == ["Weiter"] and w.gerade.satz() == ""
+    welt.bei["Weiter"] = lambda: setattr(welt, "bewegt_vor", lambda: 0.0)
+    e = w.runde([at.ruf("folge", schritte=[k("Weiter"), k("Fertig")])])[0]
+    assert welt.geklickt() == ["Weiter"] and "Schon erledigt, nicht wiederholen" in e["content"][0]["text"] and "arbeitet gerade selbst" in e["content"][0]["text"] and not w.stopp.is_set()
 
 
 def test_stopp_zwischen_zwei_schritten():
@@ -597,7 +600,8 @@ def test_enter_kommt_erst_wenn_der_ganze_befehl_dasteht():
     assert mach(w, b("git status"), b("git log")).startswith("OK") and welt.gelaufen == ["git status", "git log"] and not w.freigabe.fragen
 
 
-def test_auch_einzeln_getippt_und_enter_wartet_auf_das_getippte():
+def test_auch_einzeln_getippt_und_enter_wartet_auf_das_getippte(monkeypatch):
+    monkeypatch.setattr("dirigent.gitordner.startet_mehr", lambda ordner, shell="": False)  # den Ordner im Prompt gibt es hier nicht
     welt = Langsam({"git status": ("clean", 1)})
     welt.ERSTES_S = 0.6
     w = im_terminal(welt, "Führ git status aus")
@@ -780,3 +784,23 @@ def test_steht_es_da_liest_er_nichts_anderes():
 def test_ob_eine_meldung_dasselbe_heisst(gesucht, da, gleich, daneben):
     from dirigent.sinn import gescheitert, gleichbedeutend
     assert gleichbedeutend(gesucht, da) is gleich and gescheitert(gesucht, da) is daneben
+
+
+def test_nach_einem_buendel_schalter_steht_im_ergebnis_wie_sie_jetzt_stehen():
+    """24.12.: Claude las die Schalter nach dem Bündel noch zwei-, dreimal nach."""
+    from dataclasses import replace
+    welt = Welt(("checkbox", "Töne"), ("button", "Banner"), ("button", "Übernehmen"), ("menuitem", "Datei"))
+    an = {"Töne": True, "Banner": False}
+    welt.bei = {n: lambda n=n: an.update({n: not an[n]}) for n in an}
+    welt.gelesen = []
+
+    def knopf_bei(x, y):
+        e = next(e for e in welt.elem.values() if (e.x, e.y) == (x, y))
+        welt.gelesen.append(e.name)
+        return replace(e, schalter=an.get(e.name))
+    welt.knopf_bei = knopf_bei
+    text = mach(bau(welt), k("Töne"), k("Banner"), k("Datei"), k("Übernehmen"))
+    assert text.startswith("OK, alle 4 Schritte erledigt. So steht es jetzt laut Windows: «Töne» aus, «Banner» an. Ein Blick") and welt.gelesen == ["Töne", "Banner", "Übernehmen"]
+    welt.nimm_weg("Übernehmen")
+    del welt.knopf_bei
+    assert "So steht es" not in mach(bau(welt), k("Töne"), k("Datei"))

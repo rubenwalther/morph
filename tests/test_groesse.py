@@ -13,7 +13,7 @@ from test_alltag import bau, sagen  # noqa: E402,F401
 
 @pytest.mark.parametrize("satz, teile", [
     ("Mach dich grösser", ("figur", "groesser")), ("Mach dich bitte etwas kleiner", ("figur", "kleiner")), ("Mach dich riesig", ("figur", "1.5")), ("Mach dich wieder normal gross", ("figur", "1.0")),
-    ("Kannst du dich etwas größer machen?", ("figur", "groesser")), ("Du bist mir zu klein", ("figur", "groesser")), ("Du bist zu gross", ("figur", "kleiner")), ("Mach dich klein", ("figur", "0.8")),
+    ("Kannst du dich etwas größer machen?", ("figur", "groesser")), ("Du bist mir zu klein", ("figur", "groesser")), ("Du bist zu gross", ("figur", "kleiner")), ("Mach deine Figur klein", ("figur", "0.8")),
     ("Make yourself bigger", ("figur", "groesser")), ("Make yourself a bit smaller", ("figur", "kleiner")), ("You're too small", ("figur", "groesser")), ("Make yourself huge", ("figur", "1.5")),
     ("Grössere Schrift", ("schrift", "groesser")), ("Kleinere Schrift bitte", ("schrift", "kleiner")), ("Sehr grosse Schrift", ("schrift", "1.3")), ("Normale Schrift", ("schrift", "1.0")), ("Mach deine Schrift grösser", ("schrift", "groesser")),
     ("Bigger text", ("schrift", "groesser")), ("Larger font please", ("schrift", "groesser")), ("Smaller text", ("schrift", "kleiner")), ("Make your text bigger", ("schrift", "groesser")), ("Large text", ("schrift", "1.15"))])

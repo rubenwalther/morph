@@ -234,7 +234,7 @@ def test_der_bericht_zeigt_ohne_fenster_was_herauskam(spiele, monkeypatch):
 
 # -- Ein Hauptprogramm von früher --------------------------------------------------------------------------------------------------------------------------------------
 def test_eine_fassung_von_frueher_bekommt_keine_nachricht_als_satz(spiele):
-    """Zurück zur alten Fassung, und die neue App läuft noch: v9 kennt "[app] stand {}" nicht, hält es für getippt und schickt es samt Bildschirmfoto an Claude."""
+    """Zurück zur alten Fassung, und die neue App läuft noch: 0.9.0 kennt "[app] stand {}" nicht, hält es für getippt und schickt es samt Bildschirmfoto an Claude."""
     def tut(s):
         s.tray.activated.emit(3)
         geladen(s)

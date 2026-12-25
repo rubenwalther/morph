@@ -27,6 +27,8 @@ class Welt:
         self.faeden.add(threading.current_thread().name)
         return next((h for h in self.oben if h in self.f and not self.f[h].klein and self.f[h].rahmen[0] <= x < self.f[h].rahmen[2] and self.f[h].rahmen[1] <= y < self.f[h].rahmen[3]), None)
     def stand(self, h): return self.f.get(h)
+    ort = (5, 5)
+    def zeiger(self): return self.ort
     def vorn(self): return self.oben[0]
     def vorn_kennung(self):
         h = next(h for h in self.oben if h in self.f)
@@ -489,3 +491,80 @@ def test_nach_dem_notstopp_kommt_keine_marke_mehr():
     with pytest.raises(Exception, match="Notstopp"):
         w._marken_setzen([KREIS], [KREIS], 60, False)
     assert not w.marken._marken
+
+
+# -- eine Stelle, von der er redet (zeigen.py) ------------------------------------------------------------------------------------------------------
+LUPE = {**KREIS, "form": "unterstrich", "y": 240, "lupe": {"bild": "data:image/png;base64,", "ort": [250, 300, 850, 400]}}
+
+
+def gezeigt(element=None, formen=(LUPE,), **zeiten):
+    m, w, post, ids, weiter = bau(element, formen)
+    m.zeigt(ids)
+    if zeiten:
+        m.lass(ids, **zeiten)
+    return m, w, post, ids, weiter
+
+
+def test_das_bild_geht_zuerst_die_marke_spaeter_und_beide_sagen_es_der_buehne():
+    m, w, post, (i,), weiter = gezeigt(lupe_s=5, marke_s=20)
+    weiter(4)
+    assert post == [] and m.form(i)["lupe"]
+    weiter(2)
+    assert post == [{"art": "lupe_weg", "id": i}] and "lupe" not in m.form(i)
+    weiter(15)
+    assert post[1:] == [{"art": "marken_weg", "ids": [i]}] and m.form(i) is None
+
+
+def test_solange_er_redet_hat_es_kein_ende():
+    m, w, post, (i,), weiter = gezeigt()
+    weiter(50)
+    assert post == [] and m.sichtbar(i)
+
+
+@pytest.mark.parametrize("ort", [(350, 225), (600, 350)])
+def test_die_maus_auf_stelle_oder_bild_haelt_beides(ort):
+    m, w, post, (i,), weiter = gezeigt(lupe_s=5, marke_s=20)
+    w.ort = ort
+    for _ in range(40):
+        weiter(1)
+    assert post == [] and m.unter_maus([i])
+    w.ort = (5, 700)
+    weiter(1)
+    weiter(1)
+    assert {"art": "lupe_weg", "id": i} in post and not m.unter_maus([i])
+
+
+def test_die_maus_darf_auch_nach_einem_umzug_des_fensters_drauf_sein():
+    m, w, post, (i,), weiter = gezeigt()
+    w.schieb(100, 50)
+    weiter()
+    w.ort = (940, 440)  # die rechte untere Ecke des Bilds, mitgewandert
+    assert m.unter_maus([i])
+
+
+def test_lag_die_maus_schon_dort_zaehlt_sie_nicht():
+    m, w, post, ids, weiter = bau(None, (LUPE,))
+    w.ort = (350, 225)
+    m.zeigt(ids)
+    assert not m.unter_maus(ids)
+    w.ort = (352, 226)
+    assert m.unter_maus(ids)
+
+
+@pytest.mark.parametrize("element", [None, KNOPF])
+def test_ein_klick_nimmt_alles_ein_rad_zuerst_das_bild(element):
+    m, w, post, (i,), weiter = gezeigt(element)
+    w.tu(klicks=1, klick_ort=(500, 500))
+    weiter()
+    assert {"art": "marken_weg", "ids": [i]} in post
+    m, w, post, (i,), weiter = gezeigt(element)
+    w.tu(rad=1, rad_ort=(500, 500))
+    weiter()
+    assert post[0] == {"art": "lupe_weg", "id": i}
+
+
+def test_eine_stelle_ueber_zwei_zeilen_geht_als_ganzes():
+    m, w, post, (a, b), weiter = gezeigt(None, ({**KREIS, "form": "unterstrich"}, LUPE))
+    c = m.setze([KREIS], 60, bleibt=True)[0]
+    m.nimm([a])
+    assert m.form(b) is None and m.form(c)

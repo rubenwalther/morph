@@ -12,17 +12,21 @@ erkennen, Windows nennt beide verschieden und kürzt ("Mikrofon (Contoso PRO 7 W
 ein Kopfhörer oder Headset (dasselbe Headset). Eine Freisprechanlage, ein Monitor mit Mikrofon oder ein Laptop hat auch eine gemeinsame Kennung, spielt aber ins Zimmer: Das zählt nie. Fehlt eine Angabe,
 heisst es "unbekannt" und gilt wie kein Headset. Gefragt wird je Ausgabegerät, denn ein Programm kann auch über den anderen Lautsprecher spielen. Der Teil mit dem Headset lief NOCH NIE UNTER WINDOWS;
 was er dort findet, sagt "Prüf dich".
+
+Nicht hineinreden: Horcher.laeuft sagt, ob gerade ein Video, ein Anruf oder ein Spiel zu hören ist. Dafür zählt nicht
+ein Klang, sondern wie lange: Ein "Ping" ist nach zwei Sekunden vorbei, ein Video nicht. Muss er trotzdem reden, macht Leiser die anderen Programme so lange leiser.
 """
 from __future__ import annotations
 
 import functools
+import json
 import re
 import threading
 import time
 import traceback
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .pfoertner import ADRESSFELD, glatt
 
@@ -64,6 +68,11 @@ def finde_mikrofon(name: str, geraete: list[Geraet], standard: Geraet | None = N
 
 LAUT = 0.0005  # Pegel (0 bis 1), ab dem etwas zu hören ist
 TAKT_S, LUECKE_S = 0.12, 0.6  # so oft sieht er nach; war eine Lücke länger, weiss er es nicht
+LAEUFT_AB_S, STILLE_S = 2.0, 3.0  # so lange muss ein Programm zu hören sein, bis es kein blosser Klang mehr ist; war es dazwischen so lange still, beginnt das Zählen neu
+NACHLAUF_S, ANRUF_S = 5.0, 30.0  # so lange läuft es noch, wenn es verstummt: Im Video ist eine Pause, im Anruf überlegt jemand
+ZUHOERER = frozenset({"msedgewebview2.exe", "ms-teams_modulehost.exe"})  # öffnen das Mikrofon für ein anderes Programm, auch für einen Anruf. Für welches, sieht man ihnen nicht an
+ANRUFE = frozenset({"discord.exe", "ms-teams.exe", "teams.exe", "msteams.exe", "zoom.exe", "webex.exe", "ciscocollabhost.exe", "skype.exe", "whatsapp.exe", "whatsapp.root.exe", "signal.exe", "telegram.exe", "slack.exe",
+                    "phoneexperiencehost.exe"})
 MUSIKPROGRAMME = frozenset({"spotify.exe", "applemusic.exe", "itunes.exe", "wmplayer.exe", "microsoft.media.player.exe", "music.ui.exe", "foobar2000.exe", "winamp.exe", "musicbee.exe", "aimp.exe",
                             "tidal.exe", "deezer.exe", "amazon music.exe", "cider.exe", "plexamp.exe", "mediamonkey.exe", "sonos.exe"})
 # So heisst die Seite selbst, am Schluss des Titels: "Titel | Spotify", nie "Spotify erklärt - YouTube"
@@ -79,12 +88,25 @@ def ist_musikseite(titel: str) -> bool:
     return bool(teile) and teile[-1] in MUSIKSEITEN
 
 
+# So nennen sich Programme und Seiten für Besprechungen selbst, am Schluss des Titels: "Chat | Microsoft Teams", nie "Die besten Teams der Liga" oder "Kamera mit 10-fach Zoom"
+_BESPRECHUNG = re.compile(r"^(?:(?:microsoft )?teams|zoom|(?:cisco )?webex)(?:[ -](?:meetings?|webinar|workplace))?$|^google meet$")
+
+
+def besprechung(prozess: str, titel: str) -> str:
+    """"raum": Dieses Fenster ist eine Besprechung (Google Meet nennt nur dort zuerst sich und dann den Raum). "offen": ein Programm oder eine Seite dafür, vielleicht ohne Besprechung. "": nichts davon."""
+    teile = [t for t in re.split(r"\s[-\u2013\u2014|\u00b7\u2022]\s", glatt(titel)) if not _BROWSERNAME.match(t)]
+    if len(teile) > 1 and teile[0] == "meet":
+        return "raum"
+    return "offen" if re.match(r"(?:ms-?)?teams|zoom|webex|ciscocollab", prozess.lower()) or teile and _BESPRECHUNG.match(teile[-1]) else ""
+
+
 @dataclass(frozen=True)
 class Seite:
-    """Was Windows über ein Browserfenster sagt. adresse: der Rechner in der Adresszeile, "" heisst unbekannt; tab: der Name des Tabs vorn; andere: die Namen der übrigen."""
+    """Was Windows über ein Browserfenster sagt. adresse: der Rechner in der Adresszeile, "" heisst unbekannt; tab: der Name des Tabs vorn; andere: die Namen der übrigen; weg: was hinter dem Rechner steht, ohne Zusätze."""
     adresse: str = ""
     tab: str = ""
     andere: tuple[str, ...] = ()
+    weg: str = ""
 
 
 def klingt_nach_musik(s: Seite) -> str:
@@ -104,6 +126,18 @@ class _Stand:
         self.proben: list[float] = []
         self.laut: dict[int, float] = {}  # Prozessnummer -> wann zuletzt zu hören
         self.im_headset: dict[int, float] = {}  # dasselbe für Ton, den nur der Nutzer hört, weil er aus dem Headset mit dem Mikrofon kommt
+        self.dauer: dict[int, tuple[float, float]] = {}  # Prozessnummer -> (wie lange schon zu hören, wann zuletzt): nur für laeuft()
+
+    def zaehle(self, laut: set[int], eigene: set[int], jetzt: float, davor: float | None) -> None:
+        """Wie lange klingt jedes Programm schon? Was erst beginnt, während er selbst spricht, zählt noch nicht: Manche Mischpulte (Voicemeeter, Sonar) geben auch seine eigene Stimme wieder."""
+        schritt, spricht = min(jetzt - davor, LUECKE_S) if davor is not None else 0.0, bool(laut & eigene)
+        for pid in laut - eigene - {0}:  # 0: die Klänge von Windows selbst
+            schon, zuletzt = self.dauer.get(pid, (0.0, -1e9))
+            if schon < LAEUFT_AB_S:
+                if spricht:
+                    continue
+                schon = 0.0 if jetzt - zuletzt > STILLE_S else schon + schritt
+            self.dauer[pid] = (schon, jetzt)
 
 
 class Horcher:
@@ -162,7 +196,9 @@ class Horcher:
                         self.fehler = repr(f)[:200]
                         traceback.clear_frames(f.__traceback__)  # darin stecken Zeiger: weg, solange COM in diesem Faden noch gilt
                     else:
+                        eigene = set(self.eigene())
                         with stand.sperre:
+                            stand.zaehle({pid for pid, pegel, *_ in werte if pegel >= LAUT}, eigene, jetzt, stand.proben[-1] if stand.proben else None)
                             stand.proben = [*stand.proben[-600:], jetzt]
                             for pid, pegel, *headset in werte:  # ein drittes Feld sagt, ob der Ton aus dem Headset mit dem Mikrofon kommt
                                 if pegel >= LAUT:
@@ -201,16 +237,82 @@ class Horcher:
         gehoert = self._gehoert(wann)
         return ("unbekannt", "") if gehoert is None else self._was(gehoert[0])
 
+    def laeuft(self) -> tuple[str, str]:
+        """Läuft am PC etwas, in das er nicht hineinreden soll? ("laeuft", Programm), auch in einer kurzen Pause davon; ("vielleicht", Programm): erst seit einem Augenblick zu hören, das kann auch ein Klang
+        sein; sonst ("", ""), auch wenn er es nicht weiss. Dann redet er wie immer."""
+        with self._stand.sperre:
+            dauer = dict(self._stand.dauer)
+        jetzt, vielleicht = self.uhr(), ("", "")
+        for pid, (schon, zuletzt) in sorted(dauer.items(), key=lambda x: -x[1][1]):
+            if jetzt - zuletzt > ANRUF_S:
+                break
+            name = self._name(pid)
+            if name not in ANRUFE and self._musik(name) == "musik":  # In ein Lied darf er reden: Wer immer Musik hört, hörte ihn sonst nie
+                continue
+            if schon >= LAEUFT_AB_S:
+                if jetzt - zuletzt <= (ANRUF_S if name in ANRUFE else NACHLAUF_S):
+                    return "laeuft", name
+            elif jetzt - zuletzt <= LUECKE_S:
+                vielleicht = "vielleicht", name
+        return vielleicht
+
+    def anruf(self, nach: float = ANRUF_S) -> bool:
+        """Redet jemand in einem Anruf-Programm, oder tat er das in den letzten `nach` Sekunden? Anders als laeuft() verdeckt ihn dabei kein Video, das zuletzt klang. Ein kurzer Klang ist noch keiner."""
+        return bool(self.anrufer(nach))
+
+    def anrufer(self, nach: float = ANRUF_S) -> str:
+        """Und in welchem? "": in keinem."""
+        with self._stand.sperre:
+            dauer = dict(self._stand.dauer)
+        jetzt = self.uhr()
+        return next((name for pid, (schon, zuletzt) in dauer.items() if schon >= LAEUFT_AB_S and jetzt - zuletzt <= nach and (name := self._name(pid)) in ANRUFE), "")
+
+    buch = None  # vom Hauptprogramm, nur für "frei" ([ohr] modus): () -> [Nutzung] (unter Windows: windows_mikrofon_buch)
+    dauernd_offen: frozenset = frozenset()  # Programme, die das Mikrofon schon hielten, bevor "frei" begann: Mischpulte tun das immer, das sagt nichts über den Satz
+
+    def mikrofon_merken(self) -> None:
+        """Wer hält das Mikrofon jetzt schon? Als Mischpult gilt nur ein gewöhnliches Programm, das weder Anrufe noch Seiten macht. Was aus dem Store kommt, steht im Buch unter seiner Kennung statt unter seinem
+        Dateinamen ("MSTeams_8wekyb3d8bbwe"): Ob dahinter ein Anruf steckt, weiss er dann nicht, also zählt es immer."""
+        try:
+            self.dauernd_offen = frozenset(n.programm for n in self.buch() if n.bis is None and not n.ich and n.programm.endswith(".exe") and n.programm not in ANRUFE | ZUHOERER and n.programm not in self.browser) if self.buch is not None else frozenset()
+        except Exception as f:
+            self.fehler = repr(f)[:200]
+
+    def mikrofon_andere(self, von: float, bis: float, wanduhr=time.time) -> str:
+        """Das andere Programm, das zwischen von und bis (uhr) das Mikrofon offen hatte: Dann galt das Gesagte wohl ihm. "": keines, oder Windows sagt es nicht."""
+        if self.buch is None:
+            return ""
+        try:
+            schub = wanduhr() - self.uhr()  # Windows schreibt Uhrzeiten auf
+            return next((n.programm for n in self.buch() if not n.ich and n.programm not in self.dauernd_offen and n.von <= bis + schub and (n.bis is None or n.bis >= von + schub)), "")
+        except Exception as f:
+            self.fehler = repr(f)[:200]
+            return ""
+
+    def hatte_mikrofon(self, prozess: str, nach: float, wanduhr=time.time) -> bool | None:
+        """Hat dieses Programm das Mikrofon offen, oder hatte es das in den letzten `nach` Sekunden? Eine Kennung aus dem Store kann jedes sein. None: Darauf ist kein Verlass, denn im Buch steht nicht einmal er selbst als
+        offen, obwohl er gerade zuhört."""
+        try:
+            buch = self.buch() if self.buch is not None else ()
+        except Exception as f:
+            self.fehler = repr(f)[:200]
+            return None
+        if not any(n.ich and n.bis is None for n in buch):
+            return None
+        return any((n.programm in (prozess.lower(), *ZUHOERER) or not n.programm.endswith(".exe")) and (n.bis is None or n.bis >= wanduhr() - nach) for n in buch if not n.ich)
+
+    def _name(self, pid: int) -> str:
+        try:
+            return (self.name_von(pid) or "").lower()
+        except Exception:
+            return ""
+
     def _was(self, laut: dict) -> tuple[str, str]:
         art, wer, eigene = "still", "", set(self.eigene())
         for pid in laut:
             if pid in eigene or pid == 0:  # 0: die Klänge von Windows selbst
                 continue
-            try:
-                name = (self.name_von(pid) or "").lower()
-            except Exception:
-                name = ""
-            if not name:
+            if not (name := self._name(pid)):
                 return "unbekannt", ""
             if (was := self._musik(name)) == "ton":
                 return "ton", name
@@ -237,10 +339,149 @@ class Horcher:
         return next(a for a in ("ton", "titel", "musik") if a in arten)
 
 
+@dataclass(frozen=True)
+class Nutzung:
+    """Ein Programm und wann es das Mikrofon zuletzt öffnete und schloss (Unix-Zeit). bis None: Es ist noch offen. ich: Das ist er selbst."""
+    programm: str
+    von: float
+    bis: float | None = None
+    ich: bool = False
+
+
+def mikrofon_eintrag(name: str, von: int, bis: int) -> Nutzung | None:
+    """Ein Eintrag aus dem Buch von Windows. Die Zeiten sind Zehntelmikrosekunden seit 1601, 0 beim Ende heisst: noch offen. Bei gewöhnlichen Programmen steht der ganze Pfad da, mit # statt Schrägstrich, bei
+    solchen aus dem Store nur die Kennung ("Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe")."""
+    if not von:
+        return None
+    zeit = lambda z: z / 1e7 - 11644473600  # noqa: E731
+    return Nutzung(re.split(r"[#\\/]", name)[-1].lower(), zeit(von), None if not bis or bis < von else zeit(bis))
+
+
+def windows_mikrofon_buch(eigene=()) -> list[Nutzung]:
+    """Was unter "Datenschutz, Mikrofon, zuletzt verwendet" steht: Windows schreibt je Programm auf, wann es das Mikrofon öffnete und schloss. eigene: Pfade, die er selbst ist (Nutzung.ich). Wo und wie es dort steht, ist aus der
+    Erinnerung und NOCH NIE UNTER WINDOWS GELAUFEN; was er findet, sagt "dirigent pruefen mikrofon"."""
+    import winreg
+    ort, aus = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone", []
+    ich = {str(p).lower().replace("\\", "#") for p in eigene}
+    for zweig in (ort, ort + r"\NonPackaged"):
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, zweig) as k:
+                namen = [winreg.EnumKey(k, i) for i in range(winreg.QueryInfoKey(k)[0])]
+        except FileNotFoundError:
+            continue
+        for name in namen:
+            if name == "NonPackaged":
+                continue
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"{zweig}\{name}") as k:
+                    n = mikrofon_eintrag(name, *(int(winreg.QueryValueEx(k, w)[0]) for w in ("LastUsedTimeStart", "LastUsedTimeStop")))
+            except (OSError, TypeError, ValueError):  # ein Programm, das es noch nie benutzte
+                continue
+            aus += [replace(n, ich=name.lower() in ich)] if n is not None else []
+    return aus
+
+
+class Leiser:
+    """Solange er in ein Video hineinreden muss, sind die anderen Programme leiser, danach genau so laut wie vorher. Nur, was gerade etwas abspielt, nie er selbst und nie ein Anruf: Den will man weiter verstehen.
+    Drehte der Nutzer inzwischen selbst daran, bleibt es, wie er es will. Windows merkt sich die Lautstärke je Programm. Damit nach einem Absturz mitten im Satz kein Video leise bleibt, steht in einer Datei,
+    wie laut es war, bis es wieder so ist."""
+    AUF, HALTEN_S = 0.3, 0.8  # so viel bleibt davon; und so lange nach seinem letzten Wort noch, denn vielleicht kommt gleich der nächste Satz
+    STUFEN, STUFE_S = 5, 0.04
+
+    def __init__(self, regler, name_von, eigene=lambda: (), datei=None, melde=lambda fehler: None, uhr=time.monotonic, schlafe=time.sleep):
+        """regler(): ein Kontext, der (lies, setze) gibt (unter Windows: windows_lautstaerken). lies() -> {Kennung: (Prozessnummer, Lautstärke, spielt gerade)}, setze({Kennung: Lautstärke})."""
+        self.regler, self.name_von, self.eigene, self.datei, self.melde, self.uhr, self.schlafe = regler, name_von, eigene, datei, melde, uhr, schlafe
+        self._sperre, self._faden, self._an, self._aus_um = threading.Lock(), None, False, -1e9
+
+    def __call__(self, an: bool) -> None:
+        with self._sperre:
+            if self._an and not an:
+                self._aus_um = self.uhr()
+            self._an = an
+            if an and self._faden is None:
+                self._faden = threading.Thread(target=self._lauf, daemon=True)
+                self._faden.start()
+
+    def heile(self) -> None:
+        """Beim Start: Blieb beim letzten Mal etwas leise?"""
+        if self.datei is not None and self.datei.exists():
+            threading.Thread(target=self._heile, daemon=True).start()
+
+    def _heile(self) -> None:
+        try:
+            with self.regler() as (lies, setze):
+                self._nachholen(lies, setze)
+        except Exception as f:
+            self.melde(repr(f)[:200])
+
+    def _nachholen(self, lies, setze) -> None:
+        offen, jetzt = self._offen(), lies()
+        for alt, (vorher, gesenkt) in list(offen.items()):  # die Nummer des Prozesses am Ende der Kennung ist nach einem Neustart des Programms eine andere
+            if treffer := [k for k in jetzt if k == alt or "|" in alt and k.rpartition("|")[0] == alt.rpartition("|")[0]]:
+                setze({k: vorher for k in treffer if abs(jetzt[k][1] - gesenkt) < 0.02})
+                del offen[alt]
+        self._merke(offen)
+
+    def _offen(self) -> dict:
+        try:
+            return {k: (float(v[0]), float(v[1])) for k, v in json.loads(self.datei.read_text(encoding="utf-8")).items()}
+        except (AttributeError, OSError, ValueError, TypeError, IndexError):
+            return {}
+
+    def _merke(self, offen: dict) -> None:
+        if self.datei is None:
+            return
+        try:
+            self.datei.write_text(json.dumps(offen), encoding="utf-8") if offen else self.datei.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def _lauf(self) -> None:
+        try:
+            with self.regler() as (lies, setze):
+                while self._einmal(lies, setze):
+                    pass
+        except Exception as f:  # dann bleibt eben alles, wie es ist
+            self.melde(repr(f)[:200])
+            with self._sperre:
+                self._faden, self._an = None, False
+
+    def _einmal(self, lies, setze) -> bool:
+        """Senken, warten, wieder lauter. True: Inzwischen redet er schon wieder."""
+        if self._offen():
+            self._nachholen(lies, setze)
+        eigene, davor = set(self.eigene()), {}
+        for kennung, (pid, wert, spielt) in lies().items():
+            if spielt and wert > 0.02 and pid and pid not in eigene and (self.name_von(pid) or "").lower() not in ANRUFE:
+                davor[kennung] = wert
+        tief = {k: w * self.AUF for k, w in davor.items()}
+        if davor:
+            self._merke({**self._offen(), **{k: (w, tief[k]) for k, w in davor.items()}})  # vor dem ersten Griff
+        try:
+            self._gleite(setze, davor, tief)
+            while self._an or self.uhr() - self._aus_um < self.HALTEN_S:
+                self.schlafe(0.05)
+        finally:
+            jetzt = lies() if davor else {}
+            zurueck = {k: w for k, w in davor.items() if k in jetzt and abs(jetzt[k][1] - tief[k]) < 0.02}
+            self._gleite(setze, {k: tief[k] for k in zurueck}, zurueck)
+            if davor:
+                self._merke({k: v for k, v in self._offen().items() if k not in davor})
+        with self._sperre:
+            if not self._an:
+                self._faden = None
+            return self._an
+
+    def _gleite(self, setze, von: dict, bis: dict) -> None:
+        for i in range(1, self.STUFEN + 1) if bis else ():
+            setze({k: von[k] + (bis[k] - von[k]) * i / self.STUFEN for k in bis})
+            self.schlafe(self.STUFE_S)
+
+
 def windows_seite(fenster, sekunden: float = 0.5) -> Seite:
     """Adresszeile und Tabs dieses Browserfensters, aus der Leiste oben und nie aus der Seite selbst: Was dort steht, bestimmt nicht die Seite. Reicht die Zeit nicht, bleibt es unbekannt."""
     from .uia import _auto, _typ
-    auto, ende, adresse, tab, andere = _auto(), time.monotonic() + sekunden, "", "", []
+    auto, ende, adresse, weg, tab, andere = _auto(), time.monotonic() + sekunden, "", "", "", []
     reihe = [auto.ControlFromHandle(fenster.hwnd)]
     while reihe:
         if time.monotonic() > ende:
@@ -256,11 +497,11 @@ def windows_seite(fenster, sekunden: float = 0.5) -> Seite:
                 andere.append(name)
             continue
         if typ in ("edit", "combobox") and ADRESSFELD.search(glatt(name)):
-            m = re.match(r"(?:https?://)?([\w.-]+)(?:[:/?#]|$)", str(c.GetValuePattern().Value or "").strip().lower())
-            adresse = m[1].removeprefix("www.").rstrip(".") if m else ""
+            m = re.match(r"(?:https?://)?([\w.-]+)(?![^:/?#])(?::\d*)?([^?#]*)", str(c.GetValuePattern().Value or "").strip().lower())
+            adresse, weg = (m[1].removeprefix("www.").rstrip("."), m[2]) if m else ("", "")
             continue
         reihe += c.GetChildren()
-    return Seite(adresse, tab, tuple(andere)) if tab else Seite()  # ohne Tabs (eine Webseite als eigenes Programm, eine andere Fassung des Browsers) ist nichts sicher
+    return Seite(adresse, tab, tuple(andere), weg) if tab else Seite()  # ohne Tabs (eine Webseite als eigenes Programm, eine andere Fassung des Browsers) ist nichts sicher
 
 
 @functools.cache
@@ -284,6 +525,10 @@ def _schnittstellen():
     class Pegel(IUnknown):  # IAudioMeterInformation
         _iid_ = GUID("{C02216F6-8C67-4B5B-9D00-D008E73E0064}")
         _methods_ = [COMMETHOD([], HRESULT, "GetPeakValue", (["out"], POINTER(c_float), "pegel"))]
+
+    class Lautstaerke(IUnknown):  # ISimpleAudioVolume
+        _iid_ = GUID("{87CE5498-68D6-44E5-9215-6DA47EF883D8}")
+        _methods_ = [COMMETHOD([], HRESULT, "SetMasterVolume", (["in"], c_float, "wert"), (["in"], C.c_void_p, "wer")), COMMETHOD([], HRESULT, "GetMasterVolume", (["out"], POINTER(c_float), "wert"))]
 
     class Liste(IUnknown):  # IAudioSessionEnumerator
         _iid_ = GUID("{E2F5BB11-0570-40CA-ACDD-3AA01277DEE8}")
@@ -310,7 +555,7 @@ def _schnittstellen():
         _iid_ = GUID("{A95664D2-9614-4F35-A746-DE8DB63617E6}")
         _methods_ = [COMMETHOD([], HRESULT, "EnumAudioEndpoints", (["in"], c_int, "richtung"), (["in"], DWORD, "stand"), (["out"], POINTER(POINTER(Geraete)), "g")),
                      COMMETHOD([], HRESULT, "GetDefaultAudioEndpoint", (["in"], c_int, "richtung"), (["in"], c_int, "rolle"), (["out"], POINTER(POINTER(Geraet)), "g"))]
-    return Sammler, Verwalter, Regler, Pegel
+    return Sammler, Verwalter, Regler, Pegel, Lautstaerke
 
 
 # Was Windows über ein Gerät weiss: PKEY_Device_FriendlyName, PKEY_Device_ContainerId, PKEY_AudioEndpoint_FormFactor
@@ -407,7 +652,7 @@ def windows_sitzungen(mikrofon=None):
     import ctypes as C
 
     import comtypes
-    _, Verwalter, Regler, Pegel = _schnittstellen()
+    _, Verwalter, Regler, Pegel, _ = _schnittstellen()
     headset = _Headset(mikrofon) if mikrofon is not None else None
     with _sammler() as halter:
         def lies() -> list[tuple]:
@@ -424,5 +669,35 @@ def windows_sitzungen(mikrofon=None):
             return aus
         try:
             yield lies
+        finally:
+            halter.clear()
+
+
+@contextmanager
+def windows_lautstaerken():
+    """Für Leiser: (lies, setze) über alle Audiositzungen. Zeiger hält er dazwischen keine: Endet ein Programm, während er redet, fehlt beim nächsten Mal einfach sein Eintrag. NOCH NIE UNTER WINDOWS GELAUFEN."""
+    import ctypes as C
+
+    import comtypes
+    _, Verwalter, Regler, _, Lautstaerke = _schnittstellen()
+    with _sammler() as halter:
+        def alle():
+            geraete = halter[0].EnumAudioEndpoints(0, 1)
+            for i in range(geraete.GetCount()):
+                liste = geraete.Item(i).Activate(C.byref(Verwalter._iid_), comtypes.CLSCTX_ALL, None).QueryInterface(Verwalter).GetSessionEnumerator()
+                for j in range(liste.GetCount()):
+                    s = liste.GetSession(j)
+                    r = s.QueryInterface(Regler)
+                    yield r.GetSessionInstanceIdentifier() or "", r, s.QueryInterface(Lautstaerke)
+
+        def lies() -> dict[str, tuple[int, float, bool]]:
+            return {kennung: (int(r.GetProcessId()), float(v.GetMasterVolume()), r.GetState() == 1) for kennung, r, v in alle() if kennung}  # 1: AudioSessionStateActive
+
+        def setze(werte: dict[str, float]) -> None:
+            for kennung, _, v in alle() if werte else ():
+                if kennung in werte:
+                    v.SetMasterVolume(min(max(werte[kennung], 0.0), 1.0), None)
+        try:
+            yield lies, setze
         finally:
             halter.clear()

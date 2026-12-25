@@ -1,6 +1,6 @@
 """Entwurf zeigen und auf das Ja des Nutzers warten, gesprochen bei gehaltener Sprechtaste.
 
-Es genügt "Ja", "Okay" oder "Mach", und dann geht es sofort los (`leicht`, seit v9). Wo der Nutzer vielleicht nicht zusieht oder jemand anderes mitredet
+Es genügt "Ja", "Okay" oder "Mach", und dann geht es sofort los (`leicht`, seit 0.9.0). Wo der Nutzer vielleicht nicht zusieht oder jemand anderes mitredet
 ("Hör immer zu", lange Aufträge, verbundene Chats, Helfer, Vorgemerktes, Abläufe mit einem Ja), braucht es wie früher "abschicken", und danach bleiben
 einige Sekunden zum Abbrechen. Was ohne Taste gesagt wird, gibt nie etwas frei: so kann weder ein Video noch die eigene Stimme etwas auslösen.
 Anhalten kann es immer. Bei "Karten: Nur bei Wichtigem" genügt an jeder Karte im eigenen Auftrag ein gesprochenes "Ja" (`stimme`): Ob es sicher vom Nutzer kommt, prüft das Hauptprogramm
@@ -86,6 +86,7 @@ class Freigabe:
     hinaus = True  # geht mit dieser Karte vielleicht etwas nach aussen? Dann genügt es nicht, dass ein Browser nur dem Titel nach Musik spielt (ton.py)
     _alter_druck = False  # hielt er die Sprechtaste schon, bevor diese Karte kam? Was er dabei sagt, gilt etwas anderem
     stimme = False  # genügt an dieser Karte ein gesprochenes "Ja" ohne Taste und ohne seinen Namen ("Karten: Nur bei Wichtigem")? Ob es gilt, entscheidet das Hauptprogramm
+    name_genuegt = staticmethod(lambda: False)  # vom Hauptprogramm: Kam der Auftrag ohne seinen Namen, und zählt an der Karte darum sein Name mit einem klaren Wort ("Morph, abschicken")?
     unwichtig = False  # wäre diese Karte bei "Karten: Nur bei Wichtigem" nicht gekommen? Dann hat sie einen dritten Knopf "Nicht mehr fragen"
     _leicht = False  # genügt an dieser Karte "Ja", und geht es danach sofort los?
     seit = -1e9  # seit wann die Karte wartet oder zählt: Ein "abschicken" von davor galt einer anderen
@@ -124,7 +125,7 @@ class Freigabe:
 
     def _leeren(self) -> None:
         self.seit = time.monotonic()  # vor allem anderen: Sonst gälte ein Satz von eben noch der Karte davor und gäbe diese frei
-        self.brief, self.gleich = None, False
+        self.brief, self.gleich, self._nimmt_das_aus = None, False, False  # _nimmt_das_aus: "Ja zu allem, nur das nicht" ist ein Nein zu dieser Karte und gilt doch für den Rest
         self.wunsch, self.selber, self.gewartet, self._trotzdem, self._alter_druck = "", False, False, False, False
         while True:  # ein altes "abschicken" oder "nein" darf nie für die neue Karte gelten
             try:
@@ -192,6 +193,8 @@ class Freigabe:
         satz = kartensatz(aktion)
         hinweis = "karte.angehalten" if angehalten else "karte.hinweis_stimme" if self.stimme else "karte.hinweis_leicht" if self._leicht else "karte.hinweis"
         mit_namen = " " + T("karte.hinweis_name", weck=self.weckname()) if self.geht_ohne_taste and self.weckname is not None and not angehalten and not self.stimme else ""
+        if self.weckname is not None and self.name_genuegt() is True:
+            mit_namen = " " + T("karte.hinweis_mit_namen", weck=self.weckname())
         karte = {"art": "karte", "rest": T("karte.rest"), "aktion": satz, "ziel": ziel, "inhalt": inhalt,
                  "hinweis": (h := T(hinweis, taste=kurzname))[:1].upper() + h[1:] + mit_namen, "fest": feste_schrift(aktion, ziel),
                  "tasten": [kurzname.removeprefix("the "), *TASTENWORTE], **({"unwichtig": True} if self.unwichtig else {}), **self._dazu(kurzname)}
@@ -212,6 +215,7 @@ class Freigabe:
             if schreibt:
                 tipp.vergiss()
             if esc and not esc_vorher and not schreibt:
+                self.selber = False  # auch ein "Mach selber" von eben an dieser Karte
                 self.protokoll.schreibe("freigabe_antwort", wort="nein", taste="escape")
                 self.mund.sage(T("karte.verworfen"))
                 return False
@@ -248,6 +252,7 @@ class Freigabe:
             davor, wort = self.brief, self._antwort_wort(text, mit_taste, f"{was} {inhalt}" if HANDGRIFF.search(was) else was)
             self.protokoll.schreibe("freigabe_antwort", wort=wort or "anderes", taste=mit_taste, gehoert=text[:30] if len(text) <= 30 else "(lang)")
             if wort == "nein":
+                self.selber = False
                 return False
             if wort == "ja" and mit_taste:
                 return self._nach_dem_ja(aktion, ziel, inhalt)
@@ -283,7 +288,7 @@ class Freigabe:
                 return "fast"
             self._merke(brief)
             if (wort := deckt(brief)) == "nein":
-                self.wunsch = text.strip()
+                self.wunsch, self._nimmt_das_aus = text.strip(), True
             return wort
         self.selber = self.selber or selber in MEINT
         if wort in ("ja", "warte"):
@@ -315,12 +320,14 @@ class Freigabe:
 
     def _nein_gesagt(self) -> bool:
         """Hat er in der Bedenkzeit "nein" oder "warte" gesagt oder getippt, auch mitten im Satz, oder etwas gefragt ("Passt das?")? Auch ohne Taste,
-        es macht nur sicherer."""
-        try:
-            text = self.saetze.get_nowait()[0]
-            return bremst(text) or fragt(text) or self.sammlung is not None and (text.startswith(KLICK) or self.sammlung.nimm_aus(text) is not None)  # "Ja. Ausser die PDFs."
-        except queue.Empty:
-            return False
+        es macht nur sicherer. Es zählt jeder Satz, der schon da ist: Vor seinem "Nein" steht vielleicht einer aus dem Fernseher."""
+        while True:
+            try:
+                text = self.saetze.get_nowait()[0]
+            except queue.Empty:
+                return False
+            if bremst(text) or fragt(text) or self.sammlung is not None and (text.startswith(KLICK) or self.sammlung.nimm_aus(text) is not None):  # "Ja. Ausser die PDFs."
+                return True
 
     def _nach_dem_ja(self, aktion: str, ziel: str, inhalt: str) -> bool:
         """Sein Ja an einer leichten Karte gilt sofort. Nur was er in diesem Augenblick noch dagegen sagte oder drückte, geht vor."""
@@ -330,9 +337,14 @@ class Freigabe:
         if not self._leicht:
             return self._bedenkzeit(aktion, ziel, inhalt)
         if self.stopp.is_set() or self.esc() or self._nein_gesagt():
-            self.mund.sage(T("karte.abgebrochen"))
-            return False
+            return self._zurueckgenommen()
         return True
+
+    def _zurueckgenommen(self) -> bool:
+        """Er sagte Ja und nahm es gleich zurück: Dann gilt auch nicht mehr, was er mit dem Ja erlaubte ("Mach selber", "Ja zu allem")."""
+        self.selber, self.brief = False, None
+        self.mund.sage(T("karte.abgebrochen"))
+        return False
 
     def _bedenkzeit(self, aktion: str, ziel: str, inhalt: str, gehoert: str = "") -> bool:
         """gehoert: "Ja, ausser die PDFs". Dann steht kurz da, was übrig bleibt, auch wo ein blosses Ja sofort gälte."""
@@ -349,18 +361,17 @@ class Freigabe:
             self._noch_am_reden()
             gedrueckt = self.taste()
             if self.stopp.is_set() or self.esc() or (losgelassen and gedrueckt) or self._nein_gesagt():
-                self.mund.sage(T("karte.abgebrochen"))
-                return False
+                return self._zurueckgenommen()
             losgelassen = losgelassen or not gedrueckt
             time.sleep(0.03)
-        return True
+        return not self._nein_gesagt() or self._zurueckgenommen()  # was eben noch ankam
 
     # -- Countdown (wann: Werkzeuge._wie_fragen) --------------------------------------------------------------------------
     def countdown(self, aktion: str, ziel: str, inhalt: str, uebernommen=lambda: False, sekunden: float | None = None, leicht: bool = False, ohne_taste: bool | str = False, ansage: str = "",
                   stimme: bool = False, unwichtig: bool = False) -> bool:
         """Kein Warten auf ein Ja: Die Karte sagt, was gleich geschieht, mit ablaufendem Balken, danach True.
-        Abbruch (False): Notstopp, Escape, gesprochenes oder getipptes "nein", "verwerfen" oder "stopp", oder der Nutzer nimmt die Maus. Jeder andere Satz,
-        der nicht "mach weiter" heisst, macht daraus eine wartende Karte. Die Sprechtaste (auch schon gehalten) bricht ab; mit `leicht` hält sie nur an:
+        Abbruch (False): Notstopp, Escape, gesprochenes oder getipptes "nein", "verwerfen" oder "stopp". Nimmt der Nutzer die Maus, und bei jedem anderen Satz,
+        der nicht "mach weiter" heisst, wird daraus eine wartende Karte. Die Sprechtaste (auch schon gehalten) bricht ab; mit `leicht` hält sie nur an:
         Dann zählt, was er sagt, "Ja" oder "Nein, ...". Gesprochen wird dabei nichts, und er beginnt erst, wenn die eigene Stimme schweigt: Solange
         sie läuft, würde ein "nein" ohne Taste überhört. `sekunden`: nur für diese Karte (selbst verlangt und Helfer des Schwarms: 1 s), 1 bis 10.
         `ansage`: ein kurzer Satz davor, an wen es geht; erst danach zählt sie."""
@@ -378,22 +389,28 @@ class Freigabe:
                 self.grund = "stopp"
                 return False
             s = self.countdown_s if sekunden is None else min(max(float(sekunden), 1.0), 10.0)
+            self.zaehlt = True  # schon jetzt: Ruft er in die Ansage hinein "Nein", gilt das ihr
             if ansage:
                 self.mund.sage(ansage)
-            self._schweigt(uebernommen)
+            grund = self._schweigt(uebernommen)
             self._altes_ja_weg()
-            self.zaehlt, self.seit, self._alter_druck = True, time.monotonic(), self.taste()
-            ja = self._countdown(aktion, ziel, inhalt, uebernommen, s)
+            self.seit, self._alter_druck = time.monotonic(), self.taste()
+            ja = self._countdown(aktion, ziel, inhalt, uebernommen, s, grund)
+            if not ja and not self._nimmt_das_aus:  # "Ja zu allem", und dann an derselben Karte "Nein, stopp" oder Escape: Er nahm es zurück
+                self.selber, self.brief = False, None
             self.grund = "" if ja else "stopp" if self.stopp.is_set() else self.grund
             return ja
         finally:
             self.offen = self.zaehlt = self.stimme = self.unwichtig = False
             self.buehne.sende({"art": "karte_weg"})
 
-    def _schweigt(self, uebernommen) -> None:
-        """Wartet, bis die eigene Stimme fertig ist: Über sie hinweg überhörte er ein "Nein", erst danach zählt er."""
-        while self._spricht_selbst() and not self._abbruch(uebernommen):
+    def _schweigt(self, uebernommen) -> str:
+        """Wartet, bis die eigene Stimme fertig ist: Über sie hinweg überhörte er ein "Nein", erst danach zählt er. Griff er dabei ein, sagt es, womit: Tippte er nur kurz, ist die Taste gleich wieder oben."""
+        while self._spricht_selbst():
+            if grund := self._abbruch(uebernommen):
+                return grund
             time.sleep(0.03)
+        return ""
 
     def _altes_ja_weg(self) -> None:
         """Bis hierher war die Karte nicht zu sehen: Ein "Okay" von eben galt ihr nicht. Alles andere bleibt, ein "Nein" hält an."""
@@ -435,15 +452,18 @@ class Freigabe:
             return "maus"
         return ""
 
-    def _countdown(self, aktion: str, ziel: str, inhalt: str, uebernommen, s: float) -> bool:
+    def _countdown(self, aktion: str, ziel: str, inhalt: str, uebernommen, s: float, eben: str = "") -> bool:
+        """eben: womit er schon in die Ansage davor eingriff (_schweigt)."""
         print(T("kon.karte_countdown", s=f"{s:g}", aktion=aktion), flush=True)  # die App zeigt dann Bernstein
         self.buehne.sende({"art": "karte", "rest": T("karte.rest"), "aktion": kartensatz(aktion, gleich=True), "ziel": ziel,
                            "inhalt": inhalt, "hinweis": T("karte.countdown_hinweis"), "sekunden": s,
                            "fest": feste_schrift(aktion, ziel), "tasten": [*TASTENWORTE], **({"unwichtig": True} if self.unwichtig else {})})
         ende, gezeigt, self._redete = time.monotonic() + s, False, -1e9
         while True:
-            grund = self._abbruch(uebernommen)  # zuerst prüfen, dann erst auf die Uhr sehen: der letzte Blick zählt
+            grund = eben or self._abbruch(uebernommen)  # zuerst prüfen, dann erst auf die Uhr sehen: der letzte Blick zählt
             if grund == "sprechtaste" and self._leicht:
+                return self._doch_warten(aktion, ziel, inhalt, grund)
+            if grund == "maus":  # kein Nein und kein Stopp: Sie zählt nicht weiter herunter, sondern wartet auf sein Wort. Von selbst geht dann nichts mehr hinaus
                 return self._doch_warten(aktion, ziel, inhalt, grund)
             if grund:
                 self.protokoll.schreibe("freigabe_antwort", wort="abgebrochen", taste=grund)
@@ -453,8 +473,7 @@ class Freigabe:
             if self.taub() or self._karte_fehlt():  # das Mikrofon ist weg oder wird neu geöffnet: Ein "Nein" käme nie an. Oder die Anzeige startet eben neu: Niemand sieht, was gleich geschieht
                 return self._doch_warten(aktion, ziel, inhalt, False)
             if self._spricht_selbst():  # eine Ansage mitten hinein (Schwarm): danach von vorn
-                self._schweigt(uebernommen)
-                return self._countdown(aktion, ziel, inhalt, uebernommen, s)
+                return self._countdown(aktion, ziel, inhalt, uebernommen, s, self._schweigt(uebernommen))
             if time.monotonic() >= ende:
                 if not self._noch_am_reden() and self.saetze.empty():
                     break
@@ -470,7 +489,7 @@ class Freigabe:
                 text, mit_taste, _ = self.saetze.get(timeout=0.03)
             except queue.Empty:
                 continue
-            if self.gleich:  # "Nicht mehr fragen" angeklickt: Er will nicht auch noch zusehen, wie sie abläuft
+            if self.gleich and not bremst(text):  # "Nicht mehr fragen" angeklickt: Er will nicht auch noch zusehen, wie sie abläuft
                 self.protokoll.schreibe("freigabe_antwort", wort="ja", taste="klick")
                 return True
             if mit_taste and self.stimme and (ja_leicht(text) or freigabe_wort(text) == "ja"):  # "Ja", während sie zählt: Worauf sollte er noch warten?
@@ -482,7 +501,7 @@ class Freigabe:
                 self._merke(brief)
                 if deckt(brief) != "nein":
                     continue
-                self.wunsch = text.strip()
+                self.wunsch, self._nimmt_das_aus = text.strip(), True
                 self.protokoll.schreibe("freigabe_antwort", wort="abgebrochen", taste=True)
                 self.mund.sage(T("karte.abgebrochen"))
                 return False

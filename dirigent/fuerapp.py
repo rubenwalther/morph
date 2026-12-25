@@ -61,6 +61,7 @@ class FuerApp:
             if self._gefragt and self.uhr() > self._naechster_stand:
                 self._naechster_stand = self.uhr() + STAND_S
                 self.stand()
+                self.wuensche()
         except Exception as e:  # noqa: BLE001  an derselben Schleife hängt der Notstopp: Eine Anzeige hält sie nie auf
             if not self._gestolpert:
                 self._gestolpert = True
@@ -85,7 +86,7 @@ class FuerApp:
         return aus
 
     def mikrofon(self) -> str:
-        """name, taste, immer, aus oder fehlt."""
+        """name, frei, taste, immer, aus oder fehlt."""
         d, o = self.d, getattr(self.d, "ohr", None)
         if o is None and not d.figur.laedt or o is not None and getattr(o, "taub", lambda: False)():
             return "fehlt"
@@ -143,6 +144,16 @@ class FuerApp:
         b = self.d.kostenbuch
         return {"heute": round(b.tag(), 4), "monat": round(b.monat(), 4)}
 
+    def wuensche(self) -> None:
+        """Die Wunschliste (umstellen.py), leer, solange das Experiment aus ist."""
+        um = getattr(self.d, "umstellen", None)
+        self._zeige("wuensche", {"eintraege": um.fuer_app() if um is not None else []})
+
+    def _tu_wunsch_weg(self, n: dict) -> None:
+        if (um := getattr(self.d, "umstellen", None)) is not None:
+            um.wuensche.weg(str(n.get("text") or ""))
+            self.wuensche()
+
     # -- die Einstellungen ----------------------------------------------------------------------------------------------------------------------------------
     def werte(self) -> dict:
         """Was gerade gilt, mit unseren Kennungen. stimme: womit er in dieser Sprache wirklich spricht, auch wenn dazu nichts gewählt ist."""
@@ -169,7 +180,46 @@ class FuerApp:
             self._zeige("lage", self.lage())
             self._zeige("zuletzt", self.zuletzt())
             self._zeige("kosten", self.kosten())
+            self._gezeigt.pop("wuensche", None)
+            self.wuensche()
+        self.reflexe()
         self.sende("stand", {"wahl": self.wahl(), "schirme": self.schirme(), "gesperrt": self.gesperrt(), "neustart": [e.id for e in einstellungen.EINSTELLUNGEN if e.gilt == einstellungen.NEUSTART]})
+
+    # -- Reflexe: die Sammlung (reflexe.py) -----------------------------------------------------------------------------------------------------------------------
+    def reflexe(self) -> None:
+        """Was er ohne Nachdenken kann, nach jeder Änderung; an False: ausgeschaltet."""
+        r, alltag = getattr(self.d, "reflexe", None), getattr(self.d, "reflexalltag", None)
+        if self.an:
+            self._zeige("reflexe", {"an": r is not None, "liste": alltag.fuer_app() if alltag is not None else r.fuer_app() if r is not None else []})
+
+    def _tu_reflex(self, n: dict) -> None:
+        """Ausprobieren und weiter üben gehen denselben Weg wie gesagt, vergessen und umbenennen sofort."""
+        d, r, id_ = self.d, getattr(self.d, "reflexe", None), str(n.get("id") or "")
+        if (alltag := getattr(d, "reflexalltag", None)) is not None and alltag.aus_app(str(n.get("tat")), id_, str(n.get("neu") or "")):  # einer aus dem Alltag (reflexalltag.py)
+            return
+        if r is None or n.get("tat") != "zurueck" and r.finde(id_) is None:
+            return
+        tat = n.get("tat")
+        if tat == "vergessen":
+            r.vergiss(id_)
+        elif tat == "zurueck":
+            r.hol_zurueck(id_)
+        elif tat == "umbenennen":
+            from .reflexe import ReflexFehler
+            try:
+                r.nenne_um(id_, str(n.get("neu") or ""))
+            except ReflexFehler:
+                self.sende("meldung", {"text": T("reflex.name_da"), "rot": True})
+                self._gezeigt.pop("reflexe", None)  # die Seite zeigt sonst weiter den neuen
+                self.reflexe()
+        elif d.beschaeftigt():
+            self.sende("meldung", {"text": T("kon.app.nein.arbeitet"), "rot": True})
+        elif tat == "ausprobieren":
+            from .weiche import Befehl
+            d._mit_taste_jetzt = True  # ein Klick des Nutzers
+            d.auftrag(r.finde(id_)["titel"], Befehl("reflex", r.finde(id_)["titel"], (id_,)))
+        elif tat == "ueben":
+            d.satz(T("reflex.weiter", titel=r.finde(id_)["titel"]), True)  # wie getippt: Claude übt mit ihm weiter
 
     def _teil(self, name: str, tut, sonst):
         """Fällt eine Frage an Windows aus, fehlt nur diese Auswahl."""
@@ -264,14 +314,21 @@ class FuerApp:
         threading.Thread(target=tut, args=a, daemon=True).start()
 
     def nimm(self, art: str, daten: dict) -> None:
-        """Eine Nachricht der App: stand, setze, probe, oder was die Seite schickt (schritt, tu). Der erste Start nimmt sich zuerst, was zu ihm gehört."""
+        """Eine Nachricht der App: stand, setze, probe, umschlag, oder was die Seite schickt (schritt, tu). Der erste Start nimmt sich zuerst, was zu ihm gehört."""
         if art == "stand":
             self._im_faden(self.alles)
         elif art == "setze":
             self._setze(daten)
+        elif art == "sag":  # was die App für ihn tat, weil er es sagte (app._gesagt)
+            if (satz := str(daten.get("satz"))).startswith("eigene."):
+                self.d.antwort(T(satz))
         elif art == "probe":
             self._antwort = daten
             self._geantwortet.set()
+        elif art == "umschlag":  # was dem Fenster geschah, während er es zog (fensterfarbe.Umschlaege): ein Kennwort und Zahlen, sonst nichts
+            if (was := daten.get("was")) in ("gezogen", "skala", "neu"):
+                self.d.protokoll.schreibe("app_fenster", was=was, **{n: daten[n] for n in ("ms", "groesse", "skala", "schirm", "von", "nach") if isinstance(daten.get(n), int)},
+                                          **({"wechsel": w} if isinstance(w := daten.get("wechsel"), list) and all(isinstance(x, list) and all(isinstance(z, int) for z in x) for x in w) else {}))
         elif art in ("schritt", "tu"):
             aus_app = getattr(self.d.kennenlernen, "aus_app", None)
             if aus_app is not None and aus_app({"art": art, **daten}) or art != "tu":
@@ -293,6 +350,14 @@ class FuerApp:
         if e is not None:
             self.d.protokoll.schreibe("app_nochmal")
             self.d.satz(e["ganz"], True)
+
+    def _tu_addon(self, n: dict) -> None:
+        """Ein Klick unter "Add-ons" (addons.py)."""
+        if (a := getattr(self.d, "addons", None)) is None:
+            self.sende("meldung", {"text": T("kon.s.a.addon"), "rot": True})
+        else:
+            a.aus_app(n)
+        self.sende("addons", a.fuer_app() if a is not None else {})
 
     def _tu_anhalten(self, n: dict) -> None:
         self._im_faden(self.d.stopptaste)

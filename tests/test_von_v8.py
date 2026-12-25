@@ -1,4 +1,4 @@
-"""Von v8 auf v9 und zurück: Die Dateien des Nutzers bleiben und lassen sich weiter ändern, ein Abbruch beim Holen lässt die alte Fassung stehen, und beim Start fällt
+"""Von v8 auf 0.9.0 und zurück: Die Dateien des Nutzers bleiben und lassen sich weiter ändern, ein Abbruch beim Holen lässt die alte Fassung stehen, und beim Start fällt
 nur aus, was wirklich fehlt."""
 import errno
 import io
@@ -24,7 +24,7 @@ NEU_IN_V9 = {"gehirn": ("vorausdenken", "mitzeichnen"), "ohr": ("zweisprachig",)
 
 @pytest.fixture
 def v8(tmp_path):
-    """Die einstellungen.toml, wie sie seit v8 am PC liegt: ohne die Einträge von v9, dazu ein paar geänderte Werte."""
+    """Die einstellungen.toml, wie sie seit v8 am PC liegt: ohne die Einträge von 0.9.0, dazu ein paar geänderte Werte."""
     text = (konfig.WURZEL / "einstellungen.toml").read_text(encoding="utf-8")
     for schluessel in sum(NEU_IN_V9.values(), ()):
         text = re.sub(rf"(?m)^{schluessel} = .*\n(?:[ ]{{20,}}#.*\n)*", "", text)
@@ -84,7 +84,7 @@ def test_was_er_nicht_sicher_aendern_kann_laesst_er_stehen(tmp_path):
 
 
 def test_volle_platte_kostet_nie_die_einstellungen(v8, monkeypatch):
-    """Gleich beim ersten Start von v9 schreibt er in die Datei (Denkstufe, Opus). Ist die Platte voll, darf sie danach nicht leer sein."""
+    """Gleich beim ersten Start von 0.9.0 schreibt er in die Datei (Denkstufe, Opus). Ist die Platte voll, darf sie danach nicht leer sein."""
     datei = v8 / "einstellungen.toml"
     vorher, echt = datei.read_text(encoding="utf-8"), Path.write_text
 

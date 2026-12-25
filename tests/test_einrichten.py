@@ -157,7 +157,7 @@ def test_konsole_auf_englisch(ordner):
     k = einrichten.Konsole(eingabe=lambda t: next(antworten), ausgabe=gesagt.append)
     assert einrichten.ablauf(k, "api", claude=lambda: None) is None
     alles = "\n".join(gesagt)
-    assert "No Anthropic API key found" in alles and "[2] With your own Claude subscription" in alles
+    assert "No Anthropic API key found" in alles and "[2] With your own paid Claude subscription" in alles and "pictures of your screen" in alles
     assert "uv run morph setup claude-code" in alles and "Schlüssel" not in alles
 
 
@@ -271,7 +271,8 @@ def test_dialog_aus_dem_menue_ohne_falschen_grund(ordner):
     """Aus dem Menü "Einrichten …", wenn alles da ist: keine Behauptung, es fehle ein Schlüssel."""
     f, g = dialog(lambda o: (o[2], True))
     assert app.einrichten_dialog(f, {"gehirn": {"weg": "api"}}, holen=lambda n: SCHLUESSEL) == "lokal"
-    assert g["wahl"][0][1] == "Womit soll Morph denken?"
+    kopf = g["wahl"][0][1].splitlines()
+    assert kopf[0] == "Womit soll Morph denken?" and len(kopf) == 2 and "Bilder Ihres Bildschirms an Anthropic" in kopf[1]  # vor der Wahl, auch wer das Installationsskript übersprang
 
 
 def test_dialog_wahl_3(ordner):
@@ -476,7 +477,7 @@ def test_helfer_auf_dem_arbeitsbildschirm(fest, maus, soll):
 def test_leiter_fragt_nach_dem_arbeitsbildschirm():
     import inspect
     quelle = inspect.getsource(sw.Leiter)
-    assert "fest = self.fester_schirm(monitore)" in quelle and "helfer_plaetze(len(teile), monitore, maus, fest)" in quelle
+    assert "fest = self.fester_schirm(monitore)" in quelle and "helfer_plaetze(n, monitore, maus, fest)" in quelle
     assert sw.Leiter.__init__.__defaults__[-1] is None  # ohne Angabe: wie bisher
     haupt_quelle = inspect.getsource(haupt.Dirigent)
     assert "fester_schirm=self.werkzeuge.fester_schirm" in haupt_quelle

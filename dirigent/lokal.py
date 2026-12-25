@@ -24,7 +24,8 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from .hirn import Ergebnis, antwortsprache, sprachzeile, system_fuer, tempo
-from .texte import grundsprache
+from .konfig import redet
+from .texte import T, grundsprache
 from .werkzeuge import PLAETZE, Gestoppt
 
 STANDARD_URL = "http://127.0.0.1:11434"
@@ -278,6 +279,7 @@ class LokalHirn:
                 lage, bild = self._lage(erste=runden == 0)
                 bisher = "\n".join(schritte[-8:]) or "noch keine"
                 gewohnt = g.text() + "\n" if (g := getattr(self.werkzeuge, "gewohnheiten", None)) is not None and g.text() else ""
+                gewohnt += T("knapp.gewohnheit") + ".\n" if redet(self.k) == "wenig" else ""
                 frage = (f"Zeit: {dt.datetime.now():%A %d.%m.%Y %H:%M}\n{vorher}{gewohnt}{sprachzeile(antwortsprache(text))[0]}\nAuftrag: {text}\n"
                          f"Bisherige Schritte:\n{bisher}\n{lage}\nNächste Aktion als JSON.")
                 nachrichten = [{"role": "system", "content": system_fuer(grundsprache(), SYSTEM)}, {"role": "user", "content": frage, "images": [bild]}]

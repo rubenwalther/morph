@@ -2,17 +2,20 @@
 zur App hin mit einem Kennwort: "[app 3f...] <art> <JSON>".
 
 Zur App, über die Standardausgabe (geschickt von fuerapp.py, gelesen in app.py und appfenster.py):
-- protokoll, einstellungen (ohne JSON): Das Fenster soll dort aufgehen.
+- protokoll, einstellungen (ohne JSON): Das Fenster soll dort aufgehen. app {was}: Der Nutzer sagte, was er sonst im Menü anklickt (ohnemodi.APP).
 - lage {zustand, mikrofon, arbeitet, tut, schritt, grund}, zuletzt {eintraege}, kosten {heute, monat}: was gerade ist, nach jeder Änderung.
 - stand {werte, wahl, schirme, gesperrt, neustart}: die Einstellungen mit den Kennungen aus einstellungen.py, immer nur, was neu ist.
 - gesetzt {id, gilt, wert} oder {id, fehler, nochmals}: genau eine Antwort auf jedes setze. fehler ist ein Satz zum Zeigen. nochmals: derselbe Wert mit "trotzdem": true gilt.
 - pegel, taste, gerufen, stimme_spielt, meldung: wie sie die Seite bekommt (web/app/app.js).
+- reflexe {an, liste}: was er ohne Nachdenken kann (reflexe.Reflexe.fuer_app).
 - einrichten {laeuft, nachrichten}: der erste Start. nachrichten sind fertig für die Seite (kennenlernen.fuer_app).
+- addons {laeuft, schirm}: An den Add-ons hat sich etwas geändert; das Fenster liest sie neu von der Platte. laeuft: das wird gerade vorgeführt, schirm: auf dem Bildschirm mit dieser Ecke.
 - probe: Geht das Fenster auf ("Prüf dich")?
 Vom Fenster, über die Standardeingabe:
 - stand: alles schicken. setze {id, wert, trotzdem}: eine Einstellung ändern.
 - tu {was, ...}, schritt {von, nach}: was auf der Seite geschah, nachdem appfenster.lies es geprüft hat.
-- kennenlernen {"tat": "neu"}: der Menüpunkt "Einrichten". probe {ok, ms, grund}: die Antwort.
+- umschlag {was, Zahlen}: was dem Fenster geschah, während man es zog (fensterfarbe.Umschlaege). Steht im Protokoll als "app_fenster".
+- kennenlernen {"tat": "neu"}: der Menüpunkt "Einrichten". probe {ok, ms, grund}: die Antwort. sag {satz}: was aus app {was} wurde.
 
 Was vom Fenster kommt, kommt nur vom Nutzer: Dort darf Claude nie klicken (uia.APP_PIDS), und gesprochen wird nie eine eckige Klammer. Zur App hin steht auf derselben Ausgabe auch,
 was Claude schreibt, und der gibt wieder, was in einer Mail oder auf einer Webseite steht. Darum das Kennwort: Die App denkt es sich bei jedem Start aus, und nur, was damit beginnt, ist
@@ -27,7 +30,7 @@ import sys
 import threading
 
 RUF = "[app] "
-NUR_DAS_NEUSTE = frozenset({"lage", "pegel", "zuletzt", "kosten"})  # davon zählt nur die letzte: Eine ältere, die noch wartet, fällt weg
+NUR_DAS_NEUSTE = frozenset({"lage", "pegel", "zuletzt", "kosten", "wuensche", "reflexe"})  # davon zählt nur die letzte: Eine ältere, die noch wartet, fällt weg
 SCHLANGE_MAX = 1000  # so viele Nachrichten warten höchstens
 
 

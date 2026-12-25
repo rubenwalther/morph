@@ -10,6 +10,8 @@ Pfeile bleiben an ihren Kästen. Alles in Bildpixeln, reine Logik.
 """
 from __future__ import annotations
 
+from itertools import chain
+
 import numpy as np
 
 from .tafel import INHALT, bereite
@@ -69,8 +71,13 @@ def riesig(hoch: float, hoehe: int, fuss: int) -> float:
 def innen(t: dict) -> list[float]:
     """Wo auf der Tafel der Inhalt steht: unter dem Titel, mit Rand. kopf: So hoch ist ihre Titelzeile, der Rand geht mit."""
     l, o, r, u = _feld(t)
-    q = t.get("kopf", KOPF) / KOPF
-    return [l + SEITE * q, o + (KOPF if t.get("text") else OBEN) * q, r - SEITE * q, u - SOHLE * q]
+    q = t.get("rand", t.get("kopf", KOPF) / KOPF)
+    return [l + SEITE * q, o + (t.get("kopf", KOPF * q) if t.get("text") else OBEN * q), r - SEITE * q, u - SOHLE * q]
+
+
+def kopf_mit(t: dict, s: float) -> dict:
+    """Titelzeile und Rand dieser Tafel, wenn sie als Ganzes s-mal so gross wird."""
+    return {"kopf": t.get("kopf", KOPF) * s, **({"rand": t["rand"] * s} if "rand" in t else {}), **({"gr": t["gr"] * s, "titelfeld": [v * s for v in t["titelfeld"]]} if "titelfeld" in t else {})}
 
 
 def abbildung(alt: dict, neu, inhalt=None, schrift: float = 99.0, fuss: float = 0.0) -> tuple[dict, tuple[float, float, float], tuple[float, float, float]]:
@@ -78,7 +85,7 @@ def abbildung(alt: dict, neu, inhalt=None, schrift: float = 99.0, fuss: float = 
     weit er kann, und steht in der Mitte; der Titel bleibt oben links. schrift: grösser wird sie nicht; fuss: so viel bleibt auf der Tafel unten frei."""
     r = _feld(alt)
     q = min(max(min((neu[2] - neu[0]) / max(r[2] - r[0], 1), (neu[3] - neu[1]) / max(r[3] - r[1], 1)), 0.4), 2.2)
-    t = {**alt, "kopf": alt.get("kopf", KOPF) * q}
+    t = {**alt, **kopf_mit(alt, q)}
     _setze(t, neu)
     i, w = inhalt or innen(alt), innen(t)
     w[3] -= fuss
@@ -192,10 +199,34 @@ def stufe(groesse: str, um: int) -> str:
     return LEITER[min(max(LEITER.index("notiz" if groesse == "spalte" else groesse) + um, 0), len(LEITER) - 1)]
 
 
-def lege_tafel(tafel: dict, formen: list[dict], breite: int, hoehe: int, fuss: int = 0, wo: str = "", um: int = 0, art: str = "", belegt=(), zeigt=()) -> None:
-    """Eine neue Tafel für diese Formen, in einer festen Grösse an ihrem Platz. belegt: was schon dasteht; zeigt: was im Programm darunter frei bleiben muss, das geht vor."""
+def eingeteilt(tafel: dict, feld, e, mass: float, jetzt: int = -1, wahl=None) -> tuple[dict, list[dict]]:
+    """Die Tafel in diesem Feld und ihre Formen darauf, geordnet nach dem Platz, den sie dort haben (einteilung.py). wahl: (Plan, Faktor), sonst der beste."""
+    from .einteilung import RAND_O, UNTER_TITEL
+    w, h = (feld[2] - feld[0]) / mass, (feld[3] - feld[1]) / mass
+    zuerst = tafel.get("zuerst") or w * h
+    nr, p = wahl or e.bester(w, h, jetzt, zuerst)
+    titel, formen = e.lege(w, h, nr, p, zuerst)
+    t = {k: v for k, v in tafel.items() if k not in ("titelzeilen", "titelfeld", "gr")} | titel | {"gross": p * mass, "zuerst": zuerst, "rand": mass, "kopf": KOPF * mass, "klein": min([f.get("ruhig", 1.0) for f in formen] or [1.0])}
+    if "titelfeld" in t:
+        t |= {"gr": t["gr"] * mass, "titelfeld": [v * mass for v in t["titelfeld"]], "kopf": (RAND_O + t["titelfeld"][3] + UNTER_TITEL) * mass}
+    _setze(t, feld)
+    for f in formen:
+        _setze(f, (feld[0] + f["x"] * mass, feld[1] + f["y"] * mass, feld[0] + f["x2"] * mass, feld[1] + f["y2"] * mass))
+        f["gr"] *= mass
+    return t, formen
+
+
+def lege_tafel(tafel: dict, formen: list[dict], breite: int, hoehe: int, fuss: int = 0, wo: str = "", um: int = 0, art: str = "", belegt=(), zeigt=(), teilt: bool = True, wahl=None, mitte=None) -> None:
+    """Eine neue Tafel für diese Formen, in einer festen Grösse an ihrem Platz. belegt: was schon dasteht; zeigt: was im Programm darunter frei bleiben muss, das geht vor.
+    teilt: Der Inhalt ordnet sich nach dem Platz (einteilung.py), sonst stehen die Formen in Zeilen wie Text. wahl: was auf dem Bildschirm gerade zählt (tafelwahl.Wahl), dann sucht sie sich
+    ihren Platz danach; mitte: dorthin zog der Nutzer die letzte."""
     mass = nutzhoehe(hoehe, fuss) / MASS
     mal: dict[str, tuple] = {}
+    lesbar: dict = {}  # je Grösse: ab 1 ist jede Schrift darauf gross genug
+    e = None
+    if formen and teilt:
+        from .einteilung import Einteilung
+        e = Einteilung([f if "mass" in f else bereite(f) for f in formen], tafel.get("text", ""))
 
     def mass_von(g) -> tuple[float, float]:
         b, h = tafelmass(g[0], breite, hoehe, fuss) if isinstance(g, tuple) else tafelmass(g, breite, hoehe, fuss)
@@ -204,8 +235,14 @@ def lege_tafel(tafel: dict, formen: list[dict], breite: int, hoehe: int, fuss: i
     def probiere(g) -> float:
         if g not in mal:
             b, h = mass_von(g)
-            t, da = {**tafel, "x": 0, "y": 0, "x2": round(b), "y2": round(h), "kopf": KOPF * mass, "groesse": g if isinstance(g, str) else "mittel"}, [dict(f) for f in formen]
-            t["gross"] = _hinein(da, t, mass) if da else mass
+            t, da = {**tafel, "x": 0, "y": 0, "x2": round(b), "y2": round(h), "kopf": KOPF * mass, "groesse": g if isinstance(g, str) else g[0]}, [dict(f) for f in formen]
+            if e is not None:
+                t, da = eingeteilt(t, (0, 0, round(b), round(h)), e, mass)
+                lesbar[g] = e.lesbar(e.nummer(t["plan"]), t["gross"] / mass, b / mass, h / mass)
+                if lesbar[g] < 1:
+                    t["gross"] = min(t["gross"], 0.99 * KNAPP * mass)  # ein Text darauf wäre zu klein: Diese Grösse kommt nur, wenn es keine andere gibt
+            else:
+                t["gross"] = _hinein(da, t, mass) if da else mass
             mal[g] = t["gross"], t, da
         return mal[g][0]
     moeglich = arten(formen, art) if formen or art else ("mittel",)
@@ -216,11 +253,30 @@ def lege_tafel(tafel: dict, formen: list[dict], breite: int, hoehe: int, fuss: i
             eigene = stufe(eigene, 1)
     ecke = wo if wo in ORTE and wo != "mitte" else ""
     flaeche = lambda g: GROESSEN[g][0] * GROESSEN[g][1]  # noqa: E731
-    kleinere = [g for g in sorted(GROESSEN, key=flaeche, reverse=True) if flaeche(g) < flaeche(eigene) and probiere(g) >= KNAPP * mass]
+    kleinere = lambda: (g for g in sorted(GROESSEN, key=flaeche, reverse=True) if flaeche(g) < flaeche(eigene) and probiere(g) >= KNAPP * mass)  # noqa: E731  erst, wenn an ihrem Platz etwas steht: Meist ist er frei
     enge = [("mittel", m) for m in (0.9, 0.8, 0.7, 0.6, 0.5, 0.4)] if eigene not in AM_RAND else []  # keine feste Grösse hat neben der Stelle Platz: Dann passt sie sich an, statt sie zu verdecken
-    ort = None
-    for sperren, wahl in (([*belegt, *zeigt], [eigene, *kleinere]), (list(zeigt), [eigene, *kleinere, *enge]), ([], [eigene])):
-        for g in wahl:
+    ort, klein = None, (0.7 if art else KNAPP) * mass  # eine Erklärung hat mehrere Schritte: Zu klein begänne bald die nächste Tafel
+    if mitte is not None:
+        ort, g = suche(*mass_von(eigene), grenzen_fuer(eigene, breite, hoehe, fuss), [*belegt, *zeigt], mitte), eigene
+    elif wahl is not None and not ecke and wo != "mitte":
+        for wie, groessen, hoechstens in wahl.stufen(eigene, kleinere, enge):
+            for g in groessen:
+                if g != eigene and probiere(g) < klein:
+                    continue
+                if (ort := wahl.ort(wie, g if isinstance(g, str) else g[0], *mass_von(g), breite, hoehe, fuss, [*belegt, *zeigt], hoechstens)) is not None:
+                    wahl.wie, wahl.stufe = wie, (g, hoechstens)
+                    break
+            if ort is not None:
+                break
+        else:  # nirgends hat sie so Platz, wie man sie gern liest: lieber etwas kleiner geschrieben als über ein Video oder dort, wo er schreibt
+            breiter = [("spalte", m) for m in (1.12, 1.24, 1.36)]  # neben einem Video ist es hoch und schmal
+            for g in sorted((q for q in [*GROESSEN, *enge, *breiter] if q != "ganz"), key=lambda q: (-min(probiere(q) and lesbar.get(q, mal[q][0] / mass), 1.0), mass_von(q)[0] * mass_von(q)[1])):
+                if (ort := wahl.ort("rand", g if isinstance(g, str) else g[0], *mass_von(g), breite, hoehe, fuss, [*belegt, *zeigt], 9.0)) is not None:
+                    wahl.wie, wahl.stufe = "rand", (g, 9.0)
+                    break
+    for sperren, groessen in () if ort is not None else (([*belegt, *zeigt], lambda: chain([eigene], kleinere())), (list(zeigt), lambda: chain([eigene], kleinere(), enge)), ([], lambda: [eigene])):
+        groessen = list(groessen()) if ecke else groessen()
+        for g in groessen:
             (b, h), name = mass_von(g), g[0] if isinstance(g, tuple) else g
             probiere(g)
             rand = grenzen_fuer(name, breite, hoehe, fuss)
@@ -228,7 +284,7 @@ def lege_tafel(tafel: dict, formen: list[dict], breite: int, hoehe: int, fuss: i
             if ecke:
                 rand = grenzen_fuer("gross", breite, hoehe, fuss)
                 platz = gebiet(ecke, rand)
-                if (b > platz[2] - platz[0] + 1 or h > platz[3] - platz[1] + 1) and g != wahl[-1]:
+                if (b > platz[2] - platz[0] + 1 or h > platz[3] - platz[1] + 1) and g != groessen[-1]:
                     continue  # eine Ecke heisst auch: höchstens rund ein Viertel des Bildschirms
                 ziel = tuple(rand[i] + ORTE[ecke][i] * (rand[i + 2] - rand[i]) for i in (0, 1))
             if (ort := suche(b, h, rand, sperren, ziel)) is not None:
@@ -239,6 +295,8 @@ def lege_tafel(tafel: dict, formen: list[dict], breite: int, hoehe: int, fuss: i
     tafel.update(t)
     _setze(tafel, (ort[0], ort[1], ort[0] + t["x2"], ort[1] + t["y2"]))
     for f, q in zip(formen, da):
+        f.clear()
+        f.update(q)
         _setze(f, (q["x"] + tafel["x"], q["y"] + tafel["y"], q["x2"] + tafel["x"], q["y2"] + tafel["y"]))
     _gesetzt(formen)
 
@@ -254,15 +312,19 @@ def zur_seite(tafel: dict, breite: int, hoehe: int, zeigt, belegt=()) -> list[fl
     return None
 
 
-def andere_groesse(tafel: dict, inhalt, um: int, breite: int, hoehe: int, fuss: int, klein: float) -> list[float] | None:
+def andere_groesse(tafel: dict, inhalt, um: int, breite: int, hoehe: int, fuss: int, klein: float, lohnt=None) -> list[float] | None:
     """Das Feld derselben Tafel eine Stufe grösser oder kleiner, um dieselbe Mitte. Eine Stufe ist erst eine, wenn der Inhalt dabei wirklich wächst oder schrumpft. klein: Darunter
-    wäre er nicht mehr lesbar. None: Es geht nicht weiter."""
+    wäre er nicht mehr lesbar. lohnt(b, h): statt dessen, wenn sich der Inhalt nach dem Platz ordnet. None: Es geht nicht weiter."""
     r = _feld(tafel)
     felder = []
     for g in GROESSEN:
         b, h = tafelmass(g, breite, hoehe, fuss)
+        if lohnt is not None:
+            if (b * h / max((r[2] - r[0]) * (r[3] - r[1]), 1) - 1) * um > 0.12 and lohnt(b, h):
+                felder.append((b * h, b * h, g, b, h))
+            continue
         s = abbildung(tafel, [0, 0, b, h], inhalt, riesig(h, hoehe, fuss))[1][0]
-        if (b * h / max((r[2] - r[0]) * (r[3] - r[1]), 1) - 1) * um > 0.05 and (s >= 1.12 if um > 0 else klein <= s <= 0.9):
+        if (b * h / max((r[2] - r[0]) * (r[3] - r[1]), 1) - 1) * um > 0.05 and (s >= 1.12 if um > 0 else klein / tafel.get("klein", 1.0) <= s <= 0.9):
             felder.append((b * h, s, g, b, h))
     if not felder:
         return None
@@ -294,15 +356,19 @@ def feld_am_ort(tafel: dict, wo: str, breite: int, hoehe: int, fuss: int) -> lis
 
 
 class Fluss:
-    """Eine Tafel, an der Claude noch schreibt (mitzeichnen.py). Was steht, bleibt genau, wo es steht: Das Nächste kommt daneben oder in die nächste Zeile."""
+    """Eine Tafel, an der Claude noch schreibt (mitzeichnen.py). Was steht, bleibt genau, wo es steht: Das Nächste kommt daneben oder in die nächste Zeile. ruhig: Danach ordnet sie sich
+    (einteilung.py), darum sieht jede Form von Anfang an so aus wie dort."""
 
-    def __init__(self, tafel: dict, gross: float):
-        self.tafel, self.gross, self.hoch = tafel, gross, 0.0
+    def __init__(self, tafel: dict, gross: float, ruhig: bool = False):
+        self.tafel, self.gross, self.hoch, self.ruhig = tafel, gross, 0.0, ruhig
         self.x, self.y = innen(tafel)[:2]
 
     def lege(self, formen: list[dict]) -> list[dict] | None:
         """Dieselben Formen mit ihrem Platz; None, wenn sie nicht mehr lesbar dazupassen (dann ist nichts geändert)."""
         vorher, aus, luft, (links, _, rechts, unten) = (self.x, self.y, self.hoch), [], (LUFT + POLSTER) * min(self.gross, 1.2), innen(self.tafel)
+        if self.ruhig:
+            from .einteilung import ruhig
+            formen = [ruhig(f) for f in formen]
         for f in formen:
             b, h = (v * self.gross for v in wunsch(f))
             m = min(1.0, (rechts - links) / b)
@@ -403,11 +469,14 @@ def dazu(tafel: dict, formen: list[dict], stehen) -> bool:
     return False
 
 
-def ordne(formen: list[dict], breite: int, hoehe: int, frueher=(), fuss: int = 0, wo: str = "", um: int = 0, art: str = "", zeigt=()) -> list[dict]:
+def ordne(formen: list[dict], breite: int, hoehe: int, frueher=(), fuss: int = 0, wo: str = "", um: int = 0, art: str = "", zeigt=(), teilt: bool = True, wahl=None, mitte=None) -> list[dict]:
     """Gibt dieselben Formen mit gut gewählten Feldern zurück (Bildpixel). `fuss`: so viel bleibt unten zusätzlich frei (für den gesprochenen Satz unter der Tafel).
     `wo` (ORTE) und `um`: wohin der Nutzer die Tafel will, und um wie viele Stufen grösser oder kleiner als sonst. `art`: "gross" für eine Erklärung. `zeigt`: Felder im Programm
-    darunter, auf die gezeigt wird; was in denselben Formen auf eine Stelle zeigt, kommt dazu."""
+    darunter, auf die gezeigt wird; was in denselben Formen auf eine Stelle zeigt, kommt dazu. wahl, mitte: siehe lege_tafel."""
     formen = [dict(f) for f in formen]
+    if teilt:
+        from .einteilung import ruhig
+        formen = [f if "x" in f else ruhig(f) for f in formen]
     for f in formen:  # weit daneben heisst nur "dort am Rand": sonst rechnet die Suche mit riesigen Flächen
         f.update({k: min(max(f[k], -g), 2 * g) for k, g in (("x", breite), ("y", hoehe), ("x2", breite), ("y2", hoehe)) if k in f})
     inhalt = [f for f in formen if f["form"] in INHALT]
@@ -470,7 +539,7 @@ def ordne(formen: list[dict], breite: int, hoehe: int, frueher=(), fuss: int = 0
             belegt = belegt + ([_feld(tafel)] if tafel is not None and tafel in block else [_dicker(_feld(f), POLSTER + ABSTAND) for f in block])
         if (ohne or tafel is not None) and not (tafel is not None and (alt or vorher)):  # eine neue Tafel in einer festen Grösse, oder dazu, was auf der stehenden Platz hat
             if tafel is not None or not any(dazu(t, ohne, frueher) for t in reversed(stehend) if not fuer_sich(t)):
-                lege_tafel(tafel if tafel is not None else {"form": "tafel", "text": ""}, ohne, breite, hoehe, fuss, wo, um, art, belegt + [_dicker(_feld(t), ABSTAND) for t in stehend], frei)
+                lege_tafel(tafel if tafel is not None else {"form": "tafel", "text": ""}, ohne, breite, hoehe, fuss, wo, um, art, belegt + [_dicker(_feld(t), ABSTAND) for t in stehend], frei, teilt, wahl, mitte)
             belegt = belegt + [_dicker(_feld(f), POLSTER + ABSTAND) for f in ([tafel] if tafel is not None else ohne)]
         for p, kx, ky, f, r in haken:
             n = _feld(f)

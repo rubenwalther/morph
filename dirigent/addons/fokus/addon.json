@@ -1,0 +1,17 @@
+{
+ "id": "fokus",
+ "vertrag": 1,
+ "version": "1.0",
+ "name": {"de": "Fokus", "en": "Focus"},
+ "satz": {"de": "Alles wird dunkel ausser Ihrem Fenster, und sein Lichtring ist die Uhr.", "en": "Everything goes dark except your window, and its ring of light is the clock."},
+ "wofuer": "wenn er sich konzentrieren, lernen, in Ruhe schreiben oder nicht abgelenkt werden will: macht alles dunkel ausser dem vordersten Fenster, mit einer Uhr; minuten, wenn er eine Zeit nennt. Vorher holt `fenster` das Programm nach vorn, das er dafür nennt",
+ "art": "funktion",
+ "anlass": "auf Zuruf",
+ "hoechstens": "jedes Mal",
+ "dauer_s": 0,
+ "braucht": ["fenster", "ende", "schirme"],
+ "regler": [
+  {"id": "staerke", "name": {"de": "Wie dunkel", "en": "How dark"}, "werte": [{"de": "leicht", "en": "light"}, {"de": "mittel", "en": "medium"}, {"de": "ganz", "en": "full"}], "standard": 1},
+  {"id": "dauer", "name": {"de": "Wie lange", "en": "How long"}, "werte": [{"de": "15 min", "en": "15 min"}, {"de": "30 min", "en": "30 min"}, {"de": "60 min", "en": "60 min"}], "standard": 1, "wirkt": "beachtet Morph"}
+ ]
+}

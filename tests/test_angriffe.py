@@ -66,8 +66,9 @@ def test_vor_einem_push_sieht_er_nie_auf_einem_fremden_rechner_nach(monkeypatch)
         assert "weiss ich nicht" in befehle.was_hinausgeht(ordner, texte.T)
 
 
-def test_git_in_einem_heruntergeladenen_ordner_fuehrt_dessen_einstellungen_aus():
+def test_git_in_einem_heruntergeladenen_ordner_fuehrt_dessen_einstellungen_aus(monkeypatch):
     """core.fsmonitor in .git/config startet bei "git status" ein beliebiges Programm. Ein Klon bringt keine mit, ein entpacktes Archiv schon."""
+    monkeypatch.setattr(befehle.gitordner, "startet_mehr", lambda ordner, shell="": False)
     laden = zeile("PS D:\\daten\\Downloads\\projekt>")
     assert art("git status", wo=laden) == "neu" and art("ls", wo=laden) == "liest" and art("git status") == "liest"
     assert [x.art for x in einordnen(["cd D:\\daten\\Downloads\\x", "git log"], "", PS)] == ["liest", "neu"]
@@ -384,7 +385,7 @@ def test_war_die_taste_schon_vorher_unten_gilt_der_satz_etwas_anderem():
 
 def test_ein_okay_von_vor_der_karte_gibt_sie_nicht_frei():
     """Solange die eigene Stimme noch redet, ist die Karte nicht zu sehen. Was dann gesagt wurde, galt nicht ihr."""
-    f = karte(taste=lambda: f.zaehlt)
+    f = karte(taste=lambda: f.zaehlt and not f.mund.spricht.is_set())
     f.mund.spricht = threading.Event()
     f.mund.spricht.set()
     threading.Timer(0.1, lambda: f.saetze.put(("Okay", True, 0))).start()

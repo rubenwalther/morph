@@ -41,6 +41,7 @@ class Figur:
         self.laedt = False
         self.gemeint = lambda: False  # vom Hauptprogramm: Spricht der Nutzer gerade ohne Taste mit ihm?
         self.wartet = lambda: False  # vom Hauptprogramm: Der Auftrag läuft, aber der Nutzer (oder die Uhr) ist dran
+        self.still = lambda: False  # vom Hauptprogramm: Hört er nur auf seinen Namen, bis man ihn ruft (weggehen.Stille)? Dann zeigt er auch kein offenes Ohr
         self.zuletzt: str | None = None
         self._sperre = threading.Lock()
 
@@ -89,7 +90,7 @@ class Figur:
             return "idle"
         if self.laedt or _ja(self.auftrag) or _ja(self.bereitet):
             return "thinking"
-        if jetzt < self.wach_bis:
+        if jetzt < self.wach_bis and not _ja(self.still):
             return "listening"
         if self.schlaeft:
             return "stopped"

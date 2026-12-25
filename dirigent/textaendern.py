@@ -3,14 +3,16 @@
 Vorher hatte Claude dafür nur Maus und Tastatur. Bei wenigen Zeilen klickte er sie einzeln an, bei vielen markierte er alles und tippte die ganze Datei neu (am
 23.12.2026 mit dem echten Claude an 112 Zeilen nachgestellt). Das dauert, und ein Tippfehler reicht. Jetzt nennt er nur, was weg soll oder anders heissen muss. Gerechnet wird hier.
 
-Zwei Wege:
+Drei Wege:
+- "klein", für bis zu drei Stellen: Windows markiert genau diese Stelle in dem Feld mit dem Cursor,
+  und nur sie wird ersetzt. Vor jedem Ersetzen muss stimmen, was markiert ist und was davor steht. Stimmt es nicht, ist nichts geschehen, und es gilt der Weg mit dem ganzen Text. Das geht auch
+  in Textfeldern von Chats, Mail und Browser; abgeschickt wird dort nie etwas, und die Karte vor dem Senden zeigt danach den geänderten Text. NOCH NIE UNTER WINDOWS GELAUFEN.
 - "ganz", für reinen Text (Editor, Notepad++, VS Code): Der Text kommt über die Zwischenablage, wie er wirklich im Programm steht, wird hier geändert und am Stück zurückgelegt. Ein einziges
   Strg+Z nimmt alles zurück. Was der Nutzer in der Zwischenablage hatte, kommt danach wieder hin.
 - "einzeln", für Texte mit Formatierung (Word, WordPad): Windows markiert jede Stelle (uia_text.waehle), von hinten nach vorn. Gelöscht wird nur, wenn genau das markiert ist, was weg soll.
   NOCH NIE UNTER WINDOWS GELAUFEN.
 
-Findet er eine Stelle nicht oder mehrmals, ändert er gar nichts. Danach liest er nach, ob wirklich nur das anders ist. Gespeichert wird nie von selbst. In Chats, Mails und im Browser geht es
-nicht: Dort gelten Tippen und die Karte wie bisher.
+Findet er eine Stelle nicht oder mehrmals, ändert er gar nichts. Danach liest er nach, ob wirklich nur das anders ist. Gespeichert wird nie von selbst.
 """
 from __future__ import annotations
 
@@ -19,11 +21,14 @@ import time
 from dataclasses import dataclass
 
 from .dokument import CODE, _UNGESPEICHERT
-from .pfoertner import KNOPF_TYPEN, glatt, titel_kern
+from .pfoertner import CHAT_PROGRAMME, HUELLEN, KNOPF_TYPEN, MAIL, am_stueck, geschuetzt, glatt, titel_kern
 from .uia_text import SICHT
 
 REIN = CODE | {"notepad.exe", "notepad++.exe", "obsidian.exe", "sublime_text.exe", "pycharm64.exe", "idea64.exe", "webstorm64.exe", "zed.exe"}
 MIT_FORM = frozenset({"winword.exe", "wordpad.exe", "soffice.bin", "onenote.exe"})
+GENAU = frozenset({"notepad.exe"})  # hier nennt Windows immer den ganzen Text. VS Code nennt oft nur die sichtbaren Zeilen, dort bliebe eine zweite Stelle unbemerkt
+KLEIN = 3  # bis zu so viele Stellen einzeln; darüber ist einmal einfügen ruhiger
+FELD_S = 2.0  # so lange darf Windows für eine Antwort brauchen
 KOPIERT_S = 1.5  # so lange wartet er nach Strg+C auf das Programm
 MEHR = 3  # so oft drückt er höchstens Strg+Z mehr, als er Schritte gemacht hat: Manche Programme zählen Markieren und Einfügen einzeln
 VERDECKT = re.compile(r"\[(?:Nummer|Schlüssel) verdeckt\]|\[verdecktes Feld\]")
@@ -135,6 +140,26 @@ def fuehre_aus(text: str, stellen: list[Stelle]) -> str:
     return text
 
 
+def knapp(text: str, s: Stelle) -> Stelle:
+    """Nur die Wörter, die wirklich anders sind: Claude schreibt gern den halben Satz ab ("ich steh am" durch "ich steh hier am"), zu ersetzen ist nur "am" durch "hier am"."""
+    alt, neu = text[s.ab:s.bis], s.neu
+    if s.zeile or not neu.strip():
+        return s
+    grenze = min(len(alt), len(neu))
+    p = next((i for i in range(grenze) if alt[i] != neu[i]), grenze)
+    while p and not alt[p - 1].isspace():  # nie mitten in einem Wort
+        p -= 1
+    q = next((i for i in range(grenze - p) if alt[-1 - i] != neu[-1 - i]), grenze - p)
+    while q and not alt[-q].isspace():
+        q -= 1
+    if not alt[p:len(alt) - q].strip():  # es kommt nur etwas dazu: das Wort davor mitnehmen, sonst gäbe es nichts zu markieren
+        davor = re.search(r"\S+\s*$", alt[:p])
+        if davor is None:
+            return s
+        p = davor.start()
+    return Stelle(s.ab + p, s.bis - q, neu[p:len(neu) - q])
+
+
 def _bericht(stellen: list[Stelle]) -> str:
     weg, neu = sum(s.zeile for s in stellen), sum(not s.zeile for s in stellen)
     return " und ".join(t for t in (f"{weg} {'Zeile' if weg == 1 else 'Zeilen'} gelöscht" if weg else "", f"{neu} {'Stelle' if neu == 1 else 'Stellen'} ersetzt" if neu else "") if t)
@@ -157,23 +182,32 @@ class Textaendern:
     def __init__(self, w):
         self.w = w
         self._letzte: Letzte | None = None
+        self._feld = False  # ein Textfeld in einem Chat, einer Mail oder einer Seite, kein Programm zum Schreiben
+
+    @property
+    def _los(self) -> str:
+        """Womit nie etwas markiert bleibt: im Editor zurück an den Anfang, in einem Feld ans Ende, dort schreibt er weiter."""
+        return "ctrl+End" if self._feld else "ctrl+Home"
 
     def aendere(self, zeilen_weg: list[str], ersetzen: list[dict]) -> str:
         lage, wo = self._ziel()
         neues = "\n".join(e["neu"] for e in ersetzen)
         self._beginne(neues, neues or "\n".join(zeilen_weg))
-        text = self._kopiert(lage) if lage.prozess.lower() in REIN else None
+        if (fertig := self._klein(lage, wo, zeilen_weg, ersetzen)) is not None:
+            return fertig
+        text = self._kopiert(lage) if self._feld or lage.prozess.lower() in REIN else None
         if text is not None:
             return self._ganz(lage, wo, text, zeilen_weg, ersetzen)
+        if self._feld:
+            from .werkzeuge import FalscheEingabe
+            raise FalscheEingabe((self._warum or "Windows gibt den Text dieses Felds nicht genau genug her.") + " Geändert ist nichts. Sonst doppelklicken Sie das Wort, prüfen im Bild, dass genau es markiert ist, und tippen das neue; nie alles neu.")
         return self._einzeln(lage, wo, zeilen_weg, ersetzen)
 
     def _beginne(self, neues: str, karte: str) -> None:
         """Wie vor jedem Tippen: der Pförtner, und ab jetzt hält eine Mausbewegung des Nutzers an."""
         w, h = self.w, self.w.haende
         h.bereit()
-        w._tor("type", {"text": neues, "getippt_in": (), "am_stueck": True}, h.lage_fokus, "Tippen", karte)
-        w._maus_merken()
-        w.halt()
+        w._maus_nehmen(w._tor("type", {"text": neues, "getippt_in": (), "am_stueck": True}, h.lage_fokus, "Tippen", karte), h.lage_fokus, feld=True)
         w.dokument.vergiss()
 
     def _ziel(self) -> tuple:
@@ -181,13 +215,16 @@ class Textaendern:
         h = self.w.haende
         vorn, lage = h.lage_vorn(), h.lage_fokus()
         p = vorn.prozess.lower()
-        if p not in REIN | MIT_FORM:
-            raise FalscheEingabe("`text_aendern` geht im Editor, in Word und in Programmen für Code, und nur im vorderen Fenster. Hier ändern Sie den Text mit Maus und Tasten, Stelle für Stelle.")
+        self._feld = p in CHAT_PROGRAMME | MAIL | HUELLEN | set(self.w.regeln.browser)
+        if self._feld and (lage.typ != "edit" or not lage.lesbar or geschuetzt(lage)):  # "document" ist dort oft die Mail, die er liest: Entf löschte sie
+            raise FalscheEingabe("Der Cursor steht in keinem Textfeld. Klicken Sie zuerst hinein, dann nochmals.")
+        if not self._feld and p not in REIN | MIT_FORM:
+            raise FalscheEingabe("`text_aendern` geht im Editor, in Word, in Programmen für Code und in Textfeldern von Chats, Mail und Browser, und nur im vorderen Fenster. Hier ändern Sie den Text mit Maus und Tasten, Stelle für Stelle.")
         if lage.prozess.lower() != p or lage.passwort or lage.typ in KNOPF_TYPEN or "terminal" in glatt(lage.element):  # im Terminal von VS Code hiesse Strg+C abbrechen
             raise FalscheEingabe("Der Cursor steht nicht im Text. Klicken Sie zuerst hinein, dann nochmals.")
         titel = titel_kern(_UNGESPEICHERT.sub("", vorn.titel))
         fenster = getattr(h, "vorn_merken", lambda: None)()
-        return lage, (p, re.split(r" [-\u2013] ", titel)[0] if p in MIT_FORM else titel, fenster)  # Word schreibt zwischendurch "Wird gespeichert" dazu
+        return lage, (p, "" if self._feld else re.split(r" [-\u2013] ", titel)[0] if p in MIT_FORM else titel, fenster)  # in Chats zählt der Titel Nachrichten; Word schreibt zwischendurch "Wird gespeichert" dazu
 
     @staticmethod
     def _umbenannt(wo: tuple, davor: tuple) -> bool:
@@ -200,6 +237,79 @@ class Textaendern:
         jetzt = self._ziel()[1]
         if jetzt != wo and not (auch_umbenannt and self._umbenannt(jetzt, wo)):
             raise FalscheEingabe("Inzwischen liegt ein anderes Fenster vorn, abgebrochen. Neu ansehen.")
+
+    # -- ein paar Stellen: nur sie ---------------------------------------------------------------------------------------------------------------
+    _warum = ""  # warum es im Feld nicht ging, für Claude
+
+    def _im_feld(self) -> tuple[str, bool] | None:
+        lies = getattr(self.w.haende, "feld_ganz", None)
+        da = self.w.dokument._neben("feld", lies, FELD_S) if lies is not None else None
+        return None if da is None else (einheitlich(da[0]), da[1])
+
+    def _klein(self, lage, wo: tuple, zeilen_weg: list[str], ersetzen: list[dict]) -> str | None:
+        """None: So geht es hier nicht, und geändert ist nichts."""
+        from .werkzeuge import FalscheEingabe
+        w, h, self._warum = self.w, self.w.haende, ""
+        waehle = getattr(h, "feld_waehlen", None)
+        if waehle is None or not (self._feld or lage.prozess.lower() in GENAU) or (da := self._im_feld()) is None:
+            return None
+        text, am_ende = da
+        try:
+            stellen = plane(text, zeilen_weg, ersetzen)
+        except Passt as e:
+            if self._feld and text.strip():  # Windows nennt, was im Feld steht: Alles zu markieren, nur um dasselbe nochmals zu lesen, sähe man
+                raise FalscheEingabe(f"{e} Geändert ist nichts.") from None
+            self._warum = str(e)  # im Editor nennt Windows vielleicht nicht alles: Das entscheidet der ganze Text
+            return None
+        if len(stellen) > KLEIN and not self._feld:
+            return None
+        stellen = [knapp(text, s) for s in stellen]
+
+        def sitzt(s: Stelle) -> bool:
+            """Ist jetzt genau diese Stelle markiert, und steht davor genau, was davor stehen soll?"""
+            self._noch_dort(wo)
+            m = w.dokument._neben("markieren", lambda: waehle(text[:s.ab], text[s.ab:s.bis]), FELD_S)
+            return m is not None and (einheitlich(m[0]), einheitlich(m[1])) == (text[:s.ab], text[s.ab:s.bis])
+
+        def zwischendurch():
+            w.halt()
+            jetzt = h.lage_fokus()
+            if jetzt.passwort or jetzt.prozess.lower() != lage.prozess.lower():
+                raise FalscheEingabe("Mitten im Ersetzen ist ein anderes Feld oder Programm nach vorn gekommen, abgebrochen. Neu ansehen.")
+            return jetzt
+        if len(stellen) > 1 and not all(sitzt(s) for s in stellen):  # zuerst alle ansehen: Nach der ersten Änderung gäbe es kein Zurück auf den anderen Weg
+            h.taste("Left", 1)
+            return None
+        getan = 0
+        for s in reversed(stellen):  # von hinten: So stimmt, was davor steht, auch bei der nächsten noch
+            if not sitzt(s):
+                h.taste("Left", 1)  # nichts bleibt markiert
+                if not getan:
+                    return None
+                self._letzte = Letzte(wo, text, "", "klein", getan, tuple(stellen[-getan:]))
+                raise FalscheEingabe(f"{_kurz(text[s.ab:s.bis])} liess sich nicht sicher markieren. Geändert ist nur, was dahinter steht: {_bericht(stellen[-getan:])}. Neu ansehen.")
+            if s.neu:
+                w._schreibe(s.neu, lage, zwischendurch, ganz=am_stueck(s.neu, lage, w.regeln))
+            else:
+                h.taste("Delete", 1)
+            getan += 1
+        if am_ende:  # dort schreibt er weiter
+            h.taste("ctrl+End", 1)
+        soll, nach = fuehre_aus(text, stellen), None
+        for _ in range(8):  # manche Programme nennen den neuen Text erst einen Augenblick später
+            nach = self._im_feld()
+            if nach is not None and nach[0].rstrip() == soll.rstrip():
+                break
+            w.schlafe(0.08)
+        stimmt = None if nach is None else nach[0].rstrip() == soll.rstrip()
+        self._letzte = Letzte(wo, text, soll, "klein", len(stellen), tuple(stellen))
+        self._gemerkt(lage, soll, stimmt is True)
+        w.protokoll.schreibe("text_geaendert", wie="klein", stellen=len(stellen), stimmt=stimmt is True, prozess=lage.prozess)
+        return self._antwort(stellen, stimmt)
+
+    def _gemerkt(self, lage, text: str, sicher: bool) -> None:
+        if self._feld:
+            self.w.feld_geaendert(lage, text, sicher)
 
     # -- reiner Text: alles auf einmal ----------------------------------------------------------------------------------------------------------
     def _kopiert(self, lage) -> str | None:
@@ -231,7 +341,7 @@ class Textaendern:
         try:
             gelesen = w._warte(da, KOPIERT_S, takt=0.03)
         except BaseException:  # "Stopp" oder die Maus: Alles markiert stehen lassen darf er auch dann nicht
-            h.taste("ctrl+Home", 1)
+            h.taste(self._los, 1)
             for _ in range(10):  # der Text kommt vielleicht erst noch in die Zwischenablage; käme er nach dem Merken, gälte er als vom Nutzer kopiert
                 if h.ablage_nummer() != vorher:
                     break
@@ -242,9 +352,9 @@ class Textaendern:
         art, inhalt = kasten[0] if gelesen else ("", None)
         if art == "text":
             return inhalt
-        if art == "reich" and lage.prozess.lower() != "notepad.exe":  # VS Code legt seine Farben als HTML daneben, das ist trotzdem reiner Text. Der Editor von Windows tut das nur, wenn er Formatierung zeigt
+        if art == "reich" and not self._feld and lage.prozess.lower() != "notepad.exe":  # in einem Chat gingen Erwähnungen und Formatierung verloren. VS Code legt seine Farben als HTML daneben, das ist trotzdem reiner Text. Der Editor von Windows tut das nur, wenn er Formatierung zeigt
             return inhalt["text"]
-        h.taste("ctrl+Home", 1)  # nie alles markiert stehen lassen: Der nächste Buchstabe ersetzte die ganze Datei
+        h.taste(self._los, 1)  # nie alles markiert stehen lassen: Der nächste Buchstabe ersetzte die ganze Datei
         return None
 
     def _ganz(self, lage, wo: tuple, roh: str, zeilen_weg: list[str], ersetzen: list[dict]) -> str:
@@ -257,21 +367,22 @@ class Textaendern:
             self._noch_dort(wo)
             nummer = h.ablage_setzen(soll.replace("\n", "\r\n") if "\r\n" in roh or "\n" not in roh else soll) if soll else None
         except Passt as e:
-            h.taste("ctrl+Home", 1)
+            h.taste(self._los, 1)
             raise FalscheEingabe(f"{e} Geändert ist nichts.") from None
         except OSError:
-            h.taste("ctrl+Home", 1)
+            h.taste(self._los, 1)
             raise FalscheEingabe("Die Zwischenablage ist gerade besetzt, geändert ist nichts. Gleich nochmals.") from None
         except BaseException:
-            h.taste("ctrl+Home", 1)
+            h.taste(self._los, 1)
             raise
         h.taste("ctrl+v" if soll else "Delete", 1)
         w.schlafe(w.einfuegen_pause_s)
         if nummer is not None:
             w._ablage_zurueck_spaeter(nummer)
         nach = self._kopiert(lage)
-        h.taste("ctrl+Home", 1)
+        h.taste(self._los, 1)
         self._letzte = Letzte(wo, text, soll, "ganz", 1, tuple(stellen))
+        self._gemerkt(lage, soll, nach is not None and einheitlich(nach) == soll)
         w.protokoll.schreibe("text_geaendert", wie="ganz", stellen=len(stellen), stimmt=nach is not None and einheitlich(nach) == soll, prozess=lage.prozess)
         return self._antwort(stellen, None if nach is None else einheitlich(nach) == soll)
 
@@ -336,10 +447,12 @@ class Textaendern:
         def lies() -> str | None:
             if da.wie == "einzeln":
                 return self._gelesen()
+            if da.wie == "klein" and (feld := self._im_feld()) is not None:
+                return feld[0]
             roh = self._kopiert(lage)
-            h.taste("ctrl+Home", 1)
+            h.taste(self._los, 1)
             return None if roh is None else einheitlich(roh)
-        gleich = lambda t, soll: t is not None and (t == soll or da.wie == "einzeln" and t.rstrip() == soll.rstrip())  # noqa: E731
+        gleich = lambda t, soll: t is not None and (t == soll or da.wie != "ganz" and t.rstrip() == soll.rstrip())  # noqa: E731
         jetzt = lies()
         if umbenannt and (da.nachher or jetzt) and not gleich(jetzt, da.nachher) and not gleich(jetzt, da.vorher):
             raise FalscheEingabe(f"Hier steht ein anderer Text als nach der Änderung in «{da.wo[1][:60]}»: Es ist ein anderer Reiter, oder es wurde weitergeschrieben. Zurückgenommen ist nichts. Neu ansehen.")
@@ -354,6 +467,7 @@ class Textaendern:
             w.schlafe(0.05)
             if nr + 1 >= da.schritte and gleich(lies(), da.vorher):
                 self._letzte = None
+                self._gemerkt(lage, da.vorher, True)
                 w.protokoll.schreibe("text_zurueck", wie=da.wie, schritte=nr + 1)
                 return "OK: zurückgenommen, der Text ist wieder genau, wie er war."
         raise FalscheEingabe("Strg+Z hat den alten Text nicht ganz zurückgebracht. Sehen Sie nach, und sagen Sie dem Nutzer, was fehlt.")

@@ -9,6 +9,33 @@
 .schild.zeiger.da{transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder),left 180ms var(--weich),top 180ms var(--weich)}
 .schild.zeiger.fort{opacity:0;visibility:hidden}
 
+/* Die Lupe über einer Stelle, die zu klein ist: ein Blatt wie die Tafel, darauf das Bild von eben. Unter der Tinte, damit die Marke darauf steht */
+.lupe{
+  position:fixed;z-index:1;box-sizing:border-box;overflow:hidden;pointer-events:none;border-radius:16px;background:var(--grund);box-shadow:var(--schatten-gross);
+  opacity:0;visibility:hidden;transition:opacity 160ms var(--weich),visibility 0s linear 160ms;
+}
+.lupe.da{opacity:1;visibility:visible;transition:opacity 180ms var(--weich),visibility 0s}
+.lupe:is(.fort,.weg){opacity:0;visibility:hidden}
+.lupe.fremd{display:none}
+.lupe img{display:block;width:100%;height:100%}
+.lupe.blatt img{-webkit-mask:linear-gradient(90deg,transparent 3px,#000 34px calc(100% - 34px),transparent calc(100% - 3px)),linear-gradient(transparent,#000 9px calc(100% - 9px),transparent);-webkit-mask-composite:source-in;mask-composite:intersect}
+/* Bei Aurora ist sie ein Glas aus ihrem Licht (aurora_lupe.js): gleich gross, am gleichen Ort, dasselbe Bild. Rand, Schein und Schatten malt die Fläche darin, sie ragt ein Stück hinaus */
+.lupe.glas{overflow:visible;background:none;box-shadow:none} .lupe.glas img{visibility:hidden} .lupe canvas{position:absolute;pointer-events:none}
+
+/* Was dort steht, ganz kurz, als Schild am Rand des Bildes. Bei Aurora mattes Glas, das sich aus dem Rand löst */
+.antwort{
+  position:fixed;z-index:1;box-sizing:border-box;max-width:min(420px,92vw);padding:7px 16px;border-radius:16px;pointer-events:none;background:var(--grund-hoch);color:var(--tinte);box-shadow:var(--schatten-klein);
+  font:500 15px/20px var(--sans);text-align:center;text-wrap:balance;opacity:0;visibility:hidden;translate:0 -14px;scale:.7;transition:opacity 160ms var(--weich),visibility 0s linear 160ms;
+}
+.antwort.da{opacity:1;visibility:visible;translate:0 0;scale:1;transition:opacity 180ms var(--weich),visibility 0s,translate 420ms var(--feder),scale 420ms var(--feder)}
+.antwort:is(.fort,.weg){opacity:0;visibility:hidden} .antwort.fremd{display:none}
+.lupe.glas~.antwort{border:1px solid color-mix(in srgb,var(--mint) 45%,transparent)}
+@media (prefers-reduced-motion:reduce){.antwort,.antwort.da{translate:none;scale:none}}
+
+/* Der Lesestab (aurora_stab.js): ein breites Glas über der Zeile. Er liegt nur darüber: Klick, Rad und Markieren gehen hindurch */
+.stab{position:fixed;left:0;top:0;z-index:1;width:0;height:0;pointer-events:none;transition:opacity 160ms var(--weich)} .stab canvas{position:absolute;pointer-events:none}
+.stab .blatt{position:absolute;overflow:hidden;box-sizing:border-box;border:2px solid var(--mint);background-repeat:no-repeat;background-color:var(--grund);box-shadow:var(--schatten-gross)}  /* ohne Grafikkarte */
+
 /* Wo Morph klickt: eine weiche Welle. Nur transform und opacity, das rechnet die Grafikkarte */
 .welle{
   position:fixed;z-index:2;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;pointer-events:none;box-sizing:border-box;

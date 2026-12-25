@@ -210,12 +210,14 @@ class Modelle:
                         t.pop("punkte", None)
                     else:  # Es soll dorthin, ausser er sagt nochmals, woran es sitzt
                         alt_teil = {k: v for k, v in alt_teil.items() if k not in ("an", "seite", "von", "nach", "enden")}
+                    if t.get("farbe") and t["farbe"] != alt_teil.get("farbe"):  # umgefärbt wird, was der Nutzer so will: Dann ist es auch wirklich rot
+                        t["gewollt"] = True
                     art = lambda x: ALIAS.get(x, x)  # noqa: E731  "kasten" und "quader" sind dasselbe: Was nicht genannt ist, bleibt
                     teile[gleich[0]] = {**alt_teil, **t} if art(t.get("art", alt_teil["art"])) == art(alt_teil["art"]) else {**({"farbe": alt_teil["farbe"]} if "farbe" in alt_teil else {}), **t}
                     neu |= {gleich[0]} if any(alt_teil.get(k) != teile[gleich[0]].get(k) for k in LAGE) else set()
                 elif not t.get("punkte") and not t.get("von") and not t.get("nach") and (ganze := nummern(t.get("text", ""), teile)):  # "Mach den Faulturm rot", wenn er aus feineren Teilen besteht
                     for i in ganze:
-                        teile[i] |= {k: t[k] for k in ("farbe", "glas", "ganz") if k in t}
+                        teile[i] |= {k: t[k] for k in ("farbe", "glas", "ganz") if k in t} | ({"gewollt": True} if t.get("farbe") and t["farbe"] != teile[i].get("farbe") else {})
                 elif t not in teile:  # derselbe Aufruf nochmals, nachdem etwas anderes darin falsch war
                     neu.add(len(teile))
                     teile.append(t)
@@ -231,6 +233,8 @@ class Modelle:
             voll |= {k: [jetzt(n) for n in voll[k]] if isinstance(voll[k], list) else jetzt(voll[k]) for k in ("zoom", "ohne", "hervor") if voll.get(k)}
         if voll.get("schnitt") == "keiner":
             voll["schnitt"] = ""
+        if any(t.get("umschliesst") and not t.get("punkte") for t in voll.get("teile", ())):
+            raise TafelFehler("modell: umschliesst nennt einen text, den kein Teil hat. " + _namen(voll["teile"]))
         gezeigt = {**voll, "laeuft": bewegung.verlangt(f.get("teile", []))}  # nur, wenn Claude es in diesem Aufruf sagt, nicht jedes Mal, wenn das Modell wieder kommt
         if voll.get("ohne"):
             weg = [nummern(n, voll.get("teile", [])) for n in voll["ohne"]]
@@ -332,6 +336,7 @@ def beschreibe(teile: list, hoechstens: int = 100_000) -> str:
     zahl = lambda v: f"{round(float(v), 1):g}"  # noqa: E731
     aus = []
     for i, t in enumerate(teile, 1):
+        t = {**t, **t.get("selbst", {})}  # neben einer Fläche in Claudes Zahlen, nicht in denen des Bildes
         masse = [f"{k} {zahl(t[k])}" for k in ("r", "r2", "innen", "dicke", "mal", "anzahl", "winkel") if t.get(k)]
         if t.get("schritt"):
             masse.append("schritt " + " ".join(map(zahl, t["schritt"])))
@@ -342,8 +347,11 @@ def beschreibe(teile: list, hoechstens: int = 100_000) -> str:
         masse += ([t["farbe"]] if "farbe" in t else []) + [k for k in ("glas", "ganz") if t.get(k)]
         if t.get("profil"):
             masse.append("profil " + " ".join(f"{zahl(p[0] * 100)}%:{zahl(p[1])}" for p in t["profil"][:6]))
-        punkte = [" ".join(map(zahl, p)) for p in t.get("punkte", [])]
+        if t.get("ausdruck"):
+            masse.insert(0, f"ausdruck {t['ausdruck']}")
+        punkte = [" ".join(f"{float(v):.4g}" for v in p) for p in t.get("eben") or t["punkte"]] if t.get("eben") or t.get("selbst") else [" ".join(map(zahl, p)) for p in t.get("punkte", [])]
         masse += [" ".join(f"{k} {t[k]}" for k in ("an", "seite", "von", "nach") if t.get(k))] if any(t.get(k) for k in ("an", "von", "nach")) else []
+        masse = [f"umschliesst {', '.join(map(str, t['umschliesst']))}"] if t.get("umschliesst") else masse
         masse += [f"Teil von {t['gruppe'][-1]}"] if t.get("gruppe") else []
         zeile = f"z{i} {t.get('text') or '(ohne Namen)'}: {t['art']} [{'] ['.join(punkte[:4])}{' ...' if len(punkte) > 4 else ''}]" + (", " + ", ".join(masse) if masse else "")
         if sum(len(z) + 2 for z in aus) + len(zeile) > hoechstens:

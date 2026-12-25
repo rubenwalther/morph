@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 from . import windows as w
 from .knoepfe import benannt, paar, worte_der_kennung
-from .pfoertner import ADRESSFELD, EDIT_TYPEN, STARTSUCHE, Lage, glatt, geschuetzt, hat_wort, sucht, titel_kern
+from .pfoertner import ADRESSFELD, EDIT_TYPEN, STARTSUCHE, Lage, dateifeld, glatt, geschuetzt, hat_wort, sucht, titel_kern
+from .seiten import Spur
 
 _faden = threading.local()
 EIGENE_PIDS: set[int] = set()  # Morph und Bühne; setzt das Hauptprogramm beim Start
@@ -20,16 +21,6 @@ APP_PIDS: set[int] = set()  # die Taskleisten-App, die Morph gestartet hat (Umge
 APP = Lage("dirigent.exe", "Morph-App")  # wie die Konsole gesperrt: Claude kann Morph nie über ihr Menü ausschalten
 INTERESSANT = {"ButtonControl", "EditControl", "HyperlinkControl", "MenuItemControl", "TabItemControl", "CheckBoxControl", "ComboBoxControl",
                "ListItemControl", "RadioButtonControl", "SplitButtonControl", "TreeItemControl", "SliderControl", "DocumentControl"}
-
-
-@dataclass(frozen=True)
-class Spur:
-    """Ein Feld, in das er getippt hat, zum Wiedererkennen. Nur Zahlen und Text, nie das Element selbst: Das gehört dem Faden, der es holte."""
-    feld: tuple  # Kennung von Windows, solange es das Feld gibt
-    seite: tuple  # dasselbe für die Webseite darum herum; () heisst unbekannt
-    titel: str
-    mitte: tuple[int, int]
-    lesbar: bool  # stand der getippte Text danach wirklich darin? Nur dann heisst "leer" später auch leer
 
 
 @dataclass(frozen=True)
@@ -106,7 +97,7 @@ def _ohne_namen(c, name: str) -> tuple[str, str]:
 
 
 def _wert(c) -> str:
-    """Was in der Adresszeile steht (ValuePattern), sonst ''. Andere Felder liest er nicht."""
+    """Was in der Adresszeile oder im Feld für einen Dateinamen steht (ValuePattern), sonst ''. Andere Felder liest er nicht."""
     try:
         return str(c.GetValuePattern().Value or "")[:4000]
     except Exception:
@@ -150,7 +141,7 @@ def _lage(c, hwnd) -> Lage:
                 sichtbar = ""
             if not benannt(name) and not benannt(sichtbar):
                 name, sichtbar = _ohne_namen(c, name)
-        elif typ in ("edit", "combobox") and not passwort and ADRESSFELD.search(glatt(name)):
+        elif typ in ("edit", "combobox") and not passwort and (ADRESSFELD.search(glatt(name)) or dateifeld(Lage(prozess, titel, name, typ))):
             wert = _wert(c)
         try:
             nr = _kennung(c)
@@ -296,6 +287,29 @@ def lage_bei(x: int, y: int) -> Lage:
     return _lage(c, hwnd)
 
 
+def lage_flink(x: int, y: int) -> Lage:
+    """Wie lage_bei, für Reflexe: Dort wartet niemand 0.15 s auf eine Webansicht. Nennt Windows zuerst nur eine Fläche, fragt er kurz nach (Chromium antwortet an einer neuen Stelle zuerst ungefähr);
+    bleibt es dabei, ist es wohl eine Zeichenfläche. UNGEPRÜFT UNTER WINDOWS, wie lange das dauert ("Prüf dich", Prüfung reflex)."""
+    hwnd = w.wurzel(w.user32.WindowFromPoint(w.POINT(x, y)))
+    if hwnd in EIGENE_HWNDS or _pid(hwnd) in APP_PIDS | EIGENE_PIDS:
+        return lage_bei(x, y)
+    c = None
+    for pause in (0.0, 0.015, 0.02, 0.03):
+        time.sleep(pause)
+        try:
+            c = _darum_herum(_bei(x, y, hwnd))
+        except Exception:  # eben umgebaut
+            continue
+        if c is not None and not _ungefaehr(c):
+            break
+    try:
+        if c is not None and c.ProcessId in APP_PIDS | EIGENE_PIDS:
+            return lage_bei(x, y)
+    except Exception:
+        c = None
+    return _lage(c, hwnd)
+
+
 def _fokus(hwnd) -> tuple[Lage, object]:
     if hwnd in EIGENE_HWNDS:
         return KONSOLE, None
@@ -310,6 +324,22 @@ def _fokus(hwnd) -> tuple[Lage, object]:
 
 def lage_fokus() -> Lage:
     return _fokus(_vorn())[0]
+
+
+def schreibstelle() -> tuple[int, int, int, int] | None:
+    """Wo der Nutzer gerade schreibt, in echten Pixeln: der Textcursor, sonst das Eingabefeld, in dem er ist. None: Er ist in keinem, oder es ist so gross wie das Dokument, dann weiss man
+    nicht, wo darin. Kann warten, darum nie aus der Tastenschleife. NOCH NIE UNTER WINDOWS GELAUFEN."""
+    hwnd = _vorn()
+    if hwnd in EIGENE_HWNDS or _pid(hwnd) in APP_PIDS | EIGENE_PIDS:
+        return None
+    if (r := w.textcursor()) is not None:
+        return r
+
+    def lies():
+        c = _auto().GetFocusedControl()
+        q = c.BoundingRectangle if c is not None and _typ(c) in EDIT_TYPEN else None
+        return (q.left, q.top, q.right, q.bottom) if q is not None and 0 < q.bottom - q.top <= 260 and q.right > q.left else None
+    return _mit_frist("schreibstelle", lies, 0.5)
 
 
 def feld_fokus() -> tuple[Lage, str] | None:
@@ -346,6 +376,19 @@ def _seite(c, sekunden: float = 0.04) -> tuple:
             aussen = _kennung(c)
         c = c.GetParentControl()
     return aussen
+
+
+def seite_bei(x: int, y: int) -> tuple:
+    """Welche Webseite liegt dort (seiten.py)? Gefragt wird nur, wenn sonst eine Karte käme: Darum darf es etwas dauern."""
+    return _seite(_bei(x, y, w.wurzel(w.user32.WindowFromPoint(w.POINT(x, y)))), 0.25)
+
+
+def seite_vorn(frist_s: float = 0.6) -> tuple:
+    """Dasselbe dort, wo der Cursor steht."""
+    try:
+        return _mit_frist("seite", lambda: _seite(_auto().GetFocusedControl(), frist_s), frist_s) or ()
+    except Exception:
+        return ()
 
 
 def feld_spur(text: str) -> Spur | None:
@@ -445,11 +488,13 @@ def feld_nah(x: int, y: int, frist_s: float = 0.3) -> bool | None:
 
 
 def adresse_vorn(frist_s: float = 0.6) -> str:
-    """Der Rechner in der Adresszeile des Browsers vorn ("claude.ai"), "": Das sagt Windows nicht. NOCH NIE UNTER WINDOWS GELAUFEN; dieselbe Frage stellt ton.py schon länger."""
+    """Der Rechner in der Adresszeile des Browsers vorn ("claude.ai", siehe verlangt.ki_rechner), "": Das sagt Windows nicht. NOCH NIE UNTER WINDOWS GELAUFEN; dieselbe Frage stellt ton.py schon länger."""
     from .ton import windows_seite
+    from .verlangt import ki_rechner
     hwnd = _vorn()
     try:
-        return _mit_frist("adresse", lambda: windows_seite(SimpleNamespace(hwnd=hwnd)).adresse, frist_s) or ""
+        s = _mit_frist("adresse", lambda: windows_seite(SimpleNamespace(hwnd=hwnd)), frist_s)
+        return ki_rechner(s.adresse, getattr(s, "weg", "")) if s else ""
     except Exception:
         return ""
 
@@ -738,6 +783,16 @@ def _mit_frist(was: str, tue, frist_s: float):
     faden.start()
     faden.join(frist_s)
     return kasten[0] if kasten else None
+
+
+def dateiname(frist_s: float = 0.5) -> str:
+    """Was im Fenster vorn unter "Dateiname" steht, bevor er dort auf "Speichern" klickt; "": Das sagt Windows nicht. NOCH NIE UNTER WINDOWS GELAUFEN."""
+    def lies() -> str:
+        auto, dienst = _auto(), _dienst()
+        bedingung = dienst.CreateOrCondition(*(dienst.CreatePropertyConditionEx(NAME, n, GROSS_KLEIN | TEIL) for n in ("Dateiname", "File name")))
+        funde = auto.ControlFromHandle(_vorn()).Element.FindAll(NACHKOMMEN, bedingung)
+        return next((str(v) for i in range(funde.Length) if ARTEN.get((e := funde.GetElement(i)).CurrentControlType, "") in ("edit", "combobox") and (v := e.GetCurrentPropertyValue(WERT))), "")
+    return _mit_frist("dateiname", lies, frist_s) or ""
 
 
 def _bedingung(dienst):

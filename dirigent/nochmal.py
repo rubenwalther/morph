@@ -15,7 +15,7 @@ nicht in den nächsten Chat); kein Knopf, der schliesst, ersetzt oder umschaltet
 Nach einer Auskunft ("Was hat das gekostet?") meint "Nochmal bitte" und "Wiederhol das" die Auskunft, nie den Auftrag davor; "Mach das nochmal" meint etwas Getanes.
 
 Was er tat, steht in werkzeuge.taten (taten.py), hier nur, welcher Satz gemeint ist. Fehlt dort etwas (typ, vorn), wird nichts blind abgespielt. Alles gilt bis zum Neustart.
-folge_aus() ist eine reine Funktion aus Satz und Handlungen: Gelungenes für immer zu merken (v9.1) braucht nur einen anderen Ort dafür.
+folge_aus() ist eine reine Funktion aus Satz und Handlungen: Gelungenes für immer zu merken (0.9.1) braucht nur einen anderen Ort dafür.
 """
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ _BEJAHT = re.compile(r"^(?:ja|jep|jo|jawohl|ok|okay|klar|genau|sicher|gerne?|pas
 _AUFTRAG = re.compile(r"\b(?:mach\w*|tun?|tue|führ|auftrag|befehl|do|run|task|command)\b")  # "Mach das nochmal" meint etwas Getanes, "Nochmal" allein auch die letzte Antwort
 
 # Diese festen Befehle tun etwas, das man nochmals wollen kann
-NOCHMALS = frozenset({"oeffnen", "schliessen", "anordnen", "ordnen", "raum", "tafel", "farbe", "vorlesen", "kopie", "schwarm", "dauer", "ablauf", "sofort"})
+NOCHMALS = frozenset({"reflex", "oeffnen", "schliessen", "anordnen", "ordnen", "raum", "tafel", "farbe", "vorlesen", "kopie", "schwarm", "dauer", "ablauf", "sofort"})
 UMGESTELLT = frozenset({"modell", "denken", "schnell", "weg", "konto", "mehrere"})  # "Nimm Opus. Nochmal.": mit neuem Kopf, also nicht blind
 ANDERES = frozenset({"chat", "zettel", "gewohnheit", "ordner", "pruefdich"})  # Danach meint "nochmal" sicher nicht mehr den Auftrag davor
 
@@ -207,6 +207,7 @@ class Nochmal:
         self._wie, self._begonnen = "", ""  # deute(); wie weit das Programm schon kam, bevor Claude übernahm
         self._davor: Letzter | None = None  # gehört der laufende Auftrag noch zu diesem (Antwort auf seine Frage, Korrektur)?
         self._gehoert: collections.deque[tuple[float, str]] = collections.deque(maxlen=6)  # seine letzten Sätze: War seit dem letzten Auftrag eine Auskunft dabei?
+        self.reflex = False  # läuft gerade ein Reflex (reflexalltag.py)? Dort sieht auch niemand hin
         self._blind = self._gespielt = False  # spielt das Programm gerade selbst ab, und ging es ganz?
 
     @property
@@ -268,7 +269,7 @@ class Nochmal:
     @property
     def wiederholt(self) -> bool:
         """Läuft gerade eine Wiederholung? Dann wartet, was sendet, immer auf ein Ja (werkzeuge._wie_fragen)."""
-        return self._meint is not None
+        return self._meint is not None or self.reflex
 
     # -- vom Hauptprogramm ----------------------------------------------------------------------------------------------------------
     def fest(self, b, text: str) -> None:
@@ -354,7 +355,7 @@ class Nochmal:
         l = self._meint
         if l is None or self._wie != "ganz" or l.fest or not l.ganz or "folge" not in EIGENE_NAMEN or self.uhr() - l.wann > SPIELT_S:
             return None
-        if d.immer() and not (getattr(d, "_auftrag_mit_taste", False) or getattr(d, "_mit_weckwort", False)):  # sicher ihm gesagt? Sonst soll Claude es einordnen
+        if d.mitgehoert() and not (getattr(d, "_auftrag_mit_taste", False) or getattr(d, "_mit_weckwort", False)):  # sicher ihm gesagt? Sonst soll Claude es einordnen
             return None
         w = d.werkzeuge
         try:

@@ -13,6 +13,9 @@ Fenster mit eigener Alpha-Ebene, und SetLayeredWindowAttributes darauf kann den 
 Videomodus genau so entstanden wie jedes Foto im normalen Modus. Am PC gelaufen (Protokoll bis 22.12.2026): In 1103 Fotos kam jedes "unsichtbar"
 rechtzeitig, meist nach 31 ms, spätestens nach 141 ms. UNGEPRÜFT UNTER WINDOWS ist nur mit_buehne ("Prüf dich", Prüfung kopie).
 
+Ohne Blinzeln (seit 0.9.2, darunter.py, Experiment "versuche.ohne_blinzeln"): Die Bühne bleibt stehen, und was sie verdeckt, kommt aus dem Fenster darunter. Dann gibt
+fuer_foto eine Decke, mit der augen.py das Rohbild aufräumt. Der Weg von oben bleibt der Rückfall (blinzeln=True), wenn das nicht geht oder zu viel grau bliebe.
+
 Umgeschaltet wird sofort, auch mitten in einem Auftrag: Läuft gerade ein Foto, wartet das Umschalten, bis es fertig ist (und
 umgekehrt), nie beides zugleich. Das Gegenstück zum Ausblenden ist mit_buehne: Für genau ein Foto ist die Bühne sichtbar, damit
 Claude seine Zeichnungen ansehen und kopieren kann (Werkzeug ausschnitt).
@@ -25,11 +28,16 @@ import time
 
 FRIST_S = 0.3  # so lange wartet ein Foto höchstens auf "unsichtbar"
 FOTO_FRIST_S = 1.5  # so lange auf "sichtbar": Dafür malt die Seite zuerst einen Grund unter die Zeichnung
+ZIEHT_UM = "zieht um"  # so antwortet die Bühne auf "decke", solange sie den Bildschirm wechselt
 START_S = 15.0  # so lange darf die Bühne beim Start laden
 
 
 class BuehneSichtbar(OSError):
     """Die Bühne hat das Ausblenden vor einem Foto nicht bestätigt: kein Foto (OSError: Claude bekommt einen Werkzeugfehler)."""
+
+
+class KeinErsatz(OSError):
+    """Ohne Blinzeln geht dieses Bild nicht (darunter.py): Die Bühne sagt nicht, wo sie malt, oder zu viel bliebe grau. Dann blendet sie sich aus wie bisher."""
 
 
 class Vorhang:
@@ -43,7 +51,10 @@ class Vorhang:
         self._sperre = threading.RLock()  # ein Foto nach dem anderen, und nie umschalten, solange eines entsteht; im selben Faden verschachtelt nur einmal ausblenden
         self._tiefe = 0
         self._zeigt = False  # gerade entsteht ein Foto MIT Bühne
+        self.darunter = None  # ohne Blinzeln: darunter.Darunter, vom Hauptprogramm; None: wie bis 0.9.1
+        self._decke = None  # solange so ein Foto entsteht
         self._geschaltet = 0
+        self.rand = False  # steht der feine Rand um den Bildschirm (aufnahmerand.py)? Die Bühne sagt es beim Einschalten
 
     def _schreibe(self, art: str, **felder) -> None:
         if self.protokoll is not None:
@@ -83,7 +94,8 @@ class Vorhang:
                     self._zurueck()
                     self._schreibe("videomodus", an=False, grund=self._grund(antwort))
                     return False
-                self._schreibe("videomodus", an=True)
+                self.rand = antwort.get("rand") is True
+                self._schreibe("videomodus", an=True, rand=self.rand)
                 return True
             self.an = False
             ok = self._zurueck()
@@ -106,11 +118,18 @@ class Vorhang:
         return "keine Antwort" if antwort is None else str(antwort.get("grund", "abgelehnt"))[:80]
 
     @contextlib.contextmanager
-    def fuer_foto(self, wofuer: str = "bild"):
-        """Um jedes eigene Bildschirmfoto: im Videomodus vorher ausblenden (mit Bestätigung), danach wieder einblenden."""
+    def fuer_foto(self, wofuer: str = "bild", blinzeln: bool = False):
+        """Um jedes eigene Bildschirmfoto: im Videomodus vorher ausblenden (mit Bestätigung), danach wieder einblenden. Gibt None: Die Bühne ist nicht darauf. Oder eine Decke
+        (darunter.py): Sie ist darauf, und das Rohbild gilt erst, wenn die Decke es aufgeräumt hat. blinzeln: auf jeden Fall ausblenden."""
         with self._sperre:
             if self._zeigt:
                 raise BuehneSichtbar("Gerade entsteht ein Bild mit Bühne, darum kein gewöhnliches.")
+            if self._decke is not None and not blinzeln:  # verschachtelt: Sie steht noch immer da
+                yield self._decke
+                return
+            if self.darunter is not None and self.an and not blinzeln and not self._tiefe and self._lebt():
+                yield from self._mit_decke(wofuer)
+                return
             if self._tiefe or not self.unsicher or not self._lebt():
                 self._tiefe += 1
                 try:
@@ -145,12 +164,27 @@ class Vorhang:
                 self._schreibe("videomodus_blink", videomodus_blink_ms=round((self.uhr() - t0) * 1000), warte_ms=warte_ms,
                                wofuer=wofuer)
 
+    def _mit_decke(self, wofuer: str):
+        t0 = self.uhr()
+        try:  # beim blossen Vergleichen muss die Seite nicht erst fertig gemalt haben
+            self._decke = self.darunter.beginne(self.frist_s, ruhig=wofuer not in ("ruhe", "vergleich", "stelle"))
+        except OSError as e:
+            self._schreibe("video_foto_fehler", grund=str(e)[:120], wofuer=wofuer)
+            raise
+        try:
+            yield self._decke
+        finally:
+            z, self._decke = self._decke.zahlen, None
+            if wofuer not in ("ruhe", "schaut"):  # die kommen mehrmals je Sekunde
+                self._schreibe("video_foto", ms=round((self.uhr() - t0) * 1000), wofuer=wofuer, **({"grau_prozent": round(z.anteil_grau * 100, 2), "stellen": z.stellen, "fenster": z.fenster} if z else {}),
+                               **({"warum": sorted(set(z.warum))[:4]} if z and z.warum else {}))
+
     @contextlib.contextmanager
     def mit_buehne(self, was: dict | None = None, wofuer: str = "ausschnitt"):
         """Das Gegenstück zu fuer_foto: Für genau ein Foto ist die Bühne sichtbar, danach ist sie wieder wie vorher, auch nach einem Fehler. was: für die
         Seite, etwa {"nrn": [...]} (buehne.js foto). Gibt ihre Antwort, mit der Lage der Zeichnungen (kasten) in echten Pixeln."""
         with self._sperre:
-            if self._tiefe or self._zeigt:  # mitten in einem gewöhnlichen Foto wäre sie darauf zu sehen
+            if self._tiefe or self._zeigt or self._decke is not None:  # mitten in einem gewöhnlichen Foto wäre sie darauf zu sehen
                 raise OSError("Gerade entsteht ein anderes Bild.")
             if not self._lebt():
                 raise OSError("Die Bühne läuft nicht, darum gibt es kein Bild der Zeichnungen.")

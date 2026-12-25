@@ -1,0 +1,438 @@
+{
+ "reflexe": [
+  {
+   "name": "webgrid",
+   "titel": "Webgrid",
+   "wofuer": "Klickt die blauen Kacheln",
+   "rufe": [
+    "spiel webgrid"
+   ],
+   "prozess": "chrome.exe",
+   "fenster": "webgrid",
+   "groesse": [
+    1000,
+    700
+   ],
+   "mass": [
+    100.0,
+    50.0,
+    1.0,
+    1.0
+   ],
+   "felder": [
+    {
+     "name": "feld",
+     "art": "stelle",
+     "x": 100.0,
+     "y": 60.0,
+     "b": 481.0,
+     "h": 481.0
+    }
+   ],
+   "programm": "while True:\n    f = flecken(\"feld\")\n    if f:\n        klick(f[0])\n        warte_bis(\"feld\", 0.3)\n    else:\n        warte(0.01)",
+   "einheit": "Handgriffe je Sekunde",
+   "ziel": null,
+   "kann": true,
+   "versuche": [
+    {
+     "sekunden": 8.01,
+     "punkte": 27.5,
+     "griffe": [],
+     "kurve": [],
+     "tempo": true
+    }
+   ],
+   "linie": [
+    [
+     0.184,
+     0.241,
+     1
+    ],
+    [
+     0.208,
+     0.721,
+     1
+    ],
+    [
+     0.161,
+     0.378,
+     1
+    ],
+    [
+     0.184,
+     0.618,
+     1
+    ],
+    [
+     0.449,
+     0.618,
+     1
+    ],
+    [
+     0.401,
+     0.309,
+     1
+    ],
+    [
+     0.184,
+     0.618,
+     1
+    ],
+    [
+     0.113,
+     0.515,
+     1
+    ],
+    [
+     0.424,
+     0.755,
+     1
+    ],
+    [
+     0.113,
+     0.584,
+     1
+    ],
+    [
+     0.304,
+     0.344,
+     1
+    ],
+    [
+     0.544,
+     0.206,
+     1
+    ],
+    [
+     0.352,
+     0.104,
+     1
+    ],
+    [
+     0.113,
+     0.104,
+     1
+    ],
+    [
+     0.52,
+     0.104,
+     1
+    ],
+    [
+     0.401,
+     0.309,
+     1
+    ],
+    [
+     0.424,
+     0.104,
+     1
+    ],
+    [
+     0.496,
+     0.344,
+     1
+    ],
+    [
+     0.449,
+     0.618,
+     1
+    ],
+    [
+     0.52,
+     0.344,
+     1
+    ],
+    [
+     0.377,
+     0.344,
+     1
+    ],
+    [
+     0.281,
+     0.584,
+     1
+    ],
+    [
+     0.329,
+     0.104,
+     1
+    ],
+    [
+     0.424,
+     0.686,
+     1
+    ]
+   ],
+   "gelaufen": 1,
+   "zuerst": 27.5,
+   "jetzt": 27.5,
+   "dauer": 8.0,
+   "zeit": 1798138210.0709732
+  },
+  {
+   "name": "tabelle als pdf sichern",
+   "titel": "Tabelle als PDF sichern",
+   "wofuer": "",
+   "rufe": [],
+   "prozess": "tabellen.exe",
+   "fenster": "umsatz.xlsx - tabellen",
+   "groesse": [
+    1000,
+    700
+   ],
+   "mass": [
+    100.0,
+    50.0,
+    1.0,
+    1.0
+   ],
+   "felder": [
+    {
+     "name": "datei",
+     "art": "stelle",
+     "x": 40.0,
+     "y": 30.0,
+     "b": 60.0,
+     "h": 26.0
+    },
+    {
+     "name": "exportieren",
+     "art": "stelle",
+     "x": 40.0,
+     "y": 180.0,
+     "b": 160.0,
+     "h": 28.0
+    },
+    {
+     "name": "pdf",
+     "art": "stelle",
+     "x": 420.0,
+     "y": 260.0,
+     "b": 90.0,
+     "h": 30.0
+    },
+    {
+     "name": "querformat",
+     "art": "stelle",
+     "x": 420.0,
+     "y": 330.0,
+     "b": 130.0,
+     "h": 30.0
+    },
+    {
+     "name": "fertigstellen",
+     "art": "stelle",
+     "x": 640.0,
+     "y": 460.0,
+     "b": 120.0,
+     "h": 34.0
+    }
+   ],
+   "programm": "taste(\"Escape\")\nwarte(0.05)\nklick(\"datei\")\nsitzt(\"Datei\", warte_bis(\"exportieren\", 1))\nklick(\"exportieren\")\nsitzt(\"Exportieren\", warte_bis(\"pdf\", 1))\nklick(\"pdf\")\nsitzt(\"PDF\", warte_bis(\"querformat\", 1))\nklick(\"querformat\")\nsitzt(\"Querformat\", warte_bis(\"fertigstellen\", 1))\nklick(\"fertigstellen\")",
+   "einheit": "",
+   "ziel": null,
+   "kann": true,
+   "versuche": [
+    {
+     "sekunden": 1.28,
+     "punkte": null,
+     "griffe": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "kurve": []
+    }
+   ],
+   "linie": [
+    [
+     0.07,
+     0.061,
+     1
+    ],
+    [
+     0.12,
+     0.277,
+     1
+    ],
+    [
+     0.465,
+     0.393,
+     1
+    ],
+    [
+     0.485,
+     0.493,
+     1
+    ],
+    [
+     0.7,
+     0.681,
+     1
+    ]
+   ],
+   "gelaufen": 0,
+   "zuerst": 1.28,
+   "jetzt": 1.28,
+   "dauer": 0,
+   "zeit": 1798138210.25615
+  },
+  {
+   "name": "blockspiel",
+   "titel": "Blockspiel",
+   "wofuer": "",
+   "rufe": [],
+   "prozess": "chrome.exe",
+   "fenster": "blockspiel",
+   "groesse": [
+    1000,
+    700
+   ],
+   "mass": [
+    100.0,
+    50.0,
+    1.0,
+    1.0
+   ],
+   "felder": [
+    {
+     "name": "brett",
+     "art": "raster",
+     "x": 360,
+     "y": 90,
+     "b": 260,
+     "h": 520,
+     "spalten": 10,
+     "zeilen": 20,
+     "farben": [
+      [
+       12,
+       13,
+       18
+      ],
+      [
+       230,
+       30,
+       30
+      ],
+      [
+       0,
+       240,
+       240
+      ],
+      [
+       170,
+       40,
+       230
+      ],
+      [
+       240,
+       220,
+       0
+      ],
+      [
+       30,
+       200,
+       60
+      ],
+      [
+       40,
+       80,
+       240
+      ],
+      [
+       240,
+       140,
+       0
+      ]
+     ]
+    }
+   ],
+   "programm": "B, H = 10, 20\nFORMEN = [\n [[(0,0),(1,0),(2,0),(3,0)], [(0,0),(0,1),(0,2),(0,3)]],\n [[(0,0),(1,0),(0,1),(1,1)]],\n [[(1,0),(0,1),(1,1),(2,1)], [(0,0),(0,1),(1,1),(0,2)], [(0,0),(1,0),(2,0),(1,1)], [(1,0),(0,1),(1,1),(1,2)]],\n [[(2,0),(0,1),(1,1),(2,1)], [(0,0),(0,1),(0,2),(1,2)], [(0,0),(1,0),(2,0),(0,1)], [(0,0),(1,0),(1,1),(1,2)]],\n [[(0,0),(0,1),(1,1),(2,1)], [(0,0),(1,0),(0,1),(0,2)], [(0,0),(1,0),(2,0),(2,1)], [(1,0),(1,1),(0,2),(1,2)]],\n [[(1,0),(2,0),(0,1),(1,1)], [(0,0),(0,1),(1,1),(1,2)]],\n [[(0,0),(1,0),(1,1),(2,1)], [(1,0),(0,1),(1,1),(0,2)]],\n]\n\ndef stein(feld):\n    # der fallende Stein: die obersten vier zusammenhängenden Zellen\n    for y in range(4):\n        for x in range(B):\n            if feld[y][x]:\n                f, offen, zellen = feld[y][x], [(x, y)], []\n                while offen:\n                    a, b = offen.pop()\n                    if (a, b) in zellen or not (0 <= a < B and 0 <= b < H) or feld[b][a] != f:\n                        continue\n                    zellen.append((a, b))\n                    offen += [(a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)]\n                return zellen if len(zellen) == 4 else None\n    return None\n\ndef form_von(zellen):\n    mx, my = min(x for x, y in zellen), min(y for x, y in zellen)\n    norm = sorted((x - mx, y - my) for x, y in zellen)\n    for i, lagen in enumerate(FORMEN):\n        for j, l in enumerate(lagen):\n            if sorted(l) == norm:\n                return i, j, mx\n    return None\n\ndef bewerte(feld):\n    loecher, hoehen = 0, []\n    for x in range(B):\n        y = 0\n        while y < H and feld[y][x] == 0:\n            y += 1\n        hoehen.append(H - y)\n        for k in range(y, H):\n            if feld[k][x] == 0:\n                loecher += 1\n    return -0.51 * sum(hoehen) - 0.8 * loecher - 0.18 * sum(abs(hoehen[i] - hoehen[i + 1]) for i in range(B - 1))\n\ndef beste(feld, lagen):\n    best = None\n    for nr, form in enumerate(lagen):\n        breit = max(dx for dx, dy in form) + 1\n        for x in range(B - breit + 1):\n            y = -1\n            while all(y + 1 + dy < H and feld[y + 1 + dy][x + dx] == 0 for dx, dy in form):\n                y += 1\n            if y < 0:\n                continue\n            neu = [z.copy() for z in feld]\n            for dx, dy in form:\n                neu[y + dy][x + dx] = 1\n            voll = sum(1 for z in neu if 0 not in z)\n            neu = [[0] * B for i in range(voll)] + [z for z in neu if 0 in z]\n            w = bewerte(neu) + 0.76 * voll\n            if best is None or w > best[0]:\n                best = (w, nr, x, y, voll)\n    return best\n\nreihen = 0\ntaste(\"r\")\nwarte(0.05)\nwhile True:\n    feld = raster(\"brett\")\n    z = stein(feld)\n    if z is None:\n        warte(0.02)\n        if zeit() > 3 and any(feld[0]):\n            break\n        continue\n    f = form_von(z)\n    if f is None:\n        warte(0.02)\n        continue\n    leer = [r.copy() for r in feld]\n    for x, y in z:\n        leer[y][x] = 0\n    i, j, x0 = f\n    b = beste(leer, FORMEN[i])\n    if b is None:\n        break\n    drehen = (b[1] - j) % len(FORMEN[i])\n    taste(\"up\", drehen)\n    warte(0.02)\n    jetzt = stein(raster(\"brett\"))\n    if jetzt:\n        x0 = min(x for x, y in jetzt)\n    taste(\"right\" if b[2] > x0 else \"left\", abs(b[2] - x0))\n    zeige(\"brett\", b[2], b[3])\n    taste(\"space\")\n    reihen += b[4]\n    punkte(reihen)\n    warte(0.03)",
+   "einheit": "Reihen",
+   "ziel": 5,
+   "kann": true,
+   "versuche": [
+    {
+     "sekunden": 2.77,
+     "punkte": 5,
+     "griffe": [],
+     "kurve": [
+      [
+       0.17,
+       0
+      ],
+      [
+       0.48,
+       1
+      ],
+      [
+       0.76,
+       2
+      ],
+      [
+       1.68,
+       3
+      ],
+      [
+       2.11,
+       4
+      ],
+      [
+       2.77,
+       5
+      ],
+      [
+       2.77,
+       5
+      ]
+     ]
+    }
+   ],
+   "linie": [
+    [
+     0.061,
+     1.0,
+     1
+    ],
+    [
+     0.173,
+     0.8,
+     1
+    ],
+    [
+     0.274,
+     0.6,
+     1
+    ],
+    [
+     0.606,
+     0.4,
+     1
+    ],
+    [
+     0.762,
+     0.2,
+     1
+    ],
+    [
+     1.0,
+     0.0,
+     1
+    ],
+    [
+     1.0,
+     0.0,
+     1
+    ]
+   ],
+   "gelaufen": 0,
+   "zuerst": 5,
+   "jetzt": 5,
+   "zeit": 1798138211.1590886
+  }
+ ],
+ "alt": []
+}

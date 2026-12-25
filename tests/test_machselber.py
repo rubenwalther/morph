@@ -459,8 +459,7 @@ def test_angriff_19_stopp_maus_und_nein_halten_die_sekunde_an():
     w = werk()
     w.hand_frei(True)
     w.freigabe.beim_countdown = lambda: setattr(w.haende, "weg", True)
-    with pytest.raises(Exception):
-        tj.klick(w, OK)
+    tj.klick(w, OK)
     assert not w.haende.taten()
 
 

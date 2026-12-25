@@ -1,0 +1,23 @@
+/* Zuschauen (schauen.js): Licht an der Kante, auf der er sitzt, das Sternchen und die Pille. Aus dem Entwurf 9.2, Rand "Sternchen" */
+#schau{display:contents}  /* kein eigener Kasten: Die Kante liegt unter jeder Tafel, die Pille darüber */
+#schau .kante{position:fixed;z-index:0;height:5px;margin-top:-2.5px;opacity:0;transition:opacity 500ms var(--weich);pointer-events:none}
+#schau .kante.da{opacity:1}
+#schau .kante::before,#schau .kante::after{content:"";position:absolute;left:0;right:0;border-radius:3px;background:linear-gradient(90deg,transparent 0,color-mix(in srgb,var(--c) 55%,transparent) calc(var(--m)/2),var(--c) var(--m),color-mix(in srgb,var(--c) 55%,transparent) calc(50% + var(--m)/2),transparent 100%)}
+#schau .kante::before{--c:rgba(8,52,47,.5);top:.3px;height:4.4px} #schau .kante::after{--c:#5fd9c6;top:1.3px;height:2.4px}
+#schaurand{position:fixed;inset:0;width:100%;height:100%;z-index:3;pointer-events:none;display:none;overflow:visible}
+#schaurand.da{display:block}
+#schaurand>path{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1} #schaurand .dunkel{stroke:rgba(8,52,47,.5);stroke-width:4.8} #schaurand .hell{stroke:#5fd9c6;stroke-width:2.6}
+#schaurand .saum{fill:#12806f} #schaurand .licht{fill:#effffb}
+#schau .pille{
+  position:fixed;left:0;top:0;z-index:3;pointer-events:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:48px;max-width:min(380px,60vw);padding:6px 6px 6px 14px;border-radius:15px;background:var(--grund-hoch);color:var(--tinte);box-shadow:var(--schatten);
+  font:400 15px/20px var(--sans);opacity:0;visibility:hidden;transition:opacity 180ms var(--weich),visibility 0s linear 180ms;
+}
+#schau .pille.da{opacity:1;visibility:visible;transition:opacity 180ms var(--weich),visibility 0s}
+#schau .pille b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #schau .pille span{min-width:0}
+#schau .pille small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font:400 13px/18px var(--sans);color:var(--matt)} #schau .pille small[hidden]{display:none}
+#schau .pille .knopf{flex:none;margin-left:6px;padding:8px 13px;border-radius:11px;background:var(--taste);font:500 14px/20px var(--sans);white-space:nowrap} #schau .pille .knopf[hidden]{display:none}
+#schau .pille:has(.knopf[hidden]){padding-right:16px}
+#schau .pille .knopf.drauf{background:color-mix(in srgb,var(--tinte) 16%,var(--grund-hoch))} #schau .pille .knopf.unten{scale:.96}
+#figur.bedient~#schau .pille.da{opacity:0;visibility:hidden}  /* dort stehen jetzt die Tropfen, der oberste hält ihn auch an */
+#figur.blass{opacity:.55}
+@media (prefers-reduced-motion:reduce){#schau .kante,#schau .pille,#schau .pille.da{transition:none}}

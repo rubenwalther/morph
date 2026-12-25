@@ -120,6 +120,8 @@ class Kennenlernen:
         self._spielt = self._zuletzt_gespielt = 0  # welche davon gerade zu hören ist, von 1 an
         self._gezeichnet = False
         self._vorschlaege: tuple = (None, ())
+        self._abgemeldet = self._eben_verbunden = self._bilder_gesagt = False  # sein letzter Auftrag scheiterte an der Anmeldung; oder brachte die allererste Antwort; wohin die Bilder gehen, weiss er
+        self._noch_einer = False  # sein erster Auftrag ging ohne Claude, und er bat schon um einen, der es braucht
         self._zahl, self._gehalten, self._fest, self._alt, self._nr = 0, {}, set(), "", 0
         self._sperre, self._zuletzt = threading.RLock(), None
 
@@ -140,7 +142,7 @@ class Kennenlernen:
             return {}
 
     def _merke(self, **neu) -> None:
-        if self.datei is None or self.nur:
+        if self.datei is None or self.nur and "verbunden" not in neu:
             return
         try:
             self.datei.write_text(json.dumps({k: v for k, v in (self._lies() | neu).items() if v is not None}), encoding="utf-8")
@@ -195,9 +197,10 @@ class Kennenlernen:
                 self._verlasse()
             self._nr += 1
             self._nachholen, self._zurueck_zu, self._gegruesst, self._stimmen, self.nur = False, "", False, None, nur
+            self._eben_verbunden = self._bilder_gesagt = self._noch_einer = False
             if self.fenster is False:  # er verlangt es ausdrücklich: Dann geht auch das Fenster wieder auf
                 self.fenster = None
-            self.schritte = ("denken",) if nur else tuple(s for s in SCHRITTE if s != "denken" or getattr(self.d, "ohne_weg", None))
+            self.schritte = ("denken",) if nur else tuple(s for s in SCHRITTE if s != "denken" or self._ohne_claude())
             self._merke(fertig=None, spaeter=None)
             bis = FRUEHER.get(bis, bis)
             bis = "auftrag" if bis == "denken" and bis not in self.schritte else bis
@@ -259,7 +262,7 @@ class Kennenlernen:
         schritt, schritte, rest (wie viele danach noch kommen), erster (davor gibt es nichts), gang (kommt mit jedem Klick zurück), phase (was hier gerade dran ist), stand (wartet, hoert, gut,
         problem), grund (woran es klemmt), satz (was er gerade antwortete, zum Zeigen), gehoert (sein letzter Satz), taste (sie ist gedrückt), hoert (er kann zuhören), haltung (der
         Figur), wahl: [{id, name, gewaehlt, ...}], wert (was im Feld steht), wie (womit er angehalten wurde), mehr (was zum Einrichten noch fehlt, im Wortlaut), wieder (die Taste kommt nachträglich
-        dran), werte (die Einstellungen, an denen die Worte und Farben der Seite hängen, in ihrer Schreibweise: So wechselt sie im selben Augenblick wie er)."""
+        dran), bilder (gehen für einen Auftrag Bilder des Bildschirms an Anthropic? "ja", "frueh": schon beim Sprechen, dafür gibt es einen Schalter, oder leer), werte (die Einstellungen, an denen die Worte und Farben der Seite hängen, in ihrer Schreibweise: So wechselt sie im selben Augenblick wie er)."""
         if not self.laeuft:
             return {}
         with texte.in_sprache(texte.grundsprache()):
@@ -271,9 +274,9 @@ class Kennenlernen:
         rest = 0 if self._zurueck_zu == ENDE else len(lohnt) - 1 - lohnt.index(self._zurueck_zu or s)
         return {"schritt": s, "schritte": lohnt, "rest": rest, "erster": lohnt[0] == s, "gang": self.gang, "phase": self.phase, "stand": self.stand, "grund": self.grund,
                 "satz": self.satz, "gehoert": self.gehoert, "taste": gedrueckt, "hoert": self._hoert_wohl(), "haltung": self._haltung(gedrueckt), "wahl": self._wahl(), "wert": self._wert(), "wie": self.wie,
-                "mehr": self.mehr, "wieder": self._gegruesst and bool(self._zurueck_zu),
-                "werte": {"name": self._ich(), "nutzer": namen.nutzer(k.werte), "anrede": "du" if namen.duzt(k.werte) else "sie", "sprache": texte.grundsprache(), "buehne.aussehen": konfigmodul.aussehen(k),
-                          "tasten.sprechen": k["tasten"]["sprechen"]}}
+                "mehr": self.mehr, "bilder": self._bilder(), "wieder": self._gegruesst and bool(self._zurueck_zu),
+                "werte": {"name": self._ich(), "nutzer": namen.nutzer(k.werte), "anrede": "du" if namen.duzt(k.werte) else "sie", "sprache": texte.grundsprache(), "buehne.aussehen": konfigmodul.aussehen(k), "buehne.skin": konfigmodul.skin(k)["wer"], "aurora.look": konfigmodul.skin(k)["look"],
+                          "tasten.sprechen": k["tasten"]["sprechen"], "gehirn.vorausdenken": k["gehirn"].get("vorausdenken", True) is not False}}
 
     def _gedrueckt_jetzt(self) -> bool:
         taste = getattr(self.d, "sprechtaste", None)
@@ -372,7 +375,7 @@ class Kennenlernen:
     def _lohnt(self, schritt: str, nachsehen: bool = True) -> bool:
         """Gibt es hier etwas zu wählen? Mit nur einer Stimme entfällt die Frage danach. nachsehen: Windows danach fragen, das dauert einen Moment."""
         if schritt == "denken":  # verbunden: auch beim Zurückgehen keine Frage mehr
-            return bool(getattr(self.d, "ohne_weg", None))
+            return self._ohne_claude()
         if schritt != "stimme":
             return True
         if not self._hat_stimme():
@@ -745,9 +748,45 @@ class Kennenlernen:
         self._sag(T("kennen.aussehen.so"))
 
     # -- 6. Womit er denkt, nur wenn die Verbindung fehlt -----------------------------------------------------------------------------------------------------
+    def _ohne_claude(self) -> bool:
+        """Fehlt etwas zum Denken, oder kam statt der ersten Antwort, dass Claude Code nicht angemeldet ist?"""
+        return bool(getattr(self.d, "ohne_weg", None)) or self._abgemeldet
+
+    def nach_auftrag(self, e) -> None:
+        """Vom Hauptprogramm, nach jedem Auftrag. Dass Claude Code da ist, sieht man vorher; ob es antwortet, erst hier. Vorher sagt er nirgends "Verbunden"."""
+        with self._sperre, texte.in_sprache(texte.grundsprache()):
+            if e.art == "fertig" and e.runden:
+                self._abgemeldet = False
+                if not self._lies().get("verbunden"):
+                    self._merke(verbunden=self._heute())
+                    self._eben_verbunden = True
+                    self.d.protokoll.schreibe("kennenlernen", was="verbunden", schritt=self.schritt)
+            elif e.art == "fehler" and self._einmal_verbinden(e.text):
+                self._abgemeldet = True
+                self.d.protokoll.schreibe("kennenlernen", was="abgemeldet", schritt=self.schritt)
+                if self.laeuft:  # die Frage danach gibt es jetzt, auch wenn sie am Anfang nicht nötig schien
+                    self.schritte = tuple(s for s in SCHRITTE if s == "denken" or s in self.schritte)
+                else:
+                    self.start("denken", nur=True)
+
+    def _einmal_verbinden(self, satz: str) -> bool:
+        """Hat Claude hier noch nie geantwortet, und liegt es an der Anmeldung? Dann gehört das zum Einrichten. Wer längst mit ihm arbeitet, dem genügt der Satz, dass er abgemeldet ist."""
+        from .einrichten import abgemeldet
+        return self.datei is not None and abgemeldet(self.d.k.werte, satz) and not self._lies().get("verbunden")
+
+    def _frag_anmeldung(self) -> None:
+        """Vom ersten Auftrag zurück zu dieser Frage."""
+        self._verlasse()
+        self.schritt = "denken"
+        self._betritt()
+
     def _an_denken(self) -> None:
         self.weg = self.mehr = ""
         self._phase("")
+        if self._abgemeldet:
+            self.stand, self.mehr = "problem", T("kennen.denken.wie_abgemeldet")
+            self._sag(T("kennen.denken.abgemeldet"), zeig=True)
+            return
         if not self.d.verbindung_fehlt():  # inzwischen eingerichtet, etwa in den Einstellungen
             self._weiter()
             return
@@ -817,7 +856,7 @@ class Kennenlernen:
 
     def _verbunden(self) -> None:
         d, weg = self.d, self.weg
-        d.ohne_weg = None
+        d.ohne_weg, self._abgemeldet = None, False
         if d.weg != weg:
             d.umschalten(weg)
         else:
@@ -834,10 +873,16 @@ class Kennenlernen:
 
     # -- 7. Der erste Auftrag geht den gewohnten Weg --------------------------------------------------------------------------------------------------------
     def _beispiele(self) -> list[str]:
-        return T("kennen.auftrag.beispiele_ohne" if getattr(self.d, "ohne_weg", None) else "kennen.auftrag.beispiele").split("|")
+        return T("kennen.auftrag.beispiele_ohne" if self._ohne_claude() else "kennen.auftrag.beispiele").split("|")
+
+    def _bilder(self) -> str:
+        weg = "" if self._ohne_claude() else getattr(self.d, "weg", "")
+        return {"abo": "frueh", "api": "ja"}.get(weg, "")
 
     def _an_auftrag(self) -> None:
         self._phase("")
+        if self._bilder() and not self._bilder_gesagt:  # einmal, bevor der erste Auftrag hinausgeht; der Schalter dazu steht daneben (einrichten.js)
+            self._davor, self._bilder_gesagt = f"{self._davor} {T('kennen.auftrag.bilder')}".strip(), True
         self._sag(self._satz("auftrag.satz", taste=self._tastenname(), beispiel=self._beispiele()[0]))
 
     def _satz_auftrag(self, roh: str, t: str, mit_taste: bool) -> bool:
@@ -850,7 +895,20 @@ class Kennenlernen:
 
     def _auftrag_fertig(self) -> None:
         if self.d.alltag.letzte_art == "fertig":
-            self._gut(T("kennen.auftrag.gut"))
+            neu, self._eben_verbunden = self._eben_verbunden, False
+            if self._ohne_claude():  # "So geht es mit allem" sagt er nur, wenn Claude schon einmal geantwortet hat
+                self._gut(T("kennen.auftrag.einfach"), zeig=True)
+            elif neu or self._lies().get("verbunden"):
+                self._gut(T("kennen.auftrag.verbunden" if neu else "kennen.auftrag.gut"))
+            elif self._noch_einer:
+                self._gut(T("kennen.auftrag.offen"), zeig=True)
+            else:  # Programme öffnet er selbst, das beweist nichts: Fehlt die Anmeldung, soll es sich hier zeigen und nicht erst danach
+                self._noch_einer = True
+                self._phase("")
+                self._sag(T("kennen.auftrag.noch_einer"), zeig=True)
+            return
+        if self._abgemeldet:
+            self._frag_anmeldung()
             return
         self._phase("")
         self.stand = "problem"
@@ -928,8 +986,20 @@ class Kennenlernen:
         threading.Thread(target=texte.mitnehmen(karte), daemon=True).start()
 
     # -- was hereinkommt: Sätze --------------------------------------------------------------------------------------------------------------------------------
-    def nimmt(self, b, text: str, mit_taste: bool, direkt: bool) -> bool:
-        """Vom Alltag, vor allem anderen: Gilt dieser Satz dem Kennenlernen? False: Er geht seinen gewohnten Weg, und danach fragt er hier weiter."""
+    def fragt(self, text: str) -> bool:
+        """Für "Hör frei zu" (Dirigent._fenster), solange er auf eine Antwort wartet: Gehört dieser Satz ohne Namen gleich hierher? Der Auftrag zum Ausprobieren nicht: Der geht durch dieselbe Entscheidung wie jeder
+        andere (gemeint.py) und hat dann keine Rechte."""
+        if not self.laeuft or self.d.beschaeftigt():
+            return False
+        t = norm(ohne_weckwort(text, self.d.k["ohr"]["weckwoerter"]) or text)
+        return self.schritt != "auftrag" or t in WEITER | ZURUECK | UEBERSPRINGEN | SPAETER | NOCHMALS or GANZ_WEG.match(t) is not None
+
+    def nimmt(self, b, text: str, mit_taste: bool, direkt: bool, frei: bool = False) -> bool:
+        """Vom Alltag, vor allem anderen: Gilt dieser Satz dem Kennenlernen? False: Er geht seinen gewohnten Weg, und danach fragt er hier weiter. frei: ohne Namen gesagt, und er fühlte sich gemeint (wichtig.FREI): Das
+        ist hier höchstens der Auftrag zum Ausprobieren, nie eine Antwort, die etwas umstellt."""
+        if frei and self.schritt == "auftrag" and not self.d.beschaeftigt():
+            with self._sperre, texte.in_sprache(texte.grundsprache()):
+                return self._satz_auftrag(ohne_weckwort(text, self.d.k["ohr"]["weckwoerter"]) or text, norm(text), False)
         if not self.laeuft or not direkt:
             return False
         with self._sperre, texte.in_sprache(texte.grundsprache()):  # das ganze Gespräch in einer Sprache, auch wenn ein Wort nach der anderen klingt
@@ -966,7 +1036,7 @@ class Kennenlernen:
 
     def _weiter_gesagt(self) -> None:
         """"Weiter" oder "Überspringen", gesagt oder geklickt."""
-        if self.schritt == "denken" and self.stand != "gut" and getattr(self.d, "ohne_weg", None):
+        if self.schritt == "denken" and self.stand != "gut" and self._ohne_claude():
             self._ohne_denken()
         else:
             self._weiter()

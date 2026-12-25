@@ -300,7 +300,7 @@ AUF = [("Go to the other screen", "anderen"), ("Geh auf den anderen Bildschirm",
        ("Geh auf den oberen Bildschirm", "oberen"), ("Can you go to the top screen?", "oberen"), ("Kannst du auf den linken Bildschirm gehen", "linken")]
 HER = ["Komm zurück", "Come back", "You can come back now", "Du kannst wieder kommen"]  # "Komm her" und "Come here": test_hierher.py
 ANDERES = ["Geh weg von dieser Seite", "Geh zu Chrome", "Mach das weg", "Move the window away", "Go to the settings", "Komm zum Punkt", "Go back", "Geh zurück", "Geh auf den anderen Tab", "Put Chrome on the other screen", "Schieb Chrome auf den anderen Bildschirm",
-           "Get off the phone", "Get the other screen ready for my talk", "Versteck dich", "Arbeite auf dem linken Bildschirm", "Räum meinen Bildschirm auf", "Geh auf die Webseite von Digitec"]
+           "Get off the phone", "Get the other screen ready for my talk", "Arbeite auf dem linken Bildschirm", "Räum meinen Bildschirm auf", "Geh auf die Webseite von Digitec"]
 
 
 @pytest.mark.parametrize("satz, soll", [*((s, "weg") for s in WEG), *AUF, *((s, "her") for s in HER), *((s, "") for s in ANDERES)])
@@ -418,7 +418,7 @@ def test_steht_eine_tafel_da_nimmt_er_sie_mit(d):
 
 def test_von_beiden_verjagt_geht_er_klein_an_den_rand(d):
     sagen(d, "Geh weg", "Geh weg")
-    assert liegt(d) == 960 and d.buehne.post[-1] != {} and {"art": "abseits", "an": True} in d.buehne.post and d.werkzeuge._klein
+    assert liegt(d) == 960 and d.buehne.post[-1] != {} and [p for p in d.buehne.post if p["art"] == "abseits"][-1]["wie"] == "weg" and d.werkzeuge._klein
     sagen(d, "Komm her")
     assert {"art": "abseits", "an": False} in d.buehne.post and liegt(d) == 0
 
@@ -428,12 +428,12 @@ def test_mit_nur_einem_bildschirm_macht_er_sich_klein_und_still(d):
     d.haende.monitore_liste = d.haende.monitore_liste[:1]
     d.mund.spricht.set()
     sagen(d, "Verpiss dich vom Monitor")
-    assert [p for p in d.buehne.post if p["art"] == "abseits"] == [{"art": "abseits", "an": True}] and not d.mund.spricht.is_set() and d.mund.gesagt == []
+    assert [p for p in d.buehne.post if p["art"] == "abseits"] == [{"art": "abseits", "an": True, "wie": "weg", "kanten": {"0,0": ["links", "rechts"]}}] and not d.mund.spricht.is_set() and d.mund.gesagt == []
     sagen(d, "Öffne den Bericht")
     assert d.werkzeuge._klein  # bleibt klein, auch beim Arbeiten
     d.buehne.post.clear()
     sagen(d, "Geh auf den anderen Bildschirm")
-    assert "Sie haben nur diesen einen Bildschirm." in blasen(d) and {"art": "abseits", "an": True} in d.buehne.post
+    assert "Sie haben nur diesen einen Bildschirm." in blasen(d) and {"art": "abseits", "an": True, "wie": "klein"} in d.buehne.post
 
 
 def test_mitten_in_der_arbeit_geht_er_weg_und_arbeitet_weiter(d):
@@ -531,12 +531,12 @@ def test_wird_sein_bildschirm_abgesteckt_kommt_er_zurueck(d):
 
 
 def test_aus_der_ecke_gezogen_ist_er_zurueck(d, monkeypatch, tmp_path):
-    """Mit der Maus geholt wie gerufen. Auf den anderen Bildschirm geschickt, bleibt er dort, auch wenn man ihn dort verschiebt."""
+    """Mit der Maus geholt wie gerufen. Auf einen anderen Bildschirm geschickt, bleibt er dort, auch wenn man ihn dort verschiebt."""
     monkeypatch.setenv("DIRIGENT_DATEN", str(tmp_path))
-    sagen(d, "Geh weg")
+    sagen(d, "Geh auf den anderen Bildschirm")
     d.bedienung._platz({"wo": [.3, .4]})
     assert d.werkzeuge._fort is not None and liegt(d) == 960
-    sagen(d, "Geh weg")
+    sagen(d, "Mach dich klein")
     assert d.werkzeuge._klein
     d.bedienung._platz({"wo": [.5, .5]})
     assert d.werkzeuge._fort is None and not d.werkzeuge._klein and {"art": "abseits", "an": False} in d.buehne.post

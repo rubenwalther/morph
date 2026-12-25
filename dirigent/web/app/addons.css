@@ -1,0 +1,62 @@
+/* Der Bereich „Add-ons“ im App-Fenster. Farben, Schrift und Bewegungen kommen aus buehne.css und app.css, hier steht keine einzige eigene Farbe.
+   Schalter, Knöpfe, Auswahl und Suchfeld haben dieselben Masse wie in app.css; test_addons.py vergleicht sie mit dem echten Fenster.
+   Zwei Formen mit demselben Inhalt: Kacheln, solange es wenige sind. Zeilen, sobald es viele sind oder das Fenster schmal ist. */
+.ao{container:ao/inline-size;position:relative;max-width:900px;color:var(--tinte);font:400 14px/20px var(--sans);text-wrap:pretty}
+.ao.ao-zeilen,.ao.ao-offen{max-width:640px}
+.ao *,.ao ::before,.ao ::after{box-sizing:border-box} .ao [hidden]{display:none!important}
+:where(.ao) :where(h1,h2,h3,p,ul,dl,dd){margin:0;padding:0} .ao ul{list-style:none}
+.ao :is(button,input,select){font:inherit;color:inherit;letter-spacing:inherit} .ao button{border:0;background:none;padding:0;cursor:pointer;text-align:left}
+.ao :focus{outline:0} .ao :focus-visible{outline:2px solid var(--blau);outline-offset:2px} .ao h1:focus-visible{outline:0}
+.ao-i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round} .ao-i .ao-fuell{fill:currentColor}
+/* Lange Wörter trennen, kurze nie; kann der Browser die Sprache nicht trennen, bricht das Wort trotzdem um */
+.ao :is(.ao-name,.ao-satz,h1,.ao-unter,b,dd){overflow-wrap:anywhere;hyphens:auto;hyphenate-limit-chars:16 6 5}
+.ao-nurohr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* Kopf */
+.ao h1{font:500 22px/28px var(--sans);letter-spacing:-.018em;text-wrap:balance} .ao-unter{color:var(--matt)} .ao h1+.ao-unter{margin-top:4px}
+.ao-gruppe{margin-top:24px} .ao-gruppe>h2{font:500 14px/20px var(--sans)} .ao-gruppe>h2+p{color:var(--matt);font-size:13px;line-height:19px}
+.ao-werkzeug{position:sticky;top:-4px;z-index:3;display:flex;flex-wrap:wrap;gap:10px 12px;margin:6px -4px -14px;padding:10px 4px;background:var(--grund)} .ao-werkzeug::after{content:"";position:absolute;inset:100% 0 auto;height:10px;background:linear-gradient(var(--grund),transparent);pointer-events:none}
+.ao-suche{display:flex;align-items:center;gap:10px;flex:1 1 200px;min-width:0;height:38px;padding:0 5px 0 11px;border-radius:10px;background:var(--feld);color:var(--matt)} .ao-suche:focus-within{box-shadow:inset 0 0 0 2px var(--blau)}
+.ao-suche .ao-i{width:17px;height:17px} .ao-suche input{flex:1;min-width:0;height:100%;border:0;outline:0;padding:0;background:none;color:var(--tinte);appearance:none} .ao .ao-suche input:focus-visible{outline:0} .ao-suche input::placeholder{color:var(--matt);opacity:1} .ao-suche input::-webkit-search-cancel-button{display:none}
+.ao-suche button{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:7px} .ao-suche button:hover{background:var(--knopf);color:var(--tinte)} .ao-suche button .ao-i{width:15px;height:15px}
+
+/* Eine Kachel. Der Name ist der Knopf, der sie öffnet; seine Fläche reicht über die ganze Kachel, Schalter und „Ansehen“ liegen darüber */
+.ao-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:16px;margin-top:12px}
+.ao-kachel{position:relative;display:grid;grid-template:"bild bild" auto "text text" 1fr "tat schalter" auto/minmax(0,1fr) auto;align-items:center;border-radius:14px;background:var(--feld);transition:background .14s} .ao-kachel:hover{background:var(--gewaehlt)}
+.ao-bild{grid-area:bild;position:relative;display:grid;place-items:center;aspect-ratio:16/10;border-radius:14px 14px 0 0;overflow:hidden;background:var(--knopf);color:var(--kreis)}
+.ao-bild img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .2s} .ao-bild.ao-da img{opacity:1} .ao-leerbild{display:none;width:34%;max-width:72px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round} .ao-fehlt .ao-leerbild{display:block}
+.ao-text{grid-area:text;align-self:start;min-width:0;padding:13px 16px 0} .ao-text h3{font:500 14px/20px var(--sans)}
+.ao-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;max-width:100%;overflow-wrap:anywhere;font-weight:500} .ao-name::after{content:"";position:absolute;inset:0;border-radius:14px} .ao .ao-name:focus-visible{outline:0} .ao-name:focus-visible::after{outline:2px solid var(--blau);outline-offset:2px}
+.ao-satz{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin-top:2px;min-height:38px;font-size:13px;line-height:19px;color:var(--matt);overflow-wrap:anywhere} .ao-satz:is(.ao-gesagt,.ao-laeuft){color:var(--tinte)}
+.ao-laeuft::before{content:"";display:inline-block;width:7px;height:7px;margin:0 8px 1px 1px;border-radius:50%;background:var(--mint)}  /* Mint heisst: Es läuft. Der Satz selbst bleibt in Tinte, sonst reicht der Kontrast auf hellem Grund nicht */
+.ao-kachel>.ao-tat{grid-area:tat;justify-self:start;margin:12px 0 16px 14px} .ao-kachel>.ao-schalter{grid-area:schalter;margin:12px 16px 16px 0}
+.ao-tat,.ao-kachel>.ao-schalter{z-index:1}
+
+/* Viele oder schmal: dieselbe Kachel als Zeile, die Namen stehen untereinander */
+.ao-zeilen .ao-liste{display:block;border-radius:14px;background:var(--feld)}
+.ao-zeilen .ao-kachel{grid-template:"bild text tat schalter" auto/104px minmax(0,1fr) auto auto;column-gap:16px;min-height:85px;padding:10px 16px 10px 10px;border-radius:0;background:none} .ao-zeilen .ao-kachel+.ao-kachel{border-top:1px solid var(--haar)} .ao-zeilen .ao-kachel:hover{background:var(--drauf)}
+.ao-zeilen .ao-kachel:first-child,.ao-zeilen .ao-kachel:first-child .ao-name::after{border-top-left-radius:14px;border-top-right-radius:14px} .ao-zeilen .ao-kachel:last-child,.ao-zeilen .ao-kachel:last-child .ao-name::after{border-bottom-left-radius:14px;border-bottom-right-radius:14px} .ao-zeilen .ao-name::after{border-radius:0} .ao-zeilen .ao-name:focus-visible::after{outline-offset:-2px}
+.ao-zeilen .ao-bild{border-radius:8px} .ao-zeilen .ao-text{align-self:center;padding:0} .ao-zeilen .ao-satz{min-height:0;margin-top:1px} .ao-zeilen .ao-kachel>:is(.ao-tat,.ao-schalter){margin:0} .ao-zeilen .ao-kachel>.ao-tat:not(:hover){background:none}
+@container ao (max-width:519px){
+.ao-zeilen .ao-kachel{grid-template:"bild text schalter" auto "bild tat tat" auto/88px minmax(0,1fr) auto;column-gap:14px;padding:13px 14px 12px 12px} .ao-zeilen .ao-bild{align-self:start} .ao-zeilen .ao-text{align-self:start} .ao-zeilen .ao-satz{-webkit-line-clamp:4} .ao-zeilen .ao-kachel>.ao-schalter{align-self:start} .ao-zeilen .ao-kachel>.ao-tat{margin:6px 0 0 -15px;min-height:32px}
+.ao-werkzeug .ao-segment{flex:1 1 100%} .ao-werkzeug .ao-segment label{flex:1 1 auto} .ao-suche{flex-basis:100%}}
+
+/* Bausteine wie in app.css: .k.klein, .schalter, .segment, .feld, .reihe, .karte, .wort */
+.ao .ao-tat{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:6px 15px 6px 12px;border-radius:11px;background:var(--knopf);font-weight:500;font-size:13px;white-space:nowrap} .ao .ao-tat:hover{background:var(--gewaehlt)} .ao-tat .ao-i{width:17px;height:17px} .ao .ao-tat[aria-disabled]{cursor:default;color:var(--matt)} .ao .ao-tat.ao-ohne{padding-left:15px}
+.ao-schalter{appearance:none;flex:none;width:42px;height:24px;margin:0;border-radius:12px;background:var(--rand);position:relative;cursor:pointer;transition:background .16s} .ao-schalter::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--knauf);box-shadow:0 0 0 .75px var(--kante);transition:translate .2s var(--feder),background .16s} .ao-schalter:checked{background:var(--mint)} .ao-schalter:checked::after{translate:18px 0;background:var(--auf-mint)} .ao-schalter::before{content:"";position:absolute;inset:-10px}
+.ao-segment{display:flex;flex:none;max-width:100%;padding:3px;border-radius:11px;background:var(--knopf)} .ao-segment label{position:relative;min-width:0;cursor:pointer} .ao-segment input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer} .ao-segment span{display:block;min-width:64px;padding:6px 14px;border-radius:8px;font-weight:500;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--matt)} .ao-segment input:checked+span{background:var(--grund);color:var(--tinte);box-shadow:0 0 0 .75px var(--kante),0 1px 3px rgba(0,0,0,.14)} .ao-segment input:focus-visible+span{outline:2px solid var(--blau);outline-offset:1px} .ao-werkzeug .ao-segment span{min-width:0;padding:6px 12px}
+.ao-auswahl{position:relative;flex:none;width:250px;max-width:100%} .ao-auswahl select{appearance:none;width:100%;height:38px;padding:0 34px 0 12px;border:0;border-radius:10px;background:var(--knopf);cursor:pointer;text-overflow:ellipsis} .ao-auswahl select:focus{outline:2px solid var(--blau);outline-offset:0} .ao-auswahl option{background:var(--grund-hoch);color:var(--tinte)} .ao-auswahl .ao-i{position:absolute;right:10px;top:10px;width:17px;height:17px;rotate:90deg;color:var(--matt);pointer-events:none}
+.ao-karte{margin-top:22px;border-radius:14px;background:var(--feld)} .ao-reihe{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;min-height:60px;padding:11px 16px;border-top:1px solid var(--haar)} .ao-reihe:first-child{border-top:0} label.ao-reihe{cursor:pointer;flex-wrap:nowrap}
+.ao-was{flex:1 1 150px;min-width:min(150px,100%)} .ao-was b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-weight:500} .ao-was small{display:block;margin-top:2px;font:400 13px/19px var(--sans);color:var(--matt)}
+.ao .ao-wort{padding:4px 2px;border-radius:6px;font-weight:500;color:var(--matt);text-decoration:underline;text-decoration-color:var(--kreis);text-underline-offset:4px} .ao .ao-wort:hover{color:var(--tinte)}
+.ao-nichts{margin-top:26px} .ao-nichts p{color:var(--matt);overflow-wrap:anywhere} .ao-nichts .ao-wort{margin:4px 0 0 -2px}
+
+/* Eines offen */
+.ao .ao-zurueck{display:inline-flex;align-items:center;gap:8px;min-height:36px;margin:-4px 0 14px -8px;padding:0 12px 0 8px;border-radius:10px;font-weight:500;color:var(--matt)} .ao .ao-zurueck:hover{background:var(--knopf);color:var(--tinte)}
+.ao-kopf{display:grid;grid-template-columns:minmax(0,248px) minmax(0,1fr);gap:24px;align-items:center} .ao-kopf .ao-bild{grid-area:auto;border-radius:14px} .ao-kopf h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;overflow-wrap:anywhere} .ao-kopf .ao-unter{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:7;overflow:hidden;overflow-wrap:anywhere} .ao .ao-kopf .ao-tat{margin-top:14px;min-height:38px;font-size:14px}
+.ao-lage{margin-top:16px;color:var(--tinte)}
+.ao-wann{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;margin:22px 16px 0} .ao-wann dt{font-size:13px;line-height:19px;color:var(--matt)} .ao-wann dd{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+@container ao (max-width:519px){.ao-kopf{grid-template-columns:minmax(0,1fr);gap:18px} .ao-karte .ao-segment span{min-width:0;padding:6px 10px} .ao-wann{margin-inline:14px}}
+
+@media (prefers-reduced-motion:reduce){.ao *,.ao ::after{animation:none!important;transition:none!important}}
+@media (forced-colors:active){.ao-schalter:checked{background:Highlight;forced-color-adjust:none} .ao-kachel,.ao-suche,.ao-reihe,.ao .ao-tat,.ao-auswahl select{border:1px solid ButtonBorder}}

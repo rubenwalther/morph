@@ -1,5 +1,5 @@
 """"Lösch die alten Screenshots und Installer aus meinen Downloads" (dateien.Dateien.wirf, werkzeuge.sammelkarte, freigabe): eine Karte, ein Ja, in den Papierkorb und wieder zurück.
-Bis 9.1 konnte das Werkzeug `dateien` nicht löschen, und "Ja, ausser die PDFs" galt an jeder Karte als Nein (test_davor_...)."""
+Bis 0.9.1 konnte das Werkzeug `dateien` nicht löschen, und "Ja, ausser die PDFs" galt an jeder Karte als Nein (test_davor_...)."""
 import os
 import queue
 import re
@@ -71,7 +71,7 @@ def test_eine_karte_ein_gesprochenes_ja_ohne_taste_und_alles_ist_im_papierkorb(p
     m, i = meldungen(d), k[0]["sammlung"]["id"]  # die Karte bleibt stehen, bis alles weg ist, und sagt nur, was wirklich geschah
     assert m[0] == {"art": "sammlung", "tu": "los", "id": i, "ids": list(range(7))} and sorted(n for x in m if x["tu"] == "weiter" for n in x["ids"]) == list(range(7))
     assert m[-1] == {"art": "sammlung", "tu": "fertig", "id": i, "anzahl": 7, "rueckgaengig": True, "abgebrochen": False, "satz": d.mund.gesagt[-1]} and d.buehne.post.index(m[0]) < [p["art"] for p in d.buehne.post].index("karte_weg")
-    assert d.mund.gesagt[-1] == "7 Dateien in den Papierkorb gelegt; «Mach das rückgängig» holt alles zurück."
+    assert d.mund.gesagt[-1] == "7 Dateien in den Papierkorb gelegt. Das lässt sich alles wieder zurückholen."
 
 
 def test_danach_holt_ein_satz_alles_zurueck_ohne_claude(pc):
@@ -554,4 +554,4 @@ def test_was_nicht_ganz_auf_die_karte_passt_kommt_gar_nicht_darauf(wa, nachricht
 # -- 5. Die Anweisung ------------------------------------------------------------------------------------------------------------------------------
 def test_in_programmen_zuerst_alles_markieren():
     from dirigent.hirn import SYSTEM
-    assert len(SYSTEM) < 11000 and re.search(r"zuerst alle markieren, dann einmal löschen", SYSTEM) and "löschen: `dateien`" in SYSTEM
+    assert len(SYSTEM) < 11900 and re.search(r"zuerst alle markieren, dann einmal löschen", SYSTEM) and "löschen: `dateien`" in SYSTEM

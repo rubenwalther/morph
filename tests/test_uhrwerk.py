@@ -1,4 +1,4 @@
-"""3D-Modelle sauber und ruhig (Version 9.1): des Nutzers analoge Uhr vom 23.12. und andere Räderwerke. Räder greifen ineinander statt durcheinander, Zeiger haben das
+"""3D-Modelle sauber und ruhig (Version 0.9.1): des Nutzers analoge Uhr vom 23.12. und andere Räderwerke. Räder greifen ineinander statt durcheinander, Zeiger haben das
 richtige Verhältnis, jedes Teil hat sein eigenes Schild, und von Bild zu Bild springt nichts."""
 import copy
 import json
@@ -224,7 +224,7 @@ def test_kein_zahn_steckt_je_in_einem_anderen_rad():
 BILDER = r"""
 const TAFEL = {}, ruhig = false, gross = () => 1, klemme = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b)); class MutationObserver { observe() {} } let zieht = false, kapitel = 0, geleert = 0, lektionGeleert = 0;
 let zeit = 1000, zitter = 0, wuerfel = 7, wartet = []; Object.defineProperty(performance, 'now', { value: () => zeit + zitter }); const devicePixelRatio = 1, requestAnimationFrame = f => wartet.push(f), cancelAnimationFrame = () => {}, breit = e => (e.text || '').length * .5, console3 = console;
-const ding = (art = '') => ({ art, style: {}, kinder: [], attr: {}, isConnected: true, setAttribute(k, v) { this.attr[k] = v; }, append(...k) { this.kinder.push(...k); }, prepend(k) { this.kinder.unshift(k); }, replaceChildren() { this.kinder = []; }, getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }), classList: { contains: () => false } });
+const ding = (art = '') => ({ art, style: {}, kinder: [], attr: {}, isConnected: true, setAttribute(k, v) { this.attr[k] = v; }, append(...k) { this.kinder.push(...k); }, prepend(k) { this.kinder.unshift(k); }, replaceChildren() { this.kinder = []; }, addEventListener() {}, getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }), classList: { contains: () => false } });
 const document = { createElement: ding, documentElement: { dataset: {} }, body: { classList: { contains: () => false } }, timeline: { get currentTime() { return zeit; } } }, tafel = { children: [] };
 const el = (art, attr, zu) => { const e = ding(art); Object.assign(e.attr, attr); zu && zu.append(e); return e; }, schrift = (g, text) => { const e = el('text', {}, g); e.text = text; return e; }, stelleText = () => {}, masse = () => ({ x: 0, y: 0, b: 1000, h: 700, gr: 23 }), ueberschrift = async () => 40, schreibe = async () => {}, eile = () => 1, fuehre = () => {};
 """

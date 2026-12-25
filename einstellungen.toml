@@ -34,7 +34,8 @@ name = ""                         # wie er heisst und worauf er hört ("Nenn dic
 name_vorher = ""                  # schreibt er selbst: Darauf hört er noch, bis er den neuen Namen einmal erkannt hat
 name_klingt = ""                  # schreibt er selbst: wie die Spracherkennung den Namen auch schon geschrieben hat
 immer_zuhoeren = true             # hört auf das Weckwort ("Morph, ..."). Die Erkennung läuft auf dem PC
-modus = "morph"                   # "morph": nur Sätze mit Weckwort; "immer": jeder Satz ist ein Auftrag ("Hör immer zu" / "Nur noch auf das Weckwort")
+modus = "morph"                   # "morph": nur Sätze mit Weckwort; "immer": jeder Satz ist ein Auftrag ("Hör immer zu" / "Nur noch auf das Weckwort"); "frei": er versteht aus dem Zusammenhang, wann er gemeint ist, unklare Sätze gehen dafür kurz als Text an Claude ("Hör frei zu")
+frei_handeln = false              # nur bei modus = "frei"; false: Ein Punkt an der Figur zeigt nur, wann er sich gemeint fühlt; true: Er tut es auch, und vor Senden, Löschen und Bezahlen wartet immer eine Karte
 weckwoerter = ["morph", "dirigent"]   # solange name leer ist; klein geschrieben; jedes davon weckt ihn ("Dirigent, ...", der frühere Name, geht also auch)
 woerter = ""                      # Namen, die die Erkennung kennen soll, mit Komma getrennt; leer: eine kurze Vorgabe
 modell = "large-v3-turbo"         # auf der Grafikkarte
@@ -46,7 +47,9 @@ zweisprachig = true               # nur mit Grafikkarte: ein ganzer Satz in der 
 mikrofon = ""                     # leer: Standardmikrofon; sonst ein Teil des Namens
 
 [mund]
-an = true
+an = true                         # false: gar nicht, alles steht nur an der Figur ("Stimme aus" / "Stimme an")
+redet = "normal"                  # "normal" oder "wenig": nur Antworten, Ergebnisse und Fragen an Sie, der Rest als Text ("Red nicht so viel" / "Red wieder normal")
+# nicht_hineinreden = true        # läuft ein Video, ein Anruf oder ein Spiel, schreibt er nur; Antworten auf Fragen und Karten spricht er, und das andere wird dabei leiser
 stimme = "de-DE-Chirp3-HD-Algenib"  # nur mit Google-Schlüssel (uv run morph schluessel google), sonst Piper oder die Windows-Stimme;
                                   # folgt der Sprache (auf Englisch en-US-Chirp3-HD-Algenib)
 zeichen_je_monat = 400000
@@ -56,6 +59,7 @@ piper = "de_DE-thorsten-high"     # lokale Gratis-Stimme, nur nach "uv sync --ex
 stimme_de = ""                    # die gewählte Stimme auf Deutsch ("Lass mich andere Stimmen hören"); leer: Google mit Schlüssel, sonst Piper, sonst Windows
 stimme_en = ""                    # dasselbe auf Englisch ("Let me hear other voices")
 tempo = "1.0"                     # wie schnell er spricht, 0.65 bis 1.6, in Anführungszeichen; "Sprich langsamer" / "Sprich schneller"
+lautstaerke = 100                 # wie laut er spricht, 10 bis 100 Prozent; Musik und Videos bleiben, wie sie sind; "Red leiser"
 
 [freigabe]
 warten_s = 120                    # so lange gilt ein Entwurf
@@ -75,12 +79,13 @@ einstellungen_nur_mit_taste = true  # umstellen (Modell, Weg, Konto, Videomodus,
 
 [schwarm]                         # Browser-Helfer, die gleichzeitig arbeiten ("Schwarm: ...")
 weg = "api"                       # "api" (Guthaben), "abo" (je Helfer ein Claude Code mit Ihrem Abo) oder "gemini"; "Schwarm übers Abo"
-max_helfer = 4                    # 1 bis 4
+max_helfer = 4                    # 1 bis 8; es starten nur so viele, wie Arbeitsspeicher frei ist
 modell = "claude-haiku-5-5"       # womit die Helfer denken: Haiku (Vorgabe, billig), "claude-sonnet-5-5" oder "claude-opus-5-5"; "Schwarm mit Opus"
 gruendlichkeit = "low"            # wie lange die Helfer denken: low, medium, high (Denken kostet je Runde am meisten)
 je_helfer = "auto"                # Kostendeckel je Helfer: "auto" je Modell (Haiku 0.15, Sonnet 0.40, Opus 0.75 USD) oder eine Zahl in USD;
                                   # die Grenzen unter [kosten] gelten zusätzlich und machen ihn, wenn nötig, kleiner (die Ansage sagt es)
-fenster_offen_min = 30            # so lange bleiben die Helferfenster nach dem Schwarm offen ("Helfer schliessen" schliesst sofort)
+fenster_behalten = false          # false: Jedes Helferfenster geht zu, sobald sein Ergebnis da ist (ausgefüllte Formulare bleiben stehen); true: Sie bleiben offen
+fenster_offen_min = 30            # so viele Minuten bleiben behaltene Fenster offen ("Helfer schliessen" schliesst sofort)
 text_max = 5000                   # so viele Zeichen Seitentext sieht ein Helfer je Seite
 gemini_modell = ""                # für weg = "gemini": Name eines aktuellen Gemini-Flash-Modells aus Google AI Studio eintragen
 gemini_preis_ein = 0.5            # USD je Million Tokens Eingabe, ANNAHME: mit Googles Preisliste für Ihr Modell abgleichen
@@ -96,7 +101,23 @@ usd = 5.0                         # höchstens so viel Guthaben je langem Auftra
 wurzeln = []                      # eigene Orte, etwa ["D:/Uni", "~/Documents"]
 
 [verbinden]                       # Claude-Chats benutzen Morph (experimentell); einrichten mit: uv run morph verbinden
-an = false                        # true: Chats auf diesem PC erreichen Morph über 127.0.0.1, mit Token und Karte; "Trenn dich vom Chat" beendet es
+# an = false                      # true: Chats auf diesem PC erreichen Morph über 127.0.0.1, mit Token und Karte; "Trenn dich vom Chat" beendet es
+
+[versuche]                        # Experimente, jedes einzeln abschaltbar; false: Davon wird nichts geladen. Auskommentiert (auch in den anderen Abschnitten) gilt, was
+                                  # diese Fassung ab Werk vorsieht, und die nächste darf es ändern. Was Sie in der App umschalten oder hier ohne das # hinschreiben, bleibt
+# austausch = true                # zusammen bauen: kleine Schritte vor den eigenen Augen, hineinreden ändert den letzten oder nimmt ihn zurück; false: das Werkzeug dafür gibt es nicht
+# erklaeren = false               # true: beim gemeinsamen Bauen zu jedem Schritt ein kurzer Satz, was und warum; auch auf Zuruf ("erklär dabei, was du machst")
+# frueh = true                    # "Öffne Spotify und dann ..." beginnt schon, während Sie noch reden (nur Programme, Fenster, Seiten, blättern; nur mit Grafikkarte); false = erst nach dem Satz
+# vorschlagen = true              # bietet nach einem Auftrag an, was gerade passt ("Soll ich Bescheid geben, wenn er fertig ist?"), höchstens alle zwanzig Minuten; ein Nein gilt für immer
+# von_selbst = false              # true: "Öffne das Video" heisst auch abspielen und gross machen; nur, was sich gleich zurücknehmen lässt
+# datei_schreiben = true          # "Schreib das in eine TXT auf den Desktop": legt die Datei in einem Schritt an und öffnet sie; false: tippt sie in den Editor und speichert dort
+# zeigen = true                   # antwortet er aus einer Seite, einem PDF oder langen Text, gleitet er zur Stelle, markiert sie und zeigt sie vergrössert daneben; false: Er sagt es nur
+# zuschauen = true                # "Sag mir, wenn der Download fertig ist", "Schau mit": Er sieht daneben zu, während Sie etwas anderes tun
+# ohne_blinzeln = true            # Videomodus: Die Figur bleibt in Aufnahmen stehen, auch wenn er selbst ein Bild macht; false: Sie blinzelt dabei kurz weg
+# reflexe = true                  # übt sichtbar, was zu schnell oder immer gleich ist, bis es ohne Nachdenken geht (docs/usage.md); false: nichts davon wird geladen
+
+[addons]                          # Zusätze (experimentell): Fokus, Arbeitsplatz merken, seltene Momente; welche, steht in der App unter "Add-ons"
+# an = true                       # false: Keiner wird geladen, und Claude weiss nichts davon
 
 [pfoertner]
 zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... im Titel sperren; "Zahlwörter-Sperre aus" gibt sie frei
@@ -106,10 +127,28 @@ zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... 
 videomodus = false                # true: Bildschirmaufnahmen (OBS, Game Bar) zeigen die Figur; "Video mode on" / "Videomodus an"
 video_stumm = true                # im Videomodus keine Stimme, die Sprechblase zeigt den Text; false: er spricht auch im Video
 video_untertitel = true           # im Videomodus unten zeigen, was Sie gesagt haben (viele sehen Videos ohne Ton)
+# tafel_ordnet = true             # Tafeln nutzen den Platz: schmal untereinander, breit nebeneinander, gross mit Einzelheiten; false: Sie werden nur als Ganzes grösser oder kleiner
 aussehen = "dunkel"               # Tafel, Merkzettel und Karte: "dunkel", "hell" oder "klassisch" (die Tafel wie von Hand, sonst dunkel); "Mach die Tafel hell"
 schrift = 1.0                     # Schriftgrösse auf Karte, Sprechblase, Zettel und in der App: 1.0, 1.15 oder 1.3; "Grössere Schrift"
 figur = 1.0                       # Grösse der Figur samt ihren Knöpfen: 0.8, 1.0, 1.25 oder 1.5; "Mach dich grösser"
+skin = "morph"                    # which figure it is: "morph" or "aurora" (lives at the bottom above the taskbar and only takes off to show something); "Use the figure Aurora"
+klein = false                     # true: Hat er nichts zu tun und nichts zu sagen, macht er sich klein und blass am Rand
+stammplatz = false                # true: it lives at the bottom center above the taskbar and returns there after pointing, clicking and drawing; dragging it away gives it a new home
 zeiger = true                     # solange er die Maus führt, liegt eine dünne Haut aus seiner Masse um den Zeiger; greifen Sie zu, ist sie weg. false: nie
+rahmen = true                     # ein feiner Rahmen um das Fenster, in dem er gerade arbeitet; false: ohne
+
+[aurora]                          # only for the figure Aurora
+bewegung = "bogen"                # how it takes off and returns home: "bogen" (arc), "tropfen" (drop) or "strom" (stream)
+look = "auto"                     # its colour: "auto" (Pearl when it is light, Aurora when it is dark), "perle" or "aurora"
+plopp = true                      # a very quiet plop when it comes home from a flight; never during a call, a recording or a video, or while the voice is off. false: never
+
+[hand]                            # wie er klickt
+klickpause_s = 0.0                # so viele Sekunden zeigt er auf die Stelle, bevor er klickt, 0 bis 3; "Sei etwas langsamer beim Klicken"
+
+[lernen]                          # Experimente, auskommentiert wie unter [versuche]: false schaltet eines ganz aus, dann lädt er es nicht einmal
+# nachlesen = true                # weiss er nicht weiter, liest er kurz im Internet nach (ein eigener Claude Code, der nur suchen und Seiten lesen kann)
+# papier = true                   # "Erklär mir dieses Paper": das ganze PDF, an der Tafel, mit den Abbildungen daraus
+# umstellen = true                # er stellt sich um, wie Sie es ihm sagen, nimmt es zurück und führt eine Wunschliste
 
 [augen]                           # which screen it works on
 bildschirm = "maus"               # "maus" (under the mouse), "links", "rechts", "oben" (top), "unten" (bottom), "haupt" or a number; "Work on the left screen"

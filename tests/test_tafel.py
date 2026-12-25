@@ -91,7 +91,7 @@ def test_wisch_weg_gilt_auch_fuer_das_was_noch_entsteht():
 def test_buehne_kennt_jede_form_und_farbe():
     web = konfig.WURZEL / "dirigent" / "web"
     js, js2, css = ((web / n).read_text(encoding="utf-8") for n in ("tafel.js", "buehne.js", "buehne.css"))
-    assert all(f"async {f}(g, f, still" in js + (web / "modell.js").read_text(encoding="utf-8") for f in ("tafel", *INHALT)) and set(FORMEN) > set(INHALT)
+    assert all(f"async {f}(g, f, still" in js + (web / "modell.js").read_text(encoding="utf-8") for f in ("tafel", *INHALT)) and {*FORMEN, "abbildung"} > set(INHALT)  # abbildung nur mit einem Paper (papier.py)
     assert all(f"#tafel .f-{f} " in css for f in FARBEN) and "innerHTML" not in js + js2
 
 
@@ -195,3 +195,36 @@ def test_die_buehne_bringt_ihre_schrift_mit():
     s = seite()
     assert s.count("data:font/woff2;base64,") == 2 and "{{HAND" not in s and "font-src data:" in s and "/*TAFEL*/" not in s and "https://fonts" not in s
     assert (konfig.WURZEL / "dirigent" / "web" / "PatrickHand-OFL.txt").read_text(encoding="utf-8").count("SIL Open Font License")
+
+
+TABELLE = {"form": "tabelle", "zeilen": [["Posten", "Januar"], ["Miete", "900"], ["Strom", "84"], ["Essen", "84"]]}
+
+
+@pytest.mark.parametrize("form, genannt, stelle", [
+    (TABELLE, ["Strom"], ["z3"]), (TABELLE, ["900"], ["2,2"]), (TABELLE, ["Januar"], ["1,2"]), (TABELLE, ["84"], []), (TABELLE, ["z2", "Wasser"], ["z2"]), ({"form": "liste", "eintraege": ["Teig ruhen lassen", "Backen"]}, ["Teig ruhen"], ["z1"]),
+    ({"form": "balken", "werte": [{"name": "Wohnen", "wert": 3}, {"name": "Essen", "wert": 2}]}, ["Essen"], ["z2"]), ({"form": "code", "text": "a = 1\nif a:\n    b = 2"}, ["b = 2"], ["z3"]), ({**NETZ, "kanten": []}, ["<b>"], [])])
+def test_eine_zeile_beim_text_genannt_trifft_immer_die_richtige(form, genannt, stelle):
+    """24.12.: Die Kopfzeile zählte nicht mit, und die Hervorhebung lag eine Zeile daneben."""
+    assert bereite({**form, "hervor": genannt})["hervor"] == stelle
+
+
+@pytest.mark.parametrize("wort", "Pro-gram-mier-schnitt-stel-le Netz-werk-be-schrei-bung Berg-stei-ger-schnur Kraft-fahr-zeug-haft-pflicht-ver-si-che-rung Zim-mer-pflan-zen-pfle-ge Ge-schwin-dig-keits-be-gren-zung "
+                         "Ei-gen-schwin-gun-gen Bild-un-ter-schrif-ten Ent-wick-ler-werk-zeug Ver-wen-dungs-zweck Kon-fi-gu-ra-ti-ons-da-tei-en Grup-pen-nach-rich-ten Ab-was-ser-sys-tem Win-ter-rei-fen-wech-sel".split())
+def test_getrennt_wird_nur_zwischen_silben(wort):
+    """Vorher stand "Programmiersch-" über "nittstelle" und "haftp-" über "flicht": Von mehreren Mitlauten galt jeder zweite als Anfang einer Silbe."""
+    from dirigent.tafel import _trennstelle
+    ganz, silben = wort.replace("-", ""), [len(wort[:i].replace("-", "")) for i, z in enumerate(wort) if z == "-"]
+    for breite in range(9, len(ganz)):
+        assert _trennstelle(ganz, breite) in silben, (breite, ganz[:_trennstelle(ganz, breite)])
+
+
+def test_ein_langes_wort_wird_getrennt_statt_zerschnitten():
+    """Vorher stand "Zertifizierungsst" über "elle", ohne Strich."""
+    from dirigent.tafel import TRENN, umbruch, zeilentext
+    assert umbruch("Zertifizierungsstelle", 17, 3) == ["Zertifizierungs" + TRENN, "stelle"]
+    for wort, breite in (("Krankenversicherungsgesetz", 15), ("Unterhaltungselektronik", 14), ("Aufmerksamkeitsdefizitstörung", 12), ("Internationalization", 12)):
+        z = umbruch(wort, breite, 6)
+        assert all(len(q) <= breite for q in z) and all(q.endswith(TRENN) and len(q) > 3 for q in z[:-1]) and zeilentext(z) == wort, z
+    assert TRENN not in "".join(umbruch("https://www.example.com/pfad/zu/etwas/langem", 15, 6))  # der Strich gehörte sonst zur Adresse
+    g = bereite({"form": "netz", "knoten": [{"id": "z", "text": "Zertifizierungsstelle"}, {"id": "b", "text": "Browser"}], "kanten": [{"von": "b", "nach": "z"}]})
+    assert g["kaesten"][0]["zeilen"] == ["Zertifizierungsstelle"]  # hat es auf der Tafel Platz, bleibt es ganz

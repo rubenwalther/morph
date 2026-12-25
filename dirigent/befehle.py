@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import ntpath
 import os
+import posixpath
 import re
 import subprocess
 import unicodedata
 from dataclasses import dataclass, replace
 
-from . import aufraeumen
+from . import aufraeumen, gitordner
 from .ablaeufe import SCHLUESSEL
 from .pfoertner import glatt, zahlungsdaten
 
@@ -415,6 +416,15 @@ def wechselt(befehl: str, satz: str) -> bool | None:
     return not genannt(befehl, satz) and not (letzter and set(letzter) <= _ortsworte(satz))
 
 
+def _dann_in(ordner: str, ziel: str, shell: str) -> str:
+    """Wo das Terminal nach "cd ziel" steht. "~" ist überall ausser in cmd der eigene Ordner, und bash schreibt "/"."""
+    if shell == "bash":
+        return ziel if ziel.startswith("~") else posixpath.normpath(posixpath.join(ordner, ziel))
+    if shell != "cmd" and re.match(r"~(?=[\\/]|$)", ziel):
+        ordner, ziel = os.path.expanduser("~"), ziel[1:].lstrip("\\/")
+    return ntpath.normpath(ntpath.join(ordner, ziel))
+
+
 def einordnen(befehle: list[str], satz: str, wo: Zeile | None, titel: str = "", veraendert: bool = False, fremd: bool = False, platte: aufraeumen.Platte | None = None) -> list[Einordnung]:
     """Jeder Befehl für sich, der Reihe nach. satz: der Auftrag im Wortlaut des Nutzers. wo: die leere Eingabezeile; ohne sie liest nichts frei. titel: des Fensters.
     veraendert: Im Terminal wurde schon ein Name umdefiniert. fremd: Es steht in einem Ordner, den der Nutzer nicht meinte; "npm test" ist dort nicht das npm test, das er wollte. Definiert einer der
@@ -423,7 +433,7 @@ def einordnen(befehle: list[str], satz: str, wo: Zeile | None, titel: str = "", 
     platte = replace(platte, angelegt=set(platte.angelegt)) if platte is not None else None
     for befehl in (b.strip() for b in befehle):
         grund = heikel(befehl, titel, ordner) or ("admin" if wo is not None and wo.wurzel else "")
-        frei = wo is not None and not veraendert and liest(befehl, wo.shell) and not (_LIEST_ORDNER.match(befehl) and _LADEN.search(ordner + "\\"))
+        frei = wo is not None and not veraendert and liest(befehl, wo.shell) and not (_LIEST_ORDNER.match(befehl) and (_LADEN.search(ordner + "\\") or re.match(r"\s*git\s+(?!--(?:version|help)\s*$)", befehl, re.I) and gitordner.startet_mehr(ordner, wo.shell)))
         art = "heikel" if grund else "liest" if frei else "genannt" if genannt(befehl, satz) and not fremd and ganz(befehl, wo.shell if wo else "") else "neu"
         ordnet = aufraeumen.ordnet(befehl, wo.shell, ordner, platte) if platte is not None and wo is not None and not veraendert and grund in ("", "loescht") and art != "liest" and ganz(befehl, wo.shell) else None
         if ordnet is not None:  # der nächste verschiebt vielleicht in den Ordner, den dieser anlegt
@@ -432,7 +442,7 @@ def einordnen(befehle: list[str], satz: str, wo: Zeile | None, titel: str = "", 
         veraendert = veraendert or definiert_um(befehl)
         if (anders := wechselt(befehl, satz)) is not None:
             ziel, fremd = wohin(befehl), anders
-            ordner = ntpath.normpath(ntpath.join(ordner, ziel)) if ziel else ""
+            ordner = _dann_in(ordner, ziel, wo.shell if wo is not None else "") if ziel else ""
     return aus
 
 

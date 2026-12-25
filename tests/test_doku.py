@@ -59,7 +59,7 @@ def tabellen(text: str) -> dict[str, dict[str, str]]:
 
 
 def test_jede_einstellung_steht_mit_ihrer_vorgabe_in_der_doku():
-    echt = tomllib.loads(lies(WO / "einstellungen.toml"))
+    echt = tomllib.loads(re.sub(r"(?m)^# (?=\w+ = )", "", lies(WO / "einstellungen.toml")))  # Experimente stehen dort auskommentiert (test_einstellungen.py)
     doku = tabellen(SEITEN["docs/configuration.md"])
     assert set(doku) == set(echt)
     for teil, werte in echt.items():
@@ -88,6 +88,12 @@ IN_SEINER_LAGE = {
     "Summarize this document", "Read the whole page", "Fass das Dokument zusammen", "Lies die ganze Seite",  # Claude nimmt das Werkzeug dokument
     "Delete the unnecessary lines in this file", "Replace Monday with Tuesday everywhere", "Undo that", "Lösch die unnötigen Zeilen in dieser Datei", "Ersetz überall Montag durch Dienstag", "Mach das rückgängig",  # und text_aendern
     "Clean up my desktop", "Sort my downloads", "Put the screenshots into one folder", "Räum meinen Desktop auf", "Sortier meine Downloads", "Tu die Screenshots in einen Ordner",  # und dateien (test_dateien.py)
+    "Write at nine instead of at eight", "Schreib um neun statt um acht", "Talk a bit faster", "Red etwas schneller", "Turn off that skin around the mouse", "Mach die Haut um die Maus weg", "Use F8 as the push-to-talk key",
+    "Nimm F8 als Sprechtaste", "Start with Windows from now on", "Starte ab jetzt mit Windows",  # Claude mit `text_aendern` und `einstellung` (test_textaendern.py, test_neue_fassung.py)
+    "Tell me when the download is done", "Let me know when that has finished rendering", "When the video is over, open my notes", "Watch along", "What was that just now?", "Tell me every time the chat asks me something",  # und zuschauen (test_zuschauen.py)
+    "Sag mir, wenn der Download fertig ist", "Gib Bescheid, wenn das gerendert hat", "Wenn das Video vorbei ist, öffne meine Notizen", "Schau mit", "Was war das eben?", "Sag mir jedes Mal Bescheid, wenn der Chat mich etwas fragt", "Beenden",
+    "I still need it for five minutes", "Not yet", "Now you can", "Ich brauche sie noch fünf Minuten", "Warte noch", "Jetzt darfst du", "Wait a moment", "Warte mal",  # während er arbeitet: mauswort.py, Claude mit `maus`
+    "You can go on", "Didn't you want to write that file?", "Du darfst weitermachen",  # gewöhnlicher Auftrag; was schon da ist, kommt mit (fortsetzen.py)
     "That was wrong, I meant the other folder", "Das war falsch, ich meinte den anderen Ordner",  # gewöhnlicher Auftrag, nur notiert
 }
 FRAGT_ER_SELBST = {"Did you mean ...?", "Shall I do that?", "Which chat?", "Morph, ..."}
@@ -128,7 +134,7 @@ def test_was_nur_in_seiner_lage_gilt():
     alles = "".join(SEITEN[s] for s in ("README.md", "docs/usage.md", "docs/changelog.md"))
     for satz in ("Do that again", "The same, but with Chrome"):
         assert f'"{satz}' in alles and nochmal.deute(satz), satz
-    assert absicht.zeigen_oder_tun("Where do I change the resolution?") == "zeigen" and absicht.zeigen_oder_tun("No, you do it") == "tun"
+    assert absicht.wechsel("No, you do it") == absicht.wechsel("Do it for me") == "tun"
     ablauf = {"name": "file an invoice", "titel": "File an invoice", "wofuer": "", "schritte": ["save the attachment"]}
     assert gelernt.gemeint([ablauf], "File the invoice as always") == [ablauf]
 
@@ -159,9 +165,46 @@ def test_die_saetze_in_safety_gehen():
 
 def test_wer_vorausdenken_verschweigt_verschweigt_zu_viel():
     """Das erste Bild geht hinaus, bevor der Satz fertig ist. Das steht im README, in privacy.md und in der Einstellung, samt Schalter."""
+    from dirigent import appfenster, einstellungen
+    assert "gehirn.vorausdenken" in appfenster.ZEIGT and einstellungen.NACH_ID["gehirn.vorausdenken"].name[1] == "Think along while you speak"  # den Schalter, auf den sie zeigen, gibt es
+    assert '"Think along while you speak"' in SEITEN["README.md"] and '"Think along while you speak"' in SEITEN["docs/privacy.md"] and "[One switch](privacy.md#while-you-speak)" in SEITEN["docs/changelog.md"]
     for seite in ("README.md", "docs/privacy.md", "docs/changelog.md"):
-        assert "vorausdenken = false" in SEITEN[seite] and re.search(r"while you are still (?:speaking|talking)", SEITEN[seite]), seite
+        assert re.search(r"while you are still (?:speaking|talking)", SEITEN[seite]), seite
         assert "Open Spotify" in SEITEN[seite], seite  # auch, wenn es nur ein fester Befehl war
+
+
+GELAUFEN = "#what-has-run-on-windows"
+
+
+def test_was_unter_windows_lief_steht_an_einer_stelle():
+    """Vorher hiess es auf einer Seite "so far not tried on Windows" und auf der anderen "27 of 28 points on Windows". Jetzt gibt es eine Tabelle, und wer davon redet, zeigt darauf."""
+    grenzen = SEITEN["docs/known-limits.md"]
+    tafel = grenzen[grenzen.index("## What has run on Windows"):grenzen.index("## Platform")]
+    assert tafel.count("\n| ") > 12 and "**Not yet, as far as the log shows:**" in tafel and re.search(r"as of \w+ \d+, 20\d\d", tafel)
+    behauptet = re.compile(r"(?i)\b(?:not|never|hardly|only|little)\b[^.|]{0,60}\bon Windows\b(?! \d)|\bon Windows (?:yet|so far)\b")
+    for seite, text in SEITEN.items():
+        if seite == "docs/known-limits.md":
+            continue
+        lose = [z[:160] for z in text.splitlines() if behauptet.search(z) and GELAUFEN not in z]
+        assert not lose, (seite, lose)
+    rest = grenzen.replace(tafel, "")
+    for wort in ("None of this has run on Windows", "have only been tested on Linux with fakes", "self-check of version"):  # was die Tabelle widerlegt, steht auch dort nicht mehr
+        assert wort not in rest, wort
+
+
+def test_fehlt_eine_zeile_gilt_dasselbe_wie_in_der_mitgelieferten_datei():
+    """Beim Aktualisieren bleibt seine einstellungen.toml, und was neu ist, fehlt darin. Er bekommt dann dasselbe wie jemand, der heute frisch installiert."""
+    import copy
+
+    from dirigent import einstellungen
+    voll = tomllib.loads(lies(WO / "einstellungen.toml"))
+    soll, anders, geprueft = einstellungen.jetzt(voll), [], 0
+    for teil, name in [(t, n) for t, d in voll.items() if isinstance(d, dict) for n in d if n not in konfig.PFLICHT.get(t, {})]:
+        ohne = copy.deepcopy(voll)
+        del ohne[teil][name]
+        geprueft += 1
+        anders += [(teil, name, k, w, ist) for k, w in soll.items() if (ist := einstellungen.jetzt(ohne)[k]) != w]
+    assert not anders and geprueft > 50
 
 
 def test_die_eigene_anleitung_wird_nirgends_abgeschnitten():

@@ -6,15 +6,16 @@ const ARBEITET = ['denkt', 'spricht'], ZEICHEN = { fertig: 'ok', angehalten: 'ha
 function lage() {
   const l = S.lage, z = l.zustand, w = worte(), mik = l.mikrofon || 'name';
   if (z === 'laedt') return [T('start.laedt'), l.mikrofon ? T('start.laedt.s') : ''];  // bis der Kern etwas sagt, behauptet die Seite nichts
-  if (z === 'aus') return [T('start.beendet'), l.grund || T('start.beendet.s'), knopf(T('start.beendet.k'), () => sende({ art: 'tu', was: 'einschalten' }), { art: 'voll' })];
+  if (z === 'aus') return [T('start.beendet'), l.grund || T('start.beendet.s'), knopf(T('start.beendet.k'), () => sende({ art: 'tu', was: 'einschalten' }), { art: 'voll' }),
+    l.datei ? h('button', { type: 'button', class: 'wort', onclick: () => sende({ art: 'tu', was: 'datei' }) }, T('start.beendet.datei', { datei: l.datei })) : null];
   if (z === 'hoert') return [T('start.hoert'), S.gehoert ? zitat(S.gehoert) : T('start.hoert.s')];
   if (z === 'karte') return [T('start.karte'), l.tut || T('start.karte.s'), knopf(T('anhalten'), halt, { art: 'voll', zeichen: 'stopp' })];
   if (ARBEITET.includes(z)) return [l.tut || T('start.' + z), l.schritt || '', knopf(T('anhalten'), halt, { art: 'voll', zeichen: 'stopp' })];
   if (z === 'gestoppt') return [T('start.gestoppt'), l.schritt || T('start.gestoppt.s')];
   if (z === 'fehler') return [T('start.fehler'), l.grund || ''];
   if (z !== 'ruht') return [T('start.laedt'), ''];
-  const m = ['taste', 'immer', 'aus', 'fehlt'].includes(mik) ? mik : 'name';
-  return [T('start.' + m, w), T('start.' + m + '.s', w), null, m === 'aus' ? h('button', { type: 'button', class: 'wort', onclick: () => sende({ art: 'tu', was: 'mikrofon', auf: A.wert('ohr.hoert') === 'taste' ? 'taste' : 'name' }) }, T('start.aus.k')) : m === 'fehlt' ? h('button', { type: 'button', class: 'wort', onclick: () => A.zeige('einstellungen', 'zuhoeren') }, T('start.fehlt.k')) : null];
+  const m = ['frei', 'taste', 'immer', 'aus', 'fehlt'].includes(mik) ? mik : 'name';
+  return [T('start.' + m, w), T('start.' + m + (m === 'frei' && A.wert('ohr.frei_handeln') ? '.tut' : '') + '.s', w), null, m === 'aus' ? h('button', { type: 'button', class: 'wort', onclick: () => sende({ art: 'tu', was: 'mikrofon', auf: ['taste', 'frei'].includes(A.wert('ohr.hoert')) ? A.wert('ohr.hoert') : 'name' }) }, T('start.aus.k')) : m === 'fehlt' ? h('button', { type: 'button', class: 'wort', onclick: () => A.zeige('einstellungen', 'zuhoeren') }, T('start.fehlt.k')) : null];
 }
 const halt = () => sende({ art: 'tu', was: 'anhalten' });
 function mikrofonKnopf() {
@@ -24,13 +25,13 @@ A.ANSICHT.start = {
   bau(w) {
     const feld = h('input', { type: 'text', 'aria-label': T('start.eingabe.l'), placeholder: T('start.eingabe'), autocomplete: 'off', spellcheck: 'false', onblur: () => setTimeout(() => { if (this.wartet) this.neu('lage'); }, 120) }); this.feld = feld;
     const zeile = h('form', { class: 'pille', onsubmit: e => { e.preventDefault(); if (A.auftrag(feld.value)) feld.value = ''; else feld.focus(); } }, h('span', { class: 'mikplatz' }), feld, h('button', { class: 'rund voll', 'aria-label': T('start.los') }, symbol('pfeil')));
-    this.h1 = h('h1', { tabindex: '-1' }); this.satz = h('p'); this.dazu = h('div', { class: 'dazu' }); this.mitte = h('div', { class: 'tat' }); this.zeile = zeile; this.unten = h('div', { class: 'unten' });
+    this.h1 = h('h1', { tabindex: '-1' }); this.satz = h('p'); this.dazu = h('div', { class: 'dazu' }); this.mitte = h('div', { class: 'tat' }); this.zeile = zeile; this.unten = h('div', { class: 'unten' }); const satz = this.satz, h1 = this.h1; new ResizeObserver(() => satz.classList.toggle('kurz', h1.offsetHeight > 50)).observe(h1);
     w.append(h('div', { class: 'mitte' }, figur(210), h('div', { class: 'sagt' }, h('div', { class: 'satz', 'aria-live': 'polite' }, this.h1, this.satz), this.dazu), this.mitte), this.unten); this.neu('alles');
   },
   halte() { this.mitte.replaceChildren(this.zeile); this.art = 'feld'; this.feld.focus({ preventScroll: true }); this.neu('lage'); },  // nach einem Sprachwechsel mitten im Satz geht es dort weiter
   neu(was) {
     if (['alles', 'lage', 'gehoert', 'einstellungen'].includes(was)) {
-      const [t, s, k, dazu] = lage(); if (this.h1.textContent !== t) this.h1.textContent = t; if (this.satz.textContent !== s) this.satz.textContent = s; this.dazu.replaceChildren(...dazu ? [dazu] : []);
+      const [t, s, k, dazu] = lage(); this.h1.closest('.sagt').classList.toggle('grund', S.lage.zustand === 'aus' && !!S.lage.grund); if (this.h1.textContent !== t) this.h1.textContent = t; if (this.satz.textContent !== s) this.satz.textContent = s; this.dazu.replaceChildren(...dazu ? [dazu] : []);
       // Wer gerade tippt, wird nicht unterbrochen: Das Feld bleibt, bis der Satz weg ist, und Anhalten steht so lange als Wort darüber
       this.wartet = !!k && document.activeElement === this.feld && !!this.feld.value.trim(); if (this.wartet) this.dazu.replaceChildren(h('button', { type: 'button', class: 'wort', onclick: S.lage.zustand === 'aus' ? () => sende({ art: 'tu', was: 'einschalten' }) : halt }, k.textContent));
       const art = k && !this.wartet ? 'k:' + S.lage.zustand + A.sprache() : 'feld'; if (this.art !== art || was === 'alles') { const hatte = this.mitte.contains(document.activeElement); this.art = art; this.mitte.replaceChildren(k && !this.wartet ? k : this.zeile); if (hatte) (art === 'feld' ? this.feld : this.h1).focus({ preventScroll: true }); }

@@ -18,8 +18,9 @@ import pytest
 
 import attrappen as at
 from dateien_attrappe import Nachgebaut
-from dirigent import abo, ablage, app, augen, buehne, hilfe, konfig, mikrofon, selbsttest as st, testfenster, texte, ton, uia, weiche, windows
+from dirigent import abo, ablage, app, augen, buehne, darunter, hilfe, konfig, mikrofon, selbsttest as st, testfenster, texte, ton, uia, weiche, windows
 from dirigent.freigabe import Freigabe  # noqa: F401  (wie im Hauptprogramm geladen)
+from dirigent.haften import Stand, Zaehler
 from dirigent.pfoertner import Lage
 from dirigent.protokoll import Protokoll
 from dirigent.videomodus import Vorhang
@@ -86,7 +87,7 @@ class PC(Tastatur):
         return b
 
     # -- Bild --
-    def male(self, l, o, b, h):
+    def male(self, l, o, b, h, buehnen=None):
         feld = np.zeros((h, b, 4), np.uint8)
         feld[:, :, :3] = 0 if "schwarz" in self.kaputt else (70, 110, 40)
 
@@ -101,7 +102,7 @@ class PC(Tastatur):
                 kasten(*f.kasten(was), (255, 255, 255))
             if "kein_ziel" not in self.kaputt:
                 kasten(*f.kasten("ziel"), testfenster.ZIEL[::-1])
-        for bue in self.buehnen:
+        for bue in self.buehnen if buehnen is None else buehnen:
             if bue.foto and bue.zu_sehen():  # für ein Foto mit Bühne: die Linie, darunter deckender Grund, darauf die Tafel mit heller Schrift
                 x, y, x2, y2 = bue.foto
                 kasten(x, y, x2, y2, (204, 227, 63))
@@ -136,6 +137,7 @@ class PC(Tastatur):
 
     # -- user32 --
     def SendInput(self, n, feld, groesse):
+        self.tick += 10
         for e in feld:
             self._maus(e.u.mi) if e.type == 0 else self._taste(e.u.ki)
         return n
@@ -203,6 +205,14 @@ class PC(Tastatur):
     def SetCursorPos(self, x, y):
         if "zieht_weiter" not in self.kaputt:
             self.maus = (x, y)
+        if "maushand" in self.kaputt:
+            self.tick += 100
+        return 1
+
+    tick = 5000
+
+    def GetLastInputInfo(self, ref):  # setzt ein Programm den Zeiger, zählt das nicht dazu
+        ref._obj.dwTime = self.tick
         return 1
 
     def GetSystemMetrics(self, i):
@@ -399,6 +409,8 @@ class Buehne:
     def frage(self, b, frist):
         if not self.lebendig:
             return None
+        if b["art"] == "decke":  # wo sie malt (darunter.py)
+            return {"ok": True, "decke": [[f"f{i}", int(f["x"]), int(f["y"]), int(f["x2"]), int(f["y2"])] for i, f in enumerate(self.formen) if self.zu_sehen()][: 0 if "decke_verschweigt" in self.pc.kaputt else 99]}
         if b["art"] == "fangprobe":
             k = self.pc.kaputt
             return {"ok": True, "hoert": "fang_taub" not in k, "sah": 0 if "fang_blind" in k else 3, "gemeldet": ["klick"] if "fang_ja" in k and "x" not in b else [], "repariert": int("buehne_faengt" in k),
@@ -423,6 +435,7 @@ class Buehne:
             return {"ok": True, "kasten": self.foto, "rand": 5}
         if b["art"] == "videomodus":
             self.video, self.verborgen = b["an"], False
+            return {"ok": True, "rand": b["an"] and "kein_rand" not in self.pc.kaputt}
         if b["art"] == "verbergen":
             if "stumm" in self.pc.kaputt and self is not self.pc.buehnen[0]:
                 return None
@@ -440,10 +453,39 @@ class Buehne:
             self.formen = self.formen + b["formen"]
         elif b["art"] == "wischen" and "wischt_nicht" not in self.pc.kaputt:
             self.formen = []
+        elif b["art"] == "marken" and "lupe_fehlt" not in self.pc.kaputt:  # der Strich an der Stelle und das vergrösserte Bild daneben
+            for f in b["setze"]:
+                l, o, r, u = f["lupe"]["ort"]
+                hoch = 70 if "lupe_verdeckt" in self.pc.kaputt else 0
+                self.formen = [*self.formen, {"form": "strich", "id": f["id"], "x": f["x"], "y": f["y"] + 2, "x2": f["x2"], "y2": f["y"] + 6}, {"form": "lupe", "id": f["id"], "x": l, "y": o - hoch, "x2": r, "y2": u}]
+        elif b["art"] in ("marken_weg", "lupe_weg") and "lupe_bleibt" not in self.pc.kaputt:
+            self.formen = [f for f in self.formen if f.get("id") not in b.get("ids", [b.get("id")]) or b["art"] == "lupe_weg" and f["form"] == "strich"]
         elif b["art"] == "zeigen":
             self.verborgen = False
 
     def ende(self): self.lebendig = False
+
+
+class Fensterbilder:
+    """PrintWindow: das Testfenster ohne die Bühnen darüber."""
+    def __init__(self, pc): self.pc = pc
+    def schreibtisch(self): return []
+    def durchsichtig(self, f): return False
+
+    def __call__(self, f):
+        if f.hwnd != 77 or "gibt_kein_bild" in self.pc.kaputt:
+            return None
+        l, o, r, u = map(round, self.pc.fenster.rand)
+        feld = self.pc.male(l, o, r - l, u - o, buehnen=())
+        if "falsches_bild" in self.pc.kaputt:  # nur dort, wo die Zeichnung steht: ringsum stimmt es
+            x, y = ((a + b) // 2 for a, b in zip(self.kasten[:2], self.kasten[2:]))
+            feld[y - o - 30:y - o + 30, x - l - 30:x - l + 30, :3] = 10
+        return darunter.Fensterbild(feld, l, o)
+
+    @property
+    def kasten(self):
+        f = self.pc.buehnen[-1].formen[-1]
+        return [int(f[k]) for k in ("x", "y", "x2", "y2")]
 
 
 class Modell:
@@ -504,6 +546,7 @@ def pc(tmp_path, monkeypatch, request):
     geduldig = st.Pruefstand.warte
     monkeypatch.setattr(st.Pruefstand, "warte", lambda self, b, s=2.0, takt=0.03: geduldig(self, b, max(0.6, s * 0.35) if s >= 1 else s, takt))
     monkeypatch.setattr(st.Pruefstand, "schlafe", lambda self, s: geduldig(self, lambda: False, s / 10 if s < 0.05 else 0.1 if s < 0.3 else s * 0.04, 0.005))
+    monkeypatch.setattr(darunter, "fuer_windows", lambda b: darunter.Darunter(b, Fensterbilder(p)))
     p.platte = Nachgebaut(tmp_path / "heim")
     p.platte.offen = {"offen.txt"}  # so hält Windows eine Datei fest, die gerade offen ist
     monkeypatch.setattr("dirigent.dateien.Platte", lambda: p.platte)
@@ -563,6 +606,7 @@ def hauptprogramm(p, tmp_path):
                  ablage_setzen_reich=p.setze_reich, uebernommen=hand.uebernommen, bereit=hand.bereit, bewegt_vor=hand.bewegt_vor, loslassen=hand.loslassen, maus_merken=hand.maus_merken, klick=hand.klick,
                  suche=suche, feld_text=lambda: None if "feld_text" in p.kaputt else p.fenster.text, lage_vorn=lambda: lage(""),
                  terminal=lambda: None if "terminal" in p.kaputt or p.vorn != 88 else ((88,), p.konsole.puffer.replace("PS C:", "C:\\x ? ") if "prompt" in p.kaputt else p.konsole.puffer), taste=hand.taste, tippe=hand.tippe, vorn_merken=lambda: p.vorn, vorn_zurueck=lambda hwnd: setattr(p, "vorn", hwnd))
+    d.haende.welt = N(fenster_bei=lambda x, y: 77, stand=lambda h: Stand(tuple(map(round, p.fenster.rand)), p.fenster.name) if p.fenster.offen else None, vorn=lambda: 77, eingaben=lambda z=Zaehler(): z, zeiger=lambda: p.maus, element_bei=lambda h, f: None)  # woran Marken haften
     d.mund = N(stumm=False, an=True, toent=threading.Event(), spricht=threading.Event(), welche=lambda: "Piper de_DE-thorsten-high",
                _sperre=threading.Lock(), _toene={}, _sprache=texte.sprache, _ton=lambda satz: (np.zeros(22050, np.int16), 22050))
 
@@ -631,8 +675,8 @@ def wie_vorher(p):
 
 # -- Alles heil ----------------------------------------------------------------------------------------------------------------------------
 # Was der nachgebaute PC kann. Eine neue Prüfung gehört hierher, sobald er auch das kann; bis dahin prüft nur test_jede_pruefung ihren Namen
-NACHGEBAUT = ("stimme", "ton", "ordner", "dateien", "papierkorb", "speicher", "verbraucher", "schirmnamen", "claude", "mikrofon", "erkennung", "zweisprachig", "bild", "sperre", "buehne", "video", "tafel", "kopie", "schirme", "modell",
-              "bildablage", "zittern", "klick", "felder", "tippen", "einfuegen", "entwurf", "folge", "terminal", "konsole", "ziehen", "stopp")
+NACHGEBAUT = ("stimme", "ton", "ordner", "dateien", "schreiben", "papierkorb", "speicher", "verbraucher", "schirmnamen", "claude", "mikrofon", "erkennung", "zweisprachig", "bild", "sperre", "buehne", "video", "ohneblinzeln", "tafel", "platz", "zeigen", "kopie", "schirme", "modell",
+              "bildablage", "zittern", "klick", "felder", "tippen", "einfuegen", "entwurf", "folge", "terminal", "konsole", "ziehen", "maushand", "stopp")
 
 
 def test_auf_einem_heilen_pc_geht_alles_und_nichts_bleibt_zurueck(pc, monkeypatch):
@@ -745,6 +789,7 @@ FAELLE = [
     ("nichts_gezeichnet", "tafel", "erscheint auch nach"), ("wischt_nicht", "tafel", "noch zu sehen"),
     ("bildablage", "bildablage", "liest das Bild nicht richtig"),
     ("zittern", "zittern", "wandert von selbst um"),
+    ("maushand", "maushand", "hält er es für eine Hand"),
     ("kein_ziel", "klick", "nicht zu finden"), ("klick_weg", "klick", "kam nicht an"), ("klick_daneben", "klick", "Pixel neben der Mitte"),
     ("umschau", "felder", "nicht alle Knöpfe auf einmal"), ("symbol", "felder", "Knopf ohne Namen fehlt"),
     ("uia", "felder", "nennt das Feld mit dem Fokus nicht richtig"), ("passwort", "felder", "Passwortfeld wird nicht erkannt"),
@@ -757,6 +802,7 @@ FAELLE = [
     ("terminal", "terminal", "nennt Windows den Text darin: nein"), ("prompt", "terminal", "nennt Windows den Text darin: ja"),
     ("befehl", "terminal", "Der Befehl meldet einen Fehler"),
     ("ton", "ton", "Klasse nicht registriert"), ("ton_taub", "ton", "keinen Ton von mir"), ("ton_langsam", "ton", "nur noch mit der Sprechtaste"),
+    ("lupe_fehlt", "zeigen", "erscheint auch nach 5 s nicht"), ("lupe_verdeckt", "zeigen", "verdeckt die Stelle"), ("lupe_bleibt", "zeigen", "geht nicht mehr weg"), ("kein_ziel", "zeigen", "nicht zu sehen, was an der Stelle steht"),
     ("schimmert", "kopie", "schimmert der Bildschirm"), ("kopie_leer", "kopie", "steht nichts"), ("kopie_bleibt", "kopie", "bleibt die Tafel in fremden Aufnahmen"),
     ("spur", "entwurf", "Feld erkannt: nein"), ("spur_weg", "entwurf", "gilt aber als weg"), ("spur_da", "entwurf", "der Text stehe noch da"),
 ]
@@ -783,6 +829,104 @@ def test_was_gemessen_wird_zaehlt(pc, wie, wo, grund):
     wie(pc)
     e = laufe(pc, wo)
     assert e[wo].stand == st.GEHT_NICHT and grund in e[wo].text
+
+
+@pytest.mark.parametrize("kaputt, grund", [("gibt_kein_bild", "wich auf den alten aus (gibt kein Bild)"), ("decke_verschweigt", "ein Rest von ihr oder ein falsches Bild"), ("falsches_bild", "ein Rest von ihr oder ein falsches Bild")])
+def test_ohne_blinzeln_merkt_er_selbst_wenn_es_nicht_stimmt(pc, kaputt, grund):
+    """Er misst, was nur Windows zeigt: Blinzelt es, sieht Claude die eigene Zeichnung, oder ist das Bild von darunter ein anderes?"""
+    pc.kaputt.add(kaputt)
+    e = laufe(pc, "ohneblinzeln", "video")
+    assert e["ohneblinzeln"].stand == st.GEHT_NICHT and grund in e["ohneblinzeln"].text and e["video"].stand == st.GEHT, e["ohneblinzeln"]
+
+
+@pytest.mark.parametrize("pc", [(((0, 0, 1280, 720, 1.0),),), (((0, 0, 3440, 1440, 1.0),),)], indirect=True, ids=["klein", "breit"])
+def test_ohne_blinzeln_haelt_er_die_eigene_buehne_nicht_fuer_ein_fremdes_fenster(pc, monkeypatch):
+    """24.12.2026, zweimal: ohneblinzeln schlug an, im Alltag blieb nichts grau. Die Bühne des Tests stand in der Liste der fremden Fenster, und hinter dem Testfenster lagen noch zwei Browser: Wo beide
+    zugleich darunter liegen, ist der Grund überall gleich, und das beweist darunter.py nichts."""
+    echt = pc.d.augen.hole_fenster
+    _, _, r, u, _ = pc.schirme[0]
+
+    def liste():
+        test, *rest = echt()
+        eigene = [windows.Fenster(4000 + i, "Morph Bühne", "python.exe", 0, 0, r, u, False) for i, _ in enumerate(pc.buehnen) if i]
+        return [*eigene, test, windows.Fenster(90, "Seite eins - Brave", "brave.exe", 0, 0, r // 2 + 200, u - 48, False), windows.Fenster(91, "Seite zwei - Brave", "brave.exe", 200, 100, r - 200, u - 200, False), *rest]
+    pc.d.augen.hole_fenster = liste
+    fenster = Fensterbilder.__call__
+
+    def bild(self, f):
+        if f.hwnd <= 4000:
+            return fenster(self, f)
+        return darunter.Fensterbild(np.where((roh := pc.male(0, 0, r, u, buehnen=pc.buehnen[1:])) != pc.male(0, 0, r, u, buehnen=()), roh, 0).astype(np.uint8), 0, 0)  # was sie selbst malt, sonst nichts
+    monkeypatch.setattr(Fensterbilder, "__call__", bild)
+    monkeypatch.setattr(Fensterbilder, "durchsichtig", lambda self, f: f.hwnd > 4000)
+    e = laufe(pc, "ohneblinzeln")
+    assert {n: x.text for n, x in e.items() if x.stand != st.GEHT} == {}
+
+
+class Addon:
+    """Ein Add-on, wie der Selbsttest es sieht: Es liegt über dem Bildschirm und ist von Aufnahmen ausgenommen. Beim Ansehen geht das Fenster der App in die Taskleiste (app.py, _macht_platz)."""
+
+    def __init__(self, pc, app=None, sichtbar=False):
+        self.pc, self.app, self.sichtbar, self.laeufe, self.auf = pc, app, sichtbar, {}, None
+        self.finde = lambda name: N(id=name)
+
+    def ansehen(self, a, auf=None):
+        self.auf, self.laeufe["fokus"], self.app = auf or [0, 0, 1280, 720], N(zustand="laeuft", grund="", nummern={555}), None
+        if self.sichtbar:
+            male = self.pc.male
+            self.pc.male = lambda *a, **kw: male(*a, **kw) // 4
+
+    def halt(self, grund): self.laeufe.clear()
+
+    def fenster(self): return [windows.Fenster(555, "Dirigent Add-on", "python.exe", self.auf[0], self.auf[1], self.auf[0] + self.auf[2], self.auf[1] + self.auf[3], False)] if self.laeufe else []
+
+
+@pytest.mark.parametrize("sichtbar", [False, True])
+def test_das_fenster_der_app_unter_dem_testfenster_ist_nicht_das_addon(pc, monkeypatch, sichtbar):
+    """24.12.2026: Das Fenster der App ist auf jedem Bild für Claude schwarz und macht beim Ansehen Platz. Das ganze Bild wurde heller, und der Test hielt das für das Add-on. Ist es wirklich darauf zu sehen, merkt er es weiterhin."""
+    a = pc.d.addons = Addon(pc, windows.Fenster(99, texte.T("kon.app.titel"), "pythonw.exe", 620, 0, 1280, 720, False), sichtbar)
+    echt = pc.d.augen.hole_fenster
+    pc.d.augen.hole_fenster = lambda: [*echt(), *([a.app] if a.app else [])]
+    monkeypatch.setattr(windows, "alle_fenster", lambda *x, **kw: a.fenster())
+    monkeypatch.setattr(windows, "wurzel", lambda hwnd: hwnd)
+    pc.WindowFromPoint, pc.IsWindowVisible = lambda p: 77, lambda hwnd: bool(a.laeufe)
+    e = laufe(pc, "addon")["addon"]
+    assert (e.stand, "auf dem Bild für Claude zu sehen" in e.text) == ((st.GEHT_NICHT, True) if sichtbar else (st.GEHT, False)), e
+
+
+def test_was_schlecht_war_steht_mit_grund_auch_im_protokoll(pc, monkeypatch):
+    """Vom 24.12.2026 blieb nur das Protokoll, und darin standen bloss zwei Namen."""
+    nur(monkeypatch, "ton", "ordner")
+    pc.kaputt.add("ton")
+    st.pruef_dich(pc.d, sag=lambda z: None)
+    z = [z for z in pc.d.protokoll.zeilen if z["ereignis"] == "selbsttest"][-1]
+    assert z["schlecht"] == ["ton"] and z["warum"] == {"ton": "OSError"} and re.fullmatch(r"\w+\.py:\d+ \w+(?: > \w+\.py:\d+ \w+)*", z["wo"]["ton"])
+    assert "Klasse nicht registriert" not in str(z) and FREMDER_TITEL not in str(z)  # was Windows dazu schrieb, steht im Bericht
+
+
+@pytest.mark.parametrize("sprache", ["de", "en"])
+@pytest.mark.parametrize("schluessel, werte, wort", [
+    ("kon.s.f.klick", {"nr": 2, "prozent": 150, "px": 14.5}, "klick nr=2 prozent=150 px=14.5"), ("kon.s.f.klick_weg", {"nr": 1}, "klick_weg nr=1"), ("kon.s.f.karte", {}, "karte"),
+    ("kon.s.f.mikro_leer", {"name": "Headset von Geheim"}, "mikro_leer"), ("kon.s.f.text", {"ab": 1, "soll": 40, "ist": 12, "zeichen": "'Geheim'"}, "text ab=1 ist=12 soll=40"),
+    ("kon.s.f.terminal_halt", {"grund": "Der Befehl Geheim lief nicht.", "zeile": "4711", "typ": "Geheim"}, "terminal_halt"), ("kon.s.f.fokus", {"typ": "Geheim", "name": "7"}, "fokus"),
+    ("kon.s.f.haengt", {"s": 1, "wo": "selbsttest.py:1 _klick"}, "haengt s=1"), ("kon.ein.ollama_aus", {"modell": "Geheim"}, "ollama_aus")])
+def test_ins_protokoll_kommt_welcher_satz_es_war_und_nie_was_darin_steht(monkeypatch, sprache, schluessel, werte, wort):
+    """Ein Kennwort und gemessene Zahlen genügen, um zu wissen, woran es lag."""
+    assert schluessel in texte.TEXTE
+    satz = texte.T(schluessel, sprache, **werte)
+    assert st.kennwort(satz) == wort and st.kennwort(f"{satz} Geheim: danach kam noch etwas.") == wort
+    monkeypatch.setattr(texte, "_DU", True)
+    assert st.kennwort(texte.T(schluessel, sprache, **werte)) == wort
+
+
+def test_ein_unbekannter_satz_ist_nie_im_protokoll():
+    assert st.kennwort("Geheim") == st.kennwort("") == "unbekannt" and st.kennwort("PermissionError: [WinError 5] Geheim") == "PermissionError"
+
+
+def test_steht_der_feine_rand_im_videomodus_nicht_sagt_er_es(pc):
+    pc.kaputt.add("kein_rand")
+    e = laufe(pc, "video")["video"]
+    assert e.stand == st.GEHT_NICHT and "Rand um den Bildschirm" in e.text
 
 
 def test_ein_gesperrtes_fenster_das_nicht_schwarz_wird(pc, monkeypatch):
@@ -1162,7 +1306,7 @@ def test_greift_der_nutzer_zur_maus_wartet_er_und_gibt_beim_zweiten_mal_auf(pc):
 
     def tut(u):
         mal.append(1)
-        pc.maus = (pc.maus[0] + 200, pc.maus[1])
+        pc.maus, pc.tick = (pc.maus[0] + 200, pc.maus[1]), pc.tick + 50  # Windows sah eine Eingabe: Es war eine Hand
         u.hand.bewege(50, 50)
     u = st.Pruefstand(pc.d)
     a, b = st.Lauf(u, [eigene("klick", tut, hand=True), eigene("tippen", lambda u: "nie", hand=True)]).los()
@@ -1178,7 +1322,7 @@ def test_einmal_an_der_maus_ist_kein_abbruch(pc):
     def tut(u):
         mal.append(1)
         if len(mal) == 1:
-            pc.maus = (pc.maus[0] + 200, pc.maus[1])
+            pc.maus, pc.tick = (pc.maus[0] + 200, pc.maus[1]), pc.tick + 50
         u.hand.bewege(200, 200)
         return "ging"
     e, = st.Lauf(st.Pruefstand(pc.d), [eigene("klick", tut, hand=True)]).los()

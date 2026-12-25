@@ -27,6 +27,7 @@ ELEMENT_S = 0.4  # so oft fragt er ein ruhendes Element nach seiner Lage: Das ko
 RUHE_S = 0.25  # so lange muss ein Element nach dem Rollen stillstehen, bis die Marke wiederkommt
 FORT_S = 30.0  # so lange wartet eine verdeckte Marke, dann ist sie weg
 SPUREN_MAX = 5  # so viele frühere Stellen bleiben höchstens als schwache Spur stehen
+NACH_MAUS_S = 1.5  # so lange bleibt eine gezeigte Stelle noch, nachdem die Maus sie verliess
 AEHNLICH = 0.35  # so weit müssen sich Marke und Element decken, damit die Marke das Element meint
 
 
@@ -106,6 +107,12 @@ class Marke:
     bewegt: float = -1e9
     gerollt: float = 0.0
     pruefen: bool = False
+    # Zeigt er damit eine Stelle, von der er redet (zeigen.py)? Dann nimmt sie jeder Klick des Nutzers weg, und solange seine Maus darauf ist, bleibt sie
+    zeigt: bool = False
+    lupe: tuple | None = None  # wo das vergrösserte Bild dazu liegt, von x und y der Form aus gemessen
+    lupe_bis: float = float("inf")
+    nah: bool = False  # stehen Bild und Figur noch daneben?
+    maus: tuple | None = None  # wo die Maus stand, als sie erschien: Erst wenn sie sich bewegt hat, meint er etwas damit
 
 
 @dataclass
@@ -183,6 +190,68 @@ class Marken:
         else:
             m.rahmen, m.titel = stand.rahmen, titelkern(stand.titel)
 
+    # -- eine Stelle zeigen (zeigen.py) ---------------------------------------------------------------------------------------------------------
+    def zeigt(self, ids) -> None:
+        with self._sperre:
+            for m in (self._marken[i] for i in ids if i in self._marken):
+                m.zeigt, m.nah, m.maus = True, True, self._zeiger()
+                if (q := m.form.get("lupe")) is not None:
+                    m.lupe = tuple(v - m.form["xy"[i % 2]] for i, v in enumerate(q["ort"]))
+
+    def gezeigte(self) -> list[str]:
+        """Was von einer Stelle noch dasteht, von der er vorhin redete."""
+        with self._sperre:
+            return [m.id for m in self._marken.values() if m.zeigt]
+
+    def lass(self, ids, lupe_s: float, marke_s: float) -> None:
+        """Er hat zu Ende geredet: Das vergrösserte Bild bleibt noch so lange, die Marke auf der Seite länger."""
+        with self._sperre:
+            for m in (self._marken[i] for i in ids if i in self._marken):
+                m.lupe_bis, m.bis = self.uhr() + lupe_s, self.uhr() + marke_s
+
+    def fluechtige(self) -> list[str]:
+        """Was von den letzten Stellen noch dasteht und weder zu einer Erklärung gehört noch stehen bleiben soll."""
+        with self._sperre:
+            return [m.id for m in self._marken.values() if not m.bleibt and not m.lektion]
+
+    def halte(self, ids, s: float) -> None:
+        """Eine Stelle, von der er redete, bleibt mindestens noch so lange (für die übrigen hat die Bühne ihre eigene Uhr). Ein vergrössertes Bild dazu geht wie vorgesehen."""
+        with self._sperre:
+            for m in (self._marken[i] for i in ids if i in self._marken and self._marken[i].zeigt):
+                m.bis = max(m.bis, self.uhr() + s)
+
+    def unter_maus(self, ids) -> bool:
+        """Ist der Nutzer mit der Maus auf eine dieser Stellen oder ihr Bild gefahren?"""
+        with self._sperre:
+            return any(self._drauf(self._marken[i]) for i in ids if i in self._marken)
+
+    def _zeiger(self) -> tuple | None:
+        frage = getattr(self.welt, "zeiger", None)
+        return tuple(frage()) if frage is not None else None
+
+    def _drauf(self, m: Marke) -> bool:
+        if m.fort or (z := self._zeiger()) is None or z == m.maus:
+            return False
+        m.maus = None
+        l, o, r, u = kasten(m.form)
+        felder = [(l - 12, o - 28, r + 12, u + 12)] + ([tuple(v + m.form["xy"[i % 2]] for i, v in enumerate(m.lupe))] if m.lupe else [])  # beim Unterstrich steht der Text darüber
+        return any(a <= z[0] <= c and b <= z[1] <= d for a, b, c, d in felder)
+
+    def _verweilt(self, jetzt: float) -> None:
+        for m in self._marken.values():
+            if not m.zeigt or m.lupe_bis == float("inf"):  # solange er davon redet, bleibt sie ohnehin
+                continue
+            if self._drauf(m):
+                m.bis, m.lupe_bis = max(m.bis, jetzt + NACH_MAUS_S), max(m.lupe_bis, jetzt + NACH_MAUS_S)
+            elif jetzt >= m.lupe_bis:
+                self._lupe_weg(m)
+
+    def _lupe_weg(self, m: Marke) -> None:
+        if m.nah:  # auch ohne Bild: Dann geht die Figur wieder heim
+            m.nah, m.lupe = False, None
+            m.form.pop("lupe", None)
+            self.sende({"art": "lupe_weg", "id": m.id})
+
     # -- wegnehmen und nachsehen -------------------------------------------------------------------------------------------------------------
     def weg(self, nur: str = "") -> None:
         """nur "fluechtig": was nicht bleiben soll; "lektion": was zur Erklärung gehört; leer: alle."""
@@ -202,6 +271,8 @@ class Marken:
 
     def nimm(self, ids) -> None:
         with self._sperre:
+            if any((m := self._marken.get(i)) is not None and m.zeigt for i in ids):  # eine Stelle über zwei Zeilen hat zwei Striche: Sie geht als Ganzes
+                ids = [*ids, *(i for i, m in self._marken.items() if m.zeigt)]
             da = [i for i in ids if self._marken.pop(i, None)]
             if da:
                 self.sende({"art": "marken_weg", "ids": da})
@@ -212,8 +283,11 @@ class Marken:
             self._marken = {i: m for i, m in self._marken.items() if m.bleibt or m.lektion}
 
     def _abgelaufen(self, jetzt: float) -> None:
+        self._verweilt(jetzt)
         for m in [m for m in self._marken.values() if jetzt >= m.bis]:
             del self._marken[m.id]  # die Bühne hat ihre eigene Uhr dafür
+            if m.zeigt:  # nur hier nicht: Wie lange sie bleibt, hängt an seiner Maus
+                self.sende({"art": "marken_weg", "ids": [m.id]})
 
     def form(self, nummer: str) -> dict | None:
         """Wo die Marke jetzt steht (echte Pixel); None, wenn es sie nicht mehr gibt."""
@@ -271,9 +345,12 @@ class Marken:
         staende = {h: self.welt.stand(h) for h in {m.fenster for m in offen}}
         for m in offen:
             tat = "rad" if m.fenster in gerollt else "" if m.fuehrt else "tasten" if m.fenster in geblaettert else "klick" if m.fenster in geklickt else ""
+            if m.zeigt and tat:  # er klickt oder rollt selbst: Das gilt sofort
+                with self._sperre:
+                    self._lupe_weg(m)
             vorher = dict(m.form)
             try:
-                urteil = self._urteil(m, staende[m.fenster], tat, jetzt)
+                urteil = "weg" if m.zeigt and tat == "klick" else self._urteil(m, staende[m.fenster], tat, jetzt)
             except Exception as e:  # ein Programm antwortet nicht: Im Zweifel ist die Marke weg
                 self._melde("marke_pruefen", e)
                 urteil = "weg"
@@ -403,6 +480,11 @@ class Fensterwelt:
 
     def vorn(self) -> int:
         return int(self.w.user32.GetForegroundWindow() or 0)
+
+    def zeiger(self) -> tuple[int, int]:
+        p = self.w.POINT()
+        self.w.user32.GetCursorPos(self.w.C.byref(p))
+        return p.x, p.y
 
     def vorn_kennung(self) -> tuple[int, str, str]:
         """(Fenster, Titel, Programm) für "Hat sich etwas getan?"."""

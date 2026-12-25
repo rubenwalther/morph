@@ -78,7 +78,7 @@ leitung.alles_draussen(30)
 
 @pytest.mark.skipif(sys.platform == "win32", reason="stellt die Grösse der Leitung wie unter Linux")
 def test_der_notstopp_wartet_nicht_auf_eine_app_die_nicht_liest():
-    """Seit 9.1 meldet die Tastenschleife (Notstopp, Esc, Sprechtaste) selbst, was er gerade tut. Friert Windows die App ein, ist die Leitung nach 4096 Bytes voll, und die Schleife stand."""
+    """Seit 0.9.1 meldet die Tastenschleife (Notstopp, Esc, Sprechtaste) selbst, was er gerade tut. Friert Windows die App ein, ist die Leitung nach 4096 Bytes voll, und die Schleife stand."""
     import fcntl
     import os
     kind = """

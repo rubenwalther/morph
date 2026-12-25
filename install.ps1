@@ -50,7 +50,8 @@
     # A running Morph keeps files open that "uv sync" wants to replace: ask to quit it first
     $laeuft = @(Get-Process -Name python, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Ziel\.venv\*" })
     if ($laeuft.Count -gt 0) {
-        Halt "Morph is running. Quit it first (taskbar icon, Quit), then run the install line again. Nothing was changed."
+        Halt "Morph is running. Right-click its icon next to the clock (it may hide behind the small arrow there) and choose Quit."
+        Halt "Then run the install line again. Nothing was changed."
         return
     }
 
@@ -65,6 +66,17 @@
             Halt "Rename or move that folder, then run the install line again."
             return
         }
+    }
+
+    # Without enough space the packages stop halfway with an error that does not say so
+    if (-not (Test-Path -LiteralPath (Join-Path $Ziel ".venv"))) {
+        try {
+            $frei = [math]::Floor((Get-PSDrive -Name ($env:USERPROFILE.Substring(0, 1)) -ErrorAction Stop).Free / 1GB)
+            if ($frei -lt 8) {
+                Halt "Only $frei GB are free on $($env:USERPROFILE.Substring(0, 2)). Packages, speech recognition and browser take several GB."
+                Halt "If it stops halfway: free some space and run the install line again."
+            }
+        } catch { }  # a network drive or a folder that is redirected: nothing to say about it
     }
 
     # 2. uv (the official installer from astral, in its own PowerShell process)
@@ -105,6 +117,12 @@
                 Write-Host "Keeping your $datei."
             }
         }
+        # The first time, Morph speaks the language of Windows (English or German). Later the setting is yours. It is set here, before the
+        # file is copied: If anything below stops, the next run finds the file and keeps it as yours
+        if (($behalten -notcontains "einstellungen.toml") -and ((Get-UICulture).TwoLetterISOLanguageName -eq "de")) {
+            $vorgabe = Join-Path $quelle.FullName "einstellungen.toml"
+            [IO.File]::WriteAllText($vorgabe, ([IO.File]::ReadAllText($vorgabe) -replace '(?m)^sprache = "en"', 'sprache = "de"'))  # UTF-8, no BOM
+        }
         $robo = @($quelle.FullName, $Ziel, "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/NP")
         if ($behalten.Count -gt 0) { $robo += @("/XF") + $behalten }  # never overwrite your own settings and rules
         robocopy @robo | Out-Null
@@ -114,8 +132,8 @@
         if (($behalten -contains "regeln.toml") -and (Test-Path -LiteralPath $neueRegeln)) {
             if ((Get-FileHash -LiteralPath $neueRegeln).Hash -ne (Get-FileHash -LiteralPath $eigeneRegeln).Hash) {
                 Copy-Item -LiteralPath $neueRegeln -Destination (Join-Path $Ziel "regeln.neu.toml") -Force
-                Halt "The new version brings a different regeln.toml (for example more blocked banks). Yours was kept;"
-                Halt "the new one is $Ziel\regeln.neu.toml. Compare them and copy over what you want."
+                Halt "The new version brings a different regeln.toml. Yours was kept, and everything the new one blocks applies anyway."
+                Halt "The new one is $Ziel\regeln.neu.toml. Copy over from freie_seiten (pages it opens without asking) what you want."
             }
         }
     } finally {
@@ -147,11 +165,15 @@
         }
         if ($LASTEXITCODE -ne 0) { throw "uv sync failed (exit $LASTEXITCODE)." }
 
-        # Does the speech recognition and the window library load? Both need the Visual C++ runtime, which a fresh Windows may lack
+        # Does the speech recognition and the window library load? Both need the Visual C++ runtime, which a fresh Windows may lack.
+        # If not, stop here: the shortcut needs them, too, and everything after this would scroll the reason away
         uv run python -c "import faster_whisper, PySide6.QtWidgets"
         if ($LASTEXITCODE -ne 0) {
-            Halt "Some packages do not load. Usually the Microsoft Visual C++ runtime is missing:"
-            Halt "install https://aka.ms/vs/17/release/vc_redist.x64.exe, then run the install line again."
+            Halt "`nMorph is not ready yet: Some packages do not load (see the error right above)."
+            Halt "Usually the Microsoft Visual C++ runtime is missing. Two steps:"
+            Halt "  1. Install https://aka.ms/vs/17/release/vc_redist.x64.exe (from Microsoft; Windows asks for permission)."
+            Halt "  2. Run the install line again. It goes on from here, the packages are already there."
+            return
         }
 
         Schritt "Chromium for the swarm (about 150 MB)"
@@ -174,9 +196,11 @@
         -not ([Environment]::GetCommandLineArgs() | Where-Object { $_ -like "-NonI*" })
     if ($fragen) {
         Schritt "How should Morph think?"
-        Write-Host "  [1] Anthropic API key (pay per use, key from console.anthropic.com)"
-        Write-Host "  [2] Claude Code with your own Claude account (you install it and log in yourself)"
+        Write-Host "  [1] Anthropic API key (pay per use with credit you load first, key from console.anthropic.com)"
+        Write-Host "  [2] Claude Code with your own paid Claude subscription (you install it and log in yourself)"
         Write-Host "  [3] Ollama, a local brain on this PC (free, much weaker)"
+        Write-Host "With 1 and 2, what you say goes to Anthropic as text, together with screenshots of your screen, never the audio."
+        Write-Host "With 2, the first screenshot goes out while you are still speaking (a switch in the settings). With 3, both stay on this PC."
         try { $wahl = (Read-Host "Choice (1, 2, 3, or Enter to decide later)").Trim() } catch { $wahl = "" }
     }
     Push-Location $Ziel
@@ -193,9 +217,10 @@
         } else {
             Write-Host "Next: choose how Morph thinks (or just start it; the first start asks):"
             Write-Host "  Anthropic API key:              cd `"$Ziel`"; uv run morph setup api"
-            Write-Host "  Claude Code with your own login: install Claude Code (irm https://claude.ai/install.ps1 | iex), run 'claude' once"
+            Write-Host "  Claude Code, paid subscription: install Claude Code (irm https://claude.ai/install.ps1 | iex), run 'claude' once"
             Write-Host "                                   and log in yourself, then: cd `"$Ziel`"; uv run morph setup claude-code"
             Write-Host "  Local Ollama model:             cd `"$Ziel`"; uv run morph setup local"
+            Write-Host "Except with Ollama, what you say goes to Anthropic as text, together with screenshots of your screen."
         }
     } finally {
         Pop-Location

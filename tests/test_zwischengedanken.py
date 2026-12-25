@@ -140,3 +140,18 @@ def test_die_zeile_unter_der_figur_zeigt_den_gedanken_ganz_oder_gar_nicht():
     g.plan(["Preise vergleichen", "Tabelle schreiben"])
     g.gedanke("Das geht nicht.")
     assert g.zeile().endswith("Preise vergleichen")  # der Plan geht vor
+
+
+def test_fragt_er_mitten_hinein_hoert_er_die_antwort_sofort_und_nur_sie():
+    """24.12.: "Wie weit bist du?" mitten in der Arbeit, und die Antwort kam erst mit dem Ergebnis."""
+    f = Lauf()
+    f.antwort("Ich sehe nach.", ["left_click"])
+    f.s.gefragt()  # mit dem Ergebnis dieses Klicks bekommt Claude seine Frage (alltag.zurufe)
+    f.antwort("Zwei von fünf sind erledigt.", ["left_click"])
+    f.antwort("Das Menü ist noch zu.", ["left_click"])
+    assert f.laut == ["Zwei von fünf sind erledigt."] and [t for t in f.still if "zu" in t]
+    f.s.beginne(False)  # im zweiten Durchgang eines langen Auftrags redet er sonst erst am Schluss
+    f.s.gefragt()
+    f.antwort("Noch drei fehlen.", ["left_click"])
+    f.antwort("Weiter unten.", ["left_click"])
+    assert f.laut == ["Zwei von fünf sind erledigt.", "Noch drei fehlen."] and f.s.an is False

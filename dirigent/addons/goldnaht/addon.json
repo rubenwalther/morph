@@ -1,0 +1,17 @@
+{
+ "id": "goldnaht",
+ "vertrag": 1,
+ "version": "1.0",
+ "name": {"de": "Goldnaht", "en": "Golden seam"},
+ "satz": {"de": "Woran er früher scheiterte, klappt jetzt, und der Riss heilt mit Gold.", "en": "What once failed now works, and the crack heals with gold."},
+ "art": "moment",
+ "anlass": "ein langer Auftrag scheitert wirklich, oder derselbe gelingt später ganz",
+ "hoechstens": "jedes Mal",
+ "dauer_s": 9,
+ "braucht": ["was", "kennung"],
+ "regler": [
+  {"id": "bleibt", "name": {"de": "Wie lange die Naht zu sehen ist", "en": "How long the seam stays visible"}, "werte": [{"de": "kurz", "en": "short"}, {"de": "normal", "en": "normal"}, {"de": "lange", "en": "long"}], "standard": 1},
+  {"id": "staerke", "name": {"de": "Stärke", "en": "Strength"}, "werte": [{"de": "fein", "en": "fine"}, {"de": "normal", "en": "normal"}, {"de": "kräftig", "en": "bold"}], "standard": 1},
+  {"id": "wie-oft", "name": {"de": "Wie oft höchstens", "en": "How often at most"}, "werte": [{"de": "jedes Mal", "en": "every time"}, {"de": "einmal in der Woche", "en": "once a week"}, {"de": "einmal im Monat", "en": "once a month"}], "standard": 0}
+ ]
+}

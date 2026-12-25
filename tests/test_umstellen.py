@@ -127,7 +127,7 @@ def test_nur_die_sätze_der_liste(bau):  # noqa: F811
 @pytest.mark.parametrize("antwort, gesagt", [("OK", []), ("OK.", []), ("Okay, das Video gibt es nicht mehr.", ["Okay, das Video gibt es nicht mehr."])])
 def test_was_man_sieht_sagt_er_nicht(bau, antwort, gesagt):  # noqa: F811
     d = bau()
-    d.claude.antworten = [at.antwort(at.text(antwort))]
+    d.claude.antworten = [at.antwort(at.ruf("wische")), at.antwort(at.text(antwort))]
     d.satz("Spiel das Video vom Regenwald ab", True)
     fertig(d)
     assert d.mund.gesagt == gesagt and any(p["art"] == "geschafft" for p in d.buehne.post) is not bool(gesagt)

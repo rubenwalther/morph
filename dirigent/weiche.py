@@ -87,7 +87,8 @@ ORDNER_AN = re.compile(_VORN + r"(?:(?:(?:mach|schalte?|turn\s+on|enable)\s+(?:d
 KEIN_ORDNERNAME = re.compile(r",|^(?:structure|names|on|is|ist|finde)\b|^(?:wieder\s+)?weg$|\b(?:nicht|weiter)\b|\b(?:und|and)\s+(?:\w+\s+)?(?:verschieb|schick|benenn|kopier|lösch|zip|send|move|copy|delete|rename)\w*", re.I)
 KEIN_LERNEN = re.compile(r"^(?:hause|der|des|einer|eines|of)\b|\bmit\s+mir$|\bist\s+(?:online|neu)\b", re.I)
 _ABLAUF = r"(?:ablauf|workflow|work\s+flow)"
-ABLAUF_LERNEN = re.compile(_VORN + rf"(?:schau(?:\s+mir)?(?:\s+mal)?(?:\s+jetzt)?\s+zu|sieh\s+mir(?:\s+mal)?\s+zu|guck\s+mir(?:\s+mal)?\s+zu|watch\s+me|watch\s+what\s+i\s+do|nimm\s+(?:den\s+|einen\s+)?{_ABLAUF}\s+auf|lerne?\s+(?:mal\s+)?(?:den\s+|einen\s+neuen\s+|einen\s+|diesen\s+)?{_ABLAUF}|neuer\s+{_ABLAUF}|"
+# "Schau mir zu" allein kann auch heissen, dass er nur mitschauen soll (zuschauen.py): Das versteht Claude. Fest ist nur, was einen Namen hinter dem Doppelpunkt oder das Wort Ablauf hat
+ABLAUF_LERNEN = re.compile(_VORN + rf"(?:(?:schau(?:\s+mir)?(?:\s+mal)?(?:\s+jetzt)?\s+zu|sieh\s+mir(?:\s+mal)?\s+zu|guck\s+mir(?:\s+mal)?\s+zu|watch\s+me|watch\s+what\s+i\s+do)(?=\s*:\s*\S)|nimm\s+(?:den\s+|einen\s+)?{_ABLAUF}\s+auf|lerne?\s+(?:mal\s+)?(?:den\s+|einen\s+neuen\s+|einen\s+|diesen\s+)?{_ABLAUF}|neuer\s+{_ABLAUF}|"
                            rf"(?:learn|record)\s+(?:the\s+|a\s+new\s+|a\s+|this\s+)?{_ABLAUF}|new\s+{_ABLAUF})\b\s*[:,.]?\s*(?P<rest>.*?)\s*[.!?]*$", re.I | re.S)
 ABLAUF_ZEIGEN = re.compile(_VORN + r"(?:pass\s+(?:mal\s+)?auf\s*[,:.!]?\s*)?(?:ich\s+zeige?\s+(?:dir|ihnen)(?:\s+(?:mal|jetzt))*\s*,?\s*wie\s+(?:ich|man)|watch\s+how\s+i|(?:i'll|let\s+me)\s+show\s+you\s+how\s+(?:i|to))\s+(?P<wie>.+?)\s*[.!?]*$", re.I)
 ABLAUF_MERKEN = re.compile(_VORN + rf"(?:(?:merke?\s+(?:dir\s+)?(?:das|es)(?:\s+(?:so|jetzt|bitte))?|speichere?\s+(?:das|es))\s+als\s+(?:neuen\s+)?{_ABLAUF}|(?:save|remember)\s+(?:that|this|it)\s+as\s+(?:a\s+|the\s+)?{_ABLAUF}(?:\s+called)?)\s*[:,]?\s*(?P<n>.+?)\s*[.!?]*$", re.I)
@@ -573,6 +574,9 @@ KARTEN_IMMER = re.compile(r"^(?:(?:zeige?|mach)\s+)?(?:mir\s+)?(?:die\s+)?karten
 OHR_IMMER = re.compile(r"^(?:ab\s+)*(?:hör|höre|hoer|hören\s+sie)\s+(?:ab\s+)?(?:mir\s+)?(?:immer|dauernd|ständig|die\s+ganze\s+zeit|"
                        r"ohne\s+(?:morph|weckwort|das\s+weckwort))\s+zu$|^(?:immer|dauernd|ständig)\s+zuhören(?:\s+an)?$|"
                        r"^dauerzuhören\s+(?:an|ein)$|^(?:zuhören\s+)?ohne\s+(?:morph|weckwort)(?:\s+zuhören)?$")
+# "Hör frei zu": Er versteht aus dem Zusammenhang, wann er gemeint ist (gemeint.py)
+OHR_FREI = re.compile(r"^(?:ab\s+)*(?:hör|höre|hoer|hören\s+sie)\s+(?:ab\s+)?(?:mir\s+)?frei\s+zu$|^(?:freies|frei)\s+zuhören(?:\s+(?:an|ein))?$|^(?:freies|frei)\s+reden\s+(?:an|ein)$|^listen\s+freely$|^free\s+listening(?:\s+on)?$")
+OHR_FREI_AUS = re.compile(r"^(?:freies|frei)\s+(?:zuhören|reden)\s+aus$|^(?:hör|höre|hoer)\s+nicht\s+mehr\s+frei\s+zu$|^free\s+listening\s+off$|^stop\s+listening\s+freely$")
 OHR_WECKWORT = re.compile(r"^(?:(?:hör|höre|hoer|hören\s+sie)\s+)?(?:ab\s+)?nur\s+(?:noch\s+)?(?:(?:auf|mit)\s+)?(?:morph|das\s+weckwort|weckwort)"
                         r"(?:\s+hören)?$|^dauerzuhören\s+aus$|^(?:hör|höre)\s+nicht\s+mehr\s+(?:immer|dauernd|ständig)\s+zu$|"
                         r"^nicht\s+mehr\s+(?:immer|dauernd|ständig)\s+zuhören$|^(?:wieder\s+)?mit\s+weckwort$|"
@@ -762,7 +766,7 @@ LINKS_RECHTS = re.compile(r"^(?:(?:mach|stell|stelle|leg|lege|pack|schieb|tu|set
 @dataclass(frozen=True)
 class Befehl:
     art: str  # stopp, beenden (teile: "dirigent" oder "alles"), weiter, schlaf, wischen, vorlesen, kosten, weg, modell, schnell, denken, schliessen, oeffnen, anordnen,
-    #           ohr (teile: "immer", "morph" oder "taste"), ordnen (teile: Anordnung, Bildschirm, Namen...), schwarm (teile: Auftrag im
+    #           ohr (teile: "immer", "frei", "morph" oder "taste"), ordnen (teile: Anordnung, Bildschirm, Namen...), schwarm (teile: Auftrag im
     #           Wortlaut), schwarm_zu, schwarm_weg (teile: api, abo, gemini oder agy), schwarm_modell (teile: haiku, sonnet
     #           oder opus), zahlwoerter (teile: "an" oder "aus"), karten (teile: "immer" oder "wichtig"),
     #           stoppuhr (teile: "an" oder "aus"), videomodus (teile: "an" oder "aus"), sprache (teile: "de" oder "en"),
@@ -1012,16 +1016,22 @@ _JA_WORT = r"(?:ja|jo|jep|yes|yeah|yep)"
 JA_KNAPP = re.compile(r"^(?:ja|jawohl|yes)(?:\s+(?:bitte|gern|gerne|klar|mach(?:s|\s+das|\s+es)?|please|do\s+(?:it|that)|go\s+ahead))*$|^(?:genau|exactly)(?:\s+(?:bitte|please))?$")
 GEMEINT = re.compile(r"\b(?:meinte|meine|gemeint|meant)\b")
 ICH_MEINTE = re.compile(r"^\s*(?:ich\s+meinte|i\s+meant)\b[\s,.:!]*(.{3,})$", re.I | re.S)
-NEIN_ANGEBOT = re.compile(r"^(?:nein|nee|nö|ne|no|nope)(?:\s+(?:danke|thanks|nicht|nein|(?:bitte|lieber|doch|jetzt|besser|mach\s+(?:das|es))\s+nicht|auf\s+(?:gar\s+)?keinen\s+fall|vergiss\s+(?:es|das)|no|don\s?t|please\s+don\s?t|don\s?t\s+do\s+(?:that|it)|never\s+mind|leave\s+it|das\s+meinte\s+ich\s+nicht|so\s+meinte\s+ich\s+(?:das|es)\s+nicht|that\s?s\s+not\s+what\s+i\s+meant|lass\s+(?:es|das|mal)))?$|^das\s+meinte\s+ich\s+nicht$")
+NEIN_ANGEBOT = re.compile(r"^(?:nein|nee|nö|ne|no|nope)(?:\s+(?:danke|thanks|nicht|nein|(?:bitte|lieber|doch|jetzt|besser|gerade|grad|heute|im\s+moment|momentan|mach\s+(?:das|es))\s+nicht|auf\s+(?:gar\s+)?keinen\s+fall|vergiss\s+(?:es|das)|no|don\s?t|please\s+don\s?t|don\s?t\s+do\s+(?:that|it)|never\s+mind|leave\s+it|das\s+meinte\s+ich\s+nicht|so\s+meinte\s+ich\s+(?:das|es)\s+nicht|that\s?s\s+not\s+what\s+i\s+meant|lass\s+(?:es|das|mal)))?$|^das\s+meinte\s+ich\s+nicht$")
 NEIN_SONDERN = re.compile(r"^\s*(?:nein|nee|nö|no|nope)\b[\s,.!]*(?:(?:ich\s+mein(?:t)?e|i\s+mean(?:t)?|sondern)\b[\s,.:!]*)(.{3,})$", re.I | re.S)
 
 
-NEIN_LIEBER = re.compile(r"^(?:(?:doch|lieber|bitte|besser|jetzt|noch)\s+nicht|nicht\s+jetzt|lass\s+mal|später(?:\s+vielleicht)?|vielleicht\s+später|muss\s+nicht\s+sein|brauche?\s+ich\s+nicht|rather\s+not|not\s+now|(?:maybe\s+)?later)$")
+NEIN_LIEBER = re.compile(r"^(?:(?:doch|lieber|bitte|besser|jetzt|noch|gerade|grad|heute|im\s+moment|momentan)\s+nicht|nicht\s+(?:jetzt|gerade|heute|im\s+moment)|lass\s+mal|später(?:\s+vielleicht)?|vielleicht\s+später|muss\s+nicht\s+sein|brauche?\s+ich\s+nicht|rather\s+not|not\s+(?:right\s+)?now|not\s+(?:today|yet)|(?:maybe\s+)?later)$")
+_ZEITWORT = re.compile(r"\b(?:jetzt|gerade|grad|heute|moment|momentan|noch|später|now|today|yet|later)\b")
 
 
 def lieber_nicht(text: str) -> bool:
     """"Lieber nicht", "Später": auf "Soll ich das tun?" ein Nein. Auf "Meinten Sie ...?" nicht, dort führte ein Nein den Satz wörtlich aus."""
     return bool(NEIN_LIEBER.match(norm(text)))
+
+
+def erst_spaeter(text: str) -> bool:
+    """Ein Nein nur für den Augenblick: "Nein, jetzt nicht", "Gerade nicht", "Später". Es sagt nichts über die Sache selbst."""
+    return (nein_zum_angebot(text) == "" or lieber_nicht(text)) and _ZEITWORT.search(norm(text)) is not None
 
 
 def nein_zum_angebot(text: str) -> str | None:
@@ -1041,6 +1051,17 @@ def ja_zum_angebot(text: str) -> bool:
     return bool(JA_GENAU.match(t)) or bool(re.search(r"\b(?:ja|jawohl|jo|jep|ok|okay|mach|machs|passt|einverstanden|yes|yeah|yep|sure|do it|go ahead)\b", t)) and (freigabe_wort(text) == "ja" or fast_ja(text))
 
 
+_JA_WILL = frozenset("gern gerne bitte klar klaro mach machs mache tu tus sicher natürlich unbedingt super nett lieb toll cool prima perfekt danke jeden einverstanden kannst darfst sollst please sure thanks thank do go course definitely absolutely great nice".split())
+_JA_BEIWERK = _JA_WILL | frozenset("ja jawohl das es mal doch gut sehr wäre dir okay ok genau voll passt du dann so ruhig auf fall halt einfach schon jetzt gleich yes you it that ahead of would be".split())
+
+
+def klares_ja(text: str) -> bool:
+    """Beginnt die Antwort auf seine Frage klar mit Ja, und will er es ("Ja, das wäre super")? "Ja gut" sagt man auch am Telefon, und "Ja, ich komme" gilt jemand anderem. Nur für Angebote, nie für eine
+    Karte (freigabe_wort, ja_leicht)."""
+    worte = norm(text).split()
+    return not fragt(text) and 1 < len(worte) <= 9 and worte[0] in ("ja", "jawohl", "yes") and any(w in _JA_WILL for w in worte) and all(w in _JA_BEIWERK for w in worte)
+
+
 def ja_zum_plan(text: str) -> bool:
     """Ein Ja zu einem durchgesprochenen Ablauf, der noch nicht läuft: Hier genügt auch "Los" oder "Go". Jeder Zusatz ist eine Korrektur, kein Ja."""
     return ja_zum_angebot(text) or (not fragt(text) and bool(re.match(r"^(?:ja |ok |okay |yes )?(?:los|leg los|los geht s|go|start|starte|let s go)$", norm(text))))
@@ -1050,11 +1071,11 @@ def ja_ohne_taste(text: str, gestoert: bool = False) -> bool:
     """Reicht dieses Ja auch ohne Taste und ohne Weckwort? gestoert: Seit seiner Frage fiel schon ein anderer Satz, im Zimmer wird also geredet oder ein
     Video läuft. Dann ist auch ein blosses "Ja" vielleicht nicht für ihn, "Ja genau, das meinte ich" schon."""
     t = norm(text)
-    if not ja_zum_angebot(text):
+    if not (ja_zum_angebot(text) or klares_ja(text)):
         return False
     if JA_GENAU.match(t) and GEMEINT.search(t):
         return True
-    return not gestoert and bool(JA_KNAPP.match(t) or JA_GENAU.match(t) and re.match(rf"(?:{_JA_WORT}|genau)\s", t))
+    return not gestoert and bool(klares_ja(text) or JA_KNAPP.match(t) or JA_GENAU.match(t) and re.match(rf"(?:{_JA_WORT}|genau)\s", t))
 
 
 def aenderung(text: str) -> str:
@@ -1369,7 +1390,7 @@ DAS_WEG = re.compile(r"^(?:(?:und|jetzt|bitte|mal|kannst\s+du|könntest\s+du|can
 
 
 # Befehle, die etwas umstellen oder schliessen: über das Weckwort nur, wenn [freigabe] einstellungen_nur_mit_taste = false
-NUR_TASTE = ("modell", "schnell", "konto", "denken", "weg", "videomodus", "zahlwoerter", "ohr", "schwarm_weg", "schwarm_modell",
+NUR_TASTE = ("umstellen", "modell", "schnell", "konto", "denken", "weg", "videomodus", "zahlwoerter", "ohr", "schwarm_weg", "schwarm_modell",
              "arbeitsschirm", "sprache", "schliessen", "stimme", "mikrofon", "pruefdich", "vergleich", "knapp", "eigene", "name")
 
 
@@ -1405,6 +1426,10 @@ def mikrofon_befehl(t: str, text: str) -> Befehl | None:
     return Befehl("mikrofon", text, ("neu",) if m["neu"] else ("standard",) if m["standard"] else ("name", m["name"]))
 
 
+# Was es sonst nur im Menü der App gibt und nie eine Taste braucht: Es zeigt nur etwas
+ZEIGT_NUR = frozenset({"protokoll", "einstellungen", "fenster:start", "fenster:zuletzt", "bericht", "ordner"})
+
+
 def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
     """Darf dieser feste Befehl nur mit gehaltener Sprechtaste, getippt oder aus dem Menü kommen? '' (nein), "immer" oder
     "einstellung". Immer: ohne Weckwort zuhören, auf die bezahlte API umstellen (auch die Helfer), alles beenden, Zahlwörter-Sperre
@@ -1415,7 +1440,7 @@ def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
     if b.art == "dauer":  # arbeitet lange allein: nie, weil ein Video "langer Auftrag" sagt
         return "immer"
     if b.art == "ohr":
-        return "immer" if b.teile[:1] == ("immer",) else ""
+        return "immer" if b.teile[:1] in (("immer",), ("frei",)) else ""
     if (b.art in ("weg", "schwarm_weg") and b.teile[:1] == ("api",)) or (b.art == "beenden" and b.teile[:1] == ("alles",)):
         return "immer"
     if b.art == "ordner":  # liest Dateien und gibt Teile davon an Claude; hat er den Ordner schon einmal bestätigt, genügt der Satz (alltag._stufe)
@@ -1434,8 +1459,8 @@ def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
         return "immer" if b.teile[:1] == ("wichtig",) else ""
     if b.art == "mikrofon" and b.teile[:1] == ("welches",):
         return ""
-    if b.art == "eigene" and b.teile[:1] not in (("neustart",), ("tippen",)):  # Protokoll und Einstellungen zeigen nur; eine neue Fassung ist ein neues Programm auf diesem PC
-        return "" if b.teile[:1] in (("protokoll",), ("einstellungen",)) else "immer"
+    if b.art == "eigene" and b.teile[0] in ZEIGT_NUR:
+        return ""
     if b.art == "pruefdich" and b.teile[:1] == ("zeigen",):  # nur der Ordner; prüfen braucht Maus und Bildschirm
         return ""
     if b.art == "denken" and b.teile[1:] != ("immer",):  # geht von selbst wieder vorbei
@@ -1447,12 +1472,20 @@ def nur_mit_taste(b: Befehl, einstellungen: bool = True) -> str:
     return "einstellung" if einstellungen and b.art in NUR_TASTE else ""
 
 
+def stellt_um(b: Befehl) -> bool:
+    """Gilt danach etwas anders als bisher, auch morgen noch, oder beginnt die Einrichtung oder eine Hörprobe, nach der er wählt? Mit seinem Namen darf das meiste davon (nur_mit_taste), nach einem Satz ohne Namen (wichtig.FREI) nichts. Schlafen gehört
+    nicht dazu: Wer das Mikrofon ausschaltet, soll es gleich aus haben."""
+    if b.art == "mehrere":
+        return any(stellt_um(t) for t in b.teile)
+    return b.art in ("ohr", "karten", "zahlwoerter", "persistent", "aussehen", "groesse", "einrichtung") or b.art == "stimme" and b.teile[:1] != ("welche",)
+
+
 def nur_echte_taste(b: Befehl) -> bool:
     """Was auch bei "Karten: Nur bei Wichtigem" nie über seinen Namen geht, sondern nur mit gehaltener Taste, getippt oder angeklickt: "Hör immer zu", auf die API umstellen,
-    einen Chat verbinden, alles beenden, Seiten zum Bezahlen freigeben, diese Einstellung selbst. Und eine neue Fassung holen: Das ist ein neues Programm auf diesem PC."""
+    einen Chat verbinden, alles beenden, Seiten zum Bezahlen freigeben, diese Einstellung selbst."""
     if b.art == "mehrere":
         return any(nur_echte_taste(t) for t in b.teile)
-    return b.art in ("ohr", "weg", "schwarm_weg", "chat", "karten", "beenden", "zahlwoerter", "eigene") and nur_mit_taste(b) == "immer"
+    return b.art in ("ohr", "weg", "schwarm_weg", "chat", "karten", "beenden", "zahlwoerter") and nur_mit_taste(b) == "immer"
 
 
 def ist_dauer(text: str) -> bool:
@@ -1565,6 +1598,8 @@ def verstehe(text: str, kennt_ziel=lambda name: False, weckwoerter=()) -> Befehl
     if (b := wissen(text, t)) is not None:
         return b
     ohne_fuell = re.sub(r"\s+", " ", FUELLWOERTER.sub(" ", t)).strip()
+    if OHR_FREI.match(t) or OHR_FREI_AUS.match(t):
+        return Befehl("ohr", text, ("frei" if OHR_FREI.match(t) else "morph",))
     if ZUHOEREN_AUS.match(ohne_fuell):
         return Befehl("ohr", text, ("morph",))
     if ZUHOEREN_AN.match(ohne_fuell):

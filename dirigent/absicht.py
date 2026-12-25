@@ -79,6 +79,17 @@ KNAPP_AN = _voll(r"(?:red|rede|sprich|quatsch|quatsche|laber|labere|erzähl|erz�
 KNAPP_AUS = _voll(r"(?:red|rede|sprich)\s+wieder\s+(?:mehr|normal|so\s+viel\s+wie\s+(?:vorher|sonst))", r"du\s+(?:darfst|kannst)\s+(?:ruhig\s+)?wieder\s+(?:mehr|normal)\s+(?:reden|sprechen|erzählen)", r"(?:antworte|erklär|erkläre)\s+wieder\s+(?:ausführlicher|normal|länger)",
                   r"(?:talk|speak)\s+(?:normally|more)\s+again", r"you\s+can\s+talk\s+more(?:\s+again)?", r"(?:give\s+me\s+)?longer\s+answers\s+again")
 
+# "Red nicht rein, wenn ein Video läuft", "Du kannst ruhig wieder in Videos hineinreden" (mund.py). Nur eine Abkürzung: Anders gesagt, stellt es Claude um (werkzeuge.UMSTELLEN)
+_LABERT = r"(?:red|rede|sprich|quatsch|quatsche|laber|labere|plapper|plappere|talk|speak)"
+_VIDEO = r"(?:(?:ein|einem|einen|das|dem|den|meine?n?|unsere?n?|a|the|my|laufende[ns]?)\s+)?(?:videos?|filme?n?|musik|youtube|anrufe?n?|gespräche?n?|serien?|spiele?n?|movies?|music|calls?|games?)"
+_REIN = r"(?:rein|hinein|dazwischen|drüber)"
+_WENN = rf"(?:(?:wenn|während|solange|when|while)\s+(?:(?:ich|i)\s+)?(?:(?:gerade|grad)\s+)?{_VIDEO}\s+(?:läuft|laufen|schaue?|höre?|an\s+ist|is\s+(?:on|playing|running)|are\s+playing))"
+_SCHWEIG = [rf"{_LABERT}\s+(?:(?:mir|bitte|immer|einfach)\s+)*nicht\s+(?:(?:immer|mehr|einfach|so|mir)\s+)*(?:(?:in|über)\s+{_VIDEO}\s+)?{_REIN}(?:\s+{_WENN})?", rf"{_LABERT}\s+(?:nichts?|not)\s+{_WENN}", rf"{_WENN}\s+{_LABERT}\s+nicht(?:\s+(?:mehr\s+)?{_REIN})?",
+            rf"sei\s+(?:still|leise|ruhig)\s+{_WENN}", rf"{_WENN}\s+(?:sei|bleib)\s+(?:still|leise|ruhig)", rf"(?:do\s?n\s?t|stop)\s+talk(?:ing)?\s+(?:over|during|into)\s+{_VIDEO}", rf"do\s?n\s?t\s+(?:talk|speak)\s+{_WENN}"]
+HINEIN_NICHT = _voll(*_SCHWEIG)
+HINEIN = _voll(rf"(?:{_LABERT}|du\s+(?:darfst|kannst))\s+(?:(?:ruhig|wieder|auch|gern)\s+)*(?:in|über)\s+{_VIDEO}\s+{_REIN}(?:\s*(?:reden|sprechen|quatschen|labern))?", rf"(?:du\s+(?:darfst|kannst)|{_LABERT})\s+(?:(?:ruhig|wieder|auch|gern)\s+)+{_REIN}(?:\s*(?:reden|sprechen|quatschen|labern))?",
+               rf"(?:you\s+can\s+)?talk\s+(?:(?:over|during)\s+)?{_VIDEO}\s+(?:too|again)", rf"(?:you\s+can\s+)?talk\s+(?:over|during)\s+{_VIDEO}(?:\s+(?:too|again))?")
+
 # -- Was bisher nur im Menü der App ging --------------------------------------------------------------------------------------------------------------
 NEUSTART = _voll(r"(?:starte?|start)\s+dich(?:\s+(?:selbst|selber|ganz))?\s+neu", r"(?:mach|mache)\s+(?:bei\s+dir\s+)?(?:einen|nen|ein)\s+neustart\s+(?:von|bei)\s+dir", r"(?:mach|mache)\s+bei\s+dir\s+(?:einen|nen|ein)\s+neustart",
                  r"(?:dirigent|morph)\s+neu\s?starten", r"(?:restart|reboot)\s+yourself", r"start\s+yourself\s+(?:again|over|new)")
@@ -228,27 +239,7 @@ def fragt_weiter(text: str) -> str:
     return "anschluss" if len(t.split()) <= 7 and _ANSCHLUSS.match(t) else "frage"
 
 
-# -- Zeigen oder tun -------------------------------------------------------------------------------------------------------------------------------
-_ICH = r"(?:ich|man|i|you)"
-_STELLT = r"(?:änder|ändere|ändert|verstell|verstelle|verstellt|aktiviere|aktiviert|deaktiviere|deaktiviert|formatiere|formatiert|exportiere|exportiert|importiere|importiert|klick|klicke|klickt|drück|drücke|drückt)"
-_TRENNT = r"(?:stell|stelle|stellt|schalt|schalte|schaltet)"  # nur mit "um", "ein", "aus" am Schluss: "Wo stelle ich mein Auto ab?"
-_STELLEN = r"(?:\w*klicken|\w*drücken|ändern|einstellen|umstellen|verstellen|\w*schalten|aktivieren|deaktivieren|eintippen|eingeben|hochladen|herunterladen|exportieren|importieren|hinzufügen|einfügen|auswählen|anpassen|umbenennen|konfigurieren)"
-_TEIL = r"(?:einstellung\w*|knopf|button|menü|menu|option\w*|schalter|funktion|symbol|reiter|leiste|werkzeugleiste|settings?|toggle|switch|icon|toolbar)"
-_EN_STELLT = r"(?:click|press|change|set|adjust|enable|disable|turn\s+(?:on|off)|switch\s+(?:on|off|to)|export|import|format|upload|download|find\s+the\s+[\w ]*(?:setting|settings|button|menu|option|toggle))"
-_WO_WIE = rf"(?:wo|wie)\s+(?:{_ICH}\s+)?(?:genau\s+)?"
-_KLICKT = rf"(?:(?:{_STELLT})\s+{_ICH}\b.*|(?:{_TRENNT})\s+{_ICH}\b.*\b(?:um|ein|aus|an|höher|tiefer|lauter|leiser|heller|dunkler)|(?:muss|kann|soll|könnte|müsste)\s+{_ICH}\b.*\b{_STELLEN}(?:\s+(?:muss|kann))?|(?:finde?|sehe|seh|ist|sind)\s+(?:{_ICH}\s+)?(?:hier\s+)?(?:der|die|das|den)\s+(?:[\w-]+\s+)?{_TEIL}(?:\s+.*)?)"
-_NEBENSATZ = rf"(?:wo|wie)\s+(?:genau\s+)?(?:{_ICH}\b.*\b(?:{_STELLT}|\w*(?:stelle|stellt|schalte|schaltet)|{_STELLEN}\s+(?:muss|kann|soll|könnte)|{_STELLEN})|(?:das|es)\s+(?:geht|weitergeht)(?:\s+.*)?)"
-ZEIGEN = _voll(rf"{_VORAN}wo\s+(?:genau\s+)?{_KLICKT}", rf"{_VORAN}wie\s+(?:stell|stelle|schalt|schalte)\s+{_ICH}\b.*\b(?:um|ein|aus|an)", rf"{_VORAN}wie\s+(?:aktiviere|deaktiviere|verstelle)\s+{_ICH}\b.*",
-               rf"{_VORAN}wie\s+(?:änder|ändere)\s+ich\b.*\b(?:auflösung|helligkeit|lautstärke|schrift\w*|hintergrund\w*|sprache|design|theme|ausrichtung|ränder|einstellung\w*|format\w*|tastatur\w*|mauszeiger|bildschirm\w*)\b.*",
-               rf"{_VORAN}(?:kannst\s+du\s+mir\s+)?zeige?n?(?:\s+(?:mir|uns|bloss|nur))*\s+{_NEBENSATZ}(?:\s+zeigen)?", rf"{_VORAN}kannst\s+du\s+(?:mir\s+)?zeigen\s+{_NEBENSATZ}",
-               r"führe?\s+mich\s+(?:da\s+|hier\s+)?(?:durch|hin)", r"führe?\s+mich\s+durch\s+(?:die|das|den)\s+(?:einstellung\w*|installation|einrichtung|menü\w*|formular|programm)",
-               rf"where\s+(?:do|can|should|must)\s+i\s+(?:have\s+to\s+)?{_EN_STELLT}\b.*", rf"(?:can\s+you\s+)?show\s+me\s+(?:only\s+)?(?:how|where)\s+(?:to|i\s+(?:can\s+|have\s+to\s+)?|you\s+(?:can\s+)?)\s*{_EN_STELLT}\b.*",
-               r"(?:can\s+you\s+)?show\s+me\s+how\s+(?:to\s+do\s+)?(?:that|this|it)(?:\s+is\s+done)?", r"(?:walk|guide)\s+me\s+through\s+(?:it|this|that|the\s+(?:settings|setup|installation|menu|form))")
-# Gleich gut eine Frage zum Stoff an der Tafel; steht dort etwas, entscheidet Claude
-WIE_GEHT_DAS = _voll(rf"{_VORAN}wie\s+geht\s+das{_G}(?:\s+(?:in|im|am)\s+[\w ]{{2,20}})?", rf"{_VORAN}wie\s+(?:macht\s+man|mache\s+ich)\s+das{_G}(?:\s+(?:selbst|selber))?(?:\s+(?:in|im|am)\s+[\w ]{{2,20}})?", rf"{_VORAN}how\s+do\s+(?:i|you)\s+do\s+(?:that|this|it){_G}(?:\s+(?:in|on)\s+[\w ]{{2,20}})?")
-TUN = _voll(r"(?:(?:kannst|könntest)\s+du\s+)?(?:mir\s+)?(?:stell|stelle|schalt|schalte|änder|ändere|verstell|verstelle|aktivier|aktiviere|deaktivier|deaktiviere)\b.*", r"(?:kannst|könntest)\s+du\s+(?:mir\s+)?(?:die|das|den)\b.*\b(?:umstellen|einstellen|ausschalten|einschalten|ändern|verstellen|aktivieren|deaktivieren)",
-            r"(?:(?:can|could)\s+you\s+)?(?:change|set|adjust|enable|disable|turn\s+(?:on|off))\b.*")
-_BEIDES = re.compile(r"\b(?:zeig\w*|wie|wo|selbst|selber|erklär\w*|show|how|where|myself|explain)\b")
+# -- Wer handelt -------------------------------------------------------------------------------------------------------------------------------
 _ZEIG_NUR = _voll(r"zeige?(?:\s+(?:es|das|mir))*\s+(?:nur|bloss)(?:\s+(?:es|das|mir))*(?:\s+(?:wo|wie)(?:\s+(?:es|das)\s+geht)?)?", r"(?:nur|bloss)\s+zeigen", r"nicht\s+(?:klicken|machen|tun)(?:\s+(?:nur|bloss)\s+zeigen)?", r"(?:klick|klicke)\s+(?:selbst\s+|selber\s+)?(?:nichts|nicht)(?:\s+selbst)?",
                   r"(?:just|only)\s+show(?:\s+(?:me|it))*(?:\s+how)?", r"show\s+me\s+only", r"do\s?n\s?t\s+click(?:\s+(?:anything|it))?")
 _ICH_SELBST = _voll(r"(?:lass|lasst)\s+mich(?:\s+(?:das|es|da|hier|selbst|selber|lieber|mal))*\s+(?:machen|tun|probieren|versuchen|klicken)", r"(?:ich\s+(?:mache?|will|möchte|kann)\s+(?:das|es)|(?:das|es)\s+(?:mache?|will|möchte|kann)\s+ich)(?:\s+(?:lieber|selbst|selber|machen|tun|lernen|können))*",
@@ -261,7 +252,8 @@ def _teilsaetze(text: str) -> list[str]:
 
 
 def wechsel(text: str) -> str:
-    """"tun": "Nein, mach du das". "zeigen": "Lass mich das machen, zeig nur". Sonst "". Auf dem ganzen Satz, jeder Teil muss dazu passen."""
+    """"tun": "Nein, mach du das". "zeigen": "Lass mich das machen, zeig nur". Sonst "". Auf dem ganzen Satz, jeder Teil muss dazu passen. Nur, was er ausdrücklich über die Hände sagt: Ob eine Frage mit "wo" oder
+    "wie" einen Satz, eine Marke oder eine Führung braucht, versteht Claude (24.12.2026: Zeigen ist kein festes Ding, er merkt es selbst)."""
     teile = [t for t in _teilsaetze(text) if not _LEER.match(t)]
     if not teile or sum(len(t.split()) for t in teile) > 14:
         return ""
@@ -270,19 +262,6 @@ def wechsel(text: str) -> str:
     if any(_ZEIG_NUR.match(t) for t in teile) and all(_ZEIG_NUR.match(t) or _ICH_SELBST.match(t) or _LEER.match(t) for t in teile):
         return "zeigen"
     return "tun" if soll_selbst(text) and len(teile) <= 2 else ""
-
-
-def zeigen_oder_tun(text: str, an_der_tafel: bool = False) -> str:
-    """"zeigen": Er will sehen, wo oder wie, und selbst klicken. "tun": Er will, dass Morph es tut. "": nicht eindeutig, dann entscheidet Claude.
-    an_der_tafel: Dort steht etwas, "Wie geht das?" meint dann vielleicht den Stoff."""
-    if (w := wechsel(text)):
-        return w
-    t = norm(text)
-    if len(t.split()) > 16 or re.search(r"\b(?:und|and)\s+(?:dann\s+)?(?:mach|stell|schalt|änder|öffne|klick|schreib|do|change|turn|open|click|write)\w*", t):
-        return ""
-    if ZEIGEN.match(t) or WIE_GEHT_DAS.match(t) and not an_der_tafel:
-        return "zeigen"
-    return "tun" if TUN.match(t) and not _BEIDES.search(t) else ""
 
 
 # -- Der Einstieg für die Weiche -----------------------------------------------------------------------------------------------------------------------
@@ -297,6 +276,8 @@ def befehl(t: str, text: str) -> Befehl | None:
         return Befehl("videomodus", text, ("aus" if AUFNAHME_AUS.match(t) else "an",))
     if KNAPP_AN.match(t) or KNAPP_AUS.match(t):
         return Befehl("knapp", text, ("an" if KNAPP_AN.match(t) else "aus",))
+    if HINEIN_NICHT.match(t) or HINEIN.match(t):
+        return Befehl("knapp", text, ("nicht_hinein" if HINEIN_NICHT.match(t) else "hinein",))
     for muster, was in EIGENE:
         if muster.match(t):
             return Befehl("eigene", text, (was,))
@@ -317,4 +298,14 @@ _STUMM = r"(?:ich\s+(?:kann|will|möchte|mag|darf)\s+(?:(?:gerade|grad|hier|im\s
 TIPPEN = _voll(_STUMM + r"(?:ich\s+(?:möchte|will|würde)|kann\s+ich|darf\s+ich|möchte\s+ich|will\s+ich|lass\s+mich)\s+(?:(?:es|das|lieber|auch|etwas)\s+)*dir\s+(?:(?:es|das|lieber|auch|etwas|hier)\s+)*(?:(?:ein)?tippen|schreiben)",
                _STUMM + r"(?:ich\s+(?:möchte|will|würde)|möchte\s+ich)\s+lieber\s+tippen(?:\s+(?:als|statt\s+zu)\s+(?:reden|sprechen))?", r"(?:kann|darf)\s+ich\s+(?:auch|statt\s+zu\s+(?:reden|sprechen))\s+tippen", r"(?:ein)?tippen\s+statt\s+(?:sprechen|reden)", r"(?:zeige?|öffne|mache?)\s+(?:mir\s+)?dein\s+eingabefeld(?:\s+auf)?",
                r"(?:i\s?(?:d|\s+would)\s+rather\s+type|can\s+i\s+type(?:\s+(?:it|to\s+you))?\s+instead|let\s+me\s+type\s+(?:to\s+you|instead)|open\s+your\s+(?:input|text)\s+field|type\s+instead\s+of\s+speaking)")
-EIGENE = [(NEUSTART, "neustart"), (PROTOKOLL, "protokoll"), (EINSTELLUNGEN, "einstellungen"), (TIPPEN, "tippen")]
+_ZEIG = r"(?:zeige?|öffne|mache?|show|open)\s+(?:mir\s+|me\s+)?(?:bitte\s+|mal\s+)*"
+EIGENE = [(NEUSTART, "neustart"), (PROTOKOLL, "protokoll"), (EINSTELLUNGEN, "einstellungen"), (TIPPEN, "tippen"),
+          # Der Rest vom Menü und vom Fenster der App, damit Claude auch das auslösen kann (werkzeuge.UMSTELLEN). Abkürzungen: Sagen muss sie niemand so
+          (_voll(_ZEIG + r"(?:dein(?:e)?\s+(?:app\s?)?(?:fenster|startseite)|your\s+(?:app\s+)?window)(?:\s+(?:auf|an))?"), "fenster:start"),
+          (_voll(_ZEIG + r"(?:deine\s+letzten\s+aufträge|your\s+(?:last|recent)\s+tasks)(?:\s+an)?"), "fenster:zuletzt"),
+          (_voll(_ZEIG + r"(?:deinen\s+bericht|your\s+report)(?:\s+an)?"), "bericht"), (_voll(_ZEIG + r"(?:deinen\s+(?:daten|protokoll)\s?ordner|your\s+(?:data|log)\s+folder)"), "ordner"),
+          (_voll(r"(?:kopiere?|copy)\s+(?:mir\s+)?(?:dein\s+(?:ganzes\s+)?protokoll|your\s+(?:whole\s+)?log)"), "kopieren:alles"),
+          (_voll(r"(?:kopiere?|copy)\s+(?:mir\s+)?(?:deine\s+fehler|your\s+errors)(?:\s+(?:aus\s+dem\s+protokoll|from\s+the\s+log))?"), "kopieren:fehler"),
+          (_voll(r"(?:starte?|start)\s+(?:ab\s+)?(?:immer\s+)?(?:mit|with)\s+windows"), "autostart:an"), (_voll(r"(?:starte?|start)\s+(?:nicht\s+mehr|no\s+longer)\s+(?:mit|with)\s+windows"), "autostart:aus"),
+          (_voll(r"debug[\s-]?(?:modus|mode)\s+(?:an|ein|on)"), "debug:an"), (_voll(r"debug[\s-]?(?:modus|mode)\s+(?:aus|off)"), "debug:aus"),
+          *((_voll(rf"(?:richte|set\s+up)\s+(?:{wie})(?:\s+ein)?"), f"verbinden:{weg}") for weg, wie in (("api", r"deinen\s+api\s?schlüssel|your\s+api\s+key"), ("abo", r"dein\s+claude\s?abo|your\s+claude\s+subscription"), ("lokal", r"dein\s+ollama|your\s+ollama")))]

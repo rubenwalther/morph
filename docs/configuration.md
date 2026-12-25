@@ -26,7 +26,8 @@ API keys are in none of these files. They are in the Windows Credential Manager.
 - By voice, for example "Use Opus" or "Video mode on" ([all commands](usage.md)). Morph writes the new value into `einstellungen.toml` itself.
 - With the mouse: in the app window, under Settings ([the app](usage.md#tray-app)). Every change there applies at once, or it says why not.
 - In the file: a few technical settings are only here. The section names and comments are German, the tables below explain every key.
-- The program cannot change `regeln.toml`. You can, for example to add your bank.
+- Experiments are commented out in the file (`# reflexe = true`). Such a line shows the default of the version you installed; what counts is the default of the version you are running, and a later one may change it. What you switch in the app, or write there without the `#`, is your choice and stays through every update.
+- The program cannot change `regeln.toml`. You can, for example to add your bank. What ships as blocked stays blocked, even if your file is older or you delete it there. Only the lists that allow something (`freie_seiten`, `enter_harmlos`, `stumme_programme`) apply exactly as they are in your file.
 - Updating with the install line never overwrites either file.
 
 ## `[gehirn]`: how it thinks
@@ -83,7 +84,8 @@ They apply to the API, not to Claude Code ([details](claude.md#costs)). The dail
 | `name_klingt` | `""` | written by Morph: other spellings of the name that the recognition has produced |
 | `sprache` | `"en"` | `"en"` English or `"de"` German, for everything it says and shows |
 | `immer_zuhoeren` | `true` | listens for the wake word; `false` uses only the key |
-| `modus` | `"morph"` | `"morph"`: only sentences with the wake word; `"immer"`: every sentence is a task |
+| `modus` | `"morph"` | `"morph"`: only sentences with the wake word; `"immer"`: every sentence is a task; `"frei"`: it works out from the context when you mean it ("Listen freely"), and unclear sentences go to Claude as a short text question ([more](usage.md#listen-freely)) |
+| `frei_handeln` | `false` | only with `modus = "frei"`: `false` shows a dot when it thinks you mean it, `true` also acts |
 | `weckwoerter` | `["morph", "dirigent"]` | the wake words while `name` is empty, in lower case |
 | `woerter` | `""` | names the recognition should know, separated by commas |
 | `modell` | `"large-v3-turbo"` | speech model on an NVIDIA GPU |
@@ -97,12 +99,15 @@ They apply to the API, not to Claude Code ([details](claude.md#costs)). The dail
 | Key | Default | Meaning |
 |---|---|---|
 | `an` | `true` | `false` turns the voice off, the speech bubble then shows what it would say; "Voice off" and "Voice on" change this line |
+| `redet` | `"normal"` | `"wenig"`: it only speaks answers, results and questions for you, in one short sentence; the rest is text. "Talk less" and "Talk normally again" change this line |
+| `nicht_hineinreden` | `true` | while a video, a call or a game is playing, it writes instead of talking ([what you still hear](usage.md#how-much-it-talks)); `false`: it talks over it |
 | `stimme` | `"de-DE-Chirp3-HD-Algenib"` | Google Chirp voice, only with a Google key; follows the language |
 | `zeichen_je_monat` | `400000` | most characters per month for the Chirp voice |
 | `piper` | `"de_DE-thorsten-high"` | Piper voice, only if Piper is installed |
 | `stimme_de` | `""` | the voice you chose for German ("Let me hear other voices"); empty: Google with a key, otherwise Piper, otherwise Windows |
 | `stimme_en` | `""` | the same for English |
 | `tempo` | `"1.0"` | how fast it speaks, from 0.65 to 1.6, in quotes; "Speak slower" and "Speak faster" change it |
+| `lautstaerke` | `100` | how loud it speaks, 10 to 100 percent; music and videos stay as they are; "You're too loud" |
 
 More: [Voices and languages](voices-and-languages.md).
 
@@ -125,11 +130,12 @@ Read [Safety](safety.md) before you change the last three.
 | Key | Default | Meaning |
 |---|---|---|
 | `weg` | `"api"` | `"api"`, `"abo"` (one Claude Code per helper) or `"gemini"` |
-| `max_helfer` | `4` | 1 to 4 |
+| `max_helfer` | `4` | 1 to 8; only as many start as free memory allows |
 | `modell` | `"claude-haiku-5-5"` | the model the helpers think with |
 | `gruendlichkeit` | `"low"` | thinking effort of the helpers |
 | `je_helfer` | `"auto"` | cost cap per helper: automatic for each model, or a number in USD |
-| `fenster_offen_min` | `30` | how many minutes the helper windows stay open afterwards |
+| `fenster_behalten` | `false` | `false`: each helper window closes as soon as its result is in; filled-in forms stay. `true`: they stay open |
+| `fenster_offen_min` | `30` | how many minutes windows that stay are kept open |
 | `text_max` | `5000` | how many characters of a page a helper sees |
 | `gemini_modell` | `""` | name of a Gemini Flash model, for `"gemini"` |
 | `gemini_preis_ein` | `0.5` | assumed price in USD per million input tokens, check Google's list |
@@ -175,6 +181,29 @@ Experimental and optional.
 
 While it is `false`, Morph does not open anything for other programs. Connecting to a chat by voice (ways 1 and 2) works without it.
 
+## `[versuche]`: experiments
+
+Each one can be turned off by itself, here or under Experiments in the app window. Turned off, nothing of it is loaded. In the file these lines are [commented out](#changing-a-setting) until you switch one.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `zuschauen` | `true` | "Tell me when the download is done", "Watch along" ([details](usage.md#watching-along)) |
+| `ohne_blinzeln` | `true` | in [video mode](video-mode.md) the figure stays in recordings while Morph takes its own screenshots; `false`: it hides for a moment each time |
+| `austausch` | `true` | [building together](usage.md#build-something-together): small steps, talking over it, taking back the last step. `false`: the tool for it does not exist, and Claude hears nothing about it |
+| `erklaeren` | `false` | while building together: one short sentence for each step, what and why; the next step waits until it is said |
+| `frueh` | `true` | [opens a program while you are still talking](usage.md#it-starts-while-you-talk); needs an NVIDIA GPU. `false`: only after the sentence |
+| `vorschlagen` | `true` | [makes suggestions](usage.md#it-makes-suggestions): after a task it offers something it can do that fits right now, at most every twenty minutes. `false`: the tool for it does not exist |
+| `von_selbst` | `false` | [thinks one step ahead](usage.md#it-thinks-one-step-ahead): "open the video" also plays it in full screen. `false`: Claude hears nothing about it |
+| `datei_schreiben` | `true` | [writes a text file in one step](usage.md#writing-a-file) and opens it. `false`: it types into Notepad and goes through the save dialog, as before |
+| `zeigen` | `true` | [shows where it says so](usage.md#showing-where-it-says-so): glides to the place it is talking about, marks it and shows it enlarged beside it. `false`: it only says the answer, and Claude hears nothing about it |
+| `reflexe` | `true` | [Reflexes](usage.md#reflexes): practices what is too fast or always the same until it works without thinking. `false`: nothing of it is loaded. |
+
+## `[addons]`: extras
+
+| Key | Default | Meaning |
+|---|---|---|
+| `an` | `true` | Experimental. The [add-ons](usage.md#add-ons): Focus, remembering your workspace, and a few rare animations. `false`: none of them is loaded and Claude does not know about them. Which ones are on, and their controls, is not in this file but in the app under Settings, Add-ons (`addons.json` in the data folder). |
+
 ## `[pfoertner]`: gatekeeper
 
 | Key | Default | Meaning |
@@ -191,9 +220,38 @@ While it is `false`, Morph does not open anything for other programs. Connecting
 | `aussehen` | `"dunkel"` | how the board, the notes and the cards look: `"dunkel"` (dark), `"hell"` (light) or `"klassisch"` (the handwritten board from before, everything else dark) |
 | `schrift` | `1.0` | text size on the card, the speech bubble, the notes and in the app window: `1.0`, `1.15` or `1.3`; "Bigger text" |
 | `figur` | `1.0` | how large the figure and its buttons are: `0.8`, `1.0`, `1.25` or `1.5`; "Make yourself bigger" |
+| `skin` | `"morph"` | which figure it is: `"morph"` or `"aurora"` ([Aurora](usage.md#board-and-3d-models)); "Use the figure Aurora" |
+| `klein` | `false` | `true`: when it has nothing to do and nothing to say, the figure gets small and pale at the edge |
+| `stammplatz` | `false` | `true`: the figure lives at the bottom center above the taskbar and returns there after pointing, clicking and drawing; drag it away, and that is its new home |
 | `zeiger` | `true` | While Morph moves the mouse, a thin skin of its liquid lies around the pointer; it is gone as soon as you take over. `false`: never |
+| `rahmen` | `true` | a thin frame around the window it is working in |
+| `tafel_ordnet` | `true` | what is on a board arranges itself by the space it has: narrow stacks it, wide puts it side by side, large adds details. `false`: a board only grows and shrinks as a whole |
 
 More: [Video mode](video-mode.md).
+
+## `[aurora]`: only for the figure Aurora
+
+| Key | Default | Meaning |
+|---|---|---|
+| `bewegung` | `"bogen"` | how it takes off and returns home: `"bogen"` (an arc), `"tropfen"` (a drop that tears off) or `"strom"` (it pours out and gathers again) |
+| `look` | `"auto"` | its color: `"auto"` (Pearl when it is light, Aurora when it is dark), `"perle"` or `"aurora"` |
+| `plopp` | `true` | a very quiet plop when it comes home from a flight; never during a call, a recording or a video, or while the voice is off |
+
+## `[hand]`: how it clicks
+
+| Key | Default | Meaning |
+|---|---|---|
+| `klickpause_s` | `0.0` | how many seconds it points at the spot before it clicks, 0 to 3; "Click a bit slower" |
+
+## `[lernen]`: experiments
+
+`false` switches one off completely: it is not loaded, and Claude does not know about it.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `nachlesen` | `true` | [looks things up](usage.md#looking-things-up) on the web when it gets stuck |
+| `papier` | `true` | [reads and explains papers](usage.md#papers) |
+| `umstellen` | `true` | [changes itself](usage.md#changing-itself) the way you tell it to, takes it back, and keeps a wish list |
 
 ## `[augen]`: which screen
 

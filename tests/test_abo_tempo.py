@@ -1,4 +1,4 @@
-"""Wo auf dem Abo-Weg früher gewartet wurde, obwohl es nichts mehr zu warten gab (Prüfung v9 gegen v8, 22.12.)."""
+"""Wo auf dem Abo-Weg früher gewartet wurde, obwohl es nichts mehr zu warten gab (Prüfung 0.9.0 gegen v8, 22.12.)."""
 import sys
 import threading
 import time

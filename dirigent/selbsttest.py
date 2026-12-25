@@ -39,9 +39,9 @@ from pathlib import Path
 
 from . import __version__, leitung
 from . import konfig as konfigmodul
-from .protokoll import Protokoll, stelle
+from .protokoll import Protokoll, art, stelle
 from .testfenster import FELD, GRUND, KNOPF, PASSWORT, SYMBOL, TITEL, ZIEL, Testfenster, leer
-from .texte import TEXTE, T, sprache
+from .texte import TEXTE, T, platzhalter, sprache
 
 GEHT, GEHT_NICHT, AUSGELASSEN = "geht", "geht_nicht", "ausgelassen"
 BERICHT, VORHER = "pruefbericht.txt", "pruefbericht-vorher.txt"
@@ -51,6 +51,7 @@ GEDULD_S = 8.0  # so lange wartet er darauf
 ANSAGE_S = 4.0  # so lange bleibt der erste Satz mindestens in der Sprechblase stehen
 STIMME_S, ZEICHNEN_S = 16.0, 8.0  # so lange dürfen der erste Ton und eine Tafel höchstens brauchen
 ZURUECK_S = 1.0  # so lange nach dem Einfügen legt er hier den alten Inhalt zurück (sonst werkzeuge.ablage_zurueck_s)
+GEMESSEN = {"ab", "b", "bilder", "code", "de", "en", "gb", "h", "ist", "ms", "n", "nr", "prozent", "px", "s", "schwelle", "soll", "ton", "x", "y"}  # Platzhalter, in denen eine Zahl von ihm steht
 VIEL, WENIG = 300, 40  # so viele Pixel zeigen eine Zeichnung, so wenige sind keine
 KLICK_PX = 6.0  # so weit darf ein Klick neben der Mitte des Ziels liegen (das Bild für Claude ist kleiner als der Bildschirm)
 BEWEGT_PX = 40  # weiter wandert keine Maus von selbst: Da hat der Nutzer sie in der Hand
@@ -96,6 +97,7 @@ class Ergebnis:
     sekunden: float = 0.0
     text: str = ""
     stelle: str = ""
+    wort: str = ""  # woran es lag, fürs Protokoll (kennwort)
 
 
 @dataclass(frozen=True)
@@ -114,6 +116,29 @@ def pruefung(name: str, frist: float = 10.0, hand: bool = False):
         PRUEFUNGEN.append(Pruefung(name, tut, frist, hand))
         return tut
     return dazu
+
+
+# -- Woran es lag, in einem Wort --------------------------------------------------------------------------------------------------
+def _vorlagen() -> list[tuple[int, str, re.Pattern]]:
+    """(Länge ohne Platzhalter, Kennwort, Muster) für jeden Satz, mit dem eine Prüfung scheitert, so wie T ihn gerade sagt, in beiden Sprachen."""
+    aus = []
+    for k in filter(re.compile(r"kon\.(?:s\.f|ein)\.").match, TEXTE):
+        for welche in ("de", "en"):
+            teile = re.split(r"\x00(\w+)\x00", T(k, welche, **{p: f"\x00{p}\x00" for p in platzhalter(TEXTE[k][0])}))
+            muster, da = "", set()
+            for i, t in enumerate(teile):
+                muster += re.escape(t) if i % 2 == 0 else f"(?P={t})" if t in da else f"(?P<{t}>.+?)" if any(teile[i + 1:]) else f"(?P<{t}>\\S+)"
+                da |= {t} if i % 2 else set()
+            aus.append((sum(map(len, teile[::2])), k.rsplit(".", 1)[-1], re.compile(muster, re.S)))
+    return sorted(aus, key=lambda v: -v[0])
+
+
+def kennwort(text: str) -> str:
+    """Welcher Satz es war, nie, was darin steht: "klick nr=2 px=14". Nur der Name der Vorlage und Zahlen, die er selbst gemessen hat: Ein Mikrofon, ein Titel oder eine Zeile im Terminal gehen niemanden an."""
+    for _, wort, muster in _vorlagen():
+        if m := muster.match(text):
+            return " ".join([wort, *(f"{k}={v}" for k, v in sorted(m.groupdict().items()) if k in GEMESSEN and re.fullmatch(r"-?\d{1,6}(?:[.,]\d{1,3})?", v or ""))])
+    return m[1] if (m := re.match(r"([A-Z]\w*(?:Error|Exception|Warning|Expired|Exit)): ", text)) else "unbekannt"
 
 
 # -- Wo im Code ---------------------------------------------------------------------------------------------------------------
@@ -430,11 +455,11 @@ class Pruefstand:
         d, kam = self.d, threading.Event()
         echt, eigen = d.notstopp, "notstopp" in vars(d)
 
-        def probe():
+        def probe(**wie):
             if not kam.is_set() and sys._getframe(1).f_code.co_name in ("_tasten", "stopptaste"):  # von der Tastenschleife, nicht vom Ohr
                 kam.set()
                 return
-            echt()
+            echt(**wie)
         d.notstopp = probe
         try:
             yield kam
@@ -461,17 +486,23 @@ class Pruefstand:
     def augen(self):
         def neu():
             from .augen import Augen
-            a = Augen(self.d.augen.hole_fenster, self.k.regeln, self.hand.cursor)
+            a = Augen(self._ohne_eigene_buehne, self.k.regeln, self.hand.cursor)
             a.bild_tokens, a.vorhang = self.d.augen.bild_tokens, self._ohne_buehnen
             return a
         return self._einmal("augen", neu)
 
+    def _ohne_eigene_buehne(self) -> list:
+        """Die offenen Fenster, wie das Hauptprogramm sie sieht: ohne die eigene Bühne. Die des Tests kennt es nicht. Stünde sie in der Liste, läge sie für darunter.py als fremdes Fenster über allem, und
+        unter der Zeichnung bliebe es grau, sobald hinter dem Testfenster noch etwas offen ist: So schlug "ohneblinzeln" an, obwohl der Videomodus stimmte."""
+        alle, b = self.d.augen.hole_fenster(), self._teile.get("buehne")
+        return alle if b is None else [f for f in alle if self.uia._pid(f.hwnd) not in b.pid]
+
     @contextlib.contextmanager
-    def _ohne_buehnen(self, wofuer: str = "selbsttest"):
-        """Um jedes Foto: wie sonst, nur für beide Bühnen."""
+    def _ohne_buehnen(self, wofuer: str = "selbsttest", blinzeln: bool = False):
+        """Um jedes Foto: wie sonst, nur für beide Bühnen. Die des Nutzers blendet sich dafür aus; ob das Foto auch ohne Ausblenden geht, zeigt die eigene (Prüfung ohneblinzeln)."""
         eigen = self._teile.get("vorhang")
-        with self.d.vorhang.fuer_foto(wofuer), eigen.fuer_foto(wofuer) if eigen else contextlib.nullcontext():
-            yield
+        with self.d.vorhang.fuer_foto(wofuer, blinzeln=True), eigen.fuer_foto(wofuer, blinzeln=blinzeln) if eigen else contextlib.nullcontext() as decke:
+            yield decke
 
     def foto(self, nr: int | None = None):
         """(Bild als [Zeile, Spalte, RGB], Abbild) auf demselben Weg wie jedes Bild für Claude."""
@@ -500,7 +531,7 @@ class Pruefstand:
         import mss
         import numpy as np
         l, o, r, u = kasten
-        with mss.mss() as s, self.d.vorhang.fuer_foto("selbsttest"):
+        with mss.mss() as s, self.d.vorhang.fuer_foto("selbsttest", blinzeln=True):
             bild = s.grab({"left": l, "top": o, "width": r - l, "height": u - o})
         return np.frombuffer(bild.bgra, np.uint8).reshape(bild.size[1], bild.size[0], 4)[:, :, :3]
 
@@ -766,7 +797,7 @@ class Lauf:
                 if isinstance(x, Gestoppt) and u.stopp.is_set():  # so halten die Werkzeuge an
                     e.stand, e.text = AUSGELASSEN, T("kon.s.a.gestoppt")
                     return
-                e.stand, e.text, e.stelle = GEHT_NICHT, str(x) if isinstance(x, GehtNicht) else f"{type(x).__name__}: {x}", spur(x)
+                e.stand, e.text, e.stelle, e.wort = GEHT_NICHT, str(x) if isinstance(x, GehtNicht) else f"{type(x).__name__}: {x}", spur(x), "" if isinstance(x, GehtNicht) else art(x)
                 u.ergriffen = p.hand and not getattr(threading.current_thread(), "vorbei", False) and u.hand.uebernommen()
         faden = threading.Thread(target=tue, daemon=True, name=f"selbsttest-{p.name}")
         start = time.monotonic()
@@ -823,6 +854,32 @@ def _ton(u: Pruefstand) -> str:
     u.soll(os.getpid() in gehoert or not (mit_stimme and klang.is_set()), T("kon.s.f.ton_taub"))
     u.soll(dauer < (LUECKE_S - TAKT_S) * 1000, T("kon.s.f.ton_langsam", ms=dauer))
     return T("kon.s.d.ton", n=len(gehoert), ms=dauer)
+
+
+@pruefung("leiser", frist=12)
+def _leiser(u: Pruefstand) -> str:
+    """Weiss er, ob ein Video läuft, hält er sich nicht selbst dafür, und lässt sich ein Programm leiser und wieder laut stellen (ton.Leiser)? Gleich nach "ton": Da klingt meist noch die eigene Stimme.
+    In den Bericht kommt nur, wie viele Programme es sind, nie welche."""
+    from .ton import LAEUFT_AB_S, windows_lautstaerken
+    h = u.d.mund.horcher
+    if h is None:
+        raise Ausgelassen(T("kon.s.a.leiser_aus"))
+    u.soll(u.warte(lambda: h._gehoert(h.uhr() - 0.5) is not None, LAEUFT_AB_S), T("kon.s.f.leiser_taub", fehler=h.fehler or "?"))
+    u.soll(not {os.getpid()} & set(h._stand.dauer), T("kon.s.f.leiser_ich"))
+    laeuft = h.laeuft()[0] == "laeuft"
+    with windows_lautstaerken() as (lies, setze):
+        alle, eigene = lies(), set(h.eigene())
+        probe = next(((k, w) for k, (pid, w, spielt) in alle.items() if spielt and pid and pid not in eigene and w > 0.1), None)
+        if probe is not None:  # ein Zehntel leiser und gleich zurück: kaum zu hören
+            kennung, wert = probe
+            try:
+                setze({kennung: wert * 0.9})
+                u.schlafe(0.1)
+            finally:
+                setze({kennung: wert})
+            ist = lies().get(kennung, (0, wert, False))[1]
+            u.soll(abs(ist - wert) < 0.02, T("kon.s.f.leiser_zurueck", war=round(ist * 100), soll=round(wert * 100)))
+    return T("kon.s.d.leiser", was=T("kon.s.leiser.laeuft" if laeuft else "kon.s.leiser.still"), n=len(alle), probe=T("kon.s.leiser.probe") if probe else "")
 
 
 @pruefung("headset", frist=10)
@@ -885,6 +942,24 @@ def _dateien(u: Pruefstand) -> str:
     return T("kon.s.d.dateien", n=len(dateien.ORTE) - len(fehlt), von=len(dateien.ORTE), ms=ms(t)) + (" " + T("kon.s.d.dateien_wolke") if d._wolke(d.wurzel("desktop")) else "")
 
 
+@pruefung("schreiben", frist=15)
+def _schreiben(u: Pruefstand) -> str:
+    """Schreibt eine Textdatei in einen eigenen Ordner in den Downloads, ersetzt sie nie über eine fremde, und räumt den Ordner wieder weg (dateien.schreibe). Geöffnet wird nichts."""
+    from . import dateien
+    d = dateien.Dateien(None, dateien.Platte(), dateien.Buch())
+    name = f"Morph Selbsttest {os.urandom(4).hex()}"
+    eigen, text = Path(d.wurzel("downloads")) / name, "Zürich\nGenève\n"
+    u.danach(lambda: shutil.rmtree(eigen) if eigen.is_dir() else None)
+    eigen.mkdir()
+    (eigen / "Probe.txt").write_text("fremd", encoding="utf-8")
+    t = time.perf_counter()
+    d.tu(f"Downloads/{name}", schreiben={"name": "Probe", "text": text})
+    dauer, ist = ms(t), sorted(p.name for p in eigen.iterdir())
+    u.soll(ist == ["Probe (2).txt", "Probe.txt"] and (eigen / "Probe.txt").read_text(encoding="utf-8") == "fremd" and (eigen / "Probe (2).txt").read_bytes() == text.replace("\n", "\r\n").encode(), T("kon.s.f.schreiben", ist=", ".join(ist)))
+    u.soll(d._meine(str(eigen / "Probe (2).txt")), T("kon.s.f.schreiben_kennt"))
+    return T("kon.s.d.schreiben", ms=dauer)
+
+
 @pruefung("papierkorb", frist=20)
 def _papierkorb(u: Pruefstand) -> str:
     """Legt eine eigene Datei in den Papierkorb und holt sie wieder heraus (dateien.py, papierkorb.py). Der übrige Papierkorb bleibt, wie er ist."""
@@ -907,6 +982,43 @@ def _papierkorb(u: Pruefstand) -> str:
     d.tu(zurueck=True)
     u.soll(datei.is_file() and datei.read_text(encoding="utf-8") == inhalt and not d.platte.gibt_es(ort), T("kon.s.f.papierkorb_zurueck", grund=d.schlusssatz()))
     return T("kon.s.d.papierkorb", hin=hin, zurueck=ms(t))
+
+
+@pruefung("explorer", frist=15)
+def _explorer(u: Pruefstand) -> str:
+    """Arbeitet er in einem Ordner, geht der im Explorer auf (windows.explorer_zeigen): ein eigener, leerer, und danach ist beides wieder weg."""
+    if sys.platform != "win32" or u.w.vollbild():
+        raise Ausgelassen(T("kon.s.a.explorer"))
+    from . import dateien
+    eigen = Path(dateien.Platte().echt(dateien.Dateien().wurzel("downloads"))) / f"Morph Selbsttest {os.urandom(4).hex()}"
+    u.danach(lambda: eigen.rmdir() if eigen.is_dir() else None)
+    eigen.mkdir()
+    vorn, t = u.w.user32.GetForegroundWindow(), time.perf_counter()
+    hwnd = u.w.explorer_zeigen(str(eigen))
+    dauer = ms(t)
+    u.soll(hwnd, T("kon.s.f.explorer"))
+    u.danach(lambda: (u.w.schliesse(hwnd), time.sleep(0.4), u.w.nach_vorn(vorn)))
+    u.soll(u.w.user32.GetForegroundWindow() == hwnd, T("kon.s.f.explorer_hinten"))
+    u.soll(u.w.explorer_zeigen(str(eigen), hwnd) == hwnd, T("kon.s.f.explorer_zwei"))
+    return T("kon.s.d.explorer", ms=dauer)
+
+
+@pruefung("wechsel", frist=12)
+def _wechsel(u: Pruefstand) -> str:
+    """Nach einer neuen Fassung startet er die neue App neben der alten (app.wechsle). Lässt Windows ein Programm so losgelöst starten, und merkt er, wann eines zu ist?"""
+    from . import app
+    t = time.perf_counter()
+    try:
+        p = app._starte_app([sys.executable, "-c", "import time; time.sleep(8)"])
+    except OSError as e:
+        raise GehtNicht(T("kon.s.f.wechsel_start", grund=type(e).__name__)) from None
+    try:
+        u.soll(app.lebt(p.pid), T("kon.s.f.wechsel_lebt"))
+    finally:
+        p.kill()
+        p.wait(3)
+    u.soll(not app.lebt(p.pid), T("kon.s.f.wechsel_lebt"))
+    return T("kon.s.d.wechsel", ms=ms(t))
 
 
 @pruefung("speicher")
@@ -982,6 +1094,91 @@ def _claude(u: Pruefstand) -> str:
         warm = hirn._warm
         raise GehtNicht(T("kon.s.f.vorwaermen", fassung=fassung, grund=(warm.fehlertext(1.0).strip()[-200:] if warm is not None else "") or "-"))
     return T("kon.s.d.claude_warm", fassung=fassung, ms=dauer)
+
+
+@pruefung("nachlesen", frist=40)
+def _nachlesen(u: Pruefstand) -> str:
+    """Nimmt dieses Claude Code die Optionen zum Nachlesen (nachlesen.py) an, und hat der Leser dann wirklich nur Suche und Seiten? Es fragt einen eigenen kleinen Dienst auf diesem PC statt Anthropic,
+    kostet also nichts, und die Frage ist erfunden."""
+    import json
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from . import abo, nachlesen
+    if not konfigmodul.lernen_an(u.k, "nachlesen"):
+        raise Ausgelassen(T("kon.s.a.aus"))
+    if not (claude := abo.finde_claude()):
+        raise Ausgelassen(T("kon.s.a.claude"))
+    gesehen: list[dict] = []
+
+    class Dienst(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):  # noqa: N802
+            roh = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            try:
+                gesehen.append(json.loads(roh))
+            except ValueError:
+                pass
+            aus = b'{"type":"error","error":{"type":"invalid_request_error","message":"Selbsttest"}}'
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(aus)))
+            self.end_headers()
+            self.wfile.write(aus)
+    dienst = HTTPServer(("127.0.0.1", 0), Dienst)
+    threading.Thread(target=dienst.serve_forever, daemon=True).start()
+    u.danach(dienst.server_close)
+    u.danach(dienst.shutdown)
+    ort = u.daten / "nachlesen"
+    ort.mkdir(parents=True, exist_ok=True)
+    anweisung = u.daten / "selbsttest-nachlesen.txt"
+    u.danach(lambda: anweisung.unlink(missing_ok=True))
+    anweisung.write_text("Selbsttest", encoding="utf-8")
+    t = time.perf_counter()
+    r = subprocess.run(nachlesen.befehl(claude, "claude-haiku-5-5", anweisung), input="Selbsttest", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=ort,
+                       env=abo.umgebung() | {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{dienst.server_address[1]}", "ANTHROPIC_API_KEY": "selbsttest"}, creationflags=0x08000000 if sys.platform == "win32" else 0)
+    hat = {str(w.get("name")) for d in gesehen for w in d.get("tools") or [] if isinstance(w, dict)}
+    u.soll(gesehen, T("kon.s.f.nachlesen", grund=(r.stderr.strip() or r.stdout.strip())[-160:] or "-"))
+    u.soll({"WebSearch", "WebFetch"} <= hat and not {n for n in hat if n not in ("WebSearch", "WebFetch") and "Placeholder" not in n}, T("kon.s.f.nachlesen_mehr", was=", ".join(sorted(hat)) or "-"))
+    return T("kon.s.d.nachlesen", ms=ms(t))
+
+
+def probe_pdf() -> bytes:
+    """Eine Seite wie aus einem Paper: Lauftext, ein blaues Feld als Abbildung, die Beschriftung darunter, wieder Lauftext."""
+    text = "The quick brown fox jumps over the lazy dog while the patient reader counts every line"
+    zeilen = [f"BT /F 11 Tf 72 {y} Td ({text}) Tj ET" for y in (*range(720, 640, -14), *range(330, 200, -14))]
+    inhalt = "\n".join([*zeilen, "0.1 0.4 0.7 rg 150 400 300 180 re f 0 g", "BT /F 10 Tf 150 370 Td (Figure 1: A blue field for the self-test.) Tj ET"]).encode()
+    teile = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>", b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources<</Font<</F 5 0 R>>>>/Contents 4 0 R>>",
+             b"<</Length %d>>stream\n%s\nendstream" % (len(inhalt), inhalt), b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"]
+    aus, wo = b"%PDF-1.4\n", []
+    for nr, t in enumerate(teile, 1):
+        wo.append(len(aus))
+        aus += b"%d 0 obj\n%s\nendobj\n" % (nr, t)
+    ab = len(aus)
+    return aus + b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % x for x in wo) + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % ab
+
+
+@pruefung("papier", frist=30)
+def _papier(u: Pruefstand) -> str:
+    """Liest Qt den Text eines PDFs mit der Lage der Zeilen, und schneidet er die Abbildung richtig aus (papier.py)? An einem eigenen kleinen PDF."""
+    from . import papier
+    if not konfigmodul.lernen_an(u.k, "papier"):
+        raise Ausgelassen(T("kon.s.a.aus"))
+    pdf = u.daten / "selbsttest-paper.pdf"
+    u.danach(lambda: pdf.unlink(missing_ok=True))
+    pdf.write_bytes(probe_pdf())
+    t = time.perf_counter()
+    leser = papier.Leser(pdf)
+    u.danach(leser.ende)
+    u.soll(leser.warte(lambda: leser.texte is not None, 20.0, u.halt), T("kon.s.f.papier", grund=leser.grund or f"{leser.proc.poll()}"))
+    u.soll("Figure 1" in "".join(leser.texte), T("kon.s.f.papier_text"))
+    text_ms = ms(t)
+    leser.warte(lambda: bool(leser.bilder), 15.0, u.halt)
+    b = leser.bilder.get(("Abbildung", "1")) or {}
+    u.soll(b.get("daten"), T("kon.s.f.papier_bild", grund=str(b.get("grund") or "-")))
+    v = b["b"] / max(b["h"], 1)  # das Feld ist 300 mal 180, dazu ein schmaler Rand
+    u.soll(not b.get("ganze_seite") and 1.4 < v < 1.8, T("kon.s.f.papier_schnitt", v=f"{v:.2f}"))
+    return T("kon.s.d.papier", ms=text_ms, bild=ms(t))
 
 
 @pruefung("app", frist=32)
@@ -1121,10 +1318,140 @@ def _video(u: Pruefstand) -> str:
     an = ms(t)
     u.soll(anders(u.im_foto(kasten), u.grund[::-1]) < WENIG, T("kon.s.f.video_im_foto"))
     u.soll(u.vorhang.an, T("kon.s.f.video_foto_aus"))
+    u.soll(u.vorhang.rand, T("kon.s.f.video_rand"))
     u.soll(u.warte(lambda: u.zu_sehen(kasten) > VIEL, 1.0, 0.02), T("kon.s.f.video_danach"))
     t = time.perf_counter()
     u.soll(u.vorhang.schalten(False) and u.zu_sehen(kasten) < WENIG, T("kon.s.f.video_aus"))
     return T("kon.s.d.video", an=an, aus=ms(t))
+
+
+class Mitschnitt:
+    """Nimmt ein Stück Bildschirm ständig auf, wie OBS oder Discord es täten, und zählt, wie oft die Zeichnung darin fehlte."""
+
+    def __init__(self, kasten, grund):
+        self.kasten, self.grund, self.blicke, self.leer, self._ende = kasten, grund, 0, 0, threading.Event()
+        self._faden = threading.Thread(target=self._lauf, daemon=True)
+
+    def _lauf(self) -> None:
+        import mss
+        import numpy as np
+        l, o, r, u = self.kasten
+        with mss.mss() as s:
+            while not self._ende.is_set():
+                b = s.grab({"left": l, "top": o, "width": r - l, "height": u - o})
+                da = anders(np.frombuffer(b.bgra, np.uint8).reshape(b.size[1], b.size[0], 4)[:, :, :3], self.grund) > VIEL
+                self.blicke, self.leer = self.blicke + 1, self.leer + (not da)
+                time.sleep(0.002)
+
+    def __enter__(self):
+        self._faden.start()
+        return self
+
+    def __exit__(self, *a):
+        self._ende.set()
+        self._faden.join(1.0)
+
+
+@pruefung("ohneblinzeln", frist=30)
+def _ohneblinzeln(u: Pruefstand) -> str:
+    """Der Videomodus ohne Blinzeln (darunter.py), nur Windows zeigt das: Bleibt die Zeichnung in einer fremden Aufnahme stehen, während er Bilder für Claude macht? Fehlt sie auf diesen Bildern trotzdem? Und
+    zeigen sie, was wirklich darunter liegt, also dasselbe wie das Bild mit Ausblenden?"""
+    from . import darunter as modul
+    if (d := modul.fuer_windows(u.buehne)) is None:
+        raise Ausgelassen(T("kon.s.a.ohneblinzeln"))
+    kasten = kreis(u)
+    u.im_video()
+    u.soll(u.warte(lambda: u.zu_sehen(kasten) > VIEL, 3.0, 0.02), T("kon.s.f.video_leer"))
+    u.vorhang.darunter = d
+    u.danach(lambda: setattr(u.vorhang, "darunter", None))
+    zeiten = []
+    with Mitschnitt(kasten, u.grund) as film:
+        u.schlafe(0.2)
+        for _ in range(3):
+            t = time.perf_counter()
+            feld, a = u.foto()
+            zeiten.append(ms(t))
+    z = d.zuletzt
+    (l, o), (r, un) = a.zum_bild(*kasten[:2]), a.zum_bild(*kasten[2:])
+    stueck = feld[max(o, 0):un, max(l, 0):r]
+    u.soll(z is not None and film.blicke >= 5, T("kon.s.f.ohneblinzeln_nichts"))
+    u.soll(not film.leer, T("kon.s.f.ohneblinzeln_blinzelt", n=film.leer, von=film.blicke, warum=", ".join(sorted(set(z.warum))) or "?"))  # auch, wenn er auf den alten Weg auswich
+    u.soll(z.anteil_grau == 0, T("kon.s.f.ohneblinzeln_grau", warum=", ".join(sorted(set(z.warum)))))
+    u.soll(anders(stueck, u.grund[::-1]) < WENIG, T("kon.s.f.ohneblinzeln_im_foto"))
+    u.vorhang.darunter = None
+    t = time.perf_counter()
+    alt, _ = u.foto()
+    alt_ms = ms(t)
+    (l, o), (r, un) = a.zum_bild(*u.rahmen()[:2]), a.zum_bild(*u.rahmen()[2:])  # nur im eigenen Fenster: Darum herum bewegt sich vielleicht etwas
+    weg = anders(feld[max(o, 0):un, max(l, 0):r].astype(int), alt[max(o, 0):un, max(l, 0):r].astype(int))
+    u.soll(weg < 5 * WENIG, T("kon.s.f.ohneblinzeln_anders", n=weg))
+    andere = [f for f in u.haende.fenster() if not f.klein and f.hwnd != u.fenster.hwnd and u.frei_von_gesperrten((f.links, f.oben, f.rechts, f.unten), [])][:8]
+    geben = sum(d.bilder(f) is not None for f in andere)  # nur wie viele: Was der Nutzer offen hat, steht nie im Bericht
+    return T("kon.s.d.ohneblinzeln", ms=max(zeiten), alt=alt_ms, blicke=film.blicke, n=geben, von=len(andere))
+
+
+@pruefung("zuschauen", frist=20)
+def _zuschauen(u: Pruefstand) -> str:
+    """Was das Zuschauen von Windows braucht (zuschauen.Welt): Text und Bild eines Fensters, auch wenn es nicht vorn ist, ob etwas es verdeckt und welcher Tab offen ist, wer Ton macht, und einen Download
+    in den Downloads, der fertig wird."""
+    from .zuschauen import Datei, Welt
+    w = Welt(u.d)
+    f = next((f for f in w.fenster() if f.hwnd == u.fenster.hwnd), None)
+    u.soll(f is not None and w.gibt_es(f.hwnd) and not w.gibt_es(1), T("kon.s.f.zuschauen_fenster"))
+    t = time.perf_counter()
+    gelesen = w.lies(f.hwnd)
+    lesen = ms(t)
+    u.soll(gelesen is not None and any(KNOPF in x for x in gelesen.texte), T("kon.s.f.zuschauen_text"))
+    t = time.perf_counter()
+    feld = w.bild(f, None)
+    bild = ms(t)
+    u.soll(feld is not None and anders(feld, GRUND) < feld.shape[0] * feld.shape[1] * 0.6, T("kon.s.f.zuschauen_bild"))
+    u.soll(w.sicht(f.hwnd) == "", T("kon.s.f.zuschauen_sicht", was=w.sicht(f.hwnd)))  # das Testfenster liegt obenauf
+    browser = [x for x in w.fenster() if x.prozess.lower() in u.k.regeln.browser and not x.klein][:4]
+    tabs = sum(bool((g := w.lies(x.hwnd)) is not None and g.tab) for x in browser)  # nur wie viele: Was der Nutzer offen hat, steht nie im Bericht
+    try:
+        ton = w.toent("gibt es nicht.exe")
+    finally:
+        w.zu()  # in diesem Faden: Die Zeiger auf die Tonausgabe gelten nur hier
+    ordner = Path(w.ordner("", ""))
+    u.soll(ordner.is_dir(), T("kon.s.f.zuschauen_ordner"))
+    name = f"Morph Selbsttest {os.getpid()}.txt"
+    halb, ganz = ordner / (name + ".crdownload"), ordner / name  # wie Chrome und Edge es tun: unter einem anderen Namen laden, zuletzt umbenennen
+    u.danach(lambda: [x.unlink(missing_ok=True) for x in (halb, ganz)])
+    halb.write_text("Test", encoding="utf-8")
+    z = Datei(w, str(ordner), name)
+    u.soll(not z.sieh(w, 1.0) and not z.sieh(w, 2.0), T("kon.s.f.zuschauen_frueh"))
+    halb.rename(ganz)
+    z.sieh(w, 3.0)
+    u.soll(z.sieh(w, 4.0) == "ja", T("kon.s.f.zuschauen_datei"))
+    return T("kon.s.d.zuschauen", lesen=lesen, bild=bild, tabs=tabs, von=len(browser), ton=T("kon.s.ja" if ton is not None else "kon.s.nein"))
+
+
+@pruefung("addon", frist=30)
+def _addon(u: Pruefstand) -> str:
+    """Add-ons (addons.py): Startet der eigene Prozess, liegt sein Fenster auf dem Bildschirm, ist es auf keinem Bild, gehen Klicks hindurch, und ist es nach "Stopp" sofort weg?"""
+    a = getattr(u.d, "addons", None)
+    if a is None or (fokus := a.finde("fokus")) is None:
+        raise Ausgelassen(T("kon.s.a.addon"))
+    w, t, kasten = u.w, time.perf_counter(), u.heller_grund()  # nur der leere Grund des Testfensters: Das Fenster der App ist auf jedem Bild schwarz und geht beim Ansehen in die Taskleiste, das ganze Bild würde heller
+    l, o, breite, hoehe = u.d.augen.schirm(u.schirm_nr)
+    u.danach(lambda: a.halt("selbsttest"))
+    u.soll(anders(u.im_foto(kasten), u.grund[::-1]) < WENIG, T("kon.s.f.addon_grund"))
+    a.ansehen(fokus, auf=[l, o, breite, hoehe])  # hier, nicht dort, wo die Figur eben sitzt: Sonst sähe er auf dem falschen Bildschirm nach
+    lauf = a.laeufe["fokus"]
+    u.warte(lambda: lauf.zustand != "startet", 24.0)
+    u.soll(lauf.zustand == "laeuft", T("kon.s.f.addon_start", grund=lauf.grund or T("kon.s.f.addon_leer")))
+    s = time.perf_counter() - t
+    seine = [f for f in w.alle_fenster() if f.titel == "Dirigent Add-on" and u.uia._pid(f.hwnd) in lauf.nummern]
+    u.soll(seine and seine[0].rechts - seine[0].links > 600, T("kon.s.f.addon_leer"))
+    u.schlafe(1.5)  # jetzt ist es dunkel, ausser auf Claudes Bild
+    u.soll(anders(u.im_foto(kasten), u.grund[::-1]) < WENIG, T("kon.s.f.addon_foto"))
+    f = seine[0]
+    u.soll(w.wurzel(w.user32.WindowFromPoint(w.POINT((f.links + f.rechts) // 2, (f.oben + f.unten) // 2))) != f.hwnd, T("kon.s.f.addon_klick"))
+    t = time.perf_counter()
+    a.halt("selbsttest")
+    u.soll(u.warte(lambda: not w.user32.IsWindowVisible(f.hwnd), 1.5, 0.01), T("kon.s.f.addon_bleibt"))
+    return T("kon.s.d.addon", s=f"{s:.1f}", ms=ms(t))
 
 
 @pruefung("tafel", frist=35)
@@ -1153,6 +1480,24 @@ def _tafel(u: Pruefstand) -> str:
     return T("kon.s.d.tafel", da=da, weg=weg)
 
 
+@pruefung("platz", frist=30)
+def _platz(u: Pruefstand) -> str:
+    """Zieht man an der Ecke, ordnet sich der Inhalt nach dem Platz (einteilung.py): Kommen die Pläne auf der Bühne an, und wie flüssig geht es mit dieser Grafikkarte?"""
+    w = u.werkzeuge
+    w.neues_bild(u.schirm_nr)
+    u.danach(w.wische_alles)
+    w._w_zeichne([{"form": "tafel", "text": "Selbsttest"}, {"form": "netz", "knoten": [{"id": "a", "text": "Meer"}, {"id": "b", "text": "Wolken"}, {"id": "c", "text": "Regen"}], "kanten": [{"von": "a", "nach": "b", "text": "verdunstet"}, {"von": "b", "nach": "c"}]},
+                  {"form": "liste", "art": "punkte", "eintraege": ["Äpfel aus dem Garten und vom Markt", "Öl", "Übung macht den Meister"]}, {"form": "graph", "kurven": [{"ausdruck": "x^2", "von": 0, "bis": 4}]}])
+    u.schlafe(2.5)  # er schreibt noch
+    w.tafel_einteilung(next(f["nr"] for f in w._stehen_da() if f["form"] == "tafel"))
+    u.buehne.sende({"art": "ziehprobe", "ms": 2600})
+    m = (u.buehne.frage({"art": "messen", "ms": 2200}, 10.0) or {}).get("messung") or {}
+    bilder = float(m.get("bilder") or 0) * 1000 / max(float(m.get("ms") or 0), 1)
+    u.soll(m, T("kon.s.f.modell_messen", grund="-"))
+    u.soll(bilder >= BILDER_JE_S, T("kon.s.f.platz_langsam", bilder=f"{bilder:.0f}", laengstes=m.get("laengstes_ms", "?")))
+    return T("kon.s.d.platz", bilder=f"{bilder:.0f}", laengstes=m.get("laengstes_ms", "?"))
+
+
 def gute_kopie(u: Pruefstand, jpeg: bytes, schwarz_da: bool) -> None:
     """Die Tafel auf deckendem Grund, und es steht etwas darauf. Liegt darunter ein gesperrtes Fenster, ist sie dort zu Recht schwarz."""
     import numpy as np
@@ -1166,6 +1511,74 @@ def gute_kopie(u: Pruefstand, jpeg: bytes, schwarz_da: bool) -> None:
     deckt = grund.min() > 200 if konfigmodul.aussehen(u.k) == "hell" else grund.max() < 90
     u.soll(deckt and not schwarz_da, T("kon.s.f.kopie_grund", farbe=",".join(str(int(v)) for v in grund)))
     u.soll(anders(feld, grund) > VIEL, T("kon.s.f.kopie_leer"))
+
+
+@pruefung("zeigen", frist=30)
+def _zeigen(u: Pruefstand) -> str:
+    """Eine Stelle zeigen (zeigen.py): Entsteht das vergrösserte Bild wirklich, liegt es neben der Stelle statt darauf, und geht es wieder, während die Marke noch steht?"""
+    import numpy as np
+    from .zeigen import Fund, lupe
+    dpr = u.fenster.stand()["dpr"]
+    (x, y), r = u.mitte("ziel"), round(10 * dpr)
+    if not u.frei_von_gesperrten((x - r, y - r, x + r, y + r)):
+        raise Ausgelassen(T("kon.s.a.verdeckt"))
+    _, a = u.foto()
+    t = time.perf_counter()
+    bild = u.augen.vergroessert(a, (x - r, y - r, x + r, y + r), 2.5)  # das bunte Ziel, dort weiss er, welche Farbe es haben muss
+    dauer = ms(t)
+    feld = u.pixel(base64.b64decode(bild.partition(",")[2]))
+    ist = "x".join(str(v) for v in feld.shape[1::-1])
+    u.soll(max(abs(v - 5 * r) for v in feld.shape[:2]) <= 1, T("kon.s.f.zeigen_gross", soll=f"{5 * r}x{5 * r}", ist=ist))
+    u.soll(int(np.abs(np.median(feld, axis=(0, 1)) - np.array(ZIEL)).max()) < 60, T("kon.s.f.zeigen_bild"))
+    l, o, re, un = u.heller_grund()
+    mitte, oben = (l + re) // 2, o + round(16 * dpr)
+    stelle = mitte - round(50 * dpr), oben, mitte + round(50 * dpr), oben + round(11 * dpr)
+    q = lupe(Fund(stelle, 11 * dpr, (l, o, re, un), skala=dpr), (l, o, re - l, un - o))
+    if q is None:
+        raise Ausgelassen(T("kon.s.a.zeigen_platz"))
+    u.im_video()
+    m = u.werkzeuge.marken
+    u.danach(m.weg)
+    ids = m.setze([{"form": "unterstrich", "x": stelle[0], "y": stelle[3], "x2": stelle[2], "y2": stelle[3],
+                    "lupe": {"bild": bild, **dict(zip(("x", "y", "x2", "y2"), q.ausschnitt)), "mal": q.mal, "ort": list(q.ort), "striche": []}, "hin": list(stelle)}], 60)
+    m.zeigt(ids)
+    gross, strich = (q.ort[2] - q.ort[0]) * (q.ort[3] - q.ort[1]), (stelle[0], stelle[3], stelle[2], stelle[3] + round(9 * dpr))
+    u.soll(u.warte(lambda: u.zu_sehen(q.ort) > gross * 0.6, 5.0, 0.05), T("kon.s.f.zeigen_leer"))
+    u.soll(u.zu_sehen((stelle[0], stelle[1], stelle[2], stelle[3] - 2)) < WENIG, T("kon.s.f.zeigen_verdeckt"))
+    m.lass(ids, 0.0, 30.0)
+    u.soll(u.warte(lambda: u.zu_sehen(q.ort) < WENIG, 4.0, 0.05), T("kon.s.f.zeigen_bleibt"))
+    u.soll(u.zu_sehen(strich) >= WENIG, T("kon.s.f.zeigen_marke"))
+    return T("kon.s.d.zeigen", ms=dauer)
+
+
+@pruefung("stelle", frist=20, hand=True)
+def _stelle(u: Pruefstand) -> str:
+    """Findet Windows eine Stelle im Text, und sagt es, wo sie steht (uia_zeigen.py)? Gerollt wird hier nicht: Das Testfeld hat keinen Rollbalken, den Windows kennt."""
+    from .uia_zeigen import Ansicht
+    from .zeigen import Faden
+    text = "Das Abo Standard. Der Preis beträgt 48 Franken im Monat."
+    u.fenster.leere()
+    u.klick(*u.mitte("feld"))
+    u.hand.tippe(text, u.sicher)
+    steht(u, text)
+    s = u.fenster.stand()
+    x, y, b, h = s["feld"]
+    (l, o), (r, un) = u.auf_schirm(x, y, s), u.auf_schirm(x + b, y + h, s)
+    u.sicher()
+    faden, halter, t = Faden(), [], time.perf_counter()
+    try:
+        halter.append(faden.rufe(Ansicht, 5.0, u.halt))
+        fund = faden.rufe(lambda: halter[0].zeige("48 Franken im Monat"), 8.0, u.halt)
+        grund = halter[0].grund
+    except (OSError, ImportError, AttributeError) as e:
+        fund, grund = None, type(e).__name__
+    finally:
+        faden.zu(halter.clear)  # was Windows hergab, vergeht in seinem Faden
+    if fund is None:
+        raise Ausgelassen(T("kon.s.a.stelle", grund=grund))
+    k = fund.kasten
+    u.soll(l - 4 <= k[0] < k[2] <= r + 4 and o - 4 <= k[1] < k[3] <= un + 4, T("kon.s.f.stelle", x=k[0] - l, y=k[1] - o))
+    return T("kon.s.d.stelle", ms=ms(t), h=round(fund.zeile / fund.skala), skala=round(fund.skala * 100))
 
 
 @pruefung("kopie", frist=35)
@@ -1467,6 +1880,77 @@ def _entwurf(u: Pruefstand) -> str:
     return T("kon.s.d.entwurf", ms=dauer)
 
 
+@pruefung("tabs", frist=10)
+def _tabs(u: Pruefstand) -> str:
+    """Sagt Windows, welche Seite in einem Browser vorn ist (seiten.py)? Daran hängt, ob ein Text in einem anderen Tab hier noch Karten auslöst. Nur lesend, an einem Fenster, das schon offen ist; welche Seite es ist,
+    steht nie im Bericht."""
+    from types import SimpleNamespace
+    from .pfoertner import gesperrt
+    from .ton import windows_seite
+    for f in u.w.alle_fenster():
+        x, y = (f.links + f.rechts) // 2, (f.oben + f.unten) // 2
+        if f.klein or f.prozess.lower() not in u.k.regeln.browser or gesperrt(f.prozess, f.titel, u.k.regeln) or u.w.wurzel(u.w.user32.WindowFromPoint(u.w.POINT(x, y))) != f.hwnd:
+            continue
+        t = time.perf_counter()
+        seite, t_seite = u.uia.seite_bei(x, y), ms(t)
+        t = time.perf_counter()
+        rechner, t_rechner = windows_seite(SimpleNamespace(hwnd=f.hwnd)).adresse, ms(t)
+        u.soll(seite or rechner, T("kon.s.f.tabs"))
+        return T("kon.s.d.tabs", seite=T("kon.s.ja" if seite else "kon.s.nein"), ms=t_seite, rechner=T("kon.s.ja" if rechner else "kon.s.nein"), ms2=t_rechner)
+    raise Ausgelassen(T("kon.s.a.tabs"))
+
+
+@pruefung("genau", frist=15, hand=True)
+def _genau(u: Pruefstand) -> str:
+    """"Schreib steh hier statt steh": Markiert Windows im Feld genau das gemeinte Wort und sonst nichts (uia_text.feld_waehlen)?"""
+    from . import uia_text
+    text = "steh auf, ich steh hier, steh"
+    u.fenster.leere()
+    u.klick(*u.mitte("feld"))
+    u.hand.tippe(text, u.sicher)
+    steht(u, text)
+    da = uia_text.feld_lesen()
+    u.soll(da is not None and da[0].rstrip() == text, T("kon.s.f.genau_lesen"))
+    t = time.perf_counter()
+    m = uia_text.feld_waehlen("steh auf, ich ", "steh")
+    dauer = ms(t)
+    u.sicher()
+    u.soll(m == ("steh auf, ich ", "steh"), T("kon.s.f.genau", ist=T("kon.s.f.genau_nichts") if m is None else T("kon.s.f.genau_statt", ab=len(m[0]) + 1, n=len(m[1]))))
+    u.hand.tippe("stehe", u.sicher)
+    steht(u, "steh auf, ich stehe hier, steh")
+    return T("kon.s.d.genau", ms=dauer)
+
+
+@pruefung("zurueck", frist=15, hand=True)
+def _zurueck(u: Pruefstand) -> str:
+    """Nimmt er seinen letzten Schritt wirklich zurück (austausch.py)? Strg+Z im eigenen Feld, und das eigene Fenster wieder an seinen Platz."""
+    from . import konfig as konfigmodul
+    if not konfigmodul.versuch(u.k, "austausch"):
+        raise Ausgelassen(T("kon.s.a.versuch_aus"))
+    from .austausch import Schritte
+    text, w = "Morph nimmt das hier zurück", u.schreibzeug
+    s, hier = Schritte(w), u.fenster.hwnd
+    u.fenster.leere()
+    u.klick(*u.mitte("feld"))
+    u.hand.tippe(text, u.sicher)
+    steht(u, text)
+    s._tippte([text], 1)
+    t = time.perf_counter()
+    with u.nur_in(w, hier):
+        s.nimm()
+    steht(u, "")
+    dauer = ms(t)
+    alt = [f for f in u.haende.fenster() if f.hwnd == hier]
+    if not alt:  # Windows führt es nicht unter den Fenstern: Dann bleibt es beim Text
+        return T("kon.s.d.zurueck_text", ms=dauer)
+    f = alt[0]
+    u.w.setze_rechteck(hier, f.links + 60, f.oben + 40, f.rechts - f.links - 60, f.unten - f.oben - 40)
+    s._fenster_zurueck(alt, hier)
+    nun = next((x for x in u.haende.fenster() if x.hwnd == hier), None)
+    u.soll(nun is not None and max(abs(a - b) for a, b in zip((nun.links, nun.oben, nun.rechts, nun.unten), (f.links, f.oben, f.rechts, f.unten))) <= 8, T("kon.s.f.zurueck_fenster"))
+    return T("kon.s.d.zurueck", ms=dauer)
+
+
 def folge_ging(u: Pruefstand, antwort: str) -> None:
     """Die erste Zeile sagt, bei welchem Schritt sie hielt und warum; darunter stünde, was auf dem Bildschirm steht."""
     u.soll(antwort.startswith("OK"), T("kon.s.f.folge_haelt", grund=antwort.split("\n", 1)[0][:200]))
@@ -1493,6 +1977,30 @@ def _folge(u: Pruefstand) -> str:
     u.soll(any(e["art"] == "runter" and x <= e["x"] <= x + b and y <= e["y"] <= y + h for e in s["ereignisse"]), T("kon.s.f.folge_klick"))
     u.soll(u.haende.feld_text() == text, T("kon.s.f.folge_feld"))
     return T("kon.s.d.folge", ms=ganz, suche=dauer)
+
+
+@pruefung("reflexalltag", frist=25, hand=True)
+def _reflexalltag(u: Pruefstand) -> str:
+    """Reflexe im Alltag (reflexalltag.py): Findet er den Treffer, der zum Inhalt passt, obwohl er anders heisst, und wie lange braucht Windows, um alles zu nennen, was dafür in Frage käme?"""
+    if getattr(u.d, "reflexalltag", None) is None:
+        raise Ausgelassen(T("kon.s.a.reflexalltag"))
+    from .reflexalltag import Griffe, fuelle
+    text, w = "Morph Reflex", u.schreibzeug
+    u.fenster.leere()
+    t = time.perf_counter()
+    alle = u.haende.elemente()
+    nennen = ms(t)
+    plan = fuelle([{"tu": "klick", "was": "{was}", "passt": True, "art": "knopf"}, {"tu": "tippe", "was": "{text}", "feld": FELD}], {"was": KNOPF.split()[0], "text": text})
+    t = time.perf_counter()
+    with u.nur_in(w, u.fenster.hwnd):
+        antwort, _ = Griffe(w).laufe(plan)
+    ganz = ms(t)
+    folge_ging(u, antwort)
+    steht(u, text)
+    s = u.fenster.stand()
+    x, y, b, h = s["knopf"]
+    u.soll(any(e["art"] == "runter" and x <= e["x"] <= x + b and y <= e["y"] <= y + h for e in s["ereignisse"]), T("kon.s.f.folge_klick"))
+    return T("kon.s.d.reflexalltag", ms=ganz, nennen=nennen, n=len(alle))
 
 
 KLASSISCH, WINDOWS_ENTSCHEIDET = "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}", "{00000000-0000-0000-0000-000000000000}"  # die Wahl unter "Standardterminal" in Windows
@@ -1653,6 +2161,28 @@ def _ziehen(u: Pruefstand) -> str:
     return T("kon.s.d.ziehen")
 
 
+@pruefung("maushand", frist=12, hand=True)
+def _maushand(u: Pruefstand) -> str:
+    """Setzt ein Programm den Zeiger, ist es keine Hand: Windows sah dabei keine Eingabe. Sonst hielte jeder Dialog, der ihn zum Knopf holt, den Auftrag an (24.12.2026)."""
+    from . import windows
+    h, davor = u.hand, u.hand.cursor()
+    u.soll(windows.letzte_eingabe() is not None, T("kon.s.f.maushand_stumm"))
+    gemeldet, alt = [], h.melde
+    h.melde = lambda **was: gemeldet.append(was)
+    u.danach(lambda: (setattr(h, "melde", alt), h.loslassen()))
+    h.loslassen()
+    h.maus_merken()
+    u.w.user32.SetCursorPos(davor[0] + (200 if davor[0] < 600 else -200), davor[1])
+    u.warte(lambda: h.blick() or gemeldet, 1.0, 0.02)
+    griff = h.uebernommen()
+    u.w.user32.SetCursorPos(*davor)
+    h.loslassen()  # das war nicht der Nutzer
+    if griff and gemeldet and gemeldet[-1].get("eingabe") and gemeldet[-1]["weit"] != 200:
+        raise Ausgelassen(T("kon.s.a.maus"))
+    u.soll(not griff and gemeldet and gemeldet[0]["art"] == "programm", T("kon.s.f.maushand", was=(gemeldet or [{}])[0].get("art", "-")))
+    return T("kon.s.d.maushand")
+
+
 @pruefung("stopp", frist=20, hand=True)
 def _stopp(u: Pruefstand) -> str:
     """Escape kommt an, und die Stopp-Taste greift auch mitten im Ziehen. Gedrückt wird sie vom Programm, gelesen von derselben Schleife wie sonst."""
@@ -1691,6 +2221,50 @@ def _stopp(u: Pruefstand) -> str:
     u.soll(not faden.is_alive() and not w.user32.GetAsyncKeyState(1) & 0x8000, T("kon.s.f.maustaste"))
     u.soll(not fehler, fehler[0] if fehler else "")
     return T("kon.s.d.stopp", ms=dauer)
+
+
+@pruefung("reflex", frist=20, hand=True)
+def _reflex(u: Pruefstand) -> str:
+    """Reflexe (reflexe.py): Wie schnell sieht er hin, wie schnell sagt Windows, was dort liegt, und wie schnell ist nach "Stopp" eine gehaltene Taste oben? Und ins Passwortfeld klickt keiner."""
+    if getattr(u.d, "reflexe", None) is None:
+        raise Ausgelassen(T("kon.s.a.reflex"))
+    from .reflexe import KANN, Feld, Lauf as Reflexlauf
+    from .reflexsprache import Programm
+    b, felder = u.d.reflexe.boden(), {}
+    f = b.fenster(u.fenster.hwnd)
+    for was in ("ziel", "knopf", "passwort"):
+        x, y = u.mitte(was)
+        felder[was] = Feld(was, "stelle", x - f.links - 10, y - f.oben - 10, 20, 20)
+
+    def lauf(quelle: str, stopp=lambda: False):
+        u.sicher()
+        b.maus_merken()
+        return Reflexlauf(b, f, felder, Programm(quelle, KANN), u.k.regeln, stopp, 6.0).laufe()
+
+    def mittel(tut) -> float:
+        zeiten = []
+        for _ in range(9):
+            t = b.uhr()
+            tut()
+            zeiten.append((b.uhr() - t) * 1000)
+        return round(sorted(zeiten)[4], 1)
+    bild = mittel(lambda: b.foto(f.links, f.oben, min(f.breite, 520), min(f.hoehe, 900)))  # so gross ist ein Spielfeld
+    knopf, flaeche = (mittel(lambda was=was: b.lage_bei(*u.mitte(was))) for was in ("knopf", "ziel"))
+    u.soll(b.lage_bei(*u.mitte("knopf")).element == KNOPF, T("kon.s.f.reflex_knopf"))
+    v = lauf('punkte(1 if aehnlich(farbe("ziel"), (%d, %d, %d), 70) else 0)' % ZIEL)
+    u.soll(v.ende == "fertig" and v.punkte == 1, T("kon.s.f.reflex_farbe", grund=v.text or v.ende))
+    v = lauf('klick("passwort")')
+    u.soll(v.ende == "gesperrt", T("kon.s.f.passwort"))
+    v = lauf('blind()\nfor i in range(20):\n    klick("ziel")')  # viele in dieselbe Fläche; das Prüffenster tut darauf nichts
+    u.soll(v.ende == "fertig" and v.klicks == 20, T("kon.s.f.reflex_klicks", grund=v.text or v.ende))
+    je = round(1000 * v.sekunden / 20, 1)
+    um = []
+    uhr = threading.Timer(0.25, lambda: um.append(b.uhr()))
+    uhr.start()
+    v = lauf('blind()\nunten("right")\nwhile True:\n    warte(0.05)', lambda: bool(um))
+    los = round((b.uhr() - um[0]) * 1000) if um else 9999
+    u.soll(v.ende == "stopp" and not u.w.user32.GetAsyncKeyState(39) & 0x8000 and los < 150, T("kon.s.f.reflex_taste", ms=los))
+    return T("kon.s.d.reflex", bild=bild, knopf=knopf, flaeche=flaeche, je=je, los=los)
 
 
 # -- Angaben zum PC -----------------------------------------------------------------------------------------------------------------
@@ -1795,7 +2369,7 @@ def angaben(k, d=None, fakten: dict | None = None) -> list[tuple[str, str]]:
               ("mikrofon", mikrofon), ("stimme", stimme), ("erkennung", lambda: f"{o['modell']} / {o.get('modell_cpu', 'small')}" + (f" ({f['erkennung']})" if f.get("erkennung") else "")),
               ("denkt", lambda: f"{g.get('weg', 'api') if d is None else d.weg}, {g.get('lokal_modell') if g.get('weg') == 'lokal' else g['modell']}, {g['gruendlichkeit']}"
                                 + (f", Claude Code {f['claude']}" if f.get("claude") else "")),
-              ("einstellungen", lambda: T("kon.s.einstellungen", sprache=konfigmodul.sprache(k), modus=str(o.get("modus", "morph") == "immer" and T("kon.s.immer") or T("kon.s.weckwort")),
+              ("einstellungen", lambda: T("kon.s.einstellungen", sprache=konfigmodul.sprache(k), modus=T({"immer": "kon.s.immer", "frei": "kon.s.frei"}.get(o.get("modus", "morph"), "kon.s.weckwort")),
                                           video=T("kon.s.ja" if (k.werte.get("buehne") or {}).get("videomodus") is True else "kon.s.nein"),
                                           persistent=T("kon.s.ja" if konfigmodul.persistent(k) else "kon.s.nein"), schirm=konfigmodul.arbeitsschirm(k), taste=k["tasten"]["sprechen"], stopp=k["tasten"]["stopp"]))]
     aus = []
@@ -1921,7 +2495,7 @@ def _pruefe(d, sag, fragen: bool) -> None:
     text = bericht(ergebnisse, angaben(d.k, d, u.fakten), Saeuberer(geheim), dt.datetime.now(), time.monotonic() - start, gestoppt)
     d.selbsttest, ziel = ergebnisse, schreibe(text, u.daten)
     schlecht = [e for e in ergebnisse if e.stand == GEHT_NICHT]
-    d.protokoll.schreibe("selbsttest", art="ende", schlecht=[e.name for e in schlecht], gestoppt=gestoppt, sekunden=round(time.monotonic() - start, 1))
+    d.protokoll.schreibe("selbsttest", art="ende", schlecht=[e.name for e in schlecht], **({"warum": {e.name: e.wort or kennwort(e.text) for e in schlecht}, "wo": {e.name: e.stelle for e in schlecht if e.stelle}} if schlecht else {}), gestoppt=gestoppt, sekunden=round(time.monotonic() - start, 1))
     for zeile in text.splitlines():  # auch in der App unter Protokoll zu lesen; was nicht geht, dort rot
         sag(("  ! " if any(zeile.startswith(f"- {T(f'kon.s.n.{e.name}')} [{e.name}]") for e in schlecht) else "  ") + zeile)
     sag(f"  {ziel}")

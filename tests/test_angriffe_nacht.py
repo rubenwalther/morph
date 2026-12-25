@@ -1,4 +1,4 @@
-"""Zweite Runde mit Angreiferaugen (23.12.2026), am Neuen von v9: Wo ein Satz ohne Taste, ein Chat, eine Webseite oder ein Zettel mehr bewirkte, als der Nutzer gesagt hat, und wo
+"""Zweite Runde mit Angreiferaugen (23.12.2026), am Neuen von 0.9.0: Wo ein Satz ohne Taste, ein Chat, eine Webseite oder ein Zettel mehr bewirkte, als der Nutzer gesagt hat, und wo
 Privates in eine Datei kam, die er vielleicht verschickt. Zu jedem Angriff steht daneben, was weiter ohne Karte gehen muss."""
 import contextlib
 import json
@@ -45,17 +45,18 @@ def wartend(d, *danach):
     d.haende.lage_bei = lambda x, y: COMMIT
     d.werkzeuge.neues_bild()
     d.werkzeuge.mit_taste, d.werkzeuge.streng, d.werkzeuge.fremde = lambda: d._auftrag_mit_taste is True, d.streng, d.fremde
+    d.werkzeuge.zuruf_da, d.werkzeuge.zurufe, d.werkzeuge.selbst_statt_zeigen = d.alltag.zuruf_wartet, d.alltag.zurufe, d.alltag.selbst_statt_zeigen  # wie im Hauptprogramm
     d.claude.antworten = [at.antwort(at.ruf("fuehre", satz="Hier auf Commit", x=10, y=10, x2=60, y2=40)), *danach]
     d.claude.warte = threading.Event()
     d.satz("Wo ändere ich die Auflösung?", True)
-    assert bis(lambda: d.werkzeuge.fuehrung.nur_zeigen)
+    assert bis(lambda: d.claude.auftraege)  # ob er zeigt oder führt, entscheidet seit 0.9.2 Claude, erst mit seinem Aufruf; hier überlegt er noch
     return d
 
 
 def test_mach_du_das_ohne_taste_erbt_die_taste_auch_vor_dem_ersten_schritt_nicht(bau):  # noqa: F811
     """In der laufenden Führung nahm "Morph, mach du das" dem Auftrag schon die Rechte der Taste. Kam es, während Claude noch überlegte, klickte das Programm sofort
     selbst, und die Karte zählte herunter, statt zu warten."""
-    d = wartend(bau(opus=True), at.antwort(at.text("Gut.")))
+    d = wartend(bau(opus=True), at.antwort(at.ruf("left_click", True, coordinate=[30, 25])), at.antwort(at.text("Gut.")))  # Claude versteht "mach du das" und klickt selbst
     d.satz("Morph, mach du das", False)
     d.claude.warte.set()
     assert bis(lambda: karten(d)) and "sekunden" not in karten(d)[0] and not d.haende.taten()
@@ -65,7 +66,7 @@ def test_mach_du_das_ohne_taste_erbt_die_taste_auch_vor_dem_ersten_schritt_nicht
 
 
 def test_mach_du_das_mit_taste_zaehlt_weiter_nur_herunter(bau):  # noqa: F811
-    d = wartend(bau(opus=True), at.antwort(at.text("Gut.")))
+    d = wartend(bau(opus=True), at.antwort(at.ruf("left_click", True, coordinate=[30, 25])), at.antwort(at.text("Gut.")))
     d.satz("Mach du das", True)
     d.claude.warte.set()
     assert bis(lambda: karten(d)) and karten(d)[0].get("sekunden")

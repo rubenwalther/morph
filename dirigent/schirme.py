@@ -30,14 +30,16 @@ from .modelle import meint_tafel
 from .tafel import INHALT
 from .texte import T, TEXTE
 from .vormerken import Vormerken, nennt
+from .weggehen import Weggehen, aussen, ist_frei
 
 TAFEL = object()  # für den Faden: dort, wo die Tafel dieses Auftrags steht, auch wenn sie mittendrin umzieht
 ZEIGT = ("kreis", "rahmen", "pfeil", "unterstrich", "linie", "text", "freihand")
 # Hier handelt oder zeigt er auf ein Fenster: Dann muss die Bühne dort liegen, wo er es sieht
 ZEIGT_DORT = frozenset({"zeige", "fuehre"})  # das geht nur dort, wo es steht: Dafür kommt er auch, wenn man ihn weggeschickt hat, und geht danach wieder
 DANACH_S = 20.0  # so lange nach einem Auftrag geht es auf demselben Bildschirm weiter, auch wenn die Maus inzwischen auf einem anderen ist
-WEG_S = 60.0  # von hier und eben schon von dort weggeschickt: Dann hilft nur noch der Rand
+WIE = {"ganz": ("weg", "hier"), "klein": ("klein", "klein"), "gross": ("", "normal")}  # wohin aus geh_befehl -> (wie es aussieht, was er sich dazu merkt)
 MAUS_STEHT_PX = 4
+FILM_BLICK_S, FILM_AUS_S, WIEDER_WEG_S = 2.0, 10.0, 10.0  # meide_film: so oft sieht er nach; so lange ohne Film ist er vorbei; so lange bleibt er, wenn man ihn dabei etwas fragte
 NEBEN_PX = (90, 72)  # so weit neben der Maus steht er, wie wenn er zu einer Stelle fliegt (web/buehne.js, daneben)
 HANDELT = frozenset({"left_click", "right_click", "middle_click", "double_click", "triple_click", "left_click_drag", "left_mouse_down", "left_mouse_up", "mouse_move", "scroll",
                      "type", "key", "hold_key", "klick_element", "oeffne", "webseite", "fenster", "ordne", "zeige", "fuehre", "bild_einfuegen"})
@@ -98,6 +100,13 @@ _BEWEG = (r"(?:(?:geh|gehe|gehen|wechsel|wechsle|spring|springe|hüpf|hüpfe|fli
 GEH_WEG = re.compile(rf"^{_FUELL}{_WEG}(?:(?:\s+(?:und|and))?\s+{_WEG})?{_SCHLUSS}$")
 GEH_AUF = re.compile(rf"^{_FUELL}(?:{_WEG}\s+(?:(?:und|and|then|dann)\s+)*)?(?:{_BEWEG}{_auf('w')}|{_BEWEG}(?:to|on|onto|auf)\s+(?:the|den)\s+(?P<w2>{'|'.join(_WELCHER)})(?:\s+one)?)(?:\s+(?:rüber|hin|bleiben|gehen))?{_SCHLUSS}$|"
                      rf"^{_FUELL}{_auf('w3')}\s+(?:(?:rüber|hin)\s?)?(?:gehen|wechseln|springen|verschwinden|fliegen)$")
+# Genauer als "Geh weg": ganz weg (in die Kante, auch wenn er sonst nur klein würde), klein und unauffällig am Rand, oder doch nicht so klein
+_NUR = r"(?:(?:bitte|mal|jetzt|doch|einfach|lieber|nur|so|ganz|sehr|wieder|please|just|really|very)\s+)*"
+GANZ_WEG = re.compile(rf"^{_FUELL}(?:(?:geh|gehe|gehen\s+sie|verschwinde|mach\s+dich|verzieh\s+dich|verpiss\s+dich)\s+{_NUR}(?:ganz|komplett|völlig)\s+(?:weg|fort|raus)|(?:lieber\s+)?(?:ganz|komplett|völlig)\s+(?:weg|fort)|(?:versteck|verstecke|verberg|verberge)\s+dich|mach\s+dich\s+unsichtbar|"
+                      r"(?:go|get)\s+(?:completely|fully|all\s+the\s+way|away\s+(?:completely|fully|entirely))(?:\s+(?:away|off))?|hide(?:\s+yourself)?|(?:make\s+yourself|be|become|get)\s+invisible|(?:all\s+the\s+way|completely)\s+(?:gone|away))" + rf"{_SCHLUSS}$")
+KLEIN = re.compile(rf"^{_FUELL}(?:(?:mach|mache|machen\s+sie|make)\s+(?:dich|sich|yourself)\s+{_NUR}(?:klein|winzig|unauffällig|small|tiny|unobtrusive)(?:\s+(?:und|and)\s+(?:unauffällig|still|quiet|unobtrusive))?|(?:werde?|sei|be|get|stay|bleib)\s+{_NUR}(?:klein|winzig|unauffällig|small|tiny|unobtrusive)|"
+                   rf"(?:geh|gehe|setz\s+dich|ab|go|move)\s+{_NUR}(?:an\s+den\s+rand|to\s+the\s+(?:edge|side))|nicht\s+ganz\s+weg|not\s+(?:completely|all\s+the\s+way)\s+(?:gone|away))" + rf"{_SCHLUSS}$")
+NICHT_SO_KLEIN = re.compile(rf"^{_FUELL}(?:(?:mach|mache|make)\s+(?:dich|yourself)\s+)?(?:nicht\s+(?:ganz\s+)?(?:so|zu)\s+klein|nicht\s+klein|not\s+(?:that|so|too)\s+(?:small|tiny))(?:\s+(?:machen|werden))?" + rf"{_SCHLUSS}$")
 KOMM_HER = re.compile(rf"^{_FUELL}(?:(?:komm|kommen\s+sie)\s+(?:(?:mal|bitte|jetzt|doch|wieder|ruhig)\s+)*(?:zurück|wieder|raus|hervor)|du\s+(?:kannst|darfst)\s+(?:(?:jetzt|ruhig|gerne?)\s+)*(?:wieder\s+(?:kommen|her\s?kommen|zurück\s?kommen|da\s+sein)|zurück\s?kommen|her\s?kommen)|"
                       r"(?:you\s+can\s+)?(?:come|get)\s+(?:back|over|out)(?:\s+(?:again|to\s+my\s+(?:screen|monitor)))*)" + rf"{_SCHLUSS}$")
 # "Move here", "Komm zur Maus", "Bleib hier": ohne ein Ding dazwischen, sonst ist das Fenster, die Tafel oder die Maus selbst gemeint
@@ -114,10 +123,14 @@ KOMM_HIER = re.compile(
 
 
 def geh_befehl(t: str) -> str:
-    """Wohin mit ihm? "weg", "her" (zurück wie sonst), "hier" (zur Maus, und dort bleibt er), ein Bildschirm ("anderen", "linken", "oberen") oder "": Davon ist nicht die Rede. t: norm(text)."""
+    """Wohin mit ihm? "weg", "ganz" (ganz weg, hier), "klein", "gross" (doch nicht so klein), "her" (zurück wie sonst), "hier" (zur Maus, und dort bleibt er), ein Bildschirm ("anderen", "linken",
+    "oberen") oder "": Davon ist nicht die Rede. t: norm(text)."""
     t = _FLUCH.sub("", f"{t} ").strip()
     if (m := GEH_AUF.match(t)) and (wo := m["w"] or m["w2"] or m["w3"]):
         return _WELCHER[wo]
+    for wohin, muster in (("ganz", GANZ_WEG), ("klein", KLEIN), ("gross", NICHT_SO_KLEIN)):
+        if muster.match(t):
+            return wohin
     return "weg" if GEH_WEG.match(t) else "hier" if KOMM_HIER.match(t) else "her" if KOMM_HER.match(t) else ""
 
 
@@ -203,6 +216,9 @@ def je_schirm(tut):
     return einzeln
 
 
+TEILEN_S = 1.5  # beim Teilen: So lange ist der Nutzer schon auf dem anderen Bildschirm, bevor Morph nachkommt
+
+
 class Tafelort(Vormerken):
     """Für Werkzeuge: Wo steht die Tafel, und wo liegt die Bühne?"""
     _abbild: Abbild | None = None  # das letzte Bild, das Claude sah
@@ -214,14 +230,31 @@ class Tafelort(Vormerken):
     _antwortet = False  # und er ist die Antwort auf Claudes Frage
     _fort: tuple | None = None  # weggeschickt oder hergeholt: Auf diesem Bildschirm (Ecke) bleibt die Figur, bis man ihn ruft oder etwas anderes sagt
     _hergeholt = False  # ... und zwar mit "Komm hierher": Dann ruht er neben der Maus, und sein Name allein holt ihn nicht wieder weg
-    _klein = False  # und dort klein am Rand, weil es keinen anderen gibt
-    _verscheucht: dict = {}  # Ecke -> wann er dort weggeschickt wurde; nie verändert, nur ersetzt
+    _wie = ""  # ... und zwar so (weggehen.WEISEN): "weg" in der Kante verschwunden, "klein" klein am Rand, "" steht dort wie sonst
+    blieb = True  # ging er zuletzt auf demselben Bildschirm aus dem Weg?
+    schaut_zu = staticmethod(lambda: False)  # vom Hauptprogramm: Vollbild, oder vorn läuft ein Video
     _arbeitet: tuple | None = None  # auf welchem Bildschirm dieser Auftrag läuft (Ecke): dort, wo er begann
     _war: frozenset | None = None  # wo er in diesem Auftrag schon war; None: Es läuft keiner
     _letzter_ort: tuple | None = None  # der letzte Auftrag: (Ecke, wann zu Ende, wo er die Maus stehen liess oder None)
     _maus_liess: tuple | None = None
     sein_platz = staticmethod(lambda: None)  # vom Hauptprogramm: wohin er die Figur zuletzt zog, als Anteil des Bildschirms (bedienung.py)
+    selbst_gewaehlt = staticmethod(lambda ecke: False)  # vom Hauptprogramm: Steht sie auf diesem Bildschirm, wo der Nutzer sie haben will (bedienung.py)?
+    stammplatz = staticmethod(lambda: False)  # vom Hauptprogramm: [buehne] stammplatz
+    merke_heim = staticmethod(lambda ecke: None)  # vom Hauptprogramm: auf welchem Bildschirm er ab jetzt wohnt, auch nach einem Neustart
+    _heim: tuple | None = None  # dorthin zog ihn der Nutzer mit der Maus. None: Er geht mit, wohin der Nutzer geht
+    _nach_tafel: tuple | None = None  # er steht nur wegen einer Tafel, die hierher kam, auf diesem Bildschirm (_fort): Ist sie weg, gehört er wieder dorthin (Ecke)
+    _haelt: tuple | None = None  # eine Tafel, über die Kante gezogen und noch nicht losgelassen: (woher, wohin). Bis dahin steht sie bei den Zeichnungen noch auf dem alten
+    platz_auf = staticmethod(lambda: None)  # ... und auf welchem Bildschirm (Ecke) das war
     im_auftrag = staticmethod(lambda: True)  # vom Hauptprogramm: Läuft einer? Die Bühne wird auch beim Start und nach dem Umstellen gelegt
+
+    @property
+    def merker(self) -> Weggehen:
+        """Was er sich zum Weggehen gemerkt hat. Das Hauptprogramm gibt ihm eine Datei, sonst gilt es bis zum Neustart."""
+        return self.__dict__.setdefault("_merker", Weggehen())
+
+    @merker.setter
+    def merker(self, m: Weggehen) -> None:
+        self.__dict__["_merker"] = m
 
     # -- was self.abbild gerade heisst --
     @property
@@ -304,7 +337,26 @@ class Tafelort(Vormerken):
                 return
             a = dort
         self._liegt = (a.links, a.oben, a.breite, a.hoehe)
-        self.buehne.sende({"art": "schirm", "links": a.links, "oben": a.oben, "breite": a.breite, "hoehe": a.hoehe})
+        if self._haelt is not None and self._haelt[1] != self._liegt[:2]:
+            self._haelt = None
+        self.buehne.sende({"art": "schirm", "links": a.links, "oben": a.oben, "breite": a.breite, "hoehe": a.hoehe, **self._leiste(a)})
+        if self._fort in (None, self._liegt[:2]):  # wieder dort, wo er ist, oder man rief ihn
+            self._leihe_aus()
+
+    def _leiste(self, a: Abbild) -> dict:
+        """Wie hoch die Taskleiste unten auf diesem Bildschirm ist (echte Pixel): Nur der Stammplatz richtet sich danach."""
+        if not self.stammplatz():
+            return {}
+        try:
+            m = next(m for m in self.haende.monitore() if tuple(m["bereich"][:2]) == (a.links, a.oben))
+            return {"leiste": max(m["bereich"][3] - m["arbeit"][3], 0)}
+        except Exception:  # noqa: BLE001  Windows sagt es nicht: Die Seite nimmt die übliche Höhe
+            return {}
+
+    def buehne_nochmal(self) -> None:
+        """Dieselbe Lage nochmals: Die Seite erfährt, was sich daran änderte (_leiste)."""
+        if self._liegt is not None:
+            self.buehne_auf(self._abbild_von(self._liegt[:2]) or self._als_abbild(self._liegt))
 
     def buehne_zu(self, a: Abbild | None, holt: bool = True) -> None:
         """Nur, wenn sie nicht schon dort liegt."""
@@ -334,6 +386,20 @@ class Tafelort(Vormerken):
                 self.protokoll.schreibe("schirm_wechsel", nach=name)
                 self.sag_schirm(satz)
 
+    def nur_jetzt_auf(self, wahl: str) -> str:
+        """Nur für diesen Auftrag auf diesem Bildschirm (Werte wie [augen] bildschirm), auch wenn sonst ein anderer fest eingestellt ist. Gibt, was Claude davon wissen muss."""
+        alle = self._alle()
+        monitore = self._monitore(alle)
+        if len(alle) < 2 or (nr := ordnen.arbeitsschirm(monitore, wahl)) is None:
+            return "So einen Bildschirm gibt es hier nicht. " + self.schirme_text()
+        ziel, self._genannt = self._als_abbild(alle[nr]), True
+        self.augen.nummer = nr
+        self._war = (self._war or frozenset()) | {(ziel.links, ziel.oben)}  # er hat es verlangt: kein Satz dazu
+        self.neues_bild()
+        self.arbeitet_auf(ziel, umgezogen=True)
+        self.protokoll.schreibe("schirm_nur_jetzt", nach=self.schirm_name(ziel))
+        return f"Gilt für diesen Auftrag: Sie arbeiten jetzt auf dem Bildschirm {self.schirm_name(ziel) or nr}, neue Fenster kommen dorthin. Danach ist es wieder wie vorher. Für immer nur, wenn er das klar sagt; sind Sie nicht sicher, fragen Sie ihn am Schluss kurz."
+
     def sag_schirm(self, satz: str) -> None:
         """Das Hauptprogramm zeigt es zugleich an der Figur."""
         self.mund.sage(satz)
@@ -342,6 +408,7 @@ class Tafelort(Vormerken):
         """Vom Hauptprogramm nach jedem Auftrag: Gleich danach geht es auf demselben Bildschirm weiter (bleibt_auf)."""
         if self._war is not None:
             self._letzter_ort = (self._arbeitet, time.monotonic(), self._maus_liess)
+            self.sag_inhalt(nochmal=True)  # gleich geht sie heim: Das letzte Foto sagt ihr, wo dort Text steht
         self._war = self._maus_liess = None
 
     def maus_gefuehrt(self) -> None:
@@ -357,46 +424,116 @@ class Tafelort(Vormerken):
         return ecke if steht or time.monotonic() - wann < DANACH_S else None
 
     # -- "Geh weg", "Geh auf den anderen Bildschirm", "Komm zurück", "Komm hierher" --
-    def geh(self, wohin: str) -> str:
-        """wohin: aus geh_befehl. Gibt den Satz, den er dazu zeigt, "" heisst: Er geht wortlos."""
+    def geh(self, wohin: str, klick: bool = False, selbst: bool = False) -> str:
+        """wohin: aus geh_befehl. Gibt den Satz, den er dazu zeigt, "" heisst: Er geht wortlos. klick: mit dem Kreuz an ihm statt gesagt. selbst: Niemand schickte ihn (meide_film)."""
         alle = self._alle()
         monitore, jetzt = self._monitore(alle), next((i for i, s in enumerate(alle) if self._liegt is not None and tuple(s[:2]) == self._liegt[:2]), None)
         if wohin == "her" or not alle:
+            if self._ging_selbst:
+                self._ging_selbst = False
+                self.merker.doch_da("video")
+            if alle and self._fort is not None and self._nach_tafel is None and self._zuhause():  # er steht schon da, wo er wohnt, und soll trotzdem kommen: Ab jetzt geht er wieder mit
+                self.heim = None
             self.bleibt_nicht_fort()
             if alle:
-                self.buehne_auf(self._als_abbild(alle[ordnen.schirm_von(monitore, *self.haende.cursor())]))
+                self.buehne_auf(self._abbild_von(self._fort) or self._als_abbild(alle[ordnen.schirm_von(monitore, *self.haende.cursor())]))
             return ""
         jetzt = ordnen.schirm_von(monitore, *self.haende.cursor()) if jetzt is None else jetzt
-        nr, satz = None, ""
-        if wohin == "hier":
+        nr, satz, wie, ohne = None, "", "", len(alle) < 2
+        eben = self.merker.eben()
+        if wohin in WIE:  # gleich nach dem Weggehen gesagt, meint er den Bildschirm, von dem er ihn wegschickte, und so bleibt es in dieser Lage
+            wie, weise = WIE[wohin]
+            nr = next((i for i, s in enumerate(alle) if eben is not None and tuple(s[:2]) == eben[1]), jetzt)
+            self._lernt(weise)
+        elif wohin == "hier":
             nr = ordnen.schirm_von(monitore, *self.haende.cursor())
-        elif len(alle) < 2:
-            satz = "" if wohin == "weg" else T("schirm.nur_einer")
-        elif wohin == "weg":  # am liebsten dorthin, wo weder die Maus ist noch er eben erst weggeschickt wurde
-            maus, eben = ordnen.schirm_von(monitore, *self.haende.cursor()), {e for e, wann in self._verscheucht.items() if time.monotonic() - wann < WEG_S}
-            frei = [i for i in range(len(alle)) if i != jetzt and tuple(alle[i][:2]) not in eben]
-            nr = min(frei, key=lambda i: (i == maus, abs(alle[i][0] - alle[jetzt][0]) + abs(alle[i][1] - alle[jetzt][1])), default=None)
-            self._verscheucht = {e: w for e, w in self._verscheucht.items() if e in eben} | {tuple(alle[jetzt][:2]): time.monotonic()}
+        elif wohin == "weg":  # in die Kante, auf dem anderen Bildschirm, wenn der frei ist, sonst hier; oder so, wie er es für diese Lage wollte
+            lage, ecke = "video" if self._schaut_zu() else "sonst", tuple(alle[jetzt][:2])
+            steckt = self._wie == "klein" or self._wie == "weg" and self._fort == ecke  # auch klein war er noch im Weg; oder er schaute nur kurz aus seiner Kante heraus
+            bleibt = klick and (bool(getattr(self.freigabe, "offen", False)) or any(f["form"] in INHALT or f["form"] == "tafel" for f in self._stehen_da(ecke)))  # die Karte und die Tafel braucht er noch, und zwar hier
+            weise = "hier" if steckt or bleibt else self.merker.wie(lage)
+            if klick and weise == "normal":  # wer das Kreuz drückt, will ihn nicht mehr sehen
+                weise = "hier"
+            if weise in ("", "anderer") and not ohne:
+                nr = self._anderer(monitore, jetzt, egal=weise == "anderer")
+            wie = {"klein": "klein", "normal": ""}.get(weise, "weg")
+            nr = jetzt if nr is None else nr
+            self.merker.ging(lage, tuple(alle[jetzt][:2]))
+            if not (steckt or selbst):
+                self.merker.zaehle(lage)
+        elif ohne:
+            satz, wie, nr = T("schirm.nur_einer"), "klein", jetzt
         else:
             l, o, b, h = alle[jetzt]
             if (nr := ordnen.schirm_wort(monitore, wohin, (l + b / 2, o + h / 2))) is None:
                 return self.kein_schirm()
+            wie = "weg" if eben is not None and nr != jetzt else ""  # "Nein, auf den anderen": auch dort in die Kante. Sonst steht er dort wie immer
+            self._lernt("anderer" if wie else "")
         self._platz_wie_sonst()
-        klein = nr is None
-        ziel = self._als_abbild(alle[jetzt if klein else nr])
+        ziel = self._als_abbild(alle[nr])
         with self._tafel_sperre:
             alt = self._abbild_von(self._liegt[:2]) if self._liegt is not None else None
-            mit = not klein and nr != jetzt and alt is not None and any(f["form"] in INHALT or f["form"] == "tafel" for f in self._stehen_da((alt.links, alt.oben)))
-            self._fort, self._klein = (ziel.links, ziel.oben), klein
-            self.buehne.sende({"art": "abseits", "an": klein})
+            mit = nr != jetzt and alt is not None and any(f["form"] in INHALT or f["form"] == "tafel" for f in self._stehen_da((alt.links, alt.oben)))
+            self._nach_tafel = None
+            self._fort, self._wie, self.blieb = (ziel.links, ziel.oben), wie, nr == jetzt
+            if nr == jetzt or not wie:  # auf dem anderen Bildschirm schlüpft er erst dort in die Kante
+                self._abseits(wie, monitore)
             if mit:  # die Tafel geht mit ihm
                 self._bringe(alt, ziel)
             else:
                 self.buehne_zu(ziel) if self._liegt is not None else self.buehne_auf(ziel)
+            if nr != jetzt and wie:
+                self._abseits(wie, monitore)
         if wohin == "hier":
             self._neben_die_maus(ziel)
-        self.protokoll.schreibe("abseits", wohin=wohin, klein=klein)
+        self.protokoll.schreibe("abseits", wohin=wohin, wie=wie or "normal", schirm=self.schirm_name(ziel), **({"lage": (self.merker.eben() or ("",))[0]} if wohin == "weg" else {}))
         return satz
+
+    @property
+    def _klein(self) -> bool:
+        """Steht er klein am Rand, oder ist er in der Kante verschwunden?"""
+        return bool(self._wie)
+
+    def _abseits(self, wie: str, monitore: list[dict] | None = None) -> None:
+        self.buehne.sende({"art": "abseits", "an": bool(wie), **({"wie": wie} if wie else {}), **({"kanten": self._kanten(monitore)} if wie == "weg" else {})})
+
+    def _kanten(self, monitore: list[dict] | None) -> dict[str, list[str]]:
+        """Je Bildschirm (seine Ecke, wie die Seite ihn nennt), an welchen Kanten er sich verstecken darf. Von allen: Eine Karte holt die Bühne zwischendurch auf einen anderen."""
+        monitore = monitore or []
+        try:
+            flaechen = {tuple(m["bereich"]): m.get("arbeit") for m in self.haende.monitore()}
+        except Exception:  # noqa: BLE001  dann zählt die Taskleiste nicht
+            flaechen = {}
+        mit = [{**m, "arbeit": flaechen.get(tuple(m["bereich"]))} for m in monitore]
+        return {f"{m['bereich'][0]},{m['bereich'][1]}": aussen(mit, i) for i, m in enumerate(mit)}
+
+    def _lernt(self, weise: str) -> None:
+        if weise and (lage := self.merker.anders(weise)):
+            self.protokoll.schreibe("abseits_gemerkt", lage=lage, wie=weise)
+
+    def _schaut_zu(self) -> bool:
+        try:
+            return bool(self.schaut_zu())
+        except Exception as e:  # noqa: BLE001  Windows sagt es nicht: dann wie bei der Arbeit
+            self.protokoll.schreibe("fehler", name="schaut_zu", grund=repr(e)[:200])
+            return False
+
+    def _anderer(self, monitore: list[dict], jetzt: int, egal: bool = False) -> int | None:
+        """Der nächste andere Bildschirm, auf dem er niemanden stört. egal: Er hat es so verlangt, dann auch auf einem, auf dem etwas läuft."""
+        maus, da = self.haende.cursor(), []
+        try:
+            vorn, fenster, flaechen = getattr(self.haende, "arbeitsfenster", lambda p: None)(None), self.haende.fenster(), {tuple(m["bereich"]): m.get("arbeit") for m in self.haende.monitore()}
+        except Exception:  # noqa: BLE001
+            vorn, fenster, flaechen = None, [], {}
+        for i, m in enumerate(monitore):
+            m = {**m, "arbeit": flaechen.get(tuple(m["bereich"]))}
+            if i != jetzt and ((f := ist_frei(m, maus, vorn[1:5] if vorn else None, fenster)) or egal):
+                da.append((not f, abs(m["bereich"][0] - monitore[jetzt]["bereich"][0]) + abs(m["bereich"][1] - monitore[jetzt]["bereich"][1]), i))
+        return min(da)[2] if da else None
+
+    def weg_satz(self, t: str) -> str:
+        """Was nur gleich nach dem Weggehen etwas heisst ("Nein, auf den anderen"); "" sonst. t: norm(text)."""
+        return self.merker.satz(t)
 
     def _neben_die_maus(self, a: Abbild) -> None:
         """Dorthin fliegt er, und dort ruht er auch, solange er hier bleiben soll: neben ihr, auf der Seite, auf der Platz ist, nie darauf."""
@@ -404,14 +541,14 @@ class Tafelort(Vormerken):
         x, y = min(max(x, a.links), a.links + a.breite - 1), min(max(y, a.oben), a.oben + a.hoehe - 1)
         dort = (x + (-NEBEN_PX[0] if x > a.links + a.breite - 2 * NEBEN_PX[0] else NEBEN_PX[0]), y + (-NEBEN_PX[1] if y > a.oben + a.hoehe - 2 * NEBEN_PX[1] else NEBEN_PX[1]))
         self._hergeholt = True
-        self.buehne.sende({"art": "platz", "wo": [round((dort[0] - a.links) / a.breite, 4), round((dort[1] - a.oben) / a.hoehe, 4)]})
+        self.buehne.sende({"art": "platz", "wo": [round((dort[0] - a.links) / a.breite, 4), round((dort[1] - a.oben) / a.hoehe, 4)], "auf": [a.links, a.oben]})
         self.buehne.sende({"art": "flieg", "x": x, "y": y})
 
     def _platz_wie_sonst(self) -> None:
         """Er soll nicht mehr neben der Maus bleiben: Sein Ruheplatz ist wieder, wohin der Nutzer ihn zuletzt zog, sonst der Rand."""
         if self._hergeholt:
             self._hergeholt = False
-            self.buehne.sende({"art": "platz", "wo": self.sein_platz()})
+            self.buehne.sende({"art": "platz", "wo": self.sein_platz(), **({"auf": list(auf)} if (auf := self.platz_auf()) else {})})
 
     def weggeschickt(self) -> bool:
         """Steht er anderswo, weil man ihn wegschickte? Dann holt ihn sein Name zurück. Wen man hergeholt hat, der bleibt."""
@@ -421,20 +558,233 @@ class Tafelort(Vormerken):
         """Man hat ihn gerufen oder ihm gesagt, wo er arbeiten soll."""
         self._platz_wie_sonst()
         if self._klein:
-            self.buehne.sende({"art": "abseits", "an": False})
-        self._fort, self._klein, self._verscheucht = None, False, {}
+            self._abseits("")
+        self._nach_tafel = None  # zuerst: Die Tastenschleife liest mit (wieder_weg)
+        self._fort, self._wie = None, ""
+        self._zieh_ein()
+        if self._fort is None or self._liegt is not None and self._liegt[:2] == self._fort:
+            self._leihe_aus()
+
+    @property
+    def heim(self) -> tuple | None:
+        """Der Bildschirm, auf dem er wohnt."""
+        return self._heim
+
+    @heim.setter
+    def heim(self, ecke: tuple | None) -> None:
+        if ecke != self._heim:
+            self._heim = ecke
+            self.merke_heim(ecke)
+
+    def _zieh_ein(self) -> None:
+        """Nach Hause, wenn er eines hat und es den Bildschirm gerade gibt."""
+        if self._heim is not None and self._abbild_von(self._heim) is not None:
+            self._fort, self._hergeholt = self._heim, True
+
+    def _gehoert(self) -> tuple | None:
+        """Der Bildschirm, auf dem er steht oder auf den er zurückgeht, sobald die Tafel weg ist, mit der er kam. None: Er geht mit dem Nutzer."""
+        return self._nach_tafel or self._fort
+
+    def _zuhause(self) -> bool:
+        """Steht er da wie sonst, weder weggeschickt noch zur Maus geholt? Auch, wenn er nur mit einer Tafel auf einem anderen Bildschirm ist."""
+        return self._fort is None or self._gehoert() == self._heim and self._hergeholt and not self._klein
+
+    def _mit_der_tafel(self, ecke: tuple) -> None:
+        """Eine Tafel kommt auf diesen Bildschirm, und er mit ihr. Hat er einen eigenen Platz, bleibt der, wo er ist: Er ist bei ihr, solange sie dasteht, und geht danach zurück (wieder_weg)."""
+        if self._fort is not None:
+            daheim = self._gehoert()
+            self._fort, self._nach_tafel = ecke, daheim if daheim != ecke else None
+
+    def _haelt_tafel(self) -> bool:
+        """Zieht der Nutzer gerade eine Tafel herüber?"""
+        return self._haelt is not None and bool(self._stehen_da(self._haelt[0]))
+
+    # -- mit der Maus über die Kante gezogen (web/bedienung.js, hinueber) --
+    _zog: tuple | None = None  # wie es war, als er ihn anfasste: (wo die Bühne lag, _fort, _hergeholt, _nach_tafel)
+
+    def hinueber(self, x: float, y: float, tafel: bool = False) -> bool:
+        """Er zieht die Figur (oder eine Tafel) über die Kante: Die Bühne geht mit, noch während er hält. Die Figur ist ab jetzt dort zu Hause: Keine Handlung holt sie ihm aus der Hand zurück.
+        Mit einer Tafel ist sie nur auf Besuch. False: Dort ist kein anderer Bildschirm."""
+        ziel = next((s for s in self._alle() if s[0] <= x < s[0] + s[2] and s[1] <= y < s[1] + s[3]), None)
+        if self._liegt is None or ziel is None or tuple(ziel[:2]) == self._liegt[:2]:
+            return False
+        if not tafel:
+            if self._zog is None or self._klein:  # aus der Ecke gezogen ist er zurückgerufen
+                self._zog = (self._liegt[:2], None, False, None) if self._klein else (self._liegt[:2], self._fort, self._hergeholt, self._nach_tafel)
+            self._wohnt_auf(tuple(ziel[:2]))
+        else:
+            von = self._haelt[0] if self._haelt is not None else self._liegt[:2]
+            self._haelt = (von, tuple(ziel[:2])) if von != tuple(ziel[:2]) else None
+            self._mit_der_tafel(tuple(ziel[:2]))
+        self.buehne_auf(self._als_abbild(ziel))
+        return True
+
+    def _wohnt_auf(self, ecke: tuple) -> None:
+        """Wie nach "Bleib hier": Er steht auf diesem Bildschirm, auch wenn die Maus oder die Arbeit anderswo ist."""
+        if self._klein:
+            self._abseits("")
+        self._nach_tafel = None
+        self._fort, self._wie, self._hergeholt = ecke, "", True
+
+    def tafel_drueben(self, nr: str, kasten: list, ecke: tuple) -> bool:
+        """Er hat eine Tafel auf diesen anderen Bildschirm gezogen und dort losgelassen (kasten in echten Pixeln). Die übrigen kommen mit: Es gibt nur eine Bühne, sonst wären sie weg."""
+        try:
+            with self._tafel_sperre:
+                f, neu = next((f for f in self._stehen_da() if f.get("nr") == nr), None), self._abbild_von(ecke)
+                alt = self._abbild_von(f.get("schirm")) if f is not None else None
+                if alt is None or neu is None:
+                    return False
+                if (alt.links, alt.oben) == ecke:  # er brachte sie wieder zurück
+                    return self.tafel_gelegt(nr, kasten)
+                with self._auf(alt):
+                    t = f if f["form"] == "tafel" else self._gemeinte()
+                self._bringe(alt, neu, (t, [*neu.zum_bild(*kasten[:2]), *neu.zum_bild(*kasten[2:])]) if t is not None else None)
+                self._halte(60)
+                self.protokoll.schreibe("tafel_gezogen", nach=self.schirm_name(ecke))
+                return True
+        finally:  # erst jetzt: Bis dahin stand sie bei den Zeichnungen noch drüben
+            self._haelt = None
+
+    def figur_gelegt(self) -> None:
+        """Losgelassen. Drüben: Dort wohnt er, und was an der Tafel stand, kommt mit. Doch wieder zurück: Es bleibt, wie es war. Sonst holte er ihn höchstens aus seiner Ecke, oder er legte ihn auf dem
+        Bildschirm ab, auf den er nur kam, um etwas zu zeigen oder mit einer Tafel: Dann bleibt er dort."""
+        zog, self._zog = self._zog, None
+        if zog is None:
+            if self._klein:
+                self.bleibt_nicht_fort()
+            elif self._hergeholt and not self._geliehen and self._liegt is not None and self._liegt[:2] != self._gehoert():
+                war, self._nach_tafel = self._gehoert(), None
+                self._fort = self._liegt[:2]
+                self.heim = self._fort if war == self.heim else self.heim
+            return
+        if self._liegt is not None and self._liegt[:2] == zog[0]:
+            _, self._fort, self._hergeholt, self._nach_tafel = zog
+            return
+        neu, alt = self._abbild_von(self._fort), self._abbild_von(zog[0])
+        self.protokoll.schreibe("figur_gezogen", nach=self.schirm_name(self._fort))
+        self.heim = self._fort
+        if neu is not None and alt is not None and any(f["form"] in INHALT or f["form"] == "tafel" for f in self._stehen_da(zog[0])):
+            with self._tafel_sperre:
+                self._bringe(alt, neu)
+
+    # -- er weiss, wo er steht, und lernt, wo er stört --
+    _film: bool = False  # läuft vorn schon länger etwas, dem der Nutzer zuschaut?
+    _film_um = _film_blick = _da_seit = 0.0  # wann zuletzt, der nächste Blick, und seit wann er dabei wieder zu sehen ist
+    _ging_selbst = False
+    besprechung = staticmethod(lambda: False)  # vom Hauptprogramm: Ist eine Videokonferenz offen?
+    fuellt_alles = staticmethod(lambda: False)  # und: Füllt, was vorn läuft, den ganzen Bildschirm (Film, Präsentation)?
+    andere_sehen_ihn = staticmethod(lambda: False)  # und: Ist er in Aufnahmen und Bildschirmfreigaben mit drauf (Videomodus)?
+
+    def meide_film(self) -> None:
+        """Aus der Tastenschleife: Schickte man ihn beim Zuschauen schon zweimal weg, geht er dort von selbst, sobald es beginnt, auch wieder, nachdem man ihn kurz etwas fragte. Ist es vorbei, ist er wieder da."""
+        jetzt = time.monotonic()
+        if jetzt < self._film_blick or not (self._ging_selbst or self.merker.meidet("video")):
+            return
+        self._film_blick = jetzt + FILM_BLICK_S
+        if not self._zuhause() or self._war is not None or getattr(self.freigabe, "offen", False):
+            self._da_seit = jetzt
+        if self._schaut_zu():
+            self._film_um = jetzt
+            if self._zuhause() and self._stoert_dort() and self.merker.meidet("video") and (not self._film or jetzt - self._da_seit > WIEDER_WEG_S) and self._war is None and not getattr(self.freigabe, "offen", False):
+                self._film, self._ging_selbst, self._da_seit = True, True, jetzt
+                self.geh("weg", selbst=True)
+        elif self._film and jetzt - self._film_um > FILM_AUS_S:  # eine Pause im Film ist noch kein Ende
+            if self._ging_selbst and self._fort is not None and self._war is None:
+                self.bleibt_nicht_fort()
+            self._film = self._ging_selbst = False
+
+    def _stoert_dort(self) -> bool:
+        """Läuft der Film auf dem Bildschirm, auf dem er wohnt? Auf dem anderen stört er niemanden. Geht er sonst mit, ist es immer dieser."""
+        vorn = getattr(self.haende, "arbeitsfenster", lambda p: None)(None) if self._fort is not None else None
+        return vorn is None or (s := self._abbild_von(self._fort)) is None or s.drin((vorn[1] + vorn[3]) // 2, (vorn[2] + vorn[4]) // 2)
+
+    def figur_text(self) -> str:
+        """Für Claude, mit dem Auftrag: wo seine Figur gerade etwas verdecken könnte, und ob andere sie sehen. Auf seinen Bildern fehlt sie. "": Sie stört wohl niemanden, oder die Bühne sagt es nicht."""
+        ort = getattr(self.buehne, "figur_ort", None)
+        if ort is None or self._klein or self.weggeschickt():  # das Zweite steht schon unter "Eingestellt"
+            return ""
+        x, y, r = ort
+        vorn = getattr(self.haende, "arbeitsfenster", lambda p: None)(None)
+        alles, reden = bool(self.fuellt_alles()), bool(self.besprechung())
+        darueber = vorn is not None and vorn[1] <= x < vorn[3] and vorn[2] <= y < vorn[4]
+        if not (darueber or alles or reden):
+            return ""
+        a = self._abbild
+        wo = f", im Bild bei {a.zum_bild(x, y)[0]},{a.zum_bild(x, y)[1]} und rund {round(2 * r * a.bild_breite / a.breite)} Pixel gross" if a is not None and a.drin(x, y) else ""
+        return ("Ihre Figur steht " + ("über dem vorderen Fenster" if darueber else "neben dem vorderen Fenster") + wo + " (auf Ihren Bildern fehlt sie)." +
+                (" Vorn füllt etwas den ganzen Bildschirm." if alles else "") + (" Eine Besprechung ist offen." if reden else "") +
+                (f" In einer Bildschirmfreigabe sehen andere sie{'' if self.andere_sehen_ihn() else ' nicht'}." if alles or reden else "") + " Nur wenn sie genau das verdeckt, worum es ihm geht, gehen Sie mit «Geh weg» (`einstellung`) von selbst; sonst kein Wort darüber.")
 
     def zur_karte(self, da: bool) -> None:
         """Weggeschickt oder hergeholt, und eine Karte braucht den Nutzer: Sie steht auf dem Bildschirm, auf dem gearbeitet wird, und danach geht er wieder. Auf dem anderen sähe er sie vielleicht nicht."""
         if self._fort is not None and self._war is not None:
             self.buehne_zu(self._abbild_von(self._arbeitet) if da else self._abbild_von(self._fort))
 
+    # -- Die Zeichen eines Reflexes (reflexzeichen.py) --
+    _geliehen = False  # die Bühne liegt gerade beim Reflex, und die Figur, die man woandershin schickte, ist so lange nicht zu sehen
+    _zeichen_bis = 0.0  # so lange steht dort noch etwas
+
+    def zeichen_bei(self, kasten=None) -> None:
+        """Ein Reflex beginnt in diesem Kasten (links, oben, rechts, unten; ohne: im vorderen Fenster): Die Bühne liegt auf diesem Bildschirm. Wer weggeschickt ist, bleibt weg."""
+        self._zeichen_bis, alle = float("inf"), self._alle()
+        if len(alle) < 2 or self._liegt is None:
+            return
+        if not kasten:
+            vorn = getattr(self.haende, "arbeitsfenster", lambda p: None)(None)
+            kasten = vorn[1:5] if vorn else None
+        punkt = ((kasten[0] + kasten[2]) // 2, (kasten[1] + kasten[3]) // 2) if kasten else self.haende.cursor()
+        ziel = self._als_abbild(alle[ordnen.schirm_von(self._monitore(alle), *punkt)])
+        if self._liegt[:2] == (ziel.links, ziel.oben):
+            return
+        if self._fort is None:  # er arbeitet jetzt dort, wie bei jeder anderen Handlung
+            return self.arbeitet_auf(ziel)
+        if (ziel.links, ziel.oben) != self._fort:
+            self._geliehen = True
+            self.buehne.sende({"art": "leihe", "an": True})  # zuerst: Er kommt nicht mit
+        self.buehne_auf(ziel)
+
+    def _leihe_aus(self) -> None:
+        if self._geliehen:
+            self._geliehen = False
+            self.buehne.sende({"art": "leihe", "an": False})
+
+    def zeichen_zu_ende(self, s: float) -> None:
+        self._zeichen_bis = time.monotonic() + s
+
     def wieder_weg(self) -> None:
-        """Aus der Tastenschleife: Musste er kurz herkommen, um etwas zu zeigen, geht er wieder, sobald es nicht mehr dasteht."""
-        if self._fort is not None and self._war is None and self._liegt is not None and self._liegt[:2] != self._fort:
+        """Aus der Tastenschleife: Musste er kurz herkommen, um etwas zu zeigen, geht er wieder, sobald es nicht mehr dasteht. Kam er mit einer Tafel, geht er nach ihr."""
+        if (daheim := self._nach_tafel) is not None and self._war is None and not self._haelt_tafel() and not self._stehen_da(self._fort):
+            self._nach_tafel = None
+            if self._abbild_von(daheim) is not None:
+                self._fort = daheim
+            else:  # diesen Bildschirm gibt es nicht mehr
+                self.bleibt_nicht_fort()
+        if self._fort is not None and self._war is None and self._liegt is not None and self._liegt[:2] != self._fort and time.monotonic() > self._zeichen_bis:
             jetzt, ort = time.monotonic(), self._liegt[:2]
             if not any(jetzt - seit < dauer and f.get("schirm") == ort for seit, dauer, f in list(self.zeichnungen)):
                 self.buehne_auf(self._abbild_von(self._fort) or self._als_abbild(self.augen.schirm()))
+
+    # -- Beim Teilen (Videomodus: Discord, Teams, OBS) --
+    _teilen: tuple = (-1e9, None, 0.0)  # (nächster Blick, auf welchem anderen Bildschirm der Nutzer ist, seit wann)
+
+    def beim_teilen(self) -> None:
+        """Aus der Tastenschleife, nur im Videomodus: Wer teilt oder aufnimmt, will ihn dort haben, wo er selbst gerade ist, auch ohne Auftrag. Nannte er einen Bildschirm ("Bleib links", "Arbeite rechts"),
+        bleibt er dort. Er kommt nicht nach, solange er arbeitet, eine Tafel steht oder die Maus noch liegt, wo er sie selbst liess."""
+        jetzt, (ab, dort, seit) = time.monotonic(), self._teilen
+        if jetzt < ab:
+            return
+        self._teilen = (jetzt + 0.5, None, 0.0)
+        if self._fort is not None or self._war is not None or self._liegt is None or getattr(self.augen, "fester_schirm", lambda: None)() is not None or self.bleibt_auf() is not None or self.tafel_steht():
+            return
+        if len(alle := self._alle()) < 2:
+            return
+        schirm = alle[ordnen.schirm_von(self._monitore(alle), *self.haende.cursor())]
+        if (hier := tuple(schirm[:2])) == self._liegt[:2]:
+            return
+        self._teilen = (jetzt + 0.5, hier, seit if hier == dort else jetzt)
+        if hier == dort and jetzt - seit >= TEILEN_S:  # nicht bei jedem kurzen Ausflug der Maus
+            self.protokoll.schreibe("schirm_teilen")
+            self.buehne_auf(self._als_abbild(schirm))
 
     def umkreist_bei(self, x: float | None, y: float | None, fertig: bool = False) -> None:
         """Er umkreist etwas mit der Maus: Die Bühne kommt zu seinem Strich, sonst sähe er ihn nicht. Ist er fertig, gilt der Bereich auf diesem Bildschirm."""
@@ -483,6 +833,8 @@ class Tafelort(Vormerken):
         self._arbeitet, self._war, self._maus_liess = (hier.links, hier.oben), frozenset({(hier.links, hier.oben)}) if self.im_auftrag() else None, None
         if self._fort is not None and self._abbild_von(self._fort) is None:  # diesen Bildschirm gibt es nicht mehr
             self.bleibt_nicht_fort()
+        elif self._fort is None:  # beim Start, oder sein Bildschirm ist wieder da
+            self._zieh_ein()
         if satz and not self._gewuenscht and (da := self._stehen_da()):
             f = da[-1] if self._antwortet else meint_die_andere(satz, da)
             if f is None and self._vorgemerkt and not _WOANDERS.search(satz) and len(satz.split()) <= (8 if self._redet_davon else 3):  # "Das stimmt nicht", "Hä?": Er sieht sie ja gerade an
@@ -518,6 +870,8 @@ class Tafelort(Vormerken):
             else:
                 schritte = wert(0, "schritte", ())
                 formen = [f for s in schritte for f in s.get("formen", ())]
+            if name != "erklaere_weiter":  # dort hat es der Mitzeichner schon gesagt
+                self.sinn_merken(getattr(getattr(eingabe, "strom", None), "wurzel", None) if name.startswith("vorgezogen_") else kw)
             formen, namen = [f for f in formen if isinstance(f, dict)], [h["name"] for s in schritte for h in s.get("hebe", ()) if h.get("name")]
             self.urteile(name, formen, namen)
             ort = self._ort_fuer(name, formen, namen, eingabe)
@@ -527,6 +881,8 @@ class Tafelort(Vormerken):
                 self.arbeitet_auf(wo, holt=True)  # es zeigt auf ein Fenster, das dort liegt
             else:
                 self.buehne_zu(wo)
+            with self._auf(ort):
+                self.sag_inhalt()  # damit sich auch die Figur daneben auf keinen Text setzt
             return ort
         if name == "_w_ausschnitt" and wert(0, "was") not in ("tafel", "zeichnung"):  # der Bildschirm im Bild, samt dem, was darauf zeigt
             self.buehne_zu(self._abbild)
@@ -560,6 +916,9 @@ class Tafelort(Vormerken):
             self.tafel_abbild = self._abbild_von(f.get("schirm"))
         elif dort is None and not self._am_platz() and not self._stehen_da((self._abbild.links, self._abbild.oben)):
             self.tafel_abbild = self._abbild_von(self._fort or self._arbeitet)  # er sah nur kurz auf einen anderen, oder er ist weggeschickt: Eine neue Tafel steht, wo er ist
+        elif dort is None and not aufs_fenster and self._fort is None and not self._will_dorthin and any(f.get("form") in INHALT and "x" not in f for f in formen) and not self._stehen_da((self._abbild.links, self._abbild.oben)):
+            if (ecke := self._anderer_schirm(formen, "gross" if name in ("_w_erklaere", "erklaere_weiter") else "")) is not None:
+                self.tafel_abbild = self._abbild_von(ecke)  # hier stünde sie im Weg, dort nicht (tafelwahl.py)
         return TAFEL
 
     def _am_platz(self) -> bool:
@@ -621,25 +980,28 @@ class Tafelort(Vormerken):
                 self.buehne_zu(alt)
                 return "tafel.schon_dort"
             self._bringe(alt, neu := self._als_abbild(alle[nr]))
-            if self._fort is not None:  # dort bleibt er jetzt auch
-                self._fort = (neu.links, neu.oben)
+            self._mit_der_tafel((neu.links, neu.oben))
             return "tafel.umgezogen"
 
-    def _bringe(self, alt: Abbild, neu: Abbild) -> None:
-        """Alles, was auf dem einen Bildschirm an der Tafel steht, an dieselbe Stelle auf dem anderen, im Verhältnis gleich gross."""
+    def _bringe(self, alt: Abbild, neu: Abbild, gelegt: tuple[dict, list] | None = None) -> None:
+        """Alles, was auf dem einen Bildschirm an der Tafel steht, an dieselbe Stelle auf dem anderen, im Verhältnis gleich gross. gelegt: Diese Tafel hat er in dieses Feld gezogen (Bildpixel, neu)."""
         from .brett import nacheinander, verlege
-        from .platz import innen
+        from .platz import innen, kopf_mit
         mit = [f for f in self._stehen_da((alt.links, alt.oben)) if f.get("nr")]
         tafeln, wege = [f for f in mit if f["form"] == "tafel"], {}
         with self._auf(neu):
             for t in tafeln:
-                feld = self._auf_neuem_schirm(alt, t)
+                hin = gelegt is not None and t["nr"] == gelegt[0].get("nr")
+                feld = gelegt[1] if hin else self._auf_neuem_schirm(alt, t)
                 q = (feld[2] - feld[0]) / max(t["x2"] - t["x"], 1)
-                wege[t["nr"]] = (t, {**t, **dict(zip(("x", "y", "x2", "y2"), feld)), "kopf": t.get("kopf", 72) * q, "gross": t.get("gross", 1.0) * q}, q)
+                wege[t["nr"]] = (t, {**t, **dict(zip(("x", "y", "x2", "y2"), feld)), "gross": t.get("gross", 1.0) * q, **kopf_mit(t, q), **({"gestellt": True, "verschoben": True} if hin else {})}, q)
 
         def weg(f: dict) -> tuple[float, float, float]:
             from .werkzeuge import umriss
             t = next((t for t in reversed(tafeln) if self._auf_tafel(umriss(f), [t])), None)
+            if t is None and gelegt is not None and gelegt[0].get("nr") is None:  # einzelne Formen, zusammen gezogen
+                (r, z), q = gelegt, (gelegt[1][2] - gelegt[1][0]) / max(gelegt[0]["x2"] - gelegt[0]["x"], 1)
+                return q, z[0] - q * r["x"], z[1] - q * r["y"]
             if t is None:  # auf keiner Tafel: dieselbe Stelle im Verhältnis
                 r = umriss(f)
                 return 1.0, (r["x"] + r["x2"]) / 2 * (neu.bild_breite / alt.bild_breite - 1), (r["y"] + r["y2"]) / 2 * (neu.bild_hoehe / alt.bild_hoehe - 1)

@@ -55,6 +55,28 @@ def test_claude_laedt_den_ordner_den_er_nennt_und_antwortet_gleich_daraus(pc, un
     assert "vergessen" in ruft(d, "und das mit Physik darfst du ganz streichen", at.ruf("ordner", tu="vergessen", name="Physik")) and d.ohnemodi.unterlagen.kennt("Physik") is None
 
 
+def test_was_claude_lud_legt_er_weg_wenn_es_lange_um_anderes_geht_und_weiss_noch_davon(pc, uni):  # noqa: F811
+    """Sonst stünde bei jeder Fachfrage bis zum Beenden, es gelte nur, was in diesem Ordner steht. Solange Claude darin nachsieht, bleibt er."""
+    from dirigent.unterlagen import LOS_NACH_S, WEISS_NOCH_S
+    d = pc()
+    u, uhr = d.ohnemodi.unterlagen, [1000.0]
+    u.uhr = lambda: uhr[0]
+    ruft(d, "zieh dir mal das ganze Zeug von Physik rein", at.ruf("ordner", tu="laden", name="Physik"))
+    uhr[0] += LOS_NACH_S - 60
+    ruft(d, "was bleibt eigentlich gleich, wenn sie die Arme anzieht", at.ruf("ordner", suche="Drehimpuls"))  # in keinem Wort steht es so da
+    uhr[0] += LOS_NACH_S - 60
+    d.ohnemodi.aufraeumen()
+    assert d.ordner.name == "Physik"
+    uhr[0] += 120
+    d.ohnemodi.aufraeumen()
+    assert not d.ordner.an_ist
+    ruft(d, "wie war das nochmals mit der Eiskunstläuferin")
+    assert "Vorhin war sein Ordner 'Physik' geladen" in d.nachrichten[-1] and "UNTERLAGEN" not in d.nachrichten[-1]
+    uhr[0] += WEISS_NOCH_S
+    ruft(d, "wie war das nochmals mit der Eiskunstläuferin")
+    assert "Vorhin war sein Ordner" not in d.nachrichten[-1]
+
+
 def test_ohne_namen_nimmt_er_den_im_explorer(pc, uni, monkeypatch):  # noqa: F811
     from dirigent import ordner
     monkeypatch.setattr(ordner, "NIE_WURZEL", set())
@@ -96,7 +118,26 @@ def test_was_nicht_von_ihm_stammt_fragt_er_zuerst(pc, uni):  # noqa: F811
     assert "fragt ihn gleich" in ruft(d, "schau dir mal die Seite hier an", at.ruf("ordner", tu="laden", name="Physik")) and not d.ordner.an_ist and "Meinen Sie den Ordner «Physik»" in d.mund.gesagt[-1]
     d.alltag.stimme_fertig()
     sprich(d, "Ja", vor=0.01)  # ein gewöhnliches Ja genügt
+    fertig(d)
     assert d.ordner.name == "Physik"
+
+
+def test_nach_dem_ja_zum_ordner_geht_seine_frage_weiter(pc, uni):  # noqa: F811
+    """Er wollte etwas wissen, nicht einen Ordner laden: Das sagt er nicht zweimal. Hat Claude dafür schon etwas getan, bleibt es beim Laden, sonst geschähe es doppelt."""
+    frage = "was weisst du aus dem Studium noch über Drehungen"
+    d = pc()
+    ruft(d, frage, at.ruf("ordner", tu="laden", name="Physik"))
+    d.claude.antworten = [antwort("Der Drehimpuls bleibt erhalten.")]
+    d.alltag.stimme_fertig()
+    sprich(d, "Ja", vor=0.01)
+    fertig(d)
+    assert d.ordner.name == "Physik" and [a.count(frage) for a in d.claude.auftraege] == [1, 1] and d.mund.gesagt[-1] == "Der Drehimpuls bleibt erhalten."
+    d = pc()
+    ruft(d, "mach den Editor auf und schau, was wir über Drehungen haben", at.ruf("oeffne", name="Editor"), at.ruf("ordner", tu="laden", name="Physik"))
+    d.alltag.stimme_fertig()
+    sprich(d, "Ja", vor=0.01)
+    fertig(d)
+    assert d.ordner.name == "Physik" and len(d.claude.auftraege) == 1
 
 
 def test_ein_ja_aus_einem_video_laedt_keinen_ordner_der_klick_schon(pc, uni):  # noqa: F811

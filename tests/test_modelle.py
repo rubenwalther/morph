@@ -318,7 +318,7 @@ def test_der_naechste_schritt_ohne_zoom_zeigt_wieder_das_ganze():
 def test_die_buehne_verlaengert_nur_was_mit_dem_modell_gezeichnet_wurde():
     buehne = (Path(tafel.__file__).parent / "web" / "buehne.js").read_text(encoding="utf-8")
     assert "e.gruppe = neu;" in buehne and "document.querySelectorAll('.lektion') : g.gruppe) if (uhren.has(e))" in buehne  # sonst verlor eine Notiz, die 24 h steht, nach 60 s ihre Tafel
-    assert "f.hervor.length && !f.zoom) await leuchte" in buehne  # hervor flöge sonst gleich wieder weg vom Teil
+    assert "f.hervor.length && !f.zoom) await leuchte" in (Path(tafel.__file__).parent / "web" / "tafel.js").read_text(encoding="utf-8")  # hervor flöge sonst gleich wieder weg vom Teil
     assert "[t.ort, t.verdeckt] = zuvor[i]" in JS  # das Nachsehen ändert nichts am Bild: Die Namen sprängen beim Abflug
 
 

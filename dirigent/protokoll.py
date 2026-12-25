@@ -39,6 +39,11 @@ def stelle(e: BaseException) -> str:
     return wo
 
 
+def art(e: BaseException) -> str:
+    """Welcher Fehler es war, ohne seinen Satz: "OSError 5". Im Satz steht manchmal ein Titel, ein Pfad oder was jemand sagte."""
+    return " ".join(str(x) for x in (type(e).__name__, getattr(e, "winerror", None) or getattr(e, "errno", None)) if type(x) in (str, int))
+
+
 class Protokoll:
     def __init__(self, datei: Path | None, echo=None):
         self.datei, self._sperre, self.zeilen, self.echo = datei, threading.Lock(), [], echo

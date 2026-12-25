@@ -210,8 +210,8 @@ def test_nicken_waehrend_der_arbeit_ist_kein_weiterer_auftrag(tag, satz):
     assert len(d.claude.auftraege) == 1 and d.mund.gesagt == ["Erledigt."]
 
 
-@pytest.mark.parametrize("satz", ["Warte", "Warte mal", "Einen Moment", "Kannst du bitte aufhören", "Hör bitte auf", "Stopp mal", "Das reicht", "Can you please stop"])
-def test_warte_haelt_die_arbeit_an(tag, satz):
+@pytest.mark.parametrize("satz", ["Kannst du bitte aufhören", "Hör bitte auf", "Stopp mal", "Das reicht", "Can you please stop"])
+def test_ein_klarer_stopp_beendet_die_arbeit(tag, satz):  # "Warte mal" hält nur an: test_maus_pause.py
     d = tag()
     waehrend(d, satz)
     assert len(d.claude.auftraege) == 1 and d.mund.gesagt == [] and "Gestoppt" in blasen(d)

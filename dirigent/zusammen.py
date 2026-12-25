@@ -7,16 +7,18 @@ Luftblasen haben keinen solchen Boden oder schweben höher: Sie bleiben unberüh
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import math
 import re
 from collections.abc import Callable
 
+from .gelaende import Auflage, FlaechenFehler, hoehe_im_netz
 from .tafel import TafelFehler, teil
 
 SEITEN = {"rechts": (0, 1), "links": (0, -1), "oben": (1, 1), "unten": (1, -1), "vorne": (2, 1), "hinten": (2, -1)}  # (Achse, Richtung)
-STRICH, BIEGSAM, GERADE = ("linie", "pfeil"), ("rohr", "bogen", "linie", "pfeil"), ("zylinder", "feder")
-LAGE = ("art", "punkte", "r", "r2", "innen", "dicke", "winkel", "anzahl", "profil", "mal", "schritt", "um", "an", "seite", "von", "nach")  # was die Lage oder Form eines Teils ändert
+STRICH, BIEGSAM, GERADE = ("linie", "pfeil", "punkt"), ("rohr", "bogen", "linie", "pfeil"), ("zylinder", "feder")
+LAGE = ("art", "punkte", "r", "r2", "innen", "dicke", "winkel", "anzahl", "profil", "mal", "schritt", "um", "an", "seite", "von", "nach", "umschliesst", "ausdruck")  # was die Lage oder Form eines Teils ändert
 NAH, FAST = 0.003, 0.04  # gemessen am Ganzen: so nah berührt es sich, so wenig fehlt, wenn etwas nur ungenau gesetzt ist
 
 
@@ -133,9 +135,38 @@ class _Flach:
         return math.dist(p, q), q
 
 
+class _Flaeche:
+    """Eine Fläche über einer Ebene (gelaende.py), abgelesen aus ihrem fertigen Netz."""
+    def __init__(self, t: dict):
+        self.t, self.kasten = t, [list(t["punkte"][0]), list(t["punkte"][1])]
+        self.kasten[0][1] -= t["dicke"]
+
+    def _auf(self, x: float, z: float) -> tuple[float, float, float]:
+        """Der nächste Punkt, unter dem es sie gibt, und ihre Höhe dort."""
+        l, h = self.kasten
+        x, z = min(max(x, l[0]), h[0]), min(max(z, l[2]), h[2])
+        for k in range(12):  # auf die Mitte zu, falls dort ein Loch oder schon der Rand ist
+            q = (1 - k / 12) * x + k / 24 * (l[0] + h[0]), (1 - k / 12) * z + k / 24 * (l[2] + h[2])
+            if (y := hoehe_im_netz(self.t, *q)) is not None:
+                return q[0], y, q[1]
+        return x, h[1], z
+
+    def mitte(self, p) -> list:
+        x, y, z = self._auf(p[0], p[2])
+        return [x, y - self.t["dicke"] / 2, z]
+
+    def naechster(self, p):
+        x, y, z = self._auf(p[0], p[2])
+        if math.dist((x, z), (p[0], p[2])) < 1e-6 * (self.kasten[1][0] - self.kasten[0][0]):
+            return (p[1] - y if p[1] >= y else max(y - self.t["dicke"] - p[1], -self.t["dicke"] / 2)), [x, y, z]
+        return math.dist(p, (x, y, z)), [x, y, z]
+
+
 def _koerper(t: dict, gross: float) -> list:
     """Ein geprüftes Teil samt Wiederholungen."""
     art, p, r, rand = t["art"], t["punkte"], t["r"], gross * 0.05  # so weit weg von der Kante trifft eine Leitung auf
+    if art == "flaeche":
+        return [_Flaeche(t)]
     if art in ("kugel", "ring") and len(p) < 2:
         p = [p[0], _plus(p[0], [0, 0, 1] if art == "ring" else [0, 1, 0])]
     um, aus = t.get("um") if t.get("mal", 1) > 1 else None, []  # ohne mal ist es nur die Achse, um die es sich dreht
@@ -265,10 +296,34 @@ def _haut(b: _Ding, von, richtung, weit: float, genau: float) -> list | None:
 
 
 # -- Zusammensetzen ---------------------------------------------------------------------------------------------------------------
+@contextlib.contextmanager
+def _im_modell(teile: list[dict], dazu: list[dict] = ()):
+    """Neben einer Fläche haben die Körper Claudes Zahlen, die Fläche einen Massstab (gelaende.py). Hier rechnen alle in ihrem, danach stehen wieder seine Zahlen da: genau die von vorher, wo sich
+    nichts bewegte. dazu: neue Teile, die erst hier hineinkommen; wer schon in diesem Massstab steht, trägt selbst."""
+    try:
+        auflage = Auflage(teile)
+        davor = [(t, dict(t), auflage.hin(t)) for t in teile] if auflage.land else []
+    except FlaechenFehler:  # sagt danach tafel.py
+        auflage, davor = Auflage([]), []
+    davor = [(t, alt, neu) for t, alt, neu in davor if neu is not t]
+    for t, _, neu in davor:
+        t.update(neu)
+    try:
+        yield auflage
+    finally:
+        auflage.gruppiere(alle := [t for t in [*teile, *dazu] if "selbst" in t])  # sitzt das Dach jetzt auf dem Haus, gehört es zu ihm
+        for t in alle:
+            alt, jetzt = next((alt for u, alt, _ in davor if u is t), {}), auflage.her(t)
+            neu = auflage.hin(alt, t) if alt else {}
+            t.pop("selbst")
+            t.update({k: alt[k] if k in alt and v == neu.get(k) else jetzt.get(k, v) for k, v in t.items()})
+
+
 class _Bau:
-    def __init__(self, teile: list[dict], finde: Callable):
-        self.teile, self.finde, self.dinge = teile, finde, {}
-        ecken = [_plus([*p, 0.0][:3], [s * max(abs(float(t.get(k, 0))) for k in ("r", "r2"))] * 3) for t in teile for p in t.get("punkte", []) if len(p) in (2, 3) for s in (-1, 1)]
+    def __init__(self, teile: list[dict], finde: Callable, auflage: Auflage | None = None):
+        self.teile, self.finde, self.dinge, self.auflage = teile, finde, {}, auflage or Auflage([])
+        fertig = [self.auflage.fertig(t) for t in teile]
+        ecken = [_plus([*p, 0.0][:3], [s * max(abs(float(t.get(k, 0))) for k in ("r", "r2"))] * 3) for t in fertig for p in t.get("punkte", []) if len(p) in (2, 3) for s in (-1, 1)]
         gross = max(max(p[k] for p in ecken) - min(p[k] for p in ecken) for k in range(3)) if ecken else 1.0
         self.gross = gross if 0 < gross < 1e9 else 1.0
         self.genau, self.stellen = self.gross * NAH, max(0, 4 - math.floor(math.log10(self.gross)))
@@ -277,11 +332,13 @@ class _Bau:
 
     def miss(self, i: int) -> None:
         try:  # was sich nicht zeichnen lässt, meldet danach tafel.py
-            self.dinge[i] = _Ding(_koerper(teil(self.teile[i]), self.gross))
+            self.dinge[i] = _Ding(_koerper(teil(self.auflage.fertig(self.teile[i])), self.gross))
         except (TafelFehler, ValueError, KeyError, TypeError, IndexError, OverflowError, ZeroDivisionError):
             self.dinge.pop(i, None)
 
     def schiebe(self, i: int, weg) -> None:
+        if self.auflage.liegt(self.teile[i]):  # bleibt an seiner Stelle auf der Fläche
+            return
         for k in ("punkte", "um"):
             if self.teile[i].get(k):
                 self.teile[i][k] = [[round(v, self.stellen) for v in _plus([*p, 0.0][:3], weg)] for p in self.teile[i][k]]
@@ -298,6 +355,7 @@ class _Bau:
     def folge(self, neu: set[int]) -> None:
         """Erst, woran etwas sitzt, dann es selbst. Was an etwas Verschobenem sitzt, geht mit."""
         fertig, offen, bewegt = set(), set(), set(neu)
+        huellen = {i: [j for name in t["umschliesst"] for j in self.finde(name, [{} if j == i else x for j, x in enumerate(self.teile)])] for i, t in enumerate(self.teile) if t.get("umschliesst")}
 
         def geh(i: int) -> None:
             if i in fertig or i in offen:
@@ -305,16 +363,27 @@ class _Bau:
             offen.add(i)
             t = self.teile[i]
             woran = {k: self.genannt(t.get(k), i) for k in ("an", "von", "nach")}
-            alle = {j for l in woran.values() for j in l}
+            darin = [*huellen.get(i, ()), *(j for j in huellen if i in huellen and j != i and self._kleiner(huellen, j, i))]
+            alle = {j for l in (*woran.values(), darin) for j in l}
             for j in alle:
                 geh(j)
+            if darin := [j for j in dict.fromkeys(darin) if j in self.dinge]:
+                self.umhuelle(i, darin)
+                bewegt.add(i)
             woran = {k: [j for j in l if j in self.dinge] for k, l in woran.items()}
             offen.discard(i)
             fertig.add(i)
             for k, l in woran.items():  # Nummern verschieben sich, wenn etwas dazukommt: Gemerkt wird der Name
                 if l and re.fullmatch(r"z\d{1,2}", t[k].strip().lower()):
                     t[k] = self.teile[l[0]].get("text", "")
-            if i in bewegt or alle & bewegt:
+            if self.auflage.liegt(t):  # Seine Höhe weiss die Fläche
+                pass
+            elif i in self.dinge and self.auflage.traegt(t):
+                if abs(hoch := self.auflage.darauf(t, self.dinge[i].kasten) - self.dinge[i].kasten[0][1]) > self.genau / 2:
+                    for j in self.samt(i, set(woran["an"]), neu):
+                        self.schiebe(j, [0.0, hoch, 0.0])
+                        bewegt.add(j)
+            elif i in bewegt or alle & bewegt:
                 if t["art"] in (*BIEGSAM, *GERADE) and (woran["von"] or woran["nach"]):
                     self.verbinde(i, woran["von"], woran["nach"])
                     bewegt.add(i)
@@ -327,6 +396,58 @@ class _Bau:
                             bewegt.add(j)
         for i in range(len(self.teile)):
             geh(i)
+
+    def _kleiner(self, huellen: dict[int, list[int]], j: int, i: int) -> bool:
+        """Zwei Gehäuse um dasselbe liegen ineinander, nicht aufeinander: Liegt j in i? Aussen ist, was das Grössere umschliesst."""
+        if i in huellen[j] or not set(huellen[j]) & set(huellen[i]):
+            return False
+        gross = lambda n: max((max(abs(r) for _, r in k.umriss) for m in huellen[n] if m in self.dinge and m not in huellen for k in self.dinge[m].koerper if isinstance(k, _Rund)), default=0.0)  # noqa: E731
+        return (gross(j), -len(huellen[j]), -j) < (gross(i), -len(huellen[i]), -i)
+
+    def umhuelle(self, i: int, nrn: list[int]) -> None:
+        """Ein Gehäuse nennt nur, was darin ist. Achse, Länge, Weite und Wand rechnet das Programm, darum kann nichts herausragen. Rund um das, was sich dreht, sonst ein durchsichtiger Kasten."""
+        t, koerper = self.teile[i], [k for j in nrn for k in self.dinge[j].koerper]
+        rund = [k for k in koerper if isinstance(k, _Rund)]
+        for k in ("r", "r2", "innen", "dicke", "profil", "mal", "schritt", "um"):
+            t.pop(k, None)
+        if t["art"] == "quader" or not rund:
+            l, h = _Ding(koerper).kasten
+            luft = 0.05 * max(b - a for a, b in zip(l, h))
+            t |= {"art": "quader", "punkte": [[round(v, self.stellen) for v in p] for p in (_plus(l, [luft] * 3, -1), _plus(h, [luft] * 3))], "glas": True}  # ein Kasten lässt sich nicht aushöhlen
+            return self.miss(i)
+        fuehrt = max(rund, key=lambda k: max(abs(r) for _, r in k.umriss))
+        a, u = fuehrt.a, fuehrt.u
+
+        def ort(p) -> tuple[float, float]:
+            w = _plus(p, a, -1)
+            return (s := _mal(w, u)), math.hypot(*_plus(w, u, -s))
+        strecken = []  # (von, bis, so weit von der Achse)
+        for k in koerper:
+            if isinstance(k, _Rund) and abs(_mal(k.u, u)) > 0.995 and ort(k.a)[1] < 0.02 * self.gross:
+                w = [ort(_plus(k.a, k.u, s))[0] for s, _ in k.umriss]
+                strecken.append((min(w), max(w), max(abs(r) for _, r in k.umriss)))
+            else:
+                w = [ort([k.kasten[x][0], k.kasten[y][1], k.kasten[z][2]]) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+                strecken.append((min(s for s, _ in w), max(s for s, _ in w), max(r for _, r in w)))
+        weit, von, bis = max(r for *_, r in strecken), min(s for s, *_ in strecken), max(s for _, s, _ in strecken)
+        wand, luft = 0.05 * weit, max(0.06 * (bis - von), 0.06 * weit)
+        strecken = [(x - luft, y + luft, 1.08 * r + wand) for x, y, r in strecken]
+        profil = [[s, max(r for x, y, r in strecken if x <= s <= y)] for s in sorted({s for x, y, _ in strecken for s in (x, y)})]
+        hoch = [r for _, r in profil]
+        profil = [[s, max(r, min(max(hoch[:n + 1]), max(hoch[n:])))] for n, (s, r) in enumerate(profil)]  # keine Taille zwischen zwei weiten Stellen
+        von, bis = von - luft, bis + luft
+        if bis - von < 0.9 * weit:  # flach wie eine Pumpe: vorn und hinten zu, bis auf ein Loch für die Welle. Ein langes ist ein Kanal und bleibt offen
+            von, bis = von - luft, bis + luft
+            profil = [[von, 0.3 * weit], *profil, [bis, 0.3 * weit]]
+        t |= {"art": "drehkoerper", "punkte": [[round(v, self.stellen) for v in _plus(a, u, s)] for s in (von, bis)], "profil": [[round((s - von) / (bis - von), 4), round(r, self.stellen)] for s, r in profil], "dicke": round(wand, self.stellen + 1)}
+        self.miss(i)
+
+    def samt(self, i: int, ausser: set[int], neu: set[int]) -> list[int]:
+        """Hebt das Gelände ein Haus, hebt es alles mit, was am Haus sitzt: Dach, Kamin und Fenster bleiben zueinander, wie Claude sie setzte."""
+        aus = [i]
+        for k in aus:
+            aus += [j for j, t in enumerate(self.teile) if j not in aus and j not in ausser and j in self.dinge and k in self.genannt(t.get("an"), j)]
+        return list(dict.fromkeys(m for k in aus for m in (k, *self.haengt_an(k, ausser, neu))))
 
     def haengt_an(self, i: int, ausser: set[int], neu: set[int]) -> list[int]:
         """Kleines, das es berührt und nicht sagt, woran es sitzt (ein Fenster am Haus), geht mit."""
@@ -525,20 +646,23 @@ def setze(teile: list[dict], neu: set[int], finde: Callable, lose: bool = True) 
     sitzen, sich bewegt. finde(name, teile): die Nummern der Teile, die so heissen. lose: auch, was nur fast stimmt."""
     if not neu:
         return
-    bau = _Bau(teile, finde)
-    if any(t.get(k) for t in teile for k in ("an", "von", "nach")):
-        bau.folge(neu)
-    if lose and (boden := bau.boden()) is not None:
-        if bewegt := bau.setze_auf(neu, boden) | bau.sinke(neu, boden):
-            bau.folge(bewegt)
-        bau.reiche(neu, boden, bau.gross * FAST)
+    with _im_modell(teile) as auflage:
+        bau = _Bau(teile, finde, auflage)
+        if any(t.get(k) for t in teile for k in ("an", "von", "nach", "umschliesst")):
+            bau.folge(neu)
+        if lose and (boden := bau.boden()) is not None:
+            if bewegt := bau.setze_auf(neu, boden) | bau.sinke(neu, boden):
+                bau.folge(bewegt)
+            bau.reiche(neu, boden, bau.gross * FAST)
 
 
 def fuer_sich(teile: list[dict], weg: list[int], neue: list[dict], finde: Callable) -> bool:
     """Liegen die neuen Teile ganz woanders als die alten? Dann sind sie für sich um 0 herum gebaut und sollen an deren Platz."""
     neue = copy.deepcopy(neue)
     setze(neue, set(range(len(neue))), finde, False)
-    alt, neu = ([k for i, d in _Bau(l, finde).dinge.items() if i in nrn for k in d.koerper] for l, nrn in ((teile, weg), (neue, range(len(neue)))))
+    with _im_modell(teile) as auflage:
+        neue = [auflage.hin(t) for t in neue] if auflage.land else neue
+        alt, neu = ([k for i, d in _Bau(l, finde, auflage).dinge.items() if i in nrn for k in d.koerper] for l, nrn in ((teile, weg), (neue, range(len(neue)))))
     return bool(alt and neu) and any(not l <= m <= h for m, l, h in zip(_Ding(neu).mitte, *_Ding(alt).kasten))
 
 
@@ -546,7 +670,12 @@ def ersetze(teile: list[dict], weg: list[int], neue: list[dict], name: str, find
     """Statt der Teile weg stehen dort die neuen, feineren: Sie sind für sich gebaut, irgendwie gross um 0 herum, und kommen genau an diesen Platz.
     je: Mehrere wurden ersetzt, und die neuen heissen wieder so: (wer welche Nummern hatte, je neuem Teil sein Name; ohne Namen gehört es zum nächsten).
     Gibt alle Teile und die Nummern der neuen zurück."""
-    alt = _Bau(teile, finde)
+    with _im_modell(teile, neue) as auflage:
+        return _ersetze(teile, weg, neue, name, finde, je, auflage)
+
+
+def _ersetze(teile: list[dict], weg: list[int], neue: list[dict], name: str, finde: Callable, je: tuple[dict, list] | None, auflage: Auflage) -> tuple[list[dict], set[int]]:
+    alt = _Bau(teile, finde, auflage)
     platz = _Ding([k for i in weg if i in alt.dinge for k in alt.dinge[i].koerper]) if any(i in alt.dinge for i in weg) else None
     setze(neue, set(range(len(neue))), finde, False)
     klein, steht = _Bau(neue, finde), False
@@ -554,7 +683,7 @@ def ersetze(teile: list[dict], weg: list[int], neue: list[dict], name: str, find
         ganz = klein.ding(list(klein.dinge))
         andere = [d for j, d in alt.dinge.items() if j not in weg and teile[j]["art"] not in BIEGSAM]
         # Es steht auf etwas, oder auf derselben Höhe wie etwas anderes; Räder auf einer Achse haben auch die Mitte gemeinsam
-        steht = any(abs(d.kasten[1][1] - platz.kasten[0][1]) <= 2 * alt.genau and _luecke(platz, d, grenze=2 * alt.genau)[0] <= 2 * alt.genau or abs(d.kasten[0][1] - platz.kasten[0][1]) <= alt.genau < abs(d.mitte[1] - platz.mitte[1]) for d in andere)
+        steht = any(type(d.koerper[0]) is _Flaeche and _luecke(platz, d, grenze=2 * alt.genau)[0] <= 2 * alt.genau or abs(d.kasten[1][1] - platz.kasten[0][1]) <= 2 * alt.genau and _luecke(platz, d, grenze=2 * alt.genau)[0] <= 2 * alt.genau or abs(d.kasten[0][1] - platz.kasten[0][1]) <= alt.genau < abs(d.mitte[1] - platz.mitte[1]) for d in andere)
         passt = [p / max(g, klein.genau) for p, g in zip(platz.mass, ganz.mass)]
         s, naechste, _ = sorted((passt[0], passt[1] * (2 if steht else 1), passt[2]))  # was am Boden steht, darf höher werden als vorher
         gemeinsam = lambda l, h, d: math.prod(max(min(b, y) - max(a, x), 0.0) for a, b, x, y in zip(l, h, *d.kasten))  # noqa: E731
@@ -578,6 +707,7 @@ def ersetze(teile: list[dict], weg: list[int], neue: list[dict], name: str, find
             t |= {k: round(t[k] * s, alt.stellen + 2) for k in ("r", "r2", "innen", "dicke") if k in t}
             t |= {"schritt": [v * s for v in t["schritt"]]} if t.get("schritt") else {}
             t |= {"profil": [[a, r * s] for a, r in t["profil"]]} if t.get("profil") else {}
+            t |= {"selbst": {}} if auflage.land else {}  # steht jetzt im Massstab der Fläche
     aussen = lambda name, weg: next((g[:g.index(name)] if name in g else g for i in weg for g in [teile[i].get("gruppe", [])] if g), [])  # noqa: E731  ein Teil eines schon genaueren Teils
     fertig = _Bau(neue, finde).dinge if je else {}
     for i, t in enumerate(neue):
@@ -588,11 +718,11 @@ def ersetze(teile: list[dict], weg: list[int], neue: list[dict], name: str, find
         t["gruppe"] = [*aussen(n, w), n]
     enden = []  # Leitungen ohne von und nach, die am alten Teil endeten, finden danach das neue
     for i, t in enumerate(teile):
-        if platz and i not in weg and i in alt.dinge and t["art"] in BIEGSAM and not (t.get("von") or t.get("nach")):
+        if platz and i not in weg and i in alt.dinge and t["art"] in BIEGSAM and not (t.get("von") or t.get("nach")) and not auflage.liegt(t):
             enden += [(t, nr) for nr in (0, -1) if platz.naechster([*t["punkte"][nr], 0.0][:3])[0] <= abs(float(t.get("r", 0))) + alt.genau]
     ab = min(weg)
     aus, nrn = teile[:ab] + neue + [t for i, t in enumerate(teile) if i > ab and i not in weg], set(range(ab, ab + len(neue)))
-    bau = _Bau(aus, finde)
+    bau = _Bau(aus, finde, auflage)
     if da := [i for i in nrn if i in bau.dinge]:
         dort = bau.ding(da)
         for t, nr in enden:

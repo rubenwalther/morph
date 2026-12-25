@@ -54,6 +54,7 @@ def test_sie_liegt_nur_um_den_zeiger_solange_morph_die_maus_hat():
     an(true); form1('pfeil'); maus1(50, 50); merke('nur eingeschaltet');
     tu.tippe({ x: 100, y: 100 }); merke('geklickt'); laufe(900); merke('haengt still');
     maus1(100, 100); maus1(103, 98); merke('Maus zittert'); maus1(160, 100); merke('Nutzer greift zu'); laufe(900); merke('Nutzer hat sie');
+    tu.tippe({ x: 100, y: 100 }); laufe(3000); tu.tippe({ x: 120, y: 100 }); laufe(3000); merke('klickt immer wieder'); laufe(2500); merke('arbeitet ohne Maus weiter');
     tu.tippe({ x: 5000, y: 100 }); merke('anderer Bildschirm');
     tu.zug({ x: 10, y: 10, x2: 300, y2: 300 }); maus1(80, 80); merke('zieht noch'); laufe(400); maus1(300, 300); maus1(200, 300); laufe(900); merke('danach zugegriffen');
     tu.zeiger({ x: 200, y: 300 }); laufe(900); tu.arbeit({ an: true }); merke('arbeitet weiter'); tu.arbeit({ an: false }); merke('fliesst zurück'); laufe(900); merke('wieder in Morph');
@@ -67,6 +68,7 @@ def test_sie_liegt_nur_um_den_zeiger_solange_morph_die_maus_hat():
     assert stand["geklickt"] == (True, True) and stand["haengt still"] == (True, False)  # am Pfeil kostet er nichts
     assert next(o for n, *_, o in aus if n == "haengt still") == "translate(100.0px,100.0px)" and lagen[:2] == ["perle", "pfeil"]  # unterwegs ein Tropfen
     assert stand["Maus zittert"][0] and stand["Nutzer greift zu"] == (True, True) and stand["Nutzer hat sie"] == (False, False) and not stand["anderer Bildschirm"][0]
+    assert stand["klickt immer wieder"][0] and stand["arbeitet ohne Maus weiter"] == (False, False)  # man sieht, dass die Maus frei ist
     assert stand["zieht noch"][0] and not stand["danach zugegriffen"][0]
     assert stand["arbeitet weiter"][0] and stand["fliesst zurück"] == (True, True) and stand["wieder in Morph"] == (False, False)
     assert stand["Bühne bleibt"][0] and not stand["Bühne wechselt"][0] and not stand["schläft"][0] and not stand["ausgeschaltet"][0]
@@ -132,13 +134,14 @@ def _node(js: str):
     vor = """
     let jetzt = 0, bilder = [], maus = { x: -9, y: -9 }, schlaeft = false, zeigerEl = null; const ruhig = false, sanft = { x: 700, y: 400 }, schirm = { links: 0, oben: 0 }, innerWidth = 1920, innerHeight = 1080;
     const performance = { now: () => jetzt }, requestAnimationFrame = f => bilder.push(f), seite = (x, y) => [x, y], schirmName = () => `${schirm.links},${schirm.oben}`;
+    let wecker = []; const setTimeout = (f, ms) => { wecker.push([jetzt + ms, f]); return wecker.at(-1); }, clearTimeout = w => { wecker = wecker.filter(x => x !== w); };
     const lagen = [], bildStil = {}; let gedrueckt = 0;
     const element = art => { const k = new Set(), klassen = { add: x => k.add(x), remove: x => k.delete(x), contains: x => k.has(x), toggle: (x, an) => an ? k.add(x) : k.delete(x) };
       const style = art === 'svg' ? bildStil : {}; style.setProperty = (n, v) => lagen.push(Object.keys(FORMEN).find(f => v.includes(FORMEN[f])));
       return { style, set id(v) { if (v === 'zeiger') zeigerEl = this; }, setAttribute() {}, append() {}, animate() { gedrueckt++; }, classList: klassen }; };
     const document = { createElement: element, createElementNS: (_, art) => element(art), head: { append() {} }, body: { append() {} } }, FORMEN = """ + json.dumps(HAUT) + """;
     const tu = Object.fromEntries(['tippe', 'zug', 'maus', 'arbeit', 'schlaf', 'schirm'].map(n => [n, () => {}])); tu.schlaf = d => { schlaeft = d.an; };
-    const laufe = ms => { for (const ende = jetzt + ms; jetzt < ende;) { jetzt += 16; const l = bilder; bilder = []; for (const f of l) f(jetzt); } };
+    const laufe = ms => { for (const ende = jetzt + ms; jetzt < ende;) { jetzt += 16; for (const w of wecker.filter(w => w[0] <= jetzt)) { clearTimeout(w); w[1](); } const l = bilder; bilder = []; for (const f of l) f(jetzt); } };
     """
     lauf = subprocess.run(["node", "-e", vor + JS + js], capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert lauf.returncode == 0, lauf.stderr[-900:]

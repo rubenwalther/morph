@@ -4,73 +4,84 @@
 
 "What is new?" ("Was ist neu?") and "Which version are you?" ("Welche Version bist du?") give you the short form by voice.
 
-## Version 9.1
+What was called version 9 and 9.1 on this page is 0.9.0 and 0.9.1 now, the numbers the program itself has always had. Versions 1 to 8 are older than all of them, and 1.0.0 comes after them.
 
-Tried by hand on one Windows 11 PC, where most of it worked; not every part yet. "Check yourself" tries the new buttons on your PC.
+## Version 0.9.2
 
-- **One window for everything.** A click on the icon in the taskbar shows what it is doing, the last tasks with "Again", all settings and the log. "Make yourself bigger" and "Bigger text" work, too ([the app](usage.md#tray-app)).
-- **It gets to know you.** At the first start it goes through eight short steps with you, by voice or in its window, and you try each one right away. "Set yourself up again" repeats it ([first start](installation.md#first-start)).
+Most of this is new and experimental; what you don't want you can turn off under Experiments. It has passed automated tests; only part of it has run on Windows, on one PC: [which parts](known-limits.md#what-has-run-on-windows).
+
+- **Reflexes.** What is too fast to think about, or always the same, it practices in plain sight until it works without Claude: a game with targets to click, "Play ... on YouTube", the same clicks every day. In small games it steers a figure, finds out what the keys do, dodges and starts again after losing, but never presses a button with a price on it. It keeps the best attempt, and only says it got better when luck does not explain it. Many games are still [too hard for it](known-limits.md#reflexes) ([reflexes](usage.md#reflexes)).
+- **It shows you where it says so.** Ask about a page or a PDF: it glides to the place, marks it, and shows it enlarged beside it ([more](usage.md#showing-where-it-says-so)).
+- **It reads along.** In a game or a form it can keep reading the window and mark your next move until you say "Stop" ([more](usage.md#everyday-reflexes)).
+- **"Tell me when the download is done."** It waits beside your work, compares before and now, and tells you what appeared there, once or every time. If it can no longer see the window, or is not sure, it says so ([watching along](usage.md#watching-along)).
+- **You build together.** "Let's write a packing list, bit by bit": it works in small steps, and "No, not like that" changes only the last one ([more](usage.md#build-something-together)).
+- **You can just talk.** "Listen freely": it works out from the context when you mean it. At first it only shows a dot ([more](usage.md#listen-freely)).
+- **The mouse is yours.** Moving it no longer ends a task, only a running reflex: it lets go, waits, looks again and goes on. After an interruption it still knows what you wanted and what is done.
+- **Boards find their own place,** where they hide nothing you need. Drag a corner: narrow stacks things, wide puts them side by side, large adds details. Landscapes stand there in 3D.
+- **The figure keeps out of the way.** It sits on no text, moves to the other screen when you drag it there, and can have [a fixed home](usage.md#screens). One click on its cross, or "Go away", and it slips into the edge, quiet until you call its name.
+- **It learns.** When it gets stuck, it reads up on the web and carries on. "Explain this paper" goes through the whole PDF with its figures. "Click a bit slower" changes it, "Back" undoes that.
+- **It doesn't talk over your videos.** While one plays, it writes.
+- **Files:** "Write that into a TXT on my desktop" is one step, and it can look in any folder you name.
+- **Add-ons:** Focus, remembering your workspace, and a few rare moments, each with its own switch ([add-ons](usage.md#add-ons)).
+- **Another figure,** Aurora ([more](usage.md#board-and-3d-models)). She turns into what Morph is doing: a line of light while it reads, a frame, the card. When it reads aloud, [the reading bar](usage.md#the-reading-bar) goes along line by line.
+- **If the GPU drops out,** after a driver restart or sleep, the figure, boards and models come back by themselves.
+- **It starts while you talk.** "Open Spotify and then ..." opens it before you have finished (needs an NVIDIA GPU).
+- **Video mode** is made to no longer blink while it takes its own screenshots.
+- **Safer after an update.** If you installed 0.9.0 and updated, your `regeln.toml` stayed the old one, and some checkout buttons ("Complete order") were missing in it. What ships as blocked now always applies. And a click on a card no longer reaches the window below.
+- **A more honest first start.** It says that pictures of your screen go to Anthropic, and has a switch for the early one. It says "Connected" only after Claude has answered. If a settings file is broken, it names the line, and if the Visual C++ runtime is missing, it says that instead of blaming the internet.
+
+## Version 0.9.1
+
+Tried by hand on one Windows 11 PC, where most of it worked.
+
+- **One window for everything.** A click on the icon in the taskbar shows what it is doing, the last tasks with "Again", all settings and the log.
+- **It gets to know you.** At the first start it goes through eight short steps with you, by voice or in its window. "Set yourself up again" repeats it ([first start](installation.md#first-start)).
 - **Give it a name.** "Call yourself Nova" makes that the wake word and the name in everything it says and shows. "Call me Alex" tells it yours, and in German it can say "du" ([names](usage.md#names)).
-- **Everything also works with the mouse.** Move the pointer to the figure, and three drops come out of it: settings (or stop, while it works), typing and the microphone. Drag it anywhere, and it stays there. The card has buttons like "Send" and "No", and boards, notes and speech bubbles get a small cross. Morph can never press these buttons itself ([how that is made sure](safety.md#clicks-on-the-overlay)).
-- **You see whether it listens.** Say its name and the figure listens while you are still talking (needs speech recognition on the GPU). A small crossed-out microphone on it means that only the key works.
-- **"Cards only for important things."** One setting, or "Stop asking" on a card, and it just does what can be undone and concerns nobody else. Its name then counts like the key, a spoken "yes" is enough, and "Just do it, stop asking" means what it says. Text for others, deleting, paying and installing [still ask](safety.md#cards-only-for-important-things). Searching and opening apps never ask.
+- **Everything also works with the mouse.** Point at the figure, and three drops come out: settings (or stop), typing and the microphone. The card has buttons like "Send" and "No", and boards, notes and speech bubbles get a small cross. Morph can never press these buttons itself ([how that is made sure](safety.md#clicks-on-the-overlay)).
+- **You see whether it listens.** Say its name and the figure listens while you talk (needs speech recognition on the GPU).
+- **"Cards only for important things."** One setting, or "Stop asking" on a card, and it just does what can be undone and concerns nobody else. Text for others, deleting, paying and installing [still ask](safety.md#cards-only-for-important-things).
 - **One card for everything.** "Delete the old screenshots and installers from my downloads" collects first and asks once. "Yes, but keep the PDFs" takes them out. It all goes to the Recycle Bin, and "Undo that" brings it back.
-- **"Clean up my desktop"** takes seconds, without a card, and can be undone ([more](usage.md#tidying-up-files)).
+- **"Clean up my desktop"** takes seconds, without a card, and can be undone.
 - **You never have to know the right sentence.** Say it your way. If it still needs your yes, it asks "Shall I?" and shows a button.
 - **"Call Alex on Discord"** finds the person and presses the button by name. "Stop" while it is ringing hangs up.
-- **Fewer cards for addresses.** Well-known sites no longer ask; forms, sign-ins and redirects there still do. An address that only pretends to be such a site, with a backslash in it, used to open without a card. It now waits for your yes.
-- **It says who gets it.** The card and a short spoken line name the person or conversation before anything goes into a chat or mail. What Claude writes on Instagram, X, LinkedIn or in a forum waits for your yes, also where Windows does not name the button.
-- **It finds buttons that are only a symbol.** "Unmute me in Discord" works although the button there is called "Mute", and never mutes you by accident.
-- **"Get off my monitor" and "Move here" mean it.** It stays there until you say something else. Your screens have the right names, also "top" and "bottom", and a task stays on the screen where it began ([screens](usage.md#screens)).
-- **It says why your PC is out of RAM** and offers to close a program. "Shut yourself down" first asks "Just me, or everything?".
-- **"Load the whole folder."** Claude gets all of it and answers without searching, faster and without missing a passage ([your documents](usage.md#your-documents)).
+- **Fewer cards for addresses.** Well-known sites no longer ask; forms, sign-ins and redirects there still do.
+- **It says who gets it.** The card and a short spoken line name the person or conversation before anything goes into a chat or mail.
+- **"Unmute me in Discord"** works although the button there is called "Mute", and never mutes you by accident.
+- **"Get off my monitor" and "Move here" mean it.** It stays there, and a task stays on the screen where it began ([screens](usage.md#screens)).
+- **It says why your PC is out of RAM** and offers to close a program.
+- **"Load the whole folder."** Claude gets all of it and answers without searching ([your documents](usage.md#your-documents)).
 - **It changes only what you asked for in a text file,** and "Undo that" brings back the old text.
-- **3D models run smoothly and fit together,** and it no longer thinks out loud.
-- **Boards sit still,** also when it turns the page: a few fixed sizes, everything big in the middle, never on top of what the drawing points at. Move them with the mouse or say "Make it bigger" or "Use the whole screen" ([more](usage.md#with-the-mouse)).
-- **Practice a conversation.** "Play the interviewer for my interview at ..." or "Quiz me on chapter three": one question at a time, a coding task if the job calls for it, and "Thanks, that's enough" brings short, honest feedback ([more](usage.md#practice-a-conversation)).
+- **Boards sit still,** also when it turns the page. Move them with the mouse or say "Make it bigger" or "Use the whole screen". 3D models run smoothly and fit together.
+- **Practice a conversation.** "Play the interviewer for my interview at ..." or "Quiz me on chapter three": one question at a time, and "Thanks, that's enough" brings short, honest feedback ([more](usage.md#practice-a-conversation)).
 
-## Version 9
+## Version 0.9.0
 
-New in this version has run on one Windows 11 PC so far: the self-check there passed 27 of 28 points. Most of the rest has only passed automated tests. Say "Check yourself" and Morph tests itself on your PC.
+Has run on one Windows 11 PC: the self-check there passed 27 of 28 points. Most of the rest has only passed automated tests.
 
-- **It starts while you are still talking** (with Claude Code). Before you finish your sentence, Claude has the screenshot, the names of the open windows and what came before, and waits for the end. Nothing is clicked, said or shown until then. So a screenshot goes to Claude even if you then only say "Open Spotify". One line turns this off: [`vorausdenken = false`](privacy.md#while-you-speak).
-- **You watch the drawing grow** (with Claude Code). The first shape, the first step of a lesson and each part of a 3D model appear as soon as they are ready, not only when Claude has written everything.
+- **It starts while you are still talking** (with Claude Code). Before you finish your sentence, Claude has the screenshot, the names of the open windows and what came before. Nothing is clicked, said or shown until then. So a screenshot goes to Claude even if you then only say "Open Spotify". [One switch](privacy.md#while-you-speak) turns this off.
+- **You watch the drawing grow** (with Claude Code). The first shape, the first step of a lesson and each part of a 3D model appear as soon as they are ready.
 - **Just say what you want.** You no longer have to know what something is called:
-  - "What do my linear algebra documents say about eigenvalues?" finds the folder by itself. It asks once whether it is the right one, and lets go of it by itself.
+  - "What do my linear algebra documents say about eigenvalues?" finds the folder by itself.
   - "File the invoice as always" runs what you have shown it. If something worked twice, it offers once to remember it.
-  - "Where do I change the resolution?" only shows you the place, "No, you do it" makes it click.
-  - "I'm recording now" and "Don't talk so much" work, too.
-- **It can explain itself.** "Why did you do that?", "What did you just do?" and "What can you do here?" are answered at once, without Claude.
+  - "Where do I change the resolution?" can show you the place, "No, you do it" makes it click.
 - **It reads the whole document,** not only what you can see: "Summarize this document".
 - **"Do that again"** repeats the last task, also changed: "The same, but with Chrome". It never sends or deletes blindly.
-- **It asks less.** What your own sentence says, like "Click Commit changes" or a message you dictate word for word, it shows for a second and then does. Otherwise hold the key and say "yes", and it goes ahead at once. A message that Claude worded waits for you, with the whole text on the card. Deleting and installing still ask.
-- **Fewer cards in a terminal.** Commands that only read, and commands you named yourself, wait for no yes. For a list that Claude puts together there is one card. `git push` and everything that deletes or overwrites still ask.
-- **Approve without the key, if you want that.** "Morph, do it anyway" approves a waiting card while only music or nothing plays on your PC. It is off, and [Safety](safety.md#approving-without-the-key) says what stays risky.
-- **It keeps at long tasks by itself.** "Find the three cheapest flights to Seattle and put them into a table": it notices that this takes longer, says what it is going to do, tries another way when one fails, and looks at the result before it says it is done. "Keep at it" is about what is running or has just ended.
-- **You always see what it is doing.** A short line under the figure says it, and "What are you doing?" is answered at once while the work goes on.
-- **Several steps in one go.** Where Claude already knows the next buttons and fields, in menus, forms or a terminal, it hands over up to twelve steps at once. Morph does them one by one, checks each and stops at the first difference.
-- **It thinks hard only when you ask for it.** "Think more" now counts for what you are working on and then wears off; before, it stayed on for good and made everything slow. "Draw it in more detail" or "Take your time" gives this one task more care. While it thinks harder than usual, the light in the figure is deep blue. If an older version left the level turned up, it goes back to the fastest at the first start, and Morph tells you.
+- **It asks less.** What your own sentence says, like "Click Commit changes" or a message you dictate word for word, it shows for a second and then does. A message that Claude worded waits for you, with the whole text on the card. Deleting and installing still ask.
+- **Fewer cards in a terminal.** Commands that only read, and commands you named yourself, wait for no yes.
+- **Approve without the key, if you want that.** It is off, and [Safety](safety.md#approving-without-the-key) says what stays risky.
+- **It keeps at long tasks by itself.** It notices that something takes longer, says what it is going to do, tries another way when one fails, and looks at the result before it says it is done.
+- **You always see what it is doing.** A short line under the figure says it.
+- **It thinks hard only when you ask for it.** "Think more" now counts for what you are working on and then wears off.
 - **"Why are you so slow?"** It names the real reason from its own measurements. "Compare your models" shows which one is fastest for what on your PC.
-- **3D models hold together.** Roofs sit on houses and pipes reach their parts. "Show me the turbine in more detail" replaces that part with finer ones and leaves the rest alone.
-- **The board waits for your criticism.** "That's wrong" or "Put a generator on it" no longer wipes it. It stays until something else is drawn or you need the window under it.
-- **3D models run.** Say "Let it run": turbines and gears turn, pistons go up and down, and in pipes you see which way it flows. "Faster", "Slower" and "Hold it" work at once. Your PC works out the motion itself, without Claude, and only when you ask for it.
-- **Its drawings are yours.** "Copy the board" and "Paste the model here" put a picture where you need it, without Claude.
-- **Line breaks no longer send.** Text with several lines goes into a chat in one piece, and only a separate Enter sends it.
-- **Video mode works at once**, also in the middle of a task.
-- **Say a whole sentence in the other language** and you get the answer in that language: voice, board and card. After that your setting applies again. By voice this needs an NVIDIA GPU.
+- **3D models hold together and run.** "Show me the turbine in more detail" replaces that part with finer ones. "Let it run": turbines and gears turn, and in pipes you see which way it flows.
+- **The board waits for your criticism.** "That's wrong" or "Put a generator on it" no longer wipes it.
+- **Say a whole sentence in the other language** and you get the answer in that language (by voice this needs an NVIDIA GPU).
 - **"Check yourself".** For about a minute it tests more than 25 things on your PC, without Claude, and writes a report you can read and share.
-- **The swarm works without an API key.** If Morph thinks through Claude Code and there is no key, the helpers use your subscription too, and it says so.
-- **You see which helper works where.** Each swarm window has a frame with its helper's name.
-- **A new look.** Dark is the default. "Make the board light" switches to a light one, and "Use the classic board" brings back the handwriting. Under the board, the sentence starts out pale and gets stronger word by word as it is spoken.
-- **Notes join in.** "Tick off the milk" and "Cross out the second one" work at once, without Claude, and "Do everything on my list" makes it work through a note and tick off what is done.
-- **You see who has the mouse.** While Morph moves it, a thin skin of its liquid lies around the pointer, whether that is an arrow, a hand or a text cursor. Take the mouse, and the skin flows back into the figure. [`zeiger = false`](configuration.md#buehne-the-figure-and-the-board) turns it off.
-- **Two screens.** The board stays on its screen, also when the mouse is on the other one. "Board to the other screen", "Board here" or "Show it on the left" moves it, and "Move Brave to the left screen" moves a window.
-- **It is called Morph everywhere now:** shortcut, taskbar, windows and messages. `uv run morph start` starts it. The installer replaces the old "Dirigent" shortcuts, and the old command still works.
-- **Choose its voice by ear.** "Let me hear other voices" plays a few, then "The second one" is enough. "Speak slower" works, too. It downloads a voice only after your yes ([voices](voices-and-languages.md#voices)).
-- **Opus 5.6.** "Use Opus" now means Opus 5.6 if Morph thinks through Claude Code. In a small test it drew richer 3D models than 5.5. If you had chosen Opus before, it switches once at the first start and tells you. "Use Opus 5.5" goes back.
-- **Everyday moves at once.** "Go to Chrome", "Scroll down", "New tab", "Louder", "Pause the music" and "What time is it?" work without Claude, so they are instant and cost nothing.
-- **If you lose sight of it,** say "I can't see you": it comes to the middle of the screen with the mouse, and if you say it again, its display starts afresh.
-- **Sturdier start.** Only one Morph runs at a time. A full disk or a line you wrote by hand no longer damages your `einstellungen.toml`. If the tray app is gone, Morph quits too instead of listening on unseen.
+- **A new look.** Dark is the default. "Make the board light" switches to a light one, and "Use the classic board" brings back the handwriting.
+- **You see who has the mouse.** While Morph moves it, a thin skin of its liquid lies around the pointer.
+- **Two screens.** "Board to the other screen", "Board here" or "Show it on the left" moves the board, and "Move Brave to the left screen" moves a window.
+- **It is called Morph everywhere now.**
+- **Opus 5.6.** "Use Opus" now means Opus 5.6 if Morph thinks through Claude Code. "Use Opus 5.5" goes back.
 
 ## Version 8
 

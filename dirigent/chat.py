@@ -375,7 +375,8 @@ class Chat:
             return
         teil = kurz(text, VORLESEN_MAX)
         self.d.blase(f"{wer} {teil}")
-        self.d.mund.sage(self._leise(f"{wer} {teil}") + (" " + T("chat.mehr") if teil.endswith("…") else ""))
+        with self.d.als("ergebnis"):
+            self.d.mund.sage(self._leise(f"{wer} {teil}") + (" " + T("chat.mehr") if teil.endswith("…") else ""))
 
     def _leise(self, text: str) -> str:
         """Titel und Antworten sind fremder Text: beim Vorlesen ohne Weckwort."""

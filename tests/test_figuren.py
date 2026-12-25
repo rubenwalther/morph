@@ -56,23 +56,23 @@ def test_fable_leuchtet_golden_lokal_nie():
 
 def test_der_haken_kommt_nur_nach_einem_langen_auftrag_der_gelang():
     quelle = Path(haupt.__file__).read_text(encoding="utf-8")
-    assert 'if e.art == "fertig" and (e.sekunden >= GESCHAFFT_AB_S or nur_ok(e.text)):' in quelle and quelle.count('{"art": "geschafft"}') == 1
+    assert 'if e.art == "fertig" and (e.sekunden >= GESCHAFFT_AB_S or nur_ok(e.text)) and (self.werkzeuge.etwas_getan or not e.runden):' in quelle and quelle.count('{"art": "geschafft"}') == 2  # der zweite: nach einem Reflex, zu dem er nichts sagt
     assert haupt.GESCHAFFT_AB_S >= 10 and "sekunden" in Ergebnis.__dataclass_fields__
 
 
 def test_die_buehne_bringt_ihn_mit_und_laedt_nichts_nach():
     seite = buehne.seite()
-    assert "/*FIGUREN" not in seite and "/*MORPH*/" not in seite and "customElements.define('dirigent-morph'" in seite and "#figur.fluessig" in seite
-    assert seite.index("DirigentBlob.umriss") < seite.index("const UMRISS =") < seite.index("const morph =")  # er formt sich aus den bekannten Umrissen
+    assert "/*FIGUREN" not in seite and "/*MORPH*/" not in seite and "/*AURORA" not in seite and "customElements.define('dirigent-morph'" in seite and "customElements.define('dirigent-aurora'" in seite and "#figur.fluessig" in seite
+    assert seite.index("DirigentBlob.umriss") < seite.index("const UMRISS =") < seite.index("morph = baue('morph')")  # er formt sich aus den bekannten Umrissen
     assert "http" not in JS + CSS + MORPH and "fetch(" not in MORPH and "eval(" not in MORPH
 
 
 def test_der_fluessige_koerper_ersetzt_nur_den_tropfen_nicht_die_schilder():
-    """Bis v7 verschwanden mit ihm auch die Runde im Persistent-Modus (#anlauf) und das Zeichen für einen verbundenen Chat."""
+    """Bis v7 verschwanden mit ihm auch die Runde im Persistent-Modus (#anlauf) und das Zeichen für einen verbundenen Chat. Auch der Punkt beim freien Reden (#merkt) bleibt."""
     regel = next(z for z in CSS.splitlines() if "display:none" in z)
-    assert regel == "#figur.fluessig>:not(dirigent-morph,#anlauf,#chatzeichen){display:none!important}"
+    assert regel == "#figur.fluessig>:not(dirigent-morph,dirigent-aurora,#anlauf,#chatzeichen,#merkt){display:none!important}"
     html = (WEB / "buehne.html").read_text(encoding="utf-8")
-    assert 'id="anlauf"' in html and 'id="chatzeichen"' in html and "#figur.fluessig>:is(#anlauf,#chatzeichen){z-index:" in CSS
+    assert 'id="anlauf"' in html and 'id="chatzeichen"' in html and "#figur.fluessig>:is(#anlauf,#chatzeichen,#merkt){z-index:" in CSS
 
 
 def test_schlafen_heisst_kein_stoppschild():
@@ -104,17 +104,17 @@ def test_jede_geste_hat_ihre_bahn_und_endet_von_selbst():
 def test_in_ruhe_rechnet_nichts():
     assert "setInterval" not in JS + MORPH and "if (!weiter || document.hidden) return;" in MORPH
     assert "return this.fliesst && !r ? 'ruhig' : '';" in MORPH  # nur der Persistent-Modus zieht weiter Farbe, mit weniger Bildern
-    assert "prefers-reduced-motion" in MORPH and "morph.ruhig = ruhig" in JS and MORPH.count("if (this.ruhig) return;") >= 3
+    assert "prefers-reduced-motion" in MORPH and "e.ruhig = ruhig" in JS and MORPH.count("if (this.ruhig) return;") >= 3
 
 
 def test_ohne_grafikkarte_bleibt_der_gezeichnete_tropfen():
-    assert "if (morph.geht)" in JS and "Object.assign(tu, { aussehen: () => {}, geschafft: () => {}, denkt: () => {} })" in JS  # die Nachrichten sind trotzdem bekannt
-    assert "webglcontextlost" in MORPH and re.search(r"addEventListener\('weg', .*leib = blob", JS) and "let leib = blob" in STAGE
+    """Wie er danach wiederkommt, steht in test_grafik_seite.py."""
+    assert "webglcontextlost" in MORPH and re.search(r"addEventListener\('weg', .*?leib = blob", JS, re.S) and "let leib = blob" in STAGE
 
 
 def test_beim_zeichnen_sitzt_die_spitze_auf_der_tinte():
     spitze, klein = re.search(r"SPITZE = \[(-?\d+), (-?\d+)\], KLEIN = ([\d.]+)", STAGE).groups()[:2], float(re.search(r"KLEIN = ([\d.]+)", STAGE)[1])
-    assert int(spitze[0]) < 0 < int(spitze[1]) and float(re.search(r"#figur\.klein dirigent-morph\{scale:([\d.]+)\}", CSS)[1]) == klein
+    assert int(spitze[0]) < 0 < int(spitze[1]) and float(re.search(r"#figur\.klein :is\(dirigent-morph,dirigent-aurora\)\{scale:([\d.]+)\}", CSS)[1]) == klein
     assert "loslassen();" in (WEB / "tafel.js").read_text(encoding="utf-8")  # wer nicht mehr zeichnet, zieht sie wieder ein
 
 

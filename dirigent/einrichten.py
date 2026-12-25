@@ -94,6 +94,12 @@ def claude_antwortet(befehl: list[str]) -> bool:
         return False
 
 
+def abgemeldet(werte, satz: str) -> bool:
+    """Scheiterte ein Auftrag daran, dass Claude Code nicht angemeldet ist? satz: womit er endete (abo.py, deutsch). Nur so erfährt es das Programm: Anmeldedaten liest es nie, und "claude --version"
+    geht auch abgemeldet. Das zweite Konto zählt nicht: Sich im Terminal anzumelden gälte dem ersten."""
+    return satz.startswith("Claude Code ist ") and "nicht angemeldet" in satz and _gehirn(werte).get("konto", "privat") != konfigmodul.ZWEITKONTO
+
+
 def ollama_stand(modell: str, url: str = "http://127.0.0.1:11434") -> str:
     """"" (Ollama läuft und hat das Modell), "modell" (läuft, das Modell fehlt) oder "aus" (antwortet nicht). Nur auf diesem PC."""
     import urllib.request
@@ -255,7 +261,7 @@ def ablauf(ui, grund: str | None, setzen=tresor_setzen, claude=None, merken=weg_
     if claude is None:
         from .abo import finde_claude as claude
     for _ in range(5):
-        wahl = ui.waehle(T("kon.ein.frage"), [T("kon.ein.1"), T("kon.ein.2") + (T("kon.ein.2_da") if claude() else ""), T("kon.ein.3")])
+        wahl = ui.waehle(f"{T('kon.ein.frage')}\n{T('kon.ein.bilder')}", [T("kon.ein.1"), T("kon.ein.2") + (T("kon.ein.2_da") if claude() else ""), T("kon.ein.3")])
         weg = WAHL.get(wahl or "")
         if weg is None:
             break

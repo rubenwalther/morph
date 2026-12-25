@@ -14,8 +14,10 @@ import json
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
-from . import einstellungen
+from . import einstellungen, fensterfarbe
+from .fensterfarbe import rahmen
 from .konfig import ZWEITKONTO
 from .texte import T
 
@@ -23,24 +25,28 @@ SEITE = Path(__file__).resolve().parent / "web" / "app" / "app.html"
 MELDET = "APP:"  # damit beginnt die Konsolenzeile einer Nachricht (web/app/teile.js)
 ZEILEN_MAX, BUENDEL_MS = 5000, 120  # so viele Zeilen hebt er auf; so lange sammelt er neue, bevor die Seite sie bekommt
 LADEN_S, RUHE_MIN = 25.0, 10  # so lange darf die Seite brauchen, bis sie sich meldet; so viele Minuten bleibt sie geladen, wenn das Fenster zu ist
-SEITEN = ("start", "zuletzt", "einstellungen", "protokoll", "einrichten")
-GROESSE = {"einstellungen": (940, 700), "protokoll": (940, 700), "einrichten": (880, 580), "mindestens": (380, 400)}  # sonst START, mal die Schriftgrösse
+SEITEN = ("start", "zuletzt", "einstellungen", "protokoll", "einrichten", "reflexe")
+VON_ANFANG = {"ton": "buehne.aussehen", "schrift": "buehne.schrift", "sprache": "sprache", "anrede": "anrede", "name": "name"}  # steht schon in der Adresse der Seite (web/app/anfang.js, app.js), damit ihr erstes Bild stimmt
+GROESSE = {"einstellungen": (940, 700), "protokoll": (940, 700), "reflexe": (940, 700), "einrichten": (880, 580), "mindestens": (380, 400)}  # sonst START, mal die Schriftgrösse
 START = (520, 580)
 
 # So nennt die Seite, was bei uns anders heisst. Die Stimme hängt an der Sprache (zu_kern)
 KENNUNG = {"name": "ohr.name", "nutzer": "nutzer.name", "anrede": "nutzer.anrede", "sprache": "ohr.sprache"}
-GLEICH = ("mund.an", "mund.tempo", einstellungen.HOERT, "ohr.mikrofon", "ohr.woerter", "ohr.zweisprachig", "tasten.sprechen", "buehne.aussehen", "buehne.schrift", "buehne.figur", "buehne.zeiger", "buehne.videomodus",
+GLEICH = ("mund.redet", "mund.nicht_hineinreden", "mund.tempo", einstellungen.HOERT, "ohr.frei_handeln", "ohr.mikrofon", "ohr.woerter", "ohr.zweisprachig", "tasten.sprechen", "buehne.aussehen", "buehne.schrift", "buehne.figur", "buehne.skin", "aurora.bewegung", "aurora.look", "aurora.plopp", "buehne.klein", "buehne.stammplatz", "buehne.zeiger", "buehne.videomodus",
           "buehne.video_stumm", "buehne.video_untertitel", "freigabe.karten", "freigabe.countdown_s", "freigabe.countdown_nur_mit_taste", "freigabe.ja_ohne_taste", "freigabe.einstellungen_nur_mit_taste", "pfoertner.zahlwoerter",
-          "gehirn.weg", "gehirn.modell", "gehirn.gruendlichkeit", "gehirn.konto", "kosten.je_auftrag", "kosten.je_tag", "kosten.je_monat", "augen.bildschirm", "dauer.immer", "schwarm.max_helfer", "verbinden.an")
+          "gehirn.weg", "gehirn.modell", "gehirn.gruendlichkeit", "gehirn.vorausdenken", "gehirn.konto", "kosten.je_auftrag", "kosten.je_tag", "kosten.je_monat", "augen.bildschirm", "dauer.immer", "schwarm.max_helfer", "verbinden.an", "versuche.zuschauen", "versuche.ohne_blinzeln", "versuche.austausch", "versuche.frueh", "versuche.zeigen", "versuche.datei_schreiben",
+          "mund.lautstaerke", "buehne.rahmen", "hand.klickpause_s", "lernen.nachlesen", "lernen.papier", "lernen.umstellen", "buehne.tafel_ordnet", "addons.an", "versuche.reflexe", "versuche.von_selbst", "versuche.erklaeren", "versuche.vorschlagen")
 STIMME, AUTOSTART = "mund.stimme", "app.autostart"  # AUTOSTART ist keine Einstellung, sondern eine Verknüpfung von Windows
 ZEIGT = (*KENNUNG, *GLEICH, STIMME, AUTOSTART)  # mehr stellt man in diesem Fenster nicht um
 
 _TEXT, _WORT = 4000, 200  # so lang darf ein Auftrag sein, und jeder andere Text
 DARF = {"bereit": {}, "seite": {"seite": SEITEN, "rubrik": str}, "setze": {"id": ZEIGT, "wert": (str, bool, int, float)}, "schritt": {"von": str, "nach": str}, "fenster": {"was": ("ziehen", "klein", "gross", "zu")}}
-TU = {"auftrag": {"text": str}, "anhalten": {}, "mikrofon": {"auf": ("name", "taste", "immer", "aus")}, "nochmal": {"nr": int}, "einschalten": {}, "neustart": {}, "anhoeren": {"stimme": str}, "stimme_laden": {"stimme": str},
-      "pegel": {"an": bool}, "taste_waehlen": {"an": bool}, "rufprobe": {"an": bool}, "stopp_uebung": {"an": bool}, "verbinden": {"weg": ("abo", "api", "lokal")}, "pruefen": {}, "bericht": {}, "protokoll_ordner": {},
-      "kopieren": {"nur": ("alles", "fehler")}, "einrichten": {"tat": str, "wert": str, "feld": str, "gang": int}}  # einrichten: jeder Klick im ersten Start (kennenlernen.aus_app)
-HIER = frozenset({"einschalten", "neustart", "verbinden", "bericht", "protokoll_ordner", "kopieren"})  # erledigt die App selbst, auch wenn er nicht läuft
+TU = {"auftrag": {"text": str}, "anhalten": {}, "mikrofon": {"auf": (*einstellungen.HOERT_WERTE, "aus")}, "nochmal": {"nr": int}, "einschalten": {}, "neustart": {}, "anhoeren": {"stimme": str}, "stimme_laden": {"stimme": str},
+      "pegel": {"an": bool}, "taste_waehlen": {"an": bool}, "rufprobe": {"an": bool}, "stopp_uebung": {"an": bool}, "verbinden": {"weg": ("abo", "api", "lokal")}, "pruefen": {}, "bericht": {}, "protokoll_ordner": {}, "datei": {},
+      "kopieren": {"nur": ("alles", "fehler")}, "wunsch_weg": {"text": str}, "einrichten": {"tat": str, "wert": str, "feld": str, "gang": int},
+      "addon": {"id": str, "tat": ("an", "aus", "ansehen", "stopp", "regler"), "regler": str, "wert": int},
+      "reflex": {"tat": ("ausprobieren", "vergessen", "zurueck", "umbenennen", "ueben", "reparieren"), "id": str, "neu": str}}  # addon: ein Klick unter "Add-ons" (addons.Addons.aus_app); einrichten: jeder Klick im ersten Start (kennenlernen.aus_app)
+HIER = frozenset({"einschalten", "neustart", "verbinden", "bericht", "protokoll_ordner", "datei", "kopieren"})  # erledigt die App selbst, auch wenn er nicht läuft
 NACH_AUSSEN = frozenset({"setze", "tu", "schritt"})  # von einem Programm eingespielt gilt das nicht, solange er arbeitet: Vielleicht klickt er selbst
 
 
@@ -72,7 +78,7 @@ def lies(zeile) -> tuple[dict | None, str]:
         return None, "".join(z for z in name if z.isprintable())[:40]
     aus = {"art": art} | ({"was": d["was"]} if art == "tu" else {})
     for feld, form in felder.items():
-        wert = d.get(feld, "" if feld in ("rubrik", "nach", "von") else None)
+        wert = d.get(feld, "" if feld in ("rubrik", "nach", "von", "neu") else None)
         if feld == "text" and isinstance(wert, str):
             wert = wert[:_TEXT]
         elif not _passt(wert, form):
@@ -116,6 +122,21 @@ def konto_wahl(liste) -> list:
     return [{**x, "wert": "second" if x.get("wert") == ZWEITKONTO else x.get("wert")} for x in liste if isinstance(x, dict)]
 
 
+def addons_liste(werte: dict) -> list[dict]:
+    """Was unter "Add-ons" steht, frisch von der Platte: Ein neuer Ordner ist beim nächsten Öffnen da. Sind sie ausgeschaltet, wird nichts davon geladen."""
+    from .konfig import addons_an, datenordner, skin
+    if not addons_an(werte):
+        return []
+    from . import addons
+    return addons.fuer_seite(addons.Stand(datenordner() / "addons.json"), wer=skin(werte)["wer"])
+
+
+def darf_laden(pfad: Path, web: Path) -> bool:
+    """Was die Seite von der Platte laden darf: alles unter web/, und von einem Add-on nur sein Bild, nie seinen Code."""
+    p, bilder = pfad.resolve(), web.parent / "addons"
+    return p.is_relative_to(web) or p.name == "vorschau.png" and p.parent.parent == bilder
+
+
 class Vermittler:
     """Zwischen der Seite und dem Hauptprogramm. Ruft nur, was hereinkommt:
     kern(art, daten) -> bool: eine Nachricht ans Hauptprogramm, False, wenn es nicht läuft. hier(was, nachricht): was die App selbst tut (HIER, "autostart", "klein", "gross", "zu").
@@ -124,6 +145,8 @@ class Vermittler:
     def __init__(self, kern, hier, datei, spaeter, rufname=lambda: "", uhr=time.monotonic):
         self.kern, self.hier, self.datei, self.spaeter, self.rufname, self.uhr = kern, hier, datei, spaeter, rufname, uhr
         self.js = None  # vom Fenster: nimmt eine Nachricht für die Seite (ein Dict)
+        self.faerbe = lambda ton: None  # vom Fenster: Jede Ebene bekommt den Grund dieses Tons (fensterfarbe.py)
+        self.soll = lambda: None  # vom Fenster: wie gross es für jede Seite würde, {Seite: [Breite, Höhe]}; None: Es bleibt, wie es ist
         self.bereit = False  # hat sich die Seite gemeldet? Vorher ginge jede Nachricht verloren
         self.zeilen: collections.deque = collections.deque(maxlen=ZEILEN_MAX)
         self._neu: list[dict] = []
@@ -131,22 +154,47 @@ class Vermittler:
         self.arbeitet = False  # läuft ein Auftrag, oder ist eine Karte offen?
         self.werte: dict = {}  # was die Seite über die Einstellungen weiss, in ihrer Schreibweise
         self.dazu: dict = {}  # wahl, gesperrt, neustart, schirme
-        self.zuletzt, self.kosten = {"eintraege": []}, {}
+        self.zuletzt, self.kosten, self.wuensche, self.reflexe = {"eintraege": []}, {}, {"eintraege": []}, {"an": False, "liste": []}
         self.offen: collections.Counter = collections.Counter()  # je Kennung: so viele Antworten schuldet er der Seite noch
         self.autostart: bool | None = None
         self.einrichten: list[dict] = []
         self.richtet_ein, self._nochmals = False, ("", None)
-        self.seite, self._ziel = "start", None  # wo sie gerade ist; wo sie hinsoll, sobald sie da ist
+        self.laeuft = ""  # welches Add-on gerade vorgeführt wird
+        self.seite, self.rubrik, self._ziel = "start", "", None  # wo sie gerade ist; wo sie hinsoll, sobald sie da ist
         self._verworfen = 0
 
     # -- zur Seite --------------------------------------------------------------------------------------------------------------------------------------------
     def an_seite(self, art: str, **felder) -> None:
+        if (ton := (felder.get("werte") or {}).get("buehne.aussehen")) is not None:
+            self.faerbe(fensterfarbe.ton(ton))
+        elif art == "abgelehnt" and felder.get("id") == "buehne.aussehen":
+            self.faerbe(self.ton)
         if self.bereit and self.js is not None:
             self.js({"art": art, **felder})
 
     @property
     def sprache(self) -> str:
         return "en" if self.werte.get("sprache") == "en" else "de"
+
+    def gilt(self, id_: str):
+        """Was für diese Kennung der Seite gilt; weiss sie es noch nicht, was in der Datei steht."""
+        if id_ not in self.werte:
+            return zur_seite(einstellungen.jetzt(self.datei()), self.rufname()).get(id_)
+        return self.werte[id_]
+
+    @property
+    def ton(self) -> str:
+        return fensterfarbe.ton(self.gilt("buehne.aussehen"))
+
+    def beginn(self) -> tuple[str, str]:
+        """Auf welcher Seite sie beginnt, wenn sie jetzt lädt."""
+        return ("einrichten", "") if self.richtet_ein else self._ziel or ("start", "")
+
+    def adresse(self) -> str:
+        """Was in der Adresse der Seite steht: Ton, Schriftgrösse, Sprache, Anrede und Name, und wo sie beginnt. Sonst stünde sie zuerst dunkel, deutsch und auf der Startseite da.
+        Alles in der Frage, nichts im Anker: Unterschiede sich nur der, lüde der Browser sie nicht neu."""
+        alle = zur_seite(einstellungen.jetzt(self.datei()), self.rufname()) | self.werte
+        return urlencode({kurz: alle[id_] for kurz, id_ in VON_ANFANG.items() if alle.get(id_)} | {"seite": "/".join(filter(None, self.beginn()))})
 
     def zeige(self, seite: str, rubrik: str = "") -> None:
         """Dorthin blättern, gleich oder sobald sie geladen ist."""
@@ -160,16 +208,22 @@ class Vermittler:
         if not self.kern("stand", {}) or not self.werte:  # bis er antwortet, gilt, was in der Datei steht: Sprache und Aussehen stimmen dann gleich
             self.werte.update(zur_seite(einstellungen.jetzt(self.datei()), self.rufname()))
         self.an_seite("fenster", leiste="system")
+        self.an_seite("masse", soll=self.soll())
+        self.addons_neu()
         self.an_seite("einstellungen", ganz=True, werte=self.werte, **self.dazu)
         self.an_seite("zuletzt", **self.zuletzt)
         self.an_seite("kosten", **self.kosten)
+        self.an_seite("wuensche", **self.wuensche)
+        self.an_seite("reflexe", **self.reflexe)
         self.an_seite("protokoll", zeilen=list(self.zeilen))
         self.an_seite("lage", **self.lage)
         if self.richtet_ein:
             for n in self.einrichten:
                 self._reiche(n)
         elif self._ziel is not None:
-            self.zeige(*self._ziel)
+            ziel, self._ziel = self._ziel, None
+            if ziel != (self.seite, self.rubrik):  # meist hat sie schon dort begonnen (adresse)
+                self.zeige(*ziel)
 
     def zeile(self, text: str, klasse: str = "normal") -> None:
         """Eine Zeile fürs Protokoll. Neue gehen gebündelt an die Seite: Der Selbsttest schreibt achtzig auf einmal."""
@@ -210,6 +264,38 @@ class Vermittler:
         else:
             self.werte[id_] = wert
             self.an_seite("einstellungen", werte={id_: wert})
+            if id_ in ("addons.an", "buehne.skin"):  # manche gibt es nur für eine Figur
+                self.addons_neu()
+
+    def addons_neu(self) -> None:
+        try:
+            liste = addons_liste(self.datei())
+        except Exception as e:  # noqa: BLE001  ein kaputter Ordner hält das Fenster nicht auf
+            liste = []
+            self.zeile(f"  ! Add-ons: {type(e).__name__}", "fehler")
+        self.an_seite("addons", liste=liste, laeuft=self.laeuft)
+
+    def _vorfuehrung(self, daten: dict) -> None:
+        """Ein Add-on wird vorgeführt, oder es ist vorbei: Das Fenster macht solange Platz und kommt von selbst wieder (app.py)."""
+        war, self.laeuft = self.laeuft, str(daten.get("laeuft") or "")[:40]
+        if war != self.laeuft:
+            s = daten.get("schirm")
+            self.hier("vorfuehrung", {"id": self.laeuft, "schirm": s if isinstance(s, list) and len(s) == 2 else None})
+
+    def _addon(self, n: dict) -> None:
+        """Ein Klick unter "Add-ons". Läuft er nicht, steht die Änderung nur in der Datei; "Ansehen" braucht ihn."""
+        if self.kern("tu", {k: w for k, w in n.items() if k != "art"}):
+            return
+        from . import addons
+        from .konfig import datenordner
+        stand, a = addons.Stand(datenordner() / "addons.json"), next((a for a in addons.alle()[0] if a.id == n["id"]), None)
+        if a is None or n["tat"] in ("ansehen", "stopp"):
+            self.an_seite("meldung", text=T("kon.app.nein.aus"), rot=True)
+        elif n["tat"] in ("an", "aus"):
+            stand.schalte(a, n["tat"] == "an")
+        elif any(r.id == n["regler"] and 0 <= n["wert"] < len(r.werte) for r in a.regler):
+            stand.stelle(a, n["regler"], n["wert"])
+        self.addons_neu()
 
     def autostart_ist(self, an: bool | None, grund: str = "") -> None:
         """Von der App: Startet er mit Windows? Auch als Antwort auf den Schalter. None: Windows sagt es nicht."""
@@ -239,11 +325,20 @@ class Vermittler:
         elif art == "zuletzt":
             self.zuletzt = {"eintraege": list(daten.get("eintraege") or [])}
             self.an_seite("zuletzt", **self.zuletzt)
+        elif art == "wuensche":  # was er noch nicht kann (umstellen.Wuensche)
+            self.wuensche = {"eintraege": list(daten.get("eintraege") or [])}
+            self.an_seite("wuensche", **self.wuensche)
         elif art == "kosten":
             self.kosten = {n: daten.get(n, 0) for n in ("heute", "monat")}
             self.an_seite("kosten", **self.kosten)
+        elif art == "reflexe":
+            self.reflexe = {"an": daten.get("an") is True, "liste": [x for x in daten.get("liste") or [] if isinstance(x, dict)]}
+            self.an_seite("reflexe", **self.reflexe)
         elif art in ("pegel", "taste", "gerufen", "stimme_spielt", "meldung"):
             self.an_seite(art, **{n: w for n, w in daten.items() if n in ("wert", "id", "gedrueckt", "gehoert", "stimme", "text", "rot")})
+        elif art == "addons":
+            self._vorfuehrung(daten)
+            self.addons_neu()
         elif art == "einrichten":
             return self._erster_start(daten)
         return False
@@ -290,9 +385,10 @@ class Vermittler:
         if self.bereit:
             self.kern("stand", {})
 
-    def kern_weg(self, grund: str = "", zustand: str = "aus") -> None:
-        """Er ist aus, gewollt oder nicht. Was noch offen ist, bekommt jetzt seine Antwort, und die Aufträge von eben sind weg. zustand "fehler": Er läuft, versteht uns aber nicht."""
-        self.lage, self.arbeitet = {"zustand": zustand} | ({"grund": grund} if grund else {}), False
+    def kern_weg(self, grund: str = "", zustand: str = "aus", datei: str = "") -> None:
+        """Er ist aus, gewollt oder nicht. Was noch offen ist, bekommt jetzt seine Antwort, und die Aufträge von eben sind weg. zustand "fehler": Er läuft, versteht uns aber nicht.
+        datei: Er startet nicht, weil sie sich nicht lesen lässt; daneben steht ein Knopf, der sie öffnet."""
+        self.lage, self.arbeitet = {"zustand": zustand} | ({"grund": grund} if grund else {}) | ({"datei": datei} if datei else {}), False
         self.zuletzt, self.dazu, self.richtet_ein, self.einrichten = {"eintraege": []}, {}, False, []
         for id_ in [i for i, n in self.offen.items() if n and i != AUTOSTART]:
             while self.offen[id_]:
@@ -323,14 +419,18 @@ class Vermittler:
         elif art == "bereit":
             self._alles()
         elif art == "seite":
-            self.seite = n["seite"]
+            self.seite, self.rubrik = n["seite"], n["rubrik"]
             self.hier("seite", n)
             if n["seite"] == "einstellungen" and not n["rubrik"]:
                 self.kern("stand", {})  # Stimmen und Mikrofone kommen und gehen
+            if n["seite"] == "einstellungen":
+                self.addons_neu()
         elif art == "fenster":
             self.hier(n["was"], n)
         elif art == "setze":
             self._setze(n["id"], n["wert"])
+        elif art == "tu" and n["was"] == "addon":
+            self._addon(n)
         elif art == "tu" and n["was"] in HIER:
             self.hier(n["was"], n)
         elif not self.kern(art, {k: w for k, w in n.items() if k != "art"}) and not (art == "tu" and n.get("an") is False):
@@ -347,6 +447,8 @@ class Vermittler:
 
     def _setze(self, id_: str, wert) -> None:
         self.offen[id_] += 1
+        if id_ == "buehne.aussehen":  # die Seite ist schon umgestellt: Fenster und Rahmen gleich mit
+            self.faerbe(fensterfarbe.ton(wert))
         if id_ == AUTOSTART:
             if isinstance(wert, bool):
                 self.hier("autostart", {"an": wert})  # antwortet mit autostart_ist
@@ -376,8 +478,8 @@ def masse(seite: str, schrift: float, platz: tuple[int, int]) -> tuple[int, int]
 # -- Das Fenster (nur mit PySide6) ----------------------------------------------------------------------------------------------------------------------------------
 def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, zu=lambda: None):
     """titel() -> str: jedes Mal frisch, denn er kann seinen Namen wechseln. kaputt(grund): Die Seite lädt nicht oder stürzt zweimal ab. zu(): Der Nutzer hat es geschlossen."""
-    from PySide6.QtCore import QCoreApplication, Qt, QTimer, QUrl
-    from PySide6.QtGui import QColor, QCursor, QGuiApplication
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer, QUrl
+    from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPalette
     from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor
     from PySide6.QtWebEngineWidgets import QWebEngineView
     from PySide6.QtWidgets import QVBoxLayout, QWidget
@@ -387,7 +489,7 @@ def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, 
         """Nichts geht ins Netz, was auch immer in der Seite steht."""
         def interceptRequest(self, info):  # noqa: N802 (Qt-Name)
             ziel = info.requestUrl()
-            if ziel.scheme() != "data" and not (ziel.isLocalFile() and Path(ziel.toLocalFile()).resolve().is_relative_to(ordner)):
+            if ziel.scheme() != "data" and not (ziel.isLocalFile() and darf_laden(Path(ziel.toLocalFile()), ordner)):
                 info.block(True)
 
     class Seite(QWebEnginePage):
@@ -407,13 +509,15 @@ def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, 
             super().__init__()
             self.fremd, self._abgestuerzt, self._fertig = False, -1e9, False
             self.endet = False  # die App geht zu: Jetzt schliesst Qt das Fenster, nicht der Nutzer
-            self._eigen: dict[str, tuple[int, int]] = {}  # je Seite, wie gross er sie gezogen hat
-            self._dort = ""
+            self._eigen: dict[tuple[int, int], tuple[int, int]] = {}  # wie gross er es gezogen hat, je Grösse, die es sonst hätte: Start und Zuletzt teilen sich eine, Einstellungen und Protokoll auch
+            self._hwnd = 0
+            self._stand_da = False  # war es schon einmal zu sehen? Vorher hat es keinen Ort, den sucht Windows aus
+            self._dort, self._soll, self._spaeter = "", (0, 0), False  # _spaeter: Die Seite wechselte, als es den Bildschirm füllte oder angedockt war. Ihre Grösse bekommt es danach
             self.setWindowTitle(titel())
             if symbol is not None:
                 self.setWindowIcon(symbol)
-            self.setObjectName("app")
-            self.setStyleSheet("#app{background:#1f1f1f}")  # nur das Fenster selbst: Die Dialoge davor erben es sonst, und ihre Schrift stünde schwarz auf schwarz
+            self.rahmen = rahmen()
+            self.umschlaege = fensterfarbe.Umschlaege(lambda was, zahlen: vermittler.kern("umschlag", {"was": was, **zahlen}), self._schirm)
             # Ein Profil ohne Namen schreibt nichts auf die Platte: keine Cookies, kein Verlauf
             self.profil = QWebEngineProfile(QCoreApplication.instance())  # es muss die Seite überleben, sonst klagt Qt beim Beenden
             self.waechter = NurHier(self)
@@ -421,7 +525,7 @@ def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, 
             self.bild = QWebEngineView(self)
             self.bild.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
             self.blatt = Seite(self.profil, self.bild)
-            self.blatt.setBackgroundColor(QColor("#1f1f1f"))  # bis die Seite da ist
+            self.faerbe(vermittler.ton)
             self.bild.setPage(self.blatt)
             for name, an in (("LocalContentCanAccessRemoteUrls", False), ("JavascriptCanOpenWindows", False), ("PluginsEnabled", False), ("PdfViewerEnabled", False)):
                 if (was := getattr(QWebEngineSettings.WebAttribute, name, None)) is not None:
@@ -431,13 +535,34 @@ def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, 
             lage.setContentsMargins(0, 0, 0, 0)
             lage.addWidget(self.bild)
             vermittler.js = lambda n: self.blatt.runJavaScript(f"window.nachricht({json.dumps(n)})")
+            vermittler.faerbe, vermittler.soll = self.faerbe, self.soll
             self.uhr = QTimer(self, singleShot=True, interval=round(LADEN_S * 1000))
             self.uhr.timeout.connect(lambda: vermittler.bereit or self._geht_nicht(T("kon.app.seite_stumm")))
             self.ruhe = QTimer(self, singleShot=True, interval=RUHE_MIN * 60_000)  # lange zu: Die Seite gibt ihren Speicher frei (rund 150 MB) und lädt beim nächsten Mal neu
             self.ruhe.timeout.connect(self._schlafe)
-            self._soll = (0, 0)
             self._lade()
-            self.masse("start")
+
+        def faerbe(self, ton: str):
+            """Alle Ebenen auf einmal (fensterfarbe.py). Die Palette erben nur die Teile dieses Fensters, nie die Dialoge davor; nach ihr richtet auch Qt den Rahmen."""
+            self.ton, p = ton, QPalette(self.palette())
+            p.setColor(QPalette.ColorRole.Window, QColor(fensterfarbe.GRUND[ton]))
+            p.setColor(QPalette.ColorRole.WindowText, QColor(fensterfarbe.TINTE[ton]))
+            self.setPalette(p)
+            self.blatt.setBackgroundColor(QColor(fensterfarbe.GRUND[ton]))  # auch die Löschfarbe seiner Zeichenfläche
+            if self.isVisible():
+                self._rahmen()
+
+        def _rahmen(self):
+            """Was Windows gehört. Vor dem ersten Zeigen, nach jedem Wechsel des Tons, und wenn Windows selbst hell oder dunkel wird: Dann stellt Qt den Rahmen um."""
+            if self.rahmen is not None:
+                try:
+                    self.rahmen.stelle(int(self.winId()), self.ton)
+                except (OSError, AttributeError):
+                    pass
+
+        def _schirm(self):
+            f = self.screen().availableGeometry()
+            return f.x(), f.y()
 
         def _schlafe(self):
             if not self.isVisible() and vermittler.bereit:
@@ -453,7 +578,11 @@ def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, 
         def _lade(self):
             vermittler.bereit = False
             self.uhr.start()
-            self.bild.load(QUrl.fromLocalFile(str(SEITE)))
+            ziel = QUrl.fromLocalFile(str(SEITE))
+            ziel.setQuery(vermittler.adresse())
+            self.faerbe(vermittler.ton)
+            self.bild.load(ziel)
+            self.masse(vermittler.beginn()[0])  # auch nach dem Schlaf und nach einem Absturz: Sonst stünde sie zuerst im Fenster der Seite, auf der er es schloss
 
         def _geht_nicht(self, grund: str):
             if not self._fertig:
@@ -470,19 +599,47 @@ def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, 
             self._abgestuerzt = time.monotonic()
             QTimer.singleShot(300, self._lade)
 
+        def _fest(self) -> bool:
+            """Füllt es den Bildschirm, oder hat er es angedockt? Dann bleibt seine Grösse, auf welcher Seite es auch ist."""
+            return self.isMaximized() or self.rahmen is not None and (self.isVisible() or self._stand_da) and self.rahmen.angedockt(int(self.winId()))
+
+        def _frei(self) -> tuple[float, tuple[int, int]]:
+            frei = self.screen().availableGeometry()
+            return float(vermittler.gilt("buehne.schrift") or 1), (frei.width(), frei.height())
+
+        def soll(self) -> dict | None:
+            """Für die Seite: Wird es für die nächste grösser oder kleiner, zeigt sie sie erst, wenn es so weit ist."""
+            return None if self._fest() else {s: list(self._eigen.get(GROESSE.get(s, START)) or masse(s, *self._frei())) for s in SEITEN}
+
         def masse(self, seite: str):
-            """Startseite klein, Einstellungen breit. Hat er eine Seite selbst grösser gezogen, bleibt es dabei."""
-            if self._dort and not self.isMaximized() and (self.width(), self.height()) != self._soll:
-                self._eigen[self._dort] = (self.width(), self.height())
-            self._dort, frei = seite, self.screen().availableGeometry()
-            schrift, platz = float(vermittler.werte.get("buehne.schrift") or 1), (frei.width(), frei.height())
+            """Startseite klein, Einstellungen breit. Hat er es selbst grösser gezogen, bleibt es dabei."""
+            fest, frei, vor = self._fest(), self.screen().availableGeometry(), self._soll
+            if self._dort and not fest and not self._spaeter and max(abs(self.width() - vor[0]), abs(self.height() - vor[1])) > 2:  # um ein Pixel rundet Qt auf einem Bildschirm mit anderer Skalierung
+                self._eigen[GROESSE.get(self._dort, START)] = (self.width(), self.height())
+            self._dort, (schrift, platz) = seite, self._frei()
             self.setMinimumSize(*masse("mindestens", schrift, platz))  # kleiner gezogen läge eins auf dem anderen
-            b, h = self._soll = self._eigen.get(seite) or masse(seite, schrift, platz)
-            if self.isMaximized():
-                return
-            self.resize(b, h)
-            if self.isVisible():  # nach unten und rechts wachsen, aber nie über den Rand hinaus
-                self.move(max(frei.x(), min(self.x(), frei.x() + frei.width() - b - 8)), max(frei.y(), min(self.y(), frei.y() + frei.height() - h - 40)))
+            b, h = self._soll = self._eigen.get(GROESSE.get(seite, START)) or masse(seite, schrift, platz)
+            self._spaeter = fest and (self._spaeter or self._soll != vor)
+            if fest:
+                pass
+            elif self.isVisible() or self._stand_da and self.greifbar():  # nach unten und rechts wachsen, aber nie über den Rand hinaus. In einem Zug: Sonst ragte es ein Bild lang darüber
+                innen = self.geometry()
+                self.setGeometry(max(frei.x(), min(self.x(), frei.x() + frei.width() - b - 8)) + innen.x() - self.x(), max(frei.y(), min(self.y(), frei.y() + frei.height() - h - 40)) + innen.y() - self.y(), b, h)
+            else:
+                self.resize(b, h)
+            vermittler.an_seite("masse", soll=self.soll())
+
+        def _nachholen(self):
+            """Es füllt den Bildschirm nicht mehr: Jetzt bekommt es die Grösse der Seite, auf der es inzwischen ist. Nie, solange er es hält."""
+            if self._spaeter and not self.umschlaege.zieht and not self.isMinimized() and not self._fest():
+                self.masse(self._dort)
+            else:
+                vermittler.an_seite("masse", soll=self.soll())
+
+        def changeEvent(self, ereignis):  # noqa: N802
+            super().changeEvent(ereignis)
+            if ereignis.type() == QEvent.Type.WindowStateChange:
+                QTimer.singleShot(0, self._nachholen)
 
         def greifbar(self) -> bool:
             """Liegt die Titelleiste auf einem Bildschirm, den es gibt?"""
@@ -506,7 +663,11 @@ def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, 
                 self._auf_einen_bildschirm()
             if self.isMinimized():  # showNormal höbe auch auf, dass es gross war
                 self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+            if not self.isVisible():  # Rahmen und Grund stimmen, bevor man es sieht
+                self._rahmen()
             self.show()
+            self._stand_da = True
+            self.umschlaege.beginnt_mit(round(self.devicePixelRatioF() * 100))
             if still:
                 return
             self.raise_()
@@ -523,11 +684,30 @@ def baue(vermittler: Vermittler, titel, symbol=None, kaputt=lambda grund: None, 
                 try:
                     from . import windows as w
                     from .bedienung import eingespielt
-                    if w.MSG.from_address(int(nachricht)).message in (0x0100, 0x0102, 0x0201, 0x0202):  # WM_KEYDOWN, WM_CHAR, linke Maustaste
+                    n = w.MSG.from_address(int(nachricht))
+                    if n.message in (0x0100, 0x0102, 0x0201, 0x0202):  # WM_KEYDOWN, WM_CHAR, linke Maustaste
                         self.fremd = eingespielt(w.user32)
-                except (TypeError, ValueError, AttributeError):
+                    elif self._von_windows(n.message, n.wParam, n.lParam, n.hwnd):
+                        return True, 1
+                except (TypeError, ValueError, AttributeError, OSError):
                     pass
             return False, 0
+
+        def _von_windows(self, nachricht: int, wparam: int, lparam: int, hwnd: int) -> bool:
+            """Was mit dem Fenster geschieht. True: erledigt, Qt soll es nicht auch noch tun."""
+            if hwnd and hwnd != self._hwnd:  # Qt legte es neu an: Sein Rahmen weiss von nichts, und ein neues Fenster sieht man
+                if self._hwnd:
+                    self.umschlaege.melde("neu", {})
+                self._hwnd = hwnd
+                QTimer.singleShot(0, self._rahmen)
+            if nachricht == fensterfarbe.WM_LOESCHEN:
+                return self.rahmen is not None and self.rahmen.fuelle(hwnd, wparam, self.ton)
+            if nachricht in (fensterfarbe.WM_EINSTELLUNG, fensterfarbe.WM_THEMA):
+                QTimer.singleShot(0, self._rahmen)
+            self.umschlaege.nimm(nachricht, wparam, lparam)
+            if nachricht == fensterfarbe.WM_LOSGELASSEN:
+                QTimer.singleShot(0, self._nachholen)
+            return False
 
         def closeEvent(self, ereignis):  # noqa: N802
             if self.endet:  # lehnte es jetzt ab, bliebe die App ohne Symbol weiter offen

@@ -12,6 +12,7 @@ import os
 import re
 import unicodedata
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from .konfig import WURZEL, Regeln
@@ -261,6 +262,7 @@ class Entscheid:
     harmlos: bool = False  # nur bei FRAGEN: sendet, löscht, startet und zahlt nichts und lässt sich zurücknehmen. Im Persistent-Modus ohne Karte
     sendet: str = ""  # nur bei FRAGEN: "ja" (geht nach aussen) oder "vielleicht" (Windows nennt den Knopf nicht)
     wort: str = ""  # das Wort im Knopf, wegen dem er fragt
+    immer: bool = False  # nur bei FRAGEN: Diese Karte nimmt ihm nichts ab, kein "Ja zu allem", keine Einstellung und keine Ausnahme der Werkzeuge
 
 
 def bleibt_hier(e: Entscheid) -> bool:
@@ -428,7 +430,124 @@ def umschalt_enter(lage: Lage, regeln: Regeln) -> bool:
     return p in MAIL or (p in regeln.browser and _nachrichtenfeld(lage, regeln) and bool(CHAT_TITEL.search(glatt(lage.titel)) or CHAT_FELD.search(glatt(lage.element))))
 
 
+# In diesen Dateien steht, was er darf und wonach er fragt. Umstellen in der App oder mit einem Satz fragt, wo es mehr erlaubt (einstellungen.gibt_mehr): Von Hand in der Datei geht es nicht daran vorbei.
+# Punkte und Leerzeichen am Schluss lässt Windows weg, und "REGELN~1.TOM" ist der kurze Name derselben Datei
+_EIGENE_RECHTE = re.compile(r"(?<![\w.-])(?:einstellungen(?:\.privat)?|(?:mindest)?regeln)\.toml(?![\w-]|\.\w)|(?<!\w)(?:einste|regeln|mindes)~\d\.tom(?!\w)")
+_OHNE_ENDUNG = re.compile(r"(?:^|[\\/])(?:einstellungen(?:\.privat)?|regeln)\.?$")  # ein Programm für Code hängt ".toml" beim Speichern selbst an
+_DATEINAME = re.compile(r"\b(?:dateinamen?|file ?name)\b")
+_SPEICHERT_UNTER = re.compile(r"\b(?:dateinamen?|file ?name|speichern unter|save as)\b")
+_SPEICHERN = re.compile(r"^(?:speichern|save|sichern)(?!\w)")
+_DATEIFENSTER = re.compile(r"\b(?:speichern unter|save as)\b|^(?:öffnen|open)$")
+_AENDERT_TEXT = re.compile(r"(?<!\w)(?:(?:alles )?speichern|save|einfügen|paste|ersetzen|replace|ausschneiden|cut|löschen|delete|rückgängig|undo|wiederholen|redo|wiederherstellen|restore)(?!\w)")
+_NUR_LESEN = re.compile(r"33|34|35|36|37|38|39|40|27|114")  # Pfeile, Bild, Pos1, Ende, Escape, F3
+RECHTE_DATEI, MEIN_ORDNER, ORDNER_UNKLAR = "ändert die Datei, in der steht, was ich darf", "ändert etwas in meinem eigenen Ordner", "fügt Dateien ein, und Windows nennt den Ordner nicht"
+
+
+def dateifeld(lage: Lage) -> bool:
+    """Steht in diesem Feld, wie eine Datei gleich heisst: beim Umbenennen im Explorer, im Fenster "Speichern unter"?"""
+    if not lage.lesbar or lage.passwort or lage.typ not in ("edit", "combobox") or sucht(lage):
+        return False
+    return lage.prozess.lower() == "explorer.exe" or bool(_SPEICHERT_UNTER.search(glatt(f"{lage.titel} {lage.element}")) or _DATEIFENSTER.search(glatt(lage.titel)))
+
+
+def neue_namen(aktion: str, daten: dict, lage: Lage) -> set[str]:
+    """Jede Lesart davon, wie eine Datei nach dieser Handlung heisst: am Stück, in Stücken oder über die Zwischenablage hineingeschrieben, und was Windows im Feld liest. Leer: Hier bekommt keine einen Namen."""
+    folge = _folge(aktion, daten)
+    fuegt_ein = _fuegt_ein(aktion, folge, lage)
+    feld = daten.get("letztes") if fuegt_ein and not folge else lage  # der Menüpunkt "Einfügen" gilt dem Feld, in dem der Cursor steht
+    im_feld = isinstance(feld, Lage) and dateifeld(feld)
+    speichert = bool(_DATEIFENSTER.search(glatt(lage.titel))) and (any(s & {ENTER, SPACE, ALT} for s in folge) or aktion in KLICKS and bool(_SPEICHERN.match(glatt(lage.element))))
+    if not im_feld and not speichert:
+        return set()
+    davor, lies = daten.get("davor"), daten.get("dateiname")
+    kennung, text = davor if isinstance(davor, tuple) and len(davor) == 2 else ((), "")
+    steht = {text} if im_feld and kennung == feldkennung(feld) or speichert and _DATEINAME.search(glatt(str(kennung[-1:]))) else set()
+    steht |= {feld.wert if im_feld else ""}
+    steht |= {str(lies() or "")} if speichert and callable(lies) and not any(steht) else set()
+    getippt = daten.get("text") or "" if aktion == "type" else als_text(folge) if im_feld else ""
+    if getippt or fuegt_ein and im_feld:
+        neu = getippt or _zum_einfuegen(daten)
+        endung = os.path.splitext(feld.wert)[1]  # F2 wählt nur den Namen davor aus: Aus "x.toml" und "regeln" wird "regeln.toml"
+        return {x + neu for x in steht | {""}} | ({neu.rstrip("\r\n") + endung} if endung else set())
+    return steht - {""}
+
+
+def als_text(folge) -> str:
+    """Was einzelne Tasten schreiben, soweit es in einem Dateinamen vorkommt: Buchstaben, Ziffern, Punkt und Strich. "r e g e l n" ist auch ein Name."""
+    codes = [next(iter(k)) if len(k := s - {SHIFT}) == 1 else 0 for s in folge]
+    return "".join(chr(c).lower() if 65 <= c <= 90 else {189: "-", 109: "-", 190: ".", 110: "."}.get(c) or tasten_text([{c}]) for c in codes)
+
+
+def gemeinte_datei(aktion: str, daten: dict, lage: Lage) -> str:
+    """Für die Karte: der ganze Name, wegen dem sie kommt, auch wenn er gerade nur das letzte Stück davon tippt."""
+    return min((n for n in neue_namen(aktion, daten, lage) if _EIGENE_RECHTE.search(glatt(n))), key=len, default="").strip()
+
+
+def _folge(aktion: str, daten: dict) -> list[frozenset[int]]:
+    return schritte(daten.get("text") or "") or [] if aktion in ("key", "hold_key") else []
+
+
+def _liest_nur(folge: list) -> bool:
+    return bool(folge) and all(all(_NUR_LESEN.fullmatch(str(c)) for c in s - {SHIFT, CTRL}) or s in ({CTRL, 65}, {CTRL, 67}, {CTRL, 70}, {CTRL, 87}, {CTRL, TAB}, {ALT, F4}) or SUPER in s for s in folge)
+
+
+def _fuegt_ein(aktion: str, folge: list, lage: Lage) -> bool:
+    return any(s in EINFUEGEN for s in folge) or aktion in KLICKS and lage.typ in ("menuitem", "button", "splitbutton") and bool(EINFUEGE_NAME.match(glatt(lage.element)))
+
+
+def _zum_einfuegen(daten: dict) -> str:
+    """Was in der Zwischenablage liegt. Sagt Windows es nicht, zählt es als das Schlimmste."""
+    frage = daten.get("zum_einfuegen")
+    text = frage() if callable(frage) else None
+    return "regeln.toml" if text is None else str(text)
+
+
+def mein_ordner(daten: dict, lage: Lage) -> bool:
+    """Kommt hier etwas in den Ordner von Morph selbst, wo steht, was er darf und wie er arbeitet? daten["ordner"]: () -> der ganze Pfad, den dieses Fenster des Explorers zeigt; sagt Windows ihn nicht, gilt der
+    Titel. Beim Ablegen zählt auch der Ordner unter der Maus, beim Menüpunkt "Einfügen" der, auf den er rechts klickte (daten["rechts_auf"])."""
+    meine, nach, frage = (WURZEL.name.lower(), Path(__file__).parent.name.lower()), daten.get("ablage"), daten.get("ordner")
+    if glatt(nach.element if isinstance(nach, Lage) else daten.get("rechts_auf") or "") in meine:
+        return True
+    if pfad := str(frage() or "") if callable(frage) else "":
+        return (os.path.realpath(pfad) + os.sep).lower().startswith(os.path.realpath(WURZEL).lower() + os.sep)
+    return re.split(r" [-\u2013\u2014] | (?:und|and) \d", glatt((nach if isinstance(nach, Lage) else lage).titel))[0] in meine
+
+
+def _eigene_rechte(aktion: str, daten: dict, lage: Lage, regeln: Regeln) -> str:
+    """Schreibt er in einem Editor an seinen eigenen Regeln, gibt er einer anderen Datei ihren Namen, oder legt er etwas in seinen eigenen Ordner? Der Grund für die Karte, sonst ''."""
+    titel, name, p, folge = glatt(lage.titel), glatt(f"{lage.element} {lage.sichtbar}"), lage.prozess.lower(), _folge(aktion, daten)
+    explorer, fuegt_ein = p == "explorer.exe", _fuegt_ein(aktion, folge, lage)
+    if _liest_nur(folge) or p in regeln.browser and not _DATEIFENSTER.search(titel):  # im Browser liest er sie bloss, ausser er speichert dort etwas
+        return ""
+    bejaht = set() if aktion == "type" or fuegt_ein or als_text(folge) else daten.get("bejahte_namen") or set()
+    namen = {glatt(n).strip("\"' ") for n in neue_namen(aktion, daten, lage) - bejaht}
+    if any(_EIGENE_RECHTE.search(n) or p in SCHREIBT_CODE | {"notepad++.exe"} and _OHNE_ENDUNG.search(n) for n in namen):
+        return RECHTE_DATEI
+    if explorer:
+        if aktion == "type" and not sucht(lage) and _EIGENE_RECHTE.search(glatt(daten.get("text") or "")) or (any(113 in s for s in folge) or aktion == "left_click_drag") and _EIGENE_RECHTE.search(name):  # 113: F2
+            return RECHTE_DATEI
+        legt_ab = aktion == "left_click_drag" and lage.typ in ("listitem", "treeitem", "dataitem") or fuegt_ein or aktion == "type" and dateifeld(lage) and not re.search(r"adress|address", name)
+        return MEIN_ORDNER if legt_ab and (mein_ordner(daten, lage) or WURZEL.name.lower() in namen | {glatt(lage.wert)}) else ""  # auch, wenn ein anderer Ordner an seine Stelle käme
+    if _DATEIFENSTER.search(titel) and lage.typ not in EDIT_TYPEN and folge and fuegt_ein:  # auch dort liegen Dateien, zu denen man andere kopieren kann
+        return ORDNER_UNKLAR
+    if aktion in KLICKS and _SPEICHERT_UNTER.search(f"{titel} {name}") and _EIGENE_RECHTE.search(name):
+        return RECHTE_DATEI
+    if p in regeln.browser or not _EIGENE_RECHTE.search(titel) and not (lage.typ in EDIT_TYPEN and _EIGENE_RECHTE.search(name)):  # manche Editoren nennen die Datei nur im Namen des Felds
+        return ""
+    if aktion == "type":
+        return "" if sucht(lage) else RECHTE_DATEI
+    return RECHTE_DATEI if folge or aktion in ("key", "hold_key", "left_click_drag") or aktion in KLICKS and lage.typ in KNOPF_TYPEN and _AENDERT_TEXT.search(name) else ""
+
+
 def pruefe(aktion: str, daten: dict, lage: Lage, regeln: Regeln) -> Entscheid:
+    e = _pruefe(aktion, daten, lage, regeln)
+    if e.art == VERBOTEN or e.warten and lage.prozess.lower() in TERMINALS:  # dort zählt, was der Befehl tut (befehle.py)
+        return e
+    grund = _eigene_rechte(aktion, daten, lage, regeln)
+    return replace(e, art=FRAGEN, grund=grund, warten=True, harmlos=False, immer=True) if grund else e
+
+
+def _pruefe(aktion: str, daten: dict, lage: Lage, regeln: Regeln) -> Entscheid:
     prozess = lage.prozess.lower()
     sperre = gesperrt(prozess, lage.titel, regeln)
     if sperre:
@@ -470,12 +589,16 @@ def pruefe(aktion: str, daten: dict, lage: Lage, regeln: Regeln) -> Entscheid:
             return e if e.art == VERBOTEN or e.wort else Entscheid(FRAGEN, NACH_TIPPEN, sendet="vielleicht")
         return _knopf(lage, regeln, prozess, daten)
     if aktion == "webseite":
-        return _adresse(daten.get("url", ""), regeln, str(daten.get("gesagt") or ""))
+        return _adresse(daten.get("url", ""), regeln, str(daten.get("gesagt") or ""), daten.get("helfer") is True)
     if aktion == "oeffne":
         return _oeffne(daten, regeln)
     if aktion == "dateien":  # dateien.py ordnet nur in den eigenen Ordnern des Nutzers, löscht nie endgültig und überschreibt nie, und alles lässt sich zurücknehmen
         if daten.get("weg"):  # in den Papierkorb: bei jeder Einstellung und nach jedem "Ja zu allem" (werkzeuge.sammelkarte)
             return Entscheid(FRAGEN, "löscht Dateien", warten=True)
+        if daten.get("laeuft"):  # eine Seite oder Tabelle, die er selbst schrieb und in der etwas läuft: im Explorer käme dafür auch eine Karte
+            return Entscheid(FRAGEN, "darin läuft etwas, oder es lädt etwas aus dem Netz", warten=True)
+        if daten.get("aussen"):  # ausserhalb seiner eigenen Ordner: immer eine Karte mit allem darauf
+            return Entscheid(FRAGEN, "ordnet Dateien", warten=True)
         if daten.get("teilt"):
             return Entscheid(FRAGEN, "legt Dateien dorthin, wo andere sie vielleicht sehen", warten=True)
         return Entscheid(ERLAUBT) if daten.get("von_ihm") is True else Entscheid(FRAGEN, "ordnet Dateien")
@@ -990,10 +1113,13 @@ def _wie_ein_knopf(text: str) -> str:
     return m["wort"] if m else ""
 
 
+_FUELLT = re.compile(r"(?<!\w)(?:your|my|our|the|this|dein\w*|mein\w*|ihre?n?|unsere?n?|die|den|das|diese[ns]?) ")  # "Place your order" ist "Place order"
+
+
 def _nie_wort(text: str, regeln: Regeln, lage: Lage) -> str:
     """Das Wort, wegen dem er hier nie klickt, sonst ''. Wo sicher nur die Rede davon ist, zählt es nicht."""
     text = MEINT_ANDERES.sub(" ", text)
-    wort = hat_wort(text, regeln.nie_druecken) or next((t for t in regeln.nie_druecken_teile if t in text), "")
+    wort = next((w for t in (text, _FUELLT.sub("", text)) if (w := hat_wort(t, regeln.nie_druecken) or next((x for x in regeln.nie_druecken_teile if x in t), ""))), "")
     return "" if wort and (KEIN_KAUF.fullmatch(text) or lage.prozess.lower() in SCHREIBT_CODE and BRANCH.match(text) or _nur_ein_titel(text, lage, regeln)) else wort
 
 
@@ -1078,7 +1204,19 @@ def _fuehrt_weiter(t, regeln: Regeln) -> bool:
     return bool(MITLESER_PFAD.search(unquote(t.path))) or t.path != "/search" and not all(_bekannt(h, regeln) for h in re.findall(r"https?:[\\/]+([^\\/?#&\s]*)", zusatz.lower()))
 
 
-def _adresse(url: str, regeln: Regeln, gesagt: str = "") -> Entscheid:
+def _wie_er_heisst(host: str) -> str:
+    """Der Rechner für die Karte. Mit einem kyrillischen "і" sieht "gіthub.com" aus wie das echte: Dann steht dort, was der Browser wirklich aufruft."""
+    if all(not z.isalpha() or unicodedata.name(z, "").startswith("LATIN") for z in host):
+        return host
+    try:
+        return host.encode("idna").decode()
+    except UnicodeError:
+        return host.encode("ascii", "backslashreplace").decode()
+
+
+def _adresse(url: str, regeln: Regeln, gesagt: str = "", helfer: bool = False) -> Entscheid:
+    """helfer: ein Browser-Helfer aus dem Schwarm. Er kennt nur seinen Teilauftrag und sieht weder den Bildschirm noch ein Konto des Nutzers; in einer Adresse kann also kaum etwas hinausgehen, was nicht schon im Auftrag
+    steht. Darum öffnet er jede gewöhnliche Adresse im Netz ohne Karte."""
     try:
         t, roh = urlsplit(wie_der_browser(url)), urlsplit(url.strip()).netloc
         host = (t.hostname or "").lower().rstrip(".")
@@ -1095,18 +1233,37 @@ def _adresse(url: str, regeln: Regeln, gesagt: str = "") -> Entscheid:
         return Entscheid(VERBOTEN, "keine gültige Adresse")
     if intern(host):
         return Entscheid(ERLAUBT) if _selbst_genannt(t, host, gesagt) else Entscheid(VERBOTEN, "Adresse im eigenen Netz")
-    frei = _bekannt(host, regeln) and not _fuehrt_weiter(t, regeln)
+    frei = _bekannt(host, regeln) and not _fuehrt_weiter(t, regeln) or host.removeprefix("www.") in SUCHMASCHINEN and t.path == "/search" and not t.fragment
     if len(t.path) > 200 or len(host) > 80 or len(t.query) + len(t.fragment) > 300:
         return Entscheid(FRAGEN, "lange Adresse, darin könnten Daten stecken", warten=True)
+    if helfer:
+        zusatz = unquote(f"{t.query}#{t.fragment}")
+        if PROGRAMM_DATEI.search(unquote(t.path)):
+            return Entscheid(FRAGEN, f"{_wie_er_heisst(host)} lädt ein Programm herunter", warten=True)
+        if (t.query or t.fragment) and (TUT_ETWAS.search(unquote(t.path)) or TUT_ETWAS_FELD.search(zusatz)):
+            return Entscheid(FRAGEN, f"{_wie_er_heisst(host)}: Diese Adresse löst vielleicht gleich etwas aus", warten=True)
+        if zahlungsdaten(zusatz) or MAILADRESSE.search(f"{unquote(t.path)}?{zusatz}"):
+            return Entscheid(FRAGEN, f"{_wie_er_heisst(host)} mit Zusätzen in der Adresse, darin könnten Daten stecken", warten=True)
+        return Entscheid(ERLAUBT)
     if not frei and gesagt and not DATENSTUECK.search(f"{host}{t.path}") and _nur_seine_worte(t, gesagt):
         return Entscheid(ERLAUBT)
-    if not frei and (t.query or t.fragment or len(t.path) > 60 or DATENSTUECK.search(f"{host}{t.path}")):
-        return Entscheid(FRAGEN, f"{host} mit Zusätzen in der Adresse, darin könnten Daten stecken", warten=True)
+    if not frei and (t.query or t.fragment or len(t.path) > (120 if LESBARER_PFAD.fullmatch(t.path) else 60) or DATENSTUECK.search(f"{host}{t.path}")):
+        return Entscheid(FRAGEN, f"{_wie_er_heisst(host)} mit Zusätzen in der Adresse, darin könnten Daten stecken", warten=True)
     return Entscheid(ERLAUBT)
 
 
 # Kurze Adressen, die eher Daten tragen als einen Seitennamen: "=" im Pfad oder ein langes Stück aus Buchstaben und Ziffern
 DATENSTUECK = re.compile(r"=|(?<![\w])(?=\w*\d)(?=\w*[a-z])\w{24,}", re.I)
+SUCHMASCHINEN = frozenset({"bing.com", "ecosia.org", "startpage.com", "qwant.com"})  # nur ihre Trefferseite: Was dort steht, liest niemand ausser der Suchmaschine
+# Die Überschrift eines Artikels als Adresse ("/ai/openai-bringt-skydive-auf-den-mac"): kleine Wörter mit Bindestrichen, höchstens das Datum in Ziffern. So lang ist fast jede Nachrichtenseite
+LESBARER_PFAD = re.compile(r"(?:/(?:\d{1,4}|[a-z]{1,20}\d{0,3}(?:-(?:[a-z]{1,20}\d{0,3}|\d{1,8}))*(?:\.(?:html?|php|aspx?))?))+/?")
+# Was schon beim Öffnen etwas tun kann, wenn dazu etwas in der Adresse steht ("/unsubscribe?u=...", "?action=delete"), und was gleich ein Programm lädt. Nur für die Helfer: Alle anderen fragen bei jedem Zusatz
+_TUT = r"(?:unsubscribe|abmelden|abbestellen|confirm|bestaetigen|bestätigen|verify|activate|aktivieren|delete|loeschen|löschen|cancel|kuendigen|kündigen|subscribe|abonnieren|sign-?up|register|registrieren|log-?in|sign-?in|anmelden|" \
+       r"oauth\w*|authorize|checkout|bestellen|kaufen|buy|order|vote|submit|absenden|formresponse)"
+TUT_ETWAS = re.compile(rf"/{_TUT}(?:\.\w+)?(?:/|$)", re.I)
+TUT_ETWAS_FELD = re.compile(rf"(?:^|[&#?])(?:(?:action|do|cmd|op|task)=[\w-]*{_TUT}|add[-_]?to[-_]?cart=)", re.I)
+PROGRAMM_DATEI = re.compile(r"\.(?:exe|msi|msix|appx|bat|cmd|ps1|scr|vbs|jar|apk|dmg|pkg)$", re.I)
+MAILADRESSE = re.compile(r"[\w.+-]+@[\w-]+\.\w{2,}")
 
 
 def intern(host: str) -> bool:

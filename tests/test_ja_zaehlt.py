@@ -85,6 +85,7 @@ class Karte(Szene):
         def waehrend(): yield
         f.horcher, f.weckname = N(waehrend=waehrend, seit=lambda von: ton, im_zimmer=lambda von: ton, nur_im_headset=lambda von: False, fehler=""), lambda: "Morph"
         getattr(d.k, "werte", d.k)["freigabe"] = {"karten": "wichtig" if wichtig else "immer"}
+        d.haende = N(fenster=lambda: [])  # keine Besprechung offen
         self.antwort = []
         if davor:
             d.mund.sage(davor)

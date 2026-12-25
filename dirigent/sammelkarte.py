@@ -36,7 +36,7 @@ class Posten:
 
 @dataclass
 class Sammlung:
-    """art: papierkorb oder nachrichten. posten: was mitgeht; heraus: was er davon wegnahm. Zusammen sind sie immer, was auf der Karte stand, als sie aufging."""
+    """art: papierkorb, verschieben (Dateien ausserhalb seiner eigenen Ordner) oder nachrichten. posten: was mitgeht; heraus: was er davon wegnahm. Zusammen sind sie immer, was auf der Karte stand, als sie aufging."""
     art: str
     posten: tuple[Posten, ...]
     heraus: tuple[Posten, ...] = ()
@@ -52,7 +52,7 @@ class Sammlung:
 
     def wie_viele(self, n: int | None = None) -> str:
         n = len(self.posten) if n is None else n
-        return T(f"sammel.{self.art}.eine") if n == 1 else T("dateien.dateien" if self.art == "papierkorb" else f"sammel.{self.art}.viele", n=n)
+        return T("sammel.nachrichten.eine" if self.art == "nachrichten" else "sammel.papierkorb.eine") if n == 1 else T("dateien.dateien" if self.art != "nachrichten" else "sammel.nachrichten.viele", n=n)
 
     def aktion(self) -> str:
         """Wie die Karte heisst; texte.kartensatz macht daraus die Frage."""
@@ -74,7 +74,7 @@ class Sammlung:
         gruppen: dict[str, list[dict]] = {}
         for p in alle:
             gruppen.setdefault(p.gruppe, []).append({"id": str(p.nr), "name": p.name, "art": _blatt(p.name), "groesse": p.groesse})
-        return {**d, "art": "dateien", "aktion": "papierkorb", "gruppen": [{"id": f"g{i}", "name": _im_satz(name) or None, "eintraege": e} for i, (name, e) in enumerate(gruppen.items())]}
+        return {**d, "art": "dateien", "aktion": self.art, "gruppen": [{"id": f"g{i}", "name": _im_satz(name) or None, "eintraege": e} for i, (name, e) in enumerate(gruppen.items())]}
 
     def beispiel(self) -> str:
         """Ein Satz, mit dem er hier etwas herausnehmen kann, wie ihn die Karte zeigt. Nur einer, der auch wirklich geht."""
@@ -94,7 +94,7 @@ class Sammlung:
 
     def satz(self) -> str:
         """Nach dem Ja zu mehreren Nachrichten, wenn er davor welche herausnahm: die neue Zahl. Die Karte ist dann schon zu; bei Dateien bleibt sie stehen und zeigt es selbst."""
-        return T(f"sammel.{self.art}.los", rest=self.wie_viele(), n=len(self.heraus))
+        return T("sammel.nachrichten.los", rest=self.wie_viele(), n=len(self.heraus))
 
     # -- was er herausnimmt -------------------------------------------------------------------------------------------------------------
     def klick(self, satz: str) -> bool:
@@ -159,9 +159,9 @@ class Sammlung:
         """(Posten, "mehrzahl", "einzahl" oder "aehnlich")"""
         if w in _EIGENSCHAFT:
             return set(), ""
-        if w in _ZAHLEN or w.isdigit() and self.art == "papierkorb" and len(w) < 3:
+        if w in _ZAHLEN or w.isdigit() and self.art != "nachrichten" and len(w) < 3:
             return {i for i, p in enumerate(self.posten) if w.isdigit() and int(w) in {int(z) for z in re.findall(r"\d+", p.name)}}, "aehnlich"
-        art = next((k for k, (m, _) in _ARTEN.items() if re.fullmatch(m, w)), "") if self.art == "papierkorb" else ""
+        art = next((k for k, (m, _) in _ARTEN.items() if re.fullmatch(m, w)), "") if self.art != "nachrichten" else ""
         aus = {i for i, p in enumerate(self.posten) if art and _ARTEN[art][1].search(p.name)}
         stamm = _stamm(w)
         aus |= {i for i, p in enumerate(self.posten) if _gleich(w) in {_gleich(x) for x in _woerter(p.gruppe)}}

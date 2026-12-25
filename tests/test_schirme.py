@@ -493,6 +493,8 @@ def test_andere_skalierung_die_groesse_stimmt_am_schluss():
 def test_das_echte_fenster_bewegt_sich_erst_wenn_die_seite_leer_ist(monkeypatch):
     def seite(b): return "ANTWORT:" + json.dumps({"art": b["art"], "nr": b["nr"], "ok": True}) if b["art"] in ("umzug", "passt") else BEREIT(b)
     a = buehnenfenster(monkeypatch, [SCHIRM_DA, {**SCHIRM_DA, "links": 0}, {"art": "zeichne", "formen": []}, {"art": "foto", "an": True, "nr": 5}], seite)
+    assert a.index("bild") == 3  # und zwar erst, wenn Windows das Leere auch zeigt
+    a.pop(3)
     fenster = [i for i, x in enumerate(a) if x == ("affinität", 0x11)]  # jedes Legen nimmt die Bühne auch wieder von Aufnahmen aus
     namen = [x[1] if x[0] == "seite" else x[0] for x in a]
     assert namen[:7] == ["affinität", "schirm", "umzug", "affinität", "passt", "schirm", "zeichne"] and fenster[:2] == [0, 3]
@@ -558,3 +560,34 @@ def test_die_antwort_auf_seine_frage_bleibt_bei_der_tafel_auch_wenn_die_maus_woa
     assert orte(w) == davor and w._zur_tafel
     zeichne(w, {"form": "liste", "eintraege": ["Brennkammer"]})
     assert orte(w) == davor
+
+
+# -- Beim Teilen (Videomodus) ----------------------------------------------------------------------------------------------------------------------
+def test_beim_teilen_kommt_er_dorthin_wo_der_nutzer_ist_oder_bleibt_auf_dem_genannten(monkeypatch):
+    uhr = [100.0]
+    monkeypatch.setattr(schirme.time, "monotonic", lambda: uhr[0])
+    w = bau()
+    w.buehne_auf(w._als_abbild(HAUPT))
+    w.im_auftrag = lambda: False
+
+    def eine_weile(maus, s=3.0):
+        w.haende.maus = maus
+        for _ in range(round(s / 0.02)):
+            uhr[0] += 0.02
+            w.beim_teilen()
+        return liegt(w)
+    assert eine_weile(MAUS_HAUPT) == 0 and eine_weile(MAUS_LINKS, 1.0) == 0  # nur ein kurzer Ausflug der Maus
+    assert eine_weile(MAUS_HAUPT) == 0 and eine_weile(MAUS_LINKS) == -1680 and eine_weile(MAUS_HAUPT) == 0
+    w.haende.maus = MAUS_HAUPT
+    w.geh("hier")
+    assert eine_weile(MAUS_LINKS) == 0  # "Bleib hier"
+    w.haende.maus = MAUS_HAUPT
+    w.geh("her")
+    w.augen.fester_schirm = lambda: 0  # "Arbeite rechts"
+    assert eine_weile(MAUS_LINKS) == 0
+    del w.augen.fester_schirm
+    w._letzter_ort = ((0, 0), -1e9, MAUS_LINKS)  # dort liess Morph die Maus nach seinem letzten Auftrag
+    assert eine_weile(MAUS_LINKS) == 0
+    w._letzter_ort = None
+    zeichne(w, TABELLE) if w.abbild else (w.neues_bild(), zeichne(w, TABELLE))
+    assert eine_weile(MAUS_LINKS) == 0 and orte(w) == {(0, 0)}  # eine Tafel nimmt er niemandem weg

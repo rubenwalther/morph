@@ -19,9 +19,11 @@ from .gewohnheiten import ist_korrektur
 from .tempo import rang
 from .texte import T
 from .unterlagen import Unterlagen, passt
-from .weiche import Befehl, nein_zum_angebot, norm
+from .weiche import Befehl, nein_zum_angebot, norm, ohne_weckwort
 
 ARTEN = frozenset({"grund", "hier", "knapp", "eigene", "unterlagen"})
+# Was die App für ihn tut, wenn er es sagt statt im Menü oder im Fenster zu klicken (app._gesagt), und was er dazu zeigt; leer: Das sagt er erst, wenn es geklappt hat, oder er startet gleich neu
+APP = {"fenster": "eigene.protokoll", "bericht": "eigene.protokoll", "ordner": "eigene.protokoll", "kopieren": "eigene.kopiert", "autostart": "", "verbinden": "eigene.verbinden", "debug": ""}
 WARTE_S = 2.5  # so lange wartet eine Frage höchstens darauf, dass die ersten Seiten gelesen sind; danach sucht Claude selbst weiter
 KNAPP_AB = 80  # Prozent
 _NUR_NAME = re.compile(r"^(?:(?:ja|nein|nimm|ich\s+mein\w*|in|im|zu|zum|zur|für|aus|das|die|den|dem|der|fach|ordner|unterlagen|mein\w*|the|folder|for|on|my|use|i\s+mean)\s+)+", re.I)
@@ -63,14 +65,15 @@ class OhneModi:
 
     # -- was Claude bei jedem Satz über Morph selbst weiss ----------------------------------------------------------------------------------
     def text(self) -> str:
-        """Höchstens zwei Zeilen, und nur, was von der Vorgabe abweicht: was eingestellt ist, das Kontingent, wenn es knapp ist, und was er eben getan hat. Alles liegt schon
+        """Höchstens drei Zeilen, und nur, was von der Vorgabe abweicht: was eingestellt ist oder gerade läuft, das Kontingent, wenn es knapp ist, was er eben getan hat, und welche Reflexe er kann. Alles liegt schon
         bereit, gesammelt wird hier nichts."""
         d = self.d
         try:
             k, werte = d.k, d.k.werte
-            an = [was for was, ist in (("hört immer zu", d.immer()), ("Persistent-Modus an", konfigmodul.persistent(k)), ("Videomodus an", (werte.get("buehne") or {}).get("videomodus") is True),
-                                       ("Stimme aus, er liest nur", not getattr(d.mund, "an", True)),
+            an = [was for was, ist in (("hört immer zu", d.immer()), ("hört frei zu, auch ohne Ihren Namen", d.frei_handelt()), ("Persistent-Modus an", konfigmodul.persistent(k)), ("Videomodus an", (werte.get("buehne") or {}).get("videomodus") is True),
+                                       ("Stimme aus, er liest nur", not getattr(d.mund, "an", True)), ("er hat Sie klein gemacht" if d.werkzeuge._wie == "klein" else "er hat Sie weggeschickt", d.werkzeuge._klein or d.werkzeuge.weggeschickt()),
                                        (f"Denkstufe {rang(k['gehirn'].get('gruendlichkeit')) + 1} von 5", rang(k["gehirn"].get("gruendlichkeit")) > 0)) if ist]
+            an += d.addons.gerade() if getattr(d, "addons", None) is not None else []
             zeile = "Eingestellt: " + ", ".join(an) + "." if an else ""
             if d.weg == "abo" and knapp(getattr(d, "abo_stand", None)):
                 from .abo import kontingent_satz
@@ -78,15 +81,33 @@ class OhneModi:
         except Exception as e:  # nur zum Wissen: Daran scheitert nie ein Auftrag
             d.protokoll.schreibe("fehler_selbst", grund=repr(e)[:200])
             zeile = ""
-        return "\n".join(z for z in (zeile, d.werkzeuge.taten.eben()) if z)
+        figur = platz = ""
+        try:
+            figur = d.werkzeuge.figur_text()
+            if d.im_film():
+                figur = f"{figur} Vorn läuft etwas im Vollbild und mit Ton: nur genau das, wonach er fragt, in wenigen Wörtern, nie alles, was dort eingeblendet ist.".strip()
+        except Exception as e:  # ebenso
+            d.protokoll.schreibe("fehler_selbst", grund=repr(e)[:200])
+        if getattr(d, "addons", None) is not None:
+            try:
+                platz = d.addons.platz.text()
+            except Exception as e:  # ebenso
+                d.protokoll.schreibe("fehler_selbst", grund=repr(e)[:200])
+        reflexe = getattr(d, "reflexalltag", None)
+        wenig = f"So will es der Nutzer: {T('knapp.gewohnheit')}." if konfigmodul.redet(d.k) == "wenig" else ""
+        return "\n".join(z for z in (zeile, figur, platz, wenig, d.werkzeuge.taten.eben(), reflexe.text() if reflexe is not None else "") if z)
 
     # -- der Satz -----------------------------------------------------------------------------------------------------------------
     def deute(self, b: Befehl, text: str) -> Befehl:
         """Vom Hauptprogramm, wenn kein fester Satz passt: Meint er einen gelernten Ablauf, ohne "Ablauf" zu sagen?"""
         if b.art != "frei":
             return b
+        if (um := getattr(self.d, "umstellen", None)) is not None and um.meint_zurueck(ohne_weckwort(text, self.d.k["ohr"]["weckwoerter"]) or text):
+            return Befehl("umstellen", text, ("zurueck",))
         if ist_korrektur(text):
             self.wiederholt.war_falsch()
+            if (reflexe := getattr(self.d, "reflexalltag", None)) is not None:
+                reflexe.war_falsch()
             if (knoepfe := getattr(getattr(self.d, "werkzeuge", None), "gemerkt", None)) is not None:
                 knoepfe.war_falsch()  # "Nein, falsch": auch der Knopf, den er dabei gelernt hat
         ablaeufe = getattr(self.d, "ablaeufe", None)
@@ -122,9 +143,9 @@ class OhneModi:
                 self._hoere_zu()
             return bool(satz)
         if b.art == "knapp":
-            an = b.teile[0] == "an"
-            d.antwort(T(f"knapp.{b.teile[0]}") if d.gewohnheiten.schalte("knapp.gewohnheit", an) else T("gewohnheit.voll"))
-            d.protokoll.schreibe("einstellung", art="knapp", wert=an)
+            was = b.teile[0]
+            d.redet_stellen(**{"an": {"wie_viel": "wenig"}, "aus": {"wie_viel": "normal"}, "nicht_hinein": {"hinein": False}, "hinein": {"hinein": True}}[was])
+            d.antwort(T(f"knapp.{was}"))
             return True
         return self._eigene(b.teile[0])
 
@@ -140,6 +161,10 @@ class OhneModi:
         elif was == "protokoll":
             print(leitung.zeile("protokoll", vorn=leitung.ruf()), flush=True)
             d._zeig_nur(T("eigene.protokoll"))
+        elif (art := was.partition(":")[0]) in APP:
+            leitung.sende("app", {"was": was})
+            if APP[art]:
+                d._zeig_nur(T(APP[art]))
         else:
             d.beenden(was)
         return True
@@ -223,7 +248,7 @@ class OhneModi:
     def _aus(self, pfad: Path, name: str, b: Befehl) -> bool:
         d, u, o = self.d, self.unterlagen, self.d.ordner
         if not o.an_ist or o.pfad != pfad:
-            u.von_selbst = True
+            u.von_selbst, u.auf_zeit = True, False
             d.protokoll.schreibe("unterlagen", neu=True)
             o.an(pfad)
         u.merke(name, pfad)
@@ -329,11 +354,16 @@ class OhneModi:
         """Gleich bevor Claude ihn bekommt: nur Muster und Nachschlagen im Speicher, unter einer Millisekunde (mit offenem Ordner einige mehr). eigener False: ein Chat,
         ein Ablauf oder etwas zum Lernen, nicht sein eigener Satz."""
         d, u, o = self.d, self.unterlagen, getattr(self.d, "ordner", None)
-        d.werkzeuge.fuehrung.gewollt = absicht.zeigen_oder_tun(text, bool(d.werkzeuge.zeichnungen)) if eigener and getattr(d, "weg", "") != "lokal" else ""
+        d.werkzeuge.fuehrung.gewollt = absicht.wechsel(text) if eigener and getattr(d, "weg", "") != "lokal" else ""
         if eigener and (ablaeufe := getattr(d, "ablaeufe", None)) is not None and ablaeufe.alle and getattr(d, "weg", "") != "lokal":
             ablaeufe.hinweis = "\n".join(f"Den Ablauf '{titel}' hat das Programm nicht gestartet: Der Satz sagt mehr oder anderes, als er kennt («{fremd}»). Es gilt, was der Nutzer jetzt sagt; "
                                          "nehmen Sie den Ablauf nur, soweit er dazu passt." for titel, fremd in gelernt.aehnlich(ablaeufe.alle.values(), text))
-        if o is None or not o.an_ist:
+        if (papier := d.werkzeuge.papier) is not None:
+            papier.vor_auftrag(text, eigener)
+        if o is None:
+            return
+        if not o.an_ist:
+            o.hinweis = o.hinweis or (u.weggelegt_text() if eigener else "")
             return
         eben, self._eben = self._eben, ""
         if eben == text:
@@ -342,8 +372,9 @@ class OhneModi:
         o.vorab = ""
         if u.los(text, dazu):
             d.protokoll.schreibe("unterlagen", losgelassen=True)
+            u.leg_weg(o.name)
             o.aus()
-            u.von_selbst = False
+            o.hinweis = u.weggelegt_text() if eigener else ""
             return
         o.ruht = u.von_selbst and not dazu
         # Ganz geht er mit jeder Frage dazu mit. Hat er ihn selbst geladen, auch mit der ersten Frage danach, die in keinem Wort so dasteht ("Was muss ich bis Freitag abgeben?")
@@ -359,33 +390,47 @@ class OhneModi:
         d, o = self.d, getattr(self.d, "ordner", None)
         d.werkzeuge.fuehrung.gewollt = ""
         d.werkzeuge.selber_vorbei()
+        if d.werkzeuge.papier is not None:
+            d.werkzeuge.papier.nach_auftrag()
         self._eben = ""
         if getattr(d, "ablaeufe", None) is not None:
             d.ablaeufe.hinweis = ""
         if o is not None:
+            if o.nachgesehen:  # er wird noch gebraucht, was auch immer im Satz stand
+                self.unterlagen.benutzt()
+                o.nachgesehen = False
             o.vorab, o.hinweis = "", ""
             o.ruht = self.unterlagen.von_selbst
             o.weiter, o.gefragt, self._dazu = self._dazu, False, False
 
     def aufraeumen(self) -> None:
-        """Aus der Tastenschleife: Lange nichts mehr dazu gefragt, dann legt die Figur die Mappe weg."""
+        """Aus der Tastenschleife: Lange nichts mehr dazu gefragt, dann legt die Figur die Mappe weg. Und hat sich eine Einstellung geändert, merkt er sich, wie es davor war."""
+        if (um := getattr(self.d, "umstellen", None)) is not None:
+            um.pruefe()
         if self.unterlagen.abgelaufen() and not self.d.beschaeftigt():
-            self.unterlagen.von_selbst = False
+            self.unterlagen.leg_weg(self.d.ordner.name)
             self.d.ordner.aus()
 
     def zu_ende(self, e, text: str, gesagt: str, eigener: bool = True) -> None:
         """Ein Auftrag ist fertig. Lief dasselbe schon einmal gut, fragt er ein einziges Mal, ob er es sich merken soll."""
         d, w = self.d, self.d.werkzeuge
+        nachgelesen, getan, reflexe = self._ging_erst_nach_dem_lesen(e, eigener), list(w.getan), getattr(d, "reflexalltag", None)
+        if reflexe is not None:  # ein Angebot, nicht zwei: Mit Reflexen fragt nur er, beim dritten Mal, ob es ein Reflex oder ein Ablauf werden soll. Nur was er eben erst nachlas, geht vor
+            reflexe.zu_ende(e, text, eigener, anbieten=not nachgelesen)
         if e.art != "fertig":
             w.taten.halt = T("grund.stopp") if gesagt == T("angehalten") else gesagt
             return
-        if not eigener or getattr(d, "ablaeufe", None) is None or w.ablauf_gelesen or getattr(d, "_ablauf_laeuft", False) or getattr(d, "weg", "") == "lokal" or w.fuehrung.gewollt == "zeigen":
+        if reflexe is not None and not nachgelesen:
             return
-        getan = list(w.getan)
-        if e.text.rstrip(' "»”)').endswith("?") or d.alltag.vorgemerkt or d.alltag.angebot is not None or not self.wiederholt.gelungen(text, getan):
+        if not eigener or getattr(d, "ablaeufe", None) is None or w.ablauf_gelesen or getattr(d, "_ablauf_laeuft", False) or getattr(d, "weg", "") == "lokal" or w.fuehrung.nur_zeigen:
+            return
+        if e.text.rstrip(' "»”)').endswith("?") or d.alltag.vorgemerkt or d.alltag.angebot is not None:
+            return
+        darf = lambda: d.angebote.darf("merken")  # noqa: E731
+        if not (self.wiederholt.gelungen(text, getan, darf) or nachgelesen and darf()):
             return
         from .ablaeufe import merkauftrag
-        frage = T("merken.frage")
+        frage = T("nachlesen.merken" if nachgelesen else "merken.frage")
 
         def ja(mit_taste: bool) -> None:
             if d.beschaeftigt():  # er war mit etwas Neuem schneller: danach
@@ -395,7 +440,15 @@ class OhneModi:
             d.auftrag(merkauftrag("", getan, text), kurz=T("merken.verlauf"), darf_ablauf=True)
         angebot = Danach(frage, ja)
         d.protokoll.schreibe("merken_angeboten", schritte=len(getan))
+        d.angebote.gefragt()
         d.alltag._biete(angebot, frage, stufe="immer", sagt=d._sag_danach)  # Dazulernen geht nur, wenn es sicher von ihm kommt (weiche.nur_mit_taste)
+
+    def _ging_erst_nach_dem_lesen(self, e, eigener: bool) -> bool:
+        """Las er in diesem Auftrag nach, und damit ging es (nachlesen.py)? Das lohnt sich schon beim ersten Mal zu behalten."""
+        d, w = self.d, self.d.werkzeuge
+        if e.art != "fertig" or not eigener or getattr(w, "nachlesen", None) is None or getattr(d, "ablaeufe", None) is None or w.ablauf_gelesen or getattr(d, "_ablauf_laeuft", False) or getattr(d, "weg", "") == "lokal" or w.fuehrung.nur_zeigen:
+            return False
+        return w.nachlesen.zu_ende(True) and len(w.getan) >= 2
 
     def welcher(self, namen: list[str], text: str) -> None:
         """Zwei gelernte Abläufe passen gleich gut."""

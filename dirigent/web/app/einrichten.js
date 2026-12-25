@@ -3,7 +3,7 @@
 // "gang" ist die Nummer des Stands und kommt mit jedem Klick zurück: War die Stimme schneller, zählt er nicht, und die Seite bekommt den neuen Stand
 (() => {
 const A = window.APP, { h, T, S, symbol, sende, knopf, figur, taste } = A;
-const LEER = { schritt: '', schritte: [], rest: 0, erster: true, phase: '', stand: 'wartet', grund: '', satz: '', gehoert: '', taste: false, hoert: true, haltung: 'ruht', wahl: [], wert: '', wie: '', mehr: '', wieder: false };
+const LEER = { schritt: '', schritte: [], rest: 0, erster: true, phase: '', stand: 'wartet', grund: '', satz: '', gehoert: '', taste: false, hoert: true, haltung: 'ruht', wahl: [], wert: '', wie: '', mehr: '', bilder: '', wieder: false };
 const lies = () => { const e = { ...LEER, ...S.einrichten }; if (!Array.isArray(e.wahl)) e.wahl = []; return e; };
 const klick = (tat, wert = '') => { const f = A.ANSICHT.einrichten.s?.f; sende({ art: 'tu', was: 'einrichten', tat, wert, feld: f && !f.closest('[hidden]') ? f.value : '', gang: S.einrichten.gang || 0 }); };
 const kl = (text, was) => h('button', { type: 'button', class: 'wort', onclick: was }, text), je = (platz, stand, ...k) => { const n = JSON.stringify(stand) + A.gilt; if (platz.stand !== n) { platz.stand = n; A.mitFokus(platz, () => platz.replaceChildren(...k.flat().flatMap(x => typeof x === 'function' ? x() : x).filter(Boolean))); } };
@@ -58,12 +58,12 @@ const SCHRITTE = {
   },
   stimme: {
     titel: e => T(e.stand === 'gut' ? 's.stimme.so' : 's.stimme'), zeile: () => '', vor: () => true,
-    bau() { this.k = h('div', { class: 'karte', role: 'radiogroup', 'aria-label': T('e.mund.stimme') }); this.ohne = h('input', { type: 'checkbox', role: 'switch', class: 'schalter', onchange: () => A.setze('mund.an', !this.ohne.checked, true) }); this.leise = h('label', { class: 'leiser' }, this.ohne, h('span', {}, T('s.stimme.ohne'))); return [this.k, this.leise]; },
+    bau() { this.k = h('div', { class: 'karte', role: 'radiogroup', 'aria-label': T('e.mund.stimme') }); this.ohne = h('input', { type: 'checkbox', role: 'switch', class: 'schalter', onchange: () => A.setze('mund.redet', this.ohne.checked ? 'nichts' : 'normal', true) }); this.leise = h('label', { class: 'leiser' }, this.ohne, h('span', {}, T('s.stimme.ohne'))); return [this.k, this.leise]; },
     neu(e) {
       je(this.k, e.wahl.map(w => [w.id, w.name, w.art]), () => e.wahl.map(w => h('div', { class: 'reihe' }, h('label', { class: 'fuell' }, h('input', { type: 'radio', class: 'punkt', name: 'es', value: w.id, onchange: () => klick('wahl', w.id) }), h('span', { class: 'was' }, h('b', {}, w.name), h('small', {}, A.hatText('stimme.' + w.art) ? T('stimme.' + w.art) : ''))),
         h('div', { class: 'welle', 'aria-hidden': 'true', hidden: true }, [6, 12, 20, 14, 18, 9, 15, 7].map((x, i) => h('i', { stil: { '--h': x + 'px', '--i': i } }))), h('button', { type: 'button', class: 'k klein', onclick: () => klick('probe', w.id) }))));
       e.wahl.forEach((w, i) => { const z = this.k.children[i], b = z.querySelector('button'), wort = T(w.spielt ? 'genug' : 'anhoeren'); z.querySelector('input').checked = !!w.gewaehlt; z.querySelector('.welle').hidden = !w.spielt; if (b.textContent !== wort) { b.replaceChildren(symbol(w.spielt ? 'stopp' : 'spiel'), h('span', {}, wort)); b.setAttribute('aria-label', `${wort}: ${w.name}`); } });
-      this.leise.hidden = A.wert('mund.an') === undefined; this.ohne.checked = A.wert('mund.an') === false;
+      this.leise.hidden = A.wert('mund.redet') === undefined; this.ohne.checked = A.wert('mund.redet') === 'nichts';
     },
   },
   aussehen: {
@@ -81,8 +81,9 @@ const SCHRITTE = {
   },
   auftrag: {
     titel: e => e.stand === 'gut' ? T('s.auftrag.da') : e.phase === 'laeuft' ? S.lage.tut || T('s.auftrag.tut') : T('s.auftrag'), zeile: e => e.stand === 'gut' ? T('s.auftrag.da.s') : e.phase === 'laeuft' ? S.lage.schritt || '' : T(e.hoert ? 's.auftrag.s' : 's.auftrag.s.klick'), vor: e => e.stand === 'gut',
-    bau() { this.k = h('div', { class: 'stapel' }); this.halt = knopf(T('anhalten'), () => klick('anhalten'), { zeichen: 'stopp' }); return [this.k, this.halt]; },
-    neu(e) { this.halt.hidden = e.phase !== 'laeuft'; je(this.k, e.wahl.map(w => w.name), () => e.wahl.map(w => h('button', { type: 'button', class: 'wahl', onclick: () => klick('wahl', w.id) }, h('span', { class: 'was' }, h('q', {}, w.name)), symbol('pfeil')))); for (const b of this.k.children) b.disabled = e.phase === 'laeuft' || e.stand === 'gut'; },
+    bau() { this.k = h('div', { class: 'stapel' }); this.halt = knopf(T('anhalten'), () => klick('anhalten'), { zeichen: 'stopp' }); this.voraus = h('input', { type: 'checkbox', role: 'switch', class: 'schalter', onchange: () => A.setze('gehirn.vorausdenken', this.voraus.checked, true) }); this.frueh = h('label', { class: 'leiser' }, this.voraus, h('span', {}, T('s.auftrag.frueh'))); this.bilder = h('div', { class: 'stapel' }, h('p', { class: 'nachsatz' }, T('s.auftrag.bilder')), this.frueh); return [this.k, this.halt, this.bilder]; },
+    // Wohin die Bilder gehen, steht hier vor dem ersten Auftrag. Den Schalter gibt es nur, wo eines schon beim Sprechen hinausgeht
+    neu(e) { this.bilder.hidden = !e.bilder || e.stand === 'gut'; this.frueh.hidden = e.bilder !== 'frueh' || A.wert('gehirn.vorausdenken') === undefined; this.voraus.checked = A.wert('gehirn.vorausdenken') !== false; this.halt.hidden = e.phase !== 'laeuft'; je(this.k, e.wahl.map(w => w.name), () => e.wahl.map(w => h('button', { type: 'button', class: 'wahl', onclick: () => klick('wahl', w.id) }, h('span', { class: 'was' }, h('q', {}, w.name)), symbol('pfeil')))); for (const b of this.k.children) b.disabled = e.phase === 'laeuft' || e.stand === 'gut'; },
   },
   anhalten: {
     titel: e => T(e.stand === 'gut' ? 's.anhalten.da' : e.phase === 'nicht' ? 's.anhalten.nicht' : 's.anhalten'), zeile: e => T(e.stand === 'gut' ? 's.anhalten.da.s' : 's.anhalten.s'), vor: e => e.stand === 'gut',
@@ -105,7 +106,7 @@ A.ANSICHT.einrichten = {
   bau(w) {
     this.h1 = h('h1', { tabindex: '-1', 'aria-live': 'polite' }); this.zeile = h('p', { class: 'zeile', 'aria-live': 'polite' }); this.platz = h('div', { class: 'probe' }); this.zeit = h('span', {}); this.spaeter = h('button', { type: 'button', class: 'leise', onclick: einmal(() => klick('spaeter')) }); this.spring = h('button', { type: 'button', class: 'leise', onclick: einmal(weiter) }); this.weiter = knopf(' ', einmal(weiter), { art: 'voll' });
     this.s = null; this.gezeigt = ''; w.append(this.raum = h('div', { class: 'gespraech' }, h('div', { class: 'links' }, this.h1, this.zeile, this.platz), figur(440), h('footer', {}, this.zeit, this.spaeter, h('span', { class: 'platz' }), this.spring, this.weiter)));
-    if (SCHRITTE[lies().schritt]) { this.neu('einrichten'); klick('da'); } else { this.leer(); setTimeout(() => { if (this.raum.isConnected && !SCHRITTE[lies().schritt]) A.zeige('start'); }, S.einrichten.schritt === '' ? 0 : 2500); }  // es läuft kein Gespräch (mehr), oder der Stand kommt gleich
+    if (SCHRITTE[lies().schritt]) this.neu('einrichten'); else { this.leer(); setTimeout(() => { if (this.raum.isConnected && !SCHRITTE[lies().schritt]) A.zeige('start'); }, S.einrichten.schritt === '' ? 0 : 2500); }  // es läuft kein Gespräch (mehr), oder der Stand kommt gleich
   },
   leer() { this.h1.textContent = T('start.laedt'); for (const x of [this.zeile, this.spaeter, this.spring, this.weiter]) x.hidden = true; },
   stelle(s) { this.s?.zu?.(); this.gezeigt = s; this.s = SCHRITTE[s]; this.s.phase = ''; this.raum.dataset.schritt = s; this.platz.className = 'probe s-' + s; this.platz.replaceChildren(...this.s.bau()); },
@@ -114,10 +115,10 @@ A.ANSICHT.einrichten = {
   hoch() { klick('zurueck'); return true; }, oben: () => lies().erster !== false,
   neu(was) {
     const e = lies(); if (S.einrichten.schritt === '') return A.zeige('start'); if (!SCHRITTE[e.schritt]) return; if (was === 'einrichten') gleiche(e);
-    const anders = e.schritt !== this.gezeigt; if (anders) this.stelle(e.schritt); this.s.neu(e, was);
+    const anders = e.schritt !== this.gezeigt, erst = !this.gezeigt; if (anders) this.stelle(e.schritt); this.s.neu(e, was);
     const t = this.s.titel(e), z = this.s.stumm ? '' : e.satz || this.s.zeile(e), vor = this.s.vor(e), nur = e.schritte?.length === 1; if (this.h1.textContent !== t) this.h1.textContent = t; if (this.zeile.textContent !== z) this.zeile.textContent = z; this.zeile.hidden = !z; this.zeile.classList.toggle('sagt', !!e.satz && e.stand !== 'gut');
     this.zeit.textContent = nur ? '' : T('zeit.' + (e.erster && !e.wieder ? 3 : e.rest > 3 ? 2 : e.rest > 0 ? 1 : 0)); this.spaeter.textContent = T('s.spaeter'); this.spaeter.hidden = !e.rest && !nur || nur && vor; this.spring.textContent = T('ueberspringen'); this.spring.hidden = vor || nur; this.weiter.hidden = !vor; this.weiter.lastChild.textContent = T(e.rest ? 'weiter' : 'fertig');
-    S.haltung = e.haltung; A.haltung(S.haltung); if (anders) { A.kopf(); if (this.s.fokus) this.s.fokus(); else this.h1.focus({ preventScroll: true }); } frag(e);
+    S.haltung = e.haltung; A.haltung(S.haltung); if (anders) { A.kopf(); if (this.s.fokus) this.s.fokus(); else this.h1.focus({ preventScroll: true }); } frag(e); if (erst) klick('da');
   },
   zu() { klick('fort'); this.s?.zu?.(); this.s = null; this.gezeigt = ''; S.haltung = ''; A.haltung(); },
 };

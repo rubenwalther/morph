@@ -165,11 +165,11 @@ def test_start_im_videomodus_sagt_warum_es_still_ist(tmp_path, monkeypatch, caps
     d = dirigent(tmp_path, monkeypatch)
     d.k.werte["buehne"]["videomodus"], d.mund.stumm = True, True
     d._video_hinweis()
-    assert "Videomodus an: Ich bin stumm" in capsys.readouterr().out
-    assert any(p.get("text", "").startswith("Videomodus an: Ich bin stumm") for p in d.buehne.post)
+    assert "Der Videomodus ist noch an: Ich bin stumm" in capsys.readouterr().out
+    assert any(p.get("text", "").startswith("Der Videomodus ist noch an: Ich bin stumm") for p in d.buehne.post)
     texte.setze("en")
     d._video_hinweis()
-    assert "Video mode is on: I'm muted" in capsys.readouterr().out
+    assert "Video mode is still on: I'm muted" in capsys.readouterr().out
     d.k.werte["buehne"]["videomodus"] = False
     d._video_hinweis()
     assert capsys.readouterr().out == ""

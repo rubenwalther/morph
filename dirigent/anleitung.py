@@ -32,6 +32,14 @@ def abschnitte() -> dict[str, str]:
     return aus
 
 
+def version_satz() -> str:
+    """Seine ganze Nummer und was darin neu ist. Der Satz dazu gehört genau zu einer Nummer: Fehlt er, sagt er, wo es steht, statt Altes als neu auszugeben."""
+    from . import __version__ as nr
+    from .texte import TEXTE, T
+    neu = f"version.neu.{nr}"
+    return f"{T('version.satz', nr=nr)} {T(neu if neu in TEXTE else 'version.neu.sonst')} {T('version.fragen')}"
+
+
 def lies(namen: list[str]) -> str:
     alle = abschnitte()
     return "\n\n".join(f"## {n}\n{alle[n]}" for n in dict.fromkeys(namen) if n in alle)

@@ -1,6 +1,6 @@
 # Die 110 Fragen aus dem echten Protokoll (20. bis 22.12.2026), gleiche zusammengefasst: Wie oft, Handlung, Programm, Titel, Ziel, Typ, Text oder Adresse, Entwurf, 9.1, langer Auftrag nach "Mach selber".
 # Titel, Texte und der Rest der Adressen stehen nicht im Protokoll und sind nachgebaut. Entwurf: Steht noch da, was er dort tippte? da, weg oder -.
-# 9.1: ohne (keine Karte), kurz (läuft nach 3 s von selbst) oder wartet. In Version 8 waren es 110 Karten, in Version 9 warteten 35, die Adressen (18) davon ohne Grund.
+# 9.1: ohne (keine Karte), kurz (läuft nach 3 s von selbst) oder wartet. In Version 8 waren es 110 Karten, in Version 0.9.0 warteten 35, die Adressen (18) davon ohne Grund.
 13	left_click	brave.exe	Video - YouTube - Brave		group		weg	ohne	ohne
 9	left_click	brave.exe	Video - YouTube - Brave		group		da	kurz	kurz
 1	triple_click	brave.exe	Video - YouTube - Brave		group		da	kurz	wartet

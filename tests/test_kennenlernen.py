@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dirigent import kennenlernen, konfig, leitung, namen, stimmen, texte  # noqa: E402
+from dirigent import hirn as hirnmodul  # noqa: E402
 from dirigent import ohr as ohrmodul  # noqa: E402
 from test_alltag import bau, blasen, fertig  # noqa: E402,F401
 
@@ -119,7 +120,9 @@ def test_das_ganze_gespraech_mit_der_stimme(los):
     d.satz("Öffne Spotify", True)
     fertig(d)
     d.warte(4)
-    assert d.apps.auf == ["spotify"] and schritt(d) == "anhalten"
+    assert d.apps.auf == ["spotify"] and schritt(d) == "auftrag" and "wofür ich denken muss" in d.mund.gesagt[-1]  # das ging ohne Claude und beweist nichts
+    d.satz("Weiter", True)
+    assert schritt(d) == "anhalten"
     d.warte(3)
     assert "Eins, zwei, drei, vier." in d.mund.gesagt
     d.satz("Stopp", False)
@@ -169,10 +172,12 @@ def test_das_ganze_gespraech_nur_mit_der_maus(los):
     klick(d, "weiter")
     assert not d.werkzeuge.zeichnungen  # im Fenster sieht er alle drei nebeneinander: keine Tafel dazu
     d.apps.finde = lambda n: ("app", n) if n == "rechner" else None
-    klick(d, "wahl", "1")
+    klick(d, "wahl", "2")
     warte_bis(lambda: d.apps.auf == ["rechner"])
     fertig(d)
     d.warte(4)
+    assert schritt(d) == "auftrag" and "wofür ich denken muss" in bild(d)["satz"] and bild(d)["stand"] == "wartet" and len(wahl(d)) == 3
+    klick(d, "weiter")
     assert schritt(d) == "anhalten"
     d.warte(2)
     klick(d, "anhalten")
@@ -504,8 +509,8 @@ def test_jeder_schritt_gibt_ein_ganzes_bild(los):
         for i, name in enumerate(kennenlernen.SCHRITTE):
             bis(d, name)
             [b] = d.kennenlernen.fuer_app()
-            assert set(b["werte"]) == {"name", "nutzer", "anrede", "sprache", "buehne.aussehen", "tasten.sprechen"} and all(w is not None for w in b["werte"].values())
-            assert set(b) == {"art", "werte", "schritt", "schritte", "rest", "erster", "gang", "phase", "stand", "grund", "satz", "gehoert", "taste", "hoert", "haltung", "wahl", "wert", "wie", "mehr", "wieder"}
+            assert set(b["werte"]) == {"name", "nutzer", "anrede", "sprache", "buehne.aussehen", "buehne.skin", "aurora.look", "tasten.sprechen", "gehirn.vorausdenken"} and all(w is not None for w in b["werte"].values())
+            assert set(b) == {"art", "werte", "schritt", "schritte", "rest", "erster", "gang", "phase", "stand", "grund", "satz", "gehoert", "taste", "hoert", "haltung", "wahl", "wert", "wie", "mehr", "bilder", "wieder"}
             assert b["art"] == "einrichten" and b["schritt"] == name and b["schritte"] == list(kennenlernen.SCHRITTE) and b["rest"] == 8 - i and b["erster"] == (i == 0) and json.loads(json.dumps(b)) == b
             assert len(d.kennenlernen.text) <= 210, name  # zum Hören, nicht zum Lesen
             assert "{" not in d.kennenlernen.text and "kennen." not in json.dumps(b) and b["satz"] == ""  # seine Frage stellt die Seite mit ihren eigenen Worten
@@ -698,10 +703,186 @@ def test_womit_er_denkt_mit_der_stimme(ohne, monkeypatch, satz, weg):
     assert "Womit soll ich denken?" in d.mund.gesagt[-1] and bild(d)["rest"] == 3
     d.satz(satz, True)
     d.warte(1)
-    assert d.umgeschaltet == [weg] and d.ohne_weg is None and datei(d)["gehirn"]["weg"] == weg and "Verbunden." in " ".join(d.mund.gesagt)
+    assert d.umgeschaltet == [weg] and d.ohne_weg is None and datei(d)["gehirn"]["weg"] == weg and "Gefunden. Ob es antwortet" in " ".join(d.mund.gesagt) and "Verbunden" not in " ".join(d.mund.gesagt)
     assert schritt(d) == "auftrag" and len(wahl(d)) == 3 and not d.claude.auftraege
     klick(d, "zurueck")
     assert schritt(d) == "aussehen"  # verbunden: keine Frage mehr
+
+
+# -- Verbunden heisst: Er hat geantwortet. Und wohin die Bilder gehen, steht da, bevor das erste geht --------------------------------------------------------------------
+ABGEMELDET = "Claude Code ist nicht angemeldet. Im Terminal claude starten und /login wählen."  # so endet der Auftrag (abo.py)
+
+
+@pytest.fixture
+def claude_code(ohne, monkeypatch):
+    """Ein Claude Code, das sich als abgemeldet meldet, bis d.angemeldet gilt. "claude --version" geht immer. neu(ohne_weg): None, wenn es schon beim Start gefunden wurde."""
+    monkeypatch.setattr("dirigent.abo.finde_claude", lambda: ["claude"])
+    monkeypatch.setattr("dirigent.einrichten.claude_antwortet", lambda befehl: True)
+
+    def neu(ohne_weg="api"):
+        d = ohne(starten=False)
+        d.angemeldet, d.verworfen, d.ohne_weg = False, [], ohne_weg
+        if ohne_weg is None:
+            d.weg = d.k["gehirn"]["weg"] = "abo"
+
+        def an_hirn(text, markierung=None):
+            d.claude.auftraege.append(text)
+            return hirnmodul.Ergebnis("fertig", "Das Sonnensystem steht da.", 2) if d.angemeldet else hirnmodul.Ergebnis("fehler", ABGEMELDET, 0)
+        monkeypatch.setattr(d, "_an_hirn", an_hirn, raising=False)
+        d.wege = {"abo": N(verwerfen=lambda: d.verworfen.append(1), ende=lambda: None)}
+        return d
+    return neu
+
+
+def test_verbunden_sagt_er_erst_nach_der_ersten_antwort(claude_code):
+    """Vorher: "Verbunden. Jetzt kann ich auch Schwieriges." gleich nach claude --version, und der erste Auftrag scheiterte."""
+    d = claude_code()
+    d.kennenlernen.start()
+    klick(bis(d, "denken"), "wahl", "abo")
+    d.warte(1)
+    assert schritt(d) == "auftrag" and "Verbunden" not in " ".join(d.mund.gesagt)
+    d.satz("Zeichne mir das Sonnensystem", True)
+    fertig(d)
+    d.warte(3)
+    b = bild(d)  # zurück zu der Frage, mit dem, was fehlt
+    assert schritt(d) == "denken" and b["stand"] == "problem" and "nicht angemeldet" in b["satz"] and "claude, anmelden" in b["mehr"] and d.verworfen and "Verbunden" not in " ".join(d.mund.gesagt)
+    d.angemeldet = True
+    klick(d, "wahl", "abo")
+    d.warte(1)
+    assert schritt(d) == "auftrag" and len(wahl(d)) == 3
+    d.satz("Zeichne mir das Sonnensystem", True)
+    fertig(d)
+    d.warte(3)
+    assert any(t.startswith("Verbunden, die erste Antwort ist da.") for t in d.mund.gesagt) and schritt(d) == "anhalten" and d.kennenlernen._lies()["verbunden"]
+
+
+@pytest.mark.parametrize("ohne_weg", ["api", None])
+def test_was_ohne_claude_ging_beweist_noch_nichts(claude_code, ohne_weg):
+    """Vorher: "Öffne den Rechner" lief ohne Claude, danach hiess es "So geht es mit allem", und dass die Anmeldung fehlt, zeigte sich erst nach dem Kennenlernen."""
+    d = claude_code(ohne_weg=ohne_weg)
+    d.kennenlernen.start()
+    if ohne_weg:
+        klick(bis(d, "denken"), "wahl", "abo")
+        d.warte(1)
+    bis(d, "auftrag")
+    d.satz("Öffne den Rechner", True)
+    fertig(d)
+    d.warte(3)
+    assert schritt(d) == "auftrag" and not d.claude.auftraege and "wofür ich denken muss" in d.mund.gesagt[-1] and bild(d)["satz"] == d.mund.gesagt[-1]
+    d.satz("Zeichne mir das Sonnensystem", True)
+    fertig(d)
+    d.warte(3)
+    assert schritt(d) == "denken" and "nicht angemeldet" in bild(d)["satz"] and not any("mit allem" in t for t in d.mund.gesagt)
+    d.angemeldet = True
+    klick(d, "wahl", "abo")
+    d.warte(1)
+    d.satz("Zeichne mir das Sonnensystem", True)
+    fertig(d)
+    d.warte(3)
+    assert schritt(d) == "anhalten" and any("die erste Antwort ist da. So geht es mit allem" in t for t in d.mund.gesagt)
+
+
+def test_er_bittet_nur_einmal_darum_und_verspricht_dann_nichts(claude_code):
+    d = claude_code(ohne_weg=None)
+    d.kennenlernen.start()
+    bis(d, "auftrag")
+    for satz in ("Öffne den Rechner", "Wie viel Uhr ist es?"):
+        assert schritt(d) == "auftrag"
+        d.satz(satz, True)
+        fertig(d)
+        d.warte(3)
+    assert schritt(d) == "anhalten" and not d.claude.auftraege and any("zeigt sich beim ersten Auftrag, der es braucht" in t for t in d.mund.gesagt) and not any("mit allem" in t for t in d.mund.gesagt)
+
+
+def test_wer_laengst_mit_ihm_arbeitet_wird_um_nichts_gebeten(claude_code):
+    d = claude_code(ohne_weg=None)
+    d.kennenlernen._merke(verbunden="2026-01-01")
+    d.kennenlernen.start()
+    bis(d, "auftrag")
+    d.satz("Öffne den Rechner", True)
+    fertig(d)
+    d.warte(3)
+    assert schritt(d) == "anhalten" and any(t.startswith("So geht es mit allem") for t in d.mund.gesagt)
+
+
+@pytest.mark.parametrize("sprache", ["de", "en"])
+def test_das_beispiel_das_er_selbst_nennt_braucht_claude(claude_code, sprache):
+    from dirigent.weiche import verstehe
+    d = claude_code(ohne_weg=None)
+    d.k["ohr"]["sprache"] = sprache
+    texte.setze(sprache)
+    d.kennenlernen.start()
+    erstes = bild(bis(d, "auftrag"))["wahl"][0]["name"]
+    assert f"«{erstes}»" in d.mund.gesagt[-1] and verstehe(erstes).art == "frei"
+    d.satz(erstes, True)
+    fertig(d)
+    assert d.claude.auftraege == [erstes]
+
+
+def test_war_claude_code_schon_da_kommt_die_frage_erst_wenn_es_nicht_antwortet(claude_code):
+    d = claude_code(ohne_weg=None)
+    d.kennenlernen.start()
+    assert "denken" not in bild(d)["schritte"]
+    klick(bis(d, "auftrag"), "wahl", "1")
+    warte_bis(lambda: d.claude.auftraege and not d.beschaeftigt())
+    d.warte(3)
+    assert schritt(d) == "denken" and "nicht angemeldet" in bild(d)["satz"]
+    d.satz("Überspringen", True)
+    assert schritt(d) == "auftrag" and d.mund.gesagt[-1].startswith("Gut, das holen wir nach.") and len(wahl(d)) == 2  # nur, was ohne Claude geht
+
+
+def test_nach_dem_kennenlernen_fuehrt_die_erste_absage_auch_dorthin(claude_code):
+    d = claude_code(ohne_weg=None)
+    d.satz("Schreib eine Mail an Tim", True)
+    fertig(d)
+    assert schritt(d) == "denken" and bild(d)["schritte"] == ["denken"] and bild(d)["stand"] == "problem"
+    d.angemeldet = True
+    klick(d, "wahl", "abo")
+    d.warte(1)
+    assert schritt(d) == ""
+    d.satz("Schreib eine Mail an Tim", True)
+    fertig(d)
+    d.angemeldet = False  # wer schon mit ihm arbeitet, dem genügt der Satz: Kein Fenster geht auf
+    d.satz("Schreib eine Mail an Tim", True)
+    fertig(d)
+    assert schritt(d) == "" and d._abo_abgemeldet
+
+
+@pytest.mark.parametrize("satz, gilt", [(ABGEMELDET, True), ("Claude Code ist mit diesem Konto nicht angemeldet: Please run /login", True), ("Das Abo-Kontingent ist gerade aufgebraucht.", False),
+                                         ("Im Fenster steht, dass Tim nicht angemeldet ist.", False)])
+def test_woran_er_eine_fehlende_anmeldung_erkennt(satz, gilt):
+    from dirigent import einrichten
+    assert einrichten.abgemeldet({}, satz) is gilt and not einrichten.abgemeldet({"gehirn": {"konto": konfig.ZWEITKONTO}}, satz)
+
+
+@pytest.mark.parametrize("sprache, wort", [("de", "gehen Bilder Ihres Bildschirms an Anthropic"), ("en", "pictures of your screen go to Anthropic")])
+def test_vor_dem_ersten_auftrag_sagt_er_wohin_die_bilder_gehen(los, sprache, wort):
+    d = los(sprache=sprache, starten=False)
+    d.weg = "abo"
+    d.kennenlernen.start()
+    assert not any("Anthropic" in t for t in bis(d, "aussehen").mund.gesagt)
+    klick(d, "weiter")
+    assert schritt(d) == "auftrag" and wort in d.mund.gesagt[-1] and bild(d)["bilder"] == "frueh" and bild(d)["werte"]["gehirn.vorausdenken"] is True
+    n = len(d.mund.gesagt)
+    klick(d, "nochmals")
+    assert not any("Anthropic" in t for t in d.mund.gesagt[n:])  # einmal genügt
+    d.weg = "api"
+    assert bild(d)["bilder"] == "ja"  # mit Guthaben geht keines hinaus, bevor er ausgeredet hat: Dann gibt es dort nichts zu schalten
+    d.weg = "lokal"
+    assert bild(d)["bilder"] == ""
+
+
+def test_beim_kennenlernen_geht_kein_bild_voraus(los):
+    """Mit Claude Code ging das erste Bild sonst schon bei "Hallo, hörst du mich?" hinaus, und nirgends stand es."""
+    d = los(starten=False)
+    d.weg, d.wege = "abo", {"abo": N(voraus_bereit=lambda: True, verwerfen=lambda: None, ende=lambda: None)}
+    assert d.voraus_moeglich()
+    d.kennenlernen.start()
+    assert not d.voraus_moeglich() and not d.voraus()
+    bis(d, "auftrag")
+    assert d.voraus_moeglich()
+    klick(d, "spaeter")
+    assert d.voraus_moeglich()
 
 
 def test_ein_schluessel_kommt_hier_nie_vorbei(ohne, capsys, monkeypatch):
@@ -729,14 +910,14 @@ def test_fehlt_claude_code_sagt_er_was_fehlt(ohne, monkeypatch):
     d = bis(ohne(), "denken")
     klick(d, "wahl", "abo")
     b = bild(d)
-    assert schritt(d) == "denken" and b["stand"] == "problem" and "Claude Code" in b["satz"] and b["satz"] == d.mund.gesagt[-1] and b["mehr"].startswith("In PowerShell: irm https://claude.ai/install") and "2 wählen" not in b["mehr"] and b["phase"] == "" and d.ohne_weg
+    assert schritt(d) == "denken" and b["stand"] == "problem" and "Claude Code" in b["satz"] and b["satz"] == d.mund.gesagt[-1] and b["mehr"].startswith("Windows-Taste, powershell tippen, Enter. In diesem Fenster:\nirm https://claude.ai/install") and "2 wählen" not in b["mehr"] and b["phase"] == "" and d.ohne_weg
     monkeypatch.setattr("dirigent.abo.finde_claude", lambda: ["claude"])  # inzwischen installiert
     monkeypatch.setattr("dirigent.einrichten.claude_antwortet", lambda befehl: False)
     klick(d, "wahl", "abo")
     assert "startet aber nicht" in d.mund.gesagt[-1] and "warum" in bild(d)["mehr"]
     monkeypatch.setattr("dirigent.einrichten.ollama_stand", lambda modell, url="": "modell")
     klick(d, "wahl", "lokal")
-    assert "Ollama" in d.mund.gesagt[-1] and bild(d)["mehr"] == "In PowerShell: ollama pull qwen2.5vl:3b"
+    assert "Ollama" in d.mund.gesagt[-1] and bild(d)["mehr"] == "Windows-Taste, powershell tippen, Enter. In diesem Fenster:\nollama pull qwen2.5vl:3b"
     monkeypatch.setattr("dirigent.einrichten.claude_antwortet", lambda befehl: True)
     klick(d, "wahl", "abo")
     d.warte(1)
@@ -747,6 +928,12 @@ def test_uebersprungen_geht_nur_einfaches_und_schwieriges_fragt_wieder(ohne):
     d = bis(ohne(), "denken")
     d.satz("Überspringen", True)
     assert schritt(d) == "auftrag" and d.mund.gesagt[-1].startswith("Gut, das holen wir nach.") and [w["name"] for w in bild(d)["wahl"]] == ["Öffne den Rechner", "Wie viel Uhr ist es?"]
+    d.satz("Wie viel Uhr ist es?", True)
+    fertig(d)
+    d.warte(1.5)
+    assert bild(d)["stand"] == "gut" and bild(d)["satz"].startswith("So geht alles Einfache.") and not any("mit allem" in t for t in d.mund.gesagt)
+    klick(d, "zurueck")
+    klick(d, "weiter")
     d.satz("Schreib eine Mail an Tim", True)
     fertig(d)
     assert schritt(d) == "denken" and not d.claude.auftraege and d.mund.gesagt[-1].startswith("Dafür muss ich denken können") and "Womit soll ich denken?" in d.mund.gesagt[-1]

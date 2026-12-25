@@ -165,14 +165,14 @@ class Wiederholt:
         except (OSError, ValueError):
             pass
 
-    def gelungen(self, satz: str, getan: list[str]) -> bool:
-        """Ein Auftrag lief gut. True: Es war das zweite Mal, und danach hat er noch nie gefragt. Ab dann gilt es als gefragt, wie die Antwort auch ausfällt."""
+    def gelungen(self, satz: str, getan: list[str], darf=lambda: True) -> bool:
+        """Ein Auftrag lief gut. True: Es war das zweite Mal, und danach hat er noch nie gefragt. Ab dann gilt es als gefragt, wie die Antwort auch ausfällt. darf: Passt eine Frage gerade nicht, bleibt sie für das nächste Mal."""
         worte, folge = sorted({_summe(s) for s in _staemme(satz)}), [_summe(self._kern(g)) for g in getan]
         if len(folge) < SCHRITTE_AB or len(set(folge)) < 2 or len(worte) < 2:
             return False
         with self._sperre:
             aehnlich = [e for e in self.alle if self._gleich(e, worte, folge)]
-            fragen = any(self.jetzt() - float(e.get("zeit") or 0) < TAGE * 86400 for e in aehnlich) and not any(e.get("gefragt") for e in aehnlich)
+            fragen = any(self.jetzt() - float(e.get("zeit") or 0) < TAGE * 86400 for e in aehnlich) and not any(e.get("gefragt") for e in aehnlich) and darf()
             self.alle = [*[e for e in self.alle if e not in aehnlich], {"worte": worte, "folge": folge, "zeit": self.jetzt(), "gefragt": fragen or any(e.get("gefragt") for e in aehnlich)}][-MERKT:]
             self._sichere()
             return fragen

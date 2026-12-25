@@ -272,3 +272,97 @@ def test_ein_fehler_beim_schreiben_legt_das_ohr_nicht_still():
 def test_das_hauptprogramm_schreibt_es_ins_protokoll():
     from dirigent import konfig
     assert "self._karte_voll, self.protokoll.schreibe" in (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
+
+
+class Traege(Whisper):
+    """Braucht je Lauf so viele Sekunden auf der gestellten Uhr. warm: mit welcher Temperatur der letzte Versuch gelang."""
+    def __init__(self, s, worte="Geheimes Wort.", warm=0.0):
+        super().__init__(worte, 0.0)
+        self.s, self.warm = s, warm
+
+    def transcribe(self, ton, **kw):
+        self.zimmer.t += self.s
+        teile, info = super().transcribe(ton, **kw)
+        return [N(text=t.text, no_speech_prob=0.1, temperature=self.warm) for t in teile], info
+
+
+def traege(s, **kw):
+    w = Traege(s, **{k: v for k, v in kw.items() if k in ("worte", "warm")})
+    z = w.zimmer = Zimmer(w, auf_cpu=kw.get("auf_cpu", False))
+    z.o._a = {"nr": 1, "gerufen": False, "frueh": False}
+    z.o._schon_erkannt = True  # die allererste ist ein eigener Fall
+    return z
+
+
+def auftrag(z, **mehr): return {"ton": np.zeros(32000, np.float32), "mit_taste": False, "eigen": False, "satzende": z.t - 0.8, "um": z.t, "nr": 1, "n": 1, "uebernehmen_n": None, "hall": False} | mehr
+
+
+@pytest.mark.parametrize("art, heisst", [("ende", "Ende"), ("teil", "Teil"), ("weck", "Name")])
+def test_dauert_eine_erkennung_ueber_eine_sekunde_steht_da_welche_und_warum(art, heisst):
+    """Am 24.12. dauerten einzelne 3 bis 5 s statt 0.2 s, und niemand wusste, welche und warum."""
+    z = traege(3.2)
+    z.o._erledige(art, auftrag(z))
+    e, = [e for e in z.zeilen if e["ereignis"] == "erkennung_langsam"]
+    assert (e["art"], e["dauer_s"], e["ton_s"], e["laeufe"], e["warum"]) == (heisst, 3.2, 2.0, 1, "wartet") and "Geheim" not in str(e)
+    z = traege(0.9)
+    z.o._erledige(art, auftrag(z))
+    assert z.zeilen == []
+
+
+@pytest.mark.parametrize("warum, bau, job", [
+    ("erste", {}, {}), ("wiederholt", {"warm": 0.4}, {}), ("prozessor", {"auf_cpu": True}, {}), ("langer_ton", {}, {"ton": np.zeros(25 * 16000, np.float32)}), ("wiederholt", {"worte": ""}, {"stopp": True})])
+def test_was_sich_ueber_den_grund_sagen_laesst(monkeypatch, warum, bau, job):
+    z = traege(1.4, **bau)
+    z.o._schon_erkannt = warum != "erste"
+    z.o._erledige("ende", auftrag(z, **job))
+    e, = [e for e in z.zeilen if e["ereignis"] == "erkennung_langsam"]
+    assert e["warum"] == warum and e["laeufe"] == (2 if "stopp" in job else 1)
+
+
+@pytest.mark.parametrize("laden, gelingt", [(0.0, True), (2.0, True), (4.0, True), (4.0, False)])
+def test_ist_die_karte_voll_zaehlt_auch_das_laden_des_ersatzes_dazu(laden, gelingt):
+    """Im echten Weg wird dort immer ein Modell geladen (__main__._karte_voll), und das dauert länger als das Hören selbst: Trotzdem hielt nicht das Hauptprogramm auf."""
+    z = traege(0.3)
+    z.whisper.worte, ersatz = RuntimeError("CUDA out of memory"), Traege(1.5)
+    ersatz.zimmer = z
+
+    def voll():
+        z.t += laden
+        return ersatz if gelingt else None
+    z.o.karte_voll = voll
+    z.o._erledige("ende", auftrag(z))
+    e, = [e for e in z.zeilen if e["ereignis"] == "erkennung_langsam"]
+    assert (e["warum"], e["davon_laden_s"]) == ("karte_voll", laden)
+
+
+def test_nach_dem_laden_kann_es_trotzdem_das_hauptprogramm_sein():
+    z = traege(0.2)
+    z.whisper.worte, ersatz = RuntimeError("CUDA out of memory"), Traege(0.2)
+    ersatz.zimmer, z.o.karte_voll = z, lambda: setattr(z, "t", z.t + 0.5) or ersatz
+    z.o.teilstueck = lambda *a: setattr(z, "t", z.t + 9.0)
+    z.o._erledige("teil", auftrag(z))
+    e, = [e for e in z.zeilen if e["ereignis"] == "erkennung_langsam"]
+    assert (e["warum"], e["davon_laden_s"]) == ("hauptprogramm", 0.5)
+
+
+def test_ist_die_karte_voll_oder_haelt_das_hauptprogramm_den_faden_auf_steht_das_da():
+    z = traege(1.4)
+    z.whisper.worte, z.o.karte_voll = RuntimeError("CUDA out of memory"), lambda: z.ersatz
+    z.ersatz = Traege(1.4)
+    z.ersatz.zimmer = z
+    z.o._erledige("ende", auftrag(z))
+    assert [e["warum"] for e in z.zeilen if e["ereignis"] == "erkennung_langsam"] == ["karte_voll"]
+    z = traege(0.2)
+    z.o.teilstueck = lambda *a: setattr(z, "t", z.t + 4.0)
+    z.o._erledige("teil", auftrag(z))
+    e, = z.zeilen
+    assert (e["warum"], e["dauer_s"], e["davon_hoeren_s"]) == ("hauptprogramm", 4.2, 0.2)
+
+
+def test_kam_ein_satz_spaet_an_steht_dabei_womit_der_faden_beschaeftigt_war():
+    z = traege(3.0)
+    satz = auftrag(z)
+    z.o._erledige("teil", auftrag(z))  # läuft schon, als der Satz zu Ende ist
+    z.o._erledige("ende", satz)
+    e, = [e for e in z.zeilen if e["ereignis"] == "erkennung_spaet"]
+    assert (e["wartete_s"], e["davor"], e["davor_s"]) == (3.0, "Teil", 3.0)

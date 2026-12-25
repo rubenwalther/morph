@@ -78,7 +78,7 @@ def bau(tmp_path, monkeypatch):
         k["ohr"]["modus"], k["ohr"]["sprache"] = modus, "de"
         k["gehirn"]["modell"] = "claude-opus-5-5" if opus else "claude-sonnet-5-5"
         d.protokoll, d.weg, d.buehne, d.mund, d.debug = Protokoll(None), "api", at.Buehne(), Mund(), False
-        d.stopp, d.arbeit, d.ohr, d.freigabe_post = threading.Event(), None, N(zuhoeren=threading.Event()), queue.Queue()
+        d.stopp, d.arbeit, d.ohr, d.freigabe_post = threading.Event(), None, N(zuhoeren=threading.Event(), erkennt_taste=threading.Event(), redet=lambda: False, nimmt_auf=lambda nr: False), queue.Queue()
         d.ohr.zuhoeren.set()
         d.sprechtaste = type("Taste", (), {"klemmt": False, "seit": None, "__call__": lambda s: False})()
         d.freigabe = Freigabe(d.buehne, d.mund, d.freigabe_post, d.sprechtaste, d.stopp, 1.0, 0.1, d.protokoll, tastenname=lambda: "die rechte Umschalttaste")
@@ -97,7 +97,7 @@ def bau(tmp_path, monkeypatch):
         d.zettel = d.werkzeuge.zettel = Merkzettel(None, d.buehne.sende)
         d.dauer = d.werkzeuge.dauer = Dauerauftrag(d.hirn.auftrag, d.stopp, d.zettel, d.protokoll, tmp_path / "d.json")
         d.dauer.grenzenlos = d.werkzeuge.beharrlich = d._grenzenlos
-        d.ordner, d._leiter, d.aufnahme, d._satz_sperre = N(an_ist=False, name="", aus=lambda: None, halt=lambda: None), None, None, threading.Lock()
+        d.ordner, d._leiter, d.aufnahme, d._satz_sperre = N(an_ist=False, name="", hinweis="", nachgesehen=False, aus=lambda: None, halt=lambda: None), None, None, threading.Lock()
         d.vorhang, d.speicher_satz = N(schalten=lambda an, **kw: True), lambda: "8 GB frei."
         return d
     return neu
@@ -285,6 +285,21 @@ def test_mitten_drin_korrigiert(bau, satz):
     assert d.claude.auftraege == ["Fass die Vorlesung zusammen", satz] and d.mund.gesagt == ["Erledigt."]  # kein "Angehalten" dazwischen
 
 
+def test_berichtigt_er_ihn_beim_schlusssatz_ist_der_falsche_nicht_mehr_zu_hoeren(bau):
+    """Er hatte schon etwas getan, also beginnt er nicht von vorn; aber was er jetzt noch sagen wollte, gilt nicht mehr."""
+    d = bau()
+    d.claude.antworten = [at.antwort(at.ruf("fenster_liste")), at.antwort(at.text("Die Physikvorlesung handelt von Wellen."))]
+    echt = d.claude.stream
+
+    def stream(messages, **kw):
+        if len(messages) == 3:
+            d.satz("Nein, ich meinte die andere Vorlesung", True)
+        return echt(messages, **kw)
+    d.claude.stream = stream
+    sagen(d, "Fass die Vorlesung zusammen")
+    assert d.claude.auftraege == ["Fass die Vorlesung zusammen", "Nein, ich meinte die andere Vorlesung"] and d.mund.gesagt == ["Erledigt."]
+
+
 @pytest.mark.parametrize("satz", ["Stopp", "Abbrechen", "Vergiss es"])
 def test_abbrechen_loescht_auch_vorgemerktes(bau, satz):
     d = bau()
@@ -326,12 +341,13 @@ def test_in_einer_besprechung_ist_es_auch_mittendrin_deren_mikrofon(bau):
     assert d.ohr.zuhoeren.is_set() and d.claude.auftraege[-1] == "Mach das Mikrofon aus"
 
 
-def test_nahm_er_die_maus_startet_nichts_mehr_von_selbst(bau):
+def test_nahm_er_die_maus_ist_nichts_beendet_und_das_vorgemerkte_kommt_dran(bau):
+    """Bis zum 24.12.2026 hörte er dann ganz auf."""
     d = bau()
     d.claude.antworten = [at.antwort(at.ruf("type", True, text="Hallo")), at.antwort(at.ruf("type", True, text="Welt"))]
     d.haende.maus_merken = lambda: setattr(d.haende, "weg", True)
     waehrend(d, "Öffne danach Spotify")
-    assert d.apps.auf == [] and len(d.claude.auftraege) == 1 and "Nicht mehr gemacht: Öffne danach Spotify" in blasen(d)
+    assert d.claude.auftraege == ["Fass die Vorlesung zusammen", "Öffne danach Spotify"] and "Nicht mehr gemacht" not in blasen(d) and d.alltag.letzte_art == "fertig"
 
 
 def test_ein_fehler_nach_einem_gestoppten_auftrag_verwirft_nicht_was_er_sagte(bau):
@@ -362,6 +378,16 @@ def test_nach_langer_zeit_fragt_er_zuerst(bau, monkeypatch):
     waehrend(d, "Such das Skript")
     assert len(d.claude.auftraege) == 1 and "Soll ich das jetzt machen?" in d.mund.gesagt[-1]
     assert sagen(d, "Ja").claude.auftraege[-1] == "Such das Skript"
+
+
+@pytest.mark.parametrize("redet", [True, False])
+def test_die_karte_zu_einer_frage_sagt_ob_er_sie_gleich_noch_spricht(bau, redet):
+    """Die Bühne erfährt sonst erst später, dass er redet: Bis dahin hätte sich Aurora schon zur Karte geöffnet und müsste gleich wieder zurück."""
+    d = bau()
+    if redet:
+        d.mund.spricht.set()
+    d.alltag._zeig_knopf("Mach das Mikrofon aus", "Soll ich das Mikrofon ausschalten?")
+    assert karten(d)[-1].get("spricht", False) is redet
 
 
 # -- 5. Rückfragen und Weitermachen ----------------------------------------------------------------------------------------------
@@ -663,3 +689,17 @@ def test_kontingent_ohne_claude_auch_waehrend_er_arbeitet(bau, satz):
     assert len(d.mund.gesagt) > n and not d.alltag.vorgemerkt
     d.claude.warte.set()
     fertig(d)
+
+
+def test_der_haken_kommt_nur_wenn_wirklich_etwas_geschah(bau):
+    """24.12.: Auch auf einen Satz, der jemand anderem galt, folgte nach dem blossen OK ein Haken."""
+    haken = lambda d: sum(p["art"] == "geschafft" for p in d.buehne.post)  # noqa: E731
+    d = bau()
+    d.claude.antworten = [at.antwort(at.text("OK"))]
+    assert haken(sagen(d, "Ich geh dann mal kurz raus")) == 0
+    d.claude.antworten = [at.antwort(at.ruf("fenster_liste")), at.antwort(at.text("OK"))]
+    assert haken(sagen(d, "Mach das bitte noch schnell für mich")) == 0
+    d.claude.antworten = [at.antwort(at.ruf("wische")), at.antwort(at.text("OK"))]
+    assert haken(sagen(d, "Mach das bitte noch schnell für mich")) == 1
+    d.claude.antworten = [at.antwort(at.text("OK"))]
+    assert haken(sagen(d, "Ich geh dann mal kurz raus")) == 1  # was davor geschah, zählt nicht

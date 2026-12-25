@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Add-on</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; worker-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden} iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:transparent;pointer-events:none;color-scheme:normal}</style></head>
+<body><script>
+// Der Wirt eines Add-ons (dirigent/addons.py haupt): ein abgeschotteter Rahmen, der nur Nachrichten bekommt und schickt. Er rechnet echte Pixel in die Pixel dieses Fensters um und reicht weiter, was der
+// Vertrag kennt. Die Regeln oben erbt der Rahmen: nichts aus dem Netz, auch nicht über einen Link auf sich selbst.
+(() => {
+'use strict';
+const an = (art, text) => console.log('ADDON:' + JSON.stringify(text === undefined ? { art } : { art, text })), WORTE = ['bereit', 'lebt', 'fertig', 'fehler'];
+let rahmen = null, schirm = { links: 0, oben: 0 }, lage = null;
+const ruhig = matchMedia('(prefers-reduced-motion: reduce)'), zahl = v => typeof v === 'number' && Number.isFinite(v);
+// Alles mit x und y ist ein Ort auf dem Bildschirm: {x, y}, dazu w und h oder r
+function hierher(o) {
+  if (Array.isArray(o)) return o.map(hierher); if (!o || typeof o !== 'object') return o;
+  const aus = Object.fromEntries(Object.entries(o).map(([k, v]) => [k, hierher(v)])), d = devicePixelRatio || 1;
+  if (zahl(o.x) && zahl(o.y)) { aus.x = (o.x - schirm.links) / d; aus.y = (o.y - schirm.oben) / d; for (const k of ['w', 'h', 'r']) if (zahl(o[k])) aus[k] = o[k] / d; }
+  return aus;
+}
+const schick = m => rahmen?.contentWindow?.postMessage(m, '*');
+// Auf einem anderen Bildschirm als die Figur ist nichts von ihr zu sehen, auch nicht, was neben ihr steht: Sie liegt für das Add-on dann weit über dem Bild
+const figur = () => { const f = hierher(lage.figur); return f.x < 0 || f.y < 0 || f.x > innerWidth || f.y > innerHeight ? { ...f, y: -3 * innerHeight } : f; };
+const zeigeLage = () => lage && schick({ art: 'lage', breite: innerWidth, hoehe: innerHeight, figur: figur(), ruhig: ruhig.matches, sprache: lage.sprache === 'en' ? 'en' : 'de', hell: !!lage.hell, ton: lage.ton !== false });
+const OHNE = "<script>for(const n of['RTCPeerConnection','webkitRTCPeerConnection','WebTransport','WebSocketStream'])try{delete window[n]}catch{}<\/script>";
+window.vonMorph = n => {
+  if (n.art === 'schirm') { schirm = { links: +n.links || 0, oben: +n.oben || 0 }; return; }
+  if (n.art === 'lade') {
+    an('wirt'); const html = String(n.html), ab = /^\s*<!doctype[^>]*>/i.exec(html)?.[0].length || 0;
+    rahmen = document.createElement('iframe'); rahmen.setAttribute('sandbox', 'allow-scripts'); rahmen.setAttribute('aria-hidden', 'true'); rahmen.setAttribute('allow', 'autoplay');
+    rahmen.onload = () => schick({ art: 'regler', werte: {} });  // eine Sekunde ohne Nachricht hiesse für das Add-on: kein Morph da, es spielte sich vor und malte seinen Hintergrund über alles
+    rahmen.srcdoc = html.slice(0, ab) + OHNE + html.slice(ab); document.body.append(rahmen); return;
+  }
+  if (n.art === 'lage') { lage = n; return zeigeLage(); }
+  if (n.art === 'los' || n.art === 'neu') return schick({ art: n.art, daten: hierher(n.daten || {}) });
+  if (n.art === 'probe') { for (let i = 0; i <= Math.min(n.mal | 0, 9); i++) schick({ art: 'probe' }); return; }  // mal: den wievielten Moment es vorführt, jede Probe geht zum nächsten
+  if (['regler', 'halt'].includes(n.art)) schick(n);
+};
+addEventListener('message', e => { const m = e.data; if (rahmen && e.source === rahmen.contentWindow && m && m.morphAddon === true && WORTE.includes(m.art)) an(m.art, m.art === 'fehler' ? String(m.text || '').slice(0, 200) : undefined); });
+addEventListener('resize', zeigeLage); ruhig.addEventListener('change', zeigeLage);
+setInterval(() => { if (rahmen && document.hidden) an('lebt'); }, 500);  // verdeckt (gesperrter Bildschirm) malt ein Add-on nicht und schweigt darum: Das ist kein Hänger
+})();
+</script></body></html>

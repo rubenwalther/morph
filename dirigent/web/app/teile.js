@@ -16,7 +16,7 @@ const klemme = (v, a, b) => Math.min(Math.max(v, a), b), ruhig = matchMedia('(pr
 const sende = d => { console.log('APP:' + JSON.stringify(d)); if (typeof window.kern === 'function') window.kern(d); };
 
 // Was gerade gilt. Nur Nachrichten des Kerns ändern es; eine Einstellung steht sofort auf dem neuen Wert und fällt zurück, wenn der Kern sie ablehnt
-const S = { werte: {}, fest: {}, offen: {}, wahl: {}, gesperrt: {}, neustart: [], lage: { zustand: 'laedt' }, zuletzt: [], kosten: {}, protokoll: [], schirme: [], extra: [], taste: {}, stimme_spielt: '', gehoert: '', einrichten: {} };
+const S = { werte: {}, fest: {}, offen: {}, wahl: {}, gesperrt: {}, neustart: [], lage: { zustand: 'laedt' }, zuletzt: [], wuensche: [], kosten: {}, protokoll: [], schirme: [], extra: [], taste: {}, stimme_spielt: '', gehoert: '', einrichten: {}, reflexe: { an: false, liste: [] } };
 const wert = id => S.werte[id], name = () => String(wert('name') || '').trim() || 'Morph';
 const tastenId = () => String(wert('tasten.sprechen') || 'rshift'), taste = id => { id ||= tastenId(); return A.hatText('taste.' + id) ? T('taste.' + id) : id.toUpperCase(); };
 const worte = () => ({ name: name(), taste: taste() });
@@ -24,7 +24,7 @@ const worte = () => ({ name: name(), taste: taste() });
 const knopf = (text, was, p = {}) => h('button', { type: 'button', class: 'k' + (p.art ? ' ' + p.art : ''), onclick: was, 'aria-label': p.label, title: p.titel, disabled: p.zu }, p.zeichen && symbol(p.zeichen), text && h('span', {}, text));
 const rund = (zeichen, label, was, art = '') => h('button', { type: 'button', class: 'rund ' + art, 'aria-label': label, title: label, onclick: was }, symbol(zeichen));
 
-// -- Die Figur: dieselbe Flüssigkeit wie auf der Bühne (morph.js). Es gibt sie in der App nur einmal, sie zieht von Seite zu Seite mit. Ohne Grafikkarte steht der Umriss still da
+// -- Die Figur: dieselbe Flüssigkeit wie auf der Bühne (morph.js), oder Aurora (aurora.js), wenn sie gewählt ist. Es gibt sie in der App nur einmal, sie zieht von Seite zu Seite mit. Ohne Grafikkarte steht der Umriss still da
 const ZUSTAND = { ruht: 'idle', hoert: 'listening', denkt: 'thinking', spricht: 'speaking', karte: 'confirm', gestoppt: 'stopped', fehler: 'error', aus: 'idle', laedt: 'idle' }, FARBE = { laedt: 'grau', karte: 'gelb', fehler: 'rot', gestoppt: 'grau', aus: 'grau' };
 let leib = null;
 function gezeichnet() {
@@ -34,14 +34,21 @@ function gezeichnet() {
 }
 // Wie gross ihr Platz wirklich ist, sagt app.css (kleines Fenster, schmaler erster Start). Genau so gross wird sie gezeichnet, sonst läge sie auf dem Satz darunter
 const folgt = new ResizeObserver(l => { const k = leib?.parentNode, g = l.some(e => e.target === k) && 'zustand' in leib && parseFloat(getComputedStyle(k).width); if (g > 0) leib.size = g; });
+const koerper = () => wert('buehne.skin') === 'aurora' && customElements.get('dirigent-aurora') ? 'dirigent-aurora' : 'dirigent-morph', andere = () => !!leib && ('zustand' in leib ? leib.localName !== koerper() : performance.now() >= wieder);
+let wieder = Infinity, versuch = 0;  // nahm ihr die Grafikkarte ihre Fläche weg, versucht sie es ab dann wieder, jedes Mal doppelt so spät
+function spaeter() { if (versuch > 9) return void (wieder = Infinity); const ms = 300 * 2 ** versuch++; wieder = performance.now() + ms; setTimeout(haltung, ms + 5); }
+function baueLeib() { const art = koerper(), m = customElements.get(art) ? document.createElement(art) : null, alt = leib; if (alt?.frei) alt.frei(); if (!m || !m.geht) { if (versuch) spaeter(); return void (leib = gezeichnet()); }
+  m.ruhig = ruhig; leib = m; wieder = Infinity; const seit = performance.now(); m.vorbereiten?.(); m.addEventListener('weg', () => { const k = m.parentNode; m.frei(); if (leib !== m) return; leib = gezeichnet(); k?.replaceChildren(leib); if (performance.now() - seit > 60000) versuch = 0; spaeter(); });
+}
 function figur(px) {
-  if (!leib) { const m = customElements.get('dirigent-morph') ? document.createElement('dirigent-morph') : null; if (m && m.geht) { m.ruhig = ruhig; leib = m; m.vorbereiten?.(); m.addEventListener('weg', () => { const k = m.parentNode; leib = gezeichnet(); k?.replaceChildren(leib); }); } else leib = gezeichnet(); }
+  if (!leib || andere()) baueLeib();
   const k = h('div', { class: 'figur', 'aria-hidden': 'true', stil: { '--gross': px + 'px' } }, leib); if ('zustand' in leib) leib.size = px; folgt.disconnect(); folgt.observe(k); haltung(); return k;
 }
 // Licht heisst: Er hört. Ist das Mikrofon aus, wird es grau, auf dem Bildschirm genauso (bedienung.js)
 function haltung(z = S.haltung || S.lage.zustand) {
-  if (!leib) return; const taub = z === 'ruht' && ['aus', 'fehlt'].includes(S.lage.mikrofon) && !S.haltung; if (!('zustand' in leib)) return void leib.classList.toggle('taub', taub);
-  leib.farbe = taub ? 'grau' : FARBE[z] || 'mint'; leib.licht = z === 'karte' ? 'frage' : ''; leib.zustand = ZUSTAND[z] || 'idle'; leib.wach();
+  if (!leib) return; if (andere() && leib.parentNode) { const k = leib.parentNode; baueLeib(); k.replaceChildren(leib); if ('zustand' in leib) leib.size = parseFloat(getComputedStyle(k).width) || 120; }  // eben umgestellt, und sie ist gerade zu sehen
+  const taub = z === 'ruht' && ['aus', 'fehlt'].includes(S.lage.mikrofon) && !S.haltung; if (!('zustand' in leib)) return void (leib.dataset.farbe = taub ? 'grau' : FARBE[z] || 'mint');
+  if ('look' in leib) { leib.look = wert('aurora.look'); leib.dunkel = wert('buehne.aussehen') !== 'hell'; } leib.farbe = taub ? 'grau' : FARBE[z] || 'mint'; leib.licht = z === 'karte' ? 'frage' : ''; leib.zustand = ZUSTAND[z] || 'idle'; leib.wach();
 }
 const pegel = v => { if (leib && 'zustand' in leib) leib.level = v; document.documentElement.style.setProperty('--pegel', klemme(+v || 0, 0, 1).toFixed(3)); };
 
@@ -66,7 +73,7 @@ function setze(id, neu, still) {
   if (!still) melde(S.neustart.includes(id) ? T('neustart') : T('gespeichert'), S.neustart.includes(id) ? { text: T('neu_starten'), f: () => sende({ art: 'tu', was: 'neustart' }) } : { text: T('rueckgaengig'), f: () => setze(id, alt, true) });
 }
 // Ein Klick aufs Mikrofon schaltet es aus, der nächste wieder ein, wie an der Figur. Dauernd zuhören gibt es nur in den Einstellungen: Aus Versehen wäre dann jeder Satz im Zimmer ein Auftrag
-const mikWeiter = m => m !== 'aus' ? 'aus' : ['taste', 'immer'].includes(wert('ohr.hoert')) ? wert('ohr.hoert') : 'name', mikWort = m => T('f.' + (['name', 'taste', 'immer', 'aus', 'fehlt'].includes(m) ? m : 'name'), worte());
+const mikWeiter = m => m !== 'aus' ? 'aus' : ['taste', 'immer', 'frei'].includes(wert('ohr.hoert')) ? wert('ohr.hoert') : 'name', mikWort = m => T('f.' + (['name', 'frei', 'taste', 'immer', 'aus', 'fehlt'].includes(m) ? m : 'name'), worte());
 const auftrag = text => { const t = String(text || '').trim(); if (t) sende({ art: 'tu', was: 'auftrag', text: t }); return !!t; };
 
 Object.assign(A, { h, klemme, ruhig, sende, S, wert, name, taste, tastenId, worte, knopf, rund, figur, haltung, pegel, melde, setze, bestaetige, mitFokus, brichAb, zitat, mikWeiter, mikWort, auftrag, ANSICHT: {} });

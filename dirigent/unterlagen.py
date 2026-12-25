@@ -23,6 +23,7 @@ from .tempo import art_von
 
 HOECHSTENS = 40
 LOS_NACH_S = 1200.0  # so lange nach der letzten Frage dazu lässt er ihn los
+WEISS_NOCH_S = 7200.0  # so lange weiss Claude danach noch, dass er ihn geladen hatte
 ANDERES_MAX = 3  # und nach so vielen Aufträgen hintereinander, in denen es um etwas anderes ging
 HAEUFIG = 0.4  # ein Wort, das auf so vielen Seiten steht, sagt nichts darüber, worum es geht
 FRAGEWOERTER = frozenset(_marken("steht stehen unterlagen unterlage skript script folien sagen sagt erklär erkläre zeig frag such suche find lern lerne gibt heisst bedeutet genau beispiel nochmal nochmals macht machen tut geht funktioniert braucht brauche kommt eigentlich "
@@ -46,6 +47,8 @@ class Unterlagen:
         self.alle: list[dict] = []  # {"pfad", "namen": [...], "zuletzt"}
         self._lade()
         self.von_selbst = False  # gilt der offene Ordner nur, solange es um ihn geht? False: Der Nutzer hat ihn ausdrücklich eingeschaltet
+        self.auf_zeit = False  # Claude lud ihn, in welchen Worten es der Nutzer auch wollte: Er steht bei jeder Frage dabei, aber nur, solange er noch gebraucht wird
+        self._weggelegt = ("", -1e9)
         self._benutzt, self._anderes = 0.0, 0
         self.frage = ""  # die letzte Frage dazu: "Und warum?" sucht damit weiter
 
@@ -122,7 +125,7 @@ class Unterlagen:
             weg = [o for o in self.alle if soll and (soll <= set(_worte(Path(o["pfad"]).name)) or any(soll <= set(n.split()) for n in o["namen"]))]
             if len(weg) != 1:
                 return ""
-            self.alle = [o for o in self.alle if o is not weg[0]]
+            self.alle, self._weggelegt = [o for o in self.alle if o is not weg[0]], ("", -1e9)
             self._sichere()
             return Path(weg[0]["pfad"]).name
 
@@ -152,17 +155,28 @@ class Unterlagen:
     def los(self, text: str, gehoert_dazu: bool) -> bool:
         """Nach jedem Satz: Soll er den Ordner jetzt ganz loslassen? Ein leichter Handgriff dazwischen zählt nicht."""
         with self._sperre:
-            if not self.von_selbst:
-                return False
             if gehoert_dazu:
                 self.benutzt()
                 return False
+            if not self.von_selbst:
+                return self.abgelaufen()
             self._anderes += art_von(text) != "leicht"
             return self._anderes >= ANDERES_MAX or self.abgelaufen()
 
     def abgelaufen(self) -> bool:
         with self._sperre:
-            return self.von_selbst and self.uhr() - self._benutzt > LOS_NACH_S
+            return (self.von_selbst or self.auf_zeit) and self.uhr() - self._benutzt > LOS_NACH_S
+
+    def leg_weg(self, name: str) -> None:
+        """Er lässt ihn los. Hatte Claude ihn geladen, weiss er noch eine Weile, dass es ihn gab: Dann genügt jede Frage daraus, in welchen Worten auch immer, und er holt ihn wieder."""
+        with self._sperre:
+            self._weggelegt = (name, self.uhr()) if self.auf_zeit else ("", -1e9)
+            self.von_selbst = self.auf_zeit = False
+
+    def weggelegt_text(self) -> str:
+        with self._sperre:
+            name, wann = self._weggelegt
+        return f"Vorhin war sein Ordner '{name}' geladen, jetzt ist er weggelegt. Will er etwas daraus, laden Sie ihn wieder (`ordner`, tu: laden); sonst lassen Sie es weg." if name and self.uhr() - wann < WEISS_NOCH_S else ""
 
     # -- Datei -----------------------------------------------------------------------------------------------------------------------
     def _lade(self) -> None:

@@ -7,8 +7,8 @@ Claude Code läuft ohne eingebaute Werkzeuge (--tools ""), ohne andere MCP-Serve
 Werkzeugen dieses Helfers (--allowedTools), ohne API-Schlüssel in der Umgebung (sonst liefe es über die API statt über das
 Abo) und mit dem Konto aus [gehirn] konto (CLAUDE_CONFIG_DIR für das zweite Konto), wie abo.py.
 
-Die Helfer denken mit [schwarm] modell (--model, Vorgabe Haiku). Einen Geld-Deckel gibt es auf dem Abo nicht, nur Zeit
-(ZEITGRENZE_S) und Werkzeugaufrufe. Zerlegen und Zusammenfassen laufen auf dem Abo-Weg ebenfalls über `claude -p` (ohne
+Die Helfer denken mit [schwarm] modell (--model, Vorgabe Haiku). Einen Geld-Deckel gibt es auf dem Abo nicht: Ein Helfer
+arbeitet, solange er vorankommt (schwarm.Fortschritt). SCHRITTE_MAX und ZEIT_MAX_S sind nur die Notbremse. Zerlegen und Zusammenfassen laufen auf dem Abo-Weg ebenfalls über `claude -p` (ohne
 Werkzeuge, Antwort als Text oder JSON), mit dem Hauptmodell aus [gehirn] modell.
 UNTER WINDOWS NOCH NIE GELAUFEN; unter Linux mit einem nachgebauten Claude Code getestet. Jeder Helfer braucht einige Sekunden,
 bis Claude Code gestartet ist.
@@ -29,7 +29,11 @@ from .mcp_dienst import McpDienst
 from .werkzeuge import FalscheEingabe, Gestoppt
 
 SERVER = "helfer"
-ZEITGRENZE_S = 300  # ein Helfer auf dem Abo höchstens fünf Minuten
+# Warum einer endete, ohne selbst zu liefern (schwarm.grenz_satz sagt es dem Nutzer)
+GRENZEN = {"runden": "Nach sehr vielen Schritten nicht fertig geworden.", "zeit": "In der vorgesehenen Zeit nicht fertig geworden.", "stelle": "Er kam nicht mehr weiter.", "still": "Claude Code antwortete nicht mehr."}
+SCHRITTE_MAX, ZEIT_MAX_S = 150, 1800.0  # Notbremse (bis 24.12.2026 waren es 40 Aufrufe und fünf Minuten); was er sonst braucht, waren im Protokoll höchstens 23 Schritte und 102 s
+STILL_S = 240.0  # so lange kein Wort und kein Schritt: Der Prozess hängt
+NACHFRIST_S, NACH_SCHLUSS = 120.0, 3  # nach dem Ende hat er noch so lange oder so viele abgelehnte Schritte, um zu liefern
 CLI_ZUSATZ = """
 
 Hier über Claude Code
@@ -101,7 +105,7 @@ def cli_frage(claude: list[str], modell: str, system: str, text: str, daten: Pat
     systemdatei = daten / f"frage-{os.getpid()}-{secrets.token_hex(4)}.txt"  # als Datei wie abo.py: lange Argumente sind unter Windows heikel
     systemdatei.write_text(system, encoding="utf-8")
     argv = [*claude, "-p", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
-            "--permission-mode", "dontAsk", "--system-prompt-file", str(systemdatei), "--model", modell]
+            "--permission-mode", "dontAsk", "--system-prompt-file", str(systemdatei), "--model", modell, "--effort", "low"]  # Aufteilen und zusammenfassen braucht kein langes Nachdenken: Es dauerte sonst 13 bis 26 s
     try:
         aus, fehler, grund = _laufen_lassen(argv, text, daten, abo.umgebung(konto), stopp, zeitgrenze)
     finally:
@@ -138,18 +142,51 @@ class CliHelfer:
     _w_-Methoden (mit Pförtner) die Aufrufe ausführen; seine eigene Schleife mit der API läuft hier nicht."""
 
     def __init__(self, werkzeug, claude: list[str], modell: str, daten: Path, konto: str = "privat", gruendlichkeit: str | None = None,
-                 max_schritte: int = 20, zeitgrenze: float = ZEITGRENZE_S):
+                 max_schritte: int = SCHRITTE_MAX, zeitgrenze: float = ZEIT_MAX_S, still: float = STILL_S):
         self.w, self.claude, self.modell, self.konto, self.gruendlichkeit = werkzeug, claude, modell, konto, gruendlichkeit
         self.daten, self.max_schritte, self.zeitgrenze = Path(daten), max_schritte, zeitgrenze
         self.fertig: str | None = None
+        self.quellen, self.fehlt, self.schritte, self.still = [], "", 0, still
+        self.gewarnt, self.schluss, self.danach = "", False, 0  # was die Grenze setzt, sobald er davon weiss; darf er nur noch liefern; so oft versuchte er seither etwas anderes
+        self.regung, self.arbeitet = time.monotonic(), False  # wann zuletzt etwas von ihm kam; läuft gerade ein Werkzeug (vielleicht steht eine Karte)?
+        werkzeug.max_runden, werkzeug.zeit, werkzeug.stelle = max_schritte + 1, zeitgrenze, True
 
     def _ausfuehren(self, name: str, argumente: dict) -> tuple[str, bool]:
+        self.arbeitet = True
+        try:
+            return self._ein_schritt(name, argumente)
+        finally:
+            self.regung, self.arbeitet = time.monotonic(), False
+
+    def _ein_schritt(self, name: str, argumente: dict) -> tuple[str, bool]:
+        from .schwarm import NUR_FERTIG, VORHER, geliefert, schluss_satz
         if name == "fertig":
-            text = argumente.get("ergebnis")
-            if not isinstance(text, str):
+            if not isinstance(argumente.get("ergebnis"), str):
                 return "Feld 'ergebnis' (Text) fehlt.", True
-            self.fertig = text.strip()[:4000]
-            return "OK. Damit ist Ihr Teilauftrag beendet; antworten Sie nur noch kurz.", False
+            self.fertig, self.quellen, self.fehlt = geliefert(argumente, self.w.fort)
+            return "OK. Damit ist Ihr Teilauftrag beendet.", False
+        if self.schluss:
+            self.danach += 1
+            return NUR_FERTIG, True
+        text, fehler = self._tu(name, argumente)
+        self.schritte += 1
+        bleiben, warum = self.w.bleiben(self.schritte)
+        self.schluss, self.gewarnt = bleiben <= 0, warum if bleiben <= VORHER else ""
+        return text + schluss_satz(bleiben, warum), fehler
+
+    def _abbruch(self) -> str:
+        """Muss der Prozess weg, ohne dass er liefert? Steht gerade eine Karte, nie."""
+        if self.arbeitet:
+            return ""
+        if self.fertig is not None:  # geliefert: Was er danach noch sagt, liest niemand, und es kostete jedes Mal eine Runde
+            return "fertig" if time.monotonic() - self.regung > 0.3 else ""
+        if self.danach >= NACH_SCHLUSS:
+            return self.gewarnt
+        if time.monotonic() - self.regung > self.still:
+            return "still"
+        return "zeit" if self.w.gebraucht() > self.zeitgrenze + NACHFRIST_S else ""
+
+    def _tu(self, name: str, argumente: dict) -> tuple[str, bool]:
         try:
             return self.w.fuehre_aus(name, argumente), False
         except Gestoppt:
@@ -165,9 +202,13 @@ class CliHelfer:
         start = time.monotonic()
         w = self.w
 
-        def ende(art: str, text: str, runden: int = 0, grund: str = ""):
-            # Auf dem Abo gibt es keinen Geld-Deckel (deckel 0), nur Zeit und Werkzeugaufrufe
-            return HelferErgebnis(w.nr, w.teil.titel, art, text, runden, 0.0, round(time.monotonic() - start, 2), grund)
+        w.start = self.regung = start
+
+        def ende(art: str, text: str, runden: int = 0, grund: str = "", quellen: list | tuple = (), fehlt: str = ""):
+            teilweise = False
+            if art in ("grenze", "fehler") or not text:
+                text, teilweise = w.mit_notizen(text or "Kein Ergebnis.")
+            return HelferErgebnis(w.nr, w.teil.titel, art, text, runden, 0.0, round(time.monotonic() - start, 2), grund, fehlt=fehlt, quellen=list(quellen), teilweise=teilweise)  # auf dem Abo gibt es keinen Geld-Deckel (deckel 0)
 
         try:
             erste = f"Teilauftrag: {w.teil.auftrag}"
@@ -182,7 +223,7 @@ class CliHelfer:
             return ende("gestoppt", "Angehalten.")
         ordner = self.daten / "schwarm"
         ordner.mkdir(parents=True, exist_ok=True)
-        dienst = McpDienst(None, w.protokoll, max_aufrufe=self.max_schritte * 2, liste=werkzeugliste(HELFER_WERKZEUGE),
+        dienst = McpDienst(None, w.protokoll, max_aufrufe=self.max_schritte * 2 + 20, liste=werkzeugliste(HELFER_WERKZEUGE),
                            ausfuehren=self._ausfuehren, name=SERVER).start()
         kennung = f"{os.getpid()}-{w.nr}-{secrets.token_hex(4)}"  # je Helfer eine eigene Datei: vier laufen gleichzeitig
         mcpdatei, systemdatei = ordner / f"mcp-{kennung}.json", ordner / f"system-{kennung}.txt"
@@ -193,12 +234,19 @@ class CliHelfer:
             except OSError:
                 pass
             systemdatei.write_text(HELFER_SYSTEM + CLI_ZUSATZ, encoding="utf-8")
-            lauf = abo.Lauf(lambda satz: w.melde("arbeitet", kurz(satz, 60)))
+            def sagt(satz: str) -> None:
+                w.zuletzt = satz
+                w.melde("arbeitet", kurz(satz, 60))
+            lauf = abo.Lauf(sagt)
+
+            def zeile(z: str) -> None:
+                self.regung = time.monotonic()
+                lauf.zeile(z)
             w.melde("arbeitet", "startet Claude Code")
             argv = befehl(self.claude, self.modell, systemdatei, mcpdatei, [x["name"] for x in HELFER_WERKZEUGE], self.gruendlichkeit)
             try:
-                _aus, fehler, grund = _laufen_lassen(argv, erste, ordner, abo.umgebung(self.konto), w.stopp, self.zeitgrenze,
-                                                     zeile=lauf.zeile, abbruch=lambda: "gestoppt" if dienst.gestoppt else "")
+                _aus, fehler, grund = _laufen_lassen(argv, erste, ordner, abo.umgebung(self.konto), w.stopp, float("inf"),
+                                                     zeile=zeile, abbruch=lambda: "gestoppt" if dienst.gestoppt else self._abbruch())
             except OSError as e:
                 return ende("fehler", f"Claude Code liess sich nicht starten ({type(e).__name__}).")
         finally:
@@ -208,19 +256,19 @@ class CliHelfer:
         if w.stopp.is_set():
             return ende("gestoppt", "Angehalten.", lauf.werkzeuge)
         if self.fertig is not None:
-            return ende("fertig", self.fertig or "Erledigt.", lauf.werkzeuge)
-        if grund == "zeit":
-            return ende("grenze", f"Nach {self.zeitgrenze:.0f} Sekunden nicht fertig geworden.", lauf.werkzeuge, "zeit")
+            return ende("fertig", self.fertig, lauf.werkzeuge, self.gewarnt if self.fehlt else "", self.quellen, self.fehlt)
+        if grund in GRENZEN:
+            return ende("grenze", GRENZEN[grund], lauf.werkzeuge, grund)
         if dienst.gestoppt:
             return ende("grenze", f"Angehalten: {dienst.gestoppt}.", lauf.werkzeuge, "aktionen" if "Schritte" in dienst.gestoppt else "")
         r = lauf.ende
         if r is None:
-            if any(x in fehler.lower() for x in ("login", "log in", "not logged", "authenticat", "api key")):
-                return ende("fehler", "Claude Code ist nicht angemeldet. Im Terminal claude starten und /login wählen.")
+            if satz := abo.fehlergrund(fehler, lauf.abo_stand, lauf.fehlerart)[1]:
+                return ende("fehler", satz, lauf.werkzeuge)
             return ende("fehler", f"Claude Code brach ab: {fehler.strip()[-160:] or 'ohne Meldung'}", lauf.werkzeuge)
         if r.get("subtype") == "success" and not r.get("is_error"):
-            return ende("fertig", str(r.get("result") or "").strip() or "Kein Ergebnis.", lauf.werkzeuge)
+            return ende("fertig", str(r.get("result") or "").strip(), lauf.werkzeuge)
         text = str(r.get("result") or r.get("subtype") or "")
-        if any(x in text.lower() for x in ("limit", "usage")):
-            return ende("fehler", "Das Abo-Kontingent ist gerade aufgebraucht.", lauf.werkzeuge)
+        if satz := abo.fehlergrund(text, lauf.abo_stand, lauf.fehlerart)[1]:
+            return ende("fehler", satz, lauf.werkzeuge)
         return ende("fehler", f"Claude Code meldet: {text[:160] or 'Fehler ohne Text'}", lauf.werkzeuge)

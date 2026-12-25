@@ -35,6 +35,8 @@ from .texte import setze as texte_setzen
 CREATE_NO_WINDOW = 0x08000000
 NAME = "Morph"
 LEBT_MS = 8000  # lief das Fenster so lange, nimmt es die App nicht mit
+NACHFOLGER = "nachfolger"  # so startet eine neue Fassung ihre App neben der alten (wechsle)
+WECHSEL_S, GEHT_S = 45.0, 15.0  # so lange darf die neue App brauchen, bis sie sich meldet; so lange wartet sie danach, bis die alte zu ist
 KENNT_MS = 4000  # hat sich das Hauptprogramm so lange nach "Bereit" nicht gemeldet, kennt es die Nachrichten des Fensters nicht
 FRUEHER: tuple[str, ...] = ("Dirigent",)  # so hiessen die eigenen Verknüpfungen früher: Die neuen treten an ihre Stelle, nie daneben
 
@@ -201,7 +203,7 @@ def menue_bei_der_maus(menue, ort, nach_vorn=None) -> None:
 
 
 # Was die App beim Start lädt und dann behält. Die Sätze (texte.py) fehlen hier mit Absicht: Sie ändern sich mit jeder Fassung, und veraltet ist dann nur ein Wortlaut
-IM_SPEICHER = ("app.py", "appfenster.py", "leitung.py", "einstellungen.py", "konfig.py", "namen.py", "einrichten.py")
+IM_SPEICHER = ("app.py", "appfenster.py", "fensterfarbe.py", "leitung.py", "einstellungen.py", "konfig.py", "namen.py", "einrichten.py")
 
 
 def fassung() -> str:
@@ -214,6 +216,70 @@ def fassung() -> str:
         return summe.hexdigest()[:16]
     except OSError:
         return ""
+
+
+# -- Eine neue Fassung tauscht auch die App aus -----------------------------------------------------------------------------
+# Früher startete danach nur das Hauptprogramm neu, und der Nutzer musste die App von Hand ganz beenden und neu öffnen (24.12.2026). Jetzt merkt das neue Hauptprogramm gleich beim Start, dass die
+# App noch die alte ist, und startet die neue daneben. Erst wenn die sich meldet (sie schreibt einen Zettel), nimmt es den Zettel weg und endet mit "Alles beenden": Das versteht auch
+# jede alte App und geht zu. Ist sie zu, übernimmt die neue. Kommt die neue nicht hoch, bleibt alles, wie es war. NOCH NIE UNTER WINDOWS GELAUFEN.
+def muss_wechseln(umgebung, hier: str) -> bool:
+    """Läuft in der Taskleiste eine App, die nicht zu diesem Ordner passt? hier: fassung(). DIRIGENT_APP_FUER: Für genau diesen Stand ist schon gewechselt worden, dann nie nochmals."""
+    return bool(hier) and umgebung.get("DIRIGENT_APP_PID", "").isdigit() and hier not in (umgebung.get("DIRIGENT_APP_FASSUNG"), umgebung.get("DIRIGENT_APP_FUER"))
+
+
+def _starte_app(befehl: list[str]):
+    """Losgelöst: Sie überlebt dieses Programm und die alte App. Lässt Windows das nicht zu (OSError), ginge sie mit der alten zu, dann lieber gar nicht."""
+    umgebung = {n: w for n, w in os.environ.items() if not n.startswith("DIRIGENT_APP_")}
+    return subprocess.Popen(befehl, cwd=str(konfigmodul.WURZEL), env=umgebung, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                            **({"creationflags": CREATE_NO_WINDOW | 0x01000000} if sys.platform == "win32" else {"start_new_session": True}))  # 0x01000000: CREATE_BREAKAWAY_FROM_JOB
+
+
+def wechsle(daten: Path, alt: str, hier: str, starte=_starte_app, uhr=time.monotonic, schlafe=time.sleep) -> bool:
+    """Vom Hauptprogramm, bevor es etwas lädt. True: Die neue App steht bereit und wartet nur noch, dass die alte zugeht. False: Sie kam nicht hoch, es geht mit der alten weiter."""
+    zettel, nein = daten / f"app_neu_{os.getpid()}.txt", daten / "app_nein.txt"
+    try:
+        if nein.is_file() and nein.read_text(encoding="utf-8") == hier:  # bei diesem Stand ging es schon einmal nicht: nicht bei jedem Start wieder warten
+            return False
+        zettel.unlink(missing_ok=True)
+        neue = starte([sys.executable, "-m", "dirigent.app", NACHFOLGER, str(zettel), alt, hier])
+    except OSError:
+        return False
+    ende = uhr() + WECHSEL_S
+    while uhr() < ende and neue.poll() is None:
+        try:
+            zettel.unlink()
+            return True
+        except OSError:  # noch nicht da, oder ein Virenscanner liest ihn gerade
+            schlafe(0.1)
+    try:
+        if neue.poll() is None:
+            neue.kill()
+            neue.wait(5)
+        zettel.unlink(missing_ok=True)  # erst, wenn sie sicher weg ist: Der weggenommene Zettel heisst für sie "du bist dran"
+        nein.write_text(hier, encoding="utf-8")
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return False
+
+
+def nachfolge(zettel_da: bool, alte_lebt: bool, wartet_s: float, dran_s: float) -> str:
+    """Was die neue App gerade tun soll: "warte", "los" oder "geh" (niemand rief sie). dran_s: seit wann der Zettel weg ist."""
+    if zettel_da:
+        return "geh" if wartet_s > WECHSEL_S + GEHT_S else "warte"
+    return "warte" if alte_lebt and dran_s < GEHT_S else "los"
+
+
+def lebt(pid: int) -> bool:
+    if sys.platform == "win32":
+        from .windows import lebt
+        return lebt(pid)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
 
 
 def finde_uv(name: str = "uv") -> str:
@@ -294,6 +360,8 @@ def stand_text(werte: dict, laeuft: bool) -> str:
     weck = namen.rufname(werte)
     if o.get("modus") == "immer":
         ohr = "hört immer zu"
+    elif o.get("modus") == "frei":
+        ohr = "hört frei zu"
     elif o.get("immer_zuhoeren") is False:
         ohr = "nur mit Sprechtaste"
     else:
@@ -326,7 +394,7 @@ def aktive_eintraege(werte: dict) -> dict[str, str]:
             if not bef.teile:
                 continue
             if bef.art == "ohr":
-                passt = (bef.teile[0] == "immer") == (o.get("modus") == "immer")
+                passt = bef.teile[0] == (o.get("modus") if o.get("modus") in ("immer", "frei") else "morph")
             else:
                 passt = jetzt.get(bef.art) == bef.teile[0]
             if passt:
@@ -531,6 +599,7 @@ def haupt(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QMessageBox, QSystemTrayIcon
 
     eigene_fassung = fassung()  # jetzt schon: Später liegt hier vielleicht eine neue
+    zettel, alte, fuer = (Path(argv[1]), int(argv[2]), argv[3]) if argv[:1] == [NACHFOLGER] and len(argv) == 4 and argv[2].isdigit() else (None, 0, "")  # wechsle()
     kennwort = secrets.token_hex(8)  # damit beginnt jede Nachricht des Hauptprogramms: Was Claude dort schreibt, ist nie eine (leitung.py)
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)  # sonst liesse sich das Fenster (Qt WebEngine) später nicht mehr öffnen
     app = QApplication(sys.argv[:1])
@@ -539,19 +608,25 @@ def haupt(argv: list[str] | None = None) -> int:
 
     # Nur eine App zur Zeit: eine zweite bittet die erste, ihr Fenster zu zeigen, und endet
     probe = QLocalSocket()
-    probe.connectToServer("dirigent-app")
-    if probe.waitForConnected(300):
+    if zettel is None:  # die Nachfolgerin wartet, bis die alte zu ist
+        probe.connectToServer("dirigent-app")
+    if zettel is None and probe.waitForConnected(300):
         probe.write(b"zeigen")
         probe.waitForBytesWritten(300)
         return 0
-    QLocalServer.removeServer("dirigent-app")
     einzig = QLocalServer()
-    einzig.listen("dirigent-app")
+
+    def nur_eine():
+        QLocalServer.removeServer("dirigent-app")
+        einzig.listen("dirigent-app")
+    if zettel is None:
+        nur_eine()
 
     daten = konfigmodul.datenordner()
     app_datei = daten / "app.json"
     from .buehne import absturzspur
-    absturzspur("absturz_app.txt")  # seit das Fenster (Qt WebEngine) hier läuft, kann es die App mitreissen
+    if zettel is None:
+        absturzspur("absturz_app.txt")  # seit das Fenster (Qt WebEngine) hier läuft, kann es die App mitreissen
 
     class Post(QObject):
         zeile = Signal(str)
@@ -574,6 +649,7 @@ def haupt(argv: list[str] | None = None) -> int:
             self.kind: subprocess.Popen | None = None
             self.neustarts = 0
             self.einrichtungen = 0  # Dialoge nach Code 12 seit dem letzten "Bereit": höchstens zwei, dann nur noch aus
+            self._sag_es = False
             self._einrichten_offen = False
             self.letzter_fehler = ""
             self.debug = bool(app_einstellungen(app_datei).get("debug"))
@@ -585,6 +661,11 @@ def haupt(argv: list[str] | None = None) -> int:
             self.tray.setContextMenu(self.menue)
             self.tray.show()
             einzig.newConnection.connect(lambda: (einzig.nextPendingConnection(), self.oeffne()))
+
+        def nachgelesen(self):
+            """Die alte App ist zu und hat aufgeschrieben, was sie wusste: Erst jetzt stimmt es."""
+            self._riss_mit = bool(app_einstellungen(app_datei).get("fenster_laedt"))
+            self._menue_ersatz(self._riss_mit)
 
         # -- Menü ----------------------------------------------------------------------------------------------------
         def _menue(self) -> QMenu:
@@ -738,7 +819,10 @@ def haupt(argv: list[str] | None = None) -> int:
 
         def oeffne(self, seite: str = "", still: bool = False):
             """Das Fenster zeigen, auf dieser Seite oder wo es war. still: ohne dem Programm davor die Tastatur wegzunehmen. Geht es nicht auf, kommt der Ersatz."""
-            if self._nur_auf_wunsch() and (still or seite == "protokoll") or not self._baue():
+            ohne = self._nur_auf_wunsch() and (still or seite == "protokoll")
+            if seite and self.fenster is None and not ohne:
+                self.vermittler.zeige(seite)  # vor dem Laden: Die Seite beginnt gleich dort und nicht zuerst auf der Startseite
+            if ohne or not self._baue():
                 if seite == "protokoll":
                     self._protokoll_ohne_fenster()
                 elif not still:
@@ -792,17 +876,54 @@ def haupt(argv: list[str] | None = None) -> int:
                 self.bericht()
             elif was == "protokoll_ordner":
                 self._ordner_zeigen()
+            elif was == "datei":
+                self._datei_oeffnen()
             elif was == "kopieren":
                 QApplication.clipboard().setText(self.vermittler.protokoll_text(n["nur"] == "fehler"))
                 self.vermittler.an_seite("meldung", text=T("kon.app.kopiert"))
+            elif was == "vorfuehrung":
+                self._macht_platz(n)
             elif was in ("klein", "gross", "zu", "ziehen"):  # nur mit eigener Titelleiste
                 {"klein": f.showMinimized, "gross": lambda: (f.showNormal if f.isMaximized() else f.showMaximized)(), "zu": f.close, "ziehen": lambda: f.windowHandle().startSystemMove()}[was]()
+
+        def _macht_platz(self, n: dict):
+            """"Ansehen" bei einem Add-on: Liegt das Fenster auf demselben Bildschirm, geht es so lange in die Taskleiste und kommt danach von selbst wieder. Holt der Nutzer es vorher, heisst das "genug".
+            UNTER WINDOWS NOCH NIE GELAUFEN."""
+            f, uhr = self.fenster, getattr(self, "_platz_uhr", None)
+            if n["id"]:
+                if f and f.isVisible() and not f.isMinimized() and (n["schirm"] is None or [f.screen().geometry().x(), f.screen().geometry().y()] == n["schirm"]):
+                    f.showMinimized()
+                    if uhr is None:
+                        uhr = self._platz_uhr = QTimer(self)
+                        uhr.setInterval(300)
+                        uhr.timeout.connect(self._platz_genug)
+                    uhr.start()
+                return
+            if uhr is not None and uhr.isActive():
+                uhr.stop()
+                if f and f.isMinimized():
+                    f.zeigen(still=True)
+
+        def _platz_genug(self):
+            f, id_ = self.fenster, self.vermittler.laeuft
+            if not f or not id_ or not f.isMinimized():
+                self._platz_uhr.stop()
+                if f and id_:
+                    self.schicke("tu", {"was": "addon", "id": id_, "tat": "stopp", "regler": "", "wert": 0})
 
         def _ordner_zeigen(self):
             try:
                 os.startfile(str(daten))  # noqa: S606, der eigene Datenordner
             except (AttributeError, OSError) as e:
                 self.schreibe(T("kon.fehler", fehler=e), "fehler")
+
+        def _datei_oeffnen(self):
+            """Die Einstellungsdatei, an der er beim Start scheitert. Welche, sagt nie die Seite; und immer im Editor, denn für .toml kennt Windows meist kein Programm."""
+            if name := konfigmodul.kaputt():
+                try:
+                    subprocess.Popen(["notepad.exe", str(konfigmodul.WURZEL / name)])
+                except OSError as e:
+                    self.schreibe(T("kon.fehler", fehler=e), "fehler")
 
         def _probe(self):
             """"Prüf dich" fragt, ob das Fenster aufgeht: laden, kurz zeigen, wenn es zu ist, und einmal hin und zurück."""
@@ -850,7 +971,7 @@ def haupt(argv: list[str] | None = None) -> int:
             self.schreibe(f"--- Start: {' '.join(befehl[1:])}", "hinweis")
             try:
                 umgebung = kind_umgebung() | {"DIRIGENT_APP_PID": str(os.getpid()),  # dort darf Claude nie klicken
-                                              "DIRIGENT_APP_FASSUNG": eigene_fassung, leitung.KENNT: kennwort}
+                                              "DIRIGENT_APP_FASSUNG": eigene_fassung, "DIRIGENT_APP_FUER": fuer, leitung.KENNT: kennwort}
                 self.kind = subprocess.Popen(befehl, cwd=str(konfigmodul.WURZEL), env=umgebung, stdin=subprocess.PIPE,
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                              errors="replace", bufsize=1,
@@ -881,6 +1002,8 @@ def haupt(argv: list[str] | None = None) -> int:
                     self.oeffne("einrichten" if art == "einstellungen" and self.vermittler.richtet_ein else art)
                 elif art == "probe":
                     self._probe()
+                elif art == "app":  # gesagt statt im Menü angeklickt
+                    QTimer.singleShot(0, lambda: self._gesagt(str(daten.get("was"))))
                 elif self.vermittler.vom_kern(art, daten):  # der erste Start beginnt
                     self.oeffne("einrichten", still=True)
                 elif art in ("stand", "gesetzt"):
@@ -943,7 +1066,7 @@ def haupt(argv: list[str] | None = None) -> int:
             if kind is not self.kind:
                 return  # ein älterer Prozess; inzwischen läuft schon der neue
             self.kind = None
-            self.vermittler.kern_weg(self.letzter_fehler.lstrip("! ") if wie == "grund" or folge in ("fehler", "neustart") else "")
+            self.vermittler.kern_weg(self.letzter_fehler.lstrip("! ") if wie == "grund" or folge in ("fehler", "neustart") else "", datei=konfigmodul.kaputt() if wie == "grund" else "")
             if folge == "app_zu":  # "Alles beenden": auch die App geht zu
                 self.beenden()
                 return
@@ -1085,6 +1208,26 @@ def haupt(argv: list[str] | None = None) -> int:
             if self.kind is not None:
                 self.neu_starten()
 
+        def _gesagt(self, was: str):
+            """Was es im Menü und im Fenster gibt, hat der Nutzer gesagt (ohnemodi.APP). Ein Schlüssel wird auch dann nur in den Dialog getippt."""
+            art, _, wert = was.partition(":")
+            if art == "fenster":
+                self.oeffne(wert if wert in appfenster.SEITEN else "")
+            elif art == "bericht":
+                self.bericht()
+            elif art == "ordner":
+                self._ordner_zeigen()
+            elif art == "kopieren":
+                self._hier("kopieren", {"nur": wert})
+            elif art == "autostart":
+                self._sag_es = True
+                self.autostart(wert == "an")
+            elif art == "verbinden":
+                self.verbinden(wert)
+            elif art == "debug" and self.debug != (wert == "an"):
+                self.a_debug.setChecked(wert == "an")
+                self.debug_umschalten()
+
         # -- Nebenaufgaben in Fäden, Ausgabe ins Protokoll -----------------------------------------------------------
         def _im_hintergrund(self, befehle: list[list[str]], danach=None, auch_bei_fehler: bool = False, fertig=lambda ging: None):
             """danach: wenn alles ging, mit auch_bei_fehler immer. fertig(ging): in jedem Fall, davor."""
@@ -1121,6 +1264,9 @@ def haupt(argv: list[str] | None = None) -> int:
             if zeile:
                 self.schreibe(zeile, "fehler" if grund else "hinweis")
             self.vermittler.autostart_ist(an, grund)
+            if zeile and self._sag_es:  # verlangt hat er es mit der Stimme: Er hört auch, ob es ging
+                self._sag_es = False
+                self.schicke("sag", {"satz": "eigene.autostart." + ("nein" if an is None else "an" if an else "aus")})
             if an is not None or self.vermittler.autostart is not None:
                 self.a_autostart.setChecked(bool(self.vermittler.autostart if an is None else an))
 
@@ -1170,7 +1316,34 @@ def haupt(argv: list[str] | None = None) -> int:
 
     steuerung = Steuerung()
     app.aboutToQuit.connect(steuerung.geht_zu)  # fährt Windows herunter, kommt das vor dem Schliessen
-    steuerung.starten()  # das Fenster kommt, sobald er bereit ist (_zeile): Bis dahin zeigt die Figur, dass er lädt
+    if zettel is None:
+        steuerung.starten()  # das Fenster kommt, sobald er bereit ist (_zeile): Bis dahin zeigt die Figur, dass er lädt
+        return app.exec()
+
+    seit, dran = time.monotonic(), []
+
+    def schau():
+        """Bis hierher kam sie, also läuft sie. Ab jetzt wartet sie, bis das Hauptprogramm den Zettel nimmt und die alte App zu ist."""
+        jetzt = time.monotonic()
+        if not (da := zettel.exists()) and not dran:
+            dran.append(jetzt)
+        was = nachfolge(da, lebt(alte), jetzt - seit, jetzt - dran[0] if dran else 0.0)
+        if was == "warte":
+            QTimer.singleShot(100, schau)
+        elif was == "geh":
+            zettel.unlink(missing_ok=True)
+            steuerung.beenden()
+        else:
+            nur_eine()
+            absturzspur("absturz_app.txt")
+            steuerung.nachgelesen()
+            steuerung.starten()
+    try:
+        zettel.with_suffix(".neu").write_text("da", encoding="utf-8")
+        zettel.with_suffix(".neu").replace(zettel)
+    except OSError:  # ohne Zettel ruft sie niemand
+        return 1
+    QTimer.singleShot(100, schau)
     return app.exec()
 
 

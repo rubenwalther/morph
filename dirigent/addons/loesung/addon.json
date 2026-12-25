@@ -1,0 +1,17 @@
+{
+ "id": "loesung",
+ "vertrag": 1,
+ "version": "1.0",
+ "name": {"de": "Lösung gefunden", "en": "Solution found"},
+ "satz": {"de": "Er probiert Weg um Weg, bis einer ankommt.", "en": "It tries path after path until one gets through."},
+ "art": "moment",
+ "anlass": "mehrere Wege scheitern, und einer führt doch zum Ziel",
+ "hoechstens": "einmal am Tag",
+ "dauer_s": 12,
+ "braucht": ["wege", "fenster"],
+ "regler": [
+  {"id": "staerke", "name": {"de": "Stärke", "en": "Strength"}, "werte": [{"de": "leise", "en": "quiet"}, {"de": "normal", "en": "normal"}, {"de": "kräftig", "en": "bold"}], "standard": 1},
+  {"id": "farbe", "name": {"de": "Farbe", "en": "Colour"}, "werte": [{"de": "Mint", "en": "Mint"}, {"de": "Eis", "en": "Ice"}, {"de": "Flieder", "en": "Lilac"}], "standard": 0},
+  {"id": "wie-oft", "name": {"de": "Wie oft höchstens", "en": "How often at most"}, "werte": [{"de": "jedes Mal", "en": "every time"}, {"de": "einmal am Tag", "en": "once a day"}, {"de": "einmal in der Woche", "en": "once a week"}], "standard": 1}
+ ]
+}

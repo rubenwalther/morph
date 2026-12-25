@@ -69,6 +69,40 @@ def test_die_vorgaben_stimmen_mit_der_oeffentlichen_datei():
             assert teil[x.schluessel] == x.vorgabe, x.id
 
 
+# -- Experimente: ihre Vorgabe steht im Programm, nicht in der Datei ---------------------------------------------------------------------------------------------
+EXPERIMENTE = [x for x in e.EINSTELLUNGEN if x.gruppe == "versuche" and x.art == "schalter"]
+
+
+def vorlage() -> str:
+    """Was ein neuer Nutzer bekommt: im eigenen Repo die Vorlage, öffentlich die Datei selbst."""
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: m[1].lower(), (VORLAGE if VORLAGE.is_file() else konfig.WURZEL / "einstellungen.toml").read_text(encoding="utf-8"))
+
+
+def test_experimente_stehen_in_der_vorlage_nur_auskommentiert():
+    """Ein Update ersetzt einstellungen.toml nie. Stünde dort "reflexe = true", bliebe es bei jedem an, der diese Fassung frisch installierte, auch wenn die nächste ihn ab Werk ausschaltet."""
+    text = vorlage()
+    frisch, gezeigt = tomllib.loads(text), tomllib.loads(re.sub(r"(?m)^# (?=\w+ = )", "", text))
+    assert len(EXPERIMENTE) >= 15 and not [x.id for x in EXPERIMENTE if x.schluessel in frisch.get(x.tabelle, {})]
+    assert {x.id: gezeigt[x.tabelle].get(x.schluessel) for x in EXPERIMENTE} == {x.id: x.vorgabe for x in EXPERIMENTE}  # zu sehen sind sie trotzdem, mit der wahren Vorgabe
+    assert {x.id: e.gilt_jetzt(x, frisch) for x in EXPERIMENTE} == {x.id: x.vorgabe for x in EXPERIMENTE}
+
+
+@pytest.mark.parametrize("x", EXPERIMENTE, ids=lambda x: x.id)
+def test_ein_experiment_laesst_sich_aus_der_vorlage_umschalten(tmp_path, monkeypatch, x):
+    """Aus der App, auch wenn er gerade nicht läuft: Die auskommentierte Zeile wird zur gültigen. Zwei Zeilen zum selben Schalter, die sich widersprechen, liest niemand richtig."""
+    pfad = tmp_path / "einstellungen.toml"
+    pfad.write_text(vorlage(), encoding="utf-8")
+    monkeypatch.setattr(konfig, "WURZEL", tmp_path)
+    vorher = pfad.read_text(encoding="utf-8").splitlines()
+    for neu in (not x.vorgabe, x.vorgabe):
+        e.nur_datei(konfig.lies_nachsichtig(tmp_path), x.id, neu)
+        text = pfad.read_text(encoding="utf-8")
+        assert tomllib.loads(text)[x.tabelle][x.schluessel] is neu and e.gilt_jetzt(x, konfig.lies_nachsichtig(tmp_path)) is neu
+        teil = re.search(rf"(?ms)^\[{x.tabelle}\].*?(?=^\[|\Z)", text)[0]
+        assert re.findall(rf"(?m)^(?:# )?{x.schluessel} = \w+", teil) == [f"{x.schluessel} = {str(neu).lower()}"]
+        assert len(text.splitlines()) == len(vorher) and sum(a != b for a, b in zip(vorher, text.splitlines())) == 1  # sonst bleibt alles, samt den Erklärungen
+
+
 # -- Die festen Sätze -----------------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("x, w", [(x, w) for x in e.EINSTELLUNGEN for w in x.werte if w.satz[0]], ids=lambda v: getattr(v, "id", str(getattr(v, "wert", v))))
 def test_jeder_satz_stellt_genau_das_um(x, w):

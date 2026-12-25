@@ -4,7 +4,7 @@ import threading
 import pytest
 
 import attrappen as at
-from dirigent import dauer, konfig
+from dirigent import dauer, konfig, texte
 from dirigent.dauer import KARTEN_MAX, Dauerauftrag
 from dirigent.hirn import Ergebnis
 from dirigent.pfoertner import Lage
@@ -63,6 +63,30 @@ def test_auf_der_stelle_hoert_er_auf_statt_ewig_zu_kosten():
     d = bau([({"offen": ["a"], "erledigt": []}, erg())] * 30)
     art, satz = d.lauf("x")
     assert art == "grenze" and len(d.gesehen) == 1 + dauer.AUF_DER_STELLE and "Offen ist noch ein Schritt" in satz
+
+
+@pytest.mark.parametrize("wie, durchgaenge", [("danach", 1), ("neben", 2)])
+def test_wartet_das_programm_daneben_dreht_er_keine_leeren_durchgaenge(wie, durchgaenge):
+    """Vorher sagte zuschauen «Der Auftrag ist damit zu Ende», die Durchgänge sagten «Machen Sie weiter», bis «Ich komme nicht weiter» kam."""
+    def wartet():
+        d.melde(offen=["Einrichten"], erledigt=["Heruntergeladen"])
+        d.wartet_auf = wie
+    d = bau([(wartet, erg(text="Ich melde mich."))] * 5)
+    assert d.lauf("Installier das Programm und richte es ein") == ("fertig", "Ich melde mich.") and len(d.gesehen) == durchgaenge
+    assert d.pausiert().offen == ["Einrichten"]
+
+
+def test_nach_dem_warten_bekommt_der_neue_auftrag_den_plan_und_nichts_bleibt_liegen(tmp_path):
+    d = bau([(dict(offen=["Einrichten"], erledigt=["Heruntergeladen"], wartet=["Lizenz annehmen"]), erg())], tmp_path)
+    d.beginne("Installier es und richte es ein ")
+    ziel = d.ziel  # so merkt es sich zuschauen.py, auch bevor der erste Plan da ist
+    d.werde_lang()
+    d.melde(offen=["Einrichten"], erledigt=["Heruntergeladen"], wartet=["Lizenz annehmen"])
+    d.lass()
+    assert d.uebergib("Etwas anderes") == "" and d.pausiert() is not None
+    plan = d.uebergib(ziel)
+    assert all(x in plan for x in ("Installier es und richte es ein", "Schon erledigt: Heruntergeladen.", "Noch offen: Einrichten.", "Wartet auf ihn: Lizenz annehmen."))
+    assert d.pausiert() is None and d.uebergib(ziel) == ""
 
 
 def test_grenzen_fuer_durchgaenge_zeit_und_geld():
@@ -365,3 +389,61 @@ def test_nur_noch_wartendes_ist_ein_schluss():
 def test_kaputte_datei_gilt_nicht(tmp_path, kaputt):
     (tmp_path / "l.json").write_text(__import__("json").dumps({"ziel": "x"} | kaputt), encoding="utf-8")
     assert bau([], tmp_path).pausiert() is None
+
+
+# -- Alles getan, und der Durchgang endete trotzdem nicht mit Claudes Schlusssatz (24.12., 21:07) ------------------------------------------
+AUFGEHOERT = "Ich habe nach 80 Aktionen aufgehört, weil ein Auftrag höchstens so viele haben darf. Sagen Sie mir, wie es weitergehen soll."
+
+
+@pytest.mark.parametrize("sprache", ["de", "en"])
+@pytest.mark.parametrize("art, text", [("grenze", AUFGEHOERT), ("fehler", "Das Abo-Kontingent ist gerade aufgebraucht."), ("fehler", "Claude Code meldet: Fehler ohne Text")])
+def test_ist_alles_getan_sagt_er_das_und_nicht_woran_der_durchgang_endete(sprache, art, text):
+    d = bau([({"offen": ["Boden", "Dach"], "erledigt": ["Tür"]}, erg("grenze", AUFGEHOERT)), ({"erledigt": ["Tür", "Boden", "Dach"], "fertig": True}, erg(art, text))])
+    with texte.in_sprache(sprache):
+        was, satz = d.lauf("Mal ein Haus")
+    assert (was, satz) == ("fertig", {"de": "Es ist alles erledigt, 3 Schritte.", "en": "It's all done, 3 steps."}[sprache])
+
+
+def test_was_auf_den_nutzer_wartet_steht_auch_dann_da():
+    d = bau([({"erledigt": ["Entwurf"], "wartet": ["Mail an Anna senden"], "fertig": True}, erg("grenze", AUFGEHOERT))])
+    assert d.lauf("x") == ("fertig", "Es ist alles erledigt, 1 Schritt. Auf Sie wartet noch: Mail an Anna senden.")
+    d = bau([({"erledigt": [], "wartet": ["Mail an Anna senden"], "fertig": True}, erg("grenze", AUFGEHOERT))])
+    assert d.lauf("x") == ("fertig", "Auf Sie wartet noch: Mail an Anna senden.")  # getan ist nichts: Das behauptet er auch nicht
+
+
+def test_kam_er_nicht_mehr_zum_nachsehen_sagt_er_auch_das():
+    def alles():
+        assert d.soll_nachsehen([], ["a", "b", "c"], [])  # so fragt das Werkzeug `stand`, bevor "fertig" gilt
+        d.melde(erledigt=["a", "b", "c"])
+    d = bau([(alles, erg("grenze", AUFGEHOERT))])
+    assert d.lauf("x") == ("fertig", "Getan ist es, aber am Ergebnis nachgesehen habe ich nicht mehr.")
+
+
+@pytest.mark.parametrize("fertig", [True, False])
+def test_arbeitete_er_nach_der_meldung_weiter_folgt_noch_ein_durchgang(fertig):
+    """Auch in späteren Durchgängen, und auch, wenn der nächste gar nichts meldet: Alles erledigt ist es erst nach einer Meldung, auf die nichts mehr folgte."""
+    n = [0]
+
+    def nachgebessert():
+        d.melde(erledigt=["a"], fertig=fertig)
+        n[0] += 4
+    d = bau([({"offen": ["a"]}, erg("grenze", AUFGEHOERT)), (nachgebessert, erg("grenze", AUFGEHOERT)), (None, erg("grenze", AUFGEHOERT)), ({"erledigt": ["a"], "fertig": True}, erg(text="Jetzt stimmt es."))])
+    d.angesetzt = lambda: n[0]
+    assert d.lauf("x") == ("fertig", "Jetzt stimmt es.") and len(d.gesehen) == 4 and ["Offen gemeldet ist nichts mehr" in t for t in d.gesehen] == [False, False, True, True]
+
+
+def test_auch_im_persistent_modus_bleibt_es_liegen_wenn_er_beim_nachbessern_abbrach():
+    n = [0]
+
+    def nachgebessert():
+        d.melde(erledigt=["a"], fertig=True)
+        n[0] += 1
+    d = bau([(nachgebessert, erg("fehler", "Das Abo-Kontingent ist gerade aufgebraucht."))])
+    d.angesetzt = lambda: n[0]
+    assert d.lauf("x", modus=True) == ("fehler", "Das Abo-Kontingent ist gerade aufgebraucht.") and d.pausiert().erledigt == ["a"]
+
+
+def test_bleibt_etwas_offen_nennt_er_weiter_den_grund():
+    d = bau([({"offen": ["b"], "erledigt": ["a"]}, erg("grenze", AUFGEHOERT))] * 9, durchgaenge=2)
+    art, satz = d.lauf("x")
+    assert art == "grenze" and "Offen ist noch ein Schritt." in satz and "erledigt" not in satz

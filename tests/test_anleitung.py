@@ -1,9 +1,13 @@
 """Morph schlägt in der eigenen Anleitung nach und kennt seine Version."""
 import re
+import tomllib
 
 import pytest
+from test_alltag import bau as dirigent_bauen  # noqa: F401
+from test_alltag import sagen
 from test_tor import at, bau
 
+import dirigent
 from dirigent import __version__, anleitung, hilfe, konfig, texte
 from dirigent.weiche import norm
 from dirigent.werkzeuge import EIGENE, NUR_DIRIGENT
@@ -44,9 +48,39 @@ def test_andere_neuigkeiten_gehen_an_claude(satz):
     assert hilfe.frage(norm(satz)) is None
 
 
-def test_die_neueste_version_steht_ueberall_gleich():
-    nr = __version__.split(".")[1]
-    versionen = re.findall(r"^## Version (\d+)$", (anleitung.WO / "docs/changelog.md").read_text(encoding="utf-8"), re.M)
-    assert versionen[0] == nr and versionen == sorted(versionen, key=int, reverse=True)
-    assert f'version = "{__version__}"' in (konfig.WURZEL / "pyproject.toml").read_text(encoding="utf-8")
-    assert nr in texte.T("version.satz", nr=nr)
+# -- Seine Nummer -------------------------------------------------------------------------------------------------------------------------------------------------
+def stand(name: str) -> str:
+    """Eine Datei, die im eigenen Repo als Vorlage in werkbank/oeffentlich/ liegt und in der öffentlichen Fassung am Ort selbst."""
+    return next(p for p in (konfig.WURZEL / "werkbank" / "oeffentlich" / name, konfig.WURZEL / name) if p.is_file()).read_text(encoding="utf-8")
+
+
+def test_dieselbe_nummer_steht_ueberall():
+    stellen = {"pyproject.toml": tomllib.loads((konfig.WURZEL / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"],
+               "uv.lock": next(p["version"] for p in tomllib.loads(stand("uv.lock"))["package"] if p["name"] == "dirigent"),
+               "docs/changelog.md": re.search(r"(?m)^## Version (\S+)$", stand("docs/changelog.md"))[1], "README.md": re.search(r"(?m)^## New in version (\S+)$", stand("README.md"))[1],
+               "Handbuch": re.search(r"(?m)^## Version (\S+)$", (anleitung.WO / "docs/changelog.md").read_text(encoding="utf-8"))[1]}
+    assert stellen == dict.fromkeys(stellen, __version__)
+
+
+def test_im_changelog_folgt_auf_die_neuste_nie_eine_hoehere():
+    """Bis 0.9.1 stand dort 9.1: Eine 1.0 sähe daneben aus wie ein Rückschritt. Die Fassungen 1 bis 8 hiessen immer so, sie stehen am Schluss."""
+    alle = re.findall(r"(?m)^## Versions? ([\d.]+)", stand("docs/changelog.md"))
+    neu, alt = [n for n in alle if "." in n], [n for n in alle if "." not in n]
+    assert alle == neu + alt and all(n.count(".") == 2 for n in neu) and int(alt[0]) <= 8
+    assert neu == sorted(neu, key=lambda n: tuple(map(int, n.split("."))), reverse=True) and alt == sorted(alt, key=int, reverse=True)
+
+
+@pytest.mark.parametrize("nr", [__version__, "0.9.2", "1.0.0", "1.0.1"])
+def test_er_nennt_seine_ganze_nummer_und_nie_neues_einer_anderen(dirigent_bauen, monkeypatch, nr):
+    """In 1.0 hätte er "Ich bin Version 0" gesagt, und in jeder Fassung, was in der neunten neu war."""
+    monkeypatch.setattr(dirigent, "__version__", nr)
+    d = sagen(dirigent_bauen(), "Welche Version bist du?")
+    satz = d.mund.gesagt[-1]
+    assert satz.startswith(f"Ich bin Version {nr}. ") and "{" not in satz and not d.claude.auftraege
+    fremd = [texte.T(k) for k in texte.TEXTE if k.startswith("version.neu.") and k not in ("version.neu.sonst", f"version.neu.{nr}")]
+    assert not any(t in satz for t in fremd) and (nr != __version__ or texte.T(f"version.neu.{nr}") in satz)
+
+
+def test_zu_dieser_fassung_steht_da_was_neu_ist():
+    """Rot nach einer neuen Nummer? In texte.py einen Satz "version.neu.<Nummer>" schreiben, in einfachen Worten, und in texte_du.py, wo er anredet."""
+    assert f"version.neu.{__version__}" in texte.TEXTE

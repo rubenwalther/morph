@@ -695,7 +695,7 @@ def test_bericht_messung_auf_der_kommandozeile(tmp_path, monkeypatch, capsys):
     (tmp_path / "protokoll-2026-12.jsonl").write_text("\n".join(json.dumps(z) for z in [
         zeile("stoppuhr", an=True), zeile("tempo", bis_aktion_s=2.0), zeile("ende", art="fertig", usd=0.04)]), encoding="utf-8")
     monkeypatch.setattr(konfig, "datenordner", lambda: tmp_path)
-    monkeypatch.setattr(konfig, "lies_nachsichtig", lambda wurzel=None: {})  # Deutsch; haupt() liest sonst einstellungen.toml
+    monkeypatch.setattr(konfig, "lies_nachsichtig", lambda wurzel=None: {"ohr": {"sprache": "de"}})  # haupt() liest sonst einstellungen.toml
     assert haupt.haupt(["bericht", "messung"]) == 0
     assert "1 Aufträge, 1 fertig" in capsys.readouterr().out
     assert haupt.haupt(["bericht", "2"]) == 0 and haupt.haupt(["bericht", "quatsch"]) == 2

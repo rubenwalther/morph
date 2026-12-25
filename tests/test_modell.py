@@ -218,7 +218,7 @@ def test_ein_modell_das_schon_weg_ist_legt_nichts_mehr_auf_die_grafikkarte():
 
 def test_verliert_die_grafikkarte_ihre_flaeche_zeigt_das_standbild_wieder_das_ganze():
     assert "starr = true; ohneLupe();" in JS and "o.wo = o.mitte; o.lupe = o.nah = 1;" in JS
-    assert "verluste3.length > 2 ? null : undefined" in JS and "maler3.c === c" in JS  # der Verlust einer alten Fläche nimmt nicht die neue mit
+    assert "if (maler3 && maler3.c === c) verlor3();" in JS  # der Verlust einer alten Fläche nimmt nicht die neue mit
 
 
 def test_auseinander_nehmen_geht_erst_zurueck_zum_ganzen():

@@ -1,0 +1,13 @@
+{"id": "reflex-aurora", "vertrag": 1, "version": "1.0",
+ "fuer": "aurora", "statt": "reflex",
+ "name": {"de": "Reflexe", "en": "Reflexes"},
+ "satz": {"de": "Ein feiner Lichtring zeigt, wie weit sie etwas gelernt hat. Schliesst er sich, kann sie es sofort.", "en": "A fine ring of light shows how far she has learned something. Once it closes, she can do it instantly."},
+ "art": "moment",
+ "anlass": "ein Reflex wächst, sitzt, läuft, klappt nicht mehr oder ist repariert",
+ "hoechstens": "jedes Mal",
+ "dauer_s": 8,
+ "braucht": ["was", "name", "kennung", "stand", "von", "warum", "warte_s"],
+ "regler": [
+  {"id": "angewendet", "name": {"de": "Wenn ein Reflex läuft", "en": "When a reflex runs"}, "werte": [{"de": "Lichtbogen", "en": "arc of light"}, {"de": "mit Namen", "en": "with name"}, {"de": "nichts", "en": "nothing"}], "standard": 0},
+  {"id": "lernt", "name": {"de": "Fortschritt beim Lernen", "en": "Progress while learning"}, "werte": [{"de": "nichts", "en": "nothing"}, {"de": "kurz zeigen", "en": "show briefly"}], "standard": 1},
+  {"id": "klang", "name": {"de": "Klang, wenn er sitzt", "en": "Sound when learned"}, "werte": [{"de": "aus", "en": "off"}, {"de": "an", "en": "on"}], "standard": 1}]}

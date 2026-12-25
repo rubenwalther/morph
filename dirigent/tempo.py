@@ -21,6 +21,7 @@ BEZUG_S = 600.0  # so lange nach dem letzten Auftrag, der davon zehrte, gilt ein
 HOECHSTENS_S = 1800.0  # und nie länger als das, seit er es sagte
 LANGE_S = 8.0  # überlegt er so lange ohne ein Zeichen, sagt die Blase einmal, warum
 IM_SATZ = "high"  # "Überleg gut und erklär mir ..."
+SCHREIBEND = frozenset({"dateien", "type"})  # hier schreibt er einen ganzen Text, bevor man etwas sieht
 ZEICHNEND = frozenset({"zeichne", "erklaere", "bild_einfuegen", "merkzettel"})  # hier schreibt Claude zuerst alles auf, dann sieht man etwas
 
 _WERK = (r"(?:öffne|schliess|schließ|beende|klick\w*|drück\w*|scroll\w*|spiel\w*|starte?|pausier\w*|leg|stell|schieb|verschieb|ordne|minimier\w*|maximier\w*|wechs\w*|geh|lauter|leiser|wisch|kopier\w*|füg|aktualisier\w*|markier\w*|"
@@ -217,6 +218,8 @@ def blase(phase: str, stufe) -> tuple[str, dict]:
         return "blase.denkt.ueberlast", {}
     if phase.partition(":")[2] in ZEICHNEND:
         return "blase.denkt.zeichnet", {}
+    if phase.partition(":")[2] in SCHREIBEND:
+        return "blase.denkt.schreibt", {}
     if rang(stufe) > 0:
         return "blase.denkt.gruendlich", {"stufe": rang(stufe) + 1}
     return "blase.denkt.start" if phase == "startet" else "blase.denkt.lange", {}

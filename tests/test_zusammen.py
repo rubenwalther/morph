@@ -199,7 +199,7 @@ def test_was_daran_sitzt_folgt_und_der_rest_bleibt_genau_gleich():
     assert kasten(neu[2])[0][1] == pytest.approx(18) and neu[0] == vorher[0] and neu[3] == vorher[3] and neu[5] == vorher[5]
     assert m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "quader", "text": "Haus", "farbe": "rot"}]})[1]["teile"][2:] == vorher[2:]  # sonst wüchse auf der Tafel alles nochmals
     genannt = m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "platte", "text": "Dach", "farbe": "rot", "punkte": [[round(v, 1) for v in p] for p in vorher[2]["punkte"]]}]})[1]["teile"][2]
-    assert genannt == {**vorher[2], "farbe": "rot"}  # abgeschrieben, nicht verschoben
+    assert genannt == {**vorher[2], "farbe": "rot", "gewollt": True}  # abgeschrieben, nicht verschoben, und so rot, wie es verlangt ist
     weg = m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "platte", "text": "Dach", "punkte": [[0, 30, 20], [16, 30, 20], [8, 38, 20]]}]})[1]["teile"][2]
     assert weg["punkte"][0] == [0, 30, 20] and "an" not in weg  # hier will er es ausdrücklich anderswo
 

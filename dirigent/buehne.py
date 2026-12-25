@@ -25,15 +25,22 @@ import time
 from pathlib import Path
 
 from . import bedienung
+from .reflexzeichen import lies as lies_zeichen
+from .videomodus import ZIEHT_UM
 
 WEB = Path(__file__).parent / "web"
 PRAEFIX = "UMKREIS:"
 ANTWORT = "ANTWORT:"  # die Seite antwortet auf "fertig" und "foto" (buehne.js melde)
+ZEICHEN = "ZEICHEN:"  # was von einem Reflex nicht zu sehen war, und warum (web/reflexe.js, reflexzeichen.py)
+WO = "WO:"  # solange ein Add-on läuft (addons.py): wo die Figur ist
+REFLEX = "REFLEX:"  # Karte und Schild eines Reflexes: kein Platz neben dem Spiel, oder er zog sie irgendwohin (web/reflexe.js)
+GRAFIK = "GRAFIK:"  # eine Fläche auf der Grafikkarte ging verloren oder ist wieder da, und einmal, wie die Karte heisst (web/buehne.js grafik)
 MAX_PUNKTE = 4000
+HUELLE_MS = 250  # spätestens dann sieht man sie an ihrem neuen Ort, auch wenn die Seite nicht sagt, dass sie dort gemalt hat (haupt, verhuelle)
 TAKT_ZIEHT_MS, TAKT_MS, TAKT_RUHIG_MS = 16, 40, 120  # so oft sieht sie nach der Maus: solange er etwas zieht, mit der Haut um den Zeiger oder einem Knopf in der Nähe, und sonst
 DREID = ("", "schlicht", "aus")  # so zeichnet sie 3D-Modelle: wie gewohnt; genau das, was v8 von der Grafikkarte verlangte (modell.js); ohne Grafikkarte, als Standbild
 MESSEN = """(() => {  // "Prüf dich" (selbsttest.py): Bilder je Sekunde, die Grafikkarte, und ob sich das Modell an der Tafel bewegt
-  const gl = document.createElement('canvas').getContext('webgl2'), e = gl && gl.getExtension('WEBGL_debug_renderer_info');
+  const gl = DAUER ? document.createElement('canvas').getContext('webgl2') : null, e = gl && gl.getExtension('WEBGL_debug_renderer_info');
   const g = [...document.querySelectorAll('#tafel > *')].findLast(x => x.modell && !x.classList.contains('weg')), wo = () => g ? g.modell.stand().dreh : 0, von = wo(), ab = performance.now();
   const m = window.messung = { laengstes_ms: 0, karte: gl ? String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '', bilder: 0, ms: 0, modell: !!g, dreht: false,
     ruhig: matchMedia('(prefers-reduced-motion: reduce)').matches };
@@ -41,6 +48,61 @@ MESSEN = """(() => {  // "Prüf dich" (selbsttest.py): Bilder je Sekunde, die Gr
   let vor = ab; const takt = () => { const jetzt = performance.now(); m.bilder++; m.laengstes_ms = Math.max(m.laengstes_ms, Math.round(jetzt - vor)); vor = jetzt; m.ms = jetzt - ab; m.dreht ||= Math.abs(wo() - von) > .02; if (m.ms < DAUER) requestAnimationFrame(takt); };
   requestAnimationFrame(takt);
 })()"""
+
+
+FIGUR_ZEIGT = frozenset({"zustand", "pegel", "sage", "denkt"})  # was man der Figur selbst ansieht: Steht sie bei der Übungskarte auf dem anderen Bildschirm, gehört es dorthin (reflexkarte.py)
+UMBAU = ("umzug", "stil", "neues_fenster", "aufnahme",  # was sie an ihrem Fenster umbaut (Protokoll "buehne_umbau"): anderer Bildschirm, Eigenschaft nachgesetzt, von Qt neu angelegt, für Aufnahmen umgestellt
+         "lage", "frist",  # sie lag nicht dort, wo sie soll (soll, ist, liegt: jetzt wieder); die Seite war beim Umzug nicht rechtzeitig so weit (bei: "umzug" noch nicht leer, "passt" noch nicht in der neuen Grösse)
+         "kontext_weg", "kontext_da", "grafikkarte")  # von der Seite (GRAFIK)
+FLAECHEN = ("figur", "modell", "lupe")  # was auf der Seite eine eigene Fläche auf der Grafikkarte hat
+
+
+def lies_umbau(d: dict) -> dict | None:
+    """Eine Zeile fürs Protokoll, vom Bühnenprozess oder von der Seite: nur Kennwörter und Zahlen, dazu der Name der Grafikkarte. None: nichts davon."""
+    if (was := d.get("was")) not in UMBAU:
+        return None
+    aus = {k: int(d[k]) for k in ("lebend", "mal") if _zahl(d.get(k))} | {k: d[k] for k, darf in (("flaeche", FLAECHEN), ("bei", ("umzug", "passt"))) if d.get(k) in darf}
+    aus |= {k: [int(v) for v in d[k]] for k in ("soll", "ist") if isinstance(d.get(k), (list, tuple)) and len(d[k]) == 4 and all(map(_zahl, d[k]))}
+    if isinstance(d.get("liegt"), bool):
+        aus["liegt"] = d["liegt"]
+    if was == "grafikkarte":
+        aus["karte"] = " ".join(str(d.get("karte") or "").split())[:120]
+    return {"was": was, **aus}
+
+
+class Umbauten:
+    """Was sie an sich umbaut, fürs Protokoll. Einzelnes steht gleich dort. Kommt dasselbe rasch wieder, wird es eine Zeile mit der Zahl (mal), und bis zur nächsten vergeht jedes Mal doppelt so
+    viel Zeit: Nähme ein fremdes Programm ihr bei jedem Blick auf die Maus eine Eigenschaft weg, stünde sonst nichts anderes mehr im Protokoll. Beim Ziehen und sonst zählt es getrennt, damit
+    der erste Umbau beim Ziehen immer zu seiner Zeit dasteht."""
+    PAUSE_S, HOECHSTENS_S = 2.0, 3600.0
+
+    def __init__(self, sage, uhr=time.monotonic):
+        self.sage, self.uhr = sage, uhr
+        self._je: dict[tuple, list] = {}  # [letzte Zeile, Pause danach, wie oft seither, wie lange sie dabei höchstens wartete, was sonst dazugehört (lies_umbau), vom letzten Mal]
+
+    def nimm(self, was: str, gezogen: bool, wartete_ms: int = 0, **mehr) -> None:
+        je = self._je.setdefault((was, gezogen, mehr.get("flaeche"), mehr.get("bei")), [float("-inf"), self.PAUSE_S, 0, 0, {}])
+        je[2:] = je[2] + 1, max(je[3], wartete_ms), mehr
+        self.nachtrag()
+
+    def nachtrag(self) -> None:
+        """Auch ab und zu von selbst: Sonst fehlte das Letzte."""
+        jetzt = self.uhr()
+        for (was, gezogen, *_), je in self._je.items():
+            zuletzt, pause, mal, ms, mehr = je
+            if mal and jetzt - zuletzt >= pause:
+                je[:] = jetzt, min(2 * pause, self.HOECHSTENS_S) if mal > 1 else self.PAUSE_S, 0, 0, {}
+                self.sage(was=was, gezogen=gezogen, wartete_ms=ms, **mehr, **({"mal": mal} if mal > 1 else {}))
+
+
+def nimmt_auf(user32, hwnd: int) -> int | None:
+    """Was Windows gerade für Aufnahmen dieses Fensters gelten lässt (Sicht.wert); None: Es sagt es nicht."""
+    import ctypes as C
+    wert = C.c_uint(0xFFFFFFFF)
+    try:
+        return wert.value if user32.GetWindowDisplayAffinity(C.c_void_p(hwnd), C.byref(wert)) and wert.value != 0xFFFFFFFF else None
+    except (AttributeError, OSError):
+        return None
 
 
 def zu_schirm(punkte, links: int, oben: int, dpr: float) -> list[list[int]]:
@@ -67,6 +129,19 @@ def lies_umkreis_zeile(zeile: str) -> list[tuple[int, int]] | None:
     return [(int(x), int(y)) for x, y in punkte]
 
 
+def lies_wo(text, links: int = 0, oben: int = 0) -> tuple[float, float, float] | None:
+    """Mitte und Halbmesser der Figur in echten Pixeln, aus einer Meldung der Seite ({"x", "y", "r", "dpr"}) oder der Bühne ({"art": "wo", ...}, dann schon umgerechnet)."""
+    try:
+        d = json.loads(text)
+        x, y, r = (d[k] for k in ("x", "y", "r"))
+    except (ValueError, TypeError, KeyError):
+        return None
+    if not all(map(_zahl, (x, y, r))) or "art" in d and d["art"] != "wo":
+        return None
+    dpr = d["dpr"] if _zahl(d.get("dpr")) and 0.25 <= d["dpr"] <= 8 else 1.0
+    return round(links + x * dpr, 1), round(oben + y * dpr, 1), round(r * dpr, 1)
+
+
 def lies_seitenantwort(text: str, links: int, oben: int) -> dict | None:
     """Was die Seite auf "fertig" oder "foto" antwortet: {"nr", "von", "ok", "kasten" in echten Pixeln, "rand"}; None, wenn die Zeile kaputt ist."""
     try:
@@ -78,6 +153,10 @@ def lies_seitenantwort(text: str, links: int, oben: int) -> dict | None:
         return None
     if d.get("grund"):
         aus["grund"] = str(d["grund"])[:80]
+    if isinstance(d.get("decke"), list):  # wo sie gerade malt (darunter.py): Stimmt ein Eintrag nicht, gilt die ganze Antwort nicht, sonst fehlte eine Stelle
+        if not all(isinstance(e, list) and len(e) == 5 and isinstance(e[0], str) and all(map(_zahl, e[1:])) for e in d["decke"]):
+            return {**aus, "ok": False, "grund": "unlesbar"}
+        aus |= {"decke": [[n[:60], links + round(l), oben + round(o), links + round(r), oben + round(u)] for n, l, o, r, u in d["decke"]], "ruhig": d.get("ruhig") is True}
     k = d.get("kasten")
     if isinstance(k, list) and len(k) == 4 and all(map(_zahl, k)):  # schon in Pixeln der Bühne, ab ihrer Ecke
         aus |= {"kasten": [links + round(k[0]), oben + round(k[1]), links + round(k[2]), oben + round(k[3])], "rand": round(d["rand"]) if _zahl(d.get("rand")) else 0}
@@ -126,6 +205,37 @@ def setze_fest(setze, ist, soll: tuple[int, int, int, int], versuche: int = 4) -
     return False
 
 
+class Leiste:
+    """Nur für Aurora (web/aurora_buehne.js): Wo beginnt auf dem Bildschirm der Bühne die Taskleiste, und füllt dort gerade etwas alles, auch sie? Sie wohnt darüber, und im Vollbild geht sie in die Kante."""
+    ALLE_S = 0.4
+
+    def __init__(self, w):
+        self.w, self.an = w, False  # w: windows.py. an: Ist die Figur Aurora?
+        self._voll, self._sagte, self._um = 0, None, -1e9
+
+    def neu(self) -> None:
+        """Die Seite weiss davon noch nichts: neu geladen, umgezogen, oder Aurora kam eben dazu."""
+        self._sagte, self._um = None, -1e9
+
+    def blick(self, schirm: tuple[int, int, int, int] | None, jetzt: float) -> dict | None:
+        """Was der Seite zu sagen ist; None: nichts Neues. schirm: links, oben, breite, hoehe."""
+        if not self.an or schirm is None or jetzt - self._um < self.ALLE_S:
+            return None
+        self._um = jetzt
+        bereich = (schirm[0], schirm[1], schirm[0] + schirm[2], schirm[1] + schirm[3])
+        m = next((m for m in self.w.monitore() if tuple(m["bereich"][:2]) == bereich[:2]), None)
+        vorn = self.w.user32.GetForegroundWindow()
+        if vorn:
+            r = self.w.rahmen(vorn)
+            if bereich[0] <= (r.left + r.right) // 2 < bereich[2] and bereich[1] <= (r.top + r.bottom) // 2 < bereich[3]:
+                self._voll = vorn  # sonst arbeitet er auf dem anderen Bildschirm: Hier zählt weiter, was zuletzt vorn war
+        sagt = {"art": "leiste", "links": schirm[0], "oben": schirm[1], "unten": m["arbeit"][3] if m else bereich[3], "voll": bool(self._voll) and self.w.fuellt(self._voll, bereich)}
+        if sagt == self._sagte:
+            return None
+        self._sagte = sagt
+        return sagt
+
+
 class Umzug:
     """Die Bühne kommt auf einen anderen Bildschirm, und man sieht dabei nichts doppelt, am falschen Ort oder in der falschen Grösse. Der Reihe nach:
       "umzug"   die Seite blendet alles aus, stellt fertig, was sie gerade zeichnet, und meldet sich
@@ -133,44 +243,84 @@ class Umzug:
       "passt"   die Seite meldet sich, sobald sie Grösse und Skalierung des neuen Bildschirms hat
       "schirm"  sie zeigt, was hierher gehört
     Alles andere wartet so lange der Reihe nach. Antwortet die Seite nicht, geht es nach der Frist trotzdem weiter. Bleibt die Bühne, wo sie ist, kommt sie
-    nur wieder nach oben. Reine Logik: lege(b), liegt(b), ans_bild(b) und spaeter(s, tue) kommen von haupt."""
+    nur wieder nach oben. Hält der Nutzer gerade ein fremdes Fenster an der Maus (hand), wartet sie damit, bis er loslässt: Ein Fenster über dem ganzen Bildschirm, das neben dem gezogenen
+    neu entsteht, sieht man blitzen. So lange (wartet) steht sie noch da wie immer und zieht nicht um: Was nicht davon abhängt, wo sie liegt, kommt gleich an die Seite, der Rest nach dem Umzug.
+    Reine Logik: lege(b), liegt(b), ans_bild(b), spaeter(s, tue) und hand() kommen von haupt."""
     LEEREN_S, PASSEN_S, VERSUCHE = 1.5, 0.9, 3
+    HAND_S, BLICK_S = 2.0, 0.08  # länger wartet sie nicht: Er kann reden und dabei weiter ziehen
+    # Welche Befehle beim Warten gleich gelten
+    OHNE_ORT = frozenset(("aufnahme", "chat", "chips", "decke", "denkt", "geschafft", "lauscht", "modus", "pegel", "persistent", "prompt", "rand", "stoppuhr", "zustand"))
+    AN_MARKEN = frozenset(("marke_lage", "marke_sicht", "marken_weg"))  # in echten Pixeln, nach dem Umzug rechnet die Seite sie neu. Nur nicht, solange noch eine neue Marke wartet: Die kennt sie erst danach
+    AM_ANFANG = frozenset(("anhalten", "sage"))  # gilt dem, was schon dasteht, und überholt nie etwas, das wartet
 
-    def __init__(self, lege, liegt, ans_bild, spaeter):
-        self.lege, self.liegt, self.ans_bild, self.spaeter = lege, liegt, ans_bild, spaeter
+    def __init__(self, lege, liegt, ans_bild, spaeter, hand=lambda: False):
+        self.lege, self.liegt, self.ans_bild, self.spaeter, self.hand = lege, liegt, ans_bild, spaeter, hand
+        self.zu_spaet = lambda bei: None  # die Seite antwortete nicht in ihrer Frist (bei: "umzug" oder "passt")
+        self.gewartet_s = 0.0  # beim letzten Umzug
+        self.wartet = False  # auf seine Hand; bis dahin liegt sie, wo sie lag
         self.hier: tuple | None = None
-        self._nach: dict | None = None  # wohin sie gerade zieht
-        self._schlange: collections.deque = collections.deque()
-        self._nr, self._danach, self._versuch = 0, None, 0
+        self._nach: dict | None = None  # wohin sie gerade zieht oder gleich ziehen wird
+        self._schlange: collections.deque = collections.deque()  # (tue, art, eilt)
+        self._nr, self._danach, self._versuch, self._blick = 0, None, 0, 0
 
     @property
     def zieht(self) -> bool:
-        return self._nach is not None
+        return self._nach is not None and not self.wartet
 
-    def dann(self, tue) -> None:
-        """Sofort, oder nach dem Umzug in derselben Reihenfolge."""
-        if self._nach is not None or self._schlange:
-            self._schlange.append(tue)
+    def dann(self, tue, art: str = "", eilt: bool = False) -> None:
+        """Sofort, oder nach dem Umzug in derselben Reihenfolge. art: der Befehl (OHNE_ORT). eilt: Darauf wartet jemand mit einer Frist, also wartet sie nicht länger auf seine Hand."""
+        if self.wartet and self._gleich(art):
+            tue()
+        elif self._nach is not None or self._schlange:
+            self._schlange.append((tue, art, eilt))
+            if self.wartet and eilt:
+                self._warte()
         else:
             tue()
 
-    def schirm(self, b: dict) -> None:
-        self.dann(lambda: self._los(b))
+    def _gleich(self, art: str) -> bool:
+        if art in self.AN_MARKEN:
+            return all(a != "marken" for _, a, _ in self._schlange)
+        return art in self.OHNE_ORT or art in self.AM_ANFANG and not self._schlange
 
-    def antwort(self, nr) -> None:
+    def schirm(self, b: dict) -> None:
+        if self.wartet and not self._schlange:  # noch in seiner Hand kam das Fenster zurück oder auf einen dritten Bildschirm: Nur der letzte zählt, sonst zöge sie danach alle Wege nach
+            self._nach, self.wartet = None, False
+            self._blick += 1
+            self._los(b, self.gewartet_s)
+        else:
+            self.dann(lambda: self._los(b))
+
+    def antwort(self, nr, zu_spaet: str = "") -> None:
         """Von der Seite oder von der Uhr: Es zählt das Erste."""
         if self._danach is not None and self._danach[0] == nr:
             danach, self._danach = self._danach[1], None
+            if zu_spaet:
+                self.zu_spaet(zu_spaet)
             danach()
 
-    def _los(self, b: dict) -> None:
+    def _los(self, b: dict, gewartet_s: float = 0.0) -> None:
         ziel = tuple(int(b[k]) for k in ("links", "oben", "breite", "hoehe"))
         if self.hier in (None, ziel):  # beim Start ist noch nichts zu sehen
             self.hier = ziel
             self.lege(b)
             self.ans_bild(b)
             return
-        self.hier, self._nach, self._versuch = ziel, b, 0
+        self._nach, self._versuch, self.gewartet_s = b, 0, gewartet_s
+        self._warte()
+
+    def _warte(self) -> None:
+        self._blick += 1
+        if self.gewartet_s < self.HAND_S and not any(eilt for _, _, eilt in self._schlange) and self.hand():
+            war, self.wartet, blick = self.wartet, True, self._blick
+            self.gewartet_s += self.BLICK_S
+            self.spaeter(self.BLICK_S, lambda: self._warte() if blick == self._blick else None)
+            if not war:  # was vom letzten Umzug her noch hinter diesem steht: Auch davon gilt manches gleich, sonst überholte es später sein eigener Nachfolger
+                alle, self._schlange = self._schlange, collections.deque()
+                for tue, art, eilt in alle:
+                    self._sicher(lambda: self.dann(tue, art, eilt))
+            return
+        self.wartet, self.hier = False, tuple(int(self._nach[k]) for k in ("links", "oben", "breite", "hoehe"))
         self._frage({"art": "umzug"}, self.LEEREN_S, self._legen)
 
     def _legen(self) -> None:
@@ -184,17 +334,21 @@ class Umzug:
         if not self.liegt(self._nach) and self._versuch < self.VERSUCHE:  # Windows hat sie inzwischen nochmals verstellt
             return self._legen()
         b, self._nach = self._nach, None
-        self._schlange.appendleft(lambda: self.ans_bild(b))
+        self._schlange.appendleft((lambda: self.ans_bild(b), "schirm", False))
         while self._schlange and self._nach is None:
-            try:
-                self._schlange.popleft()()
-            except Exception as e:  # ein Befehl, der nicht geht, hält die übrigen nicht auf: Was hier liegen bliebe, hielte alles danach für immer an
-                print(f"BUEHNE: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+            self._sicher(self._schlange.popleft()[0])
+
+    @staticmethod
+    def _sicher(tue) -> None:
+        try:
+            tue()
+        except Exception as e:  # ein Befehl, der nicht geht, hält die übrigen nicht auf: Was hier liegen bliebe, hielte alles danach für immer an
+            print(f"BUEHNE: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
 
     def _frage(self, b: dict, frist: float, danach) -> None:
         self._nr += 1
         nr, self._danach = self._nr, (self._nr, danach)
-        self.spaeter(frist, lambda: self.antwort(nr))  # zuerst die Uhr: Sie geht auch, wenn die Seite nichts mehr annimmt
+        self.spaeter(frist, lambda: self.antwort(nr, b["art"]))  # zuerst die Uhr: Sie geht auch, wenn die Seite nichts mehr annimmt
         self.ans_bild({**b, "nr": nr})
 
 
@@ -213,8 +367,8 @@ def seite(dreid: str = "") -> str:
     """dreid: wie 3D-Modelle gezeichnet werden (Buehne.DREID)."""
     def lies(name): return (WEB / name).read_text(encoding="utf-8")
     html = lies("buehne.html")
-    for marke, name in (("/*CSS*/", "buehne.css"), ("/*MARKEN_CSS*/", "marken.css"), ("/*FIGUREN_CSS*/", "figuren.css"), ("/*BEDIENUNG_CSS*/", "bedienung.css"), ("/*SAMMELKARTE_CSS*/", "sammelkarte/sammelkarte.css"), ("/*BRUECKE_CSS*/", "sammelkarte/bruecke.css"), ("/*BLOB*/", "dirigent-blob.js"), ("/*MORPH*/", "morph.js"), ("/*TAFEL*/", "tafel.js"), ("/*MODELL*/", "modell.js"),
-                         ("/*BUEHNE*/", "buehne.js"), ("/*MARKEN*/", "marken.js"), ("/*FIGUREN*/", "figuren.js"), ("/*SAMMELKARTE*/", "sammelkarte/sammelkarte.js"), ("/*BRUECKE*/", "sammelkarte/bruecke.js"), ("/*ZEIGER*/", "zeiger.js"), ("/*SYMBOLE*/", "app/symbole.js"), ("/*BEDIENUNG*/", "bedienung.js")):
+    for marke, name in (("/*CSS*/", "buehne.css"), ("/*MARKEN_CSS*/", "marken.css"), ("/*FIGUREN_CSS*/", "figuren.css"), ("/*BEDIENUNG_CSS*/", "bedienung.css"), ("/*SAMMELKARTE_CSS*/", "sammelkarte/sammelkarte.css"), ("/*BRUECKE_CSS*/", "sammelkarte/bruecke.css"), ("/*SCHAUEN_CSS*/", "schauen.css"), ("/*REFLEXE_CSS*/", "reflexe.css"), ("/*BLOB*/", "dirigent-blob.js"), ("/*MORPH*/", "morph.js"), ("/*AURORA*/", "aurora.js"), ("/*TAFEL*/", "tafel.js"), ("/*MODELL*/", "modell.js"),
+                         ("/*BUEHNE*/", "buehne.js"), ("/*MARKEN*/", "marken.js"), ("/*AURORA_BUEHNE*/", "aurora_buehne.js"), ("/*AURORA_ARBEIT*/", "aurora_arbeit.js"), ("/*AURORA_LUPE*/", "aurora_lupe.js"), ("/*AURORA_STAB*/", "aurora_stab.js"), ("/*AURORA_BOGEN*/", "aurora_bogen.js"), ("/*FIGUREN*/", "figuren.js"), ("/*SAMMELKARTE*/", "sammelkarte/sammelkarte.js"), ("/*BRUECKE*/", "sammelkarte/bruecke.js"), ("/*ZEIGER*/", "zeiger.js"), ("/*SCHAUEN*/", "schauen.js"), ("/*REFLEXE*/", "reflexe.js"), ("/*SYMBOLE*/", "app/symbole.js"), ("/*BEDIENUNG*/", "bedienung.js")):
         html = html.replace(marke, lies(name).replace("</script", "<\\/script"))
     for marke, name in (("{{HAND}}", "PatrickHand-latin.woff2"), ("{{HAND_EXT}}", "PatrickHand-latin-ext.woff2"), ("{{INTER}}", "Inter-Morph.woff2")):  # die Seite darf nichts laden
         html = html.replace(marke, "data:font/woff2;base64," + base64.b64encode((WEB / name).read_bytes()).decode())
@@ -222,8 +376,8 @@ def seite(dreid: str = "") -> str:
 
 
 # Was eine neu gestartete Bühne wissen muss, um auszusehen wie vorher; je Art gilt der letzte Befehl. Zeichnungen gehören nicht dazu: Vielleicht starb sie daran
-MERKT = {"schirm": "links", "tafel": "ton", "bedienung": "", "platz": "", "zeiger": "an", "zustand": "zustand", "persistent": "an", "modus": "", "aussehen": "", "zettel": "", "chat": "an", "aufnahme": "an",
-         "schlaf": "an", "abseits": "an", "lauscht": "", "karte": "aktion"}
+MERKT = {"schirm": "links", "tafel": "ton", "bedienung": "", "skin": "wer", "platz": "", "zeiger": "an", "zustand": "zustand", "deckt": "wie", "persistent": "an", "wo": "an", "leihe": "an", "modus": "", "aussehen": "", "zettel": "", "chat": "an", "aufnahme": "an",
+         "schlaf": "an", "abseits": "an", "lauscht": "", "karte": "aktion", "reflexplatz": "wo", "plopp": "an"}
 PULS = """(() => { const b = document.body, f = document.getElementById('figur'), a = window.ausfall; window.ausfall = { bilder: 0, ms: 0, weg: 0 }; return JSON.stringify({ ausfall: a, leer: b.style.opacity === '0', foto: b.classList.contains('foto') || b.classList.contains('nur'),
   figur: !!f && +getComputedStyle(f).opacity > .02 }); })()"""
 
@@ -263,6 +417,7 @@ class Buehne:
     NEUSTARTS, IN_S = 4, 900.0  # öfter nicht: Dann liegt es an etwas, das ein Neustart nicht behebt
     PULS_S, HAENGT_S, LADEN_S, NACH_3D_S = 5.0, 20.0, 120.0, 45.0
     AUSFALL_S = 60.0  # höchstens so oft steht im Protokoll, dass Bilder ausfielen
+    SCHLIEF_S = 15.0  # so viel länger als geplant dauerte eine Runde: Der PC schlief (oder stand still)
 
     def __init__(self, an: bool = True, protokoll=None, hueten: bool = True, dreid: str | None = None, merkdatei: Path | None = None):
         self.prozess, self.protokoll, self.hueten, self.merkdatei = None, protokoll, hueten, merkdatei
@@ -279,7 +434,11 @@ class Buehne:
         self._zuerst: list[dict] = []  # das bekommt eine neue vor allem anderen (_bekannt)
         self._an, self._bereit, self._unwohl, self._hueter = an, False, False, None
         self.bei_umkreis = lambda punkte: None  # das Hauptprogramm setzt hier, was mit den Strichen des Nutzers geschieht
+        self.figur_ort: tuple[float, float, float] | None = None  # Mitte und Halbmesser der Figur in echten Pixeln, wo sie zuletzt zur Ruhe kam (schirme.figur_text)
+        self.bei_wo = lambda x, y, r: None  # wo die Figur ist, solange es jemand wissen will ({"art": "wo", "an": True})
+        self.bei_reflexkarte = lambda d: None  # neben dem Spiel ist kein Platz für die Karte eines Reflexes, oder er zog sie weg (reflexkarte.py)
         self.bei_pid = lambda pid: None  # und hier, wer die wirkliche Prozessnummer wissen muss (siehe pid)
+        self.bei_figur = None  # solange die Figur in einer zweiten Bühne steht: Dorthin geht, was sie zeigt
         self.bei_klick = lambda k: None  # und hier, was ein Klick auf einen Knopf oder ein getippter Satz bewirkt (bedienung.Bedienung.nimm)
         self._karten, self._karte_offen, self._karten_sperre = 0, 0, threading.Lock()  # jede Karte hat eine Nummer: Ein Klick gilt nur der, auf der er geschah
         self._pid = 0
@@ -319,10 +478,17 @@ class Buehne:
     # -- Sie stirbt oder hängt --------------------------------------------------------------------------------------------------
     def _huete(self) -> None:
         """Fragt alle paar Sekunden, wie es ihr geht. Gestorben meldet der Leser sofort; hier fällt auf, wenn sie nur noch hängt oder leer bleibt."""
-        krank_, stumm = 0, 0
+        krank_, stumm, um = 0, 0, time.monotonic()
         ich = threading.current_thread()
         while not self._schluss and not self._weg and self._hueter in (None, ich):
             time.sleep(self.PULS_S)
+            schlief, um = time.monotonic() - um - 2 * self.PULS_S, time.monotonic()  # eine Runde: warten, dann höchstens so lange fragen
+            if schlief > self.SCHLIEF_S:  # Eben wacht alles auf. Was vorher war, sagt nichts mehr, und die Bühne braucht einen Augenblick: Eine neue zu starten, nähme sie ihm gerade jetzt weg
+                krank_ = stumm = 0
+                self._gestartet += schlief
+                if self.protokoll:
+                    self.protokoll.schreibe("aufgewacht", schlief_s=round(schlief))
+                continue
             prozess = self.prozess
             if self._schluss or prozess is None or prozess.poll() is not None:
                 krank_ = stumm = 0
@@ -460,6 +626,16 @@ class Buehne:
         Bühne selbst. Sonst stünde sie als fremdes Fenster in Claudes Liste (Protokoll vom 20.12.: "python.exe: Morph Bühne")."""
         return ({self.prozess.pid} | ({self._pid} if self._pid else set())) if self.prozess else set()
 
+    @property
+    def schirm(self) -> dict | None:
+        """Der Bildschirm, auf dem sie liegt: links, oben, breite, hoehe in echten Pixeln."""
+        return self._stand.get("schirm")
+
+    @property
+    def karte_offen(self) -> bool:
+        """Steht gerade eine Karte da, zur Freigabe oder zu einer blossen Frage? Dann legt sich keines seiner anderen Fenster darüber (reflexkarte.py, addons.py)."""
+        return bool(self._karte_offen)
+
     def lebt(self) -> bool:
         p = self.prozess
         return p is not None and p.poll() is None
@@ -514,6 +690,8 @@ class Buehne:
             self._dreid_um = time.monotonic()
         if art not in ("puls", "pegel"):
             self._zuletzt = str(art)
+        if (mit := self.bei_figur) is not None and art in FIGUR_ZEIGT:
+            mit(befehl)
         if (prozess := self.prozess):
             try:
                 self._post.put_nowait((prozess, befehl))
@@ -533,6 +711,14 @@ class Buehne:
             if antwort is not None and antwort["nr"] == -2:  # Fehler und Warnungen der Seite
                 if self.protokoll:
                     self.protokoll.schreibe("buehne_meldung", meldung=str(antwort.get("meldung", ""))[:180], dreid=self.dreid or "voll")
+                continue
+            if antwort is not None and antwort["nr"] == -3:
+                if self.protokoll and (fehlt := lies_zeichen(json.dumps(antwort))) is not None:
+                    self.protokoll.schreibe("reflex_zeichen", **fehlt)
+                continue
+            if antwort is not None and antwort["nr"] == -4:  # sie baute an ihrem Fenster etwas um: Kennwort und Zahlen
+                if self.protokoll and (umbau := lies_umbau(antwort)) is not None:
+                    self.protokoll.schreibe("buehne_umbau", **{"was": umbau.pop("was"), "gezogen": antwort.get("gezogen") is True, "wartete_ms": int(antwort["wartete_ms"]) if _zahl(antwort.get("wartete_ms")) else 0}, **umbau)
                 continue
             if antwort is not None and antwort["nr"] == 0:  # ihr erstes Lebenszeichen, und nochmals, wenn die Seite steht
                 if antwort.get("geladen"):
@@ -556,6 +742,11 @@ class Buehne:
                     self.bei_umkreis(punkte)
                 elif klick and prozess is self.prozess:
                     self.bei_klick(klick)
+                elif zeile.startswith('{"art": "reflexkarte"') and prozess is self.prozess:
+                    self.bei_reflexkarte(json.loads(zeile))
+                elif zeile.startswith('{"art": "wo"') and prozess is self.prozess and (wo := lies_wo(zeile)) is not None:
+                    self.figur_ort = wo
+                    self.bei_wo(*wo)
             except Exception as e:  # noqa: BLE001
                 self._melde(e)
         if self._schluss:
@@ -614,18 +805,20 @@ def haupt() -> int:
     app = QApplication(sys.argv[:1])
     bild = QWebEngineView()
     bild.setWindowTitle("Morph Bühne")
-    bild.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput
-                        | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+    art_ = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint
+    bild.setWindowFlags(art_)
     bild.setAttribute(Qt.WA_TranslucentBackground)
     bild.setAttribute(Qt.WA_ShowWithoutActivating)
     bild.setAttribute(Qt.WA_TransparentForMouseEvents)
-    stand = {"bereit": False, "maus": None, "ausgenommen": None, "links": 0, "oben": 0, "ort": None, "takt": 0, "ton": "dunkel", "schrift": 1.0, "hinweis": "", "eingabe": None, "repariert": 0, "probe": None, "hwnd": 0}
+    stand = {"bereit": False, "maus": None, "ausgenommen": None, "links": 0, "oben": 0, "ort": None, "takt": 0, "ton": "dunkel", "schrift": 1.0, "hinweis": "", "eingabe": None, "repariert": 0, "probe": None, "hwnd": 0, "schirm": None, "karte": False, "huelle": False, "lage": None}
     sicht = Sicht()
+    from .aufnahmerand import FARBE, Aufnahmerand
     from .zeiger import Zeigerform
     zeigerform = Zeigerform()
     sys.stdout.reconfigure(encoding="utf-8")
     absturzspur()
     puls = {"seite": None, "zieht": None, "leer": None}  # für "puls": seit wann die Seite eine Antwort schuldet, der Umzug dauert, nichts zu sehen ist
+    nachgesehen = [time.monotonic()]  # sieh_nach, zuletzt
     ausfall = {"bilder": 0, "ms": 0, "weg": 0}  # was die Seite seit dem letzten "puls" davon meldete (buehne.js)
     gemeldet: set[str] = set()
 
@@ -648,9 +841,42 @@ def haupt() -> int:
                 if (gelegt := bedienung.lies_gelegt(text[len(bedienung.TAFEL):], stand["links"], stand["oben"])) and not umzug.zieht:
                     melde("klick", **gelegt)
                 return
+            if isinstance(text, str) and text.startswith(bedienung.EINTEILUNG):
+                if (frage := bedienung.lies_einteilung(text[len(bedienung.EINTEILUNG):])) and not umzug.zieht:
+                    melde("klick", **frage)
+                return
+            if isinstance(text, str) and text.startswith(bedienung.HINUEBER):  # und zwar über die Kante
+                if (dort := bedienung.lies_hinueber(text[len(bedienung.HINUEBER):])) is not None and not umzug.zieht:
+                    melde("klick", **dort)
+                return
             if isinstance(text, str) and text.startswith(bedienung.PLATZ):  # er hat die Figur gezogen
                 if (wo := bedienung.lies_platz(text[len(bedienung.PLATZ):])) is not None:
                     melde("klick", was="platz", wo=wo)
+                return
+            if isinstance(text, str) and text.startswith(ZEICHEN):
+                if (fehlt := lies_zeichen(text[len(ZEICHEN):])) is not None:
+                    antworte(-3, **fehlt)
+                return
+            if isinstance(text, str) and text.startswith(GRAFIK):
+                try:
+                    d = lies_umbau(json.loads(text[len(GRAFIK):]))
+                except (ValueError, AttributeError):
+                    return
+                if d is not None:
+                    d.pop("mal", None)  # das zählt nur sie selbst (Umbauten)
+                    umgebaut(**d)
+                return
+            if isinstance(text, str) and text.startswith(REFLEX):
+                try:
+                    d = json.loads(text[len(REFLEX):])
+                except ValueError:
+                    return
+                if isinstance(d, dict) and not umzug.zieht:
+                    melde("reflexkarte", **{k: d[k] for k in ("eng", "wo", "schmal") if k in d})
+                return
+            if isinstance(text, str) and text.startswith(WO):
+                if (wo := lies_wo(text[len(WO):], stand["links"], stand["oben"])) is not None and not umzug.zieht:
+                    melde("wo", x=wo[0], y=wo[1], r=wo[2])
                 return
             if isinstance(text, str) and text.startswith(bedienung.EINTIPPEN):
                 for f in bedienung.lies_flaechen(text[len(bedienung.EINTIPPEN):], stand["links"], stand["oben"], time.monotonic())[0][:1]:
@@ -685,6 +911,11 @@ def haupt() -> int:
     if (signal_ := getattr(seite_obj, "renderProcessTerminated", None)) is not None:
         signal_.connect(abgestuerzt)
     seite_obj.setBackgroundColor(QColor(0, 0, 0, 0))
+    try:
+        from PySide6.QtWebEngineCore import QWebEngineSettings
+        seite_obj.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)  # hier klickt niemand: Sonst bliebe Auroras Plopp stumm (web/aurora_buehne.js)
+    except (ImportError, AttributeError):  # dann bleibt er eben stumm
+        pass
     wartend: list[dict] = []
 
     def melde(art: str, **felder) -> None:
@@ -694,14 +925,25 @@ def haupt() -> int:
     post = Post()
     if sys.platform == "win32":
         from . import windows
+    leiste = Leiste(windows if sys.platform == "win32" else None)
     fang = bedienung.Fang(lambda wie, flaeche: post.klick.emit((wie, flaeche)), windows if sys.platform == "win32" else None,
                           verdeckt=lambda x, y: bedienung.liegt_darueber(windows, stand["hwnd"], x, y))
+
+    def fremder_zug() -> bool:
+        """Hält der Nutzer ein anderes Fenster an der Maus, etwa die App, und nichts von der Bühne?"""
+        return sys.platform == "win32" and not fang.haelt() and getattr(windows, "zieht_fenster", bool)() is True
+
+    umbauten = Umbauten(lambda **felder: antworte(-4, **felder))
+
+    def umgebaut(was: str, wartete_s: float = 0.0, **mehr) -> None:
+        """Fürs Protokoll (UMBAU): So sieht man am PC, ob die Bühne an sich baute, als ein anderes Fenster blitzte."""
+        umbauten.nimm(was, fremder_zug(), round(wartete_s * 1000), **mehr)
 
     def geklickt(was) -> None:
         """Ein Knopf wurde gedrückt oder losgelassen. Die Seite zeigt es, das Hauptprogramm entscheidet; nur das Eingabefeld öffnet die Bühne selbst."""
         wie, flaeche = was
         tue = flaeche.tue if flaeche is not None else {}
-        ans_bild({"art": "finger", "wie": wie, "tue": tue})
+        ans_bild({"art": "finger", "wie": wie, "tue": tue, **({"bei": lies_maus()} if umzug.zieht else {})})  # bei: Mitten im Umzug erfährt die Seite sonst nicht, wo er losliess
         if wie != "klick" or not tue["was"]:
             return
         if tue["was"] == "tippen" and tue.get("kasten"):
@@ -724,8 +966,8 @@ def haupt() -> int:
 
     def fang_blick() -> None:
         """Sagt dem Fang, wo die Maus ist. Ist ein Knopf in der Nähe, sieht die Bühne öfter hin."""
-        if stand["ort"] is not None:
-            fang.blick(stand["ort"], bool(fang.flaechen) and (sys.platform != "win32" or bedienung.zeiger_zu_sehen(windows.user32)))
+        if stand["ort"] is not None:  # zieht er ein fremdes Fenster, hört der Fang nicht mit: Sonst ginge jede Bewegung der Maus erst durch diesen Prozess, und das Fenster ruckte
+            fang.blick(stand["ort"], bool(fang.flaechen) and not fremder_zug() and (sys.platform != "win32" or bedienung.zeiger_zu_sehen(windows.user32)))
         takt = TAKT_ZIEHT_MS if fang.haelt() else TAKT_MS if zeigerform.an or fang.flaechen else TAKT_RUHIG_MS
         if takt != stand["takt"]:
             stand["takt"] = takt
@@ -766,9 +1008,17 @@ def haupt() -> int:
 
     def durchlaessig() -> None:
         """Bei jedem Blick auf die Maus: Nähme die Bühne sie an, ginge am PC kein Klick mehr. Lässt es sich nicht beheben, endet sie; das Hauptprogramm startet eine neue."""
-        stand["hwnd"] = int(bild.winId())
+        davor, stand["hwnd"] = stand["hwnd"], int(bild.winId())
+        if davor and davor != stand["hwnd"]:  # Qt legte es neu an: Windows weiss dann nichts mehr von ihm, weder dass es auf keine Aufnahme gehört noch wo es liegt
+            if stand["huelle"]:
+                verhuelle(True)
+            affinitaet()
+            if stand["schirm"] is not None:
+                lege(dict(zip(("links", "oben", "breite", "hoehe"), stand["schirm"])))
+            umgebaut("neues_fenster")
         wie = bedienung.halte_durchklickbar(windows.user32, stand["hwnd"])
         if wie == "wieder":
+            umgebaut("stil")
             stand["repariert"] += 1
             if stand["repariert"] <= 3:  # sonst füllte es das Protokoll
                 antworte(-2, meldung="Die Bühne nahm die Maus an, jetzt wieder durchklickbar")
@@ -776,6 +1026,14 @@ def haupt() -> int:
             antworte(-1, grund="Die Bühne liess sich nicht durchklickbar halten")
             bild.hide()
             os._exit(4)
+
+    def leiste_sagen(schirm: tuple | None) -> None:
+        try:
+            sagt = leiste.blick(schirm, time.monotonic()) if sys.platform == "win32" and stand["bereit"] else None
+        except (AttributeError, OSError):  # Windows sagt es nicht: Dann wohnt sie, wie wenn es keine Taskleiste gäbe
+            sagt = None
+        if sagt is not None:
+            ans_bild(sagt)
 
     def ans_bild(b: dict) -> None:
         bild.page().runJavaScript(f"window.befehl({json.dumps(b)})")
@@ -786,11 +1044,46 @@ def haupt() -> int:
             return False
         from . import windows as w
         wert = sicht.wert
-        ok = bool(w.user32.SetWindowDisplayAffinity(int(bild.winId()), wert))
+        hwnd = int(bild.winId())
+        ok = nimmt_auf(w.user32, hwnd) == wert  # gilt es schon, bleibt das Fenster in Ruhe
+        if not ok:
+            ok = bool(w.user32.SetWindowDisplayAffinity(hwnd, wert))
+            if fremder_zug():
+                umgebaut("aufnahme")
         stand["ausgenommen"] = ok and wert == 0x11
-        if stand["eingabe"] is not None:
-            w.user32.SetWindowDisplayAffinity(int(stand["eingabe"].winId()), wert)
+        if stand["eingabe"] is not None and nimmt_auf(w.user32, feld := int(stand["eingabe"].winId())) != wert:
+            w.user32.SetWindowDisplayAffinity(feld, wert)
         return ok
+
+    def verhuelle(an: bool) -> None:
+        """Verhüllt gibt es das Fenster wie immer, und die Seite malt hinein, nur zeigt Windows es nicht (DWMWA_CLOAK). So sieht man es erst, wenn es liegt und die Seite da ist. Kann Windows das nicht, ist es wie ohne."""
+        if sys.platform != "win32":
+            return
+        import ctypes as C
+        try:
+            if windows.dwmapi.DwmSetWindowAttribute(C.c_void_p(int(bild.winId())), 13, C.byref(C.c_int(an)), 4) == 0:
+                stand["huelle"] = an  # sonst: Verhüllt wurde sie nicht, oder sie ist es noch, und sieh_nach versucht es wieder
+        except (AttributeError, OSError):
+            pass
+
+    def enthuelle() -> None:
+        if stand["huelle"] and stand["bereit"] and not umzug.zieht:
+            verhuelle(False)
+
+    def randstreifen():
+        """Eines der vier schmalen Fenster des Aufnahmerands."""
+        from PySide6.QtWidgets import QWidget
+        f = QWidget()
+        f.setWindowTitle("Morph Rand")
+        f.setWindowFlags(art_)
+        f.setAttribute(Qt.WA_ShowWithoutActivating)
+        f.setStyleSheet(f"background:{FARBE}")
+        return f
+    aufnahmerand = Aufnahmerand(randstreifen, windows.user32, bedienung.halte_durchklickbar) if sys.platform == "win32" else None
+
+    def rand_stellen() -> bool:
+        """Im Videomodus um den Bildschirm, auf dem die Bühne liegt, sonst weg."""
+        return aufnahmerand is not None and aufnahmerand.stelle(stand["schirm"] if sicht.video else None)
 
     def frames_abwarten(n: int = 2) -> bool:
         """Wartet, bis Windows n Bilder fertig zusammengesetzt hat (DwmFlush): Erst dann gilt die neue Affinität für Fotos."""
@@ -829,7 +1122,7 @@ def haupt() -> int:
                 antworte(b.get("nr"), ok=not sicht.video, **({"grund": "nur unter Windows"} if sicht.video else {}))
                 return
             ok = affinitaet() and (sicht.video or frames_abwarten())
-            antworte(b.get("nr"), ok=ok, **({} if ok else {"grund": "SetWindowDisplayAffinity"}))
+            antworte(b.get("nr"), ok=ok, rand=rand_stellen(), **({} if ok else {"grund": "SetWindowDisplayAffinity"}))
         elif art == "verbergen":
             sicht.verbergen(True)
             if sys.platform != "win32":
@@ -860,32 +1153,69 @@ def haupt() -> int:
         d = lies_seitenantwort(text, stand["links"], stand["oben"])
         if d is None:
             return
+        if d["von"] == "umzug" and sys.platform == "win32":  # Leer ist erst, was die Seite malte. Bis Windows es zeigt, vergehen ein Durchgang von Qt und ein Bild: Vorher läge das alte Bild kurz drüben
+            QTimer.singleShot(16, lambda: (frames_abwarten(1), umzug.antwort(d["nr"])))
+            return
         if d["von"] in ("umzug", "passt"):
-            umzug.antwort(d["nr"])
+            umzug.antwort(d["nr"], "" if d["ok"] else d["von"])  # ok False: Die Seite wartete selbst vergeblich auf die neue Grösse
+            return
+        if d["von"] == "sichtbar":
+            enthuelle()
             return
         ok = d["ok"]
         if ok and d["von"] == "foto":
             if not sicht.bereit(d["nr"]):  # zu spät: Das Hauptprogramm hat aufgegeben, und sichtbar darf sie dann nicht mehr werden
                 return
             ok = affinitaet() and frames_abwarten()
+        if ok and d["von"] == "decke":
+            if (feld := stand["eingabe"]) is not None and feld.offen and sys.platform == "win32":  # das Eingabefeld ist ein eigenes Fenster
+                l, o, br, h = rechteck(feld) or (stand["links"], stand["oben"], 0, 0)
+                d["decke"].append(["eingabe", l, o, l + br, o + h])
+            if d.pop("ruhig", False) and sys.platform == "win32":
+                frames_abwarten(1)  # was die Seite malte, ist jetzt auch zu sehen
+            antworte(d["nr"], ok=True, decke=d["decke"])
+            return
         antworte(d["nr"], **{k: v for k, v in d.items() if k in ("kasten", "rand", "grund")}, ok=bool(ok))
 
     def lege(b: dict) -> None:
-        """Legt das Fenster in echten Pixeln auf einen Monitor, zuoberst."""
-        stand["links"], stand["oben"] = int(b["links"]), int(b["oben"])
+        """Legt das Fenster in echten Pixeln auf einen Monitor, zuoberst. Zieht es um, ist es dabei verhüllt (bis ankunft)."""
+        stand["links"], stand["oben"], davor = int(b["links"]), int(b["oben"]), stand["schirm"]
+        stand["schirm"] = tuple(int(b[k]) for k in ("links", "oben", "breite", "hoehe"))
+        rand_stellen()
         if sys.platform == "win32":
             from . import windows as w
+            if davor not in (None, stand["schirm"]):
+                verhuelle(True)
             hwnd, soll = int(bild.winId()), flaeche(b)
             if not setze_fest(lambda: w.user32.SetWindowPos(hwnd, w.H(-1), *soll, 0x0050), rechteck, soll):
                 print("BUEHNE: Windows legt das Fenster nicht genau auf den Bildschirm", file=sys.stderr, flush=True)
+                umgebaut("lage", soll=soll, ist=rechteck(), liegt=False)
             if not affinitaet():
                 print("BUEHNE: Das Fenster lässt sich nicht von Bildschirmfotos ausnehmen", file=sys.stderr, flush=True)
             if (feld := stand["eingabe"]) is not None and feld.offen:  # sonst läge die Bühne über dem, was er gerade schreibt
                 feld.raise_()
+            if davor not in (None, stand["schirm"]):
+                umgebaut("umzug", umzug.gewartet_s)
         else:
             bild.setGeometry(b["links"], b["oben"], b["breite"], b["hoehe"])
 
-    umzug = Umzug(lege, liegt, ans_bild, lambda s, tue: QTimer.singleShot(round(s * 1000), tue))
+    def ankunft(b: dict) -> None:
+        """Wie ans_bild. Vor "schirm" kommt, wo die Maus jetzt ist: Während des Umzugs erfuhr die Seite es nicht, und was der Nutzer gerade zieht, soll sofort unter ihr liegen. Und für Aurora, wo hier die
+        Taskleiste beginnt und ob ein Film läuft: Früher gesagt, gälte beim Warten auf seine Hand das neue Vorn auch für den alten Bildschirm, und dort tauchte sie auf."""
+        if b.get("art") == "schirm" and stand["maus"] is not None:
+            stand["ort"] = lies_maus()
+            stand["maus"] = (stand["ort"], stand["maus"][1])
+            ans_bild({"art": "maus", "x": stand["ort"][0], "y": stand["ort"][1], **stand["maus"][1]})
+        if b.get("art") == "schirm":
+            leiste.neu()
+            leiste_sagen(stand["schirm"])
+        ans_bild(b)
+        if b.get("art") == "schirm" and stand["huelle"]:
+            ans_bild({"art": "sichtbar", "nr": 0})
+            QTimer.singleShot(HUELLE_MS, enthuelle)
+
+    umzug = Umzug(lege, liegt, ankunft, lambda s, tue: QTimer.singleShot(round(s * 1000), tue), lambda: not stand["karte"] and fremder_zug())  # eine Karte wartet nie: Ihre Bedenkzeit läuft schon
+    umzug.zu_spaet = lambda bei: umgebaut("frist", bei=bei)
 
     def annehmen(zeile: str) -> None:
         try:
@@ -895,22 +1225,30 @@ def haupt() -> int:
         if not isinstance(b, dict):
             return
         if b.get("art") in ("videomodus", "verbergen", "zeigen", "foto"):  # sofort, auch bevor die Seite geladen ist; an die Seite geht nur "foto"
-            if b["art"] == "foto":  # zieht sie gerade um, wäre noch nichts zu sehen
-                umzug.dann(lambda: vorhang(b))
+            if b["art"] == "foto" and (b.get("an") or not umzug.wartet):  # zieht sie gerade um, wäre noch nichts zu sehen
+                umzug.dann(lambda: vorhang(b), eilt=True)
             else:
                 vorhang(b)
             return
+        if b.get("art") in ("karte", "karte_weg"):
+            stand["karte"] = b["art"] == "karte"
         if b.get("art") == "tafel":
             stand["ton"] = str(b.get("ton"))
         if b.get("art") == "bedienung" and _zahl(b.get("schrift")):
             stand["schrift"] = min(max(float(b["schrift"]), 1.0), 1.3)
+        if b.get("art") == "skin":
+            leiste.an = b.get("wer") == "aurora"
+            leiste.neu()
         if b.get("art") == "lauscht":
             stand["hinweis"] = str((b.get("worte") or {}).get("platzhalter") or "")
         if b.get("art") == "zeiger" and "an" in b:  # nur mit der Haut um den Mauszeiger fragt sie öfter nach der Maus und nach ihrer Form
             zeigerform.an = bool(b["an"])
             fang_blick()
         if b.get("art") == "messen":
-            umzug.dann(lambda: messe(b))
+            umzug.dann(lambda: messe(b), eilt=True)
+            return
+        if b.get("art") == "decke" and (umzug.zieht or not stand["bereit"]):  # wo sie malt (darunter.py): Mitten im Umzug weiss es niemand
+            antworte(b.get("nr"), ok=False, grund=ZIEHT_UM if stand["bereit"] else "lädt noch")
             return
         if b.get("art") in ("fangprobe", "feldprobe"):
             (fangprobe if b["art"] == "fangprobe" else feldprobe)(b)
@@ -931,7 +1269,7 @@ def haupt() -> int:
         if b.get("art") == "schirm":
             umzug.schirm(b)
         else:
-            umzug.dann(lambda: ans_bild(b))
+            umzug.dann(lambda: ans_bild(b), str(b.get("art")), eilt=isinstance(b.get("nr"), int) or b.get("art") in ("karte", "anhalten"))  # eine Zahl hat nur eine Frage des Hauptprogramms (Buehne.frage)
 
     def messe(b: dict) -> None:
         """"messen" für "Prüf dich": ms lang zählen, dann antworten. Mit ms 0 heisst die Antwort nur: Die Seite steht."""
@@ -962,18 +1300,23 @@ def haupt() -> int:
             zeige(b)
         wartend.clear()
 
+    def lies_maus() -> tuple[int, int]:
+        if sys.platform != "win32":
+            return QCursor.pos().x(), QCursor.pos().y()
+        from . import windows as w
+        p = w.POINT()
+        w.user32.GetCursorPos(w.C.byref(p))
+        return p.x, p.y
+
     def maus() -> None:
+        ort = lies_maus()
         if sys.platform == "win32":
-            from . import windows as w
-            p = w.POINT()
-            w.user32.GetCursorPos(w.C.byref(p))
-            ort = (p.x, p.y)
-        else:
-            ort = (QCursor.pos().x(), QCursor.pos().y())
-        if sys.platform == "win32":
+            aufnahmerand.pruefe()
             durchlaessig()
         stand["ort"] = ort
         fang_blick()
+        if not umzug.zieht:
+            leiste_sagen(stand["schirm"])
         form = zeigerform.lies()  # leer, solange [buehne] zeiger aus ist
         if stand["bereit"] and not umzug.zieht and (ort, form) != stand["maus"]:
             stand["maus"] = (ort, form)
@@ -993,9 +1336,30 @@ def haupt() -> int:
     uhr.timeout.connect(maus)
     fang_blick()
 
+    def liegt_noch() -> None:
+        """Windows verstellt Fenster auch von selbst: wenn ein Bildschirm aufwacht, kommt oder geht. Gibt es ihren Bildschirm so noch, kommt sie zurück. Sonst sagt das Hauptprogramm, wohin; und bleibt Windows dabei,
+        fragt sie es nicht alle drei Sekunden wieder."""
+        if sys.platform != "win32" or stand["schirm"] is None or not stand["bereit"] or umzug.zieht or fremder_zug():
+            return
+        links, oben, breite, hoehe = stand["schirm"]
+        soll, ist = (links, oben, breite, hoehe - 1), rechteck()
+        if ist == soll:
+            stand["lage"] = None
+        if ist in (soll, None, stand["lage"]) or not any(tuple(m["bereich"]) == (links, oben, links + breite, oben + hoehe) for m in windows.monitore()):
+            return
+        lege(dict(zip(("links", "oben", "breite", "hoehe"), stand["schirm"])))
+        jetzt = rechteck()
+        stand["lage"] = jetzt if jetzt != soll else None
+        if jetzt == soll:  # sonst steht es schon da (lege)
+            umgebaut("lage", soll=soll, ist=ist, liegt=True)
+
     def sieh_nach() -> None:
         """Alle drei Sekunden: Rührt sich die Seite noch, und ist sie nicht aus Versehen leer geblieben (Umzug, Foto)?"""
         jetzt = time.monotonic()
+        if jetzt - nachgesehen[0] > Buehne.SCHLIEF_S:  # der PC schlief: Von da an zählt alles neu
+            puls.update({k: jetzt for k, t in puls.items() if t is not None})
+        nachgesehen[0] = jetzt
+        umbauten.nachtrag()
         puls["zieht"] = (puls["zieht"] or jetzt) if umzug.zieht else None
 
         def da(text) -> None:
@@ -1016,11 +1380,21 @@ def haupt() -> int:
         except TypeError:  # wie bei "messen"
             bild.page().runJavaScript(PULS, da)
     wache = QTimer()
-    wache.timeout.connect(sieh_nach)
+    for tue in (sieh_nach, enthuelle, liegt_noch):  # enthuelle: falls nie ein "schirm" kam oder Windows sie beim ersten Mal nicht hergab
+        wache.timeout.connect(tue)
     wache.start(3000)
     bild.loadFinished.connect(geladen)
     bild.setHtml(seite(os.environ.get("DIRIGENT_3D", "")))
+
+    def ungesehen() -> None:
+        """Bevor man es das erste Mal sieht: auf keiner Aufnahme, und verhüllt, bis es liegt und die Seite da ist."""
+        if sys.platform == "win32" and stand["hwnd"] != int(bild.winId()):
+            stand["hwnd"] = int(bild.winId())
+            verhuelle(True)
+            affinitaet()
+    ungesehen()
     bild.show()
+    ungesehen()  # Qt kann es beim Zeigen neu bauen
     threading.Thread(target=leser, daemon=True).start()
     return app.exec()
 

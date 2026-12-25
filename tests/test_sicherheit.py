@@ -68,16 +68,16 @@ def werkzeuge_mit_hand(countdown_s=1.0, antwort_nach=None):
     return w, hand, h
 
 
-def test_maus_bricht_den_countdown_ab_auch_ohne_vorherigen_klick():
-    """Mail nur mit der Tastatur geschrieben: Strg+Enter zählt herunter, eine Mausbewegung muss das anhalten."""
+def test_die_maus_haelt_den_countdown_an_auch_ohne_vorherigen_klick():
+    """Mail nur mit der Tastatur geschrieben: Strg+Enter zählt herunter, eine Mausbewegung muss das anhalten. Seit dem 24.12.2026 ist sie kein Nein und kein Stopp: Die Karte wartet auf sein Ja, und der
+    Auftrag geht weiter. Kommt keines, geht nichts hinaus."""
     w, hand, h = werkzeuge_mit_hand(3)
     h.fokus = Lage("chrome.exe", "Gmail", "Nachrichtentext", "edit")
     hand.loslassen()  # wie beim Beginn jedes Auftrags
     threading.Timer(0.2, lambda: setattr(hand, "ort", (400, 100))).start()
     t = time.monotonic()
-    with pytest.raises(Gestoppt, match="Maus"):
-        w.runde([at.ruf("key", True, text="ctrl+Return")])
-    assert time.monotonic() - t < 1.0 and h.taten() == []
+    e = w.runde([at.ruf("key", True, text="ctrl+Return")])[0]
+    assert 1.0 < time.monotonic() - t < 2.0 and h.taten() == [] and e["is_error"] and "nicht geantwortet" in e["content"] and w.freigabe.gewartet and not w.stopp.is_set()
 
 
 def test_ohne_bewegung_laeuft_der_countdown_ab_und_zittern_zaehlt_nicht():
@@ -90,7 +90,7 @@ def test_ohne_bewegung_laeuft_der_countdown_ab_und_zittern_zaehlt_nicht():
 
 @pytest.fixture
 def schnell(monkeypatch):
-    for name, s in (("MAUS_RUHE_S", 0.2), ("MAUS_WARTE_S", 1.0), ("MAUS_GEDULD_S", 1.0)):
+    for name, s in (("MAUS_RUHE_S", 0.2), ("MAUS_WARTE_S", 1.0), ("MAUS_PAUSE_S", 0.3), ("MAUS_GEDULD_S", 1.0)):
         monkeypatch.setattr(werkzeugmodul, name, s, raising=False)
 
 
@@ -121,24 +121,20 @@ def test_zwischen_zwei_handlungen_wartet_er_bis_die_maus_ruht(schnell, ruf):
     assert time.monotonic() - t >= 0.3 and w.mund.gesagt == [] and w.fremdzeit() > 0.2
 
 
-@pytest.mark.parametrize("sekunden, darf", [(1.2, True), (5, False)])
-def test_braucht_er_die_maus_sagt_er_es_und_nimmt_sie_nie_aus_der_hand(schnell, sekunden, darf):
+def test_braucht_er_die_maus_nimmt_er_sie_nie_aus_der_hand(schnell):
+    """Und beendet ist deswegen nichts (test_maus_pause.py)."""
     w, hand, h = werkzeuge_mit_hand()
     w.runde([at.ruf("fenster_liste")])
     hand.bewegt_vor()
-    wandert(hand, sekunden)
-    if darf:
-        assert not w.runde([KLICKE])[0].get("is_error") and len(h.taten()) == 1
-    else:
-        with pytest.raises(Gestoppt, match="Maus"):
-            w.runde([KLICKE])
-        assert h.taten() == []
-    assert w.mund.gesagt == [texte.T("maus.brauche")]
+    wandert(hand, 3.0)
+    for gesagt in ([], [texte.T("maus.brauche")]):
+        w._geklemmt = None
+        assert "arbeitet gerade selbst mit Maus" in w.runde([KLICKE])[0]["content"][0]["text"] and h.taten() == [] and w.mund.gesagt == gesagt
 
 
-@pytest.mark.parametrize("art, ruf", [("tippe", TIPPE), ("klick", KLICKE), ("lage_bei", KLICKE)])
-def test_greift_er_waehrend_einer_handlung_zu_ist_sofort_schluss(art, ruf):
-    """Das bleibt: beim Tippen, beim Klicken, und schon in dem Moment davor."""
+@pytest.mark.parametrize("art, ruf", [("tippe", TIPPE), ("klick", KLICKE)])
+def test_greift_er_waehrend_einer_handlung_zu_laesst_er_sofort_los(schnell, art, ruf):
+    """Das bleibt: beim Tippen und beim Klicken. Nur der Auftrag endet deswegen nicht mehr, und danach kommt nichts mehr, bevor Claude neu hingesehen hat."""
     w, hand, h = werkzeuge_mit_hand()
     echt = getattr(h, art)
 
@@ -146,10 +142,8 @@ def test_greift_er_waehrend_einer_handlung_zu_ist_sofort_schluss(art, ruf):
         hand.ort = (900, 900)
         return echt(*a)
     setattr(h, art, zugriff)
-    t = time.monotonic()
-    with pytest.raises(Gestoppt, match="Maus"):
-        w.runde([ruf, at.ruf("key", True, text="Return")])
-    assert time.monotonic() - t < 0.5 and [x[0] for x in h.taten()] == (["left_click"] if art == "klick" else [])
+    w.runde([ruf, at.ruf("key", True, text="Return")])
+    assert [x[0] for x in h.taten()] == (["left_click"] if art == "klick" else []) and not w.stopp.is_set()
 
 
 def test_nach_der_karte_wartet_er_bis_die_hand_von_der_maus_ist(schnell):

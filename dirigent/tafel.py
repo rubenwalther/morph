@@ -10,18 +10,20 @@ from __future__ import annotations
 import math
 import re
 import textwrap
+from itertools import pairwise
 
 from .formel import EM, HOCH, baum, flach, ohne_dollar
 from .formel import mass as formelmass
-from .rechnen import GROSS, AusdruckFehler, kurve
+from .gelaende import Auflage, FlaechenFehler
+from .rechnen import GROSS, AusdruckFehler, kurve, sichtbar
 
-INHALT = ("matrix", "matrixprodukt", "formel", "kasten", "graph", "tabelle", "liste", "balken", "anteile", "zeitstrahl", "netz", "feld", "skizze", "modell", "code")
+INHALT = ("matrix", "matrixprodukt", "formel", "kasten", "graph", "tabelle", "liste", "balken", "anteile", "zeitstrahl", "netz", "feld", "skizze", "modell", "code", "abbildung")
 FARBEN = ("mint", "gelb", "rot", "blau", "weiss")  # Magenta gehört dem Nutzer
 TEILE = ("linie", "pfeil", "kreis", "vieleck", "rechteck", "punkt", "bogen", "text")
-KOERPER = {"quader": 2, "kugel": 1, "zylinder": 2, "drehkoerper": 2, "ring": 1, "platte": 3, "rohr": 2, "feder": 2, "schaufeln": 2, "zahnrad": 2, "linie": 2, "pfeil": 2}  # im Modell; so viele punkte braucht jeder
+KOERPER = {"quader": 2, "kugel": 1, "zylinder": 2, "drehkoerper": 2, "ring": 1, "platte": 3, "rohr": 2, "feder": 2, "schaufeln": 2, "zahnrad": 2, "flaeche": 2, "linie": 2, "pfeil": 2, "punkt": 1}  # im Modell; so viele punkte braucht jeder
 ECKEN = [(x, y, z) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
 MATRIX_MAX, PRODUKT_MAX = 12, 4
-ALIAS = {"kasten": "quader", "rechteck": "quader", "kegel": "zylinder", "kreis": "kugel", "punkt": "kugel", "vieleck": "platte", "bogen": "rohr"}  # so darf ein Körper auch heissen
+ALIAS = {"kasten": "quader", "rechteck": "quader", "kegel": "zylinder", "kreis": "kugel", "vieleck": "platte", "bogen": "rohr"}  # so darf ein Körper auch heissen
 DREIECKE_MAX, MODELL_TEILE = 1_000_000, 90  # so viele Teile darf ein Modell haben, wenn einzelne genauer ausgebaut sind
 
 
@@ -87,8 +89,53 @@ def umbruch(text: str, breite: int, zeilen: int) -> list[str]:
             z = textwrap.wrap(text, b, break_long_words=False)
             if len(z) <= n and max(map(len, z)) <= breite:
                 return z
-    z = textwrap.wrap(text, breite, break_long_words=True)
-    return z if len(z) <= zeilen else [*z[:zeilen - 1], z[zeilen - 1][:breite - 1].rstrip() + "…"]
+    z = _getrennt(text, breite)
+    return z if len(z) <= zeilen else [*z[:zeilen - 1], z[zeilen - 1].rstrip(TRENN)[:breite - 1].rstrip() + "…"]
+
+
+TRENN = "\u2010"  # der Trennstrich, den erst der Umbruch setzt. Er sieht aus wie jeder andere (tafel.js), und `zeilentext` macht aus den Zeilen wieder das Wort
+# Damit beginnt eine Silbe: alle Mitlaute vor dem Selbstlaut, die man zusammen spricht, sonst nur der letzte. "ck", "tz" und "ch" gehören zusammen (Entwick-ler, Netz-werk, Nach-richt).
+# Nach der Endung mit Fugen-s endet ein Teil eines zusammengesetzten Worts, dort trennt man am liebsten
+_SILBE = re.compile(r"(?:sch[lmnrw]?|spl|s[pt]r?|sh|pf[lr]?|[bfgp][lr]|(?<!c)k[lr]|[dt]r|ch|ph|th|qu|kn|gn|(?<!t)zw|ck|[bcdfghjklmnpqrstvwxzß])(?=[aeiouyäöüéèà])", re.I)
+_FUGE = re.compile(r"(?<=ungs|eits|afts|ions|täts|ings|tums)(?=\w)", re.I)
+
+
+def _trennstelle(wort: str, breite: int) -> int:
+    """Wo man ein Wort trennt, damit sein Anfang samt Strich in die Zeile passt; 0: nirgends (eine Adresse bekommt keinen Strich, der nicht zu ihr gehört)."""
+    if re.search(r"[/\\@_]|\.\w", wort):
+        return 0
+    fugen = [m.start() for m in _FUGE.finditer(wort)]
+    silben = [m.start() for a, b in pairwise([0, *fugen, len(wort)]) for m in _SILBE.finditer(wort, a, b) if m.start() > a]
+    unklar = [s for s in silben if wort[s:s + 2].lower() in ("st", "sh")]  # Schnitt-stelle, aber Fens-ter; friend-ship, aber Kreis-haus: nur, wenn es sonst nirgends geht
+    for wahl in ([s for s in fugen if s > breite * 0.6], [s for s in silben if s not in unklar], unklar, fugen):
+        if gut := [s for s in wahl if 3 <= s < min(breite, len(wort) - 2) and re.search(r"[aeiouyäöü]", wort[:s], re.I)]:
+            return max(gut)
+    return 0
+
+
+def _getrennt(text: str, breite: int) -> list[str]:
+    """Wie textwrap, nur wird ein Wort, das breiter ist als die Zeile, zwischen zwei Silben getrennt statt irgendwo zerschnitten."""
+    aus: list[str] = []
+    for wort in text.split():
+        for i, w in enumerate(re.findall(r"\S+?-(?=\w)|\S+", wort)):  # an einem Bindestrich darf es weitergehen
+            naht = " " if aus and not i else ""
+            if aus and len(aus[-1]) + len(naht) + len(w) <= breite:
+                aus[-1] += naht + w
+                continue
+            if aus and len(w) > breite and (s := _trennstelle(w, breite - len(aus[-1]) - len(naht))):
+                aus[-1] += naht + w[:s] + TRENN
+                w = w[s:]
+            while len(w) > breite:
+                s = _trennstelle(w, breite)
+                aus.append(w[:s] + TRENN if s else w[:breite])
+                w = w[s or breite:]
+            aus.append(w)
+    return aus
+
+
+def zeilentext(zeilen: list[str]) -> str:
+    """Umgebrochene Zeilen wieder als ein Text."""
+    return " ".join(zeilen).replace(TRENN + " ", "")
 
 
 def kastentext(text: str) -> list[str]:
@@ -146,7 +193,10 @@ def _schichten(n: int, kanten: list[tuple[int, int]]) -> list[int]:
 
 
 def _netzlage(knoten: list[dict], kanten: list[tuple[int, int]], art: str, worte: dict | None = None) -> list[tuple[float, float]]:
-    """Mitte je Knoten. `worte`: Breite der Beschriftung je Kante, damit zwischen den Kästen Platz dafür ist."""
+    """Mitte je Knoten. `worte`: Breite der Beschriftung je Kante, damit zwischen den Kästen Platz dafür ist. art "hoch" und "quer" (einteilung.py): dasselbe
+    für eine schmale oder eine breite Tafel, von oben nach unten oder von links nach rechts. "eng2", "eng3": eine Kette in so vielen Spalten hin und her, ein Kreislauf in zwei oder
+    ("eng1") in einer, mit einem Bogen zurück: für eine kleine Tafel am Rand."""
+    lauf, art = (art, "") if art in ("hoch", "quer", "eng1", "eng2", "eng3") else ("", art)
     worte = {frozenset(k): b for k, b in (worte or {}).items()}
 
     def luecke(as_, bs, mindestens: float) -> float:
@@ -160,6 +210,21 @@ def _netzlage(knoten: list[dict], kanten: list[tuple[int, int]], art: str, worte
     if art not in ("reihe", "kreis", "baum"):
         kette = len(kanten) == n - 1 and max(aus + ein, default=0) <= 1
         art = "kreis" if ring else "reihe" if kette or not kanten else "schichten"
+    if art == "kreis" and lauf[:3] == "eng":  # zwei Spalten: rechts hinunter, links wieder herauf
+        folge = [0]
+        while ring and len(folge) < n:
+            folge.append(next(b for a, b in kanten if a == folge[-1]))
+        folge += [i for i in range(n) if i not in folge]
+        if lauf == "eng1":
+            lage, y = [(0.0, 0.0)] * n, 0.0
+            for i in folge:
+                lage[i] = (0.0, y + mass[i][1] / 2)
+                y += mass[i][1] + (3.0 if worte else 2.4)
+            return lage
+        rechts, links = folge[1:n // 2 + 1], [folge[0], *folge[:n // 2:-1]]
+        breit, hoch = max(m[0] for m in mass), max(m[1] for m in mass) + 2.4
+        weit, ganz = breit + min(max([3.0, *(b + 1.2 for b in worte.values())]), 7.0), (max(len(rechts), len(links)) - 1) * hoch
+        return [next(((x, ganz * q.index(i) / max(len(q) - 1, 1)) for x, q in ((0.0, links), (weit, rechts)) if i in q)) for i in range(n)]
     if art == "kreis" and n >= 3:
         folge = [0]
         while ring and len(folge) < n:  # in der Reihenfolge der Pfeile, im Uhrzeigersinn
@@ -186,9 +251,15 @@ def _netzlage(knoten: list[dict], kanten: list[tuple[int, int]], art: str, worte
                 continue
             folge.append(i)
             offen = [b for a, b in kanten if a == i and b not in folge] + offen
+        if lauf == "hoch":
+            lage, y = [(0.0, 0.0)] * n, 0.0
+            for i in folge:
+                lage[i] = (0.0, y + mass[i][1] / 2)
+                y += mass[i][1] + (3.0 if worte else 2.4)
+            return lage
         abstand = [luecke([a], [b], 3.4) for a, b in zip(folge, folge[1:])]
         ganz = sum(mass[i][0] for i in folge) + sum(abstand)
-        reihen = 1 if ganz <= 50 else 2 if ganz <= 105 else 3
+        reihen = math.ceil(n / int(lauf[3])) if lauf[:3] == "eng" else 1 if ganz <= 50 or lauf == "quer" else 2 if ganz <= 105 else 3
         je = math.ceil(n / reihen)
         spalte = [mass[i][0] for i in folge]
         weite = abstand if reihen == 1 else [max(abstand)] * (je - 1)
@@ -205,8 +276,8 @@ def _netzlage(knoten: list[dict], kanten: list[tuple[int, int]], art: str, worte
         return lage
     tiefe = _schichten(n, kanten)
     ebenen: list[list[int]] = [[i for i in range(n) if tiefe[i] == t] for t in range(max(tiefe) + 1)]
-    for lauf in range(6):  # jeder Knoten zur Mitte seiner Nachbarn: weniger Kreuzungen
-        ordnung = ebenen if lauf % 2 == 0 else ebenen[::-1]
+    for mal in range(6):  # jeder Knoten zur Mitte seiner Nachbarn: weniger Kreuzungen
+        ordnung = ebenen if mal % 2 == 0 else ebenen[::-1]
         for vor, jetzt in zip(ordnung, ordnung[1:]):
             platz, bisher = {k: i / max(len(vor) - 1, 1) for i, k in enumerate(vor)}, {k: i / max(len(jetzt) - 1, 1) for i, k in enumerate(jetzt)}
 
@@ -231,6 +302,8 @@ def _netzlage(knoten: list[dict], kanten: list[tuple[int, int]], art: str, worte
             y += h + (luecke(e, danach, 4.2) if quer else 3.3 if worte else 2.6)
         return lage, (y if quer else max(breit)), (max(breit) if quer else y)
     varianten = [lege(False), lege(True)]
+    if lauf:
+        return varianten[lauf == "quer"][0]
     if art == "baum":
         return varianten[0 if varianten[0][1] <= 54 else 1][0]
     return min(varianten, key=lambda v: abs(math.log(v[1] / max(v[2], 0.1) / 2.1)) + max(v[1] - 54, 0) / 10 + max(v[2] - 24, 0) / 6)[0]
@@ -298,7 +371,7 @@ def netz(knoten: list[dict], kanten: list[dict], art: str) -> dict:
             continue
         rund = art == "kreis" or (len(knoten) >= 3 and len(set(paare)) == len(knoten) and len({a for a, _ in paare}) == len(knoten) and len({b for _, b in paare}) == len(knoten))
         beste, wenig = None, 1e9
-        for biegung in ((0.16, 0.0, -0.16, 0.3) if rund else (0.0, 0.14, -0.14, 0.28, -0.28, 0.45, -0.45)):
+        for biegung in ((0.0, 0.7, -0.7, 0.9, -0.9, 1.2) if art == "eng1" else (0.16, 0.0, -0.16, 0.3) if rund else (0.0, 0.14, -0.14, 0.28, -0.28, 0.45, -0.45)):
             if (j, i) in paare and biegung == 0:
                 biegung = 0.14  # hin und zurück: zwei Bögen statt einer Linie mit zwei Spitzen
             (ax, ay), (bx, by) = lage[i], lage[j]
@@ -367,7 +440,7 @@ def _werte(f: dict, hoechstens: int, mit_zahl: bool) -> list[dict]:
         zahl = w.get("wert")
         if mit_zahl and (zahl is None or not abs(zahl) < GROSS):
             raise TafelFehler(f"{f['form']}: jeder Eintrag in werte braucht wert als Zahl")
-        aus.append({"name": sauber(w.get("name", ""), 28), "text": sauber(w.get("text", ""), 60), "symbol": symbol(w.get("symbol")), "wert": zahl or 0,
+        aus.append({"name": sauber(w.get("name", ""), 40), "text": sauber(w.get("text", ""), 60), "symbol": symbol(w.get("symbol")), "wert": zahl or 0,
                     **({"farbe": w["farbe"]} if "farbe" in w else {})})
     if not aus:
         raise TafelFehler(f"{f['form']} braucht werte, zum Beispiel [{{name: \"Miete\", wert: 1200}}]")
@@ -416,12 +489,13 @@ def bereite(f: dict) -> dict:
         breite = sum(_spalten([[f"{v:g}" for v in z] for z in m]) for m in (a, b, c)) + 2.6
         g |= {"a": a, "b": b, "c": c, "mass": (max(breite, 12.5), max(len(a), len(b)) * 1.5 + 2.4 + (0.9 if text else 0), 34)}
     elif form == "graph":
-        kurven = []
-        for k in f.get("kurven", []):
-            try:
-                stuecke = kurve(k["ausdruck"], k.get("von", -5), k.get("bis", 5)) if k.get("ausdruck") else [k.get("punkte", [])]
-            except AusdruckFehler as e:
-                raise TafelFehler(f"graph: {e}") from None
+        kurven, bereich = [], lambda k: (k["ausdruck"], k.get("von", -5), k.get("bis", 5))
+        try:
+            hoehen = [h for k in f.get("kurven", []) for h in (sichtbar(*bereich(k)) if k.get("ausdruck") else (p[1] for p in k.get("punkte", []) if len(p) == 2))] + [m["y"] for m in f.get("marken", [])]
+            stuecke_je = [kurve(*bereich(k), feld=(min(hoehen), max(hoehen))) if k.get("ausdruck") else [k.get("punkte", [])] for k in f.get("kurven", [])]
+        except AusdruckFehler as e:
+            raise TafelFehler(f"graph: {e}") from None
+        for k, stuecke in zip(f.get("kurven", []), stuecke_je):
             punkte = not k.get("ausdruck")
             kurven.append({"stuecke": stuecke, "punkte": punkte, "linie": not punkte or k.get("verbunden", not any(q.get("ausdruck") for q in f["kurven"])) is True, "text": sauber(k.get("text", ""), 30), "flaeche": k.get("flaeche") is True, **({"farbe": k["farbe"]} if "farbe" in k else {})})
         if not kurven or any(not k["stuecke"] or any(len(s) < 2 or any(len(p) != 2 for p in s) for s in k["stuecke"]) for k in kurven):
@@ -477,7 +551,7 @@ def bereite(f: dict) -> dict:
         for k in f.get("knoten", [])[:14]:
             t = sauber(k.get("text", "") or k["id"], 60)
             nummer.setdefault(k["id"], len(knoten))
-            knoten.append({"id": k["id"][:24], "zeilen": umbruch(t, 17, 3), "symbol": symbol(k.get("symbol")), **({"farbe": k["farbe"]} if "farbe" in k else {})})
+            knoten.append({"id": k["id"][:24], "zeilen": umbruch(t, max(17, min(max(map(len, t.split()), default=1), 24)), 3), "symbol": symbol(k.get("symbol")), **({"farbe": k["farbe"]} if "farbe" in k else {})})
         if not knoten:
             raise TafelFehler("netz braucht knoten mit id und text")
         fehlt = [n for k in f.get("kanten", []) for n in (k["von"], k["nach"]) if n not in nummer]
@@ -497,7 +571,9 @@ def bereite(f: dict) -> dict:
         g |= _skizze(f, titel)
     elif form == "modell":
         g |= _modell(f, titel)
-    hervor = [h for h in f.get("hervor", []) if gibt_stelle(g, h)]
+    elif form == "abbildung":
+        g |= _abbildung(f)
+    hervor = [s for h in f.get("hervor", []) if (s := welche_stelle(g, h))]
     g["hervor"] = hervor
     return g
 
@@ -542,7 +618,11 @@ def _skizze(f: dict, titel: float) -> dict:
 def teil(t: dict) -> dict:
     """Ein Körper eines Modells, geprüft. Fehlt etwas Unwichtiges, nimmt das Programm einen passenden Wert."""
     art = ALIAS.get(t["art"], t["art"])
-    punkte = [[*map(float, p), 0.0][:3] for p in t.get("punkte", [])[:60] if len(p) in (2, 3)]
+    if art == "flaeche":
+        return _flaeche(t)
+    if art == "punkt" and t.get("r", 0) > 0:  # eine Stelle hat keine Grösse
+        art = "kugel"
+    punkte = [[*map(float, p), 0.0][:3] for p in t.get("punkte", [])[:600 if "eben" in t else 60] if len(p) in (2, 3)]
     um, schritt = [[*map(float, p), 0.0][:3] for p in t.get("um", []) if len(p) in (2, 3)], [*map(float, t.get("schritt", [])), 0.0, 0.0, 0.0][:3]
     zahlen = {k: float(t[k]) for k in ("r", "r2", "innen", "dicke", "winkel") if k in t}
     if any(not abs(v) < 1e6 for v in [*zahlen.values(), *schritt, *(t[k] for k in ("mal", "anzahl") if k in t), *(v for p in punkte + um for v in p)]):
@@ -551,7 +631,7 @@ def teil(t: dict) -> dict:
         raise TafelFehler(f"modell: {art} gibt es nicht. Möglich: {', '.join(KOERPER)}")
     if len(punkte) < KOERPER[art]:
         raise TafelFehler(f"modell: {art} braucht {KOERPER[art]} punkte [x, y, z]")
-    if art not in ("kugel", "ring", "platte") and all(math.dist(p, punkte[0]) < 1e-6 for p in punkte):
+    if art not in ("kugel", "ring", "platte", "punkt") and all(math.dist(p, punkte[0]) < 1e-6 for p in punkte):
         raise TafelFehler(f"modell: Die punkte von {art} dürfen nicht aufeinander liegen")
     if art == "quader" and any(abs(a - b) < 1e-6 for a, b in zip(*punkte[:2])):
         raise TafelFehler("modell: quader braucht zwei gegenüberliegende Ecken, die sich in x, y und z unterscheiden")
@@ -562,6 +642,11 @@ def teil(t: dict) -> dict:
             raise TafelFehler("modell: Die punkte von platte liegen auf einer Linie, sie muss eine Fläche umranden")
     if art in ("kugel", "zylinder", "ring", "rohr", "feder", "schaufeln", "zahnrad") and not zahlen.get("r", 0) > 0 and not (art in ("zylinder", "schaufeln") and zahlen.get("r2", 0) > 0):
         raise TafelFehler(f"modell: {art} braucht r")
+    r, innen = abs(zahlen.get("r", 0.0)), abs(zahlen.get("innen", 0.0))
+    if art in ("rohr", "ring") and 0 < innen < r and len(punkte) == 2 and math.dist(*punkte) > 1e-6:  # so schreibt Claude ein gerades Stück Rohr und einen breiten Ring: aussen r, hohl bis innen
+        art, zahlen = "zylinder", {k: v for k, v in zahlen.items() if k != "r2"}
+    elif art == "ring" and 0 < innen < r:
+        zahlen |= {"r": (r + innen) / 2, "r2": (r - innen) / 2}
     g = {"art": art, "punkte": punkte if art in ("platte", "rohr", "linie", "pfeil") else punkte[:2], **{k: abs(v) if k != "winkel" else v for k, v in zahlen.items()}}
     if art == "drehkoerper":
         profil = [[min(max(float(p[0]), 0.0), 1.0), abs(float(p[1]))] for p in t.get("profil", [])[:40] if len(p) == 2 and all(abs(v) < 1e6 for v in p)]
@@ -572,7 +657,9 @@ def teil(t: dict) -> dict:
     if art == "ring" and "r2" not in g:  # eine Umlaufbahn ist ein Strich: Dick wie ein Rettungsring verschluckte sie ihren Planeten
         g |= {"r2": max(g["dicke"] / 2, 0.004 * g["r"])} if g.get("dicke") else {"r2": 0.01 * g["r"]} if re.search(r"bahn|orbit", str(t.get("text", "")), re.I) else {}
     if art == "schaufeln":
-        g["r"], g["r2"] = sorted((g["r"], g.get("r2", g["r"] * 3)))
+        # Nennt er innen, ist r die Spitze, wie bei jedem hohlen Körper. Auch r allein ist aussen: Als Nabe gelesen wurden die Blätter dreimal zu lang und ragten aus jedem Gehäuse
+        nabe = g.pop("innen", 0.0) or (g["r"] if g.get("r2") else 0.25 * g["r"])
+        g["r"], g["r2"] = sorted((nabe, max(g["r"], g.get("r2", 0.0)) if nabe != g["r"] else g["r2"]))
         g["anzahl"] = min(max(int(t.get("anzahl", 12)), 2), 48)
     if art == "zahnrad":
         g["anzahl"] = min(max(int(t.get("anzahl", 16)), 6), 80)
@@ -586,35 +673,62 @@ def teil(t: dict) -> dict:
     elif t.get("tempo") and abs(t["tempo"]) < 1e6:
         g["tempo"] = min(max(float(t["tempo"]), -20.0), 20.0)
     lage = {k: sauber(t[k], 32) for k in ("an", "seite", "von", "nach") if t.get(k)}  # woran es sitzt: zusammen.py hat es dorthin gerückt
-    return g | {"text": text, **{k: True for k in ("glas", "ganz") if t.get(k) is True}, **({"farbe": t["farbe"]} if t.get("farbe") in FARBEN else {}), **lage, **({"gruppe": t["gruppe"]} if t.get("gruppe") else {})}
+    lage |= {k: t[k] for k in ("eben", "selbst") if k in t}
+    return g | {"text": text, **{k: True for k in ("glas", "ganz") if t.get(k) is True}, **_farbe(t), **lage, **({"gruppe": t["gruppe"]} if t.get("gruppe") else {})}
+
+
+def _flaeche(t: dict) -> dict:
+    """Eine Fläche über einer Ebene; gerechnet wird sie in gelaende.py, zusammen mit allem, was darauf liegt."""
+    if "hoehen" not in t:
+        try:
+            t = Auflage([t]).fertig(t)
+        except FlaechenFehler as e:
+            raise TafelFehler(f"modell: {e}") from None
+    return {**{k: t[k] for k in ("art", "punkte", "hoehen", "rund", "dicke", "linien", "eben") if k in t}, "r": 0.0, "text": sauber(t.get("text", ""), 32), **({"ausdruck": str(t["ausdruck"])[:400]} if t.get("ausdruck") else {}),
+            **{k: True for k in ("glas", "ganz") if t.get(k) is True}, **_farbe(t), **({"gruppe": t["gruppe"]} if t.get("gruppe") else {})}
+
+
+def _farbe(t: dict) -> dict:
+    """gewollt: Der Nutzer verlangte sie für dieses Teil, dann ist sie nie nur ein Ton (web/modell.js, farbe3)."""
+    return {"farbe": t["farbe"], **({"gewollt": True} if t.get("gewollt") is True else {})} if t.get("farbe") in FARBEN else {}
 
 
 def _modell(f: dict, titel: float) -> dict:
     """Ein räumliches Modell aus Grundkörpern."""
     teile, alle, dreiecke = [], [], 0
-    for t in f.get("teile", [])[:MODELL_TEILE]:
+    roh = f.get("teile", [])[:MODELL_TEILE]
+    try:
+        auflage = Auflage(roh)
+        roh = [auflage.fertig(t) for t in roh]
+    except FlaechenFehler as e:
+        raise TafelFehler(f"modell: {e}") from None
+    for t in roh:
         g = teil(t)
         teile.append(g)
-        art, punkte, schritt = g["art"], [[*map(float, p), 0.0][:3] for p in t["punkte"][:60] if len(p) in (2, 3)], g.get("schritt", (0, 0, 0))
+        art, punkte, schritt = g["art"], [[*map(float, p), 0.0][:3] for p in t["punkte"][:600 if "eben" in t else 60] if len(p) in (2, 3)], g.get("schritt", (0, 0, 0))
         # So viele Dreiecke baut modell.js etwa daraus; mit 40 Teilen mal 24 stünde die Bühne sonst sekundenlang still
-        dreiecke += g.get("mal", 1) * {"kugel": 2600, "ring": 2560, "rohr": 384 * len(punkte), "feder": 400 * g.get("anzahl", 0), "schaufeln": 44 * g.get("anzahl", 0), "zahnrad": 56 * g.get("anzahl", 0), "drehkoerper": 224 * len(g.get("profil", ()))}.get(art, 450)
+        dreiecke += g.get("mal", 1) * {"kugel": 2600, "ring": 2560, "rohr": 384 * len(punkte), "feder": 400 * g.get("anzahl", 0), "schaufeln": 44 * g.get("anzahl", 0), "zahnrad": 56 * g.get("anzahl", 0), "drehkoerper": 224 * len(g.get("profil", ())), "flaeche": 4 * len(g.get("hoehen", ()))}.get(art, 450)
         if dreiecke > DREIECKE_MAX:
             raise TafelFehler("modell: zu fein, das Zeichnen dauerte zu lange. Weniger mal, anzahl oder punkte")
         breit = max(g["r"], g.get("r2", 0.0), *(r for _, r in g.get("profil", [[0, 0]])))
-        for k in range(g.get("mal", 1)):
+        for k in range(g.get("mal", 1) if art != "flaeche" else 0):
             alle += [[v + s[i] * breit + k * schritt[i] for i, v in enumerate(p)] for p in punkte for s in (ECKEN if breit else ((0, 0, 0),))]
     if not teile:
         raise TafelFehler("modell braucht teile")
+    if auflage.land:
+        alle += auflage.land.umriss()
+    alle += [p for g in teile if g["art"] == "flaeche" and not auflage.land for p in g["punkte"]]
     from . import bewegung
-    bewegung.passend(teile)
+    zu = bewegung.passend(teile)
+    alle += [[v + s[i] * r for i, v in enumerate(p)] for g in teile if g["art"] == "drehkoerper" and zu for r in [max(r for _, r in g["profil"])] for p in g["punkte"] for s in ECKEN]  # so weit wurde ein Gehäuse
     gross = max(max(p[i] for p in alle) - min(p[i] for p in alle) for i in range(3)) or 1.0
-    for g in teile:  # Striche und Platten ohne Angabe: passend zur Grösse des Ganzen
-        g["r"] = g["r"] if g["art"] not in ("linie", "pfeil") else gross * 0.006
+    for g in teile:  # Striche, Punkte und Platten ohne Angabe: passend zur Grösse des Ganzen
+        g["r"] = gross * (0.005 if "eben" in g else 0.006) if g["art"] in ("linie", "pfeil") else gross * 0.015 if g["art"] == "punkt" else g["r"]
         if g["art"] == "platte":
             g["dicke"] = max(g.get("dicke", gross * 0.03), gross * 0.004)
     blick = [float(v) for v in f.get("blick", []) if abs(v) <= 360]
-    blick = blick if len(blick) == 2 else [-32.0, 22.0]
-    schnitt = f.get("schnitt") if f.get("schnitt") in ("halb", "viertel") else ""
+    blick = blick if len(blick) == 2 else auflage.blick() if auflage.land else [-32.0, 22.0]
+    schnitt = f.get("schnitt") if f.get("schnitt") in ("halb", "viertel") else "viertel" if (zu or any(t.get("umschliesst") and t.get("art") != "quader" for t in roh)) and "schnitt" not in f else ""  # sonst verschwände darin, worum es geht
     zoom = f["zoom"] if isinstance(f.get("zoom"), int) and 0 < f["zoom"] <= len(teile) else 0  # Nummer eines Teils, modelle.py hat den Namen aufgelöst
     mit = [n for n in f.get("mit", ()) if zoom and isinstance(n, int) and 0 < n <= len(teile)]  # was mit ihm zusammen von nahem zu sehen ist
     # Breite des Bildes aus der Lage der Eckpunkte: so nimmt ein langes Triebwerk eine breite, ein Turm eine hohe Tafel
@@ -626,11 +740,30 @@ def _modell(f: dict, titel: float) -> dict:
     if f.get("zerlegt") is True:  # die Teile liegen nebeneinander, oft in zwei Reihen
         b, h = b * 1.5, h * 1.25
     mal, namen = min(24 / b, 17 / h), [len(g["text"]) for g in teile if g["text"]]
-    spalte = min(max(namen) * 0.5 + 1.6, 10) if namen else 0.3
-    seiten = 2 if len(namen) > 2 else 1
+    achsen = [sauber(f.get(k, ""), 22) for k in ("x_name", "y_name")] if auflage.land else []
+    if auflage.land and len(namen) < 10:  # Auf einer Fläche stehen die Namen über ihren Stellen, ihr eigener darunter, und nichts daneben (modell.js)
+        spalte, seiten, titel_dazu = 0.3, 1, 1.9 + 1.3 * any(g["text"] for g in teile if g["art"] == "flaeche") + 1.5 * any(achsen)
+    else:
+        spalte, seiten, titel_dazu = min(max(namen) * 0.5 + 1.6, 10) if namen else 0.3, 2 if len(namen) > 2 else 1, 0.0
     laeuft = bewegung.lauf(teile) if f.get("laeuft", bewegung.verlangt(teile)) else None  # Claude sagt, wie es sich bewegt: Dann soll man es auch sehen
-    return {"teile": teile, **({"lauf": laeuft} if laeuft else {}), "blick_frei": len(f.get("blick", [])) != 2, "schnitt": schnitt, "zoom": zoom, "mit": mit, "zerlegt": f.get("zerlegt") is True, "blick": [blick[0], min(max(blick[1], -89.0), 89.0)], "titel": titel,
-            "mass": (max(b * mal, 8.0) + seiten * spalte, max(h * mal, 7.0, len(namen) / seiten * 1.45) + titel, 23)}
+    return {"teile": teile, **({"hinweis": auflage.hinweise} if auflage.hinweise else {}), **({"lauf": laeuft} if laeuft else {}), **({"achsen": achsen} if any(achsen) else {}), "blick_frei": len(f.get("blick", [])) != 2 and not auflage.land, "schnitt": schnitt, "zoom": zoom, "mit": mit, "zerlegt": f.get("zerlegt") is True, "blick": [blick[0], min(max(blick[1], -89.0), 89.0)], "titel": titel,
+            "mass": (max(b * mal, 8.0) + seiten * spalte, max(h * mal + titel_dazu, 7.0, 0.0 if titel_dazu else len(namen) / seiten * 1.45) + titel, 23)}
+
+
+def _abbildung(f: dict) -> dict:
+    """Ein Ausschnitt aus einem Paper (papier.Papier.form gibt das Bild dazu). punkte: eine Stelle darin in Prozent, sie bekommt einen Rahmen."""
+    bild = f.get("bild")
+    if not isinstance(bild, dict):
+        raise TafelFehler("abbildung geht nur mit einem Paper: zuerst `papier`, dann in text, welche, etwa \"Abbildung 3\"")
+    v = max(bild["b"], 1) / max(bild["h"], 1)
+    breit = min(max(math.sqrt(330 * v), 12), 34)  # etwa gleich viel Fläche, ob hoch oder breit
+    g = {"bild": bild["daten"], "unter": sauber(bild["unter"], 60), "mass": (breit, breit / v + 1.7, 24)}
+    ecken = [p for p in f.get("punkte", []) if len(p) == 2]
+    if len(ecken) >= 2:
+        x, y = sorted(min(max(p[0] / 100, 0.0), 1.0) for p in ecken[:2]), sorted(min(max(p[1] / 100, 0.0), 1.0) for p in ecken[:2])
+        if x[1] - x[0] > 0.01 and y[1] - y[0] > 0.01:
+            g["stelle"] = [round(z, 4) for z in (x[0], y[0], x[1], y[1])]
+    return g
 
 
 def _code(f: dict) -> dict:
@@ -644,7 +777,7 @@ def _code(f: dict) -> dict:
         zeilen = [*zeilen[:15], "…"]
     zeilen = [z if len(z) <= 60 else z[:59] + "…" for z in zeilen]
     g = {"zeilen": zeilen, "mass": (max(map(len, zeilen)) * 0.56 + 3.2, len(zeilen) * 1.45 + 1.1, 20)}
-    return g | {"hervor": [h for h in f.get("hervor", []) if gibt_stelle({"form": "code", **g}, h)]}
+    return g | {"hervor": [s for h in f.get("hervor", []) if (s := welche_stelle({"form": "code", **g}, h))]}
 
 
 def _abstand(a, b) -> float:
@@ -685,11 +818,30 @@ def worte(f) -> list[str]:
     return [w for v in f for w in worte(v)] if isinstance(f, (list, tuple)) else []
 
 
+def welche_stelle(f: dict, an: str) -> str:
+    """Die Stelle, die Claude meint: "z2" oder beim Namen ("Netzentgelte"), wie sie an der Tafel steht. Beim Zählen liegt er leicht eine Zeile daneben (die Kopfzeile zählt mit), beim Namen nie.
+    Leer: Die gibt es hier nicht."""
+    an = str(an or "")
+    if not an or gibt_stelle(f, an):
+        return an
+    form = f["form"]
+    namen = {"netz": lambda: [(k["id"], zeilentext(k["zeilen"])) for k in f["kaesten"]], "tabelle": lambda: [(f"z{i}", zeilentext(z[0])) for i, z in enumerate(f["zeilen"], 1)],
+             "liste": lambda: [(f"z{i}", zeilentext(z)) for i, z in enumerate(f["eintraege"], 1)], "graph": lambda: [(f"m{i}", m["text"]) for i, m in enumerate(f["marken"], 1)],
+             "feld": lambda: [(f"z{i}", z) for i, z in enumerate(f["zellen"], 1)], "code": lambda: [(f"z{i}", z.strip()) for i, z in enumerate(f["zeilen"], 1)]}.get(
+                 form, lambda: [(f"z{i}", w["name"]) for i, w in enumerate(f.get("werte") or (), 1)])()
+    zellen = [(f"{i},{j}", zeilentext(z)) for i, zeile in enumerate(f["zeilen"], 1) for j, z in enumerate(zeile, 1) if j > 1] if form == "tabelle" else []
+    an = " ".join(an.lower().split())
+    genau = next((s for s, n in namen if n.lower() == an), "") or (treffer[0] if len(treffer := [s for s, n in zellen if n.lower() == an]) == 1 else "")
+    return genau or next((s for s, n in namen if len(an) > 2 and (n.lower().startswith(an) or an.startswith(n.lower()) and len(n) > 2)), "")
+
+
 def gibt_stelle(g: dict, h: str) -> bool:
     """Gibt es, was hervorgehoben werden soll? z2 Zeile oder Eintrag, s1 Spalte, 2,1 Zelle, diag Diagonale, sonst die id eines Knotens."""
     form, h = g["form"], str(h)
     if form == "netz":
         return any(k["id"] == h for k in g["kaesten"])
+    if form == "graph":  # m1: die erste marke
+        return bool(re.fullmatch(r"m\d", h)) and 1 <= int(h[1:]) <= len(g["marken"])
     if form == "modell":
         return any(w.lower() == h.lower() for t in g["teile"] for w in (t["text"], *t.get("gruppe", ())) if w) or bool(re.fullmatch(r"z\d{1,2}", h)) and 1 <= int(h[1:]) <= len(g["teile"])
     if not re.fullmatch(r"z\d{1,2}|s\d{1,2}|\d{1,2},\d{1,2}|diag", h):

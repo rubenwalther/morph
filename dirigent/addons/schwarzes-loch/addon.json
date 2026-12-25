@@ -1,0 +1,17 @@
+{
+ "id": "schwarzes-loch",
+ "vertrag": 1,
+ "version": "1.0",
+ "name": {"de": "Schwarzes Loch", "en": "Black hole"},
+ "satz": {"de": "Er liest einen neuen Ordner in einem Zug: Zeilen aus Licht stürzen in ihn hinein.", "en": "It reads a new folder in one go: lines of light fall into it."},
+ "art": "moment",
+ "anlass": "beim ersten Lesen eines Ordners",
+ "hoechstens": "einmal je Ordner, oder jedes Mal, wenn der Regler so steht",
+ "dauer_s": 0,
+ "braucht": ["fenster", "fortschritt"],
+ "regler": [
+  {"id": "gross", "name": {"de": "Grösse", "en": "Size"}, "werte": [{"de": "klein", "en": "small"}, {"de": "normal", "en": "normal"}, {"de": "gross", "en": "large"}], "standard": 1},
+  {"id": "farbe", "name": {"de": "Farbe", "en": "Colour"}, "werte": [{"de": "Mint", "en": "Mint"}, {"de": "Eis", "en": "Ice"}, {"de": "Flieder", "en": "Lilac"}], "standard": 0},
+  {"id": "oft", "name": {"de": "Wann", "en": "When"}, "werte": [{"de": "nur beim ersten Mal", "en": "first time only"}, {"de": "jedes Mal", "en": "every time"}], "standard": 0, "wirkt": "beachtet Morph"}
+ ]
+}

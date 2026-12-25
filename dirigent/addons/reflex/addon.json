@@ -1,0 +1,17 @@
+{
+ "id": "reflex",
+ "vertrag": 1,
+ "version": "1.1",
+ "name": {"de": "Reflexe", "en": "Reflexes"},
+ "satz": {"de": "Zeigt, wie er etwas übt, bis es sitzt, und meldet sich, wenn ein Reflex nicht mehr klappt.", "en": "Shows how it practises until it sticks, and speaks up when a reflex no longer works."},
+ "art": "moment",
+ "anlass": "ein Reflex sitzt, läuft, klappt nicht mehr oder ist repariert",
+ "hoechstens": "jedes Mal",
+ "dauer_s": 8,
+ "braucht": ["was", "name", "kennung", "vorher_s", "nachher_s", "versuche", "naht"],
+ "regler": [
+  {"id": "angewendet", "name": {"de": "Wenn ein Reflex läuft", "en": "When a reflex runs"}, "werte": [{"de": "Sternchen", "en": "star"}, {"de": "mit Namen", "en": "with name"}, {"de": "nichts", "en": "nothing"}], "standard": 0},
+  {"id": "linie", "name": {"de": "Linie beim Lernen", "en": "Line while learning"}, "werte": [{"de": "Lernkurve", "en": "learning curve"}, {"de": "eigene Form", "en": "its own shape"}], "standard": 0},
+  {"id": "klang", "name": {"de": "Klang", "en": "Sound"}, "werte": [{"de": "aus", "en": "off"}, {"de": "an", "en": "on"}], "standard": 1}
+ ]
+}

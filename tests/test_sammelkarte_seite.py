@@ -1,5 +1,5 @@
 """Die Sammelkarte auf der echten Seite der Bühne, mit dem echten Fang und den echten Daten (web/sammelkarte/, sammelkarte.py): Passt sie, nehmen ihre Knöpfe nur echte Klicks, und zeigt sie nie etwas anderes, als
-das Hauptprogramm weiss? Ihr Aussehen kommt vom Design-Chat; was hier steht, ist die Naht dazu."""
+das Hauptprogramm weiss? Ihr Aussehen kommt aus dem Entwurf; was hier steht, ist die Naht dazu."""
 import sys
 from pathlib import Path
 
@@ -162,7 +162,7 @@ def test_warum_sein_ja_nicht_zaehlte_steht_auf_der_karte_auch_auf_einem_niedrige
 # -- Danach -------------------------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("ruhig", [True, False])
 def test_nach_dem_ja_bleibt_sie_bis_alles_getan_ist_und_rueckgaengig_ist_ein_klick(seite, ruhig):
-    s, satz = viele(34), "34 Dateien in den Papierkorb gelegt; «Mach das rückgängig» holt alles zurück."
+    s, satz = viele(34), "34 Dateien in den Papierkorb gelegt. Das lässt sich alles wieder zurückholen."
     x = seite(s, ruhig=ruhig)
     x.tu("los", ids=s.nrn())
     x.sende(art="karte_weg")

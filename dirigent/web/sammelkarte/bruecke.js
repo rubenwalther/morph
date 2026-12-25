@@ -18,7 +18,7 @@ let sammelFlaechen = () => [], sammelKlick = () => {}, sammelMelden = () => {}; 
     p.x = p.zx = r.left; p.y = p.zy = r.top; p.b = r.width; p.h = r.height; p.vx = p.vy = 0;
   }
   const legeVorher = legeDaneben; legeDaneben = (k, sofort) => { if (k === karte && wartet) beschatte(); else legeVorher(k, sofort); };
-  let bald = 0; const fliegeVorher = fliege; fliege = (x, y) => { fliegeVorher(x, y); if (da() && !bald) bald = requestAnimationFrame(() => { bald = 0; if (da()) richteAus(); }); };
+  let bald = 0; const fliegeVorher = fliege; fliege = (x, y, rand) => { fliegeVorher(x, y, rand); if (da() && !bald) bald = requestAnimationFrame(() => { bald = 0; if (da()) richteAus(); }); };
   const hinderVorher = hindernisse; hindernisse = () => hinderVorher().concat(wartet || !da() ? [] : [...document.querySelectorAll('.sk-karte.sk-da,.sk-pille.sk-da')].map(e => e.getBoundingClientRect()));  // sein Satz legt sich nicht auf das Ergebnis
 
   function zeige(d, s) {

@@ -6,6 +6,7 @@ import re
 import threading
 import tomllib
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 WURZEL = Path(__file__).resolve().parent.parent
@@ -23,10 +24,73 @@ PFLICHT = {
 }
 REGEL_LISTEN = ("gesperrte_prozesse", "gesperrte_titel", "zahlwoerter", "gesperrte_seiten", "nie_druecken", "nie_druecken_teile",
                 "erst_fragen", "enter_sendet", "browser", "enter_harmlos", "freie_seiten", "nachrichtenfelder")
+ERLAUBEN = ("enter_harmlos", "freie_seiten", "stumme_programme")  # diese Listen erlauben etwas: Hier gilt nur, was in regeln.toml steht
+MINDESTENS = tuple(n for n in REGEL_LISTEN if n not in ERLAUBEN)  # diese sperren oder fragen nach: Was mitgeliefert ist, gilt immer (mindestregeln)
 
 
 class KonfigFehler(Exception):
-    pass
+    """Nennt Datei und Zeile, in seiner Sprache: Der Satz steht so in der Konsole und in der App. datei: welche es ist, für den Knopf, der sie öffnet."""
+    datei: Path | None = None
+
+
+def _fehler(datei: Path, was: str, zeile: int = 0, **worte) -> KonfigFehler:
+    from .texte import T
+    f = KonfigFehler(f"{T('kon.konfig.zeile', datei=datei.name, zeile=zeile) if zeile else datei.name}: {T(f'kon.konfig.{was}', **worte)}")
+    f.datei = datei
+    return f
+
+
+def _zeile(text: str, teil: str, name: str = "") -> int:
+    """In welcher Zeile der Abschnitt steht, oder darin dieser Wert; 0, wenn es ihn nicht gibt."""
+    hier = False
+    for nr, z in enumerate(text.splitlines(), 1):
+        if kopf := re.match(r"\s*\[([^\[\]]+)\]\s*(?:#.*)?$", z):
+            hier = kopf[1].strip() == teil
+            if hier and not name:
+                return nr
+        elif hier and name and re.match(rf"\s*{re.escape(name)}\s*=", z):
+            return nr
+    return 0
+
+
+def _lies_toml(pfad: Path) -> dict:
+    """Eine Einstellungsdatei. Kaputt: KonfigFehler mit Datei und Zeile. Die Meldung von tomllib allein nennt keine Datei und kennt nur Englisch."""
+    try:
+        roh = pfad.read_bytes()
+    except FileNotFoundError as e:
+        raise _fehler(pfad, "fehlt") from e
+    try:
+        text = roh.decode("utf-8-sig")  # mancher Editor schreibt drei unsichtbare Zeichen davor
+    except UnicodeDecodeError as e:
+        raise _fehler(pfad, "kodierung", roh[:e.start].count(b"\n") + 1) from e
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        grund = str(e)
+        zeile = int(m[1]) if (m := re.search(r"\(at line (\d+)", grund)) else text.rstrip().count("\n") + 1  # sonst "(at end of document)"
+        if doppelt := re.match(r"Cannot declare \((.+?),?\) twice", grund):
+            teil = ".".join(re.findall(r"'([^']*)'", doppelt[1]))
+            raise _fehler(pfad, "doppelt", zeile, teil=teil, oben=_zeile(text, teil)) from e
+        raise _fehler(pfad, "zweimal" if grund.startswith("Cannot overwrite a value") else "unlesbar", zeile, grund=re.sub(r"\s*\(at [^)]*\)$", "", grund)) from e
+
+
+def _was_geht(text: str) -> dict:
+    """Aus einer kaputten Datei alles, was sich noch lesen lässt, Abschnitt für Abschnitt und dort zur Not Zeile für Zeile: Sonst redete er gerade dann deutsch, wenn er auf Englisch steht und etwas zu melden hat."""
+    alles: dict = {}
+    for teil in re.split(r"(?m)^(?=[ \t]*\[[ \t]*[A-Za-z_])", text):
+        try:
+            ergaenze(alles, tomllib.loads(teil))
+            continue
+        except tomllib.TOMLDecodeError:
+            kopf, *zeilen = teil.split("\n")
+        for z in zeilen if re.match(r"\s*\[", kopf) else ():
+            try:
+                ergaenze(alles, tomllib.loads(f"{kopf}\n{z}"))
+            except tomllib.TOMLDecodeError:
+                pass
+    if m := re.search(r"""(?m)^[ \t]*sprache[ \t]*=[ \t]*["']?[ \t]*([A-Za-z-]+)""", text):  # steht der Fehler in der Sprachzeile selbst (sprache = en), ist doch zu sehen, welche gemeint war
+        ergaenze(alles, {"ohr": {"sprache": m[1]}})
+    return alles
 
 
 @dataclass
@@ -67,14 +131,33 @@ class Konfig:
 EIGENE_TITEL = ("morph läuft", "morph: protokoll", "morph: log")
 
 
+@lru_cache(maxsize=1)
+def mindestregeln() -> dict[str, tuple[str, ...]]:
+    """Die mitgelieferten Sperrlisten, der Mindeststand. regeln.toml gehört dem Nutzer, und ein Update ersetzt sie nie: Stünden sie nur dort, fehlte ihm für immer, was seither dazukam. Aus regeln.toml
+    geschrieben von werkbank/handbuch.py. Fehlt die Datei, startet das Programm nicht: Lieber gar nicht als ohne Sperren."""
+    pfad = Path(__file__).resolve().parent / "mindestregeln.toml"
+    try:
+        roh = tomllib.loads(pfad.read_text(encoding="utf-8"))
+        return {n: tuple(str(x).lower() for x in roh[n]) for n in MINDESTENS}
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, KeyError, TypeError) as e:
+        raise _fehler(pfad, "beschaedigt", grund=type(e).__name__) from e
+
+
 def lies_regeln(pfad: Path) -> Regeln:
-    roh = tomllib.loads(pfad.read_text(encoding="utf-8"))
+    """regeln.toml, dazu alles, was mitgeliefert ist: Streichen lässt sich davon nichts, nur ergänzen."""
+    roh = _lies_toml(pfad)
     fehlt = [n for n in REGEL_LISTEN if not isinstance(roh.get(n), list) or not roh[n]]
     if fehlt:  # eine leere Sperrliste ist nie Absicht
-        raise KonfigFehler(f"regeln.toml: fehlt oder leer: {', '.join(fehlt)}")
+        raise _fehler(pfad, "listen", namen=", ".join(fehlt))
     roh["gesperrte_titel"] += [t for t in EIGENE_TITEL if t not in roh["gesperrte_titel"]]
-    stumm = roh.get("stumme_programme")
-    return Regeln(**{n: tuple(str(x).lower() for x in roh[n]) for n in REGEL_LISTEN}, stumme_programme=tuple(str(x).lower() for x in stumm) if isinstance(stumm, list) else ())
+    stumm, mindestens = roh.get("stumme_programme"), mindestregeln()
+    return Regeln(**{n: tuple(dict.fromkeys((*(str(x).lower() for x in roh[n]), *mindestens.get(n, ())))) for n in REGEL_LISTEN}, stumme_programme=tuple(str(x).lower() for x in stumm) if isinstance(stumm, list) else ())
+
+
+def reflexe_an(werte) -> bool:
+    """[versuche] reflexe: Vorgabe an."""
+    teil = getattr(werte, "werte", werte).get("versuche")
+    return not isinstance(teil, dict) or teil.get("reflexe") is not False
 
 
 PRIVAT = Path("dirigent") / "einstellungen.privat.toml"  # unter WURZEL; eigene Ergänzung, nie in git (.gitignore)
@@ -99,19 +182,24 @@ def lies_privat(wurzel: Path = WURZEL) -> dict:
     if not p.is_file():
         return {}
     try:
-        return tomllib.loads(p.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
-        raise KonfigFehler(f"{PRIVAT.as_posix()}: nicht lesbar ({e})") from e
+        return _lies_toml(p)
+    except OSError as e:
+        raise _fehler(p, "beschaedigt", grund=type(e).__name__) from e
 
 
 def lies_nachsichtig(wurzel: Path | None = None) -> dict:
-    """einstellungen.toml samt eigener Ergänzung als rohe Werte, ohne Prüfung; was fehlt oder kaputt ist, bleibt leer. Für die
+    """einstellungen.toml samt eigener Ergänzung als rohe Werte, ohne Prüfung; was fehlt oder kaputt ist, bleibt leer, der Rest gilt. Für die
     Sprache vor jedem Befehl (auch --help) und für das Menü der App, die auch mit kaputten Einstellungen aufgehen sollen."""
     w = wurzel or WURZEL
     try:
-        roh = tomllib.loads((w / "einstellungen.toml").read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        roh = {}
+        inhalt = (w / "einstellungen.toml").read_bytes()
+        text = inhalt.decode("utf-16" if inhalt[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig", errors="replace").replace("\r\n", "\n")  # mancher Editor speichert "Unicode"
+    except OSError:
+        text = ""
+    try:
+        roh = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        roh = _was_geht(text)
     try:
         ergaenze(roh, lies_privat(w))
     except KonfigFehler:
@@ -120,22 +208,40 @@ def lies_nachsichtig(wurzel: Path | None = None) -> dict:
 
 
 def lies(wurzel: Path = WURZEL) -> Konfig:
-    roh = tomllib.loads((wurzel / "einstellungen.toml").read_text(encoding="utf-8"))
+    datei = wurzel / "einstellungen.toml"
+    roh = _lies_toml(datei)
     ergaenze(roh, lies_privat(wurzel))
+
+    def falsch(was: str, teil: str, name: str, **worte) -> KonfigFehler:
+        text = datei.read_text(encoding="utf-8-sig")
+        return _fehler(datei, was, _zeile(text, teil, name) or _zeile(text, teil), teil=teil, name=name, **worte)
     for teil, felder in PFLICHT.items():
+        drin = roh.get(teil) if isinstance(roh.get(teil), dict) else {}
         for name, typ in felder.items():
-            wert = roh.get(teil, {}).get(name)
+            wert = drin.get(name)
             if typ is float and isinstance(wert, int) and not isinstance(wert, bool):
-                wert = roh[teil][name] = float(wert)
+                wert = drin[name] = float(wert)
             if not isinstance(wert, typ) or (typ is int and isinstance(wert, bool)):
-                raise KonfigFehler(f"einstellungen.toml: [{teil}] {name} fehlt oder ist kein {typ.__name__}")
+                from .texte import T
+                raise falsch("wert_fehlt" if name not in drin else "wert_falsch", teil, name, art=T(f"kon.konfig.art.{typ.__name__}"))
     for name, wert in roh["kosten"].items():
-        if wert <= 0:
-            raise KonfigFehler(f"einstellungen.toml: [kosten] {name} muss grösser als 0 sein")
+        if not isinstance(wert, (int, float)) or wert <= 0:
+            raise falsch("kosten", "kosten", name)
     roh.setdefault("seiten", {})
     from . import namen
     roh["ohr"]["weckwoerter"] = namen.weckwoerter(roh)  # sein eigener Name geht vor; eine Liste wie bisher
     return Konfig(roh, lies_regeln(wurzel / "regeln.toml"))
+
+
+def kaputt(wurzel: Path | None = None) -> str:
+    """Welche Datei ihn am Starten hindert, als Name; "", wenn sich alles lesen lässt. Für den Knopf in der App, der genau diese öffnet."""
+    try:
+        lies(wurzel or WURZEL)
+    except KonfigFehler as e:
+        return e.datei.name if e.datei is not None and e.datei.name in ("einstellungen.toml", "regeln.toml") else ""
+    except (OSError, ValueError):
+        pass
+    return ""
 
 
 _MERKEN = threading.Lock()  # lesen, ändern und schreiben gehören zusammen: Umgestellt wird aus mehreren Fäden
@@ -157,7 +263,7 @@ def merke(datei: Path, tabelle: str, schluessel: str, wert) -> bool:
 
 def _merke(datei: Path, tabelle: str, schluessel: str, roh: str) -> bool:
     with _MERKEN:
-        s = datei.read_text(encoding="utf-8")
+        s = datei.read_text(encoding="utf-8-sig")
         kopf = re.search(rf"(?m)^[ \t]*\[[ \t]*{re.escape(tabelle)}[ \t]*\][ \t]*(?:#.*)?$", s)  # auch mit Kommentar dahinter ("[schwarm]   # ...")
         if not kopf:
             neu = s.rstrip("\n") + f"\n\n[{tabelle}]\n{schluessel} = {roh}\n"
@@ -165,6 +271,8 @@ def _merke(datei: Path, tabelle: str, schluessel: str, roh: str) -> bool:
             ende = re.search(r"(?m)^(?:\[|[ \t]+\[[ \t]*[A-Za-z_])", s[kopf.end():])  # eingerückt nur mit Namen: Sonst ist es ein Teil einer Liste
             bis = kopf.end() + (ende.start() if ende else len(s) - kopf.end())
             teil, n = re.subn(rf"(?m)^[ \t]*{re.escape(schluessel)}[ \t]*=[ \t]*{_ALTER_WERT}", f"{schluessel} = {roh}", s[kopf.end():bis], count=1)
+            if not n:  # auskommentiert (Experimente in der Vorlage): Aus genau dieser Zeile wird die gültige, samt ihrer Erklärung
+                teil, n = re.subn(rf"(?m)^[ \t]*#[ \t]*{re.escape(schluessel)}[ \t]*=[ \t]*{_ALTER_WERT}", f"{schluessel} = {roh}", s[kopf.end():bis], count=1)
             if not n:  # Zeile fehlt (ältere einstellungen.toml): direkt unter der Tabelle anlegen
                 teil = f"\n{schluessel} = {roh}" + s[kopf.end():bis]
             neu = s[:kopf.end()] + teil + s[bis:]
@@ -198,13 +306,16 @@ def _schreibe_ganz(datei: Path, text: str) -> None:
 SPRACHEN = ("de", "en")  # Deutsch und Englisch, beide ganz: Erkennung, Ansagen, Bühne, Menü, Anweisung an Claude
 
 
+VORGABE_SPRACHE = "en"  # wenn einstellungen.toml fehlt oder keine Sprache nennt, die er kann; dieselbe wie in der mitgelieferten Datei
+
+
 def sprache(k) -> str:
     """[ohr] sprache als Sprache des Dirigenten: "de" oder "en". Dieselbe Zeile sagt der Spracherkennung, was sie hört.
-    Was mit "en" beginnt ("en", "en-US", "english"), ist Englisch; alles andere, auch ein Fehlen, Deutsch (wie bisher)."""
+    Was mit "en" beginnt ("en", "en-US", "english"), ist Englisch, "de", "deutsch" und "german" sind Deutsch; bei allem anderen, auch einem Fehlen, gilt VORGABE_SPRACHE."""
     werte = k.werte if isinstance(k, Konfig) else (k or {})
     ohr = werte.get("ohr")
     wert = str((ohr if isinstance(ohr, dict) else {}).get("sprache") or "").strip().lower()
-    return "en" if wert.startswith("en") else "de"
+    return "en" if wert.startswith("en") else "de" if wert.startswith(("de", "german")) else VORGABE_SPRACHE
 
 
 def zweitkonto_name(sprache_: str = "de") -> str:
@@ -228,6 +339,28 @@ def video_untertitel(k) -> bool:
     return isinstance(teil, dict) and teil.get("videomodus") is True and teil.get("video_untertitel") is not False
 
 
+def redet(k) -> str:
+    """Wie viel er redet: "normal", "wenig" ([mund] redet) oder "nichts" ([mund] an = false: Alles steht nur an der Figur). Bei "wenig" fasst Claude sich kurz, und Bestätigungen, Zwischenstände und Vorschläge
+    stehen nur da (mund.py)."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("mund")
+    teil = teil if isinstance(teil, dict) else {}
+    return "nichts" if teil.get("an") is False else "wenig" if str(teil.get("redet") or "").strip().lower() == "wenig" else "normal"
+
+
+def redet_zeilen(neu: str) -> dict:
+    """Dasselbe als Zeilen unter [mund]. Bei "nichts" bleibt redet stehen: Nach "Stimme an" redet er wieder so viel wie vorher."""
+    return {"an": False} if neu == "nichts" else {"an": True, "redet": neu}
+
+
+def nicht_hineinreden(k) -> bool:
+    """[mund] nicht_hineinreden: Läuft am PC ein Video, ein Anruf oder ein Spiel, stehen Bestätigungen und Vorschläge nur an der Figur (mund.py, ton.Horcher.laeuft). Vorgabe true; nur ein
+    ausdrückliches false schaltet es ab."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("mund")
+    return not (isinstance(teil, dict) and teil.get("nicht_hineinreden") is False)
+
+
 AUSSEHEN = ("dunkel", "hell", "klassisch")
 
 
@@ -237,6 +370,27 @@ def aussehen(k) -> str:
     teil = werte.get("buehne")
     wert = str(teil.get("aussehen") or "").strip().lower() if isinstance(teil, dict) else ""
     return wert if wert in AUSSEHEN else "dunkel"
+
+
+SKINS, BEWEGUNGEN, LOOKS = ("morph", "aurora"), ("bogen", "tropfen", "strom"), ("auto", "perle", "aurora")
+
+
+def skin(k) -> dict[str, str]:
+    """[buehne] skin und [aurora] bewegung, look: welche Figur er ist, wie Aurora fliegt und welche Farbe sie hat ("auto": nach Hell und Dunkel). Unbekanntes gilt als die Vorgabe, das ist jeweils das erste."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+
+    def wahl(tabelle: str, name: str, erlaubt: tuple[str, ...]) -> str:
+        teil = werte.get(tabelle)
+        wert = str(teil.get(name) or "").strip().lower() if isinstance(teil, dict) else ""
+        return wert if wert in erlaubt else erlaubt[0]
+    return {"wer": wahl("buehne", "skin", SKINS), "bewegung": wahl("aurora", "bewegung", BEWEGUNGEN), "look": wahl("aurora", "look", LOOKS)}
+
+
+def plopp(k) -> bool:
+    """[aurora] plopp: Kommt sie von einem Flug heim, klingt es ganz leise. Vorgabe true, und nur bei ihr."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("aurora")
+    return skin(k)["wer"] == "aurora" and not (isinstance(teil, dict) and teil.get("plopp") is False)
 
 
 FIGUREN, SCHRIFTEN = (0.8, 1.0, 1.25, 1.5), (1.0, 1.15, 1.3)  # klein, normal, gross, riesig; normal, gross, sehr gross
@@ -305,6 +459,13 @@ def karten(k) -> str:
     return "wichtig" if isinstance(teil, dict) and str(teil.get("karten") or "").strip().lower() == "wichtig" else "immer"
 
 
+def versuch(k, name: str) -> bool:
+    """[versuche] name: ein Schalter unter "Experimente". Vorgabe an; nur ein ausdrückliches false schaltet ihn ab."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("versuche")
+    return not isinstance(teil, dict) or teil.get(name) is not False
+
+
 def persistent(k) -> bool:
     """[dauer] immer: der Persistent-Modus. Jeder Auftrag läuft, bis er erledigt ist, ohne Grenze je Auftrag. Nur ein ausdrückliches true."""
     werte = k.werte if isinstance(k, Konfig) else (k or {})
@@ -312,11 +473,53 @@ def persistent(k) -> bool:
     return isinstance(teil, dict) and teil.get("immer") is True
 
 
+def versuch(k, name: str) -> bool:
+    """[versuche] <name>: ein Experiment, einzeln abschaltbar. Vorgabe an; nur ein ausdrückliches false schaltet es ab."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("versuche")
+    return not (isinstance(teil, dict) and teil.get(name) is False)
+
+
+def versuch_auf_wunsch(k, name: str) -> bool:
+    """[versuche] von_selbst, erklaeren: Experimente, die erst an sind, wenn dort ausdrücklich true steht."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("versuche")
+    return isinstance(teil, dict) and teil.get(name) is True
+
+
+def lernen_an(k, was: str) -> bool:
+    """[lernen] nachlesen, papier, umstellen: Experimente, an, solange dort nicht false steht. Ausgeschaltet lädt er sie nicht, und Claude erfährt nichts davon."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("lernen")
+    return not isinstance(teil, dict) or teil.get(was) is not False
+
+
+def lautstaerke(k) -> float:
+    """[mund] lautstaerke, in Prozent, als Faktor. Unlesbares heisst: ganz laut, nie stumm."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    wert = (werte.get("mund") or {}).get("lautstaerke") if isinstance(werte.get("mund"), dict) else 100
+    return min(max(float(wert), 10.0), 100.0) / 100 if isinstance(wert, (int, float)) and not isinstance(wert, bool) else 1.0
+
+
+def klickpause(k) -> float:
+    """[hand] klickpause_s: so lange zeigt die Figur auf eine Stelle, bevor er dort klickt. Unlesbares heisst: sofort."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    wert = (werte.get("hand") or {}).get("klickpause_s") if isinstance(werte.get("hand"), dict) else 0
+    return min(max(float(wert), 0.0), 3.0) if isinstance(wert, (int, float)) and not isinstance(wert, bool) else 0.0
+
+
 def verbinden_an(k) -> bool:
     """[verbinden] an: Claude-Chats auf diesem PC dürfen Morph über die Brücke erreichen (bruecke.py). Nur ein ausdrückliches true: Sonst horcht nichts."""
     werte = k.werte if isinstance(k, Konfig) else (k or {})
     teil = werte.get("verbinden")
     return isinstance(teil, dict) and teil.get("an") is True
+
+
+def addons_an(k) -> bool:
+    """[addons] an: Zusätze aus dirigent/addons/ (addons.py). Vorgabe true; nur ein ausdrückliches false schaltet sie ab, dann wird nichts davon geladen."""
+    werte = k.werte if isinstance(k, Konfig) else (k or {})
+    teil = werte.get("addons")
+    return not (isinstance(teil, dict) and teil.get("an") is False)
 
 
 def zahlwoerter_sperre(k) -> bool:

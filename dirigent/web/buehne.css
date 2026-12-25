@@ -98,6 +98,7 @@ html,body{
 /* Striche: .k ist der Rand darunter, .s die Tinte. Auf dem Brett braucht es keinen Rand */
 #tafel .k{fill:none;stroke:transparent;stroke-width:5;stroke-linecap:round;stroke-linejoin:round}
 #tafel .s{fill:none;stroke:var(--mint);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+#tafel :is(.k,.s,.haar,.faden){vector-effect:non-scaling-stroke}  /* wird die Tafel grösser, bleiben ihre Striche fein */
 #tafel .r{fill:none;stroke:var(--nutzer);stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
 /* Direkt auf einem Fenster: immer die hellen Farben mit dunklem Rand, damit man sie auf Weiss und auf Dunkel sieht */
 #tafel :is(.frei,.zeiger){--mint:#5fd9c6;--bern:#f5b83d;--blau:#85b7ff;--rot:#ff7d7a;--grau:#e4e4e4}
@@ -114,12 +115,21 @@ html,body{
 
 #tafel .duenn{stroke-width:1.5;stroke:var(--matt)}
 #tafel .fein{stroke-width:1.6;stroke:var(--tinte)}
+/* Eine Tafel ist ruhig: Eine mintfarbene Linie ist der Gedanke, alles andere tritt zurück. Farbe und Fläche nur, wo sie etwas sagen */
+#tafel .s:is(.achse,.lot){stroke:var(--kreis);stroke-width:1.5} #tafel .k:is(.achse,.lot){stroke:none} #tafel .s.lot{stroke-width:1.2}
+#tafel .s.fein2{stroke-width:1.3;stroke-opacity:.8} #tafel .k.fein2{stroke:none} #tafel .haeuschen{fill:currentColor}
+#tafel .fest{font-weight:500;letter-spacing:-.012em} #tafel .zahl{font-weight:500;letter-spacing:-.04em} #tafel .leiser{fill:color-mix(in srgb,var(--tinte) 82%,transparent)}
+#tafel .sitzt{stroke:var(--grund);stroke-width:2} #tafel .boden{fill:var(--grund)}
+#tafel .f-neben{color:var(--matt)} #tafel .f-neben .s{stroke:var(--matt);stroke-width:1.8} #tafel .f-neben .bunt{fill:var(--matt);font-weight:400}
+#tafel .f-umriss{color:var(--grau)} #tafel .f-umriss .s{stroke:var(--matt);stroke-width:2} #tafel .f-umriss .bunt{fill:var(--tinte)}
+:root:not([data-tafel="klassisch"]) #tafel .name3{fill:var(--tinte);font-weight:500}  /* wie ein Teil im 3D-Modell heisst: farbig ist seine Linie */
+#tafel .f-still{color:var(--kreis)} #tafel .f-still .balken{fill-opacity:.7}
 #tafel .faden{fill:none;stroke:var(--kreis);stroke-width:2;stroke-dasharray:2 8;stroke-linecap:round}
 #tafel .gestrichelt{stroke-dasharray:7 9}
 #tafel .k.gestrichelt{display:none}
 #tafel .haar{fill:none;stroke:var(--haar);stroke-width:1}
 #tafel .haar.kraeftig{stroke:var(--kreis);stroke-width:1.5}
-#tafel .weg-linie.s{stroke:var(--matt);stroke-width:2.2}
+#tafel .weg-linie.s{stroke:var(--mint);stroke-width:2.2} #tafel .weg-linie.leise.s{stroke:var(--matt);stroke-width:1.6}
 #tafel .s.bezug{stroke-width:1.25;opacity:.8} #tafel .k.bezug{stroke-width:4} #tafel .ziel{fill:currentColor;stroke:var(--grund);stroke-width:2}  /* Bezugslinie vom Wort zu seinem Teil, mit Punkt am Ende */
 
 #tafel .marke{fill:rgba(245,184,61,.2);stroke:var(--bern);stroke-width:2}
@@ -132,13 +142,14 @@ html,body{
 
 #tafel .grund{fill:currentColor;fill-opacity:.12;stroke:none}
 #tafel .grund.kraeftig{fill-opacity:.2}
-#tafel .flaeche{fill:var(--tinte);fill-opacity:.055}  /* Code liegt auf einer ruhigen Fläche statt in einem Kasten */
-#tafel .balken{fill:currentColor;fill-opacity:.82}
+#tafel .flaeche{fill:var(--tinte);fill-opacity:.065}  /* Code liegt auf einer ruhigen Fläche statt in einem Kasten */
+#tafel .papier rect{fill:#f7f8f7} #tafel .papier image{mix-blend-mode:multiply} #tafel .papier.stelle .s{stroke:#0b8f7d;stroke-width:3}  /* Abbildung aus einem Paper: ein helles Blatt, auch auf der dunklen Tafel */
+#tafel .balken{fill:currentColor}
 #tafel .scheibe{fill:currentColor}
 #tafel .halo{fill:currentColor;fill-opacity:.18}
 #tafel .ring{fill:none;stroke:currentColor}
 
-#tafel .f-mint{color:var(--mint)} #tafel .f-gelb{color:var(--bern)} #tafel .f-rot{color:var(--rot)} #tafel .f-blau{color:var(--blau)} #tafel .f-weiss{color:var(--grau)}
+#tafel .f-mint,#tafel .f-grau3{color:var(--mint)} #tafel .f-grau3 .s{stroke:var(--matt)} #tafel .s.bezug.fahne{stroke-width:1.2} #tafel .k.bezug.fahne{stroke-width:3} #tafel .f-gelb{color:var(--bern)} #tafel .f-rot{color:var(--rot)} #tafel .f-blau{color:var(--blau)} #tafel .f-weiss{color:var(--grau)}
 #tafel .f-mint .bunt{fill:var(--mint)}
 #tafel .f-gelb .s{stroke:var(--bern)} #tafel .f-gelb .bunt{fill:var(--bern)}
 #tafel .f-rot .s{stroke:var(--rot)} #tafel .f-rot .bunt{fill:var(--rot-text)}
@@ -147,8 +158,9 @@ html,body{
 
 #tafel g.lektion{transition:opacity 420ms var(--weich),translate 260ms var(--weich)}
 #tafel g.ruht{opacity:.42}
+#tafel g.taucht{transition:none}  /* sein Verblassen rechnet tafel.js Bild für Bild */
 #tafel g.lektion.weg{translate:-40px 0;transition-duration:240ms}
-#tafel g.weg,#tafel g.kommt{opacity:0}
+#tafel :is(g.weg,g.geht,g.kommt){opacity:0}
 #tafel g.fremd,.schild.fremd{display:none}
 
 /* Klassisch: die Tafel wie bis v8, mit Handschrift, Punkten, kräftigeren Strichen und einem Strich unter dem Titel (tafel.js, klassisch). Alles andere bleibt dunkel */
@@ -160,7 +172,7 @@ html,body{
 :root[data-tafel="klassisch"] .brett .schritte i.vorbei{background:rgba(63,227,204,.55)} :root[data-tafel="klassisch"] .brett .schritte i.jetzt{background:var(--mint)}
 :root[data-tafel="klassisch"] #tafel text{letter-spacing:0} :root[data-tafel="klassisch"] #tafel .titel{font-weight:400;fill:#fff}
 :root[data-tafel="klassisch"] #tafel .s{stroke-width:3.5} :root[data-tafel="klassisch"] #tafel .strich{stroke-width:2.4;stroke-opacity:.8}
-:root[data-tafel="klassisch"] #tafel .fein{stroke:var(--mint);stroke-width:2.2} :root[data-tafel="klassisch"] #tafel .duenn{stroke-width:2} :root[data-tafel="klassisch"] #tafel .s.bezug{stroke-width:1.5}
+:root[data-tafel="klassisch"] #tafel .s:is(.achse,.lot){stroke-width:1.8} :root[data-tafel="klassisch"] #tafel .fein{stroke:var(--mint);stroke-width:2.2} :root[data-tafel="klassisch"] #tafel .duenn{stroke-width:2} :root[data-tafel="klassisch"] #tafel .s.bezug{stroke-width:1.5}
 
 /* Stiftspitze und Lichtspur: über der Tafel, kein Hindernis für die Sprechblase */
 #spitze{
@@ -180,6 +192,7 @@ html,body{
 }
 #blase.da{opacity:1;visibility:visible;transition:opacity 180ms var(--weich),visibility 0s,translate var(--t-ein) var(--weich)}
 #blase.links,#karte.links{translate:12px 0} #blase.oben,#karte.oben{translate:0 12px} #blase.unten,#karte.unten{translate:0 0}  /* näher an die Figur; unter ihr bleibt Platz für ihre Schrift */
+#blase.lesen{max-width:min(420px,60vw);padding:15px 20px;font-size:17px;line-height:25px}  /* nur zum Lesen, oft neben einem Video: grösser, denn zu hören ist nichts */
 #blase.rot{color:var(--rot-text)}
 /* Kurze Antwort: Ein eigener Grund wächst mit den Wörtern (figuren.js, wachse), jedes Wort wird kurz scharf. Am Schluss blendet alles aus */
 #blase>.grund{position:absolute;inset:0;z-index:-1;border-radius:16px;background:var(--grund-hoch);box-shadow:var(--schatten)}
@@ -194,9 +207,9 @@ html,body{
 #blase.spricht span.gesagt{color:inherit}
 
 /* == Karte zur Freigabe =================================================================================================== */
-/* z-index: Sie steht im HTML nach der Karte der Helfer und liegt darum auch über ihr. Nichts darf Aktion, Ziel oder Tasten verdecken */
+/* z-index: über allem anderen auf der Bühne, auch über dem, was erst noch dazukommt. Nichts darf Aktion, Ziel oder Tasten verdecken: Was man dort anklickt, ist immer sie (bedienung.js, EBENE) */
 #karte{
-  z-index:4;position:fixed;box-sizing:border-box;width:436px;max-width:calc(100vw - 32px);padding:20px 20px 18px;border-radius:18px;
+  z-index:12;position:fixed;box-sizing:border-box;width:436px;max-width:calc(100vw - 32px);padding:20px 20px 18px;border-radius:18px;
   background:var(--grund-hoch);box-shadow:var(--schatten);color:var(--tinte);
   opacity:0;visibility:hidden;scale:.94;translate:-12px 0;transform-origin:0 50%;
   transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),scale var(--t-aus) var(--weich);
@@ -266,7 +279,7 @@ html,body{
 /* Helfer: Oben steht jeder mit dem, was er gerade tut, nebeneinander auf einer Karte. Nennt die Nachricht sein Fenster, bekommt es einen Rahmen */
 #chips{
   z-index:4;position:fixed;top:16px;left:50%;transform:translateX(-50%);box-sizing:border-box;
-  display:flex;flex-wrap:wrap;gap:10px 8px;width:max-content;max-width:min(848px,calc(100vw - 32px));padding:12px 10px;
+  display:grid;grid-template-columns:repeat(var(--spalten,4),minmax(120px,max-content));gap:12px 8px;width:max-content;max-width:min(896px,calc(100vw - 32px));padding:12px 10px;  /* in Spalten: Auch in der zweiten Reihe steht jeder unter einem anderen */
   border-radius:16px;background:var(--grund-hoch);box-shadow:var(--schatten);pointer-events:none;
   opacity:0;visibility:hidden;translate:0 -10px;
   transition:opacity var(--t-aus) var(--weich),visibility 0s linear var(--t-aus),translate var(--t-aus) var(--weich);
@@ -275,7 +288,7 @@ html,body{
   opacity:1;visibility:visible;translate:0 0;
   transition:opacity var(--t-ein-op) var(--weich),visibility 0s,translate var(--t-ein) var(--feder);
 }
-.chip{box-sizing:border-box;min-width:132px;max-width:212px;padding:0 10px 0 33px;position:relative}
+.chip{box-sizing:border-box;max-width:calc(212px*var(--s,1));padding:0 10px 0 33px;position:relative}
 .chip b{display:block;font:400 12px/16px var(--sans);color:var(--matt)}
 .chip span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;margin-top:1px;font:400 13.5px/18px var(--sans);letter-spacing:-.003em;color:var(--tinte)}
 .chip i{
@@ -350,7 +363,7 @@ html,body{
 /* Rechts oben, über alle Aufträge hinweg. Eine Fläche für alle Listen. Kreis, Punkt und Nummer stehen in derselben Spalte, der Text immer gleich weit rechts */
 #zettel{
   position:fixed;right:16px;top:16px;z-index:1;box-sizing:border-box;width:clamp(250px,18vw,320px);max-height:84vh;display:flex;flex-direction:column;
-  border-radius:16px;background:var(--grund);box-shadow:var(--schatten);pointer-events:none;transition:opacity 220ms var(--weich),translate 300ms var(--weich);
+  border-radius:16px;background:var(--grund);box-shadow:var(--schatten);pointer-events:none;transition:opacity 220ms var(--weich),translate 300ms var(--weich),top 260ms var(--weich);
 }
 #zettel:not(:has(.zettelkarte)){display:none}
 #zettel.aus{opacity:0;translate:28px 0}
@@ -375,13 +388,13 @@ html,body{
 #zettel.voll .zettelkarte{padding:12px 16px}
 #zettel.eng li{font-size:12px;line-height:16px;padding:1px 0}
 #zettel.eng i{width:12px;height:12px} #zettel.eng .zahlen i{height:16px;font-size:11px;line-height:16px} #zettel.eng .punkte i::before{margin-top:4px}
-#zettel.eng b{font-size:13px;line-height:18px}
+#zettel.eng b{font-size:13px;line-height:18px} #zettel.eng .kopf span{font-size:12px;line-height:18px}
 #zettel.eng .zettelkarte{padding:8px 14px 9px} #zettel.eng .kopf{margin-bottom:4px}
 #zettel.kurz .ok{display:none}
 #zettel.zu{overflow:hidden}
 #zettel.links{right:auto;left:16px}
 #zettel.links.aus,#zettel.links .zettelkarte.weg{translate:-28px 0}
-#zettel.durch:not(.aus){opacity:.14}
+#zettel:is(.durch,.unter):not(.aus){opacity:.14}
 .zettelkarte li{transition:color 300ms var(--weich),opacity 300ms var(--weich)}
 .zettelkarte:has(.dran) li:not(.dran){opacity:.42}  /* er spricht von einem Eintrag: Die anderen treten zurück, wie an der Tafel */
 
@@ -390,7 +403,10 @@ html,body{
 /* Beim Schreiben und im Unterricht macht sich die Figur klein, damit man die Tafel sieht */
 #figur dirigent-blob{display:block;transition:scale 320ms var(--feder)}
 #figur.klein dirigent-blob{scale:.6}
-#figur.abseits{opacity:.55;transition:opacity .3s var(--weich)}#figur.abseits.bedient{opacity:1}  /* weggeschickt, und es gibt nur diesen Bildschirm */
+#figur.abseits{opacity:.55;transition:opacity .3s var(--weich)}#figur.abseits.bedient{opacity:1}  /* klein und unauffällig am Rand */
+/* In der Kante aufgegangen. .kuppe: Die Maus steht dort, und von ihm schaut ein Stück heraus, sonst nichts */
+#figur.versteckt:not(.kuppe),#figur.versteckt.kuppe>:not(dirigent-morph,dirigent-aurora,dirigent-blob){visibility:hidden}
+#kuppe{position:fixed;visibility:hidden;pointer-events:none} #kuppe.da{visibility:inherit}  /* nur die Stelle, die einen Klick nimmt */
 
 /* An der Figur steht nur Schrift, nie ein Kasten und nie ein Rand darum: was er gerade macht, darunter der Anlauf im Persistent-Modus, darüber der
    verbundene Chat. Lesbar hält sie allein ihre Farbe, je nachdem, wie hell es darunter ist (figuren.js, unterlage): blass auf ruhigem Grund, sonst kräftig.
@@ -411,6 +427,12 @@ html,body{
 #chatzeichen::before{content:"";flex:none;width:5px;height:5px;border-radius:50%;background:#5b9bff}
 #anlauf.da,#chatzeichen.da{opacity:1}
 #figur.klein :is(#stand,#anlauf,#chatzeichen){opacity:0;transition:opacity .2s var(--weich)}  /* an der Tafel stünden sie sonst in der Zeichnung */
+
+/* Hört er frei zu: Fühlt er sich gemeint (voll) oder ist er unsicher (ring), sitzt ein Punkt oben rechts auf seinem Rand. Still, ohne Bewegung */
+#merkt{--weit:calc(28px*var(--g,1)*var(--klein,1));position:absolute;left:calc(60px + var(--weit));top:calc(60px + 6px*var(--g,1)*var(--klein,1) - var(--weit));width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;box-sizing:border-box;visibility:hidden;pointer-events:none}
+#figur.klein #merkt{--klein:.62} #figur.inkante #merkt{visibility:hidden}
+#merkt.ring{visibility:inherit;border:2.5px solid #7be3d2;box-shadow:0 0 0 1.5px #0e1a1c,inset 0 0 0 1px #0e1a1c}
+#merkt.voll{visibility:inherit;background:#7be3d2;box-shadow:0 0 0 1.5px #0e1a1c}
 
 /* Persistent-Modus: violett statt mint, drei Funken kreisen um die Figur. Man sieht sofort, dass er ohne Grenze arbeitet */
 #figur.persistent dirigent-blob{--dg-accent:#A98BFF;--dg-accent-hi:#EFE6FF;--dg-accent-lo:#6A3FE0}

@@ -26,6 +26,7 @@ TYP, NAME, NACHKOMMEN = 30003, 30005, 4  # UIA_ControlTypePropertyId, UIA_NamePr
 ANFANG, ENDE = 0, 1  # TextPatternRangeEndpoint
 ZEICHEN = 0  # TextUnit_Character
 MAX = 3_000_000  # Zeichen
+WAHL_S = 0.6  # so lange darf es dauern, bis Windows die neue Markierung nennt
 GEDULD_S, TAKT_S, LEER_S = 5.0, 0.25, 1.2  # so lange wächst eine Webseite höchstens; so oft sieht er nach; so lange wartet er, wenn noch gar nichts kam
 SICHT = "\ue000"  # steht im Text dort, wo das Sichtbare endet
 VERDECKT = "[verdecktes Feld]"
@@ -228,6 +229,130 @@ def lies(geduld_s: float = GEDULD_S) -> Fenstertext:
         time.sleep(TAKT_S)
 
 
+def _feld():
+    """Das Textmuster des Felds mit dem Cursor. None: Es ist kein gewöhnliches Textfeld, oder Windows nennt seinen Text nicht. Nie das Dokument darum herum: In einem Chat wäre das der ganze Verlauf."""
+    auto, hwnd = uia._auto(), w.user32.GetForegroundWindow()
+    if hwnd in uia.EIGENE_HWNDS or uia._pid(hwnd) in uia.APP_PIDS | uia.EIGENE_PIDS or (c := auto.GetFocusedControl()) is None or uia._typ(c) not in ("edit", "document") \
+            or geschuetzt(Lage(element=c.Name or "", typ="edit", passwort=uia._passwort(c))):
+        return None
+    muster = c.GetPattern(TEXTMUSTER)
+    return getattr(muster, "pattern", muster) if muster else None
+
+
+def feld_lesen() -> tuple[str, bool] | None:
+    """(alles, was in dem Feld mit dem Cursor steht; steht der Cursor am Ende?), für textaendern.py. None: Das sagt Windows hier nicht."""
+    if (muster := _feld()) is None:
+        return None
+    ganz = muster.DocumentRange
+    text = ganz.GetText(MAX) or ""
+    try:
+        wahl = muster.GetSelection()
+        am_ende = bool(wahl and wahl.Length) and _bis(ganz, wahl.GetElement(wahl.Length - 1), ENDE) >= len(text.rstrip())
+    except Exception:  # nur, wohin der Cursor nachher soll
+        am_ende = False
+    return text, am_ende
+
+
+def feld_waehlen(davor: str, alt: str) -> tuple[str, str] | None:
+    """Markiert in diesem Feld die Stelle `alt`, vor der `davor` steht, und gibt zurück, was laut Windows danach wirklich davor steht und markiert ist. None: Es gibt sie nicht. Ob beides stimmt, prüft der
+    Aufrufer, bevor er etwas ersetzt. Beides mit \\n als Umbruch; Windows nennt ihn oft anders, darum sucht er die erste Zeile mit Text und zählt von dort.
+
+    Suchen lässt sich der Text nicht überall: Im eigenen Testfeld (Qt) ging es am 24.12. auf dem PC des Nutzers nicht, im Editor am selben Tag schon. Stimmt die Stelle danach nicht, zählt er sie von vorn ab."""
+    if (muster := _feld()) is None or not alt.strip():
+        return None
+    ganz, da = muster.DocumentRange, None
+    for finde in (_gesucht, _abgezaehlt):
+        try:
+            fund = finde(ganz, davor, alt)
+        except Exception:  # dieses Programm kann es nicht: der andere Weg
+            fund = None
+        if fund is None:
+            continue
+        da = _markiert(muster, ganz, fund) or da
+        if da is not None and (_umbruch(da[0]), _umbruch(da[1])) == (davor, alt):
+            return da
+    return da
+
+
+def _umbruch(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\u2029", "\n")
+
+
+def _gesucht(ganz, davor: str, alt: str):
+    """Windows sucht die erste Zeile mit Text."""
+    erste = next(z for z in alt.split("\n") if z.strip())
+    vorn = alt.index(erste)
+    if (fund := _fund(ganz, erste, (davor + alt).count(erste, 0, len(davor) + vorn))) is not None:
+        _weite(fund, vorn, len(alt) - vorn - len(erste))
+    return fund
+
+
+def _abgezaehlt(ganz, davor: str, alt: str):
+    """Zeichen für Zeichen vom Anfang des Felds. Was ein Zeichen ist, sieht nicht jedes Programm gleich (Umbrüche, Emojis): Er liest nach und rückt zurecht."""
+    if davor + alt not in _umbruch(ganz.GetText(MAX) or ""):
+        return None
+    ab = ganz.Clone()
+    ab.MoveEndpointByRange(ENDE, ganz, ANFANG)
+    _dehne(ab, len(davor))
+    fund = ab.Clone()
+    fund.MoveEndpointByRange(ANFANG, ab, ENDE)
+    _dehne(fund, len(alt))
+    return fund
+
+
+def _dehne(stueck, n: int) -> None:
+    for _ in range(4):
+        if not (fehlt := n - len(_umbruch(stueck.GetText(MAX) or ""))):
+            return
+        stueck.MoveEndpointByUnit(ENDE, ZEICHEN, fehlt)
+
+
+def _markiert(muster, ganz, fund) -> tuple[str, str] | None:
+    """Markiert es und liest nach: was laut Windows davor steht und was markiert ist."""
+    soll = fund.GetText(MAX)
+    fund.Select()
+    ende = time.monotonic() + WAHL_S
+    while True:  # Browser und Programme aus Webteilen markieren erst einen Augenblick später
+        wahl = muster.GetSelection()
+        ist = wahl.GetElement(0) if wahl and wahl.Length == 1 else None
+        if ist is not None and ist.GetText(MAX) == soll or time.monotonic() > ende:
+            break
+        time.sleep(0.03)
+    if ist is None:
+        return None
+    kopf = ganz.Clone()
+    kopf.MoveEndpointByRange(ENDE, ist, ANFANG)
+    return kopf.GetText(MAX) or "", ist.GetText(MAX) or ""
+
+
+def _fund(ganz, erste: str, nr: int):
+    """Die nr-te Stelle (ab 0), an der das steht, oder None."""
+    rest, fund = ganz.Clone(), None
+    for i in range(nr + 1):
+        fund = rest.FindText(erste, False, False)
+        if not fund:
+            return None
+        if i < nr:
+            rest.MoveEndpointByRange(ANFANG, fund, ENDE)
+    return fund
+
+
+def _weite(fund, davor: int, dahinter: int) -> None:
+    """Umbrüche davor und dahinter zählt Windows als je ein Zeichen."""
+    if davor:
+        fund.MoveEndpointByUnit(ANFANG, ZEICHEN, -davor)
+    if dahinter:
+        fund.MoveEndpointByUnit(ENDE, ZEICHEN, dahinter)
+
+
+def adresse(sekunden: float = 1.5) -> str:
+    """Nur die Adresszeile des Browsers vorn, ganz ("arxiv.org/pdf/1706.03762"), ohne auf den Text zu warten (papier.py). "" wenn Windows sie nicht nennt. NOCH NIE UNTER WINDOWS GELAUFEN."""
+    auto, hwnd = uia._auto(), w.user32.GetForegroundWindow()
+    if hwnd in uia.EIGENE_HWNDS or (wurzel := auto.ControlFromHandle(hwnd)) is None:
+        return ""
+    return _adresse(auto, wurzel, time.monotonic() + sekunden)
+
+
 def waehle(alt: str, erste: str, nr: int) -> str | None:
     """Markiert im vorderen Text genau diese Stelle und gibt zurück, was danach laut Windows markiert ist; None, wenn es sie dort nicht gibt. erste: ihre erste Zeile mit Text, nr: die wievielte
     davon es ist, ab 0. Ob es das Richtige ist, vergleicht der Aufrufer (textaendern.py), bevor er etwas löscht."""
@@ -239,20 +364,10 @@ def waehle(alt: str, erste: str, nr: int) -> str | None:
         if not muster:
             continue
         muster = getattr(muster, "pattern", muster)
-        rest, fund = muster.DocumentRange.Clone(), None
-        for i in range(nr + 1):
-            fund = rest.FindText(erste, False, False)
-            if not fund:
-                break
-            if i < nr:
-                rest.MoveEndpointByRange(ANFANG, fund, ENDE)
-        if not fund:
+        if (fund := _fund(muster.DocumentRange, erste, nr)) is None:
             continue
-        davor = alt.index(erste)  # Umbrüche davor und dahinter zählt Windows als je ein Zeichen
-        if davor:
-            fund.MoveEndpointByUnit(ANFANG, ZEICHEN, -davor)
-        if dahinter := len(alt) - davor - len(erste):
-            fund.MoveEndpointByUnit(ENDE, ZEICHEN, dahinter)
+        davor = alt.index(erste)
+        _weite(fund, davor, len(alt) - davor - len(erste))
         fund.Select()
         wahl = muster.GetSelection()
         return wahl.GetElement(0).GetText(MAX) if wahl and wahl.Length else None

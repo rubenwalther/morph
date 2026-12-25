@@ -5,33 +5,66 @@
 //   Denkt er gründlicher als sonst (stufe über 0), wird sein Licht dabei tiefblau, mehr nicht
 //   Überlegt er länger, schlägt er ab und zu einen Purzelbaum; in Ruhe, beim Klicken, Zeichnen und Erklären nie      Fable  goldenes Licht      Klick  er drückt kurz
 // Ohne WebGL bleibt alles beim gezeichneten Tropfen mit seinem Zubehör (dirigent-blob.js, marken.css).
-const morph = document.createElement('dirigent-morph');
+// Welche Figur er ist ([buehne] skin), wechselt tu.skin im laufenden Betrieb: morph ist immer der Körper, der gerade dasteht. Der andere wird erst gebaut, wenn man ihn will
+// Nimmt die Grafikkarte ihm seine Fläche weg (Treiber neu gestartet, PC aufgewacht), übernimmt der gezeichnete Tropfen, bis sie wieder eine hergibt: Dann steht er neu da, mit allem, was er gerade zeigt
+const KOERPERBAU = { morph: 'dirigent-morph', aurora: 'dirigent-aurora' }, gilt = {};  // gilt: was der Körper gerade zeigt, für den nächsten
+let skin = { wer: 'morph', bewegung: 'bogen', look: 'auto' }, morph = baue('morph');
+function baue(wer) { const e = document.createElement(KOERPERBAU[wer]); e.ruhig = ruhig; return e; }
+const gib = (was, wert) => { gilt[was] = wert; morph[was] = wert; };
 let aussehen = {}, vorhin = {}, freut = 0, runde = '';
 function faerbe() {
+  const stoff = flug ? morph.toene : ''; if (document.documentElement.dataset.stoff !== stoff) document.documentElement.dataset.stoff = stoff;  // aus welchem Stoff seine Knöpfe sind (bedienung.css)
   const hat = k => figur.classList.contains(k);
   morph.farbe = { confirm: 'gelb', error: 'rot', stopped: 'grau' }[zustand] || (hat('ruht') ? 'mond' : hat('persistent') ? 'violett' : aussehen.fable ? 'gold' : zustand === 'thinking' && +aussehen.stufe > 0 ? 'tief' : 'mint'); morph.licht = blob.getAttribute('zeichen') || '';
   morph.fliesst = hat('persistent') && !hat('ruht') && !['confirm', 'error', 'stopped'].includes(zustand); morph.stufe = +aussehen.stufe || 0; morph.wach();
 }
 function einmal(schluessel, an, geste) { const war = vorhin[schluessel]; vorhin[schluessel] = an; if (an && !war) morph.geste(geste); }  // nur beim Einschalten
-if (morph.geht) {
+{
   const alt = { ...tu }, dann = (name, f) => { tu[name] = d => { alt[name](d); f(d); faerbe(); }; };
-  morph.ruhig = ruhig; figur.append(morph); morph.size = 120; figur.classList.add('fluessig');
-  leib = { flow: (vx, vy) => morph.flow(griff ? 0 : vx, griff ? 0 : vy), set level(v) { morph.level = v; }, zeige: (x, y) => { const l = x === undefined ? 0 : Math.hypot(x, y), s = l > 1 ? Math.min(1, 68 / l) : 0; morph.zeige(l ? x * s : 0, l ? y * s : 0); } };
-  morph.addEventListener('weg', () => { loslassen(); figur.classList.remove('fluessig'); morph.remove(); leib = blob; });  // die Grafikkarte ist weg: Der gezeichnete Tropfen übernimmt
+  const fluessig = { flow: (vx, vy) => morph.flow(griff ? 0 : vx, griff ? 0 : vy), set level(v) { morph.level = v; }, zeige: (x, y) => { const l = x === undefined ? 0 : Math.hypot(x, y), s = l > 1 ? Math.min(1, 68 / l) : 0; morph.zeige(l ? x * s : 0, l ? y * s : 0); } };
+  const buehne = {
+    gr: () => 120 * (figur.classList.contains('klein') ? KLEIN : mass), ort: () => [sanft.x, sanft.y], ziel: () => [ziel.x, ziel.y], weg: () => verschwunden(), geloest: () => { kanteLos(); if (flug && !inBewegung()) { if (anDerMaus()) flug.halte(sanft.x, sanft.y); else flug.vonKante(); } },
+    setze: (x, y) => { if (ruht === 'weg' && !inBewegung()) guckt = [x, y]; else { guckt = null; sanft.x = x; sanft.y = y; } setze(); }, kuppe: an => { figur.classList.toggle('kuppe', an); },
+    fertig: (vx, vy) => { sanft.vx = vx; sanft.vy = vy; klein(); if (flug) flug.vonKante(); anstossen(); }, neu: () => { figur.classList.toggle('inkante', inBewegung()); if (flug) flug.klassen(); kanteNeu(); },
+  };
+  const stecke = () => {  // jeder Körper geht auf seine eigene Art in die Kante
+    if (skin.wer === 'morph') return new morph.constructor.Versteck(morph, buehne);
+    const kante = new AuroraKante(morph, buehne); morph.begleiter = { get zustand() { return kante.zustand; }, schritt: dt => kante.zustand !== 'da' ? kante.schritt(dt) : flug ? flug.schritt(dt) : false }; return kante;
+  };
+  const VERSUCH_MS = 300, HOECHSTENS_MS = 300000, BEWAEHRT_MS = 60000, stelle = document.createComment('Körper'); let wunsch = 'morph', versuch = 0, seit = 0, uhr = 0, verwaist = false;  // seit: Seither steht dieser Körper da. verwaist: Er ging eben verloren, und der Tropfen wartet noch an seiner Stelle
+  const trage = neu => {
+    morph = neu; neu.size = 120; stelle.before(neu); figur.classList.add('fluessig'); leib = fluessig; steckt = stecke(); clearTimeout(uhr); seit = performance.now();
+    neu.addEventListener('weg', () => {
+      loslassen(); if (flug) { flug.ab(); flug = null; } neu.remove(); neu.frei(); figur.classList.remove('fluessig', 'inkante'); leib = blob; steckt = null; if (ruht === 'weg') verschwunden(); else ziel = { x: sanft.x, y: sanft.y };
+      verwaist = true; if (performance.now() - seit > BEWAEHRT_MS) versuch = 0; wieder();
+    });
+  };
+  const wieder = () => {  // jedes Mal doppelt so spät: Nimmt die Karte sie immer wieder weg, wird es kein Flackern. Gab es hier noch nie eine Fläche, hört es nach zehn Versuchen auf
+    if (versuch > 9 && !seit) return; clearTimeout(uhr); uhr = setTimeout(() => { if (zieheAn(wunsch)) return stil(); if (verwaist) { verwaist = false; if (!ruht) heim(true); } wieder(); }, Math.min(VERSUCH_MS * 2 ** versuch++, HOECHSTENS_MS));
+  };
+  const zieheAn = wer => {  // false: Die Karte gibt gerade keine Fläche her, es bleibt, wie es ist
+    const war = morph; if (war.geht && skin.wer === wer) return true; const neu = baue(wer); if (!neu.geht) return false; loslassen();
+    if (war.geht) { if (inBewegung()) steckt.ab(); if (flug) { flug.ab(); flug = null; } if (war.gross) war.gross = 1; war.zeige(); war.flow(0, 0); if (steckt.zustand !== 'da') { const g = guckt; steckt.ab(); guckt = g; } war.remove(); war.frei(); }  // seine Fläche geht gleich zurück: Es gibt immer nur eine für die Figur
+    skin.wer = wer; trage(neu); Object.assign(neu, gilt); neu.zustand = zustand; faerbe(); if (!ruhig) neu.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+    clearTimeout(heimweg); if (wer === 'aurora') flug = new AuroraFlug(neu); passeGroesse(); if (ruht === 'weg') { waehleKante('weg'); verschwunden(); } else if (flug) flug.da(); else { ziel = { x: sanft.x, y: sanft.y }; heim(true); } neu.vorbereiten(); regung(); decke(); return true;
+  };
+  const stil = () => { if (skin.wer === 'aurora') { morph.look = skin.look; if (flug && Object.hasOwn(BEWEGUNG_AURORA, skin.bewegung)) flug.h.art = skin.bewegung; } faerbe(); };
+  // {wer: 'morph' oder 'aurora', bewegung: bogen, tropfen oder strom, look: auto, perle oder aurora}: gilt sofort, eine neue Bewegung ab dem nächsten Flug
+  tu.skin = d => { skin = { wer: skin.wer, bewegung: d.bewegung || skin.bewegung, look: d.look || skin.look }; wunsch = Object.hasOwn(KOERPERBAU, d.wer) ? d.wer : 'morph'; if (!zieheAn(wunsch)) wieder(); stil(); };
   dann('zustand', () => {
-    morph.zustand = zustand; if (['listening', 'confirm', 'error', 'stopped'].includes(zustand)) freut = 0;  // es geht schon weiter
+    if (flug) flug.leib(); else if (morph.geht) morph.zustand = zustand; if (['listening', 'confirm', 'error', 'stopped'].includes(zustand)) freut = 0;  // es geht schon weiter
     if (freut && zustand === 'idle') { const frisch = performance.now() - freut < 60000; freut = 0; if (frisch) morph.geste('haken'); }
   });
-  dann('karte', () => { morph.zustand = zustand; }); dann('karte_weg', () => {}); dann('schirm', () => morph.masse()); dann('tippe', () => morph.druck());
+  dann('karte', () => { if (flug) flug.leib(); else if (morph.geht) morph.zustand = zustand; }); dann('karte_weg', () => {}); dann('schirm', () => { if (morph.geht) morph.masse(); }); dann('tippe', () => flug ? flug.druck() : morph.druck()); dann('zug', () => { if (flug) flug.druck(); });
   dann('persistent', d => { const r = (String(d.text || '').match(/\d+/) || [''])[0]; if (d.an && vorhin.persistent && r && r !== runde && runde) morph.geste('unendlich'); runde = r; einmal('persistent', !!d.an, 'unendlich'); });
-  dann('chat', d => einmal('chat', !!d.an, 'zwei')); dann('modus', d => { morph.helfer = klemme(+d.schwarm || 0, 0, 4); einmal('ruht', !!d.ruht, 'mond'); einmal('ordner', !!d.ordner, 'mappe'); });
-  tu.denkt = d => { morph.ueberlegend = !!d.an; };
-  tu.aussehen = d => { aussehen = d; morph.schlaeft = !!d.schlaeft; faerbe(); };
+  dann('chat', d => einmal('chat', !!d.an, 'zwei')); dann('modus', d => { gib('helfer', klemme(+d.schwarm || 0, 0, 4)); einmal('ruht', !!d.ruht, 'mond'); einmal('ordner', !!d.ordner, 'mappe'); });
+  tu.denkt = d => gib('ueberlegend', !!d.an);
+  tu.aussehen = d => { aussehen = d; gib('schlaeft', !!d.schlaeft); faerbe(); };
   tu.geschafft = () => { if (zustand === 'idle') morph.geste('haken'); else freut = performance.now() || 1; };  // meist sagt er erst noch das Ergebnis: dann danach
-  faerbe(); morph.vorbereiten();
-} else Object.assign(tu, { aussehen: () => {}, geschafft: () => {}, denkt: () => {} });
+  figur.append(stelle); if (morph.geht) { trage(morph); faerbe(); morph.vorbereiten(); } else wieder();
+}
 
-// == Aussehen (v9) ========================================================================================================
+// == Aussehen (0.9.0) ========================================================================================================
 // Alles, was nur mit dem Aussehen zu tun hat, steht hier und legt sich um die Funktionen der Bühne, statt sie zu ändern: buehne.js bleibt, wie es ist.
 
 // -- Dunkel, hell oder klassisch (die Tafel wie bis v8, alles andere wie in Dunkel) ---------------------------------------------
@@ -43,6 +76,7 @@ const TOENE3 = {
 };
 function setzeTon(ton) {
   const t = Object.hasOwn(TOENE3, ton) ? ton : 'dunkel'; document.documentElement.dataset.tafel = t; for (const [name, w] of Object.entries(TOENE3[t])) FARBE3[name].splice(0, 3, ...w);
+  gib('dunkel', t !== 'hell'); faerbe();  // Aurora ist im Dunkeln kräftiger, auch ihre Knöpfe. Morph bleibt sich gleich
   if (t === 'klassisch') document.fonts?.load('30px "Morph Hand"');
   unterlage(); for (const e of tafel.children) if (e.modell) e.modell.neu();
 }
@@ -170,7 +204,7 @@ const hinderAlt = hindernisse; hindernisse = () => hinderAlt().concat([...helfer
 {
   const alt = { ...tu }; let letzte = null;
   tu.karte = d => {
-    const offen = karte.classList.contains('da'), rand = $('kl'), kurz = typeof d.inhalt === 'string' ? d.inhalt.slice(0, KARTE_HOECHSTENS) : d.inhalt; letzte = d; alt.karte({ ...d, inhalt: kurz }); alsTabelle($('kh')); passeKarte(d.inhalt ?? '', d.rest); legeDaneben(karte, !offen);
+    const offen = karte.classList.contains('da'), rand = $('kl'), kurz = typeof d.inhalt === 'string' ? d.inhalt.slice(0, KARTE_HOECHSTENS) : d.inhalt; letzte = d; alt.karte({ ...d, inhalt: kurz }); alsTabelle($('kh')); passeKarte(d.inhalt ?? '', d.rest); legeDaneben(karte, !offen); if (flug) flug.heim(true);  // Aurora bleibt daheim. Hat die Karte weder über noch neben ihr Platz, rückt sie zur Seite
     rand.getAnimations().forEach(a => a.cancel()); karte.classList.toggle('zaehlt', !!d.sekunden);
     if (d.sekunden && !ruhig) rand.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: 100 }], { duration: d.sekunden * 1000, fill: 'forwards' });  // der gelbe Rand läuft ab wie eine Uhr
   };
@@ -180,10 +214,21 @@ const hinderAlt = hindernisse; hindernisse = () => hinderAlt().concat([...helfer
     if (l.length && l.every(c => ['fertig', 'fehler', 'gestoppt'].includes(c.zustand))) helferUhr = setTimeout(() => { helferListe = []; zeigeHelfer(); }, 12000);  // so lange steht auch die Karte oben noch
   };
   tu.schirm = d => { if (d.links !== schirm.links || d.oben !== schirm.oben) raster = null; alt.schirm(d); zeigeHelfer();
-    if (letzte && karte.classList.contains('da')) { passeKarte(letzte.inhalt ?? '', letzte.rest); legeDaneben(karte, true); }  // der neue Bildschirm kann kleiner sein: Die Tasten müssen zu sehen bleiben
+    if (letzte && karte.classList.contains('da')) { passeKarte(letzte.inhalt ?? '', letzte.rest); legeDaneben(karte, true); if (flug) flug.heim(true); }  // der neue Bildschirm kann kleiner sein: Die Tasten müssen zu sehen bleiben
   };
   for (const [n, e] of [['persistent', $('anlauf')], ['chat', $('chatzeichen')]]) tu[n] = d => { alt[n](d); beschriftung(e, e.offsetWidth); };
   Object.assign(tu, { stand: d => zeigeStand(d.text), helligkeit: setzeRaster, tafel: d => setzeTon(d.ton) });
 }
 for (const w of [400, 500, 600]) document.fonts?.load(`${w} 16px "Morph Sans"`);  // gleich zu Beginn: Der erste Text wird sonst noch mit der Ersatzschrift ausgemessen
 setzeTon(document.documentElement.dataset.tafel);
+
+// == Ein Add-on wird für eine Weile zu ihm (dirigent/addons.py, DECKT) ==========================================================
+// "unten" (Fokus): Dort, wo er steht, liegt unter der Bühne eine Finsternis, und ihr Lichtring ist die Uhr. Solange er ruht, tritt er dahinter zurück; ruft man ihn, redet er oder fragt er etwas, kommt er
+// davor. "oben" (schwarzes Loch): Es liegt über ihm und deckt genau die ruhende Figur, also ruht er darunter. s: so lange dauert der Übergang, ab: so viel später beginnt er
+let deckt = '';
+function decke() {
+  figur.classList.toggle('finster', deckt === 'unten' && ['idle', 'stopped'].includes(zustand));
+  const soll = deckt === 'oben' && ['listening', 'thinking', 'speaking'].includes(zustand) ? 'idle' : zustand; if (blob.state !== soll) blob.state = soll; if (flug) flug.leib(); else if (morph.isConnected && morph.zustand !== soll) morph.zustand = soll;
+}
+for (const n of ['zustand', 'karte']) { const vor = tu[n]; tu[n] = d => { vor(d); decke(); }; }
+tu.deckt = d => { deckt = d.wie || ''; figur.style.setProperty('--deckt', `${d.s ?? .3}s linear ${d.ab ?? 0}s`); decke(); };

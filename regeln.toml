@@ -1,5 +1,7 @@
 # Der Pförtner liest diese Datei beim Start. Morph kann sie nicht ändern.
 # Alle Listen: klein geschrieben.
+# Was er sperrt oder wonach er fragt: Hier lässt sich nur ergänzen. Was mitgeliefert ist, gilt immer, auch wenn es hier fehlt.
+# Was er ohne Frage darf (freie_seiten, enter_harmlos, stumme_programme), gilt genau so, wie es hier steht.
 
 # Diese Fenster sieht und bedient er nie. Auf Bildern sind sie schwarz.
 gesperrte_prozesse = ["1password.exe", "bitwarden.exe", "keepass.exe", "keepassxc.exe", "credentialuibroker.exe",

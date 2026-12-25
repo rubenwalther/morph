@@ -251,6 +251,7 @@ def anschliessen(mund, k) -> None:
     """Der Mund fragt bei jedem Satz hier nach, was gewählt ist: eine Zeile in den Einstellungen, kein Suchen."""
     mund.wahl = lambda sprache: str(k["mund"].get(f"stimme_{sprache}") or "")
     mund.tempo = lambda: tempo_aus(k["mund"].get("tempo") or 1)
+    mund.laut = lambda: konfigmodul.lautstaerke(k)
 
 
 def wer_ist(kennung: str) -> str:
@@ -469,6 +470,11 @@ class Stimmwahl:
         self._google_gesagt = self._laedt = False
 
     # -- ein Satz -----------------------------------------------------------------------------------------------------------------------------------
+    def fragt(self, text: str) -> bool:
+        """Für "Hör frei zu" (Dirigent._fenster): Wartet er nach einer Hörprobe auf die Wahl, und ist dieser Satz klar eine? Liest nur. Beginnen kann eine Hörprobe nur mit seinem Namen, der Taste oder einem Klick."""
+        from .weiche import norm, ohne_weckwort
+        return bool(self.liste) and time.monotonic() <= self.bis and antwort(norm(ohne_weckwort(text, self.d.k["ohr"]["weckwoerter"]) or text), self.liste, self.ladbar, not self.gefragt) is not None
+
     def nimmt(self, text: str, mit_taste: bool) -> bool:
         """Vom Alltag, vor allem anderen: "Die zweite" nach der Hörprobe. Jeder andere Satz an ihn beendet die Wahl und geht seinen gewohnten Weg."""
         if not self.liste:
@@ -511,8 +517,8 @@ class Stimmwahl:
         """Ein fester Satz über seine Stimme (weiche: Art "stimme", ausser "an" und "aus")."""
         d, (was, *rest) = self.d, b.teile
         if d.beschaeftigt() and was not in ("tempo", "welche"):  # erst fertig arbeiten oder erklären, dann vorspielen
-            from .wichtig import WIE
-            d.alltag.vormerken(b.text, WIE if getattr(d, "_mit_taste_jetzt", False) is True else False, bejaht=d.alltag.bejaht)
+            from .wichtig import FREI, WIE
+            d.alltag.vormerken(b.text, FREI if getattr(d, "_satz_frei", False) else WIE if getattr(d, "_mit_taste_jetzt", False) is True else False, bejaht=d.alltag.bejaht)
             d.blase(T("blase.vorgemerkt", satz=b.text[:80]))
             return True
         if was == "tempo":

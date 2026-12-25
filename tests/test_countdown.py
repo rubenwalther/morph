@@ -60,13 +60,19 @@ def test_ohne_abbruch_wird_nach_ablauf_ausgefuehrt():
     assert m.gesagt == []  # während des Countdowns spricht er nicht, sonst würde ein "nein" ohne Taste überhört
 
 
-@pytest.mark.parametrize("wie", ["escape", "sprechtaste", "maus"])
-def test_escape_taste_und_maus_brechen_ab(wie):
+@pytest.mark.parametrize("wie", ["escape", "sprechtaste"])
+def test_escape_und_taste_brechen_ab(wie):
     quelle = {wie: ab(0.2)}
-    ja, dauer, _, m, p, _, _ = lauf(taste=quelle.get("sprechtaste", lambda: False), esc=quelle.get("escape", lambda: False),
-                                    uebernommen=quelle.get("maus", lambda: False), sekunden=3)
+    ja, dauer, _, m, p, _, _ = lauf(taste=quelle.get("sprechtaste", lambda: False), esc=quelle.get("escape", lambda: False), sekunden=3)
     assert ja is False and dauer < 0.6 and "Abgebrochen." in m.gesagt
     assert p.antworten() == [{"wort": "abgebrochen", "taste": wie}]
+
+
+@pytest.mark.parametrize("antwort, geht", [("abschicken", True), ("Nein", False)])
+def test_die_maus_macht_daraus_eine_wartende_karte(antwort, geht):
+    """Seit dem 24.12.2026: Sie ist kein Nein und kein Stopp. Von selbst geht dann aber nichts mehr hinaus."""
+    ja, _, _, _, p, _, _ = lauf([(antwort, True, 0)], uebernommen=lambda: True, sekunden=3)
+    assert ja is geht and p.antworten()[0] == {"wort": "warte", "taste": "maus"}
 
 
 def test_schon_gehaltene_sprechtaste_bricht_ab():
@@ -180,13 +186,12 @@ def test_nachpruefung_bleibt_nach_dem_countdown():
 
 
 @pytest.mark.parametrize("ja", [False, True])
-def test_maus_genommen_im_countdown_stoppt_den_auftrag(ja):
-    """Die Karte verzeiht eine Mausbewegung (Der Nutzer klickt ins Dirigent-Fenster); der Countdown nicht."""
+def test_maus_genommen_im_countdown_sendet_nichts_und_beendet_nichts(ja):
+    """Auch im allerletzten Augenblick nicht: Dann kommt die Karte nach dem neuen Bild nochmals."""
     w = bau(OPUS, ja=ja)
     w.freigabe.beim_countdown = lambda: setattr(w.haende, "weg", True)
-    with pytest.raises(Gestoppt):
-        senden(w)
-    assert w.haende.taten() == []
+    senden(w)
+    assert w.haende.taten() == [] and not w.stopp.is_set()
 
 
 def test_notstopp_im_countdown_stoppt():

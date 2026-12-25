@@ -47,7 +47,7 @@ def test_raeum_meinen_desktop_auf_ohne_taste_ohne_terminal_und_ohne_karte(pc):
     assert (d.desktop / "Bilder" / "IMG_2041.jpg").exists() and (d.desktop / "Uni" / "Skript Lineare Algebra.pdf").exists()
     assert (d.desktop / "Rechnungen" / "Quittung Migros.jpg").exists()  # beim Namen genannt geht vor "*.jpg"
     assert sorted(da.inhalt(d.desktop).values()) == sorted(d.vorher.values())  # nichts verloren
-    assert len(d.mund.gesagt) == 1 and "in 3 Ordner sortiert" in d.mund.gesagt[0] and "«Mach das rückgängig»" in d.mund.gesagt[0]
+    assert len(d.mund.gesagt) == 1 and "in 3 Ordner sortiert" in d.mund.gesagt[0] and "wieder zurückholen" in d.mund.gesagt[0]
 
 
 def test_damals_kam_schon_vor_dem_terminal_eine_karte(pc):
@@ -257,7 +257,7 @@ def test_nennt_claude_sie_schon_beim_neuen_namen(raum):
     vorher = raum.fuelle("Rechnung_Swisscom_Nov.pdf", "x.pdf")
     d = raum.neu()
     d.tu("Desktop", [{"ordner": "Rechnungen", "in": "Dokumente", "was": ["Rechnung Swisscom Nov.pdf", "x.pdf"]}], [{"was": "Rechnung_Swisscom_Nov.pdf", "name": "Rechnung Swisscom Nov"}])
-    assert set(da.inhalt(raum.heim / "Documents")) == {"Rechnungen/Rechnung Swisscom Nov.pdf", "Rechnungen/x.pdf"} and d.schluss.startswith("2 Dateien in den Ordner Rechnungen gelegt, dazu eine Datei umbenannt;")
+    assert set(da.inhalt(raum.heim / "Documents")) == {"Rechnungen/Rechnung Swisscom Nov.pdf", "Rechnungen/x.pdf"} and d.schluss.startswith("2 Dateien in den Ordner Rechnungen gelegt, dazu eine Datei umbenannt.")
     d.tu(zurueck=True)
     assert da.inhalt(raum.desktop) == vorher and da.ordner_in(raum.heim / "Documents") == set()
 
@@ -268,7 +268,7 @@ def test_zweimal_dieselbe_datei_ist_eine_datei(raum):
     d.tu("Desktop", umbenennen=[{"was": "a.txt", "name": "Notiz"}])
     d.tu("Desktop", [{"ordner": "Alt", "was": ["*.txt"]}])
     d.tu("Desktop/Alt", [{"ordner": "Texte", "in": "Desktop", "was": ["Notiz.txt", "b.txt"]}])
-    assert d.schluss == "2 Dateien in den Ordner Texte gelegt, dazu eine Datei umbenannt; «Mach das rückgängig» holt alles zurück."
+    assert d.schluss == "2 Dateien in den Ordner Texte gelegt, dazu eine Datei umbenannt. Das lässt sich alles wieder zurückholen."
     assert d._wann(d.buch.laeufe[-1]).endswith("2 Dateien")
     d.tu(zurueck=True)
     assert d.schluss == "Alles liegt wieder am alten Platz, 2 Dateien." and da.inhalt(raum.desktop) == vorher and da.ordner_in(raum.desktop) == set()
@@ -286,7 +286,7 @@ def test_das_werkzeug_kann_nicht_loeschen():
     """Weggenommen wird nur an vier Stellen: ein leerer Ordner, das Original nach einer sicheren Kopie, die eigene halbe Kopie, und der Zettel im Papierkorb, wenn seine Datei wieder draussen ist."""
     quelle = Path(dateien.__file__).read_text(encoding="utf-8")
     assert len(re.findall(r"os\.(?:remove|unlink|rmdir)\(|\.unlink\(|rmtree|send2trash", quelle)) == 3 and quelle.count("os.replace(") == 1  # replace: nur das Buch selbst
-    assert set(dateien.WERKZEUG["input_schema"]["properties"]) == {"ort", "ordnen", "umbenennen", "weg", "zurueck", "fertig"}  # weg: nur in den Papierkorb, nach einer Karte (test_papierkorb.py)
+    assert set(dateien.WERKZEUG["input_schema"]["properties"]) == {"ort", "ordnen", "umbenennen", "weg", "zurueck", "fertig", "still", "schreiben"}  # weg: nur in den Papierkorb, nach einer Karte (test_papierkorb.py)
 
 
 # -- 4. Offene Dateien ----------------------------------------------------------------------------------------------------------------------------
@@ -805,7 +805,7 @@ def test_ein_aufruf_genuegt_und_das_ende_sagt_das_programm(pc):
     d.claude.stream = lambda messages, **kw: (gesehen.append(str(messages)), echt(messages, **kw))[1]
     sagen(d, "Räum meinen Desktop auf")
     assert len(gesehen) == 1 and "Schon angesehen für `dateien`" in gesehen[0] and "IMG_2041.jpg" in gesehen[0]
-    assert d.mund.gesagt == ["5 Dateien in den Ordner Bilder gelegt; «Mach das rückgängig» holt alles zurück."]
+    assert d.mund.gesagt == ["5 Dateien in den Ordner Bilder gelegt. Das lässt sich alles wieder zurückholen."]
     assert d.werkzeuge.dateien.text() == ""  # der nächste Satz erfährt davon nichts
     sagen(d, "Wie wird das Wetter?")
     assert "IMG_2041" not in gesehen[-1]
@@ -854,7 +854,7 @@ def test_ging_es_beim_zweiten_mal_sagt_er_nicht_mehr_es_sei_offen(pc):
     assert "gerade offen" in w.dateien.schluss
     w.dateien.platte.offen = set()
     w.runde([at.ruf("dateien", ort="Desktop", ordnen=[{"ordner": "Texte", "was": ["asdf.txt"]}])])
-    assert w.dateien.schluss == "2 Dateien in den Ordner Texte gelegt; «Mach das rückgängig» holt alles zurück."
+    assert w.dateien.schluss == "2 Dateien in den Ordner Texte gelegt. Das lässt sich alles wieder zurückholen."
 
 
 def test_ein_fehler_in_der_liste_haelt_keinen_auftrag_auf(pc):
@@ -878,7 +878,7 @@ def test_was_er_sagt_auf_englisch(raum):
     d = raum.neu()
     texte.setze("en")
     d.tu("Desktop", [{"ordner": "Pictures", "was": ["*.png"]}, {"ordner": "PDF", "was": ["c.pdf"]}])
-    assert d.schluss == "Put 2 files into the folder Pictures; «Undo that» brings everything back. «c.pdf» is open right now, so it stayed where it is."
+    assert d.schluss == "Put 2 files into the folder Pictures. All of it can be brought back. «c.pdf» is open right now, so it stayed where it is."
     assert da.ordner_in(raum.desktop) == {"Pictures", "PDF"}
 
 

@@ -4,7 +4,9 @@ import sys
 from pathlib import Path
 
 import pytest
+import schranke
 
+schranke.gilt()  # unter Windows: Kein Test wirkt nach aussen. Vor dirigent, denn dort holt schon der Import die Funktionen von Windows
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from dirigent import einrichten, kennenlernen, konfig, namen, texte  # noqa: E402
 
@@ -45,3 +47,13 @@ def ohne_eigenen_namen(monkeypatch, request):
 def pytest_configure(config):
     config.addinivalue_line("markers", "kennenlernen: mit dem Gespräch beim ersten Start")
     config.addinivalue_line("markers", "echte_pruefung: ohne die Attrappen aus einrichten_ohne_netz")
+
+
+@pytest.fixture(autouse=True)
+def werkzeug_austausch_aus():
+    """Das Werkzeug `austausch` (Experiment) ist auch ein Schalter des Prozesses: Wer den ganzen Dirigenten baut, schaltet es an. Kein Test gibt das weiter. Ebenso `stellen` in `zeige`."""
+    yield
+    if (w := sys.modules.get("dirigent.werkzeuge")) is not None and "austausch" in w.EIGENE_NAMEN:
+        w.austausch_schalten(False)
+    if w is not None and "stellen" in w.EIGENE_NAMEN["zeige"]["properties"]:
+        w.zeigen_schalten(False)

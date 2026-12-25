@@ -36,7 +36,7 @@ HINWEIS = ("\n(Hinweis des Programms: Das klingt nach mehreren Schritten. In Ihr
            "der erste Handgriff.)")
 HINWEIS_BLEIB = ("\n(Hinweis des Programms: Der Nutzer will, dass Sie dranbleiben, bis es geschafft ist. Klappt ein Weg nicht, nehmen Sie einen anderen, statt aufzuhören; braucht es mehrere "
                  "Schritte, melden Sie sie mit `stand`.)")
-ERINNERUNG = "[Hinweis des Programms] Dieser Auftrag wird länger: Rufen Sie zusammen mit dem nächsten Handgriff `stand` auf, mit dem, was erledigt und was noch offen ist."
+ERINNERUNG = "[Hinweis des Programms] Dieser Auftrag wird länger: Rufen Sie zusammen mit dem nächsten Handgriff `stand` auf, mit dem, was erledigt und was noch offen ist. Sind es immer dieselben Handgriffe, machen Sie den Rest in einer `folge`."
 
 
 def klingt_lang(text: str) -> bool:
@@ -83,7 +83,7 @@ class Lang:
             e = d.hirn.auftrag(text + zusatz, markierung=markierung)
             if zusatz and d.hirn.verlauf:
                 d.hirn.verlauf[-1] = (d.hirn.verlauf[-1][0], text, *d.hirn.verlauf[-1][2:])
-            e = self._durchgaenge(text, erstes=e) if self._geht_weiter(e) else e
+            e = self._getan(e) or (self._durchgaenge(text, erstes=e) if self._geht_weiter(e) else self._getan(e, nachgesehen=False) or e)
             fertig = e.art == "fertig"
             return e
         finally:
@@ -120,6 +120,22 @@ class Lang:
         summe = {n: sum(getattr(e, n) for e in alle) for n in ("runden", "usd", "sekunden", "ein", "aus")}
         return replace(alle[-1], art=art, text=satz, gegenwert=sum(werte) if werte else None, **summe)
 
+    def _getan(self, e, nachgesehen: bool = True):
+        """Claude meldete, alles sei getan, und der Durchgang endete danach doch an einer Grenze oder mit einem Fehler: Zu tun ist nichts mehr, also gilt es als erledigt. Sonst None.
+        nachgesehen False: Offen ist nichts mehr, nur das Nachsehen am Ergebnis fehlte ihm noch. Arbeitete er nach der Meldung noch weiter, gilt sie nicht mehr (dauer.ueberholt)."""
+        from dataclasses import replace
+        d, dauer = self.d, self.d.dauer
+        s = dauer.stand
+        getan = s.fertig or not nachgesehen and e.art != "abgelehnt" and (s.erledigt or s.wartet) and not s.offen
+        if e.art in ("fertig", "gestoppt") or d.stopp.is_set() or not (dauer.selbst and getan) or dauer.ueberholt(e):
+            return None
+        self.frage = ""
+        d.protokoll.schreibe("getan_trotz", art=e.art, erledigt=len(dauer.stand.erledigt), wartet=len(dauer.stand.wartet))
+        art, satz = dauer.ende(e)
+        if d.hirn.verlauf:  # sonst läse Claude beim nächsten Satz, es sei nicht fertig geworden
+            d.hirn.verlauf[-1] = (*d.hirn.verlauf[-1][:2], satz)
+        return replace(e, art=art, text=satz)
+
     def _geht_weiter(self, e) -> bool:
         """Nach dem ersten Durchgang: Ist noch etwas zu tun, und darf er dranbleiben?"""
         d, dauer = self.d, self.d.dauer
@@ -127,7 +143,9 @@ class Lang:
             return False
         if e.art == "fehler" and any(w in e.text for w in OHNE_AUSWEG):
             return False
-        offen = dauer.selbst and bool(dauer.stand.offen) and not dauer.stand.fertig
+        if e.art == "fertig" and dauer.wartet_auf == "danach":  # das Programm wartet daneben, und dann geht es von selbst weiter
+            return False
+        offen = dauer.selbst and bool(dauer.stand.offen) and not dauer.stand.fertig and not dauer.still_erledigt()
         aufgegeben = self.bleibt and e.art == "fertig" and not (dauer.selbst and not offen) and gibt_auf(e.text) and not dauer.frage_erlaubt()
         if not (offen or e.art == "grenze" or aufgegeben or e.art == "fehler" and self.bleibt):
             return False
@@ -205,6 +223,7 @@ class Lang:
     # -- von den Werkzeugen gefragt --------------------------------------------------------------------------------------------------
     def erinnere(self) -> str:
         """Mit dem nächsten Ergebnis an Claude: Es dauert schon länger, und noch steht kein Plan da. Höchstens einmal je Auftrag."""
+        self.d.dauer.takt()
         w = self.d.werkzeuge
         if self._erinnert or self.d.dauer.dran or len(w.getan) < ERINNERE_AB or time.monotonic() - self._seit - w.fremdzeit() < ERINNERE_NACH_S:
             return ""

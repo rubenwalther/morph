@@ -19,6 +19,16 @@ from .verlangt import OHNE_NOTE, an_ki, seite, will
 from .weiche import norm
 
 WIE = "wie"  # statt True: Ohne Taste gesagt, zählt aber wie mit Taste (Dirigent.wie_taste). Wo es die wirkliche Taste braucht, steht "is True"
+
+
+class _Frei(int):
+    """Zählt in jeder Bedingung als "ohne Taste" und bleibt doch erkennbar."""
+
+    def __repr__(self) -> str:
+        return "FREI"
+
+
+FREI = _Frei(0)  # statt False: ohne Namen und ohne Taste gesagt, und er verstand aus der Lage, dass er gemeint ist (gemeint.py). Er trägt das überallhin mit: Karten warten dann immer, und mehr Rechte gibt es so nie. Geprüft wird mit "is FREI"
 # So sagt man, dass er wegen genau dieses Auftrags fragen soll. Dann zeigt er jede Karte wie sonst
 _FRAG_MICH = re.compile(r"\b(?:frage?|fragst)\s+(?:(?:mich|mir|aber|bitte|zuerst|erst|vorher|jedes\s+mal|immer|noch|dann|doch|lieber|bei\s+mir)\s+)*(?:nach\b|vorher|zuerst|erst|bevor|jedes\s+mal|immer|wenn|ob\s+(?:das|es|ich|du|ok))|"
                         r"\bfrage?\s+(?:bei\s+)?mich\b(?!\s+(?:\w+\s+)*(?:ab|aus)\b|\s+(?:was|etwas|nicht|nichts|nie)\b)|\bzeige?\s+(?:(?:mir|es|das|sie|ihn|den|die|bitte|aber|entwurf)\s+)*(?:zuerst|vorher|erst|bevor)\b(?=\s*$|\s+(?:den\s+entwurf|was|wie|es|und|dann|du|bevor)\b)|\b(?:erst|zuerst|vorher)\s+fragen\b|\b(?:lass|will)\s+(?:mich|ich)\s+(?:es\s+|das\s+)?(?:zuerst|vorher|erst)\b|"
@@ -84,8 +94,19 @@ UEBUNGSSEITEN = frozenset({"leetcode", "neetcode", "hackerrank", "codeforces", "
 _WETTKAMPF = re.compile(r"contest|wettkampf|wettbewerb|assessment|interview|prüfung|exam", re.I)
 _LAUFEN = frozenset("run ausführen starten code python java file datei test tests all alle cell zelle current aktuelle ohne without debugging debug".split())
 _ABGEBEN = frozenset("submit einreichen abgeben code solution lösung".split())
-_WILL_LAUFEN = re.compile(r"\b(?:lös\w*|solve|teste?n?|prob\w*|try|run|lauf\w*|führ\w*|ausführen|debug\w*|programmier\w*)\b")
-_WILL_ABGEBEN = re.compile(r"\b(?:lös\w*|solve|submit|einreichen|abgeben|reich\w*|gib\b.*\bab)\b")
+
+
+def _will(vorn: str, hinten: str, mehr: str) -> re.Pattern:
+    """Ein Teilsatz, dessen Tunwort eines von diesen ist. Es zählt der Platz, nicht das Wort: "Test", "Lauf", "run" und "Lösung" stehen auch als Ding da ("Lösch den Test", "Rename the run function"). Als Befehl
+    steht das Tunwort zuvorderst ("Teste das", "Run it") oder, nach "Kannst du" und dergleichen, zuhinterst ("das mal testen", "führ das aus")."""
+    noch = r"(?: (?:bitte|mal|jetzt|gleich|nochmal|please|now|again))*$"
+    return re.compile(rf"^(?:{vorn})\b|^(?:das|den|die|es|ihn|sie|mir|uns|soll|sollst|musst|lass|(?:dies|mein|all|ein)\w*)\b.*\b(?:{hinten}){noch}|\b(?:you|want|need|like|try) to (?:{vorn})\b|(?:{mehr}){noch}")
+
+
+_LOESEN = r"lös(?:e|en|t|st)?|solve"
+_WILL_LAUFEN = _will(rf"{_LOESEN}|test(?:e|en|et)?|prob(?:e|ier\w*)?|try(?! to\b)|run|lauf(?:e|t)?|debugg?(?:e|en)?|programmier(?:e|en|t|st)?",
+                     "lösen|testen|(?:aus)?probieren|ausführen|laufen lassen|debuggen|programmieren", r"^lass\b.*\blaufen|.*\bzum laufen(?: bringen)?|^(?:let|make|have)\b.*\brun|^führ(?:e|en|t)?\b.*\baus")
+_WILL_ABGEBEN = _will(rf"{_LOESEN}|submit", "lösen|einreichen|abgeben", r"^let s submit(?: it| this| that)?|^reich(?:e|en|t)?\b.*\bein|^gib\b.*\bab")
 
 
 def programmiert(f: Fall, regeln: Regeln) -> bool:
@@ -120,6 +141,8 @@ def _senden(f: Fall) -> str:
     if an_ki(f.lage):
         return "an eine KI" if f.e.sendet == "ja" and neue and f.e.wort in _NUR_AB else ""
     if not getattr(f.an, "name", ""):  # Windows nennt niemanden
+        return ""
+    if f.e.wort not in _NUR_AB and not f.gesagt:  # "Schreib Tom: ..." heisst abschicken, nicht veröffentlichen, kündigen oder bewerben
         return ""
     return "diktiert" if f.diktiert == "ganz" or f.gesehen else "verlangt" if f.gesagt and getattr(f.an, "genannt", False) else ""
 

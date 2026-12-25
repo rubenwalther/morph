@@ -192,13 +192,13 @@ def test_falsche_eingaben_tun_nichts(ruf):
     assert e[0]["is_error"] and [t for t in w.haende.taten() if t[0] != "oeffne"] == []
 
 
-def test_stopp_und_maus():
-    for setze in (lambda w: w.stopp.set(), lambda w: setattr(w.haende, "weg", True)):
-        w = bau()
-        setze(w)
-        with pytest.raises(Gestoppt):
-            w.runde([at.ruf("left_click", True, coordinate=[5, 5])])
-        assert w.haende.taten() == []
+def test_nach_einem_stopp_geschieht_nichts_mehr():
+    """Die Maus beendet seit dem 24.12.2026 nichts mehr (test_maus_pause.py)."""
+    w = bau()
+    w.stopp.set()
+    with pytest.raises(Gestoppt):
+        w.runde([at.ruf("left_click", True, coordinate=[5, 5])])
+    assert w.haende.taten() == []
 
 
 def test_gesperrte_fenster_stehen_nicht_in_der_liste():

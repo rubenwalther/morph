@@ -49,8 +49,8 @@ def fuehrwort(text: str, ohne_taste: bool = False) -> str:
     return next((art for art, worte in _WORTE.items() for w in (t, kern) if w in worte and (not ohne_taste or w in OHNE_TASTE)), "")
 
 
-# "Mach du das": Nur so gibt der Nutzer mitten in der Führung das Handeln ab. Halbsatz für Halbsatz, damit "Ich kann das nicht, mach du das" gilt
-# und "Mach du das nicht" nie. Im Zweifel nein: Dann sagt Claude ihm, welcher Satz genügt.
+# "Mach du das": Dann übernimmt das Programm den markierten Schritt sofort. Halbsatz für Halbsatz, damit "Ich kann das nicht, mach du das" gilt
+# und "Mach du das nicht" nie. Im Zweifel nein: Dann versteht Claude, ob er übernehmen soll, in welchen Worten auch immer (Fuehrung.frei).
 _TU = r"(?:machs?|mache|tue?|übernimm|erledige?|klicke?|drücke?|tippe?|schreibe?|fülle?|wähle?|schicke?)"
 _SELBST = re.compile(
     rf"\b{_TU} (?:(?:das|es|den rest|hier|bitte|doch|mal|halt|jetzt|einfach|lieber) ){{0,3}}du\b|\b{_TU}\b.*\b(?:für mich|selbst|selber)\b|^(?:(?:ja|ok|okay|gut|dann|bitte|komm) )*übernimm\b"
@@ -82,8 +82,8 @@ ERGEBNIS = {
     "zurück": "Der Nutzer will einen Schritt zurück. Zeigen Sie, wie er dorthin kommt, und den vorigen Schritt nochmals.",
 }
 SEHEN = " Sehen Sie im neuen Bild nach und zeigen Sie mit `fuehre` die nächste Stelle. Ist das Ziel erreicht: `fuehre` mit fertig: true und einem kurzen Schlusssatz."
-ZEIT = ("Seit vier Minuten ist nichts geschehen, die Führung ist beendet. Nicht nochmals aufrufen. Sagen Sie in einem Satz, dass es hier weitergeht, sobald der Nutzer "
-        "\"Zeig mir, wie es weitergeht\" sagt. In einem langen Auftrag kommt der Rest in `stand` unter wartet.")
+ZEIT = ("Seit vier Minuten ist nichts geschehen, die Führung ist beendet. Nicht nochmals aufrufen. Läuft dort etwas, das dauert (eine Installation, ein Download), nehmen Sie `zuschauen`, tu: warten, danach: true. Sonst "
+        "sagen Sie in einem Satz, dass Sie hier weitermachen, sobald er mag. In einem langen Auftrag kommt der Rest in `stand` unter wartet.")
 SCHLUSS = "Der Nutzer möchte aufhören, die Führung ist beendet. Schliessen Sie mit einem kurzen Satz, ohne weitere Schritte."
 
 
@@ -98,9 +98,9 @@ class Fuehrung:
         self.marken, self.sende, self.mund, self.stopp, self.uhr, self.schlafe = marken, sende, mund, stopp, uhr, schlafe
         self.an = False  # läuft eine Führung? Dann handelt Morph nicht selbst (werkzeuge.py)
         self.nur_zeigen = False  # ab dem ersten Schritt für den ganzen Auftrag, auch nach `fertig`: Nur ein Satz des Nutzers hebt es auf, nie Claude
-        self.gewollt = ""  # was der Satz des Nutzers verlangt (absicht.zeigen_oder_tun): "zeigen", "tun" oder "", dann entscheidet Claude
+        self.frei = False  # der Nutzer sagte eben etwas zu ihm: Bis zum nächsten Schritt entscheidet Claude, ob er übernehmen soll
+        self.gewollt = ""  # was der Satz des Nutzers verlangt (absicht.wechsel): "zeigen", "tun" oder "", dann entscheidet Claude
         self.uebergibt: dict | None = None  # "Mach du das" mitten im Zeigen: der Schritt, bei dem Morph übernimmt (uebernimm)
-        self.zuletzt = ""  # was er zuletzt zeigte, auch nach dem Auftrag: "Nein, mach du das" meint dann das
         self.wartet = False  # wartet er gerade auf den Nutzer? Dann ruht die Figur, statt zu rechnen
         self.marke = ""
         self._schritt, self._gezeigt = {"satz": "", "form": None, "warte": "klick"}, False
@@ -114,8 +114,7 @@ class Fuehrung:
         von Anfang an nichts, nicht erst ab dem ersten `fuehre`."""
         self.ende()
         self._leeren()
-        self.uebergibt = None
-        self.zuletzt = self.zuletzt if weiter or self.gewollt == "tun" else ""
+        self.uebergibt, self.frei = None, False
         self.nur_zeigen = self.nur_zeigen and weiter or self.gewollt == "zeigen"
 
     def text(self) -> str:
@@ -123,7 +122,7 @@ class Fuehrung:
         if self.gewollt == "zeigen":
             return "Zeigen oder tun: Er will es selbst tun. Nur zeigen, mit `fuehre`, vom jetzigen Bildschirm aus Schritt für Schritt; Klicken, Tippen und Öffnen sperrt das Programm in diesem Auftrag."
         if self.gewollt == "tun":
-            return "Zeigen oder tun: Er will, dass Sie es tun, nicht zeigen." + (f" Zuletzt hatten Sie ihm gezeigt: «{self.zuletzt}» Meint er das, machen Sie genau dort weiter." if self.zuletzt else "")
+            return "Zeigen oder tun: Er will, dass Sie es tun, nicht zeigen. Meint er, was Sie ihm eben zeigten, machen Sie genau dort weiter."
         return ""
 
     def wechsle(self, wie: str, text: str) -> None:
@@ -156,8 +155,8 @@ class Fuehrung:
     def schritt(self, satz: str, form: dict | None, warte: str = "klick", titel: str = "") -> str:
         """Zeigt, spricht, wartet. Gibt, was Claude wissen muss. form: die Stelle in echten Pixeln, None ohne Marke."""
         self.an = self.nur_zeigen = True
+        self.frei = False
         self._schritt, self._gezeigt = {"satz": satz.strip()[:300], "form": form, "warte": warte}, False
-        self.zuletzt = self._schritt["satz"] or self.zuletzt
         if (gesagt := self._gesagt()) is not None:  # während Claude überlegte, hat der Nutzer etwas gefragt: Das geht vor
             return self._antwort(*gesagt)
         welt = self.marken.welt
@@ -275,8 +274,18 @@ class Fuehrung:
         self.uebergibt = None  # der letzte Schritt ist getan, da gibt es nichts mehr zu klicken
         return text
 
+    def uebernimmt(self) -> str:
+        """Claude hat den letzten Satz so verstanden, dass er es selbst tun soll, und handelt: Die Führung ist zu Ende. Nicht "", wenn der Nutzer inzwischen noch etwas sagte: Das geht vor."""
+        if (gesagt := self._gesagt()) is not None:
+            text, self.uebergibt = self._antwort(*gesagt), None
+            return text
+        self.nur_zeigen, self.frei, self.gewollt = False, False, "tun"
+        self.ende()
+        return ""
+
     def _antwort(self, wort: str, text: str) -> str:
         if wort == "schluss":
+            self.frei = False
             self.ende()
             return SCHLUSS
         if wort != "frage":
@@ -288,8 +297,9 @@ class Fuehrung:
             self.ende()
             return (f"Der Nutzer sagt: \"{self.uebergibt['text']}\". Er will, dass Sie ab hier alles selbst tun. Die Führung ist zu Ende, kein `fuehre` mehr. Beginnen Sie genau bei dem Schritt, "
                     f"den Sie eben zeigten (\"{self._schritt['satz']}\"), nicht von vorn.")
-        return (f"Der Nutzer sagt: \"{text.strip()[:400]}\". Antworten Sie darauf im satz des nächsten `fuehre` (dieselbe Stelle oder eine bessere). Selbst handeln Sie erst, "
-                "wenn er das ausdrücklich sagt, etwa \"Mach du das\".")
+        self.frei = True
+        return (f"Der Nutzer sagt: \"{text.strip()[:400]}\". Will er, dass Sie es tun, in welchen Worten auch immer, tun Sie es ab diesem Schritt. Sonst antworten Sie darauf im satz des nächsten `fuehre` "
+                "(dieselbe Stelle oder eine bessere) und klicken nichts.")
 
     def _sprich(self, satz: str) -> None:
         if satz:
@@ -306,7 +316,7 @@ class Fuehrung:
     def fertig(self) -> None:
         """Geschafft: Aus der Marke wird ein kleiner Haken, dann ist alles weg."""
         self.sende({"art": "haken", "id": self.marke})
-        self.marke, self.an = "", False
+        self.marke, self.an, self.frei = "", False, False
         self.marken.vergiss_fluechtige()
         self._leeren()
 

@@ -1,4 +1,5 @@
 """Hören: Sprechtaste halten oder "Morph, ..." sagen. Die Erkennung läuft auf dem PC, nichts geht dafür ins Netz.
+Bei "Hör frei zu" ([ohr] modus = "frei") gehen erkannte Sätze ohne seinen Namen, bei denen offen ist, ob sie ihm gelten, danach als kurze Frage an Claude (gemeint.py).
 NOCH NIE UNTER WINDOWS GELAUFEN."""
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ KOPF_TAKT_S = 0.25  # so oft höchstens (rund so lange braucht die Grafikkarte f
 KOPF_BIS_S = 1.5  # beginnt ein Satz mit seinem Namen, steht er bis dahin da
 KOPF_LAUT = 6  # so viele laute Blöcke hat sein Name mindestens (0.18 s), ein Klick oder Husten kaum
 KOPF_LUECKE_S = 0.9  # danach nie in einer Lücke: Wird daraus das Satzende, wartete es sonst darauf
+MEHR_S = 0.3  # so lange nach einem Teilstück kommt das nächste, wenn das Hauptprogramm es braucht
 TEIL_AB_S = 0.5  # kürzere Aufnahmen (Husten, Klick) schreibt er nicht mit
 REDET_BLOECKE = 3  # so viele laute Blöcke (je 30 ms) sind ein Wort und kein Mausklick
 # Was nach Sprache klang und doch kein Satz wird, steht mit Grund im Protokoll ("ueberhoert"), nie mit Inhalt
@@ -46,6 +48,7 @@ WORT_BLOECKE, WORT_LUECKE = 4, 2  # so viele laute Blöcke, höchstens so viele 
 UEBERHOERT_JE, UEBERHOERT_S = 3, 600.0  # so viele Zeilen je Grund und Zeit, der Rest wird nur gezählt: Ein lautes Zimmer füllt das Protokoll sonst
 LEISE_BLOECKE = 10  # so lange (0.3 s) klar über dem Grundrauschen, aber unter der Schwelle: vielleicht sprach jemand zu leise
 STOPP_S = 2.5  # ein gerufenes "Stopp" ist samt der Stille danach nie länger
+LANGSAM_S, LANG_S = 1.0, 20.0  # dauert eine Erkennung länger, steht im Protokoll, welche und warum; ab so viel Ton liegt es an der Länge
 SPAET_S = 1.5  # so lange blieb eine fertige Aufnahme liegen, bevor der Erkenner sie nahm: Das steht auch im Protokoll
 ENDE_S = 0.8  # ohne Taste: so lange still, dann ist der Satz zu Ende (wie bisher)
 ENDE_KURZ_S = 0.45  # ... schon nach so viel, wenn das Mitgeschriebene alles umfasst und wie ein fertiger Satz klingt
@@ -121,6 +124,14 @@ def modell_da(modell: str) -> bool:
         return True
     basis = os.environ.get("HF_HUB_CACHE") or os.path.join(os.environ.get("HF_HOME") or str(Path.home() / ".cache" / "huggingface"), "hub")
     return any((Path(basis) / ("models--" + repo.replace("/", "--"))).glob("snapshots/*/model.bin"))
+
+
+def laedt_nicht(e: BaseException) -> str:
+    """Warum die Spracherkennung schon beim Laden scheitert: "paket" (es fehlt), "laufzeit" (es ist da, aber Windows kann eine Datei darin oder dahinter nicht laden) oder "" (etwas anderes,
+    etwa der Download). ctranslate2 lädt seine Dateien selbst: Dann ist es kein ImportError, sondern ein Fehler von Windows mit der Nummer 126, 127 oder 1114."""
+    if isinstance(e, ModuleNotFoundError):
+        return "paket"
+    return "laufzeit" if isinstance(e, ImportError) or isinstance(e, OSError) and (getattr(e, "winerror", None) in (126, 127, 1114) or "or one of its dependencies" in str(e)) else ""
 
 
 def _vor_download(modell: str, melde) -> None:
@@ -210,16 +221,30 @@ def erkennungssprache(k: dict) -> str:
     return sprache({"ohr": k})
 
 
+_LIEF = threading.local()  # was die Erkennung in diesem Faden zuletzt brauchte: laeufe, s, warm, laden (Ohr._erledige)
+
+
+def _hoere(modell, ton, **mehr) -> list:
+    """Ein Lauf von Whisper, bis zum letzten Teil, und was er kostete."""
+    _LIEF.laeufe, uhr = getattr(_LIEF, "laeufe", 0) + 1, getattr(_LIEF, "uhr", time.monotonic)
+    start = uhr()
+    try:
+        teile = list(modell.transcribe(ton, beam_size=1, condition_on_previous_text=False, **mehr)[0])  # gerechnet wird erst hier
+        _LIEF.warm = max(getattr(_LIEF, "warm", 0.0), *(getattr(t, "temperature", None) or 0.0 for t in teile), 0.0)
+        return teile
+    finally:
+        _LIEF.s = getattr(_LIEF, "s", 0.0) + uhr() - start
+
+
 def verschriftlichen(modell, ton, sprache: str, woerter: str, **mehr) -> str:
-    teile, _ = modell.transcribe(ton, language=sprache, beam_size=1, vad_filter=True, initial_prompt=woerter,
-                                 condition_on_previous_text=False, no_speech_threshold=0.5, **mehr)
+    teile = _hoere(modell, ton, language=sprache, vad_filter=True, initial_prompt=woerter, no_speech_threshold=0.5, **mehr)
     return " ".join(t.text.strip() for t in teile if t.no_speech_prob < 0.7).strip()
 
 
 def nur_stopp(modell, ton, sprache: str, woerter: str, weckwoerter=("morph",)) -> str:
     """Nochmals ohne den Sprachfilter, der ein einzelnes kurzes Wort für Lärm halten kann. Aus Lärm wird so aber leicht ein erfundener Satz: Darum zählt hier nur, was ihn anhält."""
     from .weiche import ohne_weckwort, stopp_gemeint
-    teile, _ = modell.transcribe(ton, language=sprache, beam_size=1, vad_filter=False, initial_prompt=woerter, condition_on_previous_text=False, no_speech_threshold=None, temperature=0.0)
+    teile = _hoere(modell, ton, language=sprache, vad_filter=False, initial_prompt=woerter, no_speech_threshold=None, temperature=0.0)
     text = " ".join(t.text.strip() for t in teile).strip()
     rest = ohne_weckwort(text, weckwoerter)
     return text if len(text.split()) <= 5 and stopp_gemeint(text if rest is None else rest) else ""
@@ -566,14 +591,23 @@ class Ohr:
             a["kopf"] = a["kopf_laeuft"] = a["n"] <= KOPF_BIS_S * RATE
             if a["kopf"]:
                 self._weck_bestellen(stueck, False, kopf=True)
-        if a["still"] >= PAUSE_S and a["sprache_n"] > a["job_n"]:  # Pause nach neuer Sprache: vielleicht ist der Satz fertig
+        if a["still"] >= PAUSE_S and (a["sprache_n"] > a["job_n"] or a["sprache_n"] == a["job_n"] and not a["job_pause"]):  # Pause nach neuer Sprache: vielleicht ist der Satz fertig
             self._teil_bestellen(stueck, True, eigen)
             try:
                 self.pause(a["taste"], eigen, a["nr"])
             except Exception as e:  # nie das Ohr aufhalten
                 self.fehler(e)
+        elif a.get("mehr_n") is not None and a["n"] >= a["mehr_n"] and a["still"] == 0.0:  # "Öffne Spotify und ...": Das Hauptprogramm will es ein zweites Mal hören (frueh.py). Nie in einer Lücke, wie oben
+            a["mehr_n"] = None
+            self._teil_bestellen(stueck, False, eigen)
         elif not a["frueh"] and a["job_n"] < 0 and (a["n"] >= FRUEH_S * RATE or a["n"] >= VORAUS_S * RATE and self._lohnt_frueh(a, eigen)):
             self._teil_bestellen(stueck, False, eigen)
+
+    def nochmals(self, nr) -> None:
+        """Vom Hauptprogramm, aus dem Erkenner-Faden: Aus dieser Aufnahme bald noch ein Teilstück, ohne auf eine Pause zu warten."""
+        a = self._a
+        if a is not None and a["nr"] == nr:
+            a["mehr_n"] = a["n"] + MEHR_S * RATE
 
     def _weck_bestellen(self, stueck: list, hall: bool, kopf: bool = False) -> None:
         import numpy as np
@@ -744,13 +778,33 @@ class Ohr:
         while True:
             art, job = self._naechster()
             try:
-                {"ende": self._ende_erkennen, "teil": self._teil_erkennen, "weck": self._weck_erkennen}[art](job)
+                self._erledige(art, job)
             except Exception as e:  # der Faden darf nie sterben
                 from .texte import T
                 print(T("kon.erkennung_fehler", fehler=e))
             finally:
                 if art == "ende":  # erst jetzt: Der Satz liegt schon in `saetze`
                     self._zaehle(job, -1)
+
+    _davor = ("", 0.0, 0.0)  # was der Faden zuletzt erkannte: (Art, von, bis)
+    _schon_erkannt = False
+
+    def _erledige(self, art: str, job: dict) -> None:
+        """Eines davon erkennen. Dauert es über eine Sekunde, steht im Protokoll, was es war und woran es lag, so weit sich das messen lässt: Alles andere wartet so lange, auch ein "Stopp"."""
+        _LIEF.laeufe, _LIEF.s, _LIEF.warm, _LIEF.laden, _LIEF.uhr = 0, 0.0, 0.0, None, self._uhr
+        start, cpu, war_cpu = self._uhr(), time.thread_time(), self.auf_cpu
+        try:
+            {"ende": self._ende_erkennen, "teil": self._teil_erkennen, "weck": self._weck_erkennen}[art](job)
+        finally:
+            bis, name, pause = self._uhr(), {"ende": "Ende", "teil": "Teil", "weck": "Name"}[art], start - self._davor[2]
+            dauer, cpu, erste = bis - start, time.thread_time() - cpu, not self._schon_erkannt
+            self._davor, self._schon_erkannt = (name, start, bis), self._schon_erkannt or _LIEF.laeufe > 0
+            if dauer > LANGSAM_S:
+                ton_s = len(job["ton"]) / RATE
+                warum = "hauptprogramm" if _LIEF.s + (_LIEF.laden or 0.0) < dauer / 2 else "karte_voll" if _LIEF.laden is not None else "erste" if erste else "prozessor" if war_cpu else \
+                    "wiederholt" if _LIEF.laeufe > 1 or _LIEF.warm > 0 else "langer_ton" if ton_s >= LANG_S else "rechnet" if cpu > dauer / 2 else "wartet"  # wartet: Der Faden selbst rechnete kaum, die Zeit ging an die Grafikkarte oder an andere
+                self._schreibe("erkennung_langsam", art=name, warum=warum, dauer_s=round(dauer, 2), davon_hoeren_s=round(_LIEF.s, 2), ton_s=round(ton_s, 2), laeufe=_LIEF.laeufe, cpu_s=round(cpu, 2), **({} if erste else {"pause_s": round(pause, 1)}),
+                              **({} if _LIEF.laden is None else {"davon_laden_s": round(_LIEF.laden, 2)}))  # laden: Die Karte war voll, und das Modell für den Prozessor musste erst her
 
     def hallt(self) -> bool:
         """Klingt gerade die eigene Stimme, oder hallt sie noch nach?"""
@@ -787,7 +841,9 @@ class Ohr:
         except Exception as e:
             if self.auf_cpu or not speicher_voll(e):
                 raise
+            start = (uhr := getattr(_LIEF, "uhr", time.monotonic))()
             neu = self.karte_voll()
+            _LIEF.laden = uhr() - start  # auch vergeblich: Beides kommt von der vollen Karte und nicht vom Hauptprogramm
             if neu is None:
                 raise
             self.erkenner, self.auf_cpu, self.mitschreiben = neu, True, False  # mitschreiben ist auf dem Prozessor zu langsam
@@ -842,7 +898,8 @@ class Ohr:
             self.erkennt_taste.set()
         start, wie, grund = time.monotonic(), "ganz", "kein Wort erkannt"
         if (um := job.get("um")) is not None and (self._uhr() - um > SPAET_S or um - job["satzende"] > ENDE_S + SPAET_S):  # am 23.12. um 12:04 kam ein Ja fast 3 s zu spät an, und niemand wusste, warum
-            self._schreibe("erkennung_spaet", wartete_s=round(self._uhr() - um, 2), aufnahme_s=round(um - job["satzende"], 2), stau_s=round(self._ton.qsize() * 0.03, 2))
+            self._schreibe("erkennung_spaet", wartete_s=round(self._uhr() - um, 2), aufnahme_s=round(um - job["satzende"], 2), stau_s=round(self._ton.qsize() * 0.03, 2),
+                           **({"davor": self._davor[0], "davor_s": round(self._davor[2] - self._davor[1], 2)} if self._davor[0] and self._davor[2] > um else {}))  # womit der Faden da noch beschäftigt war
         try:
             f = self._teil_fertig
             if job["uebernehmen_n"] is not None and f is not None and f["nr"] == job["nr"] and f["n"] == job["uebernehmen_n"] \

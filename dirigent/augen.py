@@ -4,9 +4,11 @@ from __future__ import annotations
 import contextlib
 import io
 import time
+from types import SimpleNamespace
 
 from .koordinaten import BILD_TOKENS, Abbild, resized_size
 from .pfoertner import IMMER_GESPERRT, gesperrt
+from .videomodus import KeinErsatz
 
 FOTO_LINIE = (63, 227, 204)  # Farbe der Linie um den Grund bei einem Foto seiner Zeichnungen (web/buehne.css .fotolinie)
 GRUND_S = 0.6  # so lange wartet er höchstens, bis dieser Grund auf dem Foto zu sehen ist
@@ -59,10 +61,41 @@ def stichprobe(bgra):
     return np.frombuffer(bgra, np.uint8)[::397].astype(np.int16)
 
 
+VERDECKT = -999  # in einer Stichprobe: Hier stand im Videomodus die Bühne, das zählt nicht
+
+
+def ohne_buehne(probe, decke, groesse, ecke):
+    """Dieselbe Stichprobe (stichprobe, Schritt 397), wo die Bühne nicht steht; decke None: Sie ist gar nicht auf dem Bild."""
+    if decke is not None:
+        import numpy as np
+        try:
+            probe[decke.nur_maske((groesse[1], groesse[0]), ecke).reshape(-1)[np.arange(0, groesse[0] * groesse[1] * 4, 397) // 4]] = VERDECKT
+        except KeinErsatz:  # sie antwortet mittendrin nicht mehr: Dann gilt dieser Blick nie als gleich
+            probe[:] = VERDECKT
+    return probe
+
+
+def gleich(a, b) -> bool:
+    """Sind zwei Stichproben dasselbe Bild? Verdecktes zählt nicht; ist fast alles verdeckt, weiss es niemand."""
+    import numpy as np
+    if len(a) != len(b):
+        return False
+    zaehlt = (a != VERDECKT) & (b != VERDECKT)
+    return zaehlt.mean() > 0.5 and bool((np.abs(a - b)[zaehlt] > 12).mean() < 0.002)
+
+
 def fensterlage(fenster) -> tuple:
     """Alle Fenster samt Titel, Lage und Reihenfolge: Ändert sich davon etwas, ist ein vorab gemachtes Bild veraltet (auch
     seine Schwärzung)."""
     return tuple((getattr(f, "hwnd", 0), f.prozess, f.titel, f.links, f.oben, f.rechts, f.unten, f.klein) for f in fenster)
+
+
+def _schwarz_anteil(stueck) -> dict:
+    """Wie viel davon ganz schwarz ist und auf welcher Seite, für das Protokoll. Ein Video oder ein Fenster, das sich nicht aufnehmen lässt, gibt Windows schwarz zurück: Dann ist die Lupe zur Hälfte schwarz, und niemand wüsste, warum."""
+    import numpy as np
+    leer = np.asarray(stueck.convert("RGB")).max(axis=2) == 0
+    b = max(leer.shape[1] // 2, 1)
+    return {"ganz": round(float(leer.mean()), 2), "links": round(float(leer[:, :b].mean()), 2), "rechts": round(float(leer[:, b:].mean()), 2) if leer.shape[1] > 1 else 0.0}
 
 
 class Augen:
@@ -85,6 +118,28 @@ class Augen:
         # [augen] bildschirm: "maus" (wie bisher), "haupt", "links", "rechts" oder eine
         # Nummer; das Hauptprogramm setzt hier, was gerade gilt. Aufgelöst wird bei jedem Auftrag neu, über die Lage der Monitore.
         self.wahl = lambda: "maus"
+
+    # -- Das Rohbild ---------------------------------------------------------------------------------------------------------
+    def _roh(self, s, flaeche: dict, wofuer: str, fenster=None):
+        """Dieses Stück Bildschirm, nie mit der Bühne darauf: Gewöhnlich ist sie von Aufnahmen ausgenommen. Im Videomodus steht sie da; dann ersetzt eine Decke (darunter.py) die Stellen aus dem
+        Fenster darunter, und geht das nicht, blendet sie sich wie bisher kurz aus. Beim Zuschauen nicht: Dort entfällt dieser eine Blick. fenster: die Liste, wenn sie schon da ist."""
+        try:
+            with self.vorhang(wofuer) as decke:
+                roh = s.grab(flaeche)
+                if decke is None:
+                    return roh
+                liste = self._ohne_eigene(self.hole_fenster() if fenster is None else fenster())
+                return SimpleNamespace(size=roh.size, bgra=decke.raeume(roh.bgra, roh.size, (flaeche["left"], flaeche["top"]), liste, lambda f: gesperrt(f.prozess, f.titel, self.regeln)))
+        except KeinErsatz:
+            if wofuer == "schaut":
+                raise
+        with self.vorhang(wofuer, blinzeln=True):
+            return s.grab(flaeche)
+
+    def _ohne_eigene(self, fenster) -> list:
+        """Ein bildschirmgrosses, durchsichtiges Fenster von TextInputHost wird nicht geschwärzt (_ohne_dauerhost): Dann verdeckt es auch hier nichts."""
+        gross = {f.hwnd for f in fenster if getattr(f, "hwnd", None) in self._host_seit}
+        return [f for f in fenster if getattr(f, "hwnd", None) not in gross]
 
     # -- Verlauf der Zwischenablage (Win+V, TextInputHost.exe) ----------------------------------------------------------------
     def _host_am_anfang(self, fenster) -> None:
@@ -178,17 +233,22 @@ class Augen:
         die Fenster während des Fotos, ist das Merkmal None: Dann gilt das Bild nie als unverändert."""
         from PIL import Image
         vorher = self.hole_fenster()
-        with self._mss.mss() as s, self.vorhang(wofuer):
-            roh = s.grab({"left": abbild.links, "top": abbild.oben, "width": abbild.breite, "height": abbild.hoehe})
+        danach: list = []
+
+        def jetzt():
+            danach.append(self.hole_fenster())
+            return danach[-1]
+        with self._mss.mss() as s:
+            roh = self._roh(s, {"left": abbild.links, "top": abbild.oben, "width": abbild.breite, "height": abbild.hoehe}, wofuer, jetzt)
         nachher = self.hole_fenster()
-        schwarz = self._schwarz(abbild, vorher, nachher)
-        lage = fensterlage(nachher)
+        schwarz = self._schwarz(abbild, vorher, *danach, nachher)
+        lage, self._fenster_zuletzt = fensterlage(nachher), nachher
         merkmal = (stichprobe(roh.bgra), lage) if fensterlage(vorher) == lage else None
         return Image.frombytes("RGB", roh.size, roh.bgra, "raw", "BGRX"), schwarz, merkmal
 
-    def _schwarz(self, abbild: Abbild, vorher, nachher) -> list[tuple[int, int, int, int]]:
+    def _schwarz(self, abbild: Abbild, *listen) -> list[tuple[int, int, int, int]]:
         """Vorher und nachher: Ein Fenster, das dazwischen auf- oder zugeht, ist sicher dabei."""
-        return [r for liste in (vorher, nachher) for r in schwarze_flaechen(self._ohne_dauerhost(liste, abbild), abbild, self.regeln)]
+        return [r for liste in listen for r in schwarze_flaechen(self._ohne_dauerhost(liste, abbild), abbild, self.regeln)]
 
     @staticmethod
     def _jpeg(bild) -> bytes:
@@ -217,7 +277,37 @@ class Augen:
         for r in schwarz:
             stift.rectangle(r, fill="black")
         self._sag_helligkeit(foto, a, Image)
+        self._merke_blick(foto, a, schwarz)
         return self._jpeg(foto), a, merkmal
+
+    blick = None  # tafelwahl.Blick: was vom letzten Foto bleibt, damit eine Tafel nichts Wichtiges zudeckt
+
+    def _merke_blick(self, foto, a: Abbild, schwarz) -> None:
+        """Welche Fenster lagen dort, und wo steht etwas? Aus dem schon geschwärzten Foto, nie das Bild selbst."""
+        try:
+            self.blick = self._blick_von(foto, a, schwarz)
+        except Exception:  # nur für den Platz der Tafel
+            self.blick = None
+
+    def _blick_von(self, foto, a: Abbild, schwarz):
+        from .tafelwahl import Blick, fuelle
+        klein = foto if foto.size == (a.bild_breite, a.bild_hoehe) else foto.reduce(max(foto.width // a.bild_breite, 1)).resize((a.bild_breite, a.bild_hoehe))
+        return Blick(a, self._ohne_eigene(self._fenster_zuletzt), fuelle(klein), schwarz)
+
+    def sieh_nach(self, a: Abbild):
+        """Was steht dort gerade wo (tafelwahl.Blick)? Nur für den Ruheplatz der Figur: Das Bild bekommt niemand, Gesperrtes ist schwarz, und im Videomodus blinzelt dafür nichts. None: Es geht gerade nicht."""
+        from PIL import ImageDraw
+        try:
+            foto, schwarz, _ = self._foto(a, "schaut")
+            stift = ImageDraw.Draw(foto)
+            for x0, y0, x1, y1 in schwarz:
+                (l, o), (r, u) = a.zum_schirm(x0, y0), a.zum_schirm(x1, y1)
+                stift.rectangle((l - a.links - 3, o - a.oben - 3, r - a.links + 3, u - a.oben + 3), fill="black")
+            return self._blick_von(foto, a, schwarz)
+        except Exception:  # noqa: BLE001  der Bildschirm ist gesperrt, oder er ging eben weg
+            return None
+
+    _fenster_zuletzt: list = []  # vom letzten Foto
 
     hell = None  # vom Hauptprogramm: (Abbild, Werte), nach jedem Foto
 
@@ -233,16 +323,13 @@ class Augen:
     def unveraendert(self, nummer: int, abbild: Abbild, merkmal) -> bool:
         """Sieht der Bildschirm noch so aus wie beim vorab gemachten Bild? Gleiche Grösse, gleiche Fensterlage (Fenster,
         Titel, Lage, Reihenfolge, auch titellose) und dieselbe Stichprobe der Pixel wie bei ruhe(). Sonst neu fotografieren."""
-        import numpy as np
         if merkmal is None or Abbild.von(*self.schirm(nummer), max_tokens=self.bild_tokens) != abbild:
             return False
         probe, lage = merkmal
-        with self._mss.mss() as s, self.vorhang("vergleich"):
+        with self._mss.mss() as s, self._zum_vergleichen("vergleich") as decke:
             roh = s.grab({"left": abbild.links, "top": abbild.oben, "width": abbild.breite, "height": abbild.hoehe})
-        if fensterlage(self.hole_fenster()) != lage:
-            return False
-        jetzt = stichprobe(roh.bgra)
-        return len(jetzt) == len(probe) and bool((np.abs(jetzt - probe) > 12).mean() < 0.002)
+            jetzt = ohne_buehne(stichprobe(roh.bgra), decke, roh.size, (abbild.links, abbild.oben))
+        return fensterlage(self.hole_fenster()) == lage and gleich(jetzt, probe)
 
     def _nah(self, a: Abbild):
         """Der Bildschirm in voller Auflösung, Gesperrtes schwarz."""
@@ -252,6 +339,7 @@ class Augen:
         for x0, y0, x1, y1 in schwarz:
             (l, o), (r, u) = a.zum_schirm(x0, y0), a.zum_schirm(x1, y1)
             stift.rectangle((l - a.links - 3, o - a.oben - 3, r - a.links + 3, u - a.oben + 3), fill="black")
+        self._merke_blick(foto, a, schwarz)  # eben gerollt (zeigen.py): Der Text steht jetzt anderswo
         return foto
 
     def lupe(self, a: Abbild, kaesten: list[tuple[str, tuple[int, int, int, int]]]) -> bytes:
@@ -286,13 +374,50 @@ class Augen:
             return self._gross(stueck)
         return self._jpeg(stueck if ziel == stueck.size else stueck.resize(ziel, Image.LANCZOS))
 
+    def vergroessert(self, a: Abbild, kasten: tuple[int, int, int, int], mal: float) -> str:
+        """Dieses Stück Bildschirm (echte Pixel), so viel mal grösser, für die Lupe auf der Bühne (zeigen.py). Gesperrtes ist schwarz. Es geht nur dorthin, nie zu Claude und nie auf die Platte."""
+        import base64
+        from PIL import Image
+        l, o, r, u = kasten
+        stueck = self._nah(a).crop((l - a.links, o - a.oben, r - a.links, u - a.oben))
+        self.lupe_schwarz = _schwarz_anteil(stueck)
+        puffer = io.BytesIO()
+        stueck.resize((max(round(stueck.width * mal), 1), max(round(stueck.height * mal), 1)), Image.LANCZOS).save(puffer, "JPEG", quality=92)
+        return "data:image/jpeg;base64," + base64.b64encode(puffer.getvalue()).decode()
+
+    def schau(self, kasten):
+        """Für zuschauen.py: dieses Stück Bildschirm (echte Pixel) als [Zeile, Spalte, RGB]. Gesperrtes ist schwarz, bevor es jemand bekommt; nichts davon kommt auf die Platte.
+        OSError, wenn es gerade nicht geht: Dann entfällt dieser eine Blick, und im Videomodus blinzelt deswegen nie jemand."""
+        import numpy as np
+        l, o, r, u = (int(v) for v in kasten)
+        a, vorher, danach = Abbild(l, o, max(r - l, 1), max(u - o, 1), max(r - l, 1), max(u - o, 1)), self.hole_fenster(), []
+
+        def jetzt():
+            danach.append(self.hole_fenster())
+            return danach[-1]
+        with self._mss.mss() as s:
+            roh = self._roh(s, {"left": l, "top": o, "width": a.breite, "height": a.hoehe}, "schaut", jetzt)
+        feld = np.frombuffer(roh.bgra, np.uint8).reshape(roh.size[1], roh.size[0], 4)[:, :, 2::-1].copy()
+        for x0, y0, x1, y1 in self._schwarz(a, vorher, *danach, self.hole_fenster()):
+            feld[y0:y1, x0:x1] = 0
+        return feld
+
+    @staticmethod
+    def als_url(feld) -> str:
+        """Was schau gab, als Bild für die Bühne (lesestab.py). Es geht nur dorthin, nie zu Claude und nie auf die Platte."""
+        import base64
+        from PIL import Image
+        puffer = io.BytesIO()
+        Image.fromarray(feld).save(puffer, "JPEG", quality=92, subsampling=0)  # ohne Farbverdünnung: Kleine Schrift bliebe sonst nicht scharf
+        return "data:image/jpeg;base64," + base64.b64encode(puffer.getvalue()).decode()
+
     def zeilen(self, a: Abbild, bereich) -> list[bytes]:
         """Je Pixelzeile ein paar Bytes aus der Mitte des Bereichs: Daran sieht dokument.verschiebung, wie weit gerollt wurde. Es verlässt den PC nie."""
         import numpy as np
         (l, o), (r, u) = a.zum_schirm(*bereich[:2]), a.zum_schirm(*bereich[2:])
         b = max(r - l, 8)
-        with self._mss.mss() as s, self.vorhang("vergleich"):
-            roh = s.grab({"left": l + b * 3 // 8, "top": o, "width": max(b * 3 // 8, 1), "height": max(u - o, 1)})
+        with self._mss.mss() as s:
+            roh = self._roh(s, {"left": l + b * 3 // 8, "top": o, "width": max(b * 3 // 8, 1), "height": max(u - o, 1)}, "vergleich")
         return [z.tobytes() for z in np.frombuffer(roh.bgra, np.uint8).reshape(roh.size[1], -1)[:, 1::12]]
 
     def _gross(self, stueck) -> bytes:
@@ -347,8 +472,8 @@ class Augen:
         """Was um diesen Punkt gerade zu sehen ist, roh, nur für dieselbe_stelle: Es verlässt den PC nie, und niemand schaut es an. None: Es ging nicht."""
         import numpy as np
         try:
-            with self._mss.mss() as s, self.vorhang("stelle"):
-                return np.frombuffer(s.grab({"left": x - rand, "top": y - rand, "width": 2 * rand, "height": 2 * rand}).bgra, np.uint8).astype(np.int16)
+            with self._mss.mss() as s:
+                return np.frombuffer(self._roh(s, {"left": x - rand, "top": y - rand, "width": 2 * rand, "height": 2 * rand}, "stelle").bgra, np.uint8).astype(np.int16)
         except Exception:  # am Rand des Bildschirms, Bildschirm gesperrt
             return None
 
@@ -358,6 +483,20 @@ class Augen:
         import numpy as np
         return vorher is not None and jetzt is not None and len(vorher) == len(jetzt) > 0 and float((np.abs(jetzt - vorher) > 24).mean()) < 0.04
 
+    @contextlib.contextmanager
+    def _zum_vergleichen(self, wofuer: str = "ruhe"):
+        """Der Vorhang für Blicke, die nur verglichen werden: Was die Bühne im Videomodus verdeckt, zählt nicht. Sagt sie nicht, wo sie malt, blendet sie sich so lange aus."""
+        vorhang = self.vorhang(wofuer)
+        try:
+            decke = vorhang.__enter__()
+        except KeinErsatz:
+            vorhang = self.vorhang(wofuer, blinzeln=True)
+            decke = vorhang.__enter__()
+        try:
+            yield decke
+        finally:
+            vorhang.__exit__(None, None, None)
+
     def ruhe(self, hoechstens: float = 0.6) -> bool:
         """Wartet, bis sich auf dem Bildschirm nichts mehr bewegt: zwei gleiche Blicke nacheinander, höchstens 0.6 Sekunden
         (früher drei Blicke und bis 1.5 s). Läuft ein Video, endet es an der Grenze. True, wenn es ruhig wurde (warte_bis)."""
@@ -365,10 +504,11 @@ class Augen:
         l, o, b, h = self.schirm()
         ende, vorher = time.monotonic() + hoechstens, None
         time.sleep(0.05)
-        with self._mss.mss() as s, self.vorhang("ruhe"):  # im Videomodus einmal für die ganze Schleife, nicht je Blick
+        with self._mss.mss() as s, self._zum_vergleichen() as decke:  # im Videomodus einmal für die ganze Schleife, nicht je Blick
             while time.monotonic() < ende:
-                jetzt = np.frombuffer(s.grab({"left": l, "top": o, "width": b, "height": h}).bgra, np.uint8)[::397].astype(np.int16)
-                if vorher is not None and len(vorher) == len(jetzt) and (np.abs(jetzt - vorher) > 12).mean() < 0.002:
+                roh = s.grab({"left": l, "top": o, "width": b, "height": h})
+                jetzt = ohne_buehne(np.frombuffer(roh.bgra, np.uint8)[::397].astype(np.int16), decke, roh.size, (l, o))
+                if vorher is not None and gleich(jetzt, vorher):
                     return True
                 vorher = jetzt
                 time.sleep(0.06)

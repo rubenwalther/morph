@@ -1,7 +1,18 @@
 /* Morph als Flüssigkeit (morph.js, figuren.js): Dann ruht der gezeichnete Tropfen samt Zubehör ganz, der flüssige Körper macht alles selbst. Nur die zwei
    Schilder (Runde im Persistent-Modus, verbundener Chat) gehören nicht zum Körper: Sie bleiben, und zwar vor ihm */
-#figur.fluessig>:not(dirigent-morph,#anlauf,#chatzeichen){display:none!important}
-#figur.fluessig>:is(#anlauf,#chatzeichen){z-index:1}
+#figur.fluessig>:not(dirigent-morph,dirigent-aurora,#anlauf,#chatzeichen,#merkt){display:none!important}
+#figur.fluessig>:is(#anlauf,#chatzeichen,#merkt){z-index:1}
 #figur.fluessig>#stand{display:block!important;z-index:1}  /* auch die Zeile darunter, was er gerade macht */
-#figur dirigent-morph{position:absolute;inset:0;transition:scale 320ms var(--weich)}
-#figur.klein dirigent-morph{scale:.62}
+#figur :is(dirigent-morph,dirigent-aurora){position:absolute;inset:0;transition:scale 320ms var(--weich),opacity var(--deckt,.3s linear)}
+#figur.finster:not(.bedient,.kuppe)>:is(dirigent-morph,dirigent-aurora,dirigent-blob,.zubehoer){opacity:0}  /* Fokus: An seiner Stelle steht die Finsternis (figuren.js, deckt) */
+#figur.klein :is(dirigent-morph,dirigent-aurora){scale:.62}
+/* Aurora wohnt über der Taskleiste: Was sonst unter der Figur steht, steht dort über ihr, und im Flug steht nichts da */
+#auroradaheim{position:fixed;inset:0;z-index:3;pointer-events:none;contain:strict}
+#figur.daheim>:is(#stand,#anlauf){top:auto;bottom:97px;margin:0 0 calc((var(--g,1) - 1)*34px)}
+#figur.daheim.steht>#anlauf{translate:0 -17px}
+#figur.daheim>#chatzeichen{bottom:114px} #figur.daheim.steht:has(#anlauf.da)>#chatzeichen{bottom:131px}
+#figur.unterwegs>:is(#stand,#anlauf,#chatzeichen){opacity:0;transition:opacity .14s var(--weich)}
+/* Sie öffnet sich zur Karte (aurora_arbeit.js): Ihr Licht ist der Rand, und der Inhalt blendet darin ein, ohne auf sie zu warten. */
+#karte.da.ausihr{scale:1;transition:none;animation:ausihr 240ms var(--weich) 150ms both}
+@keyframes ausihr{from{opacity:0}}
+#karte:is(.ausihr,.ihrrand) .lauf rect{stroke:none}  /* ihrrand: Die Karte stand schon da, und sie kam erst danach dazu */

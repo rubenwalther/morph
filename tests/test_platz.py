@@ -5,7 +5,9 @@ import random
 
 import pytest
 
+from dirigent.einteilung import ruhig
 from dirigent.platz import INHALT, RAND, UNTEN, ordne, textfeld, wunsch
+from dirigent.tafel import bereite
 
 B, H = 1708, 715
 M = {"form": "matrix", "zeilen": [["1", "2"], ["3", "4"]]}
@@ -34,8 +36,9 @@ def pruefe(formen, b=B, h=H):
 def test_ohne_feld_nebeneinander_und_lesbar():
     e = ordne([M, F, M, F, M], B, H)
     pruefe(e)
-    assert [f["x"] for f in e] == sorted(f["x"] for f in e) and len({(f["y"] + f["y2"]) // 2 for f in e}) <= 2  # eine Zeile, gleiche Mitte
-    assert e[0]["y2"] - e[0]["y"] >= wunsch(M)[1] * 0.95
+    mitten = [((f["y"] + f["y2"]) // 2, (f["x"] + f["x2"]) // 2) for f in e]
+    assert all(b[0] > a[0] + 20 or b[1] > a[1] for a, b in zip(mitten, mitten[1:]))  # der Reihe nach: rechts daneben oder darunter
+    assert e[0]["y2"] - e[0]["y"] >= wunsch(ruhig(bereite(M)))[1] * 0.95
 
 
 def test_zu_klein_und_uebereinander_wird_zurechtgerueckt():

@@ -458,6 +458,7 @@ class Gemerkt:
         self.pfad, self.uhr, self._sperre = pfad, uhr, threading.RLock()
         self.alle: dict[str, dict] = {}  # "discord.exe|ton" -> {"taste": ...} oder {"merkmal": {...}}, dazu "zeit" und "mal"
         self._sucht: tuple | None = None  # (Schlüssel): Diesen Knopf fand er in diesem Auftrag nicht von selbst
+        self._seither = 0  # so viele Handlungen seit dieser Suche, sie selbst mitgezählt
         self._neu: dict[str, dict] = {}
         self._zuletzt: list[str] = []
         self._wann = -1e9
@@ -490,11 +491,15 @@ class Gemerkt:
     def nicht_gefunden(self, prozess: str, gesucht: str) -> None:
         """Jetzt ist Claude dran. Was er als Nächstes nimmt, war wohl gemeint."""
         with self._sperre:
-            self._sucht = (prozess.lower(), self._kennung(prozess, gesucht), gesucht)
+            self._sucht, self._seither = (prozess.lower(), self._kennung(prozess, gesucht), gesucht), 0
 
     def gemeint(self, prozess: str) -> str:
         """Wonach er in diesem Programm zuletzt vergeblich suchte. Im Browser auf jeder Seite: Damit fragt der Pförtner höchstens mehr (strenger), und mancher Titel ändert sich ständig."""
         return self._sucht[2] if self._sucht is not None and self._sucht[0].split(" ")[0] == prozess.lower().split(" ")[0] else ""
+
+    def eben(self, prozess: str) -> str:
+        """Wie gemeint, aber nur, solange er seit der Suche nichts anderes tat: Dann gehört auf die Karte, was er nicht fand."""
+        return self.gemeint(prozess) if self._seither <= 1 else ""
 
     def gewaehlt(self, prozess: str, m: dict) -> None:
         """Claude nahm eine Nummer aus der Liste oder der Lupe."""
@@ -507,6 +512,7 @@ class Gemerkt:
         with self._sperre:
             if self._sucht is None:
                 return
+            self._seither += 1
             k = self._sucht[1]
             if name == "key" and self._sucht[0] == prozess.lower() and k not in self._neu and _ersatz(kombi):
                 self._neu[k] = {"taste": kombi, "_vielleicht": True}

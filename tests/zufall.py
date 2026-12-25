@@ -284,7 +284,7 @@ def windows_anschliessen(pc: Rechner) -> None:
             pc.fenster = [f for f in pc.fenster if f.hwnd != hwnd]
     for name, f in dict(
             gedrueckt=lambda n: n in pc.unten, getippt=getippt, vollbild_spiel=lambda: pc.spiel, rahmen=rahmen, titel_von=lambda h: f.titel if (f := pc.bei(h)) else "",
-            prozess_von=lambda h: f.prozess if (f := pc.bei(h)) else "", wurzel=lambda h: h, alle_fenster=lambda ohne=(), ohne_titel=False: list(pc.fenster), nach_vorn=pc.nach_vorn,
+            prozess_von=lambda h: f.prozess if (f := pc.bei(h)) else "", wurzel=lambda h: h, alle_fenster=lambda ohne=(), ohne_titel=False: list(pc.fenster), verborgene=lambda: set(), nach_vorn=pc.nach_vorn,
             monitore=lambda: [{"bereich": (l, o, l + b, o + h), "arbeit": (l, o, l + b, o + h - 20)} for l, o, b, h in pc.schirme], setze_rechteck=setze, platziere=platziere, schliesse=schliesse,
             auf_monitor=lambda hwnd, arbeit: (pc.tue("auf_monitor"), True)[1], programmpfad=lambda h: "", wach_halten=lambda an: True, explorer_pfad=lambda h: "", explorer_auswahl=lambda h: (),
             prozess_von_pid=lambda p: "", zeichen_taste=lambda z: [65]).items():
@@ -473,6 +473,7 @@ class Buehne:
         self.antwortet, self.bei_karte, self.gesamt = 1.0, lambda b: None, 0
         self._s = ECHT.Lock()
     def lebt(self): return True
+    def fehlt(self): return False
     def wieder(self, grund): return True
     def ende(self): pass
     def frage(self, befehl, frist):
@@ -797,7 +798,7 @@ class Leiter:
     def aufraeumen(self): return True
     def weniger(self): pass
     def fenster_hwnds(self): return []
-    def los(self, auftrag, helfer):
+    def los(self, auftrag, helfer, **kw):
         d, self.laeuft, self._eigene, ab = self.regie.d, True, (1, 2), time.monotonic()
         self.regie.angekommen(auftrag)
 
@@ -830,7 +831,7 @@ KURZ = [*TAFEL[:5], "Stopp", "Ja", "Nein", "Okay", "Weiter", "Warte mal", "Abbre
         "Kopier die Tafel", "Merkzettel löschen", "Hol den Zettel zurück", "Die zweite", "Mach es trotzdem", "Lauter", "Wie spät ist es?"]
 UMSTELLEN = ["Nimm Opus", "Nimm Sonnet", "Nimm Haiku", "Schalte auf API", "Schalte auf Abo", "Switch to English", "Auf Deutsch umstellen", "Mach die Tafel hell", "Mach die Tafel dunkel", "Videomodus an", "Videomodus aus", "Hör immer zu",
              "Nur noch auf Morph", "Persistent-Modus an", "Persistent-Modus aus", "Stimme aus", "Stimme an", "Stoppuhr an", "Stoppuhr aus", "Arbeite auf dem linken Bildschirm", "Arbeite auf dem Bildschirm unter der Maus",
-             "Leg die Vorlesung ab wie immer", "Leg die Vorlesung ab wie immer", "Mach", "Schau mir zu, Rechnung ablegen", "Fertig", "Verwerfen", "Denk gründlich", "Denk wieder normal", "Schlaf", "Wach auf", "Welche Mikrofone gibt es", "Lass mich andere Stimmen hören"]
+             "Leg die Vorlesung ab wie immer", "Leg die Vorlesung ab wie immer", "Mach", "Schau mir zu: Rechnung ablegen", "Fertig", "Verwerfen", "Denk gründlich", "Denk wieder normal", "Schlaf", "Wach auf", "Welche Mikrofone gibt es", "Lass mich andere Stimmen hören"]
 
 
 class Regie:
@@ -971,9 +972,9 @@ class Regie:
                 del regie.auftraege[:-50]
 
         def stoppt(tut):
-            def los(d):
+            def los(d, **kw):
                 laeuft, ab = regie.auftrag, time.monotonic()
-                tut(d)
+                tut(d, **kw)
                 if tut is notstopp:
                     regie.unterwegs.clear()
                 if laeuft is not None and laeuft.gestoppt is None and laeuft.faden.is_alive():

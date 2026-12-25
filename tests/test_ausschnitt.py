@@ -385,13 +385,14 @@ def buehnenfenster(monkeypatch, zeilen, seite):
             return 0
     post = []
     da = N(connect=post.append, emit=lambda *a: None)
-    module = {"PySide6": MagicMock(), "PySide6.QtCore": N(QObject=object, Qt=MagicMock(), QTimer=MagicMock(), Signal=lambda *a: da if a else Signal()), "PySide6.QtGui": MagicMock(),
+    module = {"PySide6": MagicMock(), "PySide6.QtCore": N(QObject=object, Qt=MagicMock(), QTimer=MagicMock(singleShot=lambda ms, f: f() if ms <= 16 else None), Signal=lambda *a: da if a else Signal()), "PySide6.QtGui": MagicMock(),
               "PySide6.QtWebEngineCore": N(QWebEnginePage=Seite), "PySide6.QtWebEngineWidgets": N(QWebEngineView=lambda: ansicht), "PySide6.QtWidgets": N(QApplication=App)}
     for name, modul in module.items():
         monkeypatch.setitem(sys.modules, name, modul)
     import dirigent
     user32 = MagicMock()
     user32.SetWindowDisplayAffinity = lambda hwnd, wert: ablauf.append(("affinität", wert)) or 1
+    user32.GetWindowRect = lambda *a: 0  # Windows sagt nicht, wo es liegt (das prüft test_grafik.py)
     fenster_modul = N(user32=user32, H=lambda x: x, POINT=MagicMock, C=MagicMock())
     monkeypatch.setitem(sys.modules, "dirigent.windows", fenster_modul)
     monkeypatch.setattr(dirigent, "windows", fenster_modul, raising=False)
@@ -408,6 +409,7 @@ def buehnenfenster(monkeypatch, zeilen, seite):
     monkeypatch.setattr(buehne, "sys", N(platform="win32", stdin=ein, stdout=Aus(), stderr=sys.stderr, argv=["x"]))
     monkeypatch.setattr("signal.signal", lambda *a: None)
     buehne.haupt()
+    assert ablauf.pop(0) == ("affinität", 0x11)  # schon bevor es das erste Mal zu sehen ist
     return ablauf
 
 

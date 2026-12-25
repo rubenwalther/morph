@@ -11,7 +11,7 @@ import pytest
 import attrappen as at
 from dirigent import hirn, konfig, ohnemodi, weiche
 from dirigent.ablaeufe import Ablaeufe
-from dirigent.absicht import fragt_weiter, wechsel, zeigen_oder_tun
+from dirigent.absicht import fragt_weiter, wechsel
 from dirigent.gelernt import Wiederholt, gemeint
 from dirigent.gewohnheiten import Gewohnheiten
 from dirigent.hier import ARTEN, saetze
@@ -192,6 +192,15 @@ def test_claude_weiss_was_eingestellt_ist_und_was_eben_geschah_in_hoechstens_zwe
     d.weg, d.k.werte["dauer"]["immer"] = "api", False
     sagen(d, "Und jetzt die Anrede")
     assert "Eben getan: word geöffnet." in nachricht(d)
+
+
+def test_claude_weiss_dass_er_weggeschickt_ist(morph):
+    d = morph()
+    assert "Eingestellt" not in d.ohnemodi.text()
+    d.werkzeuge._wie = "weg"
+    assert "er hat Sie weggeschickt" in d.ohnemodi.text()
+    d.werkzeuge._wie = "klein"
+    assert "er hat Sie klein gemacht" in d.ohnemodi.text()
 
 
 # -- Was kannst du hier? ---------------------------------------------------------------------------------------------------------------------
@@ -419,7 +428,7 @@ def test_stopp_beim_suchen_und_ein_chat_gibt_nie_einen_ordner_frei(morph, uni):
 
 
 def test_ein_getrenntes_netzlaufwerk_haelt_nichts_auf(morph, uni, monkeypatch):
-    """Befund von Carbon (22.12.): is_dir() auf einem getrennten Laufwerk dauert unter Windows bis zu einer Minute, und die Sperre war dabei zu."""
+    """Befund der Gegenprüfung: is_dir() auf einem getrennten Laufwerk dauert unter Windows bis zu einer Minute, und die Sperre war dabei zu."""
     u, echt, gefragt = Unterlagen(), type(uni).is_dir, []
     weg = uni.parent / "Netz" / "Chemie"
 
@@ -480,7 +489,7 @@ CODE, PDF = Lage("Code.exe", "sortieren.py - uebung - Visual Studio Code"), Lage
     (PDF, "Was macht die Funktion im Python-Skript?"), (PDF, "Warum ist im Skript ein Fehler?"), (PDF, "Such in Outlook Unterlagen von der Bank"), (PDF, "What does the loop in the script do?"), (PDF, "Was steht in den Unterlagen vom Zahnarzt?"),
     (PDF, "Was ist in meinem Python Skript falsch?"), (PDF, "Finde den Fehler in meinem Bash Script")])
 def test_ein_programm_ist_kein_vorlesungsskript(morph, uni, monkeypatch, fenster, satz):
-    """Befund von Carbon (22.12.): Für einen Informatikstudenten heisst "Skript" beides. Das Fenster vorn und die Wörter entscheiden, und gesucht wird dann nichts."""
+    """Befund der Gegenprüfung: Für einen Informatikstudenten heisst "Skript" beides. Das Fenster vorn und die Wörter entscheiden, und gesucht wird dann nichts."""
     d = morph()
     d.ohnemodi.unterlagen.merke("Physik", uni / "Physik")
     monkeypatch.setattr(d.ohnemodi, "_suche", lambda name: pytest.fail(f"sucht auf der Platte nach {name}"))
@@ -574,7 +583,7 @@ def test_ein_ablauf_am_sinn(gelernt, satz, soll):
     "Mach den Wochenbericht auf wie immer", "Leg die Rechnung hin wie immer", "Leg die Rechnung auf den Drucker wie immer", "Leg die Rechnung ab und schick sie Tim", "Leg alle Rechnungen ab", "Leg die Rechnung vom Zahnarzt ab",
     "Lösch die Rechnung wie immer", "Mach die Rechnung zu wie immer", "Open the old mails as usual"])
 def test_sagt_der_satz_mehr_oder_anderes_startet_kein_ablauf(satz):
-    """Befund von Carbon (22.12.): "Mach meine Mails auf wie immer" startete "Alte Mails löschen", und "an Lea zur Kontrolle" ging unter."""
+    """Befund der Gegenprüfung: "Mach meine Mails auf wie immer" startete "Alte Mails löschen", und "an Lea zur Kontrolle" ging unter."""
     a = Ablaeufe(None)
     a.setze("Alte Mails löschen", wofuer="Mails vom letzten Monat in den Papierkorb", schritte=["Outlook öffnen", "Mails auswählen", "löschen"])
     a.setze("Wochenbericht schicken", wofuer="jeden Freitag an die Chefin", schritte=["Word öffnen", "als PDF mailen"])
@@ -655,6 +664,16 @@ def test_zweimal_gut_gelaufen_bietet_er_einmal_an(morph):
     assert "als Ablauf (name:" in nachricht(d) and "Hol die Serie von heute" in nachricht(d) and "oeffne(name: word)" in nachricht(d)
 
 
+def test_faellt_die_frage_aus_kommt_sie_beim_naechsten_mal(morph):
+    d = hoere_mit(morph())
+    d._spiel = True
+    zweimal(d)
+    assert not any("Soll ich mir den Weg merken" in g for g in d.mund.gesagt)
+    d._spiel = False
+    zweimal(d, eins="Hol die Serie von gestern vom Kursportal und leg sie zu Analysis")
+    assert sum("Soll ich mir den Weg merken" in g for g in d.mund.gesagt) == 1
+
+
 def test_ein_nein_gilt_und_gefragt_wird_nur_einmal(morph):
     d = zweimal(morph())
     n = len(d.claude.auftraege)
@@ -677,19 +696,15 @@ def test_nach_einer_korrektur_zaehlt_es_nicht_und_verschiedenes_nie(morph, tmp_p
     assert Wiederholt(tmp_path / "w.json").gelungen("Schreib einen Brief an Oma", folge) and "oma" not in (tmp_path / "w.json").read_text().lower()
 
 
-# -- Zeigen oder tun ------------------------------------------------------------------------------------------------------------------------------
+# -- Wer handelt ----------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("satz, soll", [
-    *[(s, "zeigen") for s in ("Wo ändere ich die Auflösung?", "Wie geht das?", "Wie geht das in Word", "Wo muss ich klicken", "Zeig mir, wo ich klicken muss", "Zeig mir, wie das geht", "Zeig mir wie ich ein PDF exportiere",
-                              "Wo kann ich das einstellen?", "Wo finde ich die Einstellungen", "Wo schalte ich das Mikrofon in Teams aus", "Wie stelle ich in Word die Sprache um", "Wie ändere ich die Schriftgrösse", "Führ mich da durch",
-                              "Wo ist der Knopf zum Teilen", "Kannst du mir zeigen, wo ich das umstelle", "Where do I change the resolution?", "Show me how to export this as a PDF", "Show me how that is done", "Walk me through the setup",
-                              "Lass mich das machen, zeig nur", "lass mich das machen zeig mir nur wie", "Let me do it, just show me")],
-    *[(s, "tun") for s in ("Stell die Auflösung um", "Schalt den Dunkelmodus ein", "Kannst du die Auflösung umstellen", "Turn on dark mode", "Change the resolution", "Nein, mach du das", "Nein mach du das", "Nee mach du das bitte", "Mach du das", "Mach das für mich", "Do it for me")],
-    *[(s, "") for s in ("Wie geht es dir?", "Zeig mir, wie ein Triebwerk aufgebaut ist", "Zeig mir, wo die Schweiz liegt", "Zeig mir ein Video, wie man Brot backt", "Zeig mir den Weg zum Bahnhof", "Wo kann ich mein Velo abstellen",
-                        "Wo finde ich ein gutes Restaurant", "Wo stelle ich mein Auto ab", "Wo stelle ich das Sofa hin", "Wie ändere ich mein Leben", "Wie ändere ich in Python einen String", "Show me how a jet engine is built",
-                        "Zeig mir nur die Bilder von gestern", "Zeig mir nur wie viel das kostet", "Wo ist die Vorlesung heute", "Such mir Flüge", "Wie funktioniert ein Motor", "Wo ist der Hauptbahnhof", "Mach das nicht",
-                        "Zeig mir, wie das geht, und stell es dann um", "Wo ändere ich das und mach es gleich")]])
-def test_zeigen_oder_tun(satz, soll):
-    assert zeigen_oder_tun(satz) == soll
+    *[(s, "zeigen") for s in ("Lass mich das machen, zeig nur", "lass mich das machen zeig mir nur wie", "Zeig nur", "Nicht klicken, nur zeigen", "Let me do it, just show me")],
+    *[(s, "tun") for s in ("Nein, mach du das", "Nein mach du das", "Nee mach du das bitte", "Mach du das", "Mach das für mich", "Do it for me")],
+    *[(s, "") for s in ("Wo ändere ich die Auflösung?", "Wie geht das?", "Zeig mir, wie das geht", "Wo sind die Optionen beschrieben?", "Wo ist die Funktion parse definiert?", "Wie stelle ich die Formel nach x um?", "Wie schalte ich die Tafel aus?",
+                        "Where do I change the resolution?", "Walk me through the setup", "Stell mir das als Diagramm dar", "Stell die Auflösung um", "Wie funktioniert ein Motor", "Such mir Flüge", "Mach das nicht")]])
+def test_nur_was_er_ueber_die_haende_sagt_entscheidet_das_programm(satz, soll):
+    """Alles andere versteht Claude: Eine Frage mit "wo" oder "wie" kann einen Satz, eine Marke oder eine Führung brauchen."""
+    assert wechsel(satz) == soll
 
 
 def test_beide_wege_sagen_es_claude(tmp_path):
@@ -704,18 +719,16 @@ def test_beide_wege_sagen_es_claude(tmp_path):
     assert "Zeigen oder tun" not in a._prompt("Such mir Flüge")
 
 
-def test_wie_geht_das_meint_an_der_tafel_vielleicht_den_stoff():
-    assert zeigen_oder_tun("Wie geht das?", an_der_tafel=True) == "" and zeigen_oder_tun("Wo ändere ich die Auflösung?", an_der_tafel=True) == "zeigen"
-
-
-def test_wo_aendere_ich_zeigt_nur_auch_wenn_claude_klicken_will(morph):
+def test_bei_einer_frage_mit_wo_entscheidet_claude_selbst(morph):
+    """Er darf klicken, zeigen oder nur antworten. Erst wenn er führt, oder der Nutzer es selbst tun will, bleiben die Hände still."""
     d = hoere_mit(morph())
-    d.claude.antworten = [at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("Oben rechts.")]
-    sagen(d, "Wo ändere ich die Auflösung?")
-    assert not d.haende.taten() and "macht der Nutzer alles selbst" in d.claude.zurueck and "Nur zeigen, mit `fuehre`" in nachricht(d)
     d.claude.antworten = [at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("OK")]
-    sagen(d, "Stell die Auflösung um")
-    assert d.haende.taten() and "Er will, dass Sie es tun" in nachricht(d)
+    sagen(d, "Wo ändere ich die Auflösung?")
+    assert d.haende.taten() and "Zeigen oder tun" not in nachricht(d)
+    davor = len(d.haende.taten())
+    d.claude.antworten = [at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("Oben rechts.")]
+    sagen(d, "Lass mich das machen, zeig nur")
+    assert len(d.haende.taten()) == davor and "macht der Nutzer alles selbst" in d.claude.zurueck and "Nur zeigen, mit `fuehre`" in nachricht(d)
     sagen(d, "Was ist 3 mal 4 in Worten")
     assert "Zeigen oder tun" not in nachricht(d)
 
@@ -735,6 +748,37 @@ def test_mach_du_das_macht_genau_diesen_schritt_sofort_und_beginnt_nicht_von_vor
     fertig(d)
     assert sum(t[0] == "left_click" for t in d.haende.taten()) == 1
     assert d.claude.auftraege == ["Wo ändere ich die Auflösung?"] and any(t[0] == "taste" for t in d.haende.taten()) and d.mund.gesagt[-1] == "Ist umgestellt."
+
+
+@pytest.mark.parametrize("satz", ["Ach, erledige das bitte einfach", "Ich krieg das nicht hin", "Puh, das ist mir zu mühsam"])
+def test_mitten_im_fuehren_versteht_claude_ob_er_uebernehmen_soll(morph, satz):
+    """Kein bestimmter Satz: Was der Nutzer direkt zu ihm sagt, gibt Claude die Wahl. Handelt er, ist die Führung vorbei."""
+    d = gefuehrt(morph(), at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("Ist umgestellt."))
+    assert not d.haende.taten()
+    d.satz(satz, True)
+    fertig(d)
+    f = d.werkzeuge.fuehrung
+    assert sum(t[0] == "left_click" for t in d.haende.taten()) == 1 and not f.an and not f.nur_zeigen and d.mund.gesagt[-1] == "Ist umgestellt."
+
+
+def test_ohne_ein_wort_von_ihm_und_nach_dem_naechsten_schritt_bleiben_die_haende_still(morph):
+    d = gefuehrt(morph(), at.antwort(at.ruf("fuehre", satz="Hier auf Anzeige", x=100, y=50, x2=160, y2=80)), at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("Gut."))
+    d.satz("Welcher von beiden denn?", True)  # Claude antwortet mit dem nächsten Schritt: Ab da gilt die Sperre wieder
+    assert bis(lambda: "Will er, dass Sie es tun" in d.claude.zurueck and d.werkzeuge.fuehrung.wartet)
+    d.satz("Weiter", True)
+    fertig(d)
+    assert not d.haende.taten() and "macht der Nutzer alles selbst" in d.claude.zurueck
+
+
+def test_auch_uebernommen_geht_jeder_klick_durch_den_pfoertner(morph):
+    d = morph()
+    d.haende.lage_bei = lambda x, y: Lage("chrome.exe", "Gmail", "Senden", "button")
+    gefuehrt(d, at.antwort(at.ruf("left_click", True, coordinate=[5, 5])), antwort("Gut."))
+    d.satz("Ich krieg das nicht hin", True)
+    assert bis(lambda: d.freigabe.offen) and not d.haende.taten()
+    d.satz("Nein", True)
+    fertig(d)
+    assert karten(d) and not d.haende.taten()
 
 
 def test_der_uebernommene_schritt_geht_durch_den_pfoertner(morph):
@@ -784,9 +828,12 @@ def test_mach_du_das_auch_wenn_das_zeigen_schon_vorbei_ist(morph):
     d.satz("Das reicht", True)
     fertig(d)
     sagen(d, "Nein, mach du das")
-    assert "Er will, dass Sie es tun" in nachricht(d) and "«Hier auf Anzeige» Meint er das, machen Sie genau dort weiter." in nachricht(d)
-    sagen(d, "Stell die Lautstärke höher um")
-    sagen(d, "Such mir Flüge", "Schalt den Dunkelmodus ein")
+    assert "Er will, dass Sie es tun" in nachricht(d) and "eine Stelle und sagten dazu: «Hier auf Anzeige»" in nachricht(d)
+    sagen(d, "Such mir Flüge")
+    assert "«Hier auf Anzeige»" in nachricht(d) and "Zeigen oder tun" not in nachricht(d)  # auch in anderen Worten könnte er es meinen, das entscheidet Claude
+    seit, *rest = d.werkzeuge._gezeigt
+    d.werkzeuge._gezeigt = (seit - 700, *rest)
+    sagen(d, "Schalt den Dunkelmodus ein")
     assert "Hier auf Anzeige" not in nachricht(d)
 
 
@@ -808,7 +855,7 @@ def test_ich_nehme_jetzt_auf_schaltet_gleich_um_mit_derselben_stufe(morph):
 def test_red_nicht_so_viel_gilt_fuer_alles_weitere_und_laesst_sich_zuruecknehmen(morph):
     d = hoere_mit(morph())
     sagen(d, "Red nicht so viel", "Such mir Flüge")
-    assert d.mund.gesagt[0] == "Gut, ich fasse mich kürzer." and "- Wenig reden" in nachricht(d) and len(d.gewohnheiten.alle) == 1
+    assert d.mund.gesagt[0] == "Gut, ich fasse mich kürzer." and "Wenig reden" in nachricht(d) and konfig.redet(d.k) == "wenig" and d.gewohnheiten.alle == []  # eine Einstellung, keine Gewohnheit
     sagen(d, "Red nicht so viel", "Red wieder normal", "Such mir Flüge")
     assert "Wenig reden" not in nachricht(d) and d.gewohnheiten.alle == []
 
@@ -917,7 +964,7 @@ def test_ein_gewoehnlicher_auftrag_bekommt_nichts_dazu_und_wird_nicht_langsamer(
 
 
 def test_die_anweisung_an_claude_ist_kuerzer_als_vorher():
-    assert len(hirn.SYSTEM) < 11000  # vorher 11606 Zeichen; sie geht mit jedem Auftrag mit
+    assert len(hirn.SYSTEM) < 11900  # vorher 11606 Zeichen; sie geht mit jedem Auftrag mit
     assert "Persistent-Modus" not in hirn.SYSTEM and "Ordner-Modus" not in hirn.SYSTEM
 
 

@@ -1,4 +1,4 @@
-"""Angriffe auf 9.1 aus der Gegenprüfung der dritten Runde (23.12.2026): was ein Dateiname, ein Text in einer Mail oder jemand im Zimmer aus «Ja zu allem», der Leitung zum Fenster, «Nochmal»,
+"""Angriffe auf 0.9.1 aus der Gegenprüfung der dritten Runde (23.12.2026): was ein Dateiname, ein Text in einer Mail oder jemand im Zimmer aus «Ja zu allem», der Leitung zum Fenster, «Nochmal»,
 den Unterlagen und der Übungskarte machen könnte. Daneben steht jeweils, was weiter ohne Karte gehen muss. Was PowerShell und cmd mit einer Zeile tun, steht hier nach ihrer Beschreibung,
 ausgeführt wird nur bash."""
 import ntpath

@@ -1,6 +1,7 @@
-"""Die Seiten der App (v9.1, dirigent/web/app): Texte, Farben, keine Verbindung nach aussen, und einmal von Hand durchgeklickt, wenn ein Browser da ist.
+"""Die Seiten der App (0.9.1, dirigent/web/app): Texte, Farben, keine Verbindung nach aussen, und einmal von Hand durchgeklickt, wenn ein Browser da ist.
 Der Kern dazu ist erfunden (beispiel.js); er zeigt auch, welche Nachricht worauf antwortet. Die Bedienung an der Figur steht in test_bedienung_seite.py."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -36,7 +37,9 @@ def test_jeder_text_steht_in_beiden_sprachen_mit_denselben_luecken():
 @node
 def test_jeder_benutzte_text_ist_da_und_keiner_nennt_den_nutzer_falsch():
     t = texte()["de"]
-    alle = "\n".join(v for n, v in SKRIPTE.items() if n not in ("texte.js", "beispiel.js"))
+    alle = "\n".join(v for n, v in SKRIPTE.items() if n not in ("texte.js", "beispiel.js", "addons.js"))  # addons.js kommt aus dem Entwurf und bringt seine Texte mit
+    de, en = (dict.fromkeys(re.findall(r"(?:^|[,{]) ?'?([\w.]+)'?: '", teil, re.M)) for teil in SKRIPTE["addons.js"].split("const TEXTE = {")[1].split("\n};")[0].split("\n  en: {"))
+    assert de.keys() == en.keys() and len(de) > 20 and set(re.findall(r"\bT\('([\w.]+)'", SKRIPTE["addons.js"])) <= de.keys()
     for k in re.findall(r"\b[TW]\('([\w.]+)'", alle):
         assert k in t or k.endswith(".") and any(x.startswith(k) for x in t), k  # 'zeit.' + n: der Rest kommt erst beim Laufen dazu
     for k in re.findall(r"\['([\w.]+)', '(?:schalter|segment|wahl|text|rufname|schieber|zahl|taste|mikrofon|woerter|stimme|aussehen|modell|stufen|kosten|schirm)'", DATEI["einstellungen.js"].split("const text")[0]):  # jede Einstellung hat einen Namen
@@ -62,14 +65,14 @@ def test_was_man_nachsprechen_kann_versteht_er():
     """Unter jeder Rubrik steht ein Satz dazu. Er heisst wie der Schalter: "Zahlwörter-Sperre an" unter "Kassen und Rechnungen sperren" suchte man vergebens."""
     from dirigent.weiche import verstehe
     for sprache, t in texte().items():
-        saetze = {k: w if isinstance(w, str) else w[0] for k, w in t.items() if re.fullmatch(r"r\.\w+\.sag", k)}
+        saetze = {k: w if isinstance(w, str) else w[0] for k, w in t.items() if re.fullmatch(r"r\.\w+\.sag", k) and k != "r.addons.sag"}  # Add-ons startet Claude, in jedem Wortlaut
         assert len(saetze) >= 8 and not [s for s in saetze.values() if verstehe(s, weckwoerter=["morph"]).art == "frei"], sprache
         assert verstehe(saetze["r.darf.sag"]).teile == verstehe(saetze["r.versuche.sag"]).teile == ("an",)
 
 
 def test_kein_fester_name():
     for n in ("app.html", "texte.js"):
-        assert not re.search(r"\b(Morph|Juno|Dirigent)\b", DATEI[n]), n
+        assert not re.search(r"\b(Morph|Juno|Dirigent)\b", DATEI[n].replace("'e.buehne.skin.morph': 'Morph'", "")), n  # dort heisst so nur die Figur, nicht er
 
 
 @node
@@ -95,6 +98,9 @@ def test_jede_schrift_der_app_ist_lesbar():
 
 
 # -- Mit Browser ------------------------------------------------------------------------------------------------------------------
+BILDER = os.environ.get("BELEGE")  # ein Ordner: Dann legt der Test dort Bilder ab
+
+
 @pytest.fixture(scope="module")
 def browser():
     api = pytest.importorskip("playwright.sync_api")
@@ -124,6 +130,24 @@ def test_ohne_kern_behauptet_die_app_nichts(browser):
     assert pg.evaluate("[...document.querySelectorAll('.reihe input,.reihe button')].every(e=>e.disabled&&getComputedStyle(e).visibility==='hidden')")
     pg.evaluate("nachricht({art:'einstellungen',werte:{'freigabe.countdown_s':3,'freigabe.ja_ohne_taste':false}})")
     assert pg.inner_text(".steller output") == "3 s" and pg.evaluate("[...document.querySelectorAll('.unbekannt')].length") == 4 and not pg.fehler
+
+
+@pytest.mark.parametrize("sprache, knopf", [("de", "einstellungen.toml öffnen"), ("en", "Open einstellungen.toml")])
+def test_startet_er_wegen_einer_datei_nicht_steht_daneben_wie_man_sie_oeffnet(browser, sprache, knopf):
+    pg = seite(browser, "start", f"sprache={sprache}", 520, 580)  # so gross geht das Fenster auf
+    grund = "einstellungen.toml, Zeile 158: Den Abschnitt [gehirn] gibt es schon in Zeile 3. Was darunter steht, gehört dorthin, und diese Zeile muss weg."
+    pg.evaluate("g=>nachricht({art:'lage',zustand:'aus',grund:g})", grund)
+    ganz = "(p=>p.scrollHeight<=p.clientHeight+1&&p.getBoundingClientRect().bottom<=p.closest('.sagt').getBoundingClientRect().bottom+1)(document.querySelector('.satz p'))"
+    assert "Zeile 158" in pg.inner_text(".satz p") and pg.evaluate(ganz) and not pg.locator(".dazu button").count()
+    pg.evaluate("g=>nachricht({art:'lage',zustand:'aus',grund:g,datei:'einstellungen.toml'})", grund)
+    assert pg.evaluate(ganz)  # nichts abgeschnitten: Ohne den Schluss weiss niemand, was zu tun ist
+    if BILDER:
+        pg.screenshot(path=f"{BILDER}/v92g-oeffentlich_2_kaputte_datei_{sprache}.png")
+    assert pg.inner_text(".dazu") == knopf and pg.evaluate("document.querySelector('.dazu').getBoundingClientRect().bottom<document.querySelector('.tat').getBoundingClientRect().top+1")
+    pg.click(".dazu button")
+    assert pg.raus[-1] == {"art": "tu", "was": "datei"} and not pg.fehler  # welche, sagt die Seite nicht
+    pg.evaluate("nachricht({art:'lage',zustand:'laedt'})")
+    assert not pg.locator(".dazu button").count()
 
 
 def test_die_app_laeuft_auch_wo_die_adresse_gesperrt_ist(browser):
@@ -353,6 +377,21 @@ def test_auf_der_startseite_steht_alles_still_und_nichts_liegt_aufeinander(brows
         assert bild == pytest.approx(platz_ * 1.67, rel=.03)
     assert len(orte) == 1, orte
     pg.close()
+
+
+def test_auch_in_der_app_ist_er_die_gewaehlte_figur(browser):
+    """Auf der Startseite, im ersten Start und wenn man sie umstellt, während sie zu sehen ist (gesprochen oder an der Bühne)."""
+    wer = "(() => { const l = [...document.querySelectorAll('.figur > *')]; return l.map(e => [e.localName, e.toene || '', Math.abs(e.offsetWidth - parseFloat(getComputedStyle(e.parentNode).width)) < 1]); })()"
+    for ort, frage, soll in (("start", "", ["dirigent-morph", "", True]), ("start", "figur=aurora", ["dirigent-aurora", "aurora", True]), ("start", "figur=aurora&ton=hell", ["dirigent-aurora", "perle", True]), ("einrichten", "figur=aurora", ["dirigent-aurora", "aurora", True])):
+        pg = seite(browser, ort, frage)
+        if not pg.evaluate("document.createElement('dirigent-aurora').geht"):
+            pytest.skip("kein WebGL 2")
+        assert pg.evaluate(wer) == [soll], (ort, frage)
+        pg.evaluate("nachricht({art:'einstellungen',werte:{'buehne.skin':'aurora','aurora.look':'perle'}})")
+        assert pg.evaluate(wer) == [["dirigent-aurora", "perle", True]]
+        pg.evaluate("nachricht({art:'einstellungen',werte:{'buehne.skin':'morph'}})")
+        assert pg.evaluate(wer) == [["dirigent-morph", "", True]] and not pg.fehler
+        pg.close()
 
 
 def test_ohne_grafikkarte_wird_auch_der_umriss_grau_wenn_das_mikrofon_aus_ist(browser):

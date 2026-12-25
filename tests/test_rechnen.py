@@ -4,7 +4,8 @@ import math
 import pytest
 
 import attrappen as at
-from dirigent.rechnen import AusdruckFehler, kurve
+from dirigent.rechnen import AusdruckFehler, kurve, sichtbar
+from dirigent.tafel import bereite
 from test_kern import bau, hirn
 
 
@@ -33,9 +34,30 @@ def test_an_polen_beginnt_ein_neues_stueck():
     assert len(kurve("tan(x)", -5, 5)) >= 3 and len(kurve("sqrt(x)", -5, 5)) == 1 and kurve("sqrt(x)", -5, 5)[0][0] == [0, 0]
 
 
+@pytest.mark.parametrize("text,pole", [("tan(x)", (-1.5 * math.pi, -math.pi / 2, math.pi / 2, 1.5 * math.pi)), ("1/sin(x)", (-math.pi, 0, math.pi)), ("1/cos(x)", (-math.pi / 2, math.pi / 2)), ("1/(x-2)^2", (2,)), ("log(abs(x-1))", (1,))])
+def test_ein_pol_trennt_wo_auch_immer_die_punkte_liegen(text, pole):
+    """Über eine ganze Periode lag ein Punkt zufällig sehr nah am Pol: Er galt als Spitze, der Graph ging bis 1255, und die Kurve war ein flacher Strich. Neben einer höheren Kurve verband eine Linie die Äste."""
+    for von, bis in ((0, 6.28), (0, 6.283185), (-3.14, 3.14), (-6.28, 6.28), (-5, 5), (0, 3)):
+        innen, eigen = [p for p in pole if von < p < bis], sichtbar(text, von, bis)
+        assert max(map(abs, eigen)) < 100, (von, bis, eigen)
+        for feld in (None, (-25, 25), (-100, 100)):
+            stuecke = kurve(text, von, bis, feld=feld)
+            assert not [p for p in innen for s in stuecke if s[0][0] < p - 1e-5 and s[-1][0] > p + 1e-5], (von, bis, feld)
+            if feld and "log" not in text:  # jeder Ast geht bis an den Rand, statt mittendrin zu enden
+                rand = [min(eigen[0], feld[0]), max(eigen[1], feld[1])]
+                assert all(min(abs(y - r) for s in stuecke for x, y in s if abs(x - p) < 0.3 for r in rand) < 1e-5 for p in innen), (von, bis, feld)
+
+
 def test_was_oben_hinausgeht_endet_dort_statt_flach_weiterzulaufen():
-    (e,) = kurve("exp(x)", -5, 10)
-    assert e[-1][1] > e[-2][1] > e[-3][1] and e[-1][0] < 10
+    (e,) = kurve("exp(4x)", -5, 5)
+    assert e[-1][1] > e[-2][1] > e[-3][1] and e[-1][0] < 5
+
+
+def test_eine_kurve_die_endet_ist_ganz_da():
+    """Vorher fehlte einer steilen Kurve der Anfang: Neben zwei anderen, die bei 100 beginnen, fing sie bei 55 an, und einer schmalen Spitze fehlte die Spitze."""
+    assert kurve("100*exp(-x/2)", 0, 30)[0][0] == [0, 100] and len(kurve("1000*exp(-20*(x-3)^2)", 0, 10)) == 1
+    g = bereite({"form": "graph", "kurven": [{"ausdruck": "100*exp(-x/12)", "von": 0, "bis": 30}, {"ausdruck": "100*exp(-2x)", "von": 0, "bis": 30}]})
+    assert [k["stuecke"][0][0] for k in g["kurven"]] == [[0, 100], [0, 100]]
 
 
 def test_gerade_und_konstante():

@@ -2,7 +2,7 @@
 
 Laut ist nur, was dem Nutzer gilt: die Antwort, eine Frage, der Satz zu einer Zeichnung oder Erklärung und bei langen Aufträgen, was er vorhat oder wie weit er
 ist. Was Claude zwischen zwei Handlungen nur für sich schreibt ("Das Fenster ging nicht auf. Ich versuche es über die Taskleiste."), sagt er nicht; es steht
-höchstens still in der Zeile unter der Figur (gerade.gedanke). Bis v9 zählte nur, ob ein zweiter Satz begonnen hatte: Ein Gedanke aus zwei Sätzen war dann zu hören.
+höchstens still in der Zeile unter der Figur (gerade.gedanke). Bis 0.9.0 zählte nur, ob ein zweiter Satz begonnen hatte: Ein Gedanke aus zwei Sätzen war dann zu hören.
 
 Was es ist, zeigt erst, was danach kommt: ein Werkzeug, das handelt, oder nichts mehr. Das kostet kaum Zeit. Claude Code liefert den Text einer Antwort in einem
 Zug (mit Opus 5.6 nachgemessen am 23.12.: 0 bis 0.6 s für bis zu 384 Zeichen, und das Ergebnis 4 ms nach dem letzten), und den Ton macht die Stimme inzwischen schon
@@ -61,9 +61,12 @@ class Satzstrom:
         with self._sperre:
             self.an, self.verstummt = an, False
             self._davor: list[str] = []  # was in früheren Antworten dieses Auftrags schon zu hören war
-            self._gehandelt, self._laut_um = False, self.uhr()
+            self._gehandelt, self._laut_um, self._plan, self._gefragt, self._sonst = False, self.uhr(), None, False, None
             self._neu()
 
+    _plan: tuple[int, str] | None = None  # (Antwort, Text): was Claude vor seinem ersten `stand` schrieb, also was er vorhat
+    _gefragt = False  # der Nutzer fragte eben etwas in die Arbeit hinein: Was Claude in der nächsten Antwort schreibt, ist die Antwort darauf
+    _sonst: bool | None = None  # und so stand `an` davor (in einem langen Auftrag redet er sonst erst am Schluss)
     nr = 0  # die wievielte Antwort von Claude: Ein Aufruf aus derselben Antwort kennt das Ergebnis des vorigen noch nicht (werkzeuge)
     verstummt = _gehandelt = False  # _gehandelt: In diesem Auftrag hat er schon etwas getan, was er schreibt, kann also ein Gedanke dazwischen sein
     _davor: list[str] = []
@@ -77,7 +80,16 @@ class Satzstrom:
             if self._gesagt:
                 self._davor.append(self._gesagt)
             self._neu()
+            if self._sonst is not None:
+                self.an, self._sonst = self._sonst, None
+            if self._gefragt:
+                self._gefragt, self._frei, self._sonst, self.an = False, True, self.an, True
             self.verstummt = self.verstummt and bool(self.hoert_zu())  # er redete hinein, der Auftrag ging trotzdem weiter: Das Ergebnis will er hören
+
+    def gefragt(self) -> None:
+        """Claude bekommt gleich eine Frage zu lesen, die der Nutzer mitten im Auftrag stellte: Die Antwort hört er sofort, nicht erst mit dem Ergebnis."""
+        with self._sperre:
+            self._gefragt = True
 
     def aktion(self, name: str = "") -> None:
         """In dieser Antwort folgt ein Werkzeug. Das erste entscheidet, ob der Text davor dem Nutzer gilt. Was er angefangen hat, sagt er zu Ende."""
@@ -88,11 +100,14 @@ class Satzstrom:
             text = self._klar().strip()
             if erstes and dazu:  # auch was in derselben Antwort noch dahinter steht
                 self._frei = True
+            plan = name == "stand" and self._plan is None
+            if plan:  # der erste Plan: Laut wird der Satz davor erst, wenn es wirklich länger dauert (vorweg)
+                self._plan = (self.nr, text if erstes else "")
             if not (erstes and text):
                 return
             if self._frei or name == "stand" and self._davor and self.uhr() - self._laut_um > STAND_S:
                 self._alles()
-            elif name != "stand":  # beim ersten Plan holt sich `stand` den Satz selbst (vorweg)
+            elif not plan:
                 self.gedanke(text)
 
     def zu(self) -> None:
@@ -102,17 +117,35 @@ class Satzstrom:
                 self._alles()
 
     def vorweg(self) -> str:
-        """Was Claude in dieser Antwort vor einer Aktion schrieb und noch niemand hörte (was er vorhat, zu seinem ersten Plan); danach gilt es als gesagt."""
+        """Was Claude zu seinem ersten Plan schrieb (was er vorhat) und noch niemand hörte; danach gilt es als gesagt. Gefragt wird manchmal erst einige Antworten später."""
         with self._sperre:
             if not self.an or self.verstummt:
                 return ""
+            if self._plan is not None and self._plan[0] != self.nr:  # die laufende Antwort ist längst eine andere, und was darin steht, gilt nur ihm selbst
+                (_, rest), self._plan = self._plan, (self.nr, "")
+                if rest:
+                    self._davor.append(rest)
+                    self._laut_um = self.uhr()
+                return rest
             klar = self._klar()
             rest, self._bis, self._gesagt, self._laut_um = klar[self._bis:].strip(), len(klar), klar, self.uhr()
             return rest
 
+    def gehoert(self, satz: str) -> None:
+        """Das sprach ein Werkzeug selbst (zeigen.py): Steht es auch im Schlusssatz, kommt es nicht nochmals."""
+        with self._sperre:
+            self._davor.append(satz)
+            self._laut_um = self.uhr()
+
     def _klar(self) -> str:
         klar = DENKEN.sub("", self._roh)
         return EINZELNE.sub("", ANFANG.sub("", klar)) if "<" in klar else klar
+
+    def nur_noch_zeigen(self) -> None:
+        """Mitten im Auftrag still geworden (weggehen.Stille): Was bis jetzt zu hören war, brach er vielleicht ab. Also steht am Schluss die ganze Antwort da, wie bei ausgeschalteter Stimme."""
+        with self._sperre:
+            self.an, self._davor = False, []
+            self._neu()
 
     def halt(self) -> None:
         """Der Nutzer redet hinein oder drückt Stopp: von dieser Antwort nichts mehr sagen."""

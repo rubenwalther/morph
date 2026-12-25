@@ -368,13 +368,14 @@ let jetzt = 0, uhren = [], nr = 0; const post = [], performance = { now: () => j
 const setTimeout = (f, ms) => { uhren.push({ um: jetzt + ms, f, nr: ++nr }); return nr; }, clearTimeout = n => { uhren = uhren.filter(u => u.nr !== n); };
 const laufe = ms => { const bis = jetzt + ms; for (;;) { const u = uhren.filter(u => u.um <= bis).sort((a, b) => a.um - b.um)[0]; if (!u) break; jetzt = u.um; uhren = uhren.filter(x => x !== u); u.f(); } jetzt = bis; };
 const alle = []; let sammelFlaechen = () => [], sammelKlick = () => {}, sammelMelden = () => {};  // web/sammelkarte/bruecke.js: keine Sammelkarte da
+let reflexGriff = () => null, reflexFinger = () => {}, reflexMaus = () => {}, reflexWeicht = () => {}, stelle = () => {};  // web/reflexe.js: kein Reflex (test_lernkarte_seite.py)
 class El {
   constructor(id = '') { this.id = id; this.dataset = {}; this.kinder = []; this.textContent = ''; this.ort = [0, 0, 0, 0]; this.k = new Set(); this.parentNode = null; alle.push(this); this.style = { setProperty() {} };
     this.classList = { add: k => this.k.add(k), remove: k => this.k.delete(k), contains: k => this.k.has(k), toggle: (k, an) => { an = an ?? !this.k.has(k); if (an) this.k.add(k); else this.k.delete(k); return an; } }; }
   set className(v) { this.k = new Set(v.split(' ').filter(Boolean)); }
   append(...e) { for (const x of e) { x.parentNode = this; this.kinder.push(x); } } replaceChildren(...e) { for (const x of this.kinder) x.parentNode = null; this.kinder = []; this.append(...e); } before(e) { e.parentNode = this.parentNode; }
   setAttribute() {} contains(e) { for (; e; e = e.parentNode) if (e === this) return true; return false; } closest(q) { for (let e = this; e; e = e.parentNode) if (e.k.has(q.slice(1))) return e; return null; }
-  getBoundingClientRect() { const [l, o, r, u] = this.ort; return { left: l, top: o, right: r, bottom: u, width: r - l, height: u - o }; } get offsetWidth() { return 170; } get offsetHeight() { return 66; }
+  getBoundingClientRect() { const [l, o, r, u] = this.ort; return { left: l, top: o, right: r, bottom: u, width: r - l, height: u - o }; } get offsetWidth() { return 170; } get offsetHeight() { return 66; } get children() { return this.kinder; }
   querySelector(q) { return alle.find(e => this.contains(e) && e !== this && e.k.has(q.slice(1))) || null; }
 }
 const body = new El('body'), figur = new El('figur'), blase = new El('blase'), karte = new El('karte'), chipsBox = new El('chips'), uhrBox = new El('uhr'), flaeche = new El('flaeche'), lauf = new El('lauf'), dinge = { kl: new El('kl'), stand: new El('stand'), anlauf: new El('anlauf'), aufnahme: new El('aufnahme'), arbeit: new El('arbeit'), kh: new El('kh') };
@@ -383,14 +384,18 @@ const zettelkarte = new El('zettelkarte'); zettelkarte.dataset.name = 'einkauf';
 const document = { body, createElement: () => new El(), querySelectorAll: q => q === '[data-tue]' ? alle.filter(e => e.dataset.tue && body.contains(e)) : q.startsWith('#zettel') ? (zettelDa ? [zettelkarte] : []) : q.startsWith('.unten') ? alle.filter(e => e.k.has('unten')) : alle.filter(e => e.dataset.tue && body.contains(e) && (e.k.has('knopf') || e.id === 'kreuz')) };
 const sichtbar1 = e => { for (; e; e = e.parentNode) if (OHNEMAUS.includes('visibility') && body.k.has('ohnemaus') && (['knoepfe', 'tropfen'].some(k => e.k.has(k)) || e.id === 'kreuz')) return 'hidden'; else if (e.k.has('tropfen') && e.style.visibility !== 'visible' || ['platte', 'kreuz', 'karte'].includes(e.id) && !e.k.has('da')) return 'hidden'; return 'visible'; }, getComputedStyle = e => ({ visibility: sichtbar1(e) });
 globalThis.APP = { symbol: () => new El() }; const NS = '', el = (art, werte, eltern) => { const e = new El(werte.id || ''); eltern.append(e); return e; }, betont = (box, text) => { box.textContent = text || ''; };
-const lage = new Map([[karte, { zx: 330, zy: 250, b: 400, h: 330 }]]), $ = id => dinge[id], innerWidth = 1600, innerHeight = 900, devicePixelRatio = 1.5, marken = new Map(), gezeichnete = () => zeichnungen, woanders = () => false, legeAlle = () => {}, klemme = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b));
+const lage = new Map([[karte, { x: 330, y: 250, zx: 330, zy: 250, b: 400, h: 330 }]]), $ = id => dinge[id], innerWidth = 1600, innerHeight = 900, devicePixelRatio = 1.5, marken = new Map(), gezeichnete = () => zeichnungen, woanders = () => false, legeAlle = () => {}, klemme = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b));
 // eine Tafel mit einer Zeichnung darauf; bewegt wird sie wie in tafel.js
-let brett = null, eilig = 0, lassLos = () => {}, tafelBewegt = () => {}; const zeichnungen = [], ruhig = false, genommen = [], fertig = [], requestAnimationFrame = f => setTimeout(() => f(jetzt), 16), LAGE0 = [1, 0, 0], danach3 = (u, v) => [u[0] * v[0], u[0] * v[1] + u[1], u[0] * v[2] + u[2]];
+let brett = null, eilig = 0, lassLos = () => {}, tafelBewegt = () => {}, bewegtTafel = () => {}; const holeTeilung = () => {}, teilungVon = () => null, vollende = async () => {};  // ohne Einteilung: Sie wird als Ganzes grösser (mit: test_einteilung_seite.py)
+const zeichnungen = [], ruhig = false, genommen = [], fertig = [], requestAnimationFrame = f => setTimeout(() => f(jetzt), 16), LAGE0 = [1, 0, 0], danach3 = (u, v) => [u[0] * v[0], u[0] * v[1] + u[1], u[0] * v[2] + u[2]];
 const bretter = () => brett ? [{ k: brett, l: +brett.dataset.l, o: +brett.dataset.o, r: +brett.dataset.r, u: +brett.dataset.u }] : [], aufBrett = () => zeichnungen, setzeLage = (e, T) => { e.lage = T; }, setzeBrett = (k, l, o, r, u) => { k.ort = [l, o, r, u]; }, nachVorn = () => {}, schichte = () => {}, angelangt = k => { fertig.push(k); }, reihe = f => f(), nimm = n => { genommen.push(...n); brett = null; };
 const stelleAuf = (l, o, r, u) => { brett = new El('brett'); Object.assign(brett.dataset, { l, o, r, u }); brett.ort = [l, o, r, u]; const kopf = new El(), e = new El(); kopf.dataset.nr = 'f1'; kopf.k.add('kopf'); e.dataset.nr = 'f2'; zeichnungen.push(kopf, e); for (const x of [kopf, e]) x.brett = brett; };
-let maus = { x: -999, y: -999 }, sanft = { x: 800, y: 400 }, ziel = { x: 800, y: 400 }, zustand = 'idle', griff = null, zieht = null, schlaeft = false, abseits = false, heimweg = 0, seinPlatz = null, amKreuz = () => false, laeuft = false, mass = 1, umgeben = false, hindernisse = () => [], klein = () => {}, legeDaneben = () => {}; const KLEIN = .62, blob = new El('blob'), zettelPlatz = () => {}, heim = () => {};
+let maus = { x: -999, y: -999 }, sanft = { x: 800, y: 400 }, ziel = { x: 800, y: 400 }, zustand = 'idle', griff = null, zieht = null, schlaeft = false, abseits = false, ruht = '', immerKlein = false, regung = () => {}, haeltIhn = () => false, liestEr = () => false, weggezogen = () => {}, pilleWeg = () => {}, pilleDa = () => null, heimweg = 0, seinPlatz = null, platzAuf = null, stamm = false, roh = null, amKreuz = () => false, laeuft = false, mass = 1, umgeben = false, hindernisse = () => [], klein = () => {}, legeDaneben = () => {}; const KLEIN = .62, blob = new El('blob'), zettelPlatz = () => {}, heim = () => {};
 const ueberdeckt = (l, o, b, h, hin) => hin.reduce((s, r) => s + Math.max(0, Math.min(l + b, r.right) - Math.max(l, r.left)) * Math.max(0, Math.min(o + h, r.bottom) - Math.max(o, r.top)), 0);
 let fliege = (x, y) => { sanft = { x, y }; ziel = { x, y }; setze(); }, setze = () => {};
+const schirm = { links: 0, oben: 0, breite: 2400, hoehe: 1350 }, schirmName = () => '0,0', seite = (x, y) => [x / devicePixelRatio, y / devicePixelRatio];  // die Bühne zieht hier nie um (test_ziehen_seite.py)
+const kuppe = new El('kuppe'), inBewegung = () => false, kantenMaus = () => {}, laesstNach = () => {}, hervor = () => {}, fort = () => abseits, randMass = () => 56; let steckt = null, guckt = null, kuppeDa = false, vorrang = () => false, kanteNeu = () => {}, kanteLos = () => {};  // er steht frei da (in der Kante: test_kuppe_seite.py)
+let flug = null, anDerMaus = () => false, passeGroesse = () => {}; const unten = () => innerHeight;  // Morph steht da (Aurora: test_aurora_seite.py)
 const tu = { maus: d => { maus = { x: d.x, y: d.y }; }, zustand: d => { zustand = d.zustand; }, karte: () => karte.k.add('da'), karte_weg: () => karte.k.delete('da'), schlaf: d => { schlaeft = d.an; } };
 for (const n of ['stand', 'persistent', 'umkreisen', 'foto', 'umzug', 'schirm', 'chips', 'aufnahme', 'arbeit', 'unterricht']) tu[n] = () => {};
 %s
@@ -483,7 +488,7 @@ def test_das_eingabefeld_liegt_nie_auf_der_wartenden_karte():
     """Er will den Entwurf ändern und klickt «Eintippen»: Das Feld lag genau über dessen erster Zeile."""
     a = seite("""
     const platte = alle.find(e => e.id === 'platte'), ort = () => [parseInt(platte.style.left), parseInt(platte.style.top)], auf1 = () => tu.eingabe({ an: true }); body.append(platte); knopf('tippen_ab').ort = [970, 300, 1000, 330];
-    lage.set(karte, { zx: 860, zy: 250, b: 400, h: 330 }); aus.karte = [860, 250, 1260, 580];
+    lage.set(karte, { x: 860, y: 250, zx: 860, zy: 250, b: 400, h: 330 }); aus.karte = [860, 250, 1260, 580];
     tu.tippen(); aus.frei = ort(); const t = post.at(-1); auf1(); tu.karte({ karte: 1, knoepfe: { ja: 'Senden' } }); aus.karte_kommt = ort();
     tu.eingabe({ an: false }); tu.karte_weg({}); tu.tippen(); aus.wieder = ort(); tu.karte({ karte: 2, knoepfe: { ja: 'Senden' } }); tu.tippen(); aus.karte_da = ort(); aus.zeile = t;""")
     l, o, r_, u = a["karte"]
@@ -998,7 +1003,15 @@ def test_die_gezogene_tafel_kommt_beim_hauptprogramm_an():
     assert b.lies_zeile(json.dumps({"art": "klick", **k})) == {"art": "klick", **k}
     for falsch in ("", "[]", '{"nr": 3, "k": [0, 0, 100, 100], "dpr": 1}', '{"nr": "f", "k": [0, 0, 5, 5], "dpr": 1}', '{"nr": "f", "k": [0, 0, 1e99, 100], "dpr": 1}', '{"nr": "f", "k": [0, 0, 100, 100], "dpr": 0}'):
         assert b.lies_gelegt(falsch, 0, 0) is None
+    k = b.lies_gelegt('{"nr": "f3", "k": [0, 0, 900, 650], "dpr": 1, "plan": [4, 1.25]}', 0, 0)  # so hat die Seite geordnet, was darauf steht
+    assert k["plan"] == [4, 1.25] and b.lies_zeile(json.dumps({"art": "klick", **k})) == {"art": "klick", **k}
+    for plan in ("[4]", "[-1, 1]", "[1, 99]", '["a", 1]', "7", "[1e99, 1]"):
+        assert "plan" not in b.lies_gelegt(f'{{"nr": "f3", "k": [0, 0, 900, 650], "dpr": 1, "plan": {plan}}}', 0, 0)
     ruf = []
-    bed = Bedienung(N(werkzeuge=N(tafel_gelegt=lambda *a: ruf.append(a))))
+    bed = Bedienung(N(werkzeuge=N(tafel_gelegt=lambda *a: ruf.append(a), tafel_einteilung=lambda nr: ruf.append(nr)), protokoll=N(schreibe=lambda *a, **k: ruf.append(a))))
+    bed._gelegt({"id": "f3", "kasten": [1, 2, 300, 400], "plan": [4, 1.25]})
+    bed._einteilen(b.lies_einteilung('{"nr": "f3"}'))
+    assert ruf == [("f3", [1, 2, 300, 400], [4, 1.25]), "f3"] and b.lies_einteilung('{"nr": 3}') is None and b.lies_einteilung("x") is None
+    ruf.clear()
     bed._gelegt({"id": "f3", "kasten": [1, 2, 300, 400]})
-    assert ruf == [("f3", [1, 2, 300, 400])] and {"zieh", "figur", "chips", "sammel"} == set(b.NUR_SEITE)
+    assert ruf == [("f3", [1, 2, 300, 400])] and {"zieh", "figur", "chips", "sammel", "pille", "reflexzug", "nichts"} == set(b.NUR_SEITE)

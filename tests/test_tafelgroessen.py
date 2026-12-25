@@ -111,13 +111,25 @@ def test_kreist_er_etwas_im_programm_ein_geht_eine_stehende_tafel_zur_seite():
     w = tor()
     w._w_zeichne([{"form": "tafel", "text": "T"}, TABELLE])
     t = da(w)["tafel"]
-    daneben = {"form": "kreis", "x": t["x"] + 60, "y": t["y2"] - 50, "x2": t["x"] + 130, "y2": t["y2"] - 25}  # wo auf ihr nichts steht: Er meint, was darunter liegt
+    daneben = {"form": "kreis", "x": t["x2"] - 140, "y": t["y"] + 26, "x2": t["x2"] - 70, "y2": t["y"] + 51}  # rechts vom Titel, wo auf ihr nichts steht: Er meint, was darunter liegt
     w._w_zeichne([daneben])
     assert not trifft(feld(da(w)["tafel"]), feld(daneben)) and gesendet(w, "marken")
     x = da(w)["T"]
     w.buehne.post.clear()
     w._w_zeichne([{"form": "kreis", "x": x["x"] + 20, "y": x["y"] + 30, "x2": x["x"] + 90, "y2": x["y"] + 60}])  # auf der Tabelle selbst: Den meint er auch
     assert not gesendet(w, "marken") and not gesendet(w, "verlege") and gesendet(w, "zeichne")
+
+
+def test_auch_das_vergroesserte_bild_neben_der_stelle_bekommt_platz():
+    w = tor()
+    w._w_zeichne([{"form": "tafel", "text": "T"}, TABELLE])
+    t, a = da(w)["tafel"], w.abbild
+    stelle = {"form": "unterstrich", "x": 20, "y": 40, "x2": 160, "y2": 40}
+    bild = [t["x"] - 60, t["y"] + 40, t["x"] + 80, t["y"] + 140]  # nur das Bild daneben läge auf ihr, nicht die Stelle
+    assert not trifft(feld(t), [20, 10, 160, 70]) and trifft(feld(t), bild)
+    ort = [*a.zum_schirm(*bild[:2]), *a.zum_schirm(*bild[2:])]
+    w._marken_setzen([stelle], [{**stelle, "lupe": {"bild": "", "ort": ort}}], 60.0, False)
+    assert not trifft(feld(da(w)["tafel"]), bild) and not trifft(feld(da(w)["tafel"]), [20, 10, 160, 70])
 
 
 # -- Auf Zuruf ------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -176,18 +188,28 @@ def test_eine_notiz_von_gestern_ist_mit_mach_das_groesser_nicht_gemeint():
     assert w.meint_tafel_jetzt()
 
 
+def test_zeigte_er_seither_auf_eine_stelle_meint_mach_das_groesser_die():
+    w = tor()
+    w._w_zeichne([{"form": "tafel", "text": "T"}, LISTE], dauer_s=300)
+    assert w.meint_tafel_jetzt()
+    w.merke_gezeigt("Der Preis beträgt 48 Franken", "Es kostet 48 Franken.")
+    assert not w.meint_tafel_jetzt()  # Claude ist dran und zeigt dieselbe Stelle mit gross: true
+    assert w.tafel_wunsch("groesser") and w.meint_tafel_jetzt()  # danach ging es wieder um die Tafel
+
+
 @pytest.mark.parametrize("formen", [[LISTE], [{"form": "tafel", "text": "T"}, TABELLE], [NETZ, LISTE], [MODELL]])
 def test_groesser_heisst_dass_auch_der_inhalt_waechst(formen):
     w = tor()
     w._w_zeichne(formen, dauer_s=300)
-    hoch = lambda: [f["y2"] - f["y"] for f in da(w).values() if f["form"] in INHALT]  # noqa: E731
+    hoch = lambda: [f["gr"] for f in da(w).values() if f["form"] in INHALT]  # noqa: E731  so gross ist geschrieben
     stufen = [hoch()]
     while w.tafel_wunsch("groesser"):
         stufen.append(hoch())
         t, inhalt = da(w)["tafel"], [f for f in da(w).values() if f["form"] in INHALT]
         assert feld(t)[0] >= RAND and feld(t)[2] <= w.abbild.bild_breite - RAND and all(t["x"] < f["x"] and t["y"] < f["y"] and f["x2"] < t["x2"] and f["y2"] < t["y2"] for f in inhalt)
         assert not any(trifft(feld(a), feld(b)) for a, b in itertools.combinations(inhalt, 2))
-    assert len(stufen) >= 2 and all(b > 1.1 * a for vor, nach in zip(stufen, stufen[1:]) for a, b in zip(vor, nach))
+    assert len(stufen) >= 2 and all(b > 0.93 * a for vor, nach in zip(stufen, stufen[1:]) for a, b in zip(vor, nach))  # neben einem Bild wächst der Text nur wenig
+    assert all(max(b / a for a, b in zip(vor, nach)) > 1.1 for vor, nach in zip(stufen, stufen[1:]))
     for _ in stufen[1:]:
         assert w.tafel_wunsch("kleiner")
     assert not gesendet(w, "zeichne")[1:]  # nichts wurde neu gezeichnet
@@ -246,7 +268,7 @@ def test_notiz_und_erklaerung_stehen_nebeneinander(monkeypatch):
 
 def test_verlege_nennt_jeder_zeichnung_ihren_weg_in_echten_pixeln():
     w = tor()
-    w._w_zeichne([{"form": "tafel", "text": "T"}, NETZ], dauer_s=300)
+    w._w_zeichne([{"form": "tafel", "text": "T"}, LISTE, MERKE], dauer_s=300)
     vorher = {f["nr"]: [*w.abbild.zum_schirm(f["x"], f["y"]), *w.abbild.zum_schirm(f["x2"], f["y2"])] for f in da(w).values()}
     w.tafel_wunsch("groesser")
     p = gesendet(w, "verlege")[-1]
@@ -294,7 +316,7 @@ def test_was_auf_eine_kleine_tafel_dazukommt_laesst_sie_stufe_um_stufe_wachsen()
         groessen.append(da(w)["tafel"]["groesse"])
         t, inhalt = da(w)["tafel"], [q for q in da(w).values() if q["form"] in INHALT]
         assert len(inhalt) == i + 2 and all(t["x"] < q["x"] and t["y"] < q["y"] and q["x2"] < t["x2"] and q["y2"] < t["y2"] for q in inhalt) and not any(trifft(feld(p), feld(q)) for p, q in itertools.combinations(inhalt, 2))
-    assert groessen[0] == "notiz" and groessen[1] == "mittel" and groessen[-1] == "gross"
+    assert groessen[0] == "notiz" and groessen[1] in ("notiz", "mittel") and groessen[2] == "mittel" and groessen[-1] in ("mittel", "gross")  # sie wächst erst, wenn auch zusammengerückt kein Platz mehr ist
 
 
 def test_die_naechste_seite_steht_auch_im_strom_so_da_wie_er_sie_gestellt_hat(monkeypatch):

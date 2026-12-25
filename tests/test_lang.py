@@ -14,7 +14,9 @@ from test_alltag import bau, fertig, sagen  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
-def ohne_warten(monkeypatch): monkeypatch.setattr(dauer, "WARTE_S", (0.0, 0.0, 0.0))
+def ohne_warten(monkeypatch):
+    monkeypatch.setattr(dauer, "WARTE_S", (0.0, 0.0, 0.0))
+    monkeypatch.setattr(dauer, "SPUERBAR_S", 0.0)  # hier dauert jeder Auftrag mit Plan schon lange; die kurzen stehen ganz unten
 
 
 @pytest.fixture
@@ -29,6 +31,7 @@ def d(bau, tmp_path):  # noqa: F811
     w.beharrlich = lambda: d._grenzenlos() and d._auftrag_mit_taste is True
     w.gerade.sende, w.gerade.gruendlich = d.buehne.sende, d._denkt_gruendlich
     w.mit_taste, w.streng, w.fremde = (lambda: d._auftrag_mit_taste is True), d.streng, d.fremde
+    d.dauer.angesetzt = lambda: w.angesetzt
     return d
 
 
@@ -86,6 +89,7 @@ def test_am_schluss_sieht_er_einmal_selbst_nach(d):
 
 def test_nur_zwei_handgriffe_brauchen_kein_nachsehen():
     x = Dauerauftrag(None, threading.Event())
+    x._spuerbar = True
     assert not x.soll_nachsehen([], ["a", "b"], []) and x.soll_nachsehen([], ["a", "b", "c"], []) and not x.soll_nachsehen([], ["a", "b", "c"], [])
 
 
@@ -129,6 +133,102 @@ def test_die_zeitgrenze_ist_nicht_mehr_das_ende(d):
     e = d._an_hirn("Räum meine Fotos auf")
     assert (e.art, e.text, e.runden, e.sekunden) == ("fertig", "Fertig sortiert.", 29, 390.0) and gesehen[0] == "Räum meine Fotos auf" and "aufgehört" in gesehen[1]
     assert d.mund.gesagt == ["Das dauert länger, ich bleibe dran."]
+
+
+@pytest.mark.parametrize("taste", [True, False])
+@pytest.mark.parametrize("art, text", [("grenze", "Ich habe nach 80 Aktionen aufgehört, weil ein Auftrag höchstens so viele haben darf. Sagen Sie mir, wie es weitergehen soll."), ("fehler", "Das Abo-Kontingent ist gerade aufgebraucht.")])
+def test_alles_getan_im_selben_durchgang_klingt_nie_nach_scheitern(d, taste, art, text):
+    """Er meldete "fertig" und stiess gleich danach an eine Grenze: Dann ist nichts mehr zu tun, und eine Frage gibt es auch nicht."""
+    from dirigent.hirn import Ergebnis
+
+    def auftrag(t, markierung=None):
+        d.dauer.melde(PLAN)
+        d.dauer.melde([], PLAN, fertig=True)
+        d.hirn.verlauf = [(time.monotonic(), t, f"(nicht fertig: {text})")]
+        return Ergebnis(art, text, 81, 0.0, 85.0)
+    d.hirn.auftrag = auftrag
+    sagen(d, "Mal ein Haus" if taste else "Morph, mal ein Haus", taste=taste)
+    assert d.mund.gesagt[-1] == "Es ist alles erledigt, 3 Schritte." and not any("dranbleiben" in s or "bleibe dran" in s or "aufgehört" in s or "aufgebraucht" in s for s in d.mund.gesagt)
+    assert d.hirn.verlauf[-1][2] == "Es ist alles erledigt, 3 Schritte." and d.dauer.pausiert() is None
+
+
+@pytest.mark.parametrize("taste, art, text", [(False, "grenze", "Ich habe nach 80 Aktionen aufgehört, weil ein Auftrag höchstens so viele haben darf. Sagen Sie mir, wie es weitergehen soll."),
+                                              (False, "fehler", "Claude Code brach ab, ohne fertig zu werden: ohne Meldung"), (True, "fehler", "Das Abo-Kontingent ist gerade aufgebraucht. Ab 18:00 Uhr geht es wieder.")])
+def test_fehlte_nur_noch_das_nachsehen_sagt_er_genau_das(d, taste, art, text):
+    """Alles getan und gemeldet, das Programm bat ihn noch nachzusehen, und dabei kam die Grenze: Auch das ist kein Scheitern und braucht keine Frage, ob er dranbleiben soll."""
+    from dirigent.hirn import Ergebnis
+
+    def auftrag(t, markierung=None):
+        d.dauer.melde(PLAN)
+        assert d.dauer.soll_nachsehen([], PLAN, [])
+        d.dauer.melde([], PLAN)
+        d.hirn.verlauf = [(time.monotonic(), t, f"(nicht fertig: {text})")]
+        return Ergebnis(art, text, 81, 0.0, 85.0)
+    d.hirn.auftrag = auftrag
+    sagen(d, "Mal ein Haus" if taste else "Morph, mal ein Haus", taste=taste)
+    satz = "Getan ist es, aber am Ergebnis nachgesehen habe ich nicht mehr."
+    assert d.mund.gesagt[-1] == satz and not any("dranbleiben" in s or "aufgehört" in s for s in d.mund.gesagt) and d.hirn.verlauf[-1][2] == satz and d.dauer.pausiert() is None
+
+
+AUFGEHOERT, LEER = "Ich habe nach 80 Aktionen aufgehört, weil ein Auftrag höchstens so viele haben darf. Sagen Sie mir, wie es weitergehen soll.", "Das Abo-Kontingent ist gerade aufgebraucht. Ab 18:00 Uhr geht es wieder."
+
+
+def bricht_ab(d, art, text):
+    """Der nachgebaute Claude tut alles, was er vorhat, und dann endet der Durchgang so."""
+    from dataclasses import replace
+    wirklich = d.hirn.auftrag
+    d.hirn.auftrag = lambda t, markierung=None: replace(wirklich(t, markierung=markierung), art=art, text=text)
+
+
+def taste(k): return at.ruf("key", text=k)
+
+
+@pytest.mark.parametrize("art, text", [("grenze", AUFGEHOERT), ("fehler", LEER)])
+@pytest.mark.parametrize("meldungen", [[stand(PLAN), stand([], PLAN, fertig=True)], [stand([], ["Flüge suchen"])], [stand([], ["Flüge suchen"], fertig=True)]], ids=["bessert_nach", "zwischenstand", "fertig"])
+@pytest.mark.parametrize("danach", [[taste("ctrl+z"), taste("Down")], [at.ruf("klick_element", name="Gibt es nicht")]], ids=["zwei", "vergeblich"])
+def test_arbeitete_er_nach_der_meldung_weiter_gilt_sie_nicht_mehr(d, art, text, meldungen, danach):
+    """Beim Nachsehen fand er etwas, das noch nicht stimmte, und mitten im Nachbessern war Schluss: Dann ist es nicht erledigt, und es bleibt liegen, damit er dort weitermachen kann."""
+    antworten(d, *meldungen, *danach, at.text("..."))
+    bricht_ab(d, art, text)
+    sagen(d, "Morph, " + SATZ, taste=False)
+    satz = " ".join(d.mund.gesagt)
+    assert text in satz and satz.endswith("Soll ich dranbleiben?") is (art == "grenze") and "erledigt" not in satz and "Getan ist es" not in satz
+    assert d.dauer.pausiert().erledigt == list(d.dauer.stand.erledigt) != [] and d.lang.blieb_liegen()
+
+
+def test_auch_nach_mehr_als_sechzig_handgriffen_merkt_er_dass_noch_etwas_folgte(d):
+    """So viele Zeilen behält er davon (taten.ROH_MERKT), und an die Grenze stösst gerade, wer viel tut: Gezählt wird darum für sich."""
+    antworten(d, [taste("Down")] * 65, stand([], ["Flüge suchen"], fertig=True), taste("ctrl+z"), at.text("..."))
+    bricht_ab(d, "grenze", AUFGEHOERT)
+    sagen(d, "Morph, " + SATZ, taste=False)
+    assert len(d.werkzeuge.getan) == 60 and AUFGEHOERT in d.mund.gesagt and d.dauer.pausiert() is not None
+
+
+def test_das_hauptprogramm_sagt_ihm_wie_viele_handgriffe_es_sind():
+    import inspect
+
+    from dirigent.__main__ import Dirigent
+    assert "self.dauer.angesetzt = lambda: self.werkzeuge.angesetzt" in inspect.getsource(Dirigent.__init__)
+
+
+@pytest.mark.parametrize("danach", [[], [at.ruf("screenshot")], [at.ruf("scroll", coordinate=[500, 400], scroll_direction="down", scroll_amount=3)]], ids=["nichts", "bild", "rollt"])
+def test_sah_er_danach_nur_noch_hin_ist_es_getan(d, danach):
+    antworten(d, stand([], ["Flüge suchen"], fertig=True), *danach, at.text("..."))
+    bricht_ab(d, "grenze", AUFGEHOERT)
+    sagen(d, "Morph, " + SATZ, taste=False)
+    assert d.mund.gesagt[-1] == "Es ist alles erledigt, 1 Schritt." and d.dauer.pausiert() is None
+
+
+def test_nach_dem_abbruch_beim_nachbessern_macht_er_mit_bleib_dran_dort_weiter(d):
+    antworten(d, stand([], ["Flüge suchen"], fertig=True), taste("ctrl+z"), at.text("..."))
+    wirklich = d.hirn.auftrag
+    bricht_ab(d, "fehler", LEER)
+    sagen(d, "Morph, " + SATZ, taste=False)
+    gesehen = []
+    d.hirn.auftrag = lambda t, markierung=None: (gesehen.append(t), wirklich(t, markierung=markierung))[1]
+    antworten(d, stand([], ["Flüge suchen"], fertig=True), at.text("Jetzt stimmt die Tabelle."))
+    sagen(d, "Bleib dran")
+    assert "Offen gemeldet ist nichts mehr" in gesehen[0] and "- Flüge suchen" in gesehen[0] and d.mund.gesagt[-1] == "Jetzt stimmt die Tabelle." and d.dauer.pausiert() is None
 
 
 @pytest.mark.parametrize("text, runden", [("Ich habe nach 9 Runden aufgehört, weil die Kostengrenze je Auftrag erreicht ist: 1.02 von 1.00 Dollar.", 9), ("Tagesgrenze", 0)])
@@ -483,6 +583,9 @@ def test_stopp_beendet_auch_den_langen(d):
     d.claude.warte = threading.Event()
     antworten(d, [stand(PLAN)], at.text("Teil eins."), at.text("Teil zwei."))
     d.satz(SATZ, True)
+    ende = time.monotonic() + 5
+    while not d.claude.auftraege and time.monotonic() < ende:  # erst wenn er wirklich dran ist: Auf einem vollen Rechner kam der Stopp sonst davor
+        time.sleep(0.005)
     d.satz("Stopp", True)
     d.claude.warte.set()
     fertig(d)
@@ -509,3 +612,139 @@ def test_neue_saetze_nennen_keinen_modus(sprache):
     texte.setze(sprache)
     for schluessel in [k for k in texte.TEXTE if k.startswith(("lang.", "gerade."))] + ["hilfe.dauer", "blase.bleib"]:
         assert not any(w in texte.T(schluessel).lower() for w in ("modus", "mode", "persistent", "langer auftrag", "long task")), schluessel
+
+
+# -- kurz bleibt kurz (24.12.: Für zwei, drei Klicks und beim Führen kamen Ansage, Merkzettel und Prüfrunde) -------------------------------
+@pytest.fixture
+def kurz(d, monkeypatch):
+    monkeypatch.setattr(dauer, "SPUERBAR_S", 20.0)
+    d.dauer.uhr = lambda: kurz_uhr[0]
+    kurz_uhr[0] = 1000.0
+    d.dauer.getan = lambda: len(d.werkzeuge.getan)
+    d.zettel.anschliessen(d.buehne, d.werkzeuge, d.dauer)
+    return d
+
+
+kurz_uhr = [1000.0]
+
+
+def test_ein_plan_fuer_drei_klicks_macht_keinen_umstand(kurz):
+    """Claude meldet Schritte, tut sie und schliesst, ohne sie abzuhaken: ein Satz, ein Durchgang, kein Zettel, keine Frage."""
+    d = kurz
+    klick = lambda: at.ruf("left_click", True, coordinate=[10, 10])  # noqa: E731
+    antworten(d, [stand(PLAN), klick()], [klick(), klick()], at.text("Die Tabelle steht."))
+    sagen(d, "Mach das bitte")
+    assert d.mund.gesagt == ["Die Tabelle steht."] and len(d.claude.auftraege) == 1 and not d.zettel.zettel and not d.lang.frage
+    assert d.dauer.pausiert() is None and not d.dauer.dran and "1 von 3: Flüge suchen" in zeilen(d)  # unter der Figur steht es trotzdem
+
+
+def test_auch_abgehakt_ohne_pruefrunde(kurz):
+    d = kurz
+    antworten(d, [stand(PLAN)], [stand([], PLAN, fertig=True)], at.text("Alles da."))
+    sagen(d, "Mach das bitte")
+    assert d.mund.gesagt == ["Alles da."] and len(d.claude.auftraege) == 1 and "selbst nach" not in d.claude.zurueck
+
+
+def test_hoert_er_mittendrin_auf_geht_auch_ein_kurzer_weiter(kurz):
+    d = kurz
+    antworten(d, [stand(PLAN)], at.text("Flüge gefunden."), [stand([], PLAN, fertig=True)], at.text("Alles da."), at.text("Alles da."))
+    sagen(d, "Mach das bitte")
+    assert len(d.claude.auftraege) == 2
+
+
+def test_die_ansage_kommt_wenn_es_wirklich_dauert_und_sagt_wie_weit_er_ist(kurz):
+    d = kurz
+    d.dauer.beginne("x")
+    d.dauer.melde(PLAN)
+    d.dauer.takt()
+    assert not d.mund.gesagt and not d.zettel.zettel
+    d.dauer.melde(PLAN[1:], PLAN[:1])
+    kurz_uhr[0] += 21
+    d.dauer.takt()
+    assert d.mund.gesagt == ["Das dauert noch etwas, 1 von 3 sind erledigt. Jetzt: Preise vergleichen."] and dauer.ZETTEL in d.zettel.zettel
+    d.dauer.takt()
+    assert len(d.mund.gesagt) == 1
+
+
+def test_seine_eigene_zeit_zaehlt_nicht(kurz):
+    d = kurz
+    d.dauer.beginne("x")
+    d.dauer.melde(PLAN)
+    d.dauer.fremdzeit = lambda: 60.0  # so lange stand eine Karte da
+    kurz_uhr[0] += 70
+    d.dauer.takt()
+    assert not d.mund.gesagt
+
+
+def test_claudes_satz_zum_plan_kommt_auch_spaeter_noch_und_nie_der_gedanke_von_jetzt(kurz):
+    from dirigent.satzstrom import Satzstrom
+    d = kurz
+    s = d.strom = Satzstrom(lambda s: None)
+    s.beginne(True)
+    s.nachricht()
+    s.stueck("Ich vergleiche zuerst die Preise.")
+    s.aktion("stand")
+    d.dauer.beginne("x")
+    d.dauer.melde(PLAN)
+    s.nachricht()
+    s.stueck("Das Fenster ging nicht auf, ich nehme die Taskleiste.")
+    s.aktion("left_click")
+    kurz_uhr[0] += 21
+    d.dauer.takt()
+    assert d.mund.gesagt == ["Ich vergleiche zuerst die Preise."] and s.rest("Ich vergleiche zuerst die Preise.") == ""
+
+
+def test_schrieb_claude_zum_plan_nichts_sagt_er_nie_einen_gedanken_von_spaeter(kurz):
+    from dirigent.satzstrom import Satzstrom
+    d = kurz
+    s = d.strom = Satzstrom(lambda s: None)
+    s.beginne(True)
+    s.nachricht()
+    s.aktion("stand")
+    d.dauer.beginne("x")
+    d.dauer.melde(PLAN)
+    s.nachricht()
+    s.stueck("Das Fenster ging nicht auf, ich nehme die Taskleiste.")
+    s.aktion("left_click")
+    kurz_uhr[0] += 21
+    d.dauer.takt()
+    assert d.mund.gesagt == ["Das dauert etwas, 3 Schritte. Zuerst: Flüge suchen."]
+
+
+def test_beim_fuehren_gibt_es_keinen_plan(kurz):
+    d, w = kurz, kurz.werkzeuge
+    d.dauer.beginne("Zeig mir, wie das geht")
+    w.runde([stand(PLAN)])  # noch vor dem ersten Schritt
+    assert d.dauer.selbst
+    d.dauer.doch_kurz()  # `fuehre` ruft das
+    w.fuehrung.nur_zeigen = True
+    assert not d.dauer.selbst and zeilen(d)[-1] == "" and "fuehre" in str(w.runde([stand(PLAN)])[0]["content"]) and not d.dauer.selbst and zeilen(d)[-1] == ""
+    kurz_uhr[0] += 300
+    d.dauer.takt()
+    assert not d.mund.gesagt and not d.zettel.zettel and d.dauer.nimmt_stand
+
+
+def test_ein_kurzer_auftrag_raeumt_den_zettel_des_angehaltenen_nicht_weg(kurz):
+    d = kurz
+    d.dauer.beginne("Der lange")
+    d.dauer.melde(PLAN)
+    kurz_uhr[0] += 30
+    d.dauer.takt()
+    d.dauer.lass(False)
+    d.zettel.beginne("Der kurze")
+    d.dauer.beginne("Der kurze")
+    d.werkzeuge.runde([stand(["a", "b", "c"])])
+    assert [e["text"] for e in d.zettel.zettel[dauer.ZETTEL]["eintraege"]] == PLAN
+    d.werkzeuge.getan = ["x"] * 3
+    d.dauer.lass()
+    assert d.dauer.pausiert().ziel == "Der lange" and dauer.ZETTEL in d.zettel.zettel
+
+
+def test_der_merkzettel_heisst_wie_sein_satz_nicht_wie_die_anweisung(d):
+    """24.12.: Nach dem Warten stand der interne Auftragstext als Titel da."""
+    d.dauer.kurz = lambda: d._auftrag_kurz
+    d.auftrag("Der Download ist fertig. Der ganze Auftrag war: «x». Machen Sie genau dort weiter.", kurz="Bau mir daraus eine Tabelle")
+    fertig(d)
+    d.dauer.beginne("Lange Anweisung des Programms")
+    d.dauer.melde(PLAN)
+    assert d.zettel.zettel[dauer.ZETTEL]["titel"] == "Bau mir daraus eine Tabelle"

@@ -258,7 +258,7 @@ if IST_WINDOWS:
     MONITORENUMPROC = C.WINFUNCTYPE(C.c_int, H, H, C.POINTER(RECT), C.c_ssize_t)
     for lib, name, res, args in [
         (user32, "SendInput", C.c_uint, [C.c_uint, C.POINTER(INPUT), C.c_int]), (user32, "GetAsyncKeyState", C.c_short, [C.c_int]),
-        (user32, "GetCursorPos", C.c_int, [C.POINTER(POINT)]), (user32, "GetForegroundWindow", H, []),
+        (user32, "GetCursorPos", C.c_int, [C.POINTER(POINT)]), (user32, "GetLastInputInfo", C.c_int, [C.c_void_p]), (user32, "GetForegroundWindow", H, []),
         (user32, "SetForegroundWindow", C.c_int, [H]), (user32, "ShowWindow", C.c_int, [H, C.c_int]), (user32, "IsIconic", C.c_int, [H]),
         (user32, "IsWindowVisible", C.c_int, [H]), (user32, "EnumWindows", C.c_int, [ENUM, C.c_ssize_t]),
         (user32, "GetWindowTextW", C.c_int, [H, C.c_wchar_p, C.c_int]), (user32, "GetWindowRect", C.c_int, [H, C.POINTER(RECT)]),
@@ -276,12 +276,12 @@ if IST_WINDOWS:
         (user32, "PostThreadMessageW", C.c_int, [DWORD, C.c_uint, C.c_size_t, C.c_ssize_t]), (kernel32, "SetConsoleTitleW", C.c_int, [C.c_wchar_p]), (user32, "VkKeyScanW", C.c_short, [C.c_wchar]),
         (user32, "VkKeyScanExW", C.c_short, [C.c_wchar, H]), (user32, "GetKeyboardLayout", H, [DWORD]), (user32, "GetKeyState", C.c_short, [C.c_int]), (user32, "GetClassNameW", C.c_int, [H, C.c_wchar_p, C.c_int]),
         (user32, "ToUnicodeEx", C.c_int, [C.c_uint, C.c_uint, C.POINTER(C.c_ubyte), C.c_wchar_p, C.c_int, C.c_uint, H]),
-        (kernel32, "OpenProcess", H, [DWORD, C.c_int, DWORD]), (kernel32, "CloseHandle", C.c_int, [H]),
+        (kernel32, "OpenProcess", H, [DWORD, C.c_int, DWORD]), (kernel32, "CloseHandle", C.c_int, [H]), (kernel32, "WaitForSingleObject", DWORD, [H, DWORD]),
         (kernel32, "QueryFullProcessImageNameW", C.c_int, [H, DWORD, C.c_wchar_p, C.POINTER(DWORD)]),
         (dwmapi, "DwmGetWindowAttribute", C.c_long, [H, DWORD, C.c_void_p, DWORD]), (shell32, "IsUserAnAdmin", C.c_int, []),
         (shell32, "SHQueryUserNotificationState", C.c_long, [C.POINTER(C.c_int)]),
-        (user32, "EnumDisplayMonitors", C.c_int, [H, C.c_void_p, MONITORENUMPROC, C.c_ssize_t]), (user32, "IsZoomed", C.c_int, [H]),
-        (user32, "GetDpiForSystem", C.c_uint, [])]:
+        (user32, "EnumDisplayMonitors", C.c_int, [H, C.c_void_p, MONITORENUMPROC, C.c_ssize_t]), (user32, "IsZoomed", C.c_int, [H]), (user32, "GetWindowLongPtrW", C.c_ssize_t, [H, C.c_int]),
+        (user32, "GetDpiForSystem", C.c_uint, []), (user32, "GetDpiForWindow", C.c_uint, [H])]:
         f = getattr(lib, name)
         f.restype, f.argtypes = res, args
 
@@ -356,6 +356,17 @@ def programmpfad_von_pid(pid: int) -> str:
         kernel32.CloseHandle(griff)
 
 
+def lebt(pid: int) -> bool:
+    """Läuft dieses Programm noch? Windows gibt den Griff auch noch her, wenn es schon zu ist: Darum fragt er nach, ob es endete."""
+    griff = kernel32.OpenProcess(0x100000, 0, pid)  # SYNCHRONIZE
+    if not griff:
+        return False
+    try:
+        return kernel32.WaitForSingleObject(griff, 0) == 0x102  # WAIT_TIMEOUT
+    finally:
+        kernel32.CloseHandle(griff)
+
+
 def programmpfad(hwnd) -> str:
     pid = DWORD(0)
     user32.GetWindowThreadProcessId(hwnd, C.byref(pid))
@@ -382,6 +393,14 @@ def rahmen(hwnd) -> RECT:
     return r
 
 
+def fuellt(hwnd, bereich: tuple[int, int, int, int]) -> bool:
+    """Füllt dieses Fenster den ganzen Bildschirm, auch über der Taskleiste (Film, Spiel, Präsentation, F11)? Ein maximiertes Fenster behält seinen Titel und zählt nicht, der Desktop auch nicht."""
+    if not hwnd or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd) or fensterklasse(hwnd) in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+        return False
+    r = rahmen(hwnd)
+    return r.left <= bereich[0] + 1 and r.top <= bereich[1] + 1 and r.right >= bereich[2] - 1 and r.bottom >= bereich[3] - 1 and user32.GetWindowLongPtrW(hwnd, -16) & 0x00C00000 != 0x00C00000  # WS_CAPTION
+
+
 def wurzel(hwnd):
     return user32.GetAncestor(hwnd, 2) or hwnd
 
@@ -404,8 +423,20 @@ def alle_fenster(ohne_pids: set[int] = frozenset(), ohne_titel: bool = False) ->
     return aus
 
 
+def verborgene() -> set[int]:
+    """Fenster mit Titel, die es gibt, ohne dass man sie sieht: Discord, Spotify oder Steam, wenn sie nur neben der Uhr stecken. Ohne die leeren Rahmen, die Windows für Store-Apps bereithält."""
+    aus: set[int] = set()
+
+    def eines(hwnd, _):
+        if not user32.IsWindowVisible(hwnd) and titel_von(hwnd) and prozess_von(hwnd).lower() != "applicationframehost.exe":
+            aus.add(hwnd)
+        return 1
+    user32.EnumWindows(ENUM(eines), 0)
+    return aus
+
+
 def _explorer(hwnd, lies) -> list:
-    """lies(tab) für jeden Tab dieses Explorer-Fensters; None steht für einen, der sich nicht lesen lässt. [] wenn Windows nichts sagt."""
+    """lies(tab) für jeden Tab dieses Explorer-Fensters (hwnd None: aller); None steht für einen, der sich nicht lesen lässt. [] wenn Windows nichts sagt."""
     try:
         import comtypes
         import comtypes.client
@@ -420,7 +451,7 @@ def _explorer(hwnd, lies) -> list:
             for i in range(fenster.Count):  # einzeln: Ein fremdes, störrisches Fenster verdirbt nicht die ganze Antwort
                 try:
                     f = fenster.Item(i)
-                    if f is None or int(f.HWND) != int(hwnd):
+                    if f is None or hwnd is not None and int(f.HWND) != int(hwnd):
                         continue
                 except Exception:
                     continue
@@ -440,6 +471,44 @@ def explorer_pfad(hwnd) -> str:
     """Der Ordner, den dieses Explorer-Fenster gerade zeigt; '' wenn Windows es nicht sagt oder mehrere Tabs offen sind (dann gilt der Titel)."""
     pfade = {p or "" for p in _explorer(hwnd, lambda f: str(f.Document.Folder.Self.Path))}
     return next(iter(pfade)) if len(pfade) == 1 and os.path.isdir(next(iter(pfade))) else ""
+
+
+def explorer_zeigen(pfad: str, unseres: int = 0, frist_s: float = 2.0, oeffne=None) -> int:
+    """Bringt genau ein Explorer-Fenster mit diesem Ordner nach vorn: eines, das ihn schon zeigt, sonst das, in dem er zuletzt einen zeigte (unseres), sonst ein neues. Gibt das Fenster, 0: Es ging nicht.
+    Fenster mit mehreren Tabs rührt er nicht an, ausser der gesuchte Ordner ist dort vorn (das sagt ihr Titel). NOCH NIE UNTER WINDOWS GELAUFEN."""
+    gleich = lambda a, b: os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))  # noqa: E731
+
+    def alle() -> list[tuple[int, str]]:
+        return [x for x in _explorer(None, lambda f: (int(f.HWND), str(f.Document.Folder.Self.Path))) if x]
+
+    def zeigt(fenster) -> int:
+        einzeln = [h for h, _ in fenster]
+        name = os.path.basename(os.path.normpath(pfad)).lower()
+        return next((h for h, p in fenster if gleich(p, pfad) and (einzeln.count(h) == 1 or name and titel_von(h).lower().startswith(name))), 0)
+    da = alle()
+    if not (hwnd := zeigt(da)):
+        if unseres and [h for h, _ in da].count(unseres) == 1:
+            _explorer(unseres, lambda f: f.Navigate2(pfad))
+        else:
+            (oeffne or os.startfile)(pfad)  # noqa: S606, ein Ordner, den dateien.py eben geprüft hat
+        ende = time.monotonic() + frist_s
+        while not (hwnd := zeigt(alle())) and time.monotonic() < ende:
+            time.sleep(0.1)
+    if hwnd:
+        nach_vorn(hwnd)
+    return hwnd
+
+
+def datei_oeffnen(pfad: str) -> bool:
+    """Mit dem Programm, das Windows für diese Endung kennt. Nur für Textdateien, die dateien.py eben selbst geschrieben und geprüft hat (dateien.SCHREIBT). NOCH NIE UNTER WINDOWS GELAUFEN."""
+    os.startfile(pfad)  # noqa: S606
+    return True
+
+
+def vollbild() -> bool:
+    """Läuft ein Spiel, ein Film oder eine Präsentation im Vollbild? Dann geht nichts davor auf."""
+    z = C.c_int(0)
+    return shell32.SHQueryUserNotificationState(C.byref(z)) == 0 and z.value in (2, 3, 4)  # QUNS_BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
 
 
 def explorer_auswahl(hwnd) -> tuple[str, ...]:
@@ -472,6 +541,32 @@ def im_menue() -> bool:
         return bool(user32.GetGUIThreadInfo(0, C.byref(i))) and bool(i.flags & 0x1C)  # GUI_INMENUMODE, GUI_SYSTEMMENUMODE, GUI_POPUPMENUMODE
     except (AttributeError, OSError, ValueError):
         return False
+
+
+def zieht_fenster() -> bool:
+    """Hält der Nutzer gerade irgendein Fenster an seiner Titelleiste oder am Rand? Dann baut die Bühne nichts an sich um (buehne.py)."""
+    try:
+        i = _FadenInfo(cbSize=C.sizeof(_FadenInfo))
+        return bool(user32.GetGUIThreadInfo(0, C.byref(i))) and bool(i.flags & 0x02)  # GUI_INMOVESIZE
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def textcursor() -> tuple[int, int, int, int] | None:
+    """Wo der Textcursor des vorderen Fensters steht, in echten Pixeln. None: Dieses Programm sagt es Windows nicht (Browser, VS Code)."""
+    try:
+        i = _FadenInfo(cbSize=C.sizeof(_FadenInfo))
+        if not user32.GetGUIThreadInfo(0, C.byref(i)) or not i.caret or i.ort.bottom <= i.ort.top:
+            return None
+        ecken = []
+        for x, y in ((i.ort.left, i.ort.top), (i.ort.right, i.ort.bottom)):
+            p = POINT(x, y)
+            if not user32.ClientToScreen(H(i.caret), C.byref(p)):
+                return None
+            ecken += [p.x, p.y]
+        return tuple(ecken)
+    except (AttributeError, OSError, ValueError, NameError):
+        return None
 
 
 def menue_zu() -> bool:
@@ -558,6 +653,12 @@ def auf_monitor(hwnd, arbeit: tuple[int, int, int, int]) -> bool:
     return ok
 
 
+def skala_vorn() -> float:
+    """Wie gross Windows im vorderen Fenster alles zeichnet: 1.5 heisst 150 Prozent."""
+    dpi = getattr(user32, "GetDpiForWindow", None)
+    return ((dpi(user32.GetForegroundWindow()) if dpi is not None else 0) or 96) / 96
+
+
 def monitore() -> list[dict]:
     """Alle Bildschirme in der Reihenfolge von Windows (wie bei den Bildschirmfotos): Bereich und Arbeitsfläche ohne Taskleiste,
     in echten Pixeln."""
@@ -606,10 +707,38 @@ def _maus(flaggen: int, dx: int = 0, dy: int = 0, daten: int = 0) -> INPUT:
     return INPUT(0, _U(mi=MOUSEINPUT(dx, dy, daten & 0xFFFFFFFF, flaggen, 0, 0)))
 
 
+class LASTINPUTINFO(C.Structure):
+    _fields_ = [("cbSize", DWORD), ("dwTime", DWORD)]
+
+
+def letzte_eingabe() -> int | None:
+    """Wann Windows zuletzt eine Eingabe sah, von wem auch immer (Millisekunden seit dem Start). Setzt ein Programm oder Windows selbst den Zeiger, zählt das nicht dazu.
+    None: Windows sagt es nicht."""
+    try:
+        info = LASTINPUTINFO(C.sizeof(LASTINPUTINFO), 0)
+        return info.dwTime if user32.GetLastInputInfo(C.byref(info)) else None
+    except Exception:  # hier gibt es das nicht (Linux, Attrappe)
+        return None
+
+
+_eigene_eingabe: int | None = None  # dieselbe Uhr: seine letzte eigene
+EIGENE_MS = 60  # so viel später meldet Windows eine eigene Eingabe vielleicht noch als letzte
+_sendet = 0  # so viele Fäden sind gerade in SendInput: Windows zählt die Eingabe schon, und _eigene_eingabe weiss es erst danach
+_zaehlt = threading.Lock()
+
+
 def _sende(liste: list[INPUT]) -> None:
+    global _eigene_eingabe, _sendet
     feld = (INPUT * len(liste))(*liste)
-    if user32.SendInput(len(liste), feld, C.sizeof(INPUT)) != len(liste):
-        raise OSError("Windows hat die Eingabe nicht angenommen (läuft das Fenster als Administrator?)")
+    with _zaehlt:
+        _sendet += 1
+    try:
+        if user32.SendInput(len(liste), feld, C.sizeof(INPUT)) != len(liste):
+            raise OSError("Windows hat die Eingabe nicht angenommen (läuft das Fenster als Administrator?)")
+        _eigene_eingabe = letzte_eingabe()
+    finally:
+        with _zaehlt:
+            _sendet -= 1
 
 
 def zeichen_folge(text: str) -> list[INPUT]:
@@ -685,9 +814,17 @@ def maus_absolut(x: int, y: int, flaeche: tuple[int, int, int, int]) -> tuple[in
 
 
 class Hand:
-    """Bewegt Maus und Tastatur. `verboten` sind die eigenen Tasten des Nutzers. Wem die Maus gehört: Bewegt der Nutzer sie während einer Handlung (ab maus_merken
-    oder der eigenen Bewegung bis loslassen), ist das `uebernommen`, und er hält an. Dazwischen zählt nur `bewegt_vor`: Dann wartet er auf Ruhe."""
+    """Bewegt Maus und Tastatur. `verboten` sind die eigenen Tasten des Nutzers. Wem die Maus gehört: Bewegt der Nutzer sie, während Morph klickt, zieht oder tippt (ab maus_merken
+    oder der eigenen Bewegung bis loslassen), ist das `uebernommen`, und er lässt sofort los. Dazwischen zählt nur `bewegt_vor`: Dann wartet er auf Ruhe.
+
+    Was keine Hand ist, hält nichts an (24.12.2026: "Ich habe nicht mal die Maus bewegt"):
+    - ein Stoss an den Tisch oder ein langsames Wandern: 24 Pixel sind bei einer feinen Maus nicht einmal ein halber Millimeter. Erst GRIFF Pixel binnen GRIFF_S sind eine Hand,
+      sonst wandert die gemerkte Stelle mit.
+    - ein Programm oder Windows, das den Zeiger setzt (Dialog, Spiel, Bildschirmwechsel): Da sah Windows keine Eingabe.
+    - eine Bewegung, die ein anderer Faden von Morph gerade selbst macht, und eine Stelle, die Windows im Augenblick nicht nennt (Abfrage der Rechte, Sperrbildschirm).
+    Nur unmittelbar bevor er selbst bewegt, gilt die feine Grenze: Er reisst sie nie aus einer Hand, die eben zugreift. Alles davon geht an `melde`, mit Weite, Zeit und Tempo."""
     ZITTERN = 4  # Pixel, die eine liegende Maus von selbst wandert
+    GRIFF, GRIFF_S = 80, 1.0
 
     def __init__(self, sprechen: str, stopp: str, duldung: int = 24, sprechtaste=None):
         self.sprechen, self.duldung = sprechen, duldung
@@ -699,17 +836,29 @@ class Hand:
         self._gesehen: tuple[int, int] | None = None  # wo die Maus beim letzten Blick stand
         self._bewegt = -1e9  # wann der Nutzer sie zuletzt bewegt hat
         self._eigene = threading.RLock()  # gehalten, solange er sie selbst bewegt: Das ist nie der Nutzer
+        self._ort = (0, 0)  # was Windows zuletzt nannte
+        self._seit = self._weg_seit = 0.0  # wann er die Stelle merkte; seit wann sie ein Stück daneben steht
+        self._tick: int | None = None  # letzte Eingabe, als er sie merkte
+        self._tat = -1e9  # wann der Nutzer zuletzt klickte, rollte oder tippte
+        self._eingabe: tuple[int | None, float] = (None, -1e9)  # die letzte Eingabe, die nicht von ihm selbst kam, und wann er sie sah
+        self.melde = lambda **was: None  # vom Hauptprogramm: ins Protokoll
 
     def blick(self) -> None:
         """Alle paar Millisekunden aus der Tastenschleife: Hat der Nutzer die Maus bewegt? Hält nie auf."""
         if not self._eigene.acquire(blocking=False):
             return
         try:
-            ort = self.cursor()
+            ort, jetzt, tick, alt = self.cursor(), time.monotonic(), letzte_eingabe(), self._eingabe[0]
+            fremd = tick is None or alt is not None and tick != alt and not _sendet and not (_eigene_eingabe is not None and tick <= _eigene_eingabe + EIGENE_MS)  # None: Windows sagt es nicht, dann ist jede Bewegung eine Hand
+            if tick is not None:
+                self._eingabe = tick, jetzt if fremd else self._eingabe[1]
             if self._gesehen is None:
                 self._gesehen = ort
             elif max(abs(ort[0] - self._gesehen[0]), abs(ort[1] - self._gesehen[1])) > self.ZITTERN:
-                self._gesehen, self._bewegt = ort, time.monotonic()
+                self._gesehen, self._bewegt = ort, jetzt if fremd else self._bewegt
+            elif fremd and tick is not None and ort == self._gesehen:
+                self._tat = jetzt  # eine Eingabe, und die Maus steht: ein Klick, das Rad oder eine Taste
+            self.uebernommen()  # führt die gemerkte Stelle nach, solange sie nur wandert
         finally:
             self._eigene.release()
 
@@ -718,29 +867,68 @@ class Hand:
         self.blick()
         return time.monotonic() - self._bewegt
 
+    def benutzt_vor(self) -> float:
+        """Vor wie vielen Sekunden der Nutzer zuletzt selbst etwas tat: die Maus bewegt, geklickt, gerollt oder getippt. Wie oft oder was, erfährt niemand."""
+        return min(self.bewegt_vor(), time.monotonic() - self._eingabe[1])
+
+    def tat_vor(self) -> float:
+        """Vor wie vielen Sekunden er zuletzt klickte, rollte oder tippte: Danach sieht es vielleicht anders aus, nach blossem Bewegen nicht."""
+        self.blick()
+        return time.monotonic() - self._tat
+
     def cursor(self) -> tuple[int, int]:
         p = POINT()
-        user32.GetCursorPos(C.byref(p))
-        return p.x, p.y
+        if user32.GetCursorPos(C.byref(p)) != 0:  # 0: gerade nicht zu haben. Das leere (0, 0) sähe sonst aus wie ein weiter Griff
+            self._ort = p.x, p.y
+        return self._ort
 
     def loslassen(self) -> None:
         """Vor einem Auftrag und nach jeder Handlung: Die Maus gehört wieder dem Nutzer, und wo sie steht, zählt nicht mehr."""
         self.zuletzt, self._genommen = None, False
 
     def maus_merken(self) -> None:
-        """Vor einem Countdown und vor jeder Handlung mit Maus oder Tastatur: Bewegt der Nutzer die Maus ab jetzt, gehört sie ihm.
+        """Vor einem Countdown und unmittelbar vor jedem Klick und Tippen: Bewegt der Nutzer die Maus ab jetzt, gehört sie ihm.
         Sonst zählte eine Bewegung erst, nachdem der Dirigent die Maus selbst einmal bewegt hat."""
         if self.zuletzt is None:
-            self.zuletzt = self.cursor()
+            self._merke(self.cursor())
+
+    def _merke(self, ort: tuple[int, int]) -> None:
+        self.zuletzt, self._seit, self._weg_seit, self._tick = ort, time.monotonic(), 0.0, letzte_eingabe()
 
     def uebernommen(self) -> bool:
-        """Ab der ersten eigenen Bewegung oder ab maus_merken, bis loslassen: Steht die Maus jetzt woanders, hat der Nutzer sie genommen."""
+        """Ab der ersten eigenen Bewegung oder ab maus_merken, bis loslassen: Hat der Nutzer sie genommen?"""
         if self._genommen:
             return True
-        if self.zuletzt is None:
+        if self.zuletzt is None or not self._eigene.acquire(blocking=False):  # bewegt sie gerade ein anderer Faden von ihm, sieht der selbst nach
             return False
-        x, y = self.cursor()
-        return abs(x - self.zuletzt[0]) > self.duldung or abs(y - self.zuletzt[1]) > self.duldung
+        try:
+            return self._gegriffen(self.GRIFF, "in der Handlung")
+        finally:
+            self._eigene.release()
+
+    def _gegriffen(self, grenze: int, wobei: str) -> bool:
+        stelle, ort, jetzt = self.zuletzt, self.cursor(), time.monotonic()
+        if stelle is None:
+            return False
+        weit = max(abs(ort[0] - stelle[0]), abs(ort[1] - stelle[1]))
+        if weit <= self.duldung:
+            self._weg_seit = 0.0
+            return False
+        tick, eigene = letzte_eingabe(), max((t for t in (self._tick, _eigene_eingabe) if t is not None), default=None)
+        keine_eingabe = tick is not None and eigene is not None and tick <= eigene
+        self._weg_seit = self._weg_seit or jetzt
+        if not keine_eingabe and weit <= grenze and jetzt - self._weg_seit < self.GRIFF_S:
+            return False  # noch unklar: Eine Hand ist gleich weiter, ein Stoss steht wieder still
+        hand = not keine_eingabe and weit > grenze
+        dauer = max(jetzt - self._seit, 0.0)
+        self.melde(art="hand" if hand else "programm" if keine_eingabe else "gewandert", weit=weit, von=list(stelle), nach=list(ort), seit_merken_s=round(dauer, 2),
+                   px_s=round(weit / max(jetzt - max(self._seit, self._weg_seit), 0.02)), ruht_s=round(jetzt - self._bewegt, 2) if self._bewegt > 0 else None,
+                   eingabe=None if tick is None else not keine_eingabe, wobei=wobei)
+        if hand:
+            self._genommen = True
+            return True
+        self._merke(ort)
+        return False
 
     def bereit(self) -> None:
         """Wartet, bis der Nutzer die Sprechtaste loslässt: sonst würde aus jedem Buchstaben ein Strg-Kürzel."""
@@ -752,13 +940,23 @@ class Hand:
 
     def bewege(self, x: int, y: int) -> None:
         with self._eigene:
-            if self.uebernommen():  # er griff im letzten Augenblick zu: nicht aus der Hand nehmen
+            if self._genommen or self._gegriffen(self.duldung, "vor der Bewegung"):  # er griff im letzten Augenblick zu: nicht aus der Hand nehmen
                 self._genommen = True
                 raise OSError("Der Nutzer bewegt die Maus")
             try:
                 self._bewege(x, y)
             finally:
                 self._gesehen = self.cursor()
+
+    def schiebe(self, dx: int, dy: int) -> None:
+        """Ein Stück weit, von dort, wo die Maus steht: für Spiele, die sie festhalten und nur die Bewegung lesen. Wo sie danach steht, war er."""
+        with self._eigene:
+            if self._genommen or self._gegriffen(self.duldung, "vor der Bewegung"):
+                self._genommen = True
+                raise OSError("Der Nutzer bewegt die Maus")
+            _sende([_maus(0x0001, dx, dy)])
+            self._gesehen = self.cursor()
+            self._merke(self._gesehen)
 
     def _bewege(self, x: int, y: int) -> None:
         fl = tuple(user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
@@ -772,9 +970,10 @@ class Hand:
             cx, cy = self.cursor()
         if abs(cx - x) > 2 or abs(cy - y) > 2:
             time.sleep(0.03)
-            self.zuletzt, self._genommen = (cx, cy), self._genommen or self.cursor() != (cx, cy)  # wandert sie weiter, ist es der Nutzer, sonst Windows
+            self._merke((cx, cy))
+            self._genommen = self._genommen or self.cursor() != (cx, cy)  # wandert sie weiter, ist es der Nutzer, sonst Windows
             raise OSError(f"Maus landete bei {cx},{cy} statt {x},{y}")
-        self.zuletzt = (cx, cy)
+        self._merke((cx, cy))
 
     def klick(self, x: int, y: int, art: str, tasten: str = "") -> None:
         ab, auf = {"right_click": (0x0008, 0x0010), "middle_click": (0x0020, 0x0040)}.get(art, (0x0002, 0x0004))
@@ -784,6 +983,22 @@ class Hand:
             raise TastenFehler("Beim Klicken gehen nur shift, ctrl, alt und super als Zusatz")
         self.bewege(x, y)
         _sende([_taste(c) for c in halten] + [_maus(f) for _ in range(mal) for f in (ab, auf)] + [_taste(c, True) for c in reversed(halten)])
+
+    def klick_flink(self, x: int, y: int) -> None:
+        """Für Reflexe (reflexe.py): ein Linksklick ohne Pause. SetCursorPos wirkt sofort, und erst wenn die Maus wirklich dort steht, drückt er. Landet sie daneben, geht es den gewöhnlichen, langsameren Weg."""
+        with self._eigene:
+            if self._genommen or self._gegriffen(self.duldung, "vor der Bewegung"):
+                self._genommen = True
+                raise OSError("Der Nutzer bewegt die Maus")
+            for _ in range(2):  # zwischen Bildschirmen mit verschiedener Skalierung stimmt oft erst das zweite Mal
+                user32.SetCursorPos(x, y)
+                cx, cy = self.cursor()
+                self._merke((cx, cy))  # auch daneben war es er selbst: Sonst hielte er die Stelle gleich für die Hand des Nutzers
+                self._gesehen = (cx, cy)
+                if abs(cx - x) <= self.ZITTERN and abs(cy - y) <= self.ZITTERN:  # liegt die Hand des Nutzers auf der Maus, wandert sie; so weit herum ist dieselbe glatte Fläche (reflexe.GLATT_PX)
+                    _sende([_maus(0x0002), _maus(0x0004)])
+                    return
+            self.klick(x, y, "left_click")
 
     def ziehe(self, x0: int, y0: int, x1: int, y1: int) -> None:
         """Greift der Nutzer mitten im Ziehen zu, bricht er es mit Escape ab, bevor er loslässt: Sonst fiele die Datei dorthin, wo die Maus gerade ist."""
@@ -799,6 +1014,7 @@ class Hand:
                 weg_x, weg_y = weg_x + x - soll[0], weg_y + y - soll[1]
                 if max(abs(weg_x), abs(weg_y)) > self.ZITTERN:
                     self._genommen = True
+                    self.melde(art="hand", weit=max(abs(weg_x), abs(weg_y)), von=list(soll), nach=[x, y], wobei="beim Ziehen")
                     raise OSError("Beim Ziehen bewegte der Nutzer die Maus, abgebrochen")
         except OSError:
             _sende([_taste(27), _taste(27, True)])
@@ -845,6 +1061,13 @@ class Hand:
             for codes in folgen:
                 _sende([_taste(c) for c in codes] + [_taste(c, True) for c in reversed(codes)])
                 time.sleep(0.01)
+
+    def druecke(self, kombi: str) -> None:
+        """Für Reflexe (reflexe.py): nur hinunter. Wer das ruft, lässt sie auch wieder los (lass), was immer geschieht."""
+        _sende([_taste(c) for folge in zerlege(kombi, self.verboten) for c in folge])
+
+    def lass(self, kombi: str) -> None:
+        _sende([_taste(c, True) for folge in zerlege(kombi, self.verboten) for c in reversed(folge)])
 
     def halte(self, kombi: str, sekunden: float, halt=lambda: None) -> None:
         codes = [c for folge in zerlege(kombi, self.verboten) for c in folge]

@@ -491,7 +491,7 @@ def test_warte_bis_gesperrtes_fenster_nie():
     start = u.t
     e = w.runde([at.ruf("warte_bis", bedingung="fenster", titel="E-Finance", max_s=3)])[0]
     assert "kein Fenster" in e["content"][0]["text"] and "PostFinance" not in e["content"][0]["text"]
-    assert 3.0 <= u.t - start < 3.3
+    assert 2.4 <= u.t - start < 3.3  # tut sich so lange nichts mehr, wartet er nicht bis zur Grenze (UMSONST_S)
 
 
 def test_warte_bis_ruhig():
@@ -534,3 +534,11 @@ def test_tempo_zaehlt_warten_extra():
     z = hirnmodul.tempo(10.0, {"modell_s": 5.0}, {"aktionen_s": 1.0, "warten_s": 3.0})
     assert z["warten_s"] == 3.0 and z["rest_s"] == 1.0
     assert "Warten auf Fenster und Seiten 3.0 s" in bericht.tempo_satz(z)
+
+
+@pytest.mark.parametrize("uhr, text", [((21, 19), "21:19, bis 22:00 noch 41 Minuten"), ((23, 48), "23:48, bis 00:00 noch 12 Minuten"), ((22, 0), "22:00")])
+def test_der_schritt_zur_vollen_stunde_steht_schon_da(uhr, text):
+    import datetime as dt
+    from dirigent import hirn as h
+    zeile = h.zeitzeile(dt.datetime(2026, 12, 24, *uhr))
+    assert text in zeile and zeile.startswith("Zeit: ") and ("Minuten" in zeile) == (uhr[1] > 0)

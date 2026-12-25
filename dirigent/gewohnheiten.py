@@ -65,7 +65,7 @@ class Gewohnheiten:
             return weg or None
 
     def schalte(self, schluessel: str, an: bool) -> bool:
-        """Eine Gewohnheit, die er mit einem Satz an und aus sagt ("Red nicht so viel", "Red wieder normal"). Sie steht wie jede andere in der Liste."""
+        """Eine Gewohnheit, die er mit einem Satz an und aus sagt. Sie steht wie jede andere in der Liste. "Red nicht so viel" war bis 0.9.1 eine und ist jetzt eine Einstellung ([mund] redet)."""
         from .texte import TEXTE, T
         with self._sperre:
             self.alle = [x for x in self.alle if x.lower() not in {self._text(t).lower() for t in TEXTE[schluessel]}]

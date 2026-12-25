@@ -1,0 +1,34 @@
+# Morph on a real Windows, so that not only the author's PC has seen it. Runs on every push to main or to a candidate for the next version, and by hand (Actions, Windows, Run workflow).
+# There is no microphone, no graphics card and no Claude on this machine: What needs one of them is still only tried on real PCs (docs/known-limits.md).
+name: Windows
+on:
+  push:
+    branches: [main, candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install as the installer does, without the GPU packages
+        run: |
+          python -m pip install --quiet uv
+          uv sync --locked
+      - name: Every module loads
+        run: uv run python -c "import importlib, pathlib; [importlib.import_module('dirigent.' + p.stem) for p in sorted(pathlib.Path('dirigent').glob('*.py')) if p.stem not in ('__init__', '__main__')]; import dirigent.__main__, faster_whisper, PySide6.QtWebEngineWidgets; print('ok')"
+      - name: The overlay opens and answers
+        run: uv run python .github/windows_probe.py
+      - name: The fence around the tests holds
+        # On a real PC a test that forgot a stand-in would really move the mouse or close a window. tests/schranke.py stops that; conftest.py puts it up for the suite below
+        continue-on-error: true
+        run: uv run python tests/schranke.py
+      - name: Test suite with the real Windows underneath
+        # New here: some tests stand in for Windows and were only ever run on Linux. They are listed, but do not stop anything yet
+        continue-on-error: true
+        run: uv run --with pytest python -m pytest tests -q -p no:cacheprovider --maxfail=200

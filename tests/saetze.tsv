@@ -382,10 +382,13 @@ Arbeite mit dem Ordner Fotos weiter und benenne alles um	frei	-
 Nimm den Ordner Ferien und schick ihn an Mama	frei	-
 Vergiss den Ordner nicht zu sichern	frei	-
 Work with the folder on the desktop and zip it	frei	-
-Schau mir zu	ablauf	lernen
-Schau mal zu, Rechnung ablegen	ablauf	lernen
-Schau jetzt zu	ablauf	lernen
-Watch me	ablauf	lernen
+Schau mir zu	frei	-
+Schau mir zu und sag mir, ob das stimmt	frei	-
+Schau mir mal zu: Rechnung ablegen	ablauf	lernen
+Watch me: file an invoice	ablauf	lernen
+Schau mal zu, Rechnung ablegen	frei	-
+Schau jetzt zu	frei	-
+Watch me	frei	-
 Lern den Ablauf Rechnung ablegen	ablauf	lernen
 Lerne einen neuen Ablauf	ablauf	lernen
 Neuer Ablauf Zeiterfassung	ablauf	lernen
@@ -397,7 +400,7 @@ Let me show you how to export a PDF	ablauf	lernen
 Record a new workflow	ablauf	lernen
 Nimm einen Ablauf auf	ablauf	lernen
 Lern mal den Workflow Abgabe	ablauf	lernen
-Guck mir mal zu	ablauf	lernen
+Guck mir mal zu	frei	-
 Merk dir das als Ablauf Abgabe	ablauf	merken
 Speicher das als Ablauf Rechnung	ablauf	merken
 Remember that as a workflow called invoice	ablauf	merken
@@ -628,7 +631,7 @@ Can you turn on persistent mode	persistent	an
 Stop using persistent mode	persistent	aus
 Use the folder Analysis	ordner	an
 Leave folder mode please	ordner	aus
-Watch what I do	ablauf	lernen
+Watch what I do	frei	-
 Learn a new workflow called upload	ablauf	lernen
 Show me the workflows you learned	ablauf	liste
 List my habits please	gewohnheit	liste

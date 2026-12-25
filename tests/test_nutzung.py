@@ -1,4 +1,4 @@
-"""Ein gewöhnlicher Tag in seinen Worten, durch den ganzen Weg eines Satzes: wie man anhält, zustimmt, nachfragt, sich vorstellt und ungeduldig wird. Aus der Gegenprüfung von 9.1
+"""Ein gewöhnlicher Tag in seinen Worten, durch den ganzen Weg eines Satzes: wie man anhält, zustimmt, nachfragt, sich vorstellt und ungeduldig wird. Aus der Gegenprüfung von 0.9.1
 am 23.12.2026; jeder Satz hier tat vorher etwas anderes, als er heisst."""
 import copy
 import queue
@@ -53,7 +53,7 @@ def karte_waehrend_er_schreibt(monkeypatch, umschalt=(), buchstaben=(), escape=N
 
 
 def test_zwei_grosse_buchstaben_sind_kein_ja(monkeypatch):
-    """Der Doppeltipp las nur die Sprechtaste: Wer irgendwo "WG" schrieb, während eine Karte wartete, schickte sie ab. Neben ihr lädt seit 9.1 ein Feld zum Schreiben ein."""
+    """Der Doppeltipp las nur die Sprechtaste: Wer irgendwo "WG" schrieb, während eine Karte wartete, schickte sie ab. Neben ihr lädt seit 0.9.1 ein Feld zum Schreiben ein."""
     buchstaben = [(ab + 0.03, 0.05) for ab, _ in GROSS]
     assert karte_waehrend_er_schreibt(monkeypatch, GROSS, buchstaben) == (False, "zeit")  # in irgendeinem Fenster
     assert karte_waehrend_er_schreibt(monkeypatch, GROSS, feld_bis=9) == (False, "zeit")  # im Eingabefeld, auch wenn Windows die Buchstaben nicht meldet
@@ -317,7 +317,7 @@ def test_gleich_am_anfang_ist_auch_das_ganze_zu_ueberspringen(los, satz):  # noq
     assert schritt(d) == "" and not d.claude.auftraege
 
 
-# -- 5. Sätze, die in v9 an Claude gingen und jetzt etwas anderes tun ---------------------------------------------------------------------------------------
+# -- 5. Sätze, die in 0.9.0 an Claude gingen und jetzt etwas anderes tun ---------------------------------------------------------------------------------------
 @pytest.mark.parametrize("satz", ["Zeig mir die Einführung", "Öffne die Einführung", "Starte das Setup", "Öffne das Setup", "Mach das Setup", "Stell dich vor", "Introduce yourself"])
 def test_das_meint_nicht_das_kennenlernen(satz):
     """Die Einführung im Skript, das Setup, das er eben heruntergeladen hat, und "Stell dich vor" vor einem Freund: Alles begann die acht Schritte von vorn."""

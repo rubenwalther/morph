@@ -72,7 +72,7 @@ def antwort(w, werkzeug, /, **eingabe):
 
 # -- der Fehler, den der Nutzer sah --------------------------------------------------------------------------------------------------------
 def element_fuer_element(monkeypatch):
-    """Wie elemente() bis v9 arbeitete: jedes einzeln, höchstens 1.2 s, 150 Stück und Tiefe 25. Die Uhr ist gestellt."""
+    """Wie elemente() bis 0.9.0 arbeitete: jedes einzeln, höchstens 1.2 s, 150 Stück und Tiefe 25. Die Uhr ist gestellt."""
     t = [0.0]
     monkeypatch.setattr(uia, "time", N(monotonic=lambda: t[0], perf_counter=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s)))
     monkeypatch.setattr(uia, "umschau", lambda *a: None)
@@ -206,6 +206,33 @@ def test_der_sendeknopf_ohne_namen_bleibt_beim_pfoertner(bau):
     w = bau(pr.whatsapp(), "Klick auf den Papierflieger")
     antwort(w, "klick_element", name="Papierflieger")
     assert len(w.freigabe.fragen) + len(w.freigabe.countdowns) == 1 and w.haende.trifft == []
+
+
+@pytest.mark.parametrize("programm, gesucht", [(lambda: pr.discord(namen=False), "Einstellungen"), (pr.whatsapp, "Emoji"), (pr.discord, "Modell wählen")])
+def test_findet_er_einen_knopf_nicht_sagt_er_genau_das(bau, programm, gesucht):
+    """Er suchte einen Knopf, fand ihn nicht, und auf der Karte stand dann nur etwas vom Abschicken. Jetzt steht dort zuerst, was er nicht findet, und Claude soll es ihm auch so sagen."""
+    w = bau(programm(), f"Klick auf {gesucht}")
+    text = antwort(w, "klick_element", name=gesucht)
+    assert f"«{gesucht}» ist nicht da" in text and "sagen Sie ihm genau das" in text and w.haende.trifft == []
+    w._geklemmt = None
+    nr = next(i for i, e in enumerate(w.liste) if not knoepfe.benannt(e.name))
+    antwort(w, "klick_element", nummer=nr)
+    (aktion, _, inhalt), = w.freigabe.fragen
+    assert aktion.startswith("Klick ") and inhalt.startswith(f"Den Knopf «{gesucht}» finde ich nicht. Windows nennt den Knopf hier nicht, darum frage ich.") and "könnte ein Klick es abschicken" in inhalt  # die Warnung bleibt
+
+
+def test_auch_beim_klick_auf_eine_stelle_und_nur_direkt_nach_der_suche(bau):
+    def karte_nach(*davor):
+        w = bau(pr.discord(namen=False), "Öffne die Einstellungen")
+        antwort(w, "klick_element", name="Einst«ell»ungen")
+        w._geklemmt = None
+        for name, eingabe in davor:
+            antwort(w, name, **eingabe)
+        w.freigabe.fragen.clear()
+        antwort(w, "left_click", coordinate=[306, 1346])
+        return w.freigabe.fragen[0][2]
+    assert karte_nach().startswith("Den Knopf «Einst‹ell›ungen» finde ich nicht. Windows nennt") and karte_nach(("elemente", {})).startswith("Den Knopf")  # nachsehen zählt nicht als etwas anderes
+    assert karte_nach(("key", {"text": "Escape"})).startswith("Windows nennt den Knopf hier nicht")  # inzwischen tat er etwas anderes: Was er davor suchte, gehört nicht mehr hierher
 
 
 @pytest.mark.parametrize("name, kasten", [("Pipette", (390, 70, 422, 102)), ("Radierer", (310, 110, 342, 142)), ("Farbeimer", (350, 70, 382, 102)), ("Red", (750, 70, 782, 102)), ("Schliessen", (1960, 0, 2000, 30))])

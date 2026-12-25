@@ -1,3 +1,4 @@
+import contextlib
 import json
 import sys
 import threading
@@ -5,6 +6,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace as N
 
 import pytest
 
@@ -276,3 +278,132 @@ def test_kontingent_in_einem_satz():
 def test_kontingent_mit_fremden_feldern_stuerzt_nie_ab(stand):
     satz = abo.kontingent_satz(stand)
     assert satz.endswith(".") and "Prozent" not in satz and ("nach dem nächsten Auftrag" in satz or "noch Kontingent da" in satz)
+
+
+# -- Woran es scheiterte: je Meldung der passende Grund, beim Kontingent mit Uhrzeit (24.12., 02:32 und 17:55) ---------------------------------
+JETZT = __import__("datetime").datetime(2026, 12, 24, 17, 55)  # ein Donnerstag
+LEER = "Das Abo-Kontingent ist gerade aufgebraucht."
+
+
+@pytest.mark.parametrize("meldung, kennwort, satz", [
+    ("You've hit your 5-hour limit · resets 6pm (Europe/Berlin)", "kontingent", f"{LEER} Ab 18:00 Uhr geht es wieder."),
+    ("You've hit your session limit · resets 11:30pm (Europe/Berlin)", "kontingent", f"{LEER} Ab 23:30 Uhr geht es wieder."),
+    ("You've hit your 5-hour limit · resets 3:40am (Europe/Berlin)", "kontingent", f"{LEER} Ab 03:40 Uhr geht es wieder."),
+    ("You've hit your weekly limit · resets Dec 27, 9am (Europe/Berlin)", "kontingent", f"{LEER} Ab Sonntag 09:00 Uhr geht es wieder."),
+    ("Claude usage limit reached", "kontingent", LEER),
+    ("Server is temporarily limiting requests (not your usage limit) · Rate limited", "drossel", "Claude bremst gerade, bitte gleich nochmals."),
+    ("API Error: Request rejected (429)", "drossel", "Claude bremst gerade, bitte gleich nochmals."),
+    ("API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later.", "drossel", "Claude bremst gerade, bitte gleich nochmals."),
+    ("API Error: 429 This request would exceed your organization's rate limit of 40,000 input tokens per minute", "drossel", "Claude bremst gerade, bitte gleich nochmals."),
+    ("API Error: 429 Number of request tokens has exceeded your per-minute rate limit", "drossel", "Claude bremst gerade, bitte gleich nochmals."),
+    ("You're out of extra usage · resets 6pm (Europe/Berlin)", "kontingent", f"{LEER} Ab 18:00 Uhr geht es wieder."),
+    ("Fable limit reached · resets 6pm (Europe/Berlin)", "kontingent", f"{LEER} Ab 18:00 Uhr geht es wieder."),
+    ("You've hit your org's monthly spend limit · visit the usage page", "kontingent", LEER),
+    ("This request exceeds your group's budget. Ask your organization's admins to raise it, or try again after it resets on Friday", "kontingent", LEER),
+    ("Request exceeds the maximum allowed number of bytes", "zu_lang", "Das ist zu viel Text auf einmal. In Teilen kann es gehen."),
+    ("API Error: Repeated 529 Overloaded errors", "ueberlastet", "Claude ist gerade überlastet."),
+    ("Prompt is too long", "zu_lang", "Das ist zu viel Text auf einmal. In Teilen kann es gehen."),
+    ("API Error: 400 input length and max_tokens exceed context limit: 197202 + 21333 > 200000", "zu_lang", "Das ist zu viel Text auf einmal. In Teilen kann es gehen."),
+    ("Not logged in · Please run /login", "abgemeldet", "Claude Code ist nicht angemeldet. Im Terminal claude starten und /login wählen."),
+    ("OAuth token has expired · Please run /login", "abgemeldet", "Claude Code ist nicht angemeldet. Im Terminal claude starten und /login wählen."),
+    ("Credit balance is too low", "guthaben", "Auf dem Claude-Konto ist kein Guthaben."),
+    ("API Error: 500 Internal server error", "unbekannt", ""),
+    ("Subagent nesting limit reached", "unbekannt", ""),
+    ("API Error: File size exceeds the limit for this usage", "unbekannt", ""), ("", "unbekannt", "")])
+def test_jede_meldung_bekommt_ihren_eigenen_grund(meldung, kennwort, satz):
+    assert abo.fehlergrund(meldung, jetzt=JETZT.timestamp()) == (kennwort, satz)
+
+
+def test_was_claude_code_als_zahl_meldet_gilt_vor_dem_satz():
+    um = JETZT.replace(hour=21, minute=9, second=59).timestamp()
+    abgelehnt = {"status": "rejected", "resetsAt": um, "rateLimitType": "five_hour"}
+    assert abo.fehlergrund("API Error", stand=abgelehnt, jetzt=JETZT.timestamp()) == ("kontingent", f"{LEER} Ab 21:10 Uhr geht es wieder.")  # nie eine Minute zu früh
+    assert abo.fehlergrund("You've hit your 5-hour limit · resets 6pm", stand=abgelehnt, jetzt=JETZT.timestamp())[1].endswith("Ab 21:10 Uhr geht es wieder.")
+    assert abo.fehlergrund("API Error", art="authentication_failed")[0] == "abgemeldet" and abo.fehlergrund("API Error", art="rate_limit")[0] == "drossel"
+    for unfug in ({"status": "rejected", "resetsAt": "bald"}, {"status": "rejected", "resetsAt": 1e300}, {"status": "rejected", "resetsAt": -4}):
+        assert abo.fehlergrund("API Error", stand=unfug, jetzt=JETZT.timestamp()) == ("kontingent", LEER)
+    assert abo.fehlergrund("API Error: 500", stand={"status": "allowed", "resetsAt": um}, jetzt=JETZT.timestamp())[0] == "unbekannt"
+    assert abo.fehlergrund("API Error: 500", stand=abgelehnt | {"isUsingOverage": True}, jetzt=JETZT.timestamp())[0] == "unbekannt"  # es läuft auf dazugekauftem Guthaben weiter: Daran lag es nicht
+
+
+@pytest.mark.parametrize("stand", [None, {"status": "allowed", "resetsAt": 1}, {"status": "rejected", "isUsingOverage": True}])
+@pytest.mark.parametrize("meldung, kennwort, satz", [
+    ("Fable limit reached", "kontingent", LEER), ("Limit hit for this model · resets 6pm (Europe/Berlin)", "kontingent", f"{LEER} Ab 18:00 Uhr geht es wieder."),
+    ("You're out of extra usage · resets 6pm (Europe/Berlin)", "kontingent", f"{LEER} Ab 18:00 Uhr geht es wieder."),
+    ("Something new · resets 6pm (Europe/Berlin)", "kontingent", f"{LEER} Ab 18:00 Uhr geht es wieder."),
+    ("The request exceeds what is allowed right now", "drossel", "Claude bremst gerade, bitte gleich nochmals."), ("Please run it again later", "drossel", "Claude bremst gerade, bitte gleich nochmals."),
+    ("Server is temporarily limiting requests (not your usage limit)", "drossel", "Claude bremst gerade, bitte gleich nochmals.")])
+def test_nennt_claude_code_die_art_geht_sie_dem_wortlaut_vor(meldung, kennwort, satz, stand):
+    """Bei "rate_limit" ist es das Kontingent oder die Drosselung, nie ein zu langer Text, auch bei einem Satz, den hier noch niemand kennt."""
+    assert abo.fehlergrund(meldung, stand=stand, art="rate_limit", jetzt=JETZT.timestamp()) == (kennwort, satz)
+
+
+@pytest.mark.parametrize("meldung", ["You've hit your 5-hour limit · resets", "You've hit your 5-hour limit · resets 25:99", "You've hit your 5-hour limit · resets Dec 99, 9am", "You've hit your 5-hour limit · resets 0pm",
+                                     "You've hit your 5-hour limit · resets Feb 30, 9am", "You've hit your 5-hour limit · resets 5:54pm"])
+def test_ohne_brauchbare_uhrzeit_nennt_er_keine(meldung):
+    assert abo.fehlergrund(meldung, jetzt=JETZT.timestamp()) == ("kontingent", LEER)
+
+
+def nur_ein_fehler(tmp_path, *zeilen):
+    """Ein Claude Code, der ohne ein einziges Werkzeug scheitert."""
+    alle = [{"type": "system", "subtype": "init"}, *zeilen]
+    (tmp_path / "claude_ersatz.py").write_text(f"import json, sys\nsys.stdin.read()\nfor z in {alle!r}:\n    print(json.dumps(z), flush=True)\n")
+
+
+@pytest.mark.parametrize("meldung, kennwort, satz", [
+    ("You've hit your 5-hour limit", "kontingent", LEER), ("Server is temporarily limiting requests (not your usage limit)", "drossel", "Claude bremst gerade, bitte gleich nochmals."),
+    ("Prompt is too long", "zu_lang", "Das ist zu viel Text auf einmal. In Teilen kann es gehen."),
+    ("Not logged in · Please run /login", "abgemeldet", "Claude Code ist nicht angemeldet. Im Terminal claude starten und /login wählen."),
+    ("API Error: 500", "unbekannt", "Claude Code meldet: API Error: 500")])
+def test_fuenf_meldungen_fuenf_gruende_im_ganzen_auftrag(ersatz, tmp_path, meldung, kennwort, satz):
+    """Bis hierher hiess jede Meldung mit "limit" oder "usage" «Kontingent aufgebraucht», auch die Drosselung, und bei "abgemeldet" las er den englischen Satz vor."""
+    h, _, _ = ersatz()
+    nur_ein_fehler(tmp_path, {"type": "result", "subtype": "success", "is_error": True, "result": meldung})
+    e = h.auftrag("x")
+    h.dienst.ende()
+    assert (e.art, e.text) == ("fehler", satz)
+    assert [z["art"] for z in map(json.loads, (tmp_path / "p.jsonl").read_text().splitlines()) if z["ereignis"] == "abo_fehler"] == [kennwort]
+
+
+def test_beim_leeren_kontingent_nennt_er_die_uhrzeit_in_beiden_sprachen(ersatz, tmp_path):
+    import datetime as dt
+
+    from dirigent import texte
+    um = dt.datetime.now().replace(second=0, microsecond=0) + dt.timedelta(hours=1)
+    h, _, _ = ersatz()
+    nur_ein_fehler(tmp_path, {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": um.timestamp()}}, {"type": "result", "subtype": "success", "is_error": True, "result": "You've hit your 5-hour limit"})
+    e = h.auftrag("x")
+    h.dienst.ende()
+    assert (e.art, e.text) == ("fehler", f"{LEER} Ab {um:%H:%M} Uhr geht es wieder.")
+    assert texte.uebersetze(e.text, "en") == f"Your quota is used up right now. It works again at {um:%H:%M}."
+    assert texte.uebersetze(f"{LEER} Ab Sonntag 09:00 Uhr geht es wieder.", "en") == "Your quota is used up right now. It works again on Sunday at 09:00."
+
+
+def test_im_ganzen_auftrag_zaehlt_auch_die_art_an_der_antwort(ersatz, tmp_path):
+    meldung = "API Error: Request rejected (429) · This request would exceed your account's rate limit. Please try again later."
+    h, _, _ = ersatz()
+    nur_ein_fehler(tmp_path, {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}}, {"type": "assistant", "error": "rate_limit", "message": {"content": [{"type": "text", "text": meldung}]}},
+                   {"type": "result", "subtype": "success", "is_error": True, "result": meldung})
+    e = h.auftrag("Schreib Tom, dass ich später komme")
+    h.dienst.ende()
+    assert (e.art, e.text) == ("fehler", "Claude bremst gerade, bitte gleich nochmals.")
+
+
+def test_eine_fremde_aufzaehlung_von_fehlern_stuerzt_nie_ab(ersatz, tmp_path):
+    h, _, _ = ersatz()
+    nur_ein_fehler(tmp_path, {"type": "rate_limit_event", "rate_limit_info": ["x"]}, {"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["Prompt is too long", 3]})
+    assert h.auftrag("x").text.startswith("Das ist zu viel Text")
+    nur_ein_fehler(tmp_path, {"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": 5})
+    assert h.auftrag("x").text == "Claude Code meldet: error_during_execution"
+    h.dienst.ende()
+
+
+def test_mehrere_zuege_in_einer_antwort_zaehlen_als_einer():
+    """Ein Brettspiel, das er in Bündeln von acht Klicks löste, brach nach 80 Klicks mitten im Spiel ab, nach nur sechzehn Antworten."""
+    d = McpDienst(bau(), Protokoll(None), max_aufrufe=5)
+    d.antwort_da = N(antwort_von=lambda ruf: int(ruf.split("-")[0]), folgt=lambda ruf: False)
+    d.werkzeuge = N(runde=lambda b: [{"content": [{"type": "text", "text": "OK"}]}], fuer_lauf=lambda f: contextlib.nullcontext(), bild_fehlt=False)
+    for antwort in range(5):
+        for zug in range(6):
+            assert not d._rufe("left_click", {"coordinate": [1, 1]}, None, f"{antwort}-{zug}")["isError"]
+    assert d._rufe("left_click", {"coordinate": [1, 1]}, None, "5-0")["isError"] and d.grenze
