@@ -46,6 +46,45 @@ def test_a_file_that_is_red_alone_too_makes_the_run_red_and_shows_why(folder, ca
     assert "RED: test_red" in said and "really wrong" in said and "1 passed, 1 failed" in said
 
 
+# red until it has run this many times
+LATE = """from pathlib import Path
+import pytest
+NOTE = Path(__file__).with_suffix(".seen")
+
+def test_fine():
+    pass
+
+@pytest.mark.parametrize("speed", [0.1, 0.2])
+def test_game(speed):
+    if speed == 0.1:
+        return
+    runs = int(NOTE.read_text()) if NOTE.exists() else 0
+    NOTE.write_text(str(runs + 1))
+    assert runs >= %d, "lost - as before"
+"""
+
+
+def test_a_lost_game_gets_two_more_tries_and_is_named(folder, capsys):
+    (folder / "test_reflex_game.py").write_text(LATE % 3)
+    assert run_all.main([]) == 0
+    said = capsys.readouterr().out
+    assert "3 passed" in said and "failed" not in said and "RED:" not in said
+    assert "third try alone: tests/test_reflex_game.py::test_game[0.2]" in said
+
+
+def test_a_game_that_is_lost_every_time_is_red(folder, capsys):
+    (folder / "test_reflex_game.py").write_text(LATE % 4)
+    assert run_all.main([]) == 1
+    said = capsys.readouterr().out
+    assert "RED: test_reflex_game" in said and "lost - as before" in said
+
+
+def test_nothing_else_gets_more_tries_than_before(folder, capsys):
+    (folder / "test_card.py").write_text(LATE % 2)
+    assert run_all.main([]) == 1
+    assert "RED: test_card" in capsys.readouterr().out
+
+
 def test_a_file_without_a_single_test_is_red(folder, capsys):
     (folder / "test_empty.py").write_text("")
     assert run_all.main([]) == 1

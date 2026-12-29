@@ -412,7 +412,8 @@ def test_gleitet_sie_je_tippen_eine_spur_weit_ist_das_ein_schritt(dauert_s):
 
 
 def test_die_aeusserste_spur_merkt_er_sich():
-    v, stand, w, s = spiele("Spuren", 'steuere("feld", ich=(40, 110, 240), hin=(250, 200, 30), weg=(220, 50, 50))', 14.0, {"Spuren": type("Spuren", (Spuren,), {"SPUR": 140, "RAND": 170, "dinge": lambda self: (*st.Ausweichen.dinge(self), ("rund", 880, 560, 20, 20, st.ZIEL))})})  # das Ziel lockt ihn über die letzte hinaus
+    """28 s: In 14 s kam er in einem von zehn Läufen gar nicht oft genug an den Rand (Spur für Spur nachgesehen). Das Merken selbst prüft test_outermost_lane.py."""
+    v, stand, w, s = spiele("Spuren", 'steuere("feld", ich=(40, 110, 240), hin=(250, 200, 30), weg=(220, 50, 50))', 28.0, {"Spuren": type("Spuren", (Spuren,), {"SPUR": 140, "RAND": 170, "dinge": lambda self: (*st.Ausweichen.dinge(self), ("rund", 880, 560, 20, 20, st.ZIEL))})})  # das Ziel lockt ihn über die letzte hinaus
     assert abs(s.barrier[2] - 730) < 6 or abs(s.barrier[0] - 170) < 6, (s.barrier, stand)
     assert S.Steering._restore and s.data()["schranke"] == s.barrier and R.json.loads(R.json.dumps(s.data()))["kam"] == s.reached
 

@@ -8,6 +8,10 @@
 In a single process the tests disturb each other: threads that one of them leaves behind slow down
 the reflex tests, which run in real time. A file that is red beside others and green alone is listed
 as shaky. The run is red if a file is red alone too, or cannot be repeated.
+
+The reflex tests play whole games against the clock. On a slow machine without a graphics card, such
+as the one of GitHub, now and then one of about two hundred games is lost, each time another one.
+There, and only there, the tests that failed get two more tries, and the run names them.
 """
 
 from __future__ import annotations
@@ -26,6 +30,8 @@ HERE = Path(__file__).resolve().parent
 LIMIT_S = 2700  # some of the files with a real browser take more than 20 minutes on a laptop
 NOTHING_COLLECTED = 5  # pytest found no test: fine only if the file says why it leaves itself out
 COUNTS = re.compile(r"(\d+) (passed|failed|skipped|errors?)")
+FAILED = re.compile(r"^FAILED (\S.*?)(?: - .*)?$", re.M)
+IN_REAL_TIME, MORE_TRIES = "reflex", 2  # in the name of the file
 
 
 @dataclass(frozen=True)
@@ -39,9 +45,11 @@ class Outcome:
     output: str
 
 
-def run_file(file: Path) -> Outcome:
+def run_file(file: Path, only: list[str] | None = None) -> Outcome:
+    """only: the names of single tests, as pytest writes them ("tests/test_x.py::test_y")."""
     start = time.monotonic()
-    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(file)]
+    chosen = only or [str(file)]
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *chosen]
     try:
         done = subprocess.run(
             command,
@@ -63,6 +71,25 @@ def run_file(file: Path) -> Outcome:
     left_out = done.returncode == NOTHING_COLLECTED and counts.get("skipped", 0) > 0
     is_green = done.returncode == 0 or left_out
     return Outcome(file, is_green, counts, time.monotonic() - start, done.stdout)
+
+
+def play_again(red: Outcome) -> tuple[Outcome, list[str]]:
+    """Give the failed tests of a file in real time two more tries: (the outcome, their names).
+
+    Anything else that went wrong, an error or the time limit, stays red.
+    """
+    names = FAILED.findall(red.output)
+    if IN_REAL_TIME not in red.file.stem or len(names) != red.counts.get("failed"):
+        return red, []
+    failed = names
+    for _ in range(MORE_TRIES):
+        again = run_file(red.file, failed)
+        if again.is_green:
+            passed = red.counts.get("passed", 0) + len(names)
+            counts = {**red.counts, "passed": passed, "failed": 0}
+            return Outcome(red.file, True, counts, red.seconds + again.seconds, again.output), names
+        failed = FAILED.findall(again.output) or failed
+    return red, []
 
 
 def chosen_files(words: list[str]) -> list[Path]:
@@ -101,10 +128,16 @@ def main(arguments: list[str] | None = None) -> int:
         return 2
     start = time.monotonic()
     outcomes = run_side_by_side(files, chosen.at_once)
-    really_red, shaky = [], []
+    really_red, shaky, played_again = [], [], []
     for first in [outcome for outcome in outcomes if not outcome.is_green]:
         again = run_file(first.file)
-        (shaky if again.is_green else really_red).append(again)
+        if again.is_green:
+            shaky.append(again)
+        else:
+            again, names = play_again(again)
+            played_again += names
+            if not again.is_green:
+                really_red.append(again)
         outcomes[outcomes.index(first)] = again
     for outcome in really_red:
         print(f"\n===== {outcome.file.name} =====\n{outcome.output[-6000:]}")
@@ -116,6 +149,8 @@ def main(arguments: list[str] | None = None) -> int:
     print(", ".join(f"{number} {word}" for word, number in total.items() if number))
     if shaky:
         print("red beside others, green alone:", ", ".join(red.file.stem for red in shaky))
+    for name in played_again:
+        print("green only at the second or third try alone:", name)
     if really_red:
         print("RED:", ", ".join(red.file.stem for red in really_red))
     return 1 if really_red else 0

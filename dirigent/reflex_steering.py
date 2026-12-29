@@ -447,9 +447,14 @@ class Steering:
         # did it already check at the beginning whether a closing window is still there?
         self._checked_at_start = False
         # further than this it did not come in steps although the field goes on; the area in which
-        # it has already been (left, top, right, bottom); (when, key, where it was before)
+        # it has already been (left, top, right, bottom); (when, key, where it would have been
+        # without it, where it stood if no other key was under way)
         self.barrier = [-1e9, -1e9, 1e9, 1e9]
         self.reached: list[float] | None = None
+        # how far out a step has really led (left, top, right, bottom); where the last tap did
+        # nothing: (side, place)
+        self.stepped_to = [1e9, 1e9, -1e9, -1e9]
+        self._stood_at: tuple[int, float] | None = None
         self._step_from: Any = None
         self.learned_at, self.retries = self.ground.clock(), 0
         self.matches = 0, 0  # this often it moved as it thought, and this often not
@@ -1209,7 +1214,7 @@ class Steering:
         ]
         if self._step_from is None:
             return
-        when, name, before = self._step_from
+        when, name, before, stood = self._step_from
         control = self.keys.get(name)
         if control is not None and at < when + self.delay + control.tau + 0.08:
             return
@@ -1223,8 +1228,12 @@ class Steering:
             axis if step < 0 else axis + 2,
             (self.place[axis] if step < 0 else (self.width, self.height)[axis] - self.place[axis]),
         )
-        if abs(moved) < 0.25 and room < 1.7 * abs(step) and self._room() > 4:
-            self.barrier[side] = self.place[axis]
+        stayed = stood is not None and abs(self.place[axis] - stood[axis]) < 0.25 * abs(step)
+        if moved > 0.7:
+            further = min if step < 0 else max
+            self.stepped_to[side] = further(self.stepped_to[side], self.place[axis])
+        if (abs(moved) < 0.25 or stayed) and room < 1.7 * abs(step) and self._room() > 4:
+            self._stands_at_edge(side, self.place[axis], abs(step))
         self.matches = (
             self.matches[0] + (moved > 0.7),
             self.matches[1] + (abs(moved) < 0.25 and room >= 1.7 * abs(step)),
@@ -1235,6 +1244,19 @@ class Steering:
             else self.place[axis] > self.barrier[side] + 9
         ):
             self.barrier[side] = -1e9 if step < 0 else 1e9
+
+    def _stands_at_edge(self, side: int, place: float, step: float) -> None:
+        """It tapped, and nothing happened. Games also swallow a tap now and then (a hit, an
+        animation), therefore only the second time in the same place counts, and never where a step
+        has already led further out.
+        """
+        outward = -1 if side < 2 else 1
+        same = self._stood_at is not None and (
+            self._stood_at[0] == side and abs(self._stood_at[1] - place) < 0.25 * step
+        )
+        self._stood_at = side, place
+        if same and (self.stepped_to[side] - place) * outward < 0.5 * step:
+            self.barrier[side] = place
 
     def _check_keys(self, measured: Any, dt: float, at: float, x: float, y: float) -> None:
         """Going on learning in the game: does it move as fast as expected?
@@ -1449,7 +1471,15 @@ class Steering:
                 and self.keys[name].kind == "schritt"
                 and (self._step_from is None or self._step_from[1] != name)
             ):
-                self._step_from = at, name, self._ahead(at + self.delay)[0]
+                # If a tap in the same direction is still under way, _ahead already expects its
+                # effect. At the edge it has none: then it counts that the figure does not move.
+                under_way = {
+                    earlier
+                    for when, earlier in self.taps
+                    if at - when < self.delay + self.keys[name].tau + 0.08
+                }
+                stands = self.place if under_way <= {name} else None
+                self._step_from = at, name, self._ahead(at + self.delay)[0], stands
             run._press(combination)
             self.tapped_down[combination] = at
             self._count(f"taste {combination}")
