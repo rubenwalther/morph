@@ -239,4 +239,5 @@ def test_der_mund_weiss_was_seit_wann_zu_hoeren_war(monkeypatch):
     assert dran.wait(5) and m.words_since(time.monotonic() + 60) == ["Soll ich auf «Senden» klicken?"]
     weiter.set()
     ruhe(lambda: not m.speaking.is_set())
-    assert m.words_since(vorher) == ["Soll ich auf «Senden» klicken?"] and m.words_since(time.monotonic()) == []
+    # the clock of Windows only moves on every 16 ms: a recording that begins later begins at least one of these steps later
+    assert m.words_since(vorher) == ["Soll ich auf «Senden» klicken?"] and m.words_since(time.monotonic() + 0.016) == []
