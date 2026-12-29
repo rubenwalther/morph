@@ -1,52 +1,68 @@
 # Morph
 
-Morph is a voice-controlled desktop agent for Windows: you talk, it looks at your screen and does the work with Claude. It can also explain things by drawing on a board over your screen. Speech recognition runs on your PC, and before it sends, deletes or installs something, it shows you what it will do.
+[![Windows](https://github.com/rubenwalther/morph/actions/workflows/windows.yml/badge.svg)](https://github.com/rubenwalther/morph/actions/workflows/windows.yml)
 
 https://github.com/user-attachments/assets/b9c5f83b-e865-43e3-98d5-f1ec82037da9
 
+Morph is a voice assistant for Windows. Hold a key and say what you want. It looks at your screen and does it with mouse and keyboard, or explains it on a board over your screen. Claude does the thinking; speech recognition runs on your PC.
+
+Python 3.12, Qt WebEngine (PySide6), Win32 through ctypes, UI Automation, faster-whisper, plain JavaScript. For developers: [how it is built](#how-it-is-built), [how it is tested](#how-it-is-tested), [security model](#security-model).
+
 <img width="2240" height="380" alt="states" src="https://github.com/user-attachments/assets/e928c12e-5158-4793-b4e1-5a561dd0ed18" />
 
-## What it does
+## Five tasks that work
 
-Say it in your own words, in English or German.
+They need only what [has run every day](docs/known-limits.md#what-has-run-on-windows) on the author's PC. Say them your way, in English or German.
 
 | You say | What happens |
 |---|---|
+| "Open the calculator and work out 12 times 13" | It opens it and types. |
 | "Open the Wikipedia article about the von Neumann architecture" | The page opens. |
-| "What is this?", while you hold the key and circle something with the mouse | It looks at that place and tells you. |
 | "Chrome left and VS Code right" | The windows go there at once, without Claude. |
-| "How does a heat pump work?" | It draws on a board over your screen and talks you through it, step by step. Interrupt it and ask back whenever you like. |
-| "Write Tom in Slack that I'll be ten minutes late" | It types the message and shows you the whole text. It goes out after your "yes". |
-| "Show me how to export a PDF" (experimental) | It does not click. It marks the next place and waits until you have clicked there. |
-| "Find the three cheapest flights to Seattle and put them into a table" (experimental) | It notices by itself that this takes longer, shows the current step under the figure, and tries another way when one fails. |
+| "Write that I am ten minutes late" | It types that into the open chat. A card shows it first. |
+| "How does a heat pump work?" | It draws on the board and talks you through it. Interrupt it whenever you like. |
 
-## New in version 0.9.2
+## How it protects you
 
-New and experimental. Each part has its own switch in the app, under Experiments.
+- **You see it first.** Before it sends, deletes or installs something, a card shows what it will do. Deleting, installing and any text you have not seen yet wait for your yes. What you asked for word for word goes ahead after a second.
+- **You can stop it at any time:** Esc twice, the Pause key, or "stop". Move the mouse, and it lets go.
+- **It does not pay, buy or type passwords,** as far as Windows says what is on the screen and a button says what it does. Windows of the banks and password managers on its list are black for it.
 
-It practices. What is too fast for thinking, or always the same, it tries in front of you until it works without Claude: a game with targets to click, "Play ... on YouTube", the same clicks every day. It keeps the best attempt. [Many games are still too hard for it](docs/known-limits.md#reflexes).
+None of this is a guarantee: [what protects you and what does not](docs/safety.md).
 
-It shows you the place. Ask "What does it say about the price?" about a page or a PDF: it glides there, marks the line and shows it enlarged beside it.
+## What leaves your PC
 
-It has a second figure, Aurora, a drop of light that turns into what it is doing. When it reads aloud what is on your screen, [a reading bar](docs/usage.md#the-reading-bar) goes along line by line. "Use the figure Aurora" switches, "Back to Morph" undoes it.
+- **Never the sound.**
+- **Your sentence as text and pictures of your screen** go to Anthropic. If it thinks through Claude Code, the first picture goes out **while you are still speaking to it**, even if you then only say "Open Spotify". The switch "Think along while you speak" in the settings turns that off.
+- **Neither of the two,** if you choose the local model.
 
-It waits for you. Say "Tell me when the download is done", go on working, and it tells you what appeared there. "Let's write a packing list, bit by bit" builds in small steps, and "No, not like that" changes only the last one.
+The microphone stays on and listens for "Morph, ...", on your PC. "Go to sleep" turns that off. More: [Privacy](docs/privacy.md).
 
-All of this is early. [What has run on Windows so far, and what has not](docs/known-limits.md#what-has-run-on-windows). Everything that changed: [What is new](docs/changelog.md).
+## What you need
 
-## New since version 0.9.0
+- Windows 11, or 64-bit Windows 10 version 2004 or newer, on an Intel or AMD processor (not ARM)
+- a microphone, and speakers or headphones
+- a few GB of disk space
+- one way for it to think:
+  - Claude Code with your own paid Claude subscription, **or**
+  - an Anthropic API key. You load credit first and pay per use. It stops at 1 USD per task, 5 per day and 40 per month unless you change that, **or**
+  - a local model through Ollama. It is free and much weaker: [what works without Claude](docs/claude.md#the-local-model)
 
-It asks much less. Say "Stop asking" on a card, or choose "Cards only for important things" in the settings, and it simply does whatever can be undone and concerns nobody else. Text for other people, deleting and installing still wait for your yes. When there is a lot to confirm, it asks once: "Delete the old screenshots and installers" brings one card with everything on it, and "Yes, but keep the PDFs" takes those out.
+You do not need an NVIDIA GPU. Without one, a smaller speech model runs on the processor, and a sentence takes longer. The first start measures it on your PC, and offers a smaller model if it takes too long.
 
-"Clean up my desktop" takes seconds, and "Undo that" puts everything back. "Call Alex on Discord" finds the person and calls. "Play the interviewer" practices a conversation with you, with a coding task if the job calls for it.
+## How it is tested
 
-It has its own window now, with the last tasks and all settings, and three drops come out of the figure when you point at it. At the first start it gets to know you, and you can give it a name.
+- **The suite.** More than 17,600 automated checks in 277 files, each file in a process of its own. They run the real program against stand-ins for Windows, the microphone and Claude; the pages of the overlay run in a real Chromium. `ruff` and `mypy` check the whole program on every push.
+- **On Windows.** The same suite runs on a Windows machine at GitHub on every push (the badge at the top). A fence around the tests blocks everything that would reach outside: a test that forgot its stand-in fails, instead of moving the mouse or closing a window. Before the suite starts, the fence has to prove that it holds.
+- **Random tests.** `tests/zufall.py` starts the real main program and throws random events at it, at bad moments: sentences, clicks, stops, crashes of Claude, windows that vanish. The clock runs faster. After every burst it checks what must always hold: it comes to rest, nothing happens after "stop", no lock stays taken, no sentence is lost, the clipboard is back, the overlay shows what the program believes, and the next sentence is accepted. It also records the order in which locks are taken, and reports two threads that could block each other even if they did not this time.
+- **On your PC.** "Check yourself" tests more than 25 things with the real microphone, screen and keyboard and writes a report.
 
-Hold the right Shift key and say "Show me how a jet engine is built". Through Claude Code, Claude already has your screen before you finish the sentence, and the first parts stand on the board while it is still working out the rest. "Show me the turbine in more detail" gives that one part finer pieces, and "Let it run" makes it turn.
+```powershell
+uv run --with pytest python tests/run_all.py        # the suite, every file in its own process
+uv run python tests/zufall.py --start 1 --runs 50   # fifty random runs
+```
 
-You also no longer have to know what something is called. "What do my linear algebra documents say about eigenvalues?" finds the folder by itself, and "File the invoice as always" is enough for something you have shown it once.
-
-Say "Check yourself", and Morph tests more than 25 things on your PC and writes a report. What was called version 9 and 9.1 on these pages is 0.9.0 and 0.9.1, the numbers the program itself has always had.
+What the tests cannot tell is in [Known limits](docs/known-limits.md): whether something feels right, and what only a real microphone or GPU shows.
 
 ## Install
 
@@ -59,61 +75,77 @@ irm https://raw.githubusercontent.com/rubenwalther/morph/main/install.ps1 | iex
 
 3. Leave the window open for 5 to 15 minutes. At the end it asks how Morph should think. After that, start it with the "Morph" icon on your desktop.
 
-You need:
-
-- Windows 11, or 64-bit Windows 10 version 2004 or newer, on an Intel or AMD processor (not ARM)
-- a microphone, and speakers or headphones
-- an Anthropic API key (you load credit first and pay per use), **or** Claude Code with your own paid Claude subscription, **or** a local model through Ollama (free, much weaker)
-- a few GB of disk space
-- optional: an NVIDIA GPU, for much faster speech recognition
-
-Unless you choose the local model, what you say goes to Anthropic as text, together with pictures of your screen: [what exactly](#before-you-rely-on-it). The sound never leaves your PC.
-
 Run the same line again to update. More: [installing by hand, updating, uninstalling](docs/installation.md).
 
-## Quick start
+## First start
 
-1. **Choose how it thinks.** The installer asks at the end: API key, Claude Code or local model.
-2. **Start it** with the "Morph" shortcut on your desktop, or with `cd "$HOME\morph"; uv run morph start`. The first start downloads the speech model. Meanwhile Morph introduces itself and [goes through the first steps with you](docs/installation.md#first-start).
-3. **Hold the right Shift key**, say "Open the calculator and work out 12 times 13", and let go. Without the key, start with "Morph, ...".
-4. **Approve or discard.** When a draft card waits for you, click its button, or hold right Shift and say "yes" or "no".
-5. **Stop it at any time** with the Pause key, Esc twice, or "stop". Esc twice is on every keyboard, and without an NVIDIA GPU it is quicker than your voice. Moving the mouse only makes it wait; then it goes on.
-6. **Settings and quitting:** Click the Morph icon next to the clock; Windows 11 may hide it behind the small arrow there. A right click on it has Quit. The cross at the figure only puts the figure away, and Morph keeps listening for its name.
+1. **Three steps to click.** It checks the microphone, lets you hold the key and say one sentence, and plays its voice. You can skip each of them. The first time it downloads a speech model and shows how far it is. [More](docs/installation.md#first-start).
+2. **Hold the right Shift key**, say "Open the calculator and work out 12 times 13", and let go.
+3. **Approve or discard.** When a card waits for you, click its button, or hold right Shift and say "yes" or "no".
+4. **Settings and quitting:** click the Morph icon next to the clock. Windows 11 may hide it behind the small arrow there. A right click on it has Quit. The cross at the figure only puts the figure away, and Morph keeps listening for its name.
 
-By default the microphone stays on and listens for the wake word. Recognition runs on your PC. "Go to sleep" turns the listening off. "Always listen" (with push-to-talk) lets you talk without the key and without the wake word. "Listen freely" is in between: it works out from the context when you mean it, and unclear sentences go to Claude as text ([more](docs/usage.md#listen-freely)).
+"What can you do?" lists more. "Check yourself" tests more than 25 things on your PC and writes a report.
 
-Here and there you will still read "dirigent", the old working name: the Python package and the data folder keep it ([all names](docs/configuration.md#names)).
+## How it is built
 
-## Before you rely on it
+One Python process listens, thinks and acts. A second one draws the transparent overlay, so a stuck drawing never holds up the rest.
 
-- **It controls your mouse and keyboard.** Before it sends, deletes or installs something, it shows what it will do, and you can stop it. It does not pay, buy or type passwords, as far as Windows tells it what is on the screen and the words on a button say what it does. Read [what protects you and what does not](docs/safety.md).
-- **What leaves your PC:** never the audio. Claude gets your sentence as text and screenshots of your screen; banks and password managers on its list are black on them. If it thinks through Claude Code, the first screenshot goes out **while you are still speaking to it**, even if you then only say "Open Spotify". A switch turns that off: "Think along while you speak", in the settings. More: [Privacy](docs/privacy.md).
-- **Speed:** median 2.9 s from the end of a sentence to the first action, measured before version 0.9.0 in [ten tasks in a row](docs/ten-tasks.md) with Opus 5.5 on my PC with an NVIDIA GPU. The default is Sonnet 5.5 now, which I have not measured that way. Without such a GPU, speech recognition is slower.
-- **Cost:** with an API key you pay per use, about 6 cents per task in those ten with Opus 5.5, and it stops at 1 USD per task, 5 per day and 40 per month unless you change that. With Claude Code it uses the quota of your subscription. Long tasks and the swarm use much more of either. More: [How Morph talks to Claude](docs/claude.md).
-- **How well it is tested:** opening, clicking, typing, arranging windows, drawing and explaining run every day, but on one Windows PC, mine. Much of the rest has been tried there a few times or only passed automated tests: [the list](docs/known-limits.md#what-has-run-on-windows).
+```mermaid
+flowchart LR
+  you([You]) -->|"voice, or typed"| hearing
+  subgraph pc [Your PC]
+    hearing["hearing.py<br>talk key, wake word, Whisper"] --> understanding["understanding.py<br>stop, approval, fixed commands"]
+    understanding --> orchestrator["core/orchestrator.py<br>connects everything"]
+    orchestrator --> brain["api_brain.py, subscription_brain.py<br>or local_brain.py"]
+    brain -->|tool calls| toolbox["toolbox.py, tools/<br>carries them out"]
+    toolbox --> gatekeeper{"gatekeeper.py<br>allowed, ask, forbidden"}
+    gatekeeper -->|ask| card["approval_card.py<br>shows it to you"]
+    gatekeeper -->|allowed| hands["windows.py, uia.py<br>mouse, keyboard, windows"]
+    card -->|your yes| hands
+    hands --> eyes["eyes.py<br>screenshot after the action"]
+    eyes --> brain
+    orchestrator --> stage["stage.py, web/<br>figure, board, cards"]
+    orchestrator --> voice["voice.py<br>speech"]
+  end
+  brain <-->|"text and screenshots"| claude[(Claude)]
+```
 
-## More it can do
-
-Most of this needs Claude, not the local model, and it is experimental.
-
-| Say, for example | What it is |
+| Folder | What is in it |
 |---|---|
-| "Write down milk and bread", later "tick off the milk" | a [note](docs/usage.md#notes) that stays on the screen, also after a restart |
-| "Draw the water cycle", "Compare bike, train and car for my commute" | the [board](docs/usage.md#board-and-3d-models): charts, tables, formulas, graphs, sketches, code and 3D models |
-| "Paint a sunset over the sea in Paint" | puts a whole picture into Paint, Word or a chat in one step |
-| "What are you doing?", "Why did you do that?", "What can you do here?" | it [answers at once](docs/usage.md#while-it-works-and-between-tasks) and goes on working |
-| "What do my linear algebra documents say about eigenvalues?" | answers [from your files](docs/usage.md#your-documents), with file and page |
-| "Watch me: file an invoice" | [learns a workflow](docs/usage.md#workflows) from you; later "File the invoice as always" |
-| "Summarize this document", "Do that again" | it reads [the whole text](docs/usage.md#programs-windows-screen), and repeats the last task |
-| "This is too fast for me, you play" | [practices a reflex](docs/usage.md#reflexes) in front of you, and from then on does it without thinking |
-| "From now on always answer in one sentence" | a [habit](docs/usage.md#habits-and-corrections) it keeps |
-| "Rename all photos and keep at it" | a [long task](docs/usage.md#long-tasks): it goes on until everything is done or a limit is reached |
-| "Swarm: compare the price of this monitor in four shops" | several [helpers](docs/swarm.md) read web pages at the same time |
-| "Connect to the chat" | it knows what your [Claude Code chat](docs/usage.md#connect-to-a-claude-chat) knows |
-| "Let me hear other voices", "Speak slower" | you [choose its voice](docs/voices-and-languages.md#voices) by ear |
-| "Think more", "Use Opus", "Why are you so slow?" | [effort and model](docs/usage.md#model-path-account), and the measured reason |
+| `dirigent/` | one module per ability: files, reflexes, watching, swarm, notes, phone calls and so on |
+| `dirigent/core/` | the main program, split by topic: starting a task, speaking, stopping, settings |
+| `dirigent/tools/` | the tools Claude can call, and the checks before each of them |
+| `dirigent/web/` | the overlay and the app window: plain JavaScript and CSS, no framework, no build step |
+| `tests/` | the test suite, with the stand-ins for Windows, the microphone and Claude |
 
-Ask "What can you do?" and it tells you itself.
+Fixed commands ("Chrome left", "stop") run without a model; only if one of them breaks does Claude get the sentence. The Windows calls are plain `ctypes` with declared argument types.
+
+## Security model
+
+The model is not trusted. What it reads on the screen may be written by a stranger, so the rules are in the code, not in the prompt:
+
+1. **One gate.** Every action Claude chooses that changes something on the PC passes `gatekeeper.py`. From the action, the window in front and what Windows says about the target it answers: allowed, ask, or forbidden. An action it does not know is forbidden. Browser helpers, reflexes and connected chats go through the same gate.
+2. **Your words decide, not the model's.** Whether you asked for exactly this is decided by comparing your own sentence with the name Windows gives the button or the recipient. What Claude claims plays no part.
+3. **Text from outside is data.** Pages, files, mails and chats are marked as such and cannot give permissions or change settings.
+4. **A yes counts for one thing.** It needs the key, a click, or your voice under narrow conditions. It covers this one target, which is checked again right before the action.
+5. **Some things are always forbidden:** password and card fields, buttons that pay or buy, and the windows of the banks and password managers on its list.
+6. **Add-ons get only what they are given.** They run in a process of their own, with an environment from a list of allowed variables.
+
+Attacks that once got through are tests now: [`tests/test_haerten.py`](tests/test_haerten.py) and the files `tests/test_angriffe*.py`.
+
+Limits of this model, and what is only an instruction to Claude: [Safety](docs/safety.md). Problems: [SECURITY.md](SECURITY.md).
+
+## Known limits
+
+- Windows only, English and German.
+- What has run every day, what a few times and what never, on one PC, is listed in [what has run on Windows](docs/known-limits.md#what-has-run-on-windows).
+- It needs Claude for anything beyond the fixed commands; the local model is much weaker.
+- Banks, password managers and what is on their windows are found by a list of names. A program that is not on the list and does not tell Windows about its fields is not recognised.
+- Voice approval cannot tell voices apart.
+
+## Experiments
+
+There is more in it that has not proven itself yet: things it tries, learns or does on its own. What has hardly been tried is [off at first](docs/configuration.md#on-at-the-start-off-at-first). Ask for it, and it offers to turn it on. Click the Morph icon next to the clock, open the settings and choose Experiments. Each part has its own switch there, and you can turn it off again at any time. What each one does is in [Usage](docs/usage.md), what has run on Windows so far and what has not is in [Known limits](docs/known-limits.md#what-has-run-on-windows).
 
 ## Documentation
 
@@ -133,10 +165,15 @@ Ask "What can you do?" and it tells you itself.
 | [What is new](docs/changelog.md) | the versions and what they brought |
 | [Third-party licenses](docs/licenses.md) | packages and models |
 
-## License
+Here and there you will still read "dirigent", the old working name: the Python package and the data folder keep it ([all names](docs/configuration.md#names)).
 
-MIT, see [LICENSE](LICENSE). Built with Claude Code.
+## How it was made
+
+The idea, the decisions about behaviour and safety, and the testing on a real PC are mine. Most of the code was written with the help of Claude Code.
 
 Author: Ruben Walther
 
-For security problems see [SECURITY.md](SECURITY.md).
+## License
+
+MIT, see [LICENSE](LICENSE).
+

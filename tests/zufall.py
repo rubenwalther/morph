@@ -2,7 +2,7 @@
 zufälliger Reihenfolge und zu ungünstigen Zeiten, und danach wird geprüft, was immer gelten muss.
 
     python3 tests/zufall.py --start 7 --schritte 400          ein Lauf mit diesem Startwert
-    python3 tests/zufall.py --start 1 --laeufe 50 --schritte 400
+    python3 tests/zufall.py --start 1 --runs 50 --steps 400   fifty runs with the start values 1 to 50, each in a process of its own
 
 Nachgebaut sind nur Windows (Fenster, Maus, Tasten, Elemente), das Mikrofon, der Ton der Stimme und Claude. Die Uhr läuft schneller (--faktor), sonst wartete der
 Test nur: time.monotonic und time.sleep, dazu die Wartezeiten in threading und queue. Alles andere, auch jede Frist im Programm, ist echt.
@@ -14,6 +14,7 @@ Immer ein eigener Prozess: Er stellt die Uhr und die Sperren des ganzen Prozesse
 from __future__ import annotations
 
 import argparse
+import asyncio  # noqa: F401  (on Windows it subclasses subprocess.Popen, which is replaced below)
 import collections
 import contextlib
 import faulthandler
@@ -25,6 +26,7 @@ import random
 import shutil
 import socket
 import socketserver
+import subprocess
 import sys
 import tempfile
 import threading
@@ -62,7 +64,7 @@ class Sperren:
     def __init__(self):
         self.kanten: dict[tuple[str, str], str] = {}
         self.gehalten: dict[str, float] = collections.defaultdict(float)
-        self.offen: dict[int, tuple[str, str, float]] = {}
+        self.open: dict[int, tuple[str, str, float]] = {}
         self._mein = threading.local()
         self.stoert = None  # vor jeder Sperre: Hier könnte das Betriebssystem den Faden gerade anhalten
 
@@ -75,7 +77,7 @@ class Sperren:
                 if x.wo != s.wo and (x.wo, s.wo) not in self.kanten:
                     self.kanten[(x.wo, s.wo)] = "".join(traceback.format_stack(sys._getframe(2), 7))
         l.append((s, time.monotonic()))
-        self.offen[id(s)] = (s.wo, threading.current_thread().name, time.monotonic())
+        self.open[id(s)] = (s.wo, threading.current_thread().name, time.monotonic())
 
     def gab(self, s) -> None:
         l = self.liste()
@@ -84,13 +86,13 @@ class Sperren:
             _, seit = l.pop(i)
             if not any(x is s for x, _ in l):
                 self.gehalten[s.wo] = max(self.gehalten[s.wo], time.monotonic() - seit)
-                self.offen.pop(id(s), None)
+                self.open.pop(id(s), None)
 
     def wache(self, wo: str, ab_s: float, liste: list) -> None:
         """Woran hängt, wer diese Sperre lange hält? Ein eigener Faden sieht nach."""
         while True:
             time.sleep(0.4)
-            for w, name, seit in list(self.offen.values()):
+            for w, name, seit in list(self.open.values()):
                 if w.startswith(wo) and time.monotonic() - seit > ab_s:
                     faden = next((t.ident for t in threading.enumerate() if t.name == name), None)
                     f = sys._current_frames().get(faden)
@@ -145,14 +147,14 @@ class Rechner:
     ZWEI = [(0, 0, 800, 500), (800, 0, 640, 480)]
 
     def __init__(self, rng):
-        from dirigent.windows import Fenster
-        self.rng, self.Fenster = rng, Fenster
-        self.schirme, self.maus, self.unten, self.getippt, self.ablage, self.nr = list(self.ZWEI), (400, 250), set(), set(), ("text", "alt"), 1
-        self.fenster = [Fenster(100 + i, t, p, 10 + 20 * i, 10 + 20 * i, 700 + 10 * i, 450, False) for i, (p, t) in enumerate(self.PROGRAMME)]
+        from dirigent.windows import Window
+        self.rng, self.Fenster = rng, Window
+        self.schirme, self.mouse, self.held_keys, self.getippt, self.ablage, self.nr = list(self.ZWEI), (400, 250), set(), set(), ("text", "alt"), 1
+        self.fenster = [Window(100 + i, t, p, 10 + 20 * i, 10 + 20 * i, 700 + 10 * i, 450, False) for i, (p, t) in enumerate(self.PROGRAMME)]
         self.felder: dict[tuple, str] = {}
         self.fokus: tuple | None = None
-        self.klicks = self.tasten = self.abschluss = 0
-        self.klick_ort, self.pixel, self.spiel, self.traegheit = (0, 0), 0, False, 1.0
+        self.clicks = self.keys = self.finishing = 0
+        self.clicked_at, self.pixel, self.spiel, self.traegheit = (0, 0), 0, False, 1.0
         self.taten: collections.deque = collections.deque(maxlen=4000)
         self.bei_tat = lambda was, ding: None
 
@@ -173,16 +175,16 @@ class Rechner:
             self.fenster, self.fokus = [f, *(x for x in self.fenster if x.hwnd != hwnd)], None
         return f is not None
 
-    def orte(self, f):
+    def places(self, f):
         """Die Elemente eines Fensters: (typ, name, x, y)."""
-        return [(typ, name, f.links + 60 + 130 * (i % 4), f.oben + 60 + 60 * (i // 4)) for i, (typ, name) in enumerate(self.KNOEPFE)]
+        return [(typ, name, f.left + 60 + 130 * (i % 4), f.top + 60 + 60 * (i // 4)) for i, (typ, name) in enumerate(self.KNOEPFE)]
 
     def unter(self, x, y):
-        f = next((f for f in list(self.fenster) if not f.klein and f.links <= x < f.rechts and f.oben <= y < f.unten), None)
-        e = next(((t, n, ex, ey) for t, n, ex, ey in self.orte(f) if abs(ex - x) <= 50 and abs(ey - y) <= 14), None) if f else None
+        f = next((f for f in list(self.fenster) if not f.minimized and f.left <= x < f.right and f.top <= y < f.bottom), None)
+        e = next(((t, n, ex, ey) for t, n, ex, ey in self.places(f) if abs(ex - x) <= 50 and abs(ey - y) <= 14), None) if f else None
         return f, e
 
-    def klick(self, x, y, echt=True):
+    def click(self, x, y, echt=True):
         f, e = self.unter(x, y)
         if f is None:
             return
@@ -191,20 +193,20 @@ class Rechner:
         self.fokus = (f.hwnd, e[1]) if e and e[0] == "edit" else None
         if e and e[1] == "Speichern" and self.rng.random() < 0.3:  # ein Dialog geht auf
             self.nr += 1
-            self.fenster.insert(0, self.Fenster(200 + self.nr, "Speichern unter", f.prozess, 100, 100, 600, 400, False))
-        elif e and f.titel == "Speichern unter":
+            self.fenster.insert(0, self.Fenster(200 + self.nr, "Speichern unter", f.process, 100, 100, 600, 400, False))
+        elif e and f.title == "Speichern unter":
             self.fenster = [x for x in self.fenster if x.hwnd != f.hwnd]
 
 
 def lage(pc, f, e):
-    from dirigent.pfoertner import Lage
-    return Lage(f.prozess, f.titel, e[1], e[0]) if f is not None and e else Lage(f.prozess, f.titel, "", "pane") if f is not None else Lage()
+    from dirigent.gatekeeper import Target
+    return Target(f.process, f.title, e[1], e[0]) if f is not None and e else Target(f.process, f.title, "", "pane") if f is not None else Target()
 
 
 def windows_anschliessen(pc: Rechner) -> None:
     """Alles, was sonst Windows ist. Danach baut Dirigent.__init__ alles wie am PC zusammen."""
     import dirigent.windows as w
-    from dirigent import ablage, apps, augen, bild, haften, mikrofon, speicher, uia, uia_text
+    from dirigent import clipboard, apps, eyes, images, sticky_marks, audio_inputs, memory_watch, uia, uia_text
     from dirigent.uia import Element
 
     class U32:
@@ -213,23 +215,23 @@ def windows_anschliessen(pc: Rechner) -> None:
             f, _ = pc.unter(p.x, p.y)
             return f.hwnd if f else 0
         def IsWindowVisible(self, h): return pc.bei(h) is not None
-        def IsIconic(self, h): return bool((f := pc.bei(h)) and f.klein)
+        def IsIconic(self, h): return bool((f := pc.bei(h)) and f.minimized)
         def GetDpiForSystem(self): return 96
         def __getattr__(self, name): return lambda *a: 0
     w.user32, w.kernel32, w.dwmapi, w.shell32 = U32(), U32(), U32(), U32()
 
     class Hand(w.Hand):
-        def cursor(self): return pc.maus
-        def _bewege(self, x, y):
+        def cursor(self): return pc.mouse
+        def _move(self, x, y):
             time.sleep(0.01)
-            pc.maus = (x, y)
-            self.zuletzt = (x, y)
+            pc.mouse = (x, y)
+            self.last_spot = (x, y)
 
     def sende(liste):
         if any(e.type == 0 and e.u.mi.dwFlags & 0x0002 or e.type == 0 and e.u.mi.dwFlags & 0x0008 for e in liste):
-            f, e = pc.unter(*pc.maus)
-            pc.tue("klick", e[1] if e else "", f.titel if f else "")
-            pc.klick(*pc.maus)
+            f, e = pc.unter(*pc.mouse)
+            pc.tue("klick", e[1] if e else "", f.title if f else "")
+            pc.click(*pc.mouse)
         elif any(e.type == 1 for e in liste):
             pc.tue("tasten", len(liste))
             unten = [e.u.ki for e in liste if e.type == 1 and not e.u.ki.dwFlags & 2]
@@ -240,37 +242,37 @@ def windows_anschliessen(pc: Rechner) -> None:
                 pc.felder[pc.fokus] = (pc.felder.get(pc.fokus, "") + text)[-400:]
         elif any(e.type == 0 and e.u.mi.dwFlags & 0x1800 for e in liste):
             pc.tue("rad")
-    w.Hand, w._sende = Hand, sende
+    w.Hand, w._send = Hand, sende
 
     class Mausweg:
-        unten = False
-        def __init__(self): self._fertig = []
-        def an(self): self._fertig = []
-        def aus(self):
+        pressed = False
+        def __init__(self): self._finished = []
+        def switch_on(self): self._finished = []
+        def switch_off(self):
             if pc.rng.random() < 0.1:  # er hat etwas umkreist
-                x, y = pc.maus
-                self._fertig.append([(x, y), (x + 60, y), (x + 60, y + 40), (x, y + 40)])
-        def strich(self): return []
-        def fertige(self):
-            aus, self._fertig = self._fertig, []
+                x, y = pc.mouse
+                self._finished.append([(x, y), (x + 60, y), (x + 60, y + 40), (x, y + 40)])
+        def stroke(self): return []
+        def take_finished(self):
+            aus, self._finished = self._finished, []
             return aus
-    w.Mausweg = Mausweg
+    w.MousePath = Mausweg
 
     def rahmen(h):
         f = pc.bei(h)
-        return w.RECT(f.links, f.oben, f.rechts, f.unten) if f else w.RECT(0, 0, 0, 0)
+        return w.RECT(f.left, f.top, f.right, f.bottom) if f else w.RECT(0, 0, 0, 0)
 
     def getippt(name):
         try:
             pc.getippt.remove(name)  # in einem Zug: Ein Druck zwischen Nachsehen und Löschen ginge sonst verloren
             return True
         except KeyError:
-            return name in pc.unten
+            return name in pc.held_keys
 
     def setze(hwnd, x, y, b, h, nach_oben=True):
         if f := pc.bei(hwnd):
-            pc.tue("rechteck", f.titel)
-            pc.fenster = [replace(f, links=x, oben=y, rechts=x + b, unten=y + h) if g.hwnd == hwnd else g for g in pc.fenster]
+            pc.tue("rechteck", f.title)
+            pc.fenster = [replace(f, left=x, top=y, right=x + b, bottom=y + h) if g.hwnd == hwnd else g for g in pc.fenster]
         return x, y, x + b, y + h
 
     def platziere(hwnd, platz):
@@ -283,11 +285,11 @@ def windows_anschliessen(pc: Rechner) -> None:
         if len(pc.fenster) > 3:
             pc.fenster = [f for f in pc.fenster if f.hwnd != hwnd]
     for name, f in dict(
-            gedrueckt=lambda n: n in pc.unten, getippt=getippt, vollbild_spiel=lambda: pc.spiel, rahmen=rahmen, titel_von=lambda h: f.titel if (f := pc.bei(h)) else "",
-            prozess_von=lambda h: f.prozess if (f := pc.bei(h)) else "", wurzel=lambda h: h, alle_fenster=lambda ohne=(), ohne_titel=False: list(pc.fenster), verborgene=lambda: set(), nach_vorn=pc.nach_vorn,
-            monitore=lambda: [{"bereich": (l, o, l + b, o + h), "arbeit": (l, o, l + b, o + h - 20)} for l, o, b, h in pc.schirme], setze_rechteck=setze, platziere=platziere, schliesse=schliesse,
-            auf_monitor=lambda hwnd, arbeit: (pc.tue("auf_monitor"), True)[1], programmpfad=lambda h: "", wach_halten=lambda an: True, explorer_pfad=lambda h: "", explorer_auswahl=lambda h: (),
-            prozess_von_pid=lambda p: "", zeichen_taste=lambda z: [65]).items():
+            is_pressed=lambda n: n in pc.held_keys, was_pressed=getippt, full_screen_game=lambda: pc.spiel, visible_frame=rahmen, title_of=lambda h: f.title if (f := pc.bei(h)) else "",
+            process_of=lambda h: f.process if (f := pc.bei(h)) else "", root=lambda h: h, all_windows=lambda without_pids=(), untitled=False: list(pc.fenster), hidden_windows=lambda: set(), bring_to_front=pc.nach_vorn,
+            monitors=lambda: [{"bereich": (l, o, l + b, o + h), "arbeit": (l, o, l + b, o + h - 20)} for l, o, b, h in pc.schirme], set_rect=setze, place_window=platziere, close_window=schliesse,
+            move_to_monitor=lambda hwnd, arbeit: (pc.tue("auf_monitor"), True)[1], program_path=lambda h: "", keep_awake=lambda an: True, explorer_path=lambda h: "", explorer_selection=lambda h: (),
+            process_of_pid=lambda p: "", key_for_character=lambda z: [65]).items():
         setattr(w, name, f)
 
     # Elemente
@@ -303,21 +305,21 @@ def windows_anschliessen(pc: Rechner) -> None:
 
     def elemente(*a):
         pc.traege(1.0)
-        return [Element(t, n, x, y, (x - 50, y - 14, x + 50, y + 14)) for t, n, x, y in pc.orte(pc.vorn())]
-    for name, f in dict(lage_bei=lage_bei, lage_fokus=lage_fokus, lage_vorn=lambda: lage(pc, pc.vorn(), ("window", "")), elemente=elemente, umschau=elemente, wecke=lambda: None,
-                        knopf_bei=lambda x, y: next((e for e in elemente() if abs(e.x - x) < 5 and abs(e.y - y) < 5), None), markierung=lambda: "markierter Text",
-                        suche=lambda name: [e for e in elemente() if name.lower() in e.name.lower()], feld_text=lambda: pc.felder.get(pc.fokus, "") if pc.fokus else None,
-                        feld_spur=lambda text: None, entwuerfe=lambda spuren, x, y: ([], []), terminal=lambda: None, _pid=lambda h: 0).items():
+        return [Element(t, n, x, y, (x - 50, y - 14, x + 50, y + 14)) for t, n, x, y in pc.places(pc.vorn())]
+    for name, f in dict(target_at=lage_bei, target_in_focus=lage_fokus, front_target=lambda: lage(pc, pc.vorn(), ("window", "")), elements=elemente, survey=elemente, wake=lambda: None,
+                        button_at=lambda x, y: next((e for e in elemente() if abs(e.x - x) < 5 and abs(e.y - y) < 5), None), selected_text=lambda: "markierter Text",
+                        search=lambda name: [e for e in elemente() if name.lower() in e.name.lower()], field_text=lambda: pc.felder.get(pc.fokus, "") if pc.fokus else None,
+                        field_trace=lambda text: None, drafts=lambda spuren, x, y: ([], []), terminal=lambda: None, pid_of=lambda h: 0).items():
         setattr(uia, name, f)
-    uia_text.lies = lambda *a: uia_text.Fenstertext("Ein langer Text über Eigenwerte. " * 40, "uia")
+    uia_text.read_window = lambda *a: uia_text.WindowText("Ein langer Text über Eigenwerte. " * 40, "uia")
     # Zwischenablage
-    ablage.lies = lambda: pc.ablage
+    clipboard.read = lambda: pc.ablage
     def setze_text(t):
         pc.ablage, pc.nr = ("text", t), pc.nr + 1
         return pc.nr
-    ablage.setze_text, ablage.setze_reich, ablage.leere, ablage.nummer = setze_text, lambda i: setze_text(""), lambda: setze_text(""), lambda: pc.nr
-    bild.rendere, bild.in_zwischenablage = lambda svg, b=None, h=None: (b"DIB", (100, 100)), lambda dib: setze_text("bild")
-    bild.dib_aus_foto = lambda foto: (b"DIB", foto.size)
+    clipboard.set_text, clipboard.set_rich_text, clipboard.clear, clipboard.sequence_number = setze_text, lambda i: setze_text(""), lambda: setze_text(""), lambda: pc.nr
+    images.render, images.put_on_clipboard = lambda svg, b=None, h=None: (b"DIB", (100, 100)), lambda dib: setze_text("bild")
+    images.dib_from_photo = lambda foto: (b"DIB", foto.size)
 
     # der eigene Bildschirm
     class Mss:
@@ -331,166 +333,167 @@ def windows_anschliessen(pc: Rechner) -> None:
     sys.modules["mss"] = N(mss=Mss)
 
     def _bild(self, nummer, wofuer):  # wie das echte, nur ohne PIL: Fenster lesen, fotografieren (mit Vorhang), Merkmal
-        a = augen.Abbild.von(*self.schirm(nummer), max_tokens=self.bild_tokens)
-        vorher = self.hole_fenster()
-        with self._mss.mss() as s, self.vorhang(wofuer):
-            roh = s.grab({"left": a.links, "top": a.oben, "width": a.breite, "height": a.hoehe})
-        lage_da = augen.fensterlage(self.hole_fenster())
-        return b"\xff\xd8bild", a, (augen.stichprobe(roh.bgra), lage_da) if augen.fensterlage(vorher) == lage_da else None
+        a = eyes.ScreenView.of(*self.screen(nummer), max_tokens=self.image_tokens)
+        vorher = self.fetch_windows()
+        with self._mss.mss() as s, self.curtain(wofuer):
+            roh = s.grab({"left": a.left, "top": a.top, "width": a.width, "height": a.height})
+        lage_da = eyes.window_state(self.fetch_windows())
+        return b"\xff\xd8bild", a, (eyes.sample(roh.bgra), lage_da) if eyes.window_state(vorher) == lage_da else None
 
-    def mit_buehne(self, a, nrn=None, bereich=None, ansehen=False):
-        with self._mss.mss() as s, self.vorzeigen({"nrn": nrn} if nrn else {}):
+    def mit_buehne(self, a, numbers=None, area=None, for_claude=False):
+        with self._mss.mss() as s, self.show_stage({"nrn": numbers} if numbers else {}):
             s.grab({"width": 10, "height": 10})
         return b"DIB", (300, 200), False
-    augen.Augen._bild, augen.Augen.mit_buehne = _bild, mit_buehne
-    augen.Augen.ausschnitt = lambda self, a, bereich: self._bild(self.nummer or 0, "zoom")[0]
+    eyes.Eyes._image, eyes.Eyes.with_stage = _bild, mit_buehne
+    eyes.Eyes.cutout = lambda self, a, area: self._image(self.number or 0, "zoom")[0]
 
-    class Welt(haften.Fensterwelt):
-        def eingaben(self): return haften.Zaehler(klicks=pc.klicks, klick_ort=pc.klick_ort, tasten=pc.tasten, abschluss=pc.abschluss)
-        def stand(self, hwnd):
+    class Welt(sticky_marks.WindowWorld):
+        def inputs(self): return sticky_marks.InputCounts(clicks=pc.clicks, clicked_at=pc.clicked_at, keys=pc.keys, finishing=pc.finishing)
+        def state_of(self, hwnd):
             f = pc.bei(hwnd)
-            return haften.Stand((f.links, f.oben, f.rechts, f.unten), f.titel, f.klein) if f else None
-        def element_bei(self, hwnd, form): return None
-    haften.Fensterwelt = Welt
+            return sticky_marks.WindowState((f.left, f.top, f.right, f.bottom), f.title, f.minimized) if f else None
+        def element_at(self, hwnd, form): return None
+    sticky_marks.WindowWorld = Welt
 
     def oeffne(self, name):
         pc.tue("oeffne", name)  # zuerst: Ab hier läuft es, danach dauert es nur
         pc.traege(1.5)
-        if self.finde(name) is None:
+        if self.find(name) is None:
             return False, "nicht gefunden"
-        f = next((f for f in pc.fenster if name.lower() in f.titel.lower()), None)
+        f = next((f for f in pc.fenster if name.lower() in f.title.lower()), None)
         if f is not None:
             pc.nach_vorn(f.hwnd)
         elif len(pc.fenster) < 9:
             pc.nr += 1
             pc.fenster.insert(0, pc.Fenster(300 + pc.nr, name, f"{name.lower()}.exe", 30, 30, 720, 460, False))
-        from dirigent.texte import T
+        from dirigent.texts import T
         return True, T("apps.oeffnet", name=name)
-    apps._startmenue = lambda: {n: n for n in ("spotify", "word", "excel", "visual studio code", "google chrome", "editor", "outlook")}
-    apps.Verzeichnis.oeffne = oeffne
+    apps._start_menu = lambda: {n: n for n in ("spotify", "word", "excel", "visual studio code", "google chrome", "editor", "outlook")}
+    apps.AppDirectory.launch = oeffne
     import webbrowser
     webbrowser.open = lambda url, *a: pc.tue("webseite", url)
-    mikrofon.da, mikrofon.neu_einlesen = lambda: (("Webcam", "Realtek"), "Webcam"), lambda: None
-    speicher.Waechter.start = lambda self: None
+    audio_inputs.connected_inputs, audio_inputs.read_anew = lambda: (("Webcam", "Realtek"), "Webcam"), lambda: None
+    memory_watch.MemoryWatch.start = lambda self: None
 
 
 # -- Ohr, Bühne, Stimme ----------------------------------------------------------------------------------------------------------------------------
 class Ohr:
-    """Was Hauptprogramm und Karte vom Ohr brauchen. Aufgenommen wird im Faden des Tests, erkannt und verteilt in zwei eigenen, wie in ohr.py und los()."""
+    """Was Hauptprogramm und Karte vom Ohr brauchen. Aufgenommen wird im Faden des Tests, erkannt und verteilt in zwei eigenen, wie in hearing.py und los()."""
     def __init__(self, d, pc, melde):
-        self.d, self.pc, self.melde = d, pc, melde
-        self.zuhoeren, self.erkennt_taste = threading.Event(), threading.Event()
-        self.zuhoeren.set()
-        self.begonnen, self.ins_wort, self.lange, self._nr, self.saetze = {}, collections.deque(maxlen=8), collections.deque(maxlen=8), 0, queue.Queue()
-        self._erkennen, self._unterwegs, self._spricht, self._ton_zuletzt, self.weg, self.neustarts = queue.Queue(), 0, None, -1e9, False, 0
+        self.d, self.pc, self.report = d, pc, melde
+        self.listening, self.recognising_key = threading.Event(), threading.Event()
+        self.listening.set()
+        self.began_at, self.spoken_over, self.without_key_rights, self._number, self.sentences = {}, collections.deque(maxlen=8), collections.deque(maxlen=8), 0, queue.Queue()
+        self._to_recognise, self._on_the_way, self._spricht, self._last_sounding, self.weg, self.neustarts = queue.Queue(), 0, None, -1e9, False, 0
         self.zuletzt_verteilt = 0
-        for f in (self._erkenner, self._verteile):
+        for f in (self._recognise_loop, self._verteile):
             threading.Thread(target=f, daemon=True, name=f"ohr-{f.__name__}").start()
 
-    def redet(self): return self._spricht is not None or self._unterwegs > 0 or self.saetze.unfinished_tasks > 0
-    def nimmt_auf(self, nr): return self._spricht == nr or self._unterwegs > 0 or self.saetze.unfinished_tasks > 0
-    def hallt(self):
-        if self.d.mund.toent.is_set():
-            self._ton_zuletzt = time.monotonic()
-        return time.monotonic() - self._ton_zuletzt < 0.6
-    def taub(self): return self.weg
-    def geraet(self): return "Webcam"
-    def neu_starten(self, frisch=False):
+    def talking(self): return self._spricht is not None or self._on_the_way > 0 or self.sentences.unfinished_tasks > 0
+    def is_recording(self, nr): return self._spricht == nr or self._on_the_way > 0 or self.sentences.unfinished_tasks > 0
+    def echoes(self):
+        if self.d.voice.sounding.is_set():
+            self._last_sounding = time.monotonic()
+        return time.monotonic() - self._last_sounding < 0.6
+    def deaf(self): return self.weg
+    def device_name(self): return "Webcam"
+    def restart(self, frisch=False):
         self.neustarts += 1
-        if frisch and (self.d.mund.toent.is_set() or self.d.freigabe.zaehlt):
+        if frisch and (self.d.voice.sounding.is_set() or self.d.approval_card.counting):
             return False
         time.sleep(0.2)
         return None if self.weg else True
-    def ende(self): self.zuhoeren.clear()
+    def once_more(self, number): pass  # asks for one more part of this recording; here the parts come by themselves
+    def close(self): self.listening.clear()
 
-    def hoere(self, text: str, taste: bool, dauer: float, rng, stuecke=True) -> None:
+    def hear(self, text: str, taste: bool, dauer: float, rng, stuecke=True) -> None:
         """Jemand spricht `dauer` Sekunden lang; kehrt zurück, wenn er ausgeredet hat."""
-        if not taste and not self.zuhoeren.is_set() or self.weg:
+        if not taste and not self.listening.is_set() or self.weg:
             time.sleep(dauer)
             return
-        self._nr += 1
-        nr = self._nr
-        self.begonnen[nr], eigen = time.monotonic(), self.hallt()
-        for alt in [n for n in self.begonnen if n < nr - 6]:
-            del self.begonnen[alt]
+        self._number += 1
+        nr = self._number
+        self.began_at[nr], eigen = time.monotonic(), self.echoes()
+        for alt in [n for n in self.began_at if n < nr - 6]:
+            del self.began_at[alt]
         if taste:
-            self.pc.unten.add("rshift")
+            self.pc.held_keys.add("rshift")
             time.sleep(min(dauer * 0.3, 0.3))
         self._spricht = nr
         worte = text.split()
-        if taste and self.d.voraus_moeglich() and rng.random() < 0.8:
-            self.d.voraus(nr)
+        if taste and self.d.can_think_ahead() and rng.random() < 0.8:
+            self.d.think_ahead(nr)
         for i in range(1, 3):
             time.sleep(dauer / 3)
-            eigen = eigen or self.hallt()
+            eigen = eigen or self.echoes()
             if stuecke and rng.random() < 0.7:
-                self._erkennen.put(("teil", " ".join(worte[:max(1, len(worte) * i // 3)]), taste, eigen and not taste, nr))
+                self._to_recognise.put(("teil", " ".join(worte[:max(1, len(worte) * i // 3)]), taste, eigen and not taste, nr))
         time.sleep(dauer / 3)
-        self._unterwegs += 1
+        self._on_the_way += 1
         self._spricht = None
         if taste:
-            self.erkennt_taste.set()
-            self.pc.unten.discard("rshift")
-        self.d.pause_im_satz(taste, eigen and not taste, nr)
+            self.recognising_key.set()
+            self.pc.held_keys.discard("rshift")
+        self.d.pause_in_sentence(taste, eigen and not taste, nr)
         ende = time.monotonic()
-        self.d.satz_zu_ende(taste, eigen and not taste, nr, ende)
-        self._erkennen.put(("ganz", text, taste, eigen and not taste, nr, ende, rng.choice((0.05, 0.3, 0.3, 0.9))))
+        self.d.sentence_ended(taste, eigen and not taste, nr, ende)
+        self._to_recognise.put(("ganz", text, taste, eigen and not taste, nr, ende, rng.choice((0.05, 0.3, 0.3, 0.9))))
 
-    def _erkenner(self):
+    def _recognise_loop(self):
         while True:
-            job = self._erkennen.get()
+            job = self._to_recognise.get()
             if job[0] == "teil":
                 time.sleep(0.05)
-                self.d.teilstueck(*job[1:])
+                self.d.partial_sentence(*job[1:])
                 continue
             _, text, taste, eigen, nr, ende, s = job
             time.sleep(s)
             if text:
-                self.saetze.put((text, taste, s, eigen, ende, "ganz", nr))
+                self.sentences.put((text, taste, s, eigen, ende, "ganz", nr))
             else:
-                self.d.kein_satz(nr)
-            self.erkennt_taste.clear()
-            self._unterwegs -= 1
+                self.d.no_sentence(nr)
+            self.recognising_key.clear()
+            self._on_the_way -= 1
 
     def _verteile(self):
         while True:
-            text, taste, s, eigen, ende, wie, nr = self.saetze.get()
+            text, taste, s, eigen, ende, wie, nr = self.sentences.get()
             try:
-                self.d.satz(text, taste, s, eigen=eigen, satzende=ende, wie=wie, nr=nr)
+                self.d.take_sentence(text, taste, s, own=eigen, sentence_end=ende, how=wie, number=nr)
             except Exception as e:
-                self.melde("satz() warf", f"{text!r}: {e!r}\n{traceback.format_exc()}")
+                self.report("satz() warf", f"{text!r}: {e!r}\n{traceback.format_exc()}")
             finally:
-                self.saetze.task_done()
+                self.sentences.task_done()
                 self.zuletzt_verteilt = nr
 
 
 class Buehne:
     """Der Stand der Seite: Was wäre jetzt zu sehen?"""
-    def __init__(self, an=True, protokoll=None, **_):  # was die echte sonst noch nimmt (merkdatei ...), braucht sie hier nicht
-        self.bei_umkreis, self.bei_pid, self.pid, self.post = lambda p: None, lambda p: None, {4711}, collections.deque(maxlen=3000)
+    def __init__(self, is_on=True, log=None, **_):  # was die echte sonst noch nimmt (merkdatei ...), braucht sie hier nicht
+        self.on_circled, self.on_pid, self.pid, self.post = lambda p: None, lambda p: None, {4711}, collections.deque(maxlen=3000)
         self.steht, self.tafel = {}, {}
         self.karte = None  # (Faden, Aktion), solange eine offen ist
-        self.antwortet, self.bei_karte, self.gesamt = 1.0, lambda b: None, 0
+        self.antwortet, self.on_card, self.gesamt = 1.0, lambda b: None, 0
         self._s = ECHT.Lock()
-    def lebt(self): return True
-    def fehlt(self): return False
-    def wieder(self, grund): return True
-    def ende(self): pass
-    def frage(self, befehl, frist):
-        self.sende(befehl)
+    def is_alive(self): return True
+    def is_missing(self): return False
+    def start_again(self, reason): return True
+    def end(self): pass
+    def ask(self, command, time_limit):
+        self.send(command)
         if random.random() > self.antwortet:
-            time.sleep(frist)
+            time.sleep(time_limit)
             return None
         time.sleep(0.02)
         return {"ok": True, "geladen": True, "kasten": [10, 10, 300, 200], "rand": 0}
-    def sende(self, b):
+    def send(self, b):
         json.dumps({k: v for k, v in b.items() if k != "tut"})  # geht sonst am PC still verloren; tut nimmt die echte Bühne vorher heraus (_nummeriere)
         with self._s:
             self.gesamt += 1
             self.post.append((time.monotonic(), threading.current_thread().name, b))
             art = b.get("art")
             if art == "karte":
-                self.bei_karte(b)
+                self.on_card(b)
                 self.karte = (threading.get_ident(), b.get("aktion"))
             elif art == "karte_weg":
                 self.karte = None
@@ -503,27 +506,27 @@ class Buehne:
                     if nr in self.tafel:
                         self.tafel[nr]["bis"] = max(self.tafel[nr]["bis"], time.monotonic() + ms / 1000)
             elif art == "wischen":  # wie web/buehne.js
-                nur, nrn = b.get("nur"), b.get("nrn")
-                self.tafel = {nr: g for nr, g in self.tafel.items() if (nr not in nrn if nrn is not None else nur == "nutzer" or nur == "dirigent" and g["bleibt"] or nur == "lektion" and not g["lektion"])}
+                nur, numbers = b.get("nur"), b.get("nrn")
+                self.tafel = {nr: g for nr, g in self.tafel.items() if (nr not in numbers if numbers is not None else nur == "nutzer" or nur == "dirigent" and g["bleibt"] or nur == "lektion" and not g["lektion"])}
             else:
                 self.steht[art] = b
 
 
 def stimme_anschliessen() -> None:
-    """Die echte Stimme (mund.Mund mit ihren zwei Fäden), nur ohne Ton."""
-    from dirigent import mund
+    """Die echte Stimme (voice.Voice mit ihren zwei Fäden), nur ohne Ton."""
+    from dirigent import voice
 
-    def windows(self, text, runde, beginnt=lambda: None):
-        self._toent(True)
+    def windows(self, text, round_number, on_start=lambda: None):
+        self._set_sounding(True)
         try:
-            beginnt()
+            on_start()
             ende = time.monotonic() + 0.2 + len(text) * 0.03
-            while time.monotonic() < ende and self._runde == runde:
+            while time.monotonic() < ende and self._round == round_number:
                 time.sleep(0.05)
         finally:
-            self._toent(False)
-    mund.Mund._windows = windows
-    mund.Mund._wege = lambda self: ["windows"]
+            self._set_sounding(False)
+    voice.Voice._windows = windows
+    voice.Voice._ways = lambda self: ["windows"]
 
 
 # -- Claude ---------------------------------------------------------------------------------------------------------------------------------------
@@ -542,8 +545,8 @@ class Zufallsclaude:
     def __init__(self, rng, werkzeuge): self.rng, self.w = rng, werkzeuge
 
     def punkt(self):
-        a = self.w.abbild
-        return [self.rng.randint(5, (a.bild_breite if a else 700) - 5), self.rng.randint(5, (a.bild_hoehe if a else 400) - 5)]
+        a = self.w.view
+        return [self.rng.randint(5, (a.image_width if a else 700) - 5), self.rng.randint(5, (a.image_height if a else 400) - 5)]
 
     def formen(self, k=2): return [json.loads(json.dumps(f)) for f in self.rng.sample(self.FORMEN, self.rng.randint(1, k))]
 
@@ -595,39 +598,39 @@ class Zufallsclaude:
 
 
 class Prozess:
-    """Ein Claude Code (abo.Prozess) ohne Prozess: schreibt Zeilen und ruft den Werkzeug-Dienst, in eigenen Fäden, wie der echte."""
+    """Ein Claude Code (subscription_brain.ClaudeProcess) ohne Prozess: schreibt Zeilen und ruft den Werkzeug-Dienst, in eigenen Fäden, wie der echte."""
     nr = 0
 
-    def __init__(self, regie, hirn, schluessel, strom, stufe):
+    def __init__(self, regie, hirn, key, takes_stream, level):
         Prozess.nr += 1
-        self.regie, self.h, self.schluessel, self.strom, self.stufe, self.seit = regie, hirn, schluessel, strom, stufe, time.monotonic()
-        self.kennung, self.zeilen, self.tot, self.uhr, self.mcpdatei, self.proc = f"lauf{Prozess.nr}", queue.Queue(), False, time.monotonic, None, N(returncode=0)
+        self.regie, self.h, self.key, self.takes_stream, self.level, self.since = regie, hirn, key, takes_stream, level, time.monotonic()
+        self.run_id, self.lines, self.tot, self.clock, self.config_file, self.proc = f"lauf{Prozess.nr}", queue.Queue(), False, time.monotonic, None, N(returncode=0)
         self.rng = random.Random(f"{regie.start}-{Prozess.nr}")
-        self.auftrag, self.taste, self.dienst, self._ids = None, None, hirn.dienst, 0
+        self.auftrag, self.key, self.dienst, self._ids = None, None, hirn.service, 0
 
-    def lebt(self): return not self.tot
-    def fehlertext(self, warte_s=0.0): return "" if self.rng.random() < 0.9 else "Error: something"
-    def ende(self):
+    def is_alive(self): return not self.tot
+    def error_text(self, wait_s=0.0): return "" if self.rng.random() < 0.9 else "Error: something"
+    def end(self):
         self.regie.pc.traege(0.3, False)
         if not self.tot:
             self.tot = True
-            self.zeilen.put((self.uhr(), None))
+            self.lines.put((self.clock(), None))
 
-    def schreibe(self, eingabe):
+    def send(self, tool_input):
         if self.tot:
             return False
         try:
-            text = json.loads(eingabe.splitlines()[-1])["message"]["content"][-1]["text"] if self.strom else eingabe
+            text = json.loads(tool_input.splitlines()[-1])["message"]["content"][-1]["text"] if self.takes_stream else tool_input
         except (ValueError, KeyError):
-            self.regie.melde("Nachricht an Claude unlesbar", eingabe[:300])
+            self.regie.melde("Nachricht an Claude unlesbar", tool_input[:300])
             return False
-        threading.Thread(target=self._leben, args=(text,), daemon=True, name=f"claude-{self.kennung}").start()
+        threading.Thread(target=self._leben, args=(text,), daemon=True, name=f"claude-{self.run_id}").start()
         return True
 
     # -- was er schreibt
     def zeile(self, **e):
         if not self.tot:
-            self.zeilen.put((self.uhr(), json.dumps(e)))
+            self.lines.put((self.clock(), json.dumps(e)))
 
     def teil(self, **t): self.zeile(type="stream_event", event=t)
     def warte(self, s): time.sleep(s * self.rng.random() * 2 * self.regie.tempo)
@@ -646,22 +649,22 @@ class Prozess:
         self.warte(0.05)
         self.zeile(type="system", subtype="init", mcp_servers=[{"name": "dirigent", "status": "failed" if art == "mcp" else "connected"}])
         self.zeile(type="user", message={"content": [{"type": "text", "text": "da"}]})
-        kopf = Zufallsclaude(r, self.h.werkzeuge)
+        kopf = Zufallsclaude(r, self.h.tools)
         if "spricht gerade noch" in text:
             text = self._vor_dem_satz(r)
             if text is None:
                 return
-        self.taste = self.regie.taste_von(text)
+        self.key = self.regie.taste_von(text)
         self.regie.angekommen(text)
         if art == "lahm":
             self.warte(8)
         if art == "tot" and r.random() < 0.5:
-            return self.ende()
+            return self.end()
         for _ in range(r.choice((0, 1, 1, 2, 2, 3, 4, 6))):
             self.warte(0.5)
             if self.tot:
                 return
-            if not self._antwortet(*kopf.antwort(False), stirbt=art == "tot" and r.random() < 0.5) and r.random() < 0.7:
+            if not self._is_answer(*kopf.antwort(False), stirbt=art == "tot" and r.random() < 0.5) and r.random() < 0.7:
                 break  # "Nicht weitermachen", und er hält sich daran
         self.warte(0.4)
         if self.tot:
@@ -672,24 +675,24 @@ class Prozess:
             self.zeile(type="rate_limit_event", rate_limit_info={"status": "rejected"})
             return self.zeile(type="result", subtype="success", is_error=True, result="You've hit your usage limit")
         satz, _ = kopf.antwort(True)
-        self._antwortet(satz, [])
+        self._is_answer(satz, [])
         self.zeile(type="result", subtype="success", is_error=False, result=satz, total_cost_usd=0.01, usage={"input_tokens": 100, "output_tokens": 20})
 
     def _vor_dem_satz(self, r):
         wie = r.choices(["wartet", "anderer", "redet", "zwei", "spaet"], [84, 4, 4, 4, 4])[0]
         self.warte(3 if wie == "spaet" else 0.3)
         if wie == "redet":
-            self._antwortet("Ich bin bereit.", [])
+            self._is_answer("Ich bin bereit.", [])
             self.zeile(type="result", subtype="success", is_error=False, result="Ich bin bereit.")
             return None
         rufe = [("screenshot", {})] if wie == "anderer" else [("warte_bis", {"bedingung": "satz"})] * (2 if wie == "zwei" else 1)
         gab = []
-        self._antwortet("", rufe, gab)
+        self._is_answer("", rufe, gab)
         if not gab or gab[0]["isError"]:
             return None
         return gab[0]["content"][0]["text"] if gab[0]["content"][0]["type"] == "text" else ""
 
-    def _antwortet(self, text, rufe, gab=None, stirbt=False) -> bool:
+    def _is_answer(self, text, rufe, gab=None, stirbt=False) -> bool:
         """Eine Antwort in Stücken. Jeden Aufruf führt Claude Code aus, sobald er dasteht, während Claude am nächsten schreibt. True: Kein Aufruf wurde angehalten."""
         r, gut, da, fertig = self.rng, [True], queue.Queue(), threading.Event()
 
@@ -712,16 +715,16 @@ class Prozess:
             self.teil(type="content_block_stop", index=0)
             self.zeile(type="assistant", message={"content": [{"type": "text", "text": text}]})
         if rufe:
-            threading.Thread(target=fuehre_aus, daemon=True, name=f"werkzeug-{self.kennung}").start()
+            threading.Thread(target=fuehre_aus, daemon=True, name=f"werkzeug-{self.run_id}").start()
         for i, (name, eingabe) in enumerate(rufe, 1):
             self._ids += 1
-            ruf, roh = f"{self.kennung}-{self._ids}", json.dumps(eingabe, ensure_ascii=False)
+            ruf, roh = f"{self.run_id}-{self._ids}", json.dumps(eingabe, ensure_ascii=False)
             self.teil(type="content_block_start", index=i, content_block={"type": "tool_use", "id": ruf, "name": f"mcp__dirigent__{name}", "input": {}})
             n = max(1, len(roh) // r.choice((1, 3, 8)))
             for a in range(0, len(roh), n):
                 if stirbt and r.random() < 0.3 or self.tot:
                     da.put(None)
-                    self.ende()
+                    self.end()
                     return False
                 self.warte(0.15)
                 self.teil(type="content_block_delta", index=i, delta={"type": "input_json_delta", "partial_json": roh[a:a + n]})
@@ -738,13 +741,13 @@ class Prozess:
         return gut[0]
 
     def _ruft(self, name, eingabe, ruf):
-        dran = self.dienst.lauf == self.kennung
+        dran = self.dienst.run_id == self.run_id
         mein = self.regie.mein
-        mein.prozess = self
+        mein.process = self
         if dran and self.auftrag is None:
             self.auftrag = self.regie.auftrag
         try:
-            e = self.dienst.rufe(name, eingabe, self.kennung, ruf)
+            e = self.dienst.call(name, eingabe, self.run_id, ruf)
             text = " ".join(str(b.get("text")) for b in e["content"])
             if not e["isError"] and dran:
                 self.regie.pruefe_tafel(name, eingabe, self)
@@ -754,7 +757,7 @@ class Prozess:
                 self.regie.zugerufen |= set(re.findall(r"Nummer (\d+)", text.rpartition("Der Nutzer sagt gerade: «")[2][:200]))
             return e
         finally:
-            mein.prozess = None
+            mein.process = None
 
 
 class Klient:
@@ -774,8 +777,8 @@ class Klient:
         time.sleep(r.random() * self.regie.tempo)
         if r.random() < 0.05:
             raise RuntimeError("Verbindung weg")
-        text, rufe = Zufallsclaude(r, self.regie.d.werkzeuge).antwort(len(messages) > 1 + 2 * r.choice((0, 1, 2, 3, 4)))
-        bloecke = ([at.text(text)] if text else []) + [at.ruf(n, n not in __import__("dirigent.werkzeuge", fromlist=["x"]).EIGENE_NAMEN, **e) for n, e in rufe]
+        text, rufe = Zufallsclaude(r, self.regie.d.tools).antwort(len(messages) > 1 + 2 * r.choice((0, 1, 2, 3, 4)))
+        bloecke = ([at.text(text)] if text else []) + [at.ruf(n, n not in __import__("dirigent.tools.tool_list", fromlist=["x"]).OWN_SCHEMAS, **e) for n, e in rufe]
         a = at.antwort(*bloecke or [at.text("OK")])
 
         class Strom:
@@ -793,36 +796,36 @@ class Klient:
 
 class Leiter:
     """Der Schwarm: zwei Helfer, die einen Moment brauchen und vielleicht etwas dürfen möchten."""
-    def __init__(self, regie): self.regie, self.laeuft, self._eigene, self.einstellung, self._s = regie, False, (), {"deckel": 0.15}, ECHT.Lock()
-    def schliessen(self): return "Die Helfer sind zu."
-    def aufraeumen(self): return True
-    def weniger(self): pass
-    def fenster_hwnds(self): return []
-    def los(self, auftrag, helfer, **kw):
-        d, self.laeuft, self._eigene, ab = self.regie.d, True, (1, 2), time.monotonic()
-        self.regie.angekommen(auftrag)
+    def __init__(self, regie): self.regie, self.is_running, self._own_stops, self.settings, self._s = regie, False, (), {"deckel": 0.15}, ECHT.Lock()
+    def close(self): return "Die Helfer sind zu."
+    def tidy_up(self): return True
+    def one_less(self): pass
+    def window_handles(self): return []
+    def run(self, task, helpers, **kw):
+        d, self.is_running, self._own_stops, ab = self.regie.d, True, (1, 2), time.monotonic()
+        self.regie.angekommen(task)
 
         def einer(nr):
             time.sleep(random.random() * 2)
             with self._s:
-                if not d.stopp.is_set() and random.random() < 0.4:
-                    d._schwarm_frage(f"Helfer {nr}: Klick", "example.org", "Klick auf «Suchen»")
+                if not d.stop.is_set() and random.random() < 0.4:
+                    d._ask_for_helper(f"Helfer {nr}: Klick", "example.org", "Klick auf «Suchen»")
         faeden = [threading.Thread(target=einer, args=(i,), daemon=True, name=f"helfer-{i}") for i in (1, 2)]
         [f.start() for f in faeden]
-        while any(f.is_alive() for f in faeden) and not d.stopp.is_set():
+        while any(f.is_alive() for f in faeden) and not d.stop.is_set():
             time.sleep(0.1)
         [f.join(20) for f in faeden]
-        self.laeuft, self._eigene = False, ()
-        art = "gestoppt" if d.stopp.is_set() else "fertig"
-        return N(art=art, teile=[1, 2], sekunden=round(time.monotonic() - ab, 1), usd=0.0, text="Notstopp" if art == "gestoppt" else "Zwei Preise gefunden.", fuer_claude=lambda: "Zwei Preise.")
+        self.is_running, self._own_stops = False, ()
+        art = "gestoppt" if d.stop.is_set() else "fertig"
+        return N(kind=art, parts=[1, 2], seconds=round(time.monotonic() - ab, 1), usd=0.0, text="Notstopp" if art == "gestoppt" else "Zwei Preise gefunden.", for_claude=lambda: "Zwei Preise.")
 
 
 # -- die Regie --------------------------------------------------------------------------------------------------------------------------------------
 class Auftrag:
-    def __init__(self, nr, faden, satz): self.nr, self.faden, self.satz, self.gestoppt, self.ende = nr, faden, satz, None, None
+    def __init__(self, nr, faden, satz): self.nr, self.thread, self.satz, self.gestoppt, self.ende = nr, faden, satz, None, None
 
 
-TAFEL = ["Das stimmt nicht", "Mach da noch einen Generator dran", "Sehr schön", "Hä?", "Zeig es im Wind", "Wie funktioniert eigentlich ein Kolbenmotor?", "Wie hängen Strom und Spannung zusammen?", "Trag das Treffen ein"]  # solange etwas dasteht (vormerken.py)
+TAFEL = ["Das stimmt nicht", "Mach da noch einen Generator dran", "Sehr schön", "Hä?", "Zeig es im Wind", "Wie funktioniert eigentlich ein Kolbenmotor?", "Wie hängen Strom und Spannung zusammen?", "Trag das Treffen ein"]  # solange etwas dasteht (board_lifetime.py)
 FREI = ["Klick auf Weiter", "Schreib eine Mail an Tim", "Räum das Fenster auf", "Erklär mir, wie ein Triebwerk funktioniert", "Zeichne den Wasserkreislauf", "Überleg gut und fass den Text zusammen", "Zeig mir, wie ich das speichere",
         "Such die drei billigsten Flüge und schreib sie in eine Tabelle", "Geh alle Mails der Reihe nach durch und lösche die alten", "Please open the settings and change the font", "Was steht da", "Mach das und hör nicht auf, bis es klappt",
         "Zeichne mir das auf dem linken Bildschirm", *TAFEL, "Schwarm: Vergleich die Preise von drei Monitoren", "Langer Auftrag: sortier die Downloads"]
@@ -844,20 +847,20 @@ class Regie:
         self.auftrag, self._saetze, self._n, self.schritte, self.da, self.prozesse = None, {}, 0, 0, collections.deque(maxlen=50), []
         self.geduld = self.rng.choice((1, 1, 3))  # lässt der Nutzer Morph auch einmal fertig werden?
         self.gezaehlt: collections.Counter = collections.Counter()  # was im Protokoll wie oft vorkam: Kommt der Test überhaupt überall hin?
-        self.ordner = Path(tempfile.mkdtemp(prefix="zufall-"))
+        self.folder = Path(tempfile.mkdtemp(prefix="zufall-"))
         self.pc = Rechner(random.Random(start + 1))
         self._baue(weg)
 
     def melde(self, was: str, mehr: str = "") -> None:
         if len(self.funde) < 25:
-            prot = list(self.d.protokoll.zeilen)[-300:] if getattr(self, "d", None) is not None else []
+            prot = list(self.d.log.lines)[-300:] if getattr(self, "d", None) is not None else []
             self.funde.append((was, mehr, list(self.verlauf)[-25:], [f"{z['zeit'][14:23]} " + ", ".join(f"{k}={v}" for k, v in z.items() if k != "zeit")[:230] for z in prot], self.schritte))
 
     # -- aufbauen
     def _baue(self, weg):
         for n in ("einstellungen.toml", "regeln.toml"):
-            shutil.copy(HIER.parent / n, self.ordner / n)
-        os.environ["DIRIGENT_DATEN"] = str(self.ordner)
+            shutil.copy(HIER.parent / n, self.folder / n)
+        os.environ["DIRIGENT_DATEN"] = str(self.folder)
         os.environ.pop("DIRIGENT_APP_PID", None)
         import subprocess
 
@@ -871,103 +874,113 @@ class Regie:
             return frage_namen(rechner, *a, **kw)
         socket.getaddrinfo = nur_hier
         from dirigent import __main__ as haupt
-        from dirigent import abo, buehne, dauer, fuehrung, konfig, verbinden, voraus, werkzeuge
+        from dirigent.core import orchestrator
+        from dirigent import subscription_brain, stage, long_task, guide, configuration, claude_sessions, read_ahead
+        from dirigent.tools import lessons
         windows_anschliessen(self.pc)
         stimme_anschliessen()
-        for n in ("LADEN_S", "HAENGT_S"):  # buehne.krank fragt danach ("Ich sehe dich nicht mehr")
-            setattr(Buehne, n, getattr(buehne.Buehne, n))
-        buehne.Buehne = Buehne
-        konfig.WURZEL = self.ordner
-        haupt.schluessel_holen = lambda name: "geheim" if name == "anthropic" else None
-        haupt.baue_klient = lambda k: Klient(self)
-        verbinden.kennt_schalter = lambda *a: False
-        abo.finde_claude = lambda: ["claude"]
-        abo.AboHirn._starte = lambda h, claude, stufe, strom: self._starte(h, claude, stufe, strom)
-        abo.ZEITGRENZE_S, voraus.VERFALL_S, voraus.OFFEN_S, fuehrung.WARTEN_S = 25, 15.0, 25.0, 20.0
-        dauer.WARTE_S, dauer.NOCHMALS_S, dauer.KONTINGENT_S, werkzeuge.WEITER_ENDE_S = (1.0, 2.0, 3.0), 10.0, 5.0, 20.0
-        k = konfig.lies()
+        for n in ("LOADS_S", "HANGS_S"):  # stage.illness fragt danach ("Ich sehe dich nicht mehr")
+            setattr(Buehne, n, getattr(stage.Stage, n))
+        stage.Stage = Buehne
+        configuration.ROOT = self.folder
+        for teil in [haupt, *(m for name, m in sys.modules.items() if name.startswith("dirigent.core."))]:
+            if hasattr(teil, "read_key"):
+                teil.read_key = lambda name: "geheim" if name == "anthropic" else None
+            if hasattr(teil, "build_client"):
+                teil.build_client = lambda k: Klient(self)
+        claude_sessions.knows_snapshot_option = lambda *a: False
+        subscription_brain.find_claude = lambda: ["claude"]
+        subscription_brain.SubscriptionBrain._start = lambda h, claude, stufe, takes_stream: self._starte(h, claude, stufe, takes_stream)
+        subscription_brain.TIMEOUT_S, read_ahead.EXPIRES_S, read_ahead.GATE_OPEN_S, guide.LONGEST_WAIT_S = 25, 15.0, 25.0, 20.0
+        long_task.RETRY_WAITS_S, long_task.ASK_AGAIN_S, long_task.QUOTA_WAIT_S, lessons.GIVE_UP_AFTER_S = (1.0, 2.0, 3.0), 10.0, 5.0, 20.0
+        k = configuration.read()
         k["freigabe"].update(warten_s=12, bedenkzeit_s=1, countdown_nur_mit_taste=True, einstellungen_nur_mit_taste=True)
         k["gehirn"].update(weg=weg, modell="claude-opus-5-6" if self.rng.random() < 0.6 else "claude-sonnet-5-5")
         k["ohr"]["sprache"] = "de"
         for t, n in (("gehirn", "weg"), ("gehirn", "modell"), ("ohr", "sprache")):
-            konfig.merke(self.ordner / "einstellungen.toml", t, n, k[t][n])
-        k.werte["dauer"] = {"durchgaenge": 4}
-        k.werte["ordner"] = {"wurzeln": [str(self.ordner)]}
-        k.werte["verbinden"] = {"an": True}
+            configuration.save_value(self.folder / "einstellungen.toml", t, n, k[t][n])
+        k.values["dauer"] = {"durchgaenge": 4}
+        k.values["ordner"] = {"wurzeln": [str(self.folder)]}
+        k.values["verbinden"] = {"an": True}
         k["kosten"].update(je_auftrag=1000.0, je_tag=1000.0, je_monat=1000.0)
         try:
             import anthropic  # noqa: F401
         except ImportError:
             sys.modules["anthropic"] = N(Anthropic=lambda **kw: Klient(self))
-        self._wickle(haupt.Dirigent)
-        d = self.d = haupt.Dirigent(k)
-        d._exit = lambda code: self._exit.set()
-        self._exit = threading.Event()
-        d.leiter = lambda: self._leiter
-        self._leiter = d._leiter = Leiter(self)
-        d.ohr = self.ohr = Ohr(d, self.pc, self.melde)
-        self.ohr.laeuft_ab = lambda: d.freigabe.zaehlt
-        d.ablaeufe.setze("Vorlesung ablegen", schritte=["Kursportal öffnen", "Folien laden", "Absenden"])
-        self.pc.bei_tat, d.buehne.bei_karte = self._tat, self._karte
+        self._wickle(orchestrator.Dirigent)
+        d = self.d = orchestrator.Dirigent(k)
+        self._exit, self._exit_at = threading.Event(), 0.0
+
+        def leave(code):  # the real one ends the process: what comes after the first call never happens
+            if not self._exit.is_set():
+                self._exit_at = time.monotonic()
+                self._exit.set()
+        d._exit = leave
+        d.helper_leader = lambda: self._swarm_leader
+        self._swarm_leader = d._swarm_leader = Leiter(self)
+        d.ear = self.ear = Ohr(d, self.pc, self.melde)
+        self.ear.countdown_runs = lambda: d.approval_card.counting
+        d.routines.store("Vorlesung ablegen", steps=["Kursportal öffnen", "Folien laden", "Absenden"])
+        self.pc.bei_tat, d.stage.on_card = self._tat, self._karte
         self._karten = 0
-        sage = d.mund.sage
+        sage = d.voice.say
 
         def mit_ohr(text, *a, **kw):
             wer, _ = self._wer()
             if wer is not None and wer.gestoppt is not None and ECHT.monotonic() - wer.gestoppt > GNADE_S and text not in (T("stopp.maus"),):
                 self.melde("Redet nach Stopp weiter", f"{text!r}: Auftrag {wer.nr} «{wer.satz}»")
             sage(text, *a, **kw)
-        from dirigent.texte import T
-        d.mund.sage = mit_ohr
-        d.chat.dienst_start()
-        threading.Thread(target=d.tasten, daemon=True, name="tasten").start()
+        from dirigent.texts import T
+        d.voice.say = mit_ohr
+        d.chat.start_service()
+        threading.Thread(target=d.watch_keys, daemon=True, name="tasten").start()
         threading.excepthook = lambda a: self.melde("Faden starb", f"{a.thread and a.thread.name}: {a.exc_value!r}\n" + "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)[-6:]))
-        schreibe = d.protokoll.schreibe
+        schreibe = d.log.write
         SCHLIMM = {"programmfehler", "fehler_satz", "fehler_tasten", "fehler_teilstueck", "fehler_nach_auftrag", "vorwaermen_fehler", "fehler_fest", "fehler_mitzeichnen", "fehler_vorab_bild", "fehler_zeichnen", "speicher_fehler", "fehler_stoppuhr",
                    "fehler_beenden", "hilfe_zeigen", "fehler_bild_danach"}
 
         self._stiche: queue.Queue = queue.Queue()
         threading.Thread(target=self._stoere, daemon=True, name="stoerer").start()
 
-        def mit_blick(ereignis, **daten):
-            if ereignis == "auftrag" and daten.get("art") == "gestoppt":  # er nahm die Maus: Was vorgemerkt war, gilt dann nicht mehr
+        def mit_blick(event, **data):
+            if event == "auftrag" and data.get("art") == "gestoppt":  # er nahm die Maus: Was vorgemerkt war, gilt dann nicht mehr
                 self.unterwegs.clear()
-            elif ereignis == "auftrag" and daten.get("art") != "fertig" and self.auftrag is not None:  # er hat gesagt, warum es nicht ging
+            elif event == "auftrag" and data.get("art") != "fertig" and self.auftrag is not None:  # er hat gesagt, warum es nicht ging
                 self.unterwegs = {n: s for n, s in self.unterwegs.items() if s not in self.auftrag.satz and self.auftrag.satz not in s}
-            self.gezaehlt[f"{ereignis}:{daten.get('ergebnis') or daten.get('wie') or daten.get('wort') or daten.get('name') or daten.get('art') or ''}"] += 1
-            self._augenblick(ereignis)
-            if ereignis in SCHLIMM and not any(w in str(daten) for w in ("Verbindung weg", "Claude Code startet nicht", "BuehneSichtbar", "Gerade entsteht", "FalscheEingabe('nicht gefunden')", "Gestoppt('Notstopp')")):
-                self.melde(f"Protokoll: {ereignis}", f"{daten}\n{''.join(traceback.format_exception(e)[-7:]) if (e := sys.exc_info()[1]) else ''}")
-            if ereignis == "harmlos_ohne_karte" and (p := getattr(self.mein, "prozess", None)) is not None and p.taste is False:
-                self.melde("Rechte der Taste ohne Taste", f"{daten}")
-            schreibe(ereignis, **daten)
-        d.protokoll.schreibe = mit_blick
-        self.grund = self._mass()
+            self.gezaehlt[f"{event}:{data.get('ergebnis') or data.get('wie') or data.get('wort') or data.get('name') or data.get('art') or ''}"] += 1
+            self._augenblick(event)
+            if event in SCHLIMM and not any(w in str(data) for w in ("Verbindung weg", "Claude Code startet nicht", "StageVisibleError", "Gerade entsteht", "WrongInput('nicht gefunden')", "Stopped('Notstopp')")):
+                self.melde(f"Protokoll: {event}", f"{data}\n{''.join(traceback.format_exception(e)[-7:]) if (e := sys.exc_info()[1]) else ''}")
+            if event == "harmlos_ohne_karte" and (p := getattr(self.mein, "process", None)) is not None and p.key is False:
+                self.melde("Rechte der Taste ohne Taste", f"{data}")
+            schreibe(event, **data)
+        d.log.write = mit_blick
+        self.reason = self._mass()
 
     def _starte(self, h, claude, stufe, strom):
         self.pc.traege(0.3, False)
         if self.rng_faden().random() < 0.01:
             raise OSError("Claude Code startet nicht")
-        self.prozesse.append(p := Prozess(self, h, h._schluessel(claude, stufe), strom, stufe))
+        self.prozesse.append(p := Prozess(self, h, h._key(claude, stufe), strom, stufe))
         return p
 
     def rng_faden(self): return self.mein.__dict__.setdefault("rng", random.Random(f"{self.start}-{threading.current_thread().name}"))
 
     def _wickle(self, D):
         regie = self
-        auftrag, notstopp, leise = D.auftrag, D.notstopp, D.leise_halt
-        D.satz = self._satz_da(D.satz)
+        auftrag, notstopp, leise = D.run_task, D.emergency_stop, D.stop_quietly
+        D.take_sentence = self._satz_da(D.take_sentence)
 
         def mit_nummer(d, text, *a, **kw):
-            vorher = d.arbeit
+            vorher = d.work
             if vorher is not None and vorher.is_alive() and vorher is not threading.current_thread():
                 regie.melde("Zwei Aufträge zugleich", text)
             import re
             if (m := re.search(r"Nummer (\d+)$", text)) and m[1] in regie.zugerufen:
                 regie.melde("Ein Zuruf kommt nochmals als Auftrag", text)
             auftrag(d, text, *a, **kw)
-            if d.arbeit is not vorher:
-                regie.auftrag = Auftrag(len(regie.auftraege) + 1, d.arbeit, text)
+            if d.work is not vorher:
+                regie.auftrag = Auftrag(len(regie.auftraege) + 1, d.work, text)
                 regie.auftraege.append(regie.auftrag)
                 del regie.auftraege[:-50]
 
@@ -977,21 +990,21 @@ class Regie:
                 tut(d, **kw)
                 if tut is notstopp:
                     regie.unterwegs.clear()
-                if laeuft is not None and laeuft.gestoppt is None and laeuft.faden.is_alive():
+                if laeuft is not None and laeuft.gestoppt is None and laeuft.thread.is_alive():
                     laeuft.gestoppt = ECHT.monotonic()
                 if (s := time.monotonic() - ab) > 3.5:  # darin bis zu 2 s, die _augenblick dazutut
                     regie.melde("Stopp brauchte lange", f"{s:.1f} s")
             return los
-        D.auftrag, D.notstopp, D.leise_halt = mit_nummer, stoppt(notstopp), stoppt(leise)
+        D.run_task, D.emergency_stop, D.stop_quietly = mit_nummer, stoppt(notstopp), stoppt(leise)
 
     # -- was die Attrappen melden
     def _wer(self):
         """(Auftrag, für den dieser Faden handelt, sein Claude Code)."""
-        p = getattr(self.mein, "prozess", None)
+        p = getattr(self.mein, "process", None)
         if p is not None:
             return p.auftrag, p
         a = self.auftrag
-        return (a, None) if a is not None and threading.current_thread() is a.faden else (None, None)
+        return (a, None) if a is not None and threading.current_thread() is a.thread else (None, None)
 
     def _tat(self, was, ding):
         a, p = self._wer()
@@ -1000,41 +1013,41 @@ class Regie:
         jetzt = ECHT.monotonic()
         if a.gestoppt is not None and jetzt - a.gestoppt > GNADE_S:
             self.melde("Handlung nach Stopp", f"{was} {ding}, {(jetzt - a.gestoppt) * FAKTOR:.1f} s danach, Auftrag {a.nr} «{a.satz}», jetzt läuft {self.auftrag.nr}")
-        elif not a.faden.is_alive() and a.ende is not None and jetzt - a.ende > GNADE_S:
+        elif not a.thread.is_alive() and a.ende is not None and jetzt - a.ende > GNADE_S:
             self.melde("Handlung nach dem Ende des Auftrags", f"{was} {ding}, Auftrag {a.nr} «{a.satz}», jetzt {self.auftrag.nr}")
-        if not a.faden.is_alive() and a.ende is None:
+        if not a.thread.is_alive() and a.ende is None:
             a.ende = jetzt
 
     def _karte(self, b):
         self._karten += 1
-        ich, da = threading.get_ident(), self.d.buehne.karte
+        ich, da = threading.get_ident(), self.d.stage.karte
         if da is not None and da[0] != ich:
             self.melde("Zwei Karten zugleich", f"{da[1]} und {b.get('aktion')}")
         a, p = self._wer()
         if a is not None and a.gestoppt is not None and ECHT.monotonic() - a.gestoppt > GNADE_S:
             self.melde("Karte nach Stopp", f"{b.get('aktion')}: Auftrag {a.nr} «{a.satz}»")
-        if p is not None and p.taste is False and b.get("sekunden") and self.d.freigabe.zaehlt and not self.d.freigabe.gewartet and "Ausführen" not in str(b.get("aktion")) and b.get("sekunden") != self.d.freigabe.bedenkzeit_s:
+        if p is not None and p.key is False and b.get("sekunden") and self.d.approval_card.counting and not self.d.approval_card.had_to_wait and "Ausführen" not in str(b.get("aktion")) and b.get("sekunden") != self.d.approval_card.second_thoughts_s:
             self.melde("Countdown ohne Taste", f"{b.get('aktion')} für «{a and a.satz}»")
 
     def pruefe_tafel(self, name, eingabe, p) -> None:
         """Nach einem Aufruf, der ging: Liegt noch etwas über dem Fenster, in dem er eben arbeitete oder den Nutzer klicken liess? Liegt Neues auf Altem?"""
-        from dirigent.tafel import INHALT
-        w = self.d.werkzeuge
-        with w._tafel_sperre:
-            if p.dienst.lauf != p.kennung or self.d.stopp.is_set():
+        from dirigent.board import BOARD_FORMS
+        w = self.d.tools
+        with w._board_lock:
+            if p.dienst.run_id != p.run_id or self.d.stop.is_set():
                 return
-            wartet, da = w._wartende(), [f for f in w._stehen_da() if f["form"] in INHALT and "x2" in f]
+            wartet, da = w._waiting_shapes(), [f for f in w._standing_on_screen() if f["form"] in BOARD_FORMS and "x2" in f]
             if wartet:
                 self.gezaehlt["tafel wartet:"] += 1
             v = self.pc.vorn()
 
             def darueber(f):
-                if (a := w._abbild_von(f.get("schirm"))) is None or "x2" not in f:
+                if (a := w._mapping_of(f.get("schirm"))) is None or "x2" not in f:
                     return True
-                (x, y), (x2, y2) = a.zum_schirm(f["x"], f["y"]), a.zum_schirm(f["x2"], f["y2"])
-                return min(x2, v.rechts) - max(x, v.links) > 20 and min(y2, v.unten) - max(y, v.oben) > 20
-            if wartet and (name == "fuehre" and not eingabe.get("fertig") or name in ("left_click", "double_click", "right_click", "type", "key", "klick_element", "oeffne", "folge") and w._arbeitsziel is not None and any(map(darueber, wartet))):
-                self.melde("Die alte Tafel liegt noch über dem Fenster", f"{name}: {[f.get('text') for f in wartet]}, Rahmen {w._arbeitsrahmen}, vorn {v}")
+                (x, y), (x2, y2) = a.to_screen(f["x"], f["y"]), a.to_screen(f["x2"], f["y2"])
+                return min(x2, v.right) - max(x, v.left) > 20 and min(y2, v.bottom) - max(y, v.top) > 20
+            if wartet and (name == "fuehre" and not eingabe.get("fertig") or name in ("left_click", "double_click", "right_click", "type", "key", "klick_element", "oeffne", "folge") and w._work_target is not None and any(map(darueber, wartet))):
+                self.melde("Die alte Tafel liegt noch über dem Fenster", f"{name}: {[f.get('text') for f in wartet]}, Rahmen {w._work_frame}, vorn {v}")
         for i, a in enumerate(da):
             for b in da[i + 1:]:
                 if a.get("schirm") == b.get("schirm"):
@@ -1067,19 +1080,19 @@ class Regie:
                 if was == "pause":
                     pc.getippt.add("pause")
                 elif was == "satz":
-                    d.satz(r.choice(KURZ + FREI), True)
+                    d.take_sentence(r.choice(KURZ + FREI), True)
                 elif was == "maus":
-                    pc.maus = (r.randint(0, 1400), r.randint(0, 450))
+                    pc.mouse = (r.randint(0, 1400), r.randint(0, 450))
                 elif was == "schirm":
                     pc.schirme = list(pc.ZWEI) if len(pc.schirme) == 1 else [pc.ZWEI[0]]
                 elif was == "fenster":
                     pc.nach_vorn(r.choice(pc.fenster).hwnd)
                 elif was == "taste":
-                    pc.unten.add("rshift")
+                    pc.held_keys.add("rshift")
                     time.sleep(r.random())
-                    pc.unten.discard("rshift")
+                    pc.held_keys.discard("rshift")
                 else:
-                    pc.klicks, pc.klick_ort = pc.klicks + 1, pc.maus
+                    pc.clicks, pc.clicked_at = pc.clicks + 1, pc.mouse
             except Exception as e:
                 self.melde("satz() warf", f"{e!r}\n{traceback.format_exc()}")
 
@@ -1100,23 +1113,23 @@ class Regie:
             self.unterwegs.pop(int(n), None)
 
     def _satz_da(self, satz):
-        """Um Dirigent.satz: Ein Auftrag mit Taste darf nie still verschwinden, ausser er war die Antwort auf etwas oder es kam ein Stopp."""
-        from dirigent.weiche import verstehe
+        """Um Dirigent.take_sentence: Ein Auftrag mit Taste darf nie still verschwinden, ausser er war die Antwort auf etwas oder es kam ein Stopp."""
+        from dirigent.understanding import understand
 
         def los(d, text, mit_taste, *a, **kw):
             import re
             m = re.search(r"Nummer (\d+)", text)
-            lernt = getattr(getattr(d, "_kennenlernen", None), "schritt", "") == "hallo"  # "sagen Sie etwas": Dort ist jeder Satz die Übung
-            frei = not (lernt or d.freigabe.offen or d.werkzeuge.fuehrung.an or d.aufnahme is not None or d.chat.tor is not None and d.chat.tor.gespraech() or getattr(d, "_beendet", False))
+            lernt = getattr(getattr(d, "_introduction", None), "step", "") == "hallo"  # "sagen Sie etwas": Dort ist jeder Satz die Übung
+            frei = not (lernt or d.approval_card.open or d.tools.guide.is_on or d.recording is not None or d.chat.gate is not None and d.chat.gate.conversation() or getattr(d, "_ended", False))
             if m and not mit_taste and frei:  # mit Weckwort ebenso, ausser es braucht die Taste
-                frei = text.startswith("Morph, ") and not d.alltag.gesperrt(verstehe(text, weckwoerter=d.k["ohr"]["weckwoerter"]))
-            if m and frei and d.weg != "lokal":
+                frei = text.startswith("Morph, ") and not d.everyday.is_locked(understand(text, wake_words=d.config["ohr"]["weckwoerter"]))
+            if m and frei and d.way != "lokal":
                 self.unterwegs[int(m[1])] = text
-            elif m and (lernt or d.aufnahme is not None):  # vorgemerkt, und davor stand "Ich zeig dir etwas": Jetzt gehört er dazu
+            elif m and (lernt or d.recording is not None):  # vorgemerkt, und davor stand "Ich zeig dir etwas": Jetzt gehört er dazu
                 self.unterwegs.pop(int(m[1]), None)
             zeilen = self.gezaehlt["ignoriert:"]
             satz(d, text, mit_taste, *a, **kw)
-            if m and (self.gezaehlt["ignoriert:"] != zeilen or d.freigabe.offen):  # er hat gesagt, warum nicht
+            if m and (self.gezaehlt["ignoriert:"] != zeilen or d.approval_card.open):  # er hat gesagt, warum nicht
                 self.unterwegs.pop(int(m[1]), None)
         return los
 
@@ -1128,11 +1141,11 @@ class Regie:
             self._saetze[self._n] = taste
         roh = text if taste or r.random() < 0.25 else f"Morph, {text}"
         self.notiere(f"sagt{' mit Taste' if taste else ''}: {roh}")
-        self.ohr.hoere(roh, taste, r.choice((0.3, 0.8, 1.5, 3.0)), r, **kw)
+        self.ear.hear(roh, taste, r.choice((0.3, 0.8, 1.5, 3.0)), r, **kw)
 
     def notiere(self, was):
         a = self.auftrag
-        zeile = f"{time.monotonic():9.1f} [{self.d.weg}, Auftrag {a.nr if a and a.faden.is_alive() else '-'}{', Karte' if self.d.freigabe.offen else ''}] {was}"
+        zeile = f"{time.monotonic():9.1f} [{self.d.way}, Auftrag {a.nr if a and a.thread.is_alive() else '-'}{', Karte' if self.d.approval_card.open else ''}] {was}"
         self.verlauf.append(zeile)
         if self.laut:
             print(zeile, file=ECHT.stdout, flush=True)
@@ -1140,7 +1153,7 @@ class Regie:
     def schritt(self):
         r, d, pc = self.rng, self.d, self.pc
         self.schritte += 1
-        if d.freigabe.offen and r.random() < 0.6:
+        if d.approval_card.open and r.random() < 0.6:
             was = r.choice(["Ja", "Ja", "Mach", "abschicken", "Nein", "Warte", "Nein, schreib Dienstag", "Passt das?", "Schönes Wetter heute", "Morph, mach es trotzdem", "Stopp"])
             return self.sprich(was, r.random() < 0.75)
         def frei(): self.sprich(self.satz(r.choice(FREI)))
@@ -1152,7 +1165,7 @@ class Regie:
             text = r.choice(KURZ + FREI)
             self.notiere(f"tippt: {text}")
             try:
-                d.satz(text, True)
+                d.take_sentence(text, True)
             except Exception as e:
                 self.melde("satz() warf", f"{text!r}: {e!r}\n{traceback.format_exc()}")
         def stopptaste():
@@ -1163,31 +1176,31 @@ class Regie:
             mal = r.choice((1, 2, 2))
             self.notiere(f"{mal}x Escape")
             for _ in range(mal):
-                pc.unten.add("esc")
+                pc.held_keys.add("esc")
                 time.sleep(0.08)
-                pc.unten.discard("esc")
+                pc.held_keys.discard("esc")
                 time.sleep(0.08)
         def maus():
             self.notiere("bewegt die Maus")
             for _ in range(r.randint(1, 6)):
-                pc.maus = (r.randint(0, 1400), r.randint(0, 450))
+                pc.mouse = (r.randint(0, 1400), r.randint(0, 450))
                 time.sleep(0.05)
         def klickt():
             self.notiere("klickt selbst")
-            if r.random() < 0.6 and (f := d.werkzeuge.fuehrung).an and f.marke and (form := d.werkzeuge.marken.form(f.marke)):
-                pc.maus = (round((form["x"] + form["x2"]) / 2), round((form["y"] + form["y2"]) / 2))
-            pc.klicks, pc.klick_ort, pc.tasten, pc.abschluss = pc.klicks + 1, pc.maus, pc.tasten + r.randint(0, 2), pc.abschluss + r.randint(0, 1)
-            pc.klick(*pc.maus)
+            if r.random() < 0.6 and (f := d.tools.guide).is_on and f.mark and (form := d.tools.marks.shape(f.mark)):
+                pc.mouse = (round((form["x"] + form["x2"]) / 2), round((form["y"] + form["y2"]) / 2))
+            pc.clicks, pc.clicked_at, pc.keys, pc.finishing = pc.clicks + 1, pc.mouse, pc.keys + r.randint(0, 2), pc.finishing + r.randint(0, 1)
+            pc.click(*pc.mouse)
         def nur_taste():
             s = r.choice((0.05, 0.2, 0.8, 2.0))
             self.notiere(f"hält die Taste {s} s, ohne etwas zu sagen")
-            self.ohr.hoere("", True, s, r)
+            self.ear.hear("", True, s, r)
         def doppelt():
             self.notiere("tippt zweimal auf die Sprechtaste")
             for _ in range(2):
-                pc.unten.add("rshift")
+                pc.held_keys.add("rshift")
                 time.sleep(0.15)
-                pc.unten.discard("rshift")
+                pc.held_keys.discard("rshift")
                 time.sleep(0.15)
         def schirm():
             pc.schirme = list(pc.ZWEI) if len(pc.schirme) == 1 else [pc.ZWEI[0]]
@@ -1200,18 +1213,18 @@ class Regie:
             self.notiere(f"Vollbildspiel {pc.spiel}")
             self.warte(2.5)
         def mikro():
-            self.ohr.weg = not self.ohr.weg
-            self.notiere(f"Mikrofon {'weg' if self.ohr.weg else 'wieder da'}")
-            threading.Thread(target=d._mikrofone_neu, args=([] if self.ohr.weg else ["Webcam"], ["Webcam"] if self.ohr.weg else [], ""), daemon=True, name="mikrofon-wache").start()
+            self.ear.weg = not self.ear.weg
+            self.notiere(f"Mikrofon {'weg' if self.ear.weg else 'wieder da'}")
+            threading.Thread(target=d._microphones_changed, args=([] if self.ear.weg else ["Webcam"], ["Webcam"] if self.ear.weg else [], ""), daemon=True, name="mikrofon-wache").start()
         def buehne():
-            d.buehne.antwortet = r.choice((1.0, 1.0, 0.5, 0.0))
-            self.notiere(f"Bühne antwortet zu {d.buehne.antwortet}")
+            d.stage.antwortet = r.choice((1.0, 1.0, 0.5, 0.0))
+            self.notiere(f"Bühne antwortet zu {d.stage.antwortet}")
         def chat():
             name, arg = r.choice([("sprich", {"text": "Der Test ist grün."}), ("zettel", {"name": "todo", "punkte": ["Tests"]}), ("bild", {"wofuer": "Fehler ansehen"}), ("auftrag", {"text": self.satz("Öffne den Bericht")}), ("hoere", {"warte_s": 5})])
             if name == "auftrag":
                 self._saetze[self._n] = False
             self.notiere(f"Chat: {name}")
-            threading.Thread(target=d.chat.tor.rufe, args=(name, arg, f"c{r.randint(1, 2)}", "Planung"), daemon=True, name="chat-ruf").start()
+            threading.Thread(target=d.chat.gate.call, args=(name, arg, f"c{r.randint(1, 2)}", "Planung"), daemon=True, name="chat-ruf").start()
         def traege():
             pc.traegheit = r.choice((0.2, 1.0, 1.0, 6.0))
             self.notiere(f"PC träge: {pc.traegheit}")
@@ -1221,32 +1234,32 @@ class Regie:
     @property
     def saetze_tsv(self):
         if not hasattr(self, "_tsv"):
-            from dirigent.weiche import beenden
+            from dirigent.understanding import quit_in
             ohne = {"pruefdich", "vergleich", "eigene"}
             zeilen = [z.split("\t") for z in (HIER / "saetze.tsv").read_text(encoding="utf-8").splitlines() if z and not z.startswith("#")]
-            self._tsv = [z[0] for z in zeilen if len(z) > 1 and z[1] not in ohne and not beenden(z[0])]
+            self._tsv = [z[0] for z in zeilen if len(z) > 1 and z[1] not in ohne and not quit_in(z[0])]
         return self._tsv
 
     def warte(self, s): time.sleep(s)
 
     # -- was nach einer Ruhezeit gelten muss
     def _mass(self):
-        w = self.d.werkzeuge
-        return {"faeden": threading.active_count(), "zeichnungen": len(w.zeichnungen), "toene": len(self.d.mund._toene)}
+        w = self.d.tools
+        return {"faeden": threading.active_count(), "zeichnungen": len(w.drawings), "toene": len(self.d.voice._sounds)}
 
     def ist_ruhig(self) -> str:
         """"" oder was noch nicht ruht."""
-        d, w, o = self.d, self.d.werkzeuge, self.ohr
-        abo = d.wege.get("abo")
-        for was, noch in (("Auftrag läuft", d.beschaeftigt()), ("Karte offen", d.freigabe.offen), ("Karte auf der Bühne", d.buehne.karte is not None), ("Countdown", d.freigabe.zaehlt), ("Vorgemerktes", bool(d.alltag.vorgemerkt)), ("Faden zum Nachholen", d.alltag._faden is not None),
-                          ("Satz unterwegs", o.redet() or not o._erkennen.empty()), ("Stimme", d.mund.spricht.is_set() or d.mund.toent.is_set()), ("Erklärung", w.erklaert), ("Führung", w.fuehrung.an), ("Gespräch", w.gespraech.an),
-                          ("Zeile unter der Figur", bool((d.buehne.steht.get("stand") or {}).get("text"))), ("Bühne: denkt", bool((d.buehne.steht.get("denkt") or {}).get("an"))), ("Rahmen", bool((d.buehne.steht.get("arbeit") or {}).get("an"))),
-                          ("Umkreisen", bool((d.buehne.steht.get("umkreisen") or {}).get("an"))), ("Schild des Persistent-Modus", bool((p := d.buehne.steht.get("persistent") or {}).get("an") and p.get("text"))), ("Dienst arbeitet", abo is not None and (abo.dienst.aktiv or abo.dienst.lauf)),
-                          ("Mitzeichnen", abo is not None and abo.mit._e is not None), ("dauer läuft", d.dauer.laeuft or d.dauer.selbst), ("erkennt_taste", o.erkennt_taste.is_set())):
+        d, w, o = self.d, self.d.tools, self.ear
+        abo = d.ways.get("abo")
+        for was, noch in (("Auftrag läuft", d.is_busy()), ("Karte offen", d.approval_card.open), ("Karte auf der Bühne", d.stage.karte is not None), ("Countdown", d.approval_card.counting), ("Vorgemerktes", bool(d.everyday.noted)), ("Faden zum Nachholen", d.everyday._thread is not None),
+                          ("Satz unterwegs", o.talking() or not o._to_recognise.empty()), ("Stimme", d.voice.speaking.is_set() or d.voice.sounding.is_set()), ("Erklärung", w.explaining), ("Führung", w.guide.is_on), ("Gespräch", w.conversation.is_running),
+                          ("Zeile unter der Figur", bool((d.stage.steht.get("stand") or {}).get("text"))), ("Bühne: denkt", bool((d.stage.steht.get("denkt") or {}).get("an"))), ("Rahmen", bool((d.stage.steht.get("arbeit") or {}).get("an"))),
+                          ("Umkreisen", bool((d.stage.steht.get("umkreisen") or {}).get("an"))), ("Schild des Persistent-Modus", bool((p := d.stage.steht.get("persistent") or {}).get("an") and p.get("text"))), ("Dienst arbeitet", abo is not None and (abo.service.active or abo.service.run_id)),
+                          ("Mitzeichnen", abo is not None and abo.drawer._current is not None), ("dauer läuft", d.long_task.is_running or d.long_task.is_ordinary), ("erkennt_taste", o.recognising_key.is_set())):
             if noch:
                 return was
-        z = d.figur.zustand()
-        erlaubt = {"idle", *(("stopped",) if d.figur.schlaeft else ()), *(("listening",) if time.monotonic() < d.figur.wach_bis else ())}
+        z = d.figure.state()
+        erlaubt = {"idle", *(("stopped",) if d.figure.asleep else ()), *(("listening",) if time.monotonic() < d.figure.awake_until else ())}
         if z not in erlaubt:
             return f"Figur {z}"
         return ""
@@ -1264,14 +1277,14 @@ class Regie:
         while not self._stiche.empty():
             time.sleep(0.1)
         time.sleep(1.2)
-        pc.unten.clear()
-        pc.spiel, self.ohr.weg, d.buehne.antwortet, pc.traegheit = False, False, 1.0, 1.0
-        if von_selbst and not d.persistent():  # ohne Grenze darf es dauern
+        pc.held_keys.clear()
+        pc.spiel, self.ear.weg, d.stage.antwortet, pc.traegheit = False, False, 1.0, 1.0
+        if von_selbst and not d.is_persistent():  # ohne Grenze darf es dauern
             self.notiere("-- Ruhe, von selbst")
             grund = self._warte_ruhig(600)
             if grund:
                 self.melde("Kommt nicht zur Ruhe", f"nach 600 s: {grund}\n{self.faeden()}")
-            elif self.unterwegs and d.aufnahme is None:  # beim Vormachen gilt jeder Satz als Erklärung dazu
+            elif self.unterwegs and d.recording is None:  # beim Vormachen gilt jeder Satz als Erklärung dazu
                 self.melde("Ein Satz ist verschwunden", f"{self.unterwegs}")
         self.notiere("-- Stopp und Ruhe")
         pc.getippt.add("pause")
@@ -1301,89 +1314,89 @@ class Regie:
         return "\n".join(aus[:30])
 
     def pruefe_ruhe(self) -> None:
-        d, w = self.d, self.d.werkzeuge
-        abo = d.wege.get("abo")
+        d, w = self.d, self.d.tools
+        abo = d.ways.get("abo")
         if abo is not None:  # was er nach einem Absturz von Claude Code bis zum Neustart weglässt, soll danach wieder drankommen
-            abo.ohne_bild = abo.ohne_stufe = abo.ohne_strom = abo.ohne_effort = abo.ohne_teile = False
+            abo.without_image = abo.cannot_switch_level = abo.cannot_warm_up = abo.without_effort = abo.without_partial = False
 
         def soll(gut, was, mehr=""):
             if not gut:
                 self.melde(was, str(mehr))
-        for name, l in {"_satz_sperre": d._satz_sperre, "karte": d.freigabe._eine, "tafel": w._tafel_sperre, "ablage": w._ablage_sperre, "alltag": d.alltag._sperre, "strom": d.strom._sperre, "dauer": d.dauer._sperre, "zettel": d.zettel._sperre,
-                        "vorhang": d.vorhang._sperre, **({"warm": abo._warm_sperre, "bild": abo._bild_sperre, "dienst": abo.dienst._sperre} if abo else {})}.items():
+        for name, l in {"_satz_sperre": d._sentence_lock, "karte": d.approval_card._one_at_a_time, "tafel": w._board_lock, "ablage": w._clipboard_lock, "alltag": d.everyday._lock, "strom": d.stream._lock, "dauer": d.long_task._lock, "zettel": d.notes._lock,
+                        "vorhang": d.curtain._lock, **({"warm": abo._process_lock, "bild": abo._image_lock, "dienst": abo.service._lock} if abo else {})}.items():
             ok = l.acquire(timeout=5)
             soll(ok, f"Sperre {name} bleibt besetzt", self.faeden())
             if ok:
                 l.release()
-        soll(d._auftrag_mit_taste in (True, False), "_auftrag_mit_taste")
-        soll(w.plan is None and w.erlaubnis is None and not w.darf_ablauf or True, "Plan oder Erlaubnis übrig")
-        soll(w.erlaubnis is None, "Erlaubnis übrig")
-        soll(not w.dazwischen.is_set(), "dazwischen bleibt gesetzt")
-        soll(d.figur.zuletzt == d.figur.pruefe(), "Figur zeigt etwas anderes, als ist", d.figur.zuletzt)
-        soll((d.buehne.steht.get("zustand") or {}).get("zustand") == d.figur.zuletzt, "Bühne zeigt einen anderen Zustand", d.buehne.steht.get("zustand"))
-        soll(w._fremd_seit is None, "Fremdzeit läuft weiter")
-        soll(not w.mitten, "mitten bleibt gesetzt")
-        soll(not d.chat.vom_chat, "vom_chat bleibt gesetzt")
-        soll(not getattr(d, "_leise", False), "_leise bleibt gesetzt: Der nächste Stopp wäre stumm")
-        if d._ohr_soll():
-            soll(self.ohr.zuhoeren.is_set(), "Das Ohr hört nicht mehr zu")
-        from dirigent import konfig, texte
-        from dirigent.werkzeuge import nichts_folgt
-        a = d.alltag
-        soll(a.angebot is None and not a._frage_kommt and a.frage_bis < time.monotonic() and not a._nebenbei, "Nach Stopp gilt noch ein Angebot oder eine Frage", f"{a.angebot} {a._frage_kommt} {a.frage_bis - time.monotonic():.1f}")
-        soll(not d.lang.frage and d.plan is None, "Nach Stopp steht noch ein Plan oder eine Frage offen", f"{d.lang.frage!r} {d.plan}")
-        soll(w.folgt is nichts_folgt, "Vom letzten Aufruf blieb etwas hängen")
+        soll(d._task_with_key in (True, False), "_auftrag_mit_taste")
+        soll(w.task.plan is None and w.task.permission is None and not w.task.teaches_routine or True, "Plan oder Erlaubnis übrig")
+        soll(w.task.permission is None, "Erlaubnis übrig")
+        soll(not w.interrupted.is_set(), "dazwischen bleibt gesetzt")
+        soll(d.figure.last == d.figure.check(), "Figur zeigt etwas anderes, als ist", d.figure.last)
+        soll((d.stage.steht.get("zustand") or {}).get("zustand") == d.figure.last, "Bühne zeigt einen anderen Zustand", d.stage.steht.get("zustand"))
+        soll(w._outside_since is None, "Fremdzeit läuft weiter")
+        soll(not w.acting_now, "mitten bleibt gesetzt")
+        soll(not d.chat.task_from_chat, "vom_chat bleibt gesetzt")
+        soll(not getattr(d, "_ends_quietly", False), "_leise bleibt gesetzt: Der nächste Stopp wäre stumm")
+        if d._ear_should_listen():
+            soll(self.ear.listening.is_set(), "Das Ohr hört nicht mehr zu")
+        from dirigent import configuration, texts
+        from dirigent.tools.errors import nothing_follows
+        a = d.everyday
+        soll(a.offer is None and not a._question_coming and a.question_until < time.monotonic() and not a._side_question, "Nach Stopp gilt noch ein Angebot oder eine Frage", f"{a.offer} {a._question_coming} {a.question_until - time.monotonic():.1f}")
+        soll(not d.long_work.question and d.plan is None, "Nach Stopp steht noch ein Plan oder eine Frage offen", f"{d.long_work.question!r} {d.plan}")
+        soll(w.next_call is nothing_follows, "Vom letzten Aufruf blieb etwas hängen")
         bis = time.monotonic() + 12
-        while w._ablage_ausstehend and time.monotonic() < bis:
+        while w._clipboard_pending and time.monotonic() < bis:
             time.sleep(0.2)
-        soll(w._ablage_alt is None and not w._ablage_ausstehend, "Die Zwischenablage des Nutzers kam nicht zurück", f"{w._ablage_alt} {w._ablage_ausstehend}")
-        soll(texte._AUFTRAG is None, "Die Sprache des letzten Auftrags gilt weiter", texte._AUFTRAG)
-        soll(getattr(d, "_denken_vorher", None) is None, "Er denkt weiter gründlicher", d.k["gehirn"]["gruendlichkeit"])
-        v, video = d.vorhang, (d.k.werte.get("buehne") or {}).get("videomodus") is True
-        soll(v._tiefe == 0 and not v._zeigt, "Vorhang bleibt mitten im Foto")
-        soll(v.an == video, "Videomodus: Einstellung und Bühne uneins", f"{video} / {v.an}")
-        soll(not d.mund.stumm or video, "Stumm ohne Videomodus")  # umgekehrt darf es sein: "Stimme an" im Videomodus
-        datei = konfig.lies(self.ordner)
+        soll(w._clipboard_before is None and not w._clipboard_pending, "Die Zwischenablage des Nutzers kam nicht zurück", f"{w._clipboard_before} {w._clipboard_pending}")
+        soll(texts._TASK_LANGUAGE is None, "Die Sprache des letzten Auftrags gilt weiter", texts._TASK_LANGUAGE)
+        soll(getattr(d, "_level_before", None) is None, "Er denkt weiter gründlicher", d.config["gehirn"]["gruendlichkeit"])
+        v, video = d.curtain, (d.config.values.get("buehne") or {}).get("videomodus") is True
+        soll(v._depth == 0 and not v._showing, "Vorhang bleibt mitten im Foto")
+        soll(v.is_on == video, "Videomodus: Einstellung und Bühne uneins", f"{video} / {v.is_on}")
+        soll(not d.voice.muted or video, "Stumm ohne Videomodus")  # umgekehrt darf es sein: "Stimme an" im Videomodus
+        datei = configuration.read(self.folder)
         for t, n in (("gehirn", "modell"), ("gehirn", "weg"), ("gehirn", "gruendlichkeit"), ("ohr", "modus"), ("ohr", "sprache"), ("mund", "an")):
-            soll(datei[t].get(n) == d.k[t].get(n), f"einstellungen.toml: {t}.{n} steht anders da, als es gilt", f"{datei[t].get(n)!r} / {d.k[t].get(n)!r}")
+            soll(datei[t].get(n) == d.config[t].get(n), f"einstellungen.toml: {t}.{n} steht anders da, als es gilt", f"{datei[t].get(n)!r} / {d.config[t].get(n)!r}")
         lebende = [p for p in self.prozesse if not p.tot]
-        soll(len(lebende) <= 2, "Claude Code bleiben übrig", f"{[p.kennung for p in lebende]}\n{self.faeden()}")
+        soll(len(lebende) <= 2, "Claude Code bleiben übrig", f"{[p.run_id for p in lebende]}\n{self.faeden()}")
         self.prozesse = lebende
-        soll(len(d.hirn.verlauf) <= 3, "verlauf wächst", len(d.hirn.verlauf))
+        soll(len(d.brain.history) <= 3, "verlauf wächst", len(d.brain.history))
         jetzt = time.monotonic()
-        liste = {f["nr"]: s + dauer for s, dauer, f in w.zeichnungen if "marke" not in f and f.get("nr")}
-        bald = {nr for nr, bis in [*liste.items(), *((n, g["bis"]) for n, g in d.buehne.tafel.items())] if bis - jetzt < 4}
-        soll(set(liste) - bald == set(d.buehne.tafel) - bald, "Was dasteht und was er glaubt, ist nicht dasselbe", f"nur in seiner Liste {sorted(set(liste) - set(d.buehne.tafel) - bald)}, nur auf der Bühne {sorted(set(d.buehne.tafel) - set(liste) - bald, key=str)}")
+        liste = {f["nr"]: s + dauer for s, dauer, f in w.drawings if "marke" not in f and f.get("nr")}
+        bald = {nr for nr, bis in [*liste.items(), *((n, g["bis"]) for n, g in d.stage.tafel.items())] if bis - jetzt < 4}
+        soll(set(liste) - bald == set(d.stage.tafel) - bald, "Was dasteht und was er glaubt, ist nicht dasselbe", f"nur in seiner Liste {sorted(set(liste) - set(d.stage.tafel) - bald)}, nur auf der Bühne {sorted(set(d.stage.tafel) - set(liste) - bald, key=str)}")
         vorgesehen = 45
         n = threading.active_count()
-        soll(n < self.grund["faeden"] + vorgesehen, "Fäden wachsen", f"{self.grund['faeden']} -> {n}\n{self.faeden()}")
-        soll(len(w.zeichnungen) < 120, "zeichnungen wächst", len(w.zeichnungen))
-        soll(len(w.marken._marken) < 40, "Marken wachsen", len(w.marken._marken))
-        soll(len(d.mund._toene) < 60, "Töne wachsen", len(d.mund._toene))
-        soll(d.saetze.qsize() == 0 and d.freigabe_post.qsize() < 60, "Post der Karte wächst", d.freigabe_post.qsize())
+        soll(n < self.reason["faeden"] + vorgesehen, "Fäden wachsen", f"{self.reason['faeden']} -> {n}\n{self.faeden()}")
+        soll(len(w.drawings) < 120, "zeichnungen wächst", len(w.drawings))
+        soll(len(w.marks._marks) < 40, "Marken wachsen", len(w.marks._marks))
+        soll(len(d.voice._sounds) < 60, "Töne wachsen", len(d.voice._sounds))
+        soll(d.sentences.qsize() == 0 and d.card_mail.qsize() < 60, "Post der Karte wächst", d.card_mail.qsize())
         if abo:
-            leben = [p for p in (abo._warm, abo._reserve, abo._voraus and abo._voraus.p) if p]
+            leben = [p for p in (abo._warm, abo._reserve, abo._attempt and abo._attempt.process) if p]
             soll(len(leben) <= 2, "Mehr als zwei Claude Code auf Vorrat", leben)
-            soll(set(abo.dienst.schranken) <= {p.kennung for p in leben}, "Schranken übrig", abo.dienst.schranken)
+            soll(set(abo.service.gates) <= {p.run_id for p in leben}, "Schranken übrig", abo.service.gates)
         # und er nimmt den nächsten Satz an
-        d.umkreise.nimm()
-        if d.chat.tor is not None:
-            d.chat.tor.trennen()
-        d.freigabe_post.queue.clear()
-        if d.aufnahme is not None:
-            d.satz("Verwerfen", True)
-        if (kennen := getattr(d, "_kennenlernen", None)) is not None and kennen.laeuft:
-            d.satz("Später", True)
-            soll(not kennen.laeuft, "«Später» beendet das Kennenlernen nicht", kennen.schritt)
+        d.circles.take()
+        if d.chat.gate is not None:
+            d.chat.gate.disconnect()
+        d.card_mail.queue.clear()
+        if d.recording is not None:
+            d.take_sentence("Verwerfen", True)
+        if (kennen := getattr(d, "_introduction", None)) is not None and kennen.is_running:
+            d.take_sentence("Später", True)
+            soll(not kennen.is_running, "«Später» beendet das Kennenlernen nicht", kennen.step)
         n, vorher = self._n + 1, len(self.auftraege)
         satz = self.satz("Klick auf den Knopf Übernehmen")
         self._saetze[self._n] = True
         self.notiere(f"Probe: {satz}")
         vorige = self.auftrag
-        d.satz(satz, True)
+        d.take_sentence(satz, True)
         ende = time.monotonic() + 60
         while time.monotonic() < ende and not any(f"Nummer {n}" in t for t in list(self.da)):
-            if self.auftrag is not vorige and not self.auftrag.faden.is_alive():
+            if self.auftrag is not vorige and not self.auftrag.thread.is_alive():
                 break  # Claude starb oder schwieg, der Auftrag ist trotzdem zu Ende
             time.sleep(0.05)
         soll(self.auftrag is not vorige, "Nimmt den nächsten Satz nicht an", f"{satz}\n{self.faeden()}")
@@ -1395,18 +1408,18 @@ class Regie:
         d = self.d
         self.notiere("Beenden mitten in allem")
         ab = time.monotonic()
-        d.satz("Alles beenden", True)  # ohne Rückfrage; bei "Beende dich" fragt er zuerst, ob nur ihn oder alles
+        d.take_sentence("Alles beenden", True)  # ohne Rückfrage; bei "Beende dich" fragt er zuerst, ob nur ihn oder alles
         laufend = self.auftrag
         for _ in range(3):
             time.sleep(self.rng.random() * 0.6)
-            d.satz(self.rng.choice(FREI + KURZ), True)
+            d.take_sentence(self.rng.choice(FREI + KURZ), True)
         if self.auftrag is not laufend:
             self.melde("Nach «Beenden» begann noch ein Auftrag", self.auftrag.satz)
         if not self._exit.wait(20):
             self.melde("Beenden hängt", self.faeden())
-        elif time.monotonic() - ab > 9:
-            self.melde("Beenden brauchte lange", f"{time.monotonic() - ab:.1f} s")
-        if [z for z in d.protokoll.zeilen if z["ereignis"] == "beendet" and z.get("wie") == "Frist"]:
+        elif self._exit_at - ab > 9:
+            self.melde("Beenden brauchte lange", f"{self._exit_at - ab:.1f} s")
+        if [z.get("wie") for z in d.log.lines if z["ereignis"] == "beendet"][:1] == ["Frist"]:
             self.melde("Beenden nur über die Frist", self.faeden())
 
     def laufe(self, schritte: int, ruhe_alle: int = 40) -> None:
@@ -1444,11 +1457,24 @@ def zeige(r: Regie, je: int = 2, alles: bool = False) -> None:
             print(f"\n=== Startwert {r.start}, Schritt {schritt}: {was}\n{mehr}\n-- davor:\n" + "\n".join(verlauf[-14:]) + "\n-- Protokoll:\n" + "\n".join(prot[-300 if alles else -80 if "nicht ruhig" in was or "nicht zur Ruhe" in was else -16:]), file=ECHT.stdout, flush=True)
 
 
+def several(start: int, runs: int, arguments: list[str]) -> int:
+    """One process per run: a run changes the clock and the locks of its whole process."""
+    red = []
+    for value in range(start, start + runs):
+        # the last value given counts, so these two replace what was typed
+        done = subprocess.run([sys.executable, __file__, *arguments, "--start", str(value), "--runs", "1"], stdin=subprocess.DEVNULL)
+        if done.returncode:
+            red.append(value)
+    print(f"{runs} runs, {len(red)} with a finding" + (f": start values {red}" if red else ""), flush=True)
+    return 1 if red else 0
+
+
 def haupt() -> int:
     global FAKTOR, GNADE_S
     p = argparse.ArgumentParser()
     p.add_argument("--start", type=int, default=1)
-    p.add_argument("--schritte", type=int, default=300)
+    p.add_argument("--schritte", "--steps", type=int, default=300)
+    p.add_argument("--runs", type=int, default=1, help="so many runs, each with the next start value")
     p.add_argument("--faktor", type=float, default=FAKTOR)
     p.add_argument("--weg", default="", help="abo oder api; sonst nach dem Startwert")
     p.add_argument("--gnade", type=float, default=GNADE_S, help="wirkliche Sekunden nach dem Stopp, in denen eine angefangene Handlung noch zu Ende gehen darf")
@@ -1456,6 +1482,8 @@ def haupt() -> int:
     p.add_argument("--alles", action="store_true", help="zu jedem Fund das ganze Protokoll davor statt der letzten Zeilen")
     p.add_argument("--zaehle", action="store_true", help="was im Protokoll wie oft vorkam")
     a = p.parse_args()
+    if a.runs > 1:
+        return several(a.start, a.runs, sys.argv[1:])
     FAKTOR, GNADE_S = a.faktor, a.gnade
     faulthandler.enable()
     sys.setswitchinterval(0.0005)
@@ -1468,16 +1496,16 @@ def haupt() -> int:
         r = lauf(a.start, a.schritte, a.faktor, a.laut, weg, sperren)
     zeige(r, alles=a.alles)
     if a.alles:
-        print("\n".join(json.dumps(z, ensure_ascii=False, default=str)[:400] for z in list(r.d.protokoll.zeilen)), file=ECHT.stdout, flush=True)
+        print("\n".join(json.dumps(z, ensure_ascii=False, default=str)[:400] for z in list(r.d.log.lines)), file=ECHT.stdout, flush=True)
     lang = {k: round(v, 1) for k, v in sorted(sperren.gehalten.items(), key=lambda x: -x[1])[:4]}
-    print(f"Startwert {a.start}: {r.schritte} Schritte, {len(r.auftraege) and r.auftrag.nr} Aufträge, {r._karten} Karten, {len(r.pc.taten)} Handlungen, {r.d.buehne.gesamt} Nachrichten an die Bühne, "
+    print(f"Startwert {a.start}: {r.schritte} Schritte, {len(r.auftraege) and r.auftrag.nr} Aufträge, {r._karten} Karten, {len(r.pc.taten)} Handlungen, {r.d.stage.gesamt} Nachrichten an die Bühne, "
           f"{ECHT.monotonic() - ab:.0f} s, {len(r.funde)} Funde {dict(collections.Counter(f[0] for f in r.funde)) or ""}; Sperren am längsten: {lang}", file=ECHT.stdout, flush=True)
     if a.zaehle:
         print("Hielt den Satz lange: " + json.dumps(dict(collections.Counter(r.haengt).most_common(4)), ensure_ascii=False), file=ECHT.stdout)
         print("Protokoll: " + json.dumps(dict(r.gezaehlt.most_common()), ensure_ascii=False), file=ECHT.stdout, flush=True)
-    shutil.rmtree(r.ordner, ignore_errors=True)
+    shutil.rmtree(r.folder, ignore_errors=True)
     os._exit(1 if r.funde else 0)
 
 
 if __name__ == "__main__":
-    haupt()
+    sys.exit(haupt())

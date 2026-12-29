@@ -1,166 +1,1429 @@
-// Die Einstellungen, geordnet nach dem, was man will. Jede Zeile steht für eine Einstellung und ändert sofort. Es gibt nur solche, die im Alltag etwas ändern:
-// Alles Technische bleibt in einstellungen.toml. Was der Kern zusätzlich kennt, kommt über "extra" als einfache Zeile dazu.
+// The settings, grouped by what the user wants to do. Each row is one setting and applies
+// immediately. Only settings that matter in daily use are listed; everything technical stays in
+// einstellungen.toml. Anything else the core reports arrives as "extra" and gets a plain row.
 (() => {
-const A = window.APP, { h, T, S, symbol, sende, knopf, rund, setze, wert, klemme } = A;
-const RUBRIKEN = [
-  { id: 'name', zeichen: 'name', reihen: [['name', 'rufname'], ['nutzer', 'text'], ['anrede', 'segment', { werte: ['sie', 'du'] }], ['sprache', 'segment', { werte: ['de', 'en'] }]] },
-  { id: 'stimme', zeichen: 'ton', reihen: [['mund.redet', 'wahl', { werte: ['normal', 'wenig', 'nichts'] }], ['mund.stimme', 'stimme', { nur: w => w['mund.redet'] !== 'nichts' }], ['mund.tempo', 'schieber', { von: .65, bis: 1.6, schritt: .05, links: 'langsam', rechts: 'schnell', nur: w => w['mund.redet'] !== 'nichts', danach: () => sende({ art: 'tu', was: 'anhoeren', stimme: wert('mund.stimme') }) }], ['mund.lautstaerke', 'zahl', { stufen: [20, 40, 60, 80, 100], text: n => n + ' %', nur: w => w['mund.redet'] !== 'nichts' }]] },
-  { id: 'zuhoeren', zeichen: 'mik', reihen: [['ohr.hoert', 'wahl', { werte: ['name', 'frei', 'taste', 'immer'] }], ['ohr.frei_handeln', 'schalter', { nur: w => w['ohr.hoert'] === 'frei' }], ['ohr.mikrofon', 'mikrofon'], ['tasten.sprechen', 'taste'], ['ohr.woerter', 'woerter'], ['ohr.zweisprachig', 'schalter']] },
-  { id: 'aussehen', zeichen: 'aussehen', reihen: [['buehne.aussehen', 'aussehen'], ['buehne.schrift', 'segment', { werte: [1, 1.15, 1.3] }], ['buehne.figur', 'segment', { werte: [.8, 1, 1.25, 1.5] }], ['buehne.skin', 'segment', { werte: ['morph', 'aurora'] }], ['aurora.bewegung', 'segment', { werte: ['bogen', 'tropfen', 'strom'], unter: true, nur: w => w['buehne.skin'] === 'aurora' }], ['aurora.look', 'segment', { werte: ['auto', 'perle', 'aurora'], unter: true, nur: w => w['buehne.skin'] === 'aurora' }], ['aurora.plopp', 'schalter', { unter: true, nur: w => w['buehne.skin'] === 'aurora' }], ['buehne.klein', 'schalter'], ['buehne.stammplatz', 'schalter', { nur: w => w['buehne.skin'] !== 'aurora' }], ['buehne.zeiger', 'schalter'], ['buehne.rahmen', 'schalter'], ['hand.klickpause_s', 'zahl', { stufen: [0, .25, .5, 1, 1.5, 2, 3], text: n => n ? T('sek', { n }) : T('sofort') }], ['buehne.videomodus', 'schalter'], ['buehne.video_stumm', 'schalter', { unter: true }], ['buehne.video_untertitel', 'schalter', { unter: true, nur: w => w['buehne.videomodus'] }]] },
-  { id: 'darf', zeichen: 'darf', reihen: [['freigabe.karten', 'wahl', { werte: ['immer', 'wichtig'] }], ['wannfragt', 'wannfragt'], ['freigabe.countdown_s', 'zahl', { stufen: [1, 2, 3, 5, 10], text: n => T('sek', { n }) }], ['freigabe.countdown_nur_mit_taste', 'schalter'], ['freigabe.ja_ohne_taste', 'schalter'], ['freigabe.einstellungen_nur_mit_taste', 'schalter'], ['pfoertner.zahlwoerter', 'schalter']] },
-  { id: 'addons', zeichen: 'addons', reihen: [['addons', 'addons']] },
-  { id: 'denken', zeichen: 'denken', reihen: [['gehirn.weg', 'wahl', { werte: ['abo', 'api', 'lokal'], neben: v => !(S.wahl['gehirn.weg'] || []).find(x => x.wert === v)?.fehlt ? null : knopf(T('einrichten'), () => sende({ art: 'tu', was: 'verbinden', weg: v })) }], ['gehirn.modell', 'modell', { nur: w => w['gehirn.weg'] !== 'lokal' }], ['gehirn.gruendlichkeit', 'stufen', { werte: ['low', 'medium', 'high', 'xhigh', 'max'], nur: w => w['gehirn.weg'] !== 'lokal' }], ['gehirn.vorausdenken', 'schalter', { nur: w => w['gehirn.weg'] === 'abo' }], ['gehirn.konto', 'segment', { werte: ['privat', 'second'], nur: () => (S.wahl['gehirn.konto'] || []).length > 1 }], ['kosten', 'kosten', { nur: w => (w['gehirn.weg'] || 'api') === 'api' }]] },
-  { id: 'schirme', zeichen: 'schirm', reihen: [['augen.bildschirm', 'schirm'], ['app.autostart', 'schalter']] },
-  { id: 'versuche', zeichen: 'kolben', reihen: [['mund.nicht_hineinreden', 'schalter'], ['dauer.immer', 'schalter'], ['schwarm.max_helfer', 'zahl', { stufen: [1, 2, 3, 4, 5, 6, 7, 8], text: String }], ['verbinden.an', 'schalter'], ['versuche.zuschauen', 'schalter'], ['versuche.zeigen', 'schalter'], ['versuche.ohne_blinzeln', 'schalter'], ['versuche.austausch', 'schalter'], ['versuche.frueh', 'schalter'], ['versuche.datei_schreiben', 'schalter'], ['lernen.nachlesen', 'schalter'], ['lernen.papier', 'schalter'], ['lernen.umstellen', 'schalter'], ['wuensche', 'wuensche', { nur: w => w['lernen.umstellen'] === true }], ['buehne.tafel_ordnet', 'schalter'], ['addons.an', 'schalter'], ['versuche.reflexe', 'schalter'], ['versuche.erklaeren', 'schalter', { nur: w => w['versuche.austausch'] !== false }], ['versuche.von_selbst', 'schalter'], ['versuche.vorschlagen', 'schalter']] },
-];
-const text = (id, k = '') => A.hatText('e.' + id + k) ? T('e.' + id + k, A.worte()) : '';
-// Eine Auswahl wird nur neu gebaut, wenn sich ändert, was zur Wahl steht. Sonst ginge ein Klick verloren, wenn genau dann eine Nachricht kommt
-function auswahl(gruppe, stand, baue, jetzt) { const k = JSON.stringify(stand) + A.sprache(); if (gruppe.stand !== k) { gruppe.stand = k; A.mitFokus(gruppe, () => gruppe.replaceChildren(...baue())); } for (const p of gruppe.querySelectorAll('input[type=radio]')) p.checked = p.value === String(jetzt); }
-let nr = 0; const kennung = () => 'e' + ++nr;
-const kopf = (id, l, s = text(id, '.s')) => h('div', { class: 'was' }, h('b', { id: l }, text(id)), s && h('small', { id: l + 's' }, s));
+  const app = window.APP,
+    { make, tr, state, symbol, send, makeButton, makeRoundButton, change, valueOf, clamp } = app;
+  const SECTIONS = [
+    {
+      id: 'name',
+      icon: 'name',
+      rows: [
+        ['name', 'rufname'],
+        ['nutzer', 'text'],
+        ['anrede', 'segment', { values: ['sie', 'du'] }],
+        ['sprache', 'segment', { values: ['de', 'en'] }],
+      ],
+    },
+    {
+      id: 'stimme',
+      icon: 'ton',
+      rows: [
+        ['mund.redet', 'wahl', { values: ['normal', 'wenig', 'nichts'] }],
+        ['mund.stimme', 'stimme', { onlyIf: values => values['mund.redet'] !== 'nichts' }],
+        [
+          'mund.tempo',
+          'schieber',
+          {
+            min: 0.65,
+            max: 1.6,
+            step: 0.05,
+            leftWord: 'langsam',
+            rightWord: 'schnell',
+            onlyIf: values => values['mund.redet'] !== 'nichts',
+            afterwards: () => send({ art: 'tu', was: 'anhoeren', stimme: valueOf('mund.stimme') }),
+          },
+        ],
+        [
+          'mund.lautstaerke',
+          'zahl',
+          {
+            steps: [20, 40, 60, 80, 100],
+            text: percent => percent + ' %',
+            onlyIf: values => values['mund.redet'] !== 'nichts',
+          },
+        ],
+        [
+          'mund.nicht_hineinreden',
+          'schalter',
+          { onlyIf: values => values['mund.redet'] !== 'nichts' },
+        ],
+      ],
+    },
+    {
+      id: 'zuhoeren',
+      icon: 'mik',
+      rows: [
+        ['ohr.hoert', 'wahl', { values: ['name', 'frei', 'taste', 'immer'] }],
+        ['ohr.frei_handeln', 'schalter', { onlyIf: values => values['ohr.hoert'] === 'frei' }],
+        ['ohr.mikrofon', 'mikrofon'],
+        ['tasten.sprechen', 'taste'],
+        [
+          'erstprobe',
+          'knopf',
+          { onClick: () => send({ art: 'tu', was: 'erstprobe', tat: 'neu', wert: '' }) },
+        ],
+        ['ohr.woerter', 'woerter'],
+        ['ohr.zweisprachig', 'schalter'],
+      ],
+    },
+    {
+      id: 'aussehen',
+      icon: 'aussehen',
+      rows: [
+        ['buehne.aussehen', 'aussehen'],
+        ['buehne.schrift', 'segment', { values: [1, 1.15, 1.3] }],
+        ['buehne.figur', 'segment', { values: [0.8, 1, 1.25, 1.5] }],
+        ['buehne.skin', 'segment', { values: ['morph', 'aurora'] }],
+        [
+          'aurora.bewegung',
+          'segment',
+          {
+            values: ['bogen', 'tropfen', 'strom'],
+            isSub: true,
+            onlyIf: values => values['buehne.skin'] === 'aurora',
+          },
+        ],
+        [
+          'aurora.look',
+          'segment',
+          {
+            values: ['auto', 'perle', 'aurora'],
+            isSub: true,
+            onlyIf: values => values['buehne.skin'] === 'aurora',
+          },
+        ],
+        [
+          'aurora.plopp',
+          'schalter',
+          { isSub: true, onlyIf: values => values['buehne.skin'] === 'aurora' },
+        ],
+        ['buehne.klein', 'schalter'],
+        ['buehne.stammplatz', 'schalter', { onlyIf: values => values['buehne.skin'] !== 'aurora' }],
+        ['buehne.zeiger', 'schalter'],
+        ['buehne.rahmen', 'schalter'],
+        ['versuche.zeigen', 'schalter'],
+        [
+          'hand.klickpause_s',
+          'zahl',
+          {
+            steps: [0, 0.25, 0.5, 1, 1.5, 2, 3],
+            text: seconds => (seconds ? tr('sek', { n: seconds }) : tr('sofort')),
+          },
+        ],
+        ['buehne.videomodus', 'schalter'],
+        ['buehne.video_stumm', 'schalter', { isSub: true }],
+        [
+          'buehne.video_untertitel',
+          'schalter',
+          { isSub: true, onlyIf: values => values['buehne.videomodus'] },
+        ],
+        [
+          'versuche.ohne_blinzeln',
+          'schalter',
+          { isSub: true, onlyIf: values => values['buehne.videomodus'] },
+        ],
+      ],
+    },
+    {
+      id: 'darf',
+      icon: 'darf',
+      rows: [
+        ['freigabe.karten', 'wahl', { values: ['immer', 'wichtig'] }],
+        ['wannfragt', 'wannfragt'],
+        [
+          'freigabe.countdown_s',
+          'zahl',
+          { steps: [1, 2, 3, 5, 10], text: seconds => tr('sek', { n: seconds }) },
+        ],
+        ['freigabe.countdown_nur_mit_taste', 'schalter'],
+        ['freigabe.ja_ohne_taste', 'schalter'],
+        ['freigabe.einstellungen_nur_mit_taste', 'schalter'],
+        ['pfoertner.zahlwoerter', 'schalter'],
+        ['versuche.zuschauen', 'schalter'],
+        ['versuche.datei_schreiben', 'schalter'],
+        ['lernen.umstellen', 'schalter'],
+      ],
+    },
+    { id: 'addons', icon: 'addons', rows: [['addons', 'addons']] },
+    {
+      id: 'denken',
+      icon: 'denken',
+      rows: [
+        [
+          'gehirn.weg',
+          'wahl',
+          {
+            values: ['abo', 'api', 'lokal'],
+            beside: value =>
+              !(state.choices['gehirn.weg'] || []).find(option => option.wert === value)?.fehlt
+                ? null
+                : makeButton(tr('einrichten'), () =>
+                    send({ art: 'tu', was: 'verbinden', weg: value }),
+                  ),
+          },
+        ],
+        ['gehirn.modell', 'modell', { onlyIf: values => values['gehirn.weg'] !== 'lokal' }],
+        [
+          'gehirn.gruendlichkeit',
+          'stufen',
+          {
+            values: ['low', 'medium', 'high', 'xhigh', 'max'],
+            onlyIf: values => values['gehirn.weg'] !== 'lokal',
+          },
+        ],
+        ['gehirn.vorausdenken', 'schalter', { onlyIf: values => values['gehirn.weg'] === 'abo' }],
+        [
+          'gehirn.konto',
+          'segment',
+          {
+            values: ['privat', 'second'],
+            onlyIf: () => (state.choices['gehirn.konto'] || []).length > 1,
+          },
+        ],
+        ['kosten', 'kosten', { onlyIf: values => (values['gehirn.weg'] || 'api') === 'api' }],
+      ],
+    },
+    {
+      id: 'schirme',
+      icon: 'schirm',
+      rows: [
+        ['augen.bildschirm', 'schirm'],
+        ['app.autostart', 'schalter'],
+      ],
+    },
+    {
+      id: 'versuche',
+      icon: 'kolben',
+      rows: [
+        ['nochaus', 'nochaus'],
+        ['wuensche', 'wuensche', { onlyIf: values => values['lernen.umstellen'] === true }],
+      ],
+    }, // everything that is still turned off (nochaus.js)
+  ];
+  const settingText = (id, suffix = '') =>
+    app.hasText('e.' + id + suffix) ? tr('e.' + id + suffix, app.placeholders()) : '';
+  // Rebuild a choice only when its options change. Otherwise a message arriving at the wrong moment
+  // would swallow a click.
+  function updateChoice(group, options, build, current) {
+    const snapshot = JSON.stringify(options) + app.language();
+    if (group.options !== snapshot) {
+      group.options = snapshot;
+      app.keepFocus(group, () => group.replaceChildren(...build()));
+    }
+    for (const radio of group.querySelectorAll('input[type=radio]'))
+      radio.checked = radio.value === String(current);
+  }
+  let lastId = 0;
+  const newId = () => 'e' + ++lastId;
+  const caption = (id, labelId, description = settingText(id, '.s')) =>
+    make(
+      'div',
+      { class: 'was' },
+      make('b', { id: labelId }, settingText(id)),
+      description && make('small', { id: labelId + 's' }, description),
+    );
 
-// -- Die Bausteine: jeder gibt { e: Element, neu(): auf den Stand bringen } zurück ---------------------------------------------
-const BAU = {
-  schalter(id) { const l = kennung(), c = h('input', { type: 'checkbox', role: 'switch', class: 'schalter', 'aria-labelledby': l, 'aria-describedby': l + 's', onchange: () => setze(id, c.checked) }); return { e: h('label', { class: 'reihe' }, kopf(id, l), c), neu: () => { c.checked = !!wert(id); } }; },
-  segment(id, o) { const l = kennung(), k = o.werte.map(v => h('label', {}, h('input', { type: 'radio', name: l, value: String(v), onchange: () => setze(id, v) }), h('span', {}, text(id, '.' + v)))); return { e: h('div', { class: 'reihe' }, kopf(id, l), h('div', { class: 'segment', role: 'radiogroup', 'aria-labelledby': l }, k)), neu: () => k.forEach((x, i) => { x.firstChild.checked = wert(id) === o.werte[i]; const n = (S.wahl[id] || []).find(w => w.wert === o.werte[i])?.name; if (n) x.lastChild.textContent = n; }) }; },  // wie das zweite Konto heisst, sagt der Kern
-  wahl(id, o) {
-    const l = kennung(), gruppe = h('div', { role: 'radiogroup', 'aria-labelledby': l });
-    return { e: h('div', { class: 'block' }, h('h2', { id: l }, text(id)), h('div', { class: 'karte' }, gruppe)), neu: () => {
-      auswahl(gruppe, o.werte.map(v => !!o.neben?.(v)), () => o.werte.map(v => h('div', { class: 'reihe' }, h('label', { class: 'fuell' }, h('input', { type: 'radio', class: 'punkt', name: l, value: v, onchange: () => setze(id, v) }), h('span', { class: 'was' }, h('b', {}, text(id, '.' + v)), h('small', {}, text(id, '.' + v + '.s')))), o.neben?.(v))), wert(id));
-    } };
-  },
-  text(id) { const l = kennung(), f = h('input', { type: 'text', class: 'feld', 'aria-labelledby': l, maxlength: '40', autocomplete: 'off', spellcheck: 'false', placeholder: text(id, '.leer'), onchange: () => setze(id, f.value.trim()), onkeydown: e => { if (e.key === 'Enter') f.blur(); } }); return { e: h('div', { class: 'reihe' }, kopf(id, l), f), neu: () => { if (document.activeElement !== f) f.value = wert(id) || ''; } }; },
-  // Der Name lässt sich gleich ausprobieren: rufen, und er sagt, ob er es gehört hat
-  rufname(id) {
-    const r = BAU.text(id), k = knopf(text(id, '.probe'), () => { const an = !S.ruf?.wartet; S.ruf = { wartet: an }; sende({ art: 'tu', was: 'rufprobe', an }); A.neu('ruf'); }, { zeichen: 'mik' }), kl = r.e.querySelector('small'), alt = kl.textContent, leer = r.neu;
-    r.e.append(k); r.neu = was => { leer(); const u = S.ruf || {}; if (was === 'ruf') { k.classList.toggle('wartet', !!u.wartet); k.lastChild.textContent = u.wartet ? T('abbrechen') : text(id, '.probe'); kl.textContent = u.wartet ? text(id, '.warte') : u.gehoert === true ? text(id, '.ja') : u.gehoert === false ? text(id, '.nein') : alt; kl.classList.toggle('gut', u.gehoert === true); } }; return r;
-  },
-  schieber(id, o) {
-    const l = kennung(), f = h('input', { type: 'range', class: 'schieber', min: String(o.von), max: String(o.bis), step: String(o.schritt), 'aria-labelledby': l, oninput: () => fuell(), onchange: () => { setze(id, +(+f.value).toFixed(2)); o.danach?.(); } }), fuell = () => f.style.setProperty('--anteil', (f.value - o.von) / (o.bis - o.von));
-    return { e: h('div', { class: 'reihe' }, kopf(id, l), h('div', { class: 'zug' }, h('span', { 'aria-hidden': 'true' }, T(o.links)), f, h('span', { 'aria-hidden': 'true' }, T(o.rechts)))), neu: () => { if (document.activeElement !== f || !f.matches(':active')) f.value = String(+wert(id) || 1); fuell(); } };
-  },
-  // Weniger und Mehr entlang fester Stufen; ein Wert dazwischen (von Hand eingetragen) bleibt stehen, bis man ihn ändert
-  zahl(id, o) { const l = kennung(), st = steller(id, o, l); return { e: h('div', { class: 'reihe' }, kopf(id, l), st.e), neu: st.neu }; },
-  taste(id) {
-    const l = kennung(), k = h('button', { type: 'button', class: 'k', onclick: () => { const an = !S.taste.wartet; S.taste = { ...S.taste, wartet: an }; sende({ art: 'tu', was: 'taste_waehlen', an }); A.neu('taste'); } }), t = h('kbd', {}), r = kopf(id, l);
-    return { e: h('div', { class: 'reihe' }, r, t, k), neu: () => { const w = !!S.taste.wartet; t.textContent = A.taste(wert(id)).replace(/^(die|the) /, '').replace(/^./, c => c.toUpperCase()); t.hidden = w; k.textContent = w ? T('abbrechen') : text(id, '.k'); r.lastChild.textContent = w ? text(id, '.warte') : text(id, '.s'); r.classList.toggle('dran', w); } };
-  },
-  mikrofon(id) {
-    const l = kennung(), f = h('select', { class: 'feld', 'aria-labelledby': l, onchange: () => setze(id, f.value) }), balken = h('div', { class: 'pegel', 'aria-hidden': 'true' }, Array.from({ length: 24 }, (_, i) => h('i', { stil: { '--i': i } })));
-    return { horcht: true, e: h('div', { class: 'reihe hoch' }, kopf(id, l), h('div', { class: 'stapel' }, h('div', { class: 'auswahl' }, f, symbol('rechts')), balken)), neu: () => {
-      const l2 = [{ wert: '', name: text(id, '.windows') }, ...(S.wahl[id] || [])], weg = String(wert(id) || ''); if (!l2.some(x => String(x.wert) === weg)) l2.push({ wert: weg, name: text(id, '.weg').replace('{was}', weg) }); const k = JSON.stringify(l2); if (f.stand !== k) { f.stand = k; f.replaceChildren(...l2.map(x => h('option', { value: x.wert }, x.name))); } f.value = wert(id) || '';
-    } };
-  },
-  woerter(id) {
-    const l = kennung(), liste = h('div', { class: 'worte' }), lies = () => String(wert(id) || '').split(',').map(x => x.trim()).filter(Boolean), schreib = a => setze(id, a.join(', '));
-    const f = h('input', { type: 'text', class: 'feld', placeholder: text(id, '.neu'), 'aria-label': text(id, '.neu'), maxlength: '40', autocomplete: 'off', spellcheck: 'false' }), form = h('form', { onsubmit: e => { e.preventDefault(); const a = lies(), n = f.value.replace(/,/g, ' ').trim(); f.value = ''; if (n && !a.some(x => x.toLowerCase() === n.toLowerCase())) schreib([...a, n]); f.focus(); } }, f);
-    return { e: h('div', { class: 'reihe saeule' }, kopf(id, l), liste), neu: () => { const tippt = document.activeElement === f, k = lies().join(); if (liste.stand === k) return; liste.stand = k; liste.replaceChildren(...lies().map(x => h('span', { class: 'wortchen' }, x, h('button', { type: 'button', 'aria-label': T('entfernen', { was: x }), onclick: () => { schreib(lies().filter(y => y !== x)); f.focus(); } }, symbol('zu')))), form); if (tippt) f.focus(); } };
-  },
-  stimme(id) {
-    const l = kennung(), gruppe = h('div', { role: 'radiogroup', 'aria-labelledby': l });
-    return { e: h('div', { class: 'block' }, h('h2', { id: l }, text(id)), h('div', { class: 'karte' }, gruppe)), neu: () => {
-      const l2 = S.wahl[id] || [], hoeren = v => S.stimme_spielt === v.wert;
-      auswahl(gruppe, l2, () => l2.map(v => { const art = String(v.wert).split(':')[0];
-        return h('div', { class: 'reihe' }, h('label', { class: 'fuell' }, h('input', { type: 'radio', class: 'punkt', name: l, value: v.wert, disabled: !!v.mb, onchange: () => setze(id, v.wert) }), h('span', { class: 'was' }, h('b', {}, v.name), h('small', {}, v.satz || (A.hatText('stimme.' + art) ? T('stimme.' + art) : '')))),
-          h('div', { class: 'welle', 'aria-hidden': 'true', hidden: true }, [6, 12, 20, 14, 18, 9, 15, 7].map((x, i) => h('i', { stil: { '--h': x + 'px', '--i': i } }))),
-          h('button', { type: 'button', class: 'k klein', onclick: () => sende(v.mb ? { art: 'tu', was: 'stimme_laden', stimme: v.wert } : { art: 'tu', was: 'anhoeren', stimme: hoeren(v) ? '' : v.wert }) })); }), wert(id));
-      l2.forEach((v, i) => { const z = gruppe.children[i], k = z.querySelector('button.k'), wort = v.mb ? T('laden', { mb: v.mb }) : hoeren(v) ? T('genug') : T('anhoeren'); z.querySelector('.welle').hidden = !hoeren(v); if (k.textContent !== wort) { k.replaceChildren(symbol(hoeren(v) ? 'stopp' : v.mb ? 'plus' : 'spiel'), h('span', {}, wort)); k.setAttribute('aria-label', `${wort}: ${v.name}`); } });
-    } };
-  },
-  aussehen(id) { const w = bilder(v => setze(id, v)); return { e: w.e, neu: () => w.neu(wert(id) || 'dunkel') }; },
-  // Kein Schalter, sondern die Antwort auf die Frage "Was tut er, ohne zu fragen?". Die Sekunden folgen der Bedenkzeit darunter
-  wannfragt() {
-    const kurz = h('b', {}), kopf2 = h('h2', {}), sofort = h('span', {}), ja = h('span', {}), z = (art, zeichen, b, s) => h('li', { class: art }, symbol(zeichen), h('div', {}, b, h('small', {}, s)));
-    return { frei: true, e: h('div', { class: 'block' }, kopf2, h('ul', { class: 'wann' }, z('sofort', 'pfeil', h('b', {}, T('w.sofort')), sofort), z('kurz', 'nochmal', kurz, T('w.kurz.s')), z('ja', 'halt', h('b', {}, T('w.ja')), ja), z('nie', 'schloss', h('b', {}, T('w.nie')), T('w.nie.s')))), neu: () => { const nur = wert('freigabe.karten') === 'wichtig' ? '.wichtig' : ''; kopf2.textContent = T('w.kopf' + nur); sofort.textContent = T('w.sofort.s' + nur); ja.textContent = T('w.ja.s' + nur); const c = +wert('freigabe.countdown_s') || 0, s = c && c + (String(wert('gehirn.modell')).includes('haiku') ? 2 : 0); kurz.textContent = wert('gehirn.weg') === 'lokal' ? T('w.kurz.lokal') : s < 2 ? T('w.kurz.' + s) : T('w.kurz', { s }); } };
-  },
-  modell(id) {
-    const l = kennung(), gruppe = h('div', { role: 'radiogroup', 'aria-labelledby': l }), satz = v => { const f = ['haiku', 'sonnet', 'opus-5-6', 'opus', 'fable'].find(f => String(v.wert).includes(f)); return v.satz || (f ? T('m.' + f) : ''); };
-    return { e: h('div', { class: 'block' }, h('h2', { id: l }, text(id)), h('div', { class: 'karte' }, gruppe)), neu: () => auswahl(gruppe, S.wahl[id] || [], () => (S.wahl[id] || []).map(v => h('label', { class: 'reihe' }, h('input', { type: 'radio', class: 'punkt', name: l, value: v.wert, onchange: () => setze(id, v.wert) }), h('span', { class: 'was' }, h('b', {}, v.name, v.empfohlen && h('em', {}, T('empfohlen'))), h('small', {}, satz(v))))), wert(id)) };
-  },
-  stufen(id, o) {
-    const l = kennung(), n = o.werte.length - 1, wort = h('output', {}), f = h('input', { type: 'range', class: 'schieber', min: '0', max: String(n), step: '1', 'aria-labelledby': l, oninput: () => zeig(+f.value), onchange: () => setze(id, o.werte[+f.value]) }), zeig = i => { f.style.setProperty('--anteil', i / n); wort.textContent = T('g.' + o.werte[i]); f.setAttribute('aria-valuetext', wort.textContent); };
-    return { e: h('div', { class: 'reihe' }, kopf(id, l), h('div', { class: 'zug stufen' }, wort, f)), neu: () => { if (f.matches(':active')) return; const i = Math.max(0, o.werte.indexOf(wert(id))); f.value = String(i); zeig(i); } };
-  },
-  kosten(id) {
-    const geld = (v, k) => `${v % 1 && v < 10 ? v.toFixed(2) : v} $`, reihen = [['kosten.je_tag', [1, 2, 5, 10, 20, 50], 'heute'], ['kosten.je_monat', [10, 20, 40, 80, 150, 300], 'monat'], ['kosten.je_auftrag', [.25, .5, 1, 2, 5], null]].map(([i, stufen, aus]) => { const l = kennung(), st = steller(i, { stufen, text: geld }, l), kl = h('small', { id: l + 's' }), bal = aus && h('div', { class: 'balken', 'aria-hidden': 'true' }, h('i', {}));
-      return { e: h('div', { class: 'reihe' }, h('div', { class: 'was' }, h('b', { id: l }, text(i)), aus && kl, bal), st.e), neu: () => { st.neu(); if (!aus) return; const v = +S.kosten[aus] || 0; kl.textContent = T('kosten.von', { a: v.toFixed(2) + ' $' }); bal.firstChild.style.width = klemme(v / (+wert(i) || 1), 0, 1) * 100 + '%'; bal.classList.toggle('voll', v >= (+wert(i) || 1) * .9); } }; });
-    return { e: h('div', { class: 'block' }, h('h2', {}, text(id)), h('p', { class: 'matt' }, text(id, '.s')), h('div', { class: 'karte' }, reihen.map(r => r.e))), neu: () => reihen.forEach(r => r.neu()) };
-  },
-  // Was er noch nicht kann und sich gemerkt hat, weil man es wollte: lesen und wegnehmen, mehr nicht
-  wuensche(id) {
-    const karte = h('div', { class: 'karte' }); let stand = null;
-    return { e: h('div', { class: 'block' }, h('h2', {}, text(id)), h('p', { class: 'matt' }, text(id, '.s')), karte), neu: () => {
-      const k = JSON.stringify(S.wuensche) + A.sprache(); if (k === stand) return; stand = k;
-      A.mitFokus(karte, () => karte.replaceChildren(...S.wuensche.length ? S.wuensche.map(w => h('div', { class: 'reihe' }, h('div', { class: 'was' }, h('b', {}, w.text), w.mal > 1 && h('small', {}, T('wunsch.mal', { n: w.mal }))), rund('weg', T('wunsch.weg'), () => sende({ art: 'tu', was: 'wunsch_weg', text: w.text }))))
-        : [h('div', { class: 'reihe' }, h('div', { class: 'was' }, h('small', {}, text(id, '.leer'))))]));
-    } };
-  },
-  // Die Bildschirme so, wie sie stehen. "maus" heisst: Er folgt der Maus
-  schirm(id) {
-    const l = kennung(), plan = h('div', { class: 'schirme', role: 'radiogroup', 'aria-labelledby': l });
-    return { e: h('div', { class: 'block' }, h('h2', { id: l }, text(id)), plan), neu: () => {
-      const sch = S.schirme, jetzt = String(wert(id) || 'maus'), li = Math.min(...sch.map(s => s.x), 0), ob = Math.min(...sch.map(s => s.y), 0), br = Math.max(...sch.map(s => s.x + s.b), 1) - li, ho = Math.max(...sch.map(s => s.y + s.h), 1) - ob, m = Math.min(420 / br, 150 / ho);
-      const radio = v => h('input', { type: 'radio', class: 'punkt', name: l, value: v, onchange: () => setze(id, v) }), heisst = s => s.name || (A.hatText('schirm.' + s.wert) ? T('schirm.' + s.wert) : T('schirm.n', { n: s.wert }));
-      auswahl(plan, sch, () => [h('div', { class: 'karte' }, h('label', { class: 'reihe' }, radio('maus'), h('span', { class: 'was' }, h('b', {}, text(id, '.maus')), h('small', {}, text(id, '.maus.s'))))), sch.length > 1 ? h('div', { class: 'plan', stil: { width: br * m + 'px', 'aspect-ratio': `${br}/${ho}` } }, sch.map(s => h('label', { class: 'monitor', stil: { left: (s.x - li) / br * 100 + '%', top: (s.y - ob) / ho * 100 + '%', width: `calc(${s.b / br * 100}% - 6px)`, height: `calc(${s.h / ho * 100}% - 6px)` } }, radio(s.wert), h('span', {}, heisst(s))))) : ''], jetzt); plan.classList.toggle('alle', jetzt === 'maus');
-    } };
-  },
-  // Was der Kern kennt und die App nicht: Name und Satz kommen mit
-  extra(id, o) {
-    const l = kennung(), k = () => h('div', { class: 'was' }, h('b', { id: l }, o.name), o.satz && h('small', { id: l + 's' }, o.satz));
-    if (Array.isArray(o.werte)) { const f = h('select', { class: 'feld', 'aria-labelledby': l, onchange: () => setze(id, o.werte[f.selectedIndex].wert) }, o.werte.map(v => h('option', { value: String(v.wert) }, v.name))); return { e: h('div', { class: 'reihe' }, k(), h('div', { class: 'auswahl' }, f, symbol('rechts'))), neu: () => { f.value = String(wert(id)); } }; }
-    const c = h('input', { type: 'checkbox', role: 'switch', class: 'schalter', 'aria-labelledby': l, onchange: () => setze(id, c.checked) }); return { e: h('label', { class: 'reihe' }, k(), c), neu: () => { c.checked = !!wert(id); } };
-  },
-};
-function steller(id, o, l) {
-  const zahl = h('output', { 'aria-labelledby': l }), geh = r => { const j = +wert(id) || 0, z = r > 0 ? o.stufen.find(x => x > j + 1e-9) : o.stufen.findLast(x => x < j - 1e-9); if (z !== undefined) setze(id, z); }, w = h('button', { type: 'button', 'aria-label': T('weniger'), 'aria-describedby': l, onclick: () => geh(-1) }, symbol('minus')), m = h('button', { type: 'button', 'aria-label': T('mehr'), 'aria-describedby': l, onclick: () => geh(1) }, symbol('plus'));
-  return { e: h('div', { class: 'steller' }, w, zahl, m), neu: () => { if (wert(id) === undefined) { zahl.textContent = ''; w.disabled = m.disabled = true; return; } const v = +wert(id) || 0; zahl.textContent = o.text(v); w.disabled = v <= o.stufen[0]; m.disabled = v >= o.stufen.at(-1); } };
-}
-// Drei kleine Tafeln zum Anklicken, auch für den ersten Start
-function bilder(waehlt) {
-  const l = kennung(), k = ['dunkel', 'hell', 'klassisch'].map(v => { const t = document.createElement('template'); t.innerHTML = '<svg viewBox="0 0 120 44" aria-hidden="true"><path class="achse" d="M4 42h112"/><path d="M4 40C40 38 70 26 96 4"/></svg>'; return h('label', { class: 'bild ' + v }, h('span', { class: 'grund' }, h('span', { class: 'kleintafel' }, T('tafel'), t.content.firstChild)), h('span', { class: 'fuss' }, h('input', { type: 'radio', class: 'punkt', name: l, value: v, onchange: () => waehlt(v) }), T('e.buehne.aussehen.' + v))); });
-  return { e: h('div', { class: 'bilder', role: 'radiogroup', 'aria-label': T('e.buehne.aussehen') }, k), neu: j => k.forEach(x => { const i = x.querySelector('input'); i.checked = i.value === j; }) };
-}
+  // -- The controls: each returns { element, refresh() }
+  const CONTROLS = {
+    schalter(id) {
+      const labelId = newId(),
+        checkbox = make('input', {
+          type: 'checkbox',
+          role: 'switch',
+          class: 'schalter',
+          'aria-labelledby': labelId,
+          'aria-describedby': labelId + 's',
+          onchange: () => change(id, checkbox.checked),
+        });
+      return {
+        element: make('label', { class: 'reihe' }, caption(id, labelId), checkbox),
+        refresh: () => {
+          checkbox.checked = !!valueOf(id);
+        },
+      };
+    },
+    // an action, not a setting
+    knopf(id, options) {
+      return {
+        element: make(
+          'div',
+          { class: 'reihe' },
+          caption(id, newId()),
+          makeButton(settingText(id, '.k'), options.onClick),
+        ),
+        refresh: () => {},
+      };
+    },
+    // the name of the second account comes from the core
+    segment(id, options) {
+      const labelId = newId(),
+        labels = options.values.map(value =>
+          make(
+            'label',
+            {},
+            make('input', {
+              type: 'radio',
+              name: labelId,
+              value: String(value),
+              onchange: () => change(id, value),
+            }),
+            make('span', {}, settingText(id, '.' + value)),
+          ),
+        );
+      return {
+        element: make(
+          'div',
+          { class: 'reihe' },
+          caption(id, labelId),
+          make('div', { class: 'segment', role: 'radiogroup', 'aria-labelledby': labelId }, labels),
+        ),
+        refresh: () =>
+          labels.forEach((label, i) => {
+            label.firstChild.checked = valueOf(id) === options.values[i];
+            const shownName = (state.choices[id] || []).find(
+              option => option.wert === options.values[i],
+            )?.name;
+            if (shownName) label.lastChild.textContent = shownName;
+          }),
+      };
+    },
+    wahl(id, options) {
+      const labelId = newId(),
+        group = make('div', { role: 'radiogroup', 'aria-labelledby': labelId });
+      return {
+        element: make(
+          'div',
+          { class: 'block' },
+          make('h2', { id: labelId }, settingText(id)),
+          make('div', { class: 'karte' }, group),
+        ),
+        refresh: () => {
+          updateChoice(
+            group,
+            options.values.map(value => !!options.beside?.(value)),
+            () =>
+              options.values.map(value =>
+                make(
+                  'div',
+                  { class: 'reihe' },
+                  make(
+                    'label',
+                    { class: 'fuell' },
+                    make('input', {
+                      type: 'radio',
+                      class: 'punkt',
+                      name: labelId,
+                      value,
+                      onchange: () => change(id, value),
+                    }),
+                    make(
+                      'span',
+                      { class: 'was' },
+                      make('b', {}, settingText(id, '.' + value)),
+                      make('small', {}, settingText(id, '.' + value + '.s')),
+                    ),
+                  ),
+                  options.beside?.(value),
+                ),
+              ),
+            valueOf(id),
+          );
+        },
+      };
+    },
+    text(id) {
+      const labelId = newId(),
+        field = make('input', {
+          type: 'text',
+          class: 'feld',
+          'aria-labelledby': labelId,
+          maxlength: '40',
+          autocomplete: 'off',
+          spellcheck: 'false',
+          placeholder: settingText(id, '.leer'),
+          onchange: () => change(id, field.value.trim()),
+          onkeydown: event => {
+            if (event.key === 'Enter') field.blur();
+          },
+        });
+      return {
+        element: make('div', { class: 'reihe' }, caption(id, labelId), field),
+        refresh: () => {
+          if (document.activeElement !== field) field.value = valueOf(id) || '';
+        },
+      };
+    },
+    // The name can be tested right away: call it and see whether it heard you.
+    rufname(id) {
+      const row = CONTROLS.text(id),
+        button = makeButton(
+          settingText(id, '.probe'),
+          () => {
+            const isWaiting = !state.callTest?.wartet;
+            state.callTest = { wartet: isWaiting };
+            send({ art: 'tu', was: 'rufprobe', an: isWaiting });
+            app.refresh('ruf');
+          },
+          { icon: 'mik' },
+        ),
+        hint = row.element.querySelector('small'),
+        usualHint = hint.textContent,
+        refreshText = row.refresh;
+      row.element.append(button);
+      row.refresh = what => {
+        refreshText();
+        const test = state.callTest || {};
+        if (what === 'ruf') {
+          button.classList.toggle('wartet', !!test.wartet);
+          button.lastChild.textContent = test.wartet ? tr('abbrechen') : settingText(id, '.probe');
+          hint.textContent = test.wartet
+            ? settingText(id, '.warte')
+            : test.gehoert === true
+              ? settingText(id, '.ja')
+              : test.gehoert === false
+                ? settingText(id, '.nein')
+                : usualHint;
+          hint.classList.toggle('gut', test.gehoert === true);
+        }
+      };
+      return row;
+    },
+    schieber(id, options) {
+      const labelId = newId(),
+        slider = make('input', {
+          type: 'range',
+          class: 'schieber',
+          min: String(options.min),
+          max: String(options.max),
+          step: String(options.step),
+          'aria-labelledby': labelId,
+          oninput: () => updateFill(),
+          onchange: () => {
+            change(id, +(+slider.value).toFixed(2));
+            options.afterwards?.();
+          },
+        }),
+        updateFill = () =>
+          slider.style.setProperty(
+            '--anteil',
+            (slider.value - options.min) / (options.max - options.min),
+          );
+      return {
+        element: make(
+          'div',
+          { class: 'reihe' },
+          caption(id, labelId),
+          make(
+            'div',
+            { class: 'zug' },
+            make('span', { 'aria-hidden': 'true' }, tr(options.leftWord)),
+            slider,
+            make('span', { 'aria-hidden': 'true' }, tr(options.rightWord)),
+          ),
+        ),
+        refresh: () => {
+          if (document.activeElement !== slider || !slider.matches(':active'))
+            slider.value = String(+valueOf(id) || 1);
+          updateFill();
+        },
+      };
+    },
+    // Steps through fixed values. A value in between (edited by hand) is kept until the user
+    // changes it.
+    zahl(id, options) {
+      const labelId = newId(),
+        stepper = makeStepper(id, options, labelId);
+      return {
+        element: make('div', { class: 'reihe' }, caption(id, labelId), stepper.element),
+        refresh: stepper.refresh,
+      };
+    },
+    taste(id) {
+      const labelId = newId(),
+        button = make('button', {
+          type: 'button',
+          class: 'k',
+          onclick: () => {
+            const isWaiting = !state.talkKey.wartet;
+            state.talkKey = { ...state.talkKey, wartet: isWaiting };
+            send({ art: 'tu', was: 'taste_waehlen', an: isWaiting });
+            app.refresh('taste');
+          },
+        }),
+        keyCap = make('kbd', {}),
+        heading = caption(id, labelId);
+      return {
+        element: make('div', { class: 'reihe' }, heading, keyCap, button),
+        refresh: () => {
+          const isWaiting = !!state.talkKey.wartet;
+          keyCap.textContent = app
+            .keyName(valueOf(id))
+            .replace(/^(die|the) /, '')
+            .replace(/^./, letter => letter.toUpperCase());
+          keyCap.hidden = isWaiting;
+          button.textContent = isWaiting ? tr('abbrechen') : settingText(id, '.k');
+          heading.lastChild.textContent = isWaiting
+            ? settingText(id, '.warte')
+            : settingText(id, '.s');
+          heading.classList.toggle('dran', isWaiting);
+        },
+      };
+    },
+    mikrofon(id) {
+      const labelId = newId(),
+        select = make('select', {
+          class: 'feld',
+          'aria-labelledby': labelId,
+          onchange: () => change(id, select.value),
+        }),
+        levelBars = make(
+          'div',
+          { class: 'pegel', 'aria-hidden': 'true' },
+          Array.from({ length: 24 }, (_, i) => make('i', { stil: { '--i': i } })),
+        );
+      return {
+        usesMic: true,
+        element: make(
+          'div',
+          { class: 'reihe hoch' },
+          caption(id, labelId),
+          make(
+            'div',
+            { class: 'stapel' },
+            make('div', { class: 'auswahl' }, select, symbol('rechts')),
+            levelBars,
+          ),
+        ),
+        refresh: () => {
+          const options = [
+              { wert: '', name: settingText(id, '.windows') },
+              ...(state.choices[id] || []),
+            ],
+            current = String(valueOf(id) || '');
+          if (!options.some(option => String(option.wert) === current))
+            options.push({
+              wert: current,
+              name: settingText(id, '.weg').replace('{was}', current),
+            });
+          const snapshot = JSON.stringify(options);
+          if (select.options !== snapshot) {
+            select.options = snapshot;
+            select.replaceChildren(
+              ...options.map(option => make('option', { value: option.wert }, option.name)),
+            );
+          }
+          select.value = valueOf(id) || '';
+        },
+      };
+    },
+    woerter(id) {
+      const labelId = newId(),
+        list = make('div', { class: 'worte' }),
+        readWords = () =>
+          String(valueOf(id) || '')
+            .split(',')
+            .map(word => word.trim())
+            .filter(Boolean),
+        saveWords = words => change(id, words.join(', '));
+      const field = make('input', {
+          type: 'text',
+          class: 'feld',
+          placeholder: settingText(id, '.neu'),
+          'aria-label': settingText(id, '.neu'),
+          maxlength: '40',
+          autocomplete: 'off',
+          spellcheck: 'false',
+        }),
+        form = make(
+          'form',
+          {
+            onsubmit: event => {
+              event.preventDefault();
+              const words = readWords(),
+                added = field.value.replace(/,/g, ' ').trim();
+              field.value = '';
+              if (added && !words.some(word => word.toLowerCase() === added.toLowerCase()))
+                saveWords([...words, added]);
+              field.focus();
+            },
+          },
+          field,
+        );
+      return {
+        element: make('div', { class: 'reihe saeule' }, caption(id, labelId), list),
+        refresh: () => {
+          const isTyping = document.activeElement === field,
+            snapshot = readWords().join();
+          if (list.words === snapshot) return;
+          list.words = snapshot;
+          list.replaceChildren(
+            ...readWords().map(word =>
+              make(
+                'span',
+                { class: 'wortchen' },
+                word,
+                make(
+                  'button',
+                  {
+                    type: 'button',
+                    'aria-label': tr('entfernen', { was: word }),
+                    onclick: () => {
+                      saveWords(readWords().filter(other => other !== word));
+                      field.focus();
+                    },
+                  },
+                  symbol('zu'),
+                ),
+              ),
+            ),
+            form,
+          );
+          if (isTyping) field.focus();
+        },
+      };
+    },
+    stimme(id) {
+      const labelId = newId(),
+        group = make('div', { role: 'radiogroup', 'aria-labelledby': labelId });
+      return {
+        element: make(
+          'div',
+          { class: 'block' },
+          make('h2', { id: labelId }, settingText(id)),
+          make('div', { class: 'karte' }, group),
+        ),
+        refresh: () => {
+          const voices = state.choices[id] || [],
+            isPlaying = voice => state.playingVoice === voice.wert;
+          updateChoice(
+            group,
+            voices,
+            () =>
+              voices.map(voice => {
+                const provider = String(voice.wert).split(':')[0];
+                return make(
+                  'div',
+                  { class: 'reihe' },
+                  make(
+                    'label',
+                    { class: 'fuell' },
+                    make('input', {
+                      type: 'radio',
+                      class: 'punkt',
+                      name: labelId,
+                      value: voice.wert,
+                      disabled: !!voice.mb,
+                      onchange: () => change(id, voice.wert),
+                    }),
+                    make(
+                      'span',
+                      { class: 'was' },
+                      make('b', {}, voice.name),
+                      make(
+                        'small',
+                        {},
+                        voice.satz ||
+                          (app.hasText('stimme.' + provider) ? tr('stimme.' + provider) : ''),
+                      ),
+                    ),
+                  ),
+                  make(
+                    'div',
+                    { class: 'welle', 'aria-hidden': 'true', hidden: true },
+                    [6, 12, 20, 14, 18, 9, 15, 7].map((height, i) =>
+                      make('i', { stil: { '--h': height + 'px', '--i': i } }),
+                    ),
+                  ),
+                  make('button', {
+                    type: 'button',
+                    class: 'k klein',
+                    onclick: () =>
+                      send(
+                        voice.mb
+                          ? { art: 'tu', was: 'stimme_laden', stimme: voice.wert }
+                          : {
+                              art: 'tu',
+                              was: 'anhoeren',
+                              stimme: isPlaying(voice) ? '' : voice.wert,
+                            },
+                      ),
+                  }),
+                );
+              }),
+            valueOf(id),
+          );
+          voices.forEach((voice, i) => {
+            const row = group.children[i],
+              button = row.querySelector('button.k'),
+              label = voice.mb
+                ? tr('laden', { mb: voice.mb })
+                : isPlaying(voice)
+                  ? tr('genug')
+                  : tr('anhoeren');
+            row.querySelector('.welle').hidden = !isPlaying(voice);
+            if (button.textContent !== label) {
+              button.replaceChildren(
+                symbol(isPlaying(voice) ? 'stopp' : voice.mb ? 'plus' : 'spiel'),
+                make('span', {}, label),
+              );
+              button.setAttribute('aria-label', `${label}: ${voice.name}`);
+            }
+          });
+        },
+      };
+    },
+    aussehen(id) {
+      const pictures = boardPictures(value => change(id, value));
+      return {
+        element: pictures.element,
+        refresh: () => pictures.refresh(valueOf(id) || 'dunkel'),
+      };
+    },
+    // Not a switch but the answer to "What does it do without asking?". The seconds follow the
+    // countdown setting below.
+    wannfragt() {
+      const countdownTitle = make('b', {}),
+        title = make('h2', {}),
+        atOnceText = make('span', {}),
+        askText = make('span', {}),
+        line = (kind, icon, title, description) =>
+          make(
+            'li',
+            { class: kind },
+            symbol(icon),
+            make('div', {}, title, make('small', {}, description)),
+          );
+      return {
+        isStandalone: true,
+        element: make(
+          'div',
+          { class: 'block' },
+          title,
+          make(
+            'ul',
+            { class: 'wann' },
+            line('sofort', 'pfeil', make('b', {}, tr('w.sofort')), atOnceText),
+            line('kurz', 'nochmal', countdownTitle, tr('w.kurz.s')),
+            line('ja', 'halt', make('b', {}, tr('w.ja')), askText),
+            line('nie', 'schloss', make('b', {}, tr('w.nie')), tr('w.nie.s')),
+          ),
+        ),
+        refresh: () => {
+          const suffix = valueOf('freigabe.karten') === 'wichtig' ? '.wichtig' : '';
+          title.textContent = tr('w.kopf' + suffix);
+          atOnceText.textContent = tr('w.sofort.s' + suffix);
+          askText.textContent = tr('w.ja.s' + suffix);
+          const countdown = +valueOf('freigabe.countdown_s') || 0,
+            seconds =
+              countdown && countdown + (String(valueOf('gehirn.modell')).includes('haiku') ? 2 : 0);
+          countdownTitle.textContent =
+            valueOf('gehirn.weg') === 'lokal'
+              ? tr('w.kurz.lokal')
+              : seconds < 2
+                ? tr('w.kurz.' + seconds)
+                : tr('w.kurz', { s: seconds });
+        },
+      };
+    },
+    modell(id) {
+      const labelId = newId(),
+        group = make('div', { role: 'radiogroup', 'aria-labelledby': labelId }),
+        describe = model => {
+          const family = ['haiku', 'sonnet', 'opus-5-6', 'opus', 'fable'].find(family =>
+            String(model.wert).includes(family),
+          );
+          return model.satz || (family ? tr('m.' + family) : '');
+        };
+      return {
+        element: make(
+          'div',
+          { class: 'block' },
+          make('h2', { id: labelId }, settingText(id)),
+          make('div', { class: 'karte' }, group),
+        ),
+        refresh: () =>
+          updateChoice(
+            group,
+            state.choices[id] || [],
+            () =>
+              (state.choices[id] || []).map(model =>
+                make(
+                  'label',
+                  { class: 'reihe' },
+                  make('input', {
+                    type: 'radio',
+                    class: 'punkt',
+                    name: labelId,
+                    value: model.wert,
+                    onchange: () => change(id, model.wert),
+                  }),
+                  make(
+                    'span',
+                    { class: 'was' },
+                    make('b', {}, model.name, model.empfohlen && make('em', {}, tr('empfohlen'))),
+                    make('small', {}, describe(model)),
+                  ),
+                ),
+              ),
+            valueOf(id),
+          ),
+      };
+    },
+    stufen(id, options) {
+      const labelId = newId(),
+        lastStep = options.values.length - 1,
+        output = make('output', {}),
+        slider = make('input', {
+          type: 'range',
+          class: 'schieber',
+          min: '0',
+          max: String(lastStep),
+          step: '1',
+          'aria-labelledby': labelId,
+          oninput: () => showStep(+slider.value),
+          onchange: () => change(id, options.values[+slider.value]),
+        }),
+        showStep = step => {
+          slider.style.setProperty('--anteil', step / lastStep);
+          output.textContent = tr('g.' + options.values[step]);
+          slider.setAttribute('aria-valuetext', output.textContent);
+        };
+      return {
+        element: make(
+          'div',
+          { class: 'reihe' },
+          caption(id, labelId),
+          make('div', { class: 'zug stufen' }, output, slider),
+        ),
+        refresh: () => {
+          if (slider.matches(':active')) return;
+          const step = Math.max(0, options.values.indexOf(valueOf(id)));
+          slider.value = String(step);
+          showStep(step);
+        },
+      };
+    },
+    kosten(id) {
+      const money = (amount, unused) =>
+          `${amount % 1 && amount < 10 ? amount.toFixed(2) : amount} $`,
+        limits = [
+          ['kosten.je_tag', [1, 2, 5, 10, 20, 50], 'heute'],
+          ['kosten.je_monat', [10, 20, 40, 80, 150, 300], 'monat'],
+          ['kosten.je_auftrag', [0.25, 0.5, 1, 2, 5], null],
+        ].map(([limitId, steps, period]) => {
+          const labelId = newId(),
+            stepper = makeStepper(limitId, { steps, text: money }, labelId),
+            spentText = make('small', { id: labelId + 's' }),
+            bar = period && make('div', { class: 'balken', 'aria-hidden': 'true' }, make('i', {}));
+          return {
+            element: make(
+              'div',
+              { class: 'reihe' },
+              make(
+                'div',
+                { class: 'was' },
+                make('b', { id: labelId }, settingText(limitId)),
+                period && spentText,
+                bar,
+              ),
+              stepper.element,
+            ),
+            refresh: () => {
+              stepper.refresh();
+              if (!period) return;
+              const spent = +state.costs[period] || 0;
+              spentText.textContent = tr('kosten.von', { a: spent.toFixed(2) + ' $' });
+              bar.firstChild.style.width =
+                clamp(spent / (+valueOf(limitId) || 1), 0, 1) * 100 + '%';
+              bar.classList.toggle('voll', spent >= (+valueOf(limitId) || 1) * 0.9);
+            },
+          };
+        });
+      return {
+        element: make(
+          'div',
+          { class: 'block' },
+          make('h2', {}, settingText(id)),
+          make('p', { class: 'matt' }, settingText(id, '.s')),
+          make(
+            'div',
+            { class: 'karte' },
+            limits.map(row => row.element),
+          ),
+        ),
+        refresh: () => limits.forEach(row => row.refresh()),
+      };
+    },
+    // Requests it could not fulfil yet and wrote down: read-only, except for removing them
+    wuensche(id) {
+      const card = make('div', { class: 'karte' });
+      let shown = null;
+      return {
+        element: make(
+          'div',
+          { class: 'block' },
+          make('h2', {}, settingText(id)),
+          make('p', { class: 'matt' }, settingText(id, '.s')),
+          card,
+        ),
+        refresh: () => {
+          const snapshot = JSON.stringify(state.wishes) + app.language();
+          if (snapshot === shown) return;
+          shown = snapshot;
+          app.keepFocus(card, () =>
+            card.replaceChildren(
+              ...(state.wishes.length
+                ? state.wishes.map(wish =>
+                    make(
+                      'div',
+                      { class: 'reihe' },
+                      make(
+                        'div',
+                        { class: 'was' },
+                        make('b', {}, wish.text),
+                        wish.mal > 1 && make('small', {}, tr('wunsch.mal', { n: wish.mal })),
+                      ),
+                      makeRoundButton('weg', tr('wunsch.weg'), () =>
+                        send({ art: 'tu', was: 'wunsch_weg', text: wish.text }),
+                      ),
+                    ),
+                  )
+                : [
+                    make(
+                      'div',
+                      { class: 'reihe' },
+                      make('div', { class: 'was' }, make('small', {}, settingText(id, '.leer'))),
+                    ),
+                  ]),
+            ),
+          );
+        },
+      };
+    },
+    // The screens, laid out as they are arranged. "maus" means it follows the mouse.
+    schirm(id) {
+      const labelId = newId(),
+        plan = make('div', { class: 'schirme', role: 'radiogroup', 'aria-labelledby': labelId });
+      return {
+        element: make(
+          'div',
+          { class: 'block' },
+          make('h2', { id: labelId }, settingText(id)),
+          plan,
+        ),
+        refresh: () => {
+          const screens = state.screens,
+            current = String(valueOf(id) || 'maus'),
+            left = Math.min(...screens.map(screen => screen.x), 0),
+            top = Math.min(...screens.map(screen => screen.y), 0),
+            totalWidth = Math.max(...screens.map(screen => screen.x + screen.b), 1) - left,
+            totalHeight = Math.max(...screens.map(screen => screen.y + screen.h), 1) - top,
+            scale = Math.min(420 / totalWidth, 150 / totalHeight);
+          const radio = value =>
+              make('input', {
+                type: 'radio',
+                class: 'punkt',
+                name: labelId,
+                value,
+                onchange: () => change(id, value),
+              }),
+            nameOf = screen =>
+              screen.name ||
+              (app.hasText('schirm.' + screen.wert)
+                ? tr('schirm.' + screen.wert)
+                : tr('schirm.n', { n: screen.wert }));
+          updateChoice(
+            plan,
+            screens,
+            () => [
+              make(
+                'div',
+                { class: 'karte' },
+                make(
+                  'label',
+                  { class: 'reihe' },
+                  radio('maus'),
+                  make(
+                    'span',
+                    { class: 'was' },
+                    make('b', {}, settingText(id, '.maus')),
+                    make('small', {}, settingText(id, '.maus.s')),
+                  ),
+                ),
+              ),
+              screens.length > 1
+                ? make(
+                    'div',
+                    {
+                      class: 'plan',
+                      stil: {
+                        width: totalWidth * scale + 'px',
+                        'aspect-ratio': `${totalWidth}/${totalHeight}`,
+                      },
+                    },
+                    screens.map(screen =>
+                      make(
+                        'label',
+                        {
+                          class: 'monitor',
+                          stil: {
+                            left: ((screen.x - left) / totalWidth) * 100 + '%',
+                            top: ((screen.y - top) / totalHeight) * 100 + '%',
+                            width: `calc(${(screen.b / totalWidth) * 100}% - 6px)`,
+                            height: `calc(${(screen.h / totalHeight) * 100}% - 6px)`,
+                          },
+                        },
+                        radio(screen.wert),
+                        make('span', {}, nameOf(screen)),
+                      ),
+                    ),
+                  )
+                : '',
+            ],
+            current,
+          );
+          plan.classList.toggle('alle', current === 'maus');
+        },
+      };
+    },
+    // settings the app does not know: the core supplies name and description
+    extra(id, setting) {
+      const labelId = newId(),
+        heading = () =>
+          make(
+            'div',
+            { class: 'was' },
+            make('b', { id: labelId }, setting.name),
+            setting.satz && make('small', { id: labelId + 's' }, setting.satz),
+          );
+      if (Array.isArray(setting.werte)) {
+        const select = make(
+          'select',
+          {
+            class: 'feld',
+            'aria-labelledby': labelId,
+            onchange: () => change(id, setting.werte[select.selectedIndex].wert),
+          },
+          setting.werte.map(option => make('option', { value: String(option.wert) }, option.name)),
+        );
+        return {
+          element: make(
+            'div',
+            { class: 'reihe' },
+            heading(),
+            make('div', { class: 'auswahl' }, select, symbol('rechts')),
+          ),
+          refresh: () => {
+            select.value = String(valueOf(id));
+          },
+        };
+      }
+      const checkbox = make('input', {
+        type: 'checkbox',
+        role: 'switch',
+        class: 'schalter',
+        'aria-labelledby': labelId,
+        onchange: () => change(id, checkbox.checked),
+      });
+      return {
+        element: make('label', { class: 'reihe' }, heading(), checkbox),
+        refresh: () => {
+          checkbox.checked = !!valueOf(id);
+        },
+      };
+    },
+  };
+  function makeStepper(id, options, labelId) {
+    const number = make('output', { 'aria-labelledby': labelId }),
+      step = direction => {
+        const current = +valueOf(id) || 0,
+          target =
+            direction > 0
+              ? options.steps.find(step => step > current + 1e-9)
+              : options.steps.findLast(step => step < current - 1e-9);
+        if (target !== undefined) change(id, target);
+      },
+      lessButton = make(
+        'button',
+        {
+          type: 'button',
+          'aria-label': tr('weniger'),
+          'aria-describedby': labelId,
+          onclick: () => step(-1),
+        },
+        symbol('minus'),
+      ),
+      moreButton = make(
+        'button',
+        {
+          type: 'button',
+          'aria-label': tr('mehr'),
+          'aria-describedby': labelId,
+          onclick: () => step(1),
+        },
+        symbol('plus'),
+      );
+    return {
+      element: make('div', { class: 'steller' }, lessButton, number, moreButton),
+      refresh: () => {
+        if (valueOf(id) === undefined) {
+          number.textContent = '';
+          lessButton.disabled = moreButton.disabled = true;
+          return;
+        }
+        const value = +valueOf(id) || 0;
+        number.textContent = options.text(value);
+        lessButton.disabled = value <= options.steps[0];
+        moreButton.disabled = value >= options.steps.at(-1);
+      },
+    };
+  }
+  // three small board previews to choose from, also used by the first start
+  function boardPictures(onChoose) {
+    const labelId = newId(),
+      pictures = ['dunkel', 'hell', 'klassisch'].map(look => {
+        const template = document.createElement('template');
+        template.innerHTML =
+          '<svg viewBox="0 0 120 44" aria-hidden="true"><path class="achse" d="M4 42h112"/><path d="M4 40C40 38 70 26 96 4"/></svg>';
+        return make(
+          'label',
+          { class: 'bild ' + look },
+          make(
+            'span',
+            { class: 'grund' },
+            make('span', { class: 'kleintafel' }, tr('tafel'), template.content.firstChild),
+          ),
+          make(
+            'span',
+            { class: 'fuss' },
+            make('input', {
+              type: 'radio',
+              class: 'punkt',
+              name: labelId,
+              value: look,
+              onchange: () => onChoose(look),
+            }),
+            tr('e.buehne.aussehen.' + look),
+          ),
+        );
+      });
+    return {
+      element: make(
+        'div',
+        { class: 'bilder', role: 'radiogroup', 'aria-label': tr('e.buehne.aussehen') },
+        pictures,
+      ),
+      refresh: current =>
+        pictures.forEach(picture => {
+          const radio = picture.querySelector('input');
+          radio.checked = radio.value === current;
+        }),
+    };
+  }
 
-// -- Eine Rubrik zeichnen: einfache Zeilen stehen zusammen auf einer Karte, grosse Bausteine für sich ----------------------------
-// Was der Kern noch nicht gesagt hat, steht blass und ohne Wert da: Ein falsches "aus" wäre hier schlimmer als gar nichts
-let reihen = [], horcht = false;
-function zeile(id, art, o = {}) { const r = BAU[art](id, o); r.id = id; r.nur = o.nur; if (o.unter) r.e.classList.add('unter'); return r; }
-function stelle(ziel, liste) { let karte = null; for (const r of liste) { if (r.e.classList.contains('reihe')) { if (!karte) ziel.append(karte = h('div', { class: 'karte' })); karte.append(r.e); } else { karte = null; ziel.append(r.e); } } }
-function rubrik(id) {
-  const r = RUBRIKEN.find(x => x.id === id) || RUBRIKEN[0], extra = S.extra.filter(x => (x.rubrik || 'versuche') === r.id); reihen = [...r.reihen.map(([i, a, o]) => zeile(i, a, o)), ...extra.map(x => zeile(x.id, 'extra', x))];
-  if (r.id === 'addons') { const s = h('section', { class: 'rubrik breit', 'aria-label': T('r.addons') }); stelle(s, reihen); return s; }  // bringt Titel und Satz selbst mit
-  const s = h('section', { class: 'rubrik', 'aria-labelledby': 'rt' }, h('h1', { id: 'rt', tabindex: '-1' }, T('r.' + r.id)), h('p', { class: 'matt' }, T('r.' + r.id + '.s'))); stelle(s, reihen);
-  s.append(h('p', { class: 'sag' }, symbol('mik'), h('span', {}, T('sagen'), ': ', h('q', {}, T('r.' + r.id + '.sag'))))); return s;
-}
-function stand(was, ids) {
-  for (const r of reihen) { try { r.neu(was); } catch (e) { console.warn(r.id, String(e)); } const zu = S.gesperrt[r.id], weg = r.nur ? !r.nur(S.werte) : false; r.e.hidden = weg; const leer = !['kosten', 'wannfragt', 'wuensche', 'addons'].includes(r.id) && !(r.id in S.werte); r.e.classList.toggle('unbekannt', leer); r.e.classList.toggle('gesperrt', !!zu); warum(r, zu); if (zu || leer || r.zu) for (const f of r.e.querySelectorAll('input,button,select')) f.disabled = !!zu || leer; r.zu = !!zu || leer; }
-  horche();
-}
-function horche() { const an = !document.hidden && reihen.some(r => r.horcht && !r.e.hidden); if (an !== horcht) { horcht = an; sende({ art: 'tu', was: 'pegel', an }); } }  // das Mikrofon nur messen, solange man den Balken sieht: Auch das geschlossene Fenster zeigt ihn nicht
-document.addEventListener('visibilitychange', horche);
-function warum(r, zu) { const ort = r.e.querySelector('.was') || r.e, alt = r.e.querySelector('.warum'); if (alt?.textContent === (zu || '')) return; alt?.remove(); if (zu) ort.append(h('small', { class: 'warum' }, zu)); }  // warum etwas gesperrt ist, steht da und nicht nur unter der Maus
-const falte = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-function treffer(q) {  // alle Einstellungen, in deren Name oder Satz jedes Wort vorkommt
-  const w = falte(q).split(/\s+/).filter(Boolean), passt = t => w.every(x => falte(t).includes(x)), aus = [];
-  for (const r of RUBRIKEN) for (const [id, art, o] of r.reihen) if (art !== 'wannfragt' && (!o?.nur || o.nur(S.werte)) && passt([text(id), text(id, '.s'), T('r.' + r.id), ...(o?.werte || []).map(v => text(id, '.' + v)), art === 'addons' ? A.addonsSuche() : ''].join(' '))) aus.push([r, id]);
-  return aus;
-}
-A.ANSICHT.einstellungen = {
-  titel: 'seite.einstellungen', zurueck: 'start',
-  bau(w, wohin) {
-    this.offen = RUBRIKEN.some(r => r.id === wohin) ? wohin : null; const breit = A.breit(); if (!this.offen && breit) this.offen = 'name';
-    this.feld = h('input', { type: 'search', 'aria-label': T('suchen'), placeholder: T('suchen'), autocomplete: 'off', spellcheck: 'false', oninput: () => this.such() });
-    this.nav = h('nav', { 'aria-label': T('seite.einstellungen') }, h('div', { class: 'suche' }, symbol('lupe'), this.feld), RUBRIKEN.map(r => h('button', { type: 'button', 'data-r': r.id, onclick: () => this.geh(r.id) }, symbol(r.zeichen), h('span', {}, T('r.' + r.id)))), this.rx = h('button', { type: 'button', class: 'leise', onclick: () => A.zeige('reflexe') }, symbol('stern'), h('span', {}, T('seite.reflexe'))), h('button', { type: 'button', class: 'leise', onclick: () => A.zeige('protokoll') }, symbol('zeilen'), h('span', {}, T('seite.protokoll')))); this.rx.hidden = !S.reflexe.an;
-    this.inhalt = h('div', { class: 'inhalt' }); this.rahmen = h('div', { class: 'zwei' }, this.nav, this.inhalt); w.append(this.rahmen); if (this.offen) this.geh(this.offen, true); else this.rahmen.classList.add('nurliste');
-  },
-  geh(id, still) { A.brichAb(); this.offen = id; this.feld.value = ''; this.rahmen.classList.remove('sucht'); for (const b of this.nav.querySelectorAll('[data-r]')) b.toggleAttribute('aria-current', b.dataset.r === id); this.rahmen.classList.remove('nurliste'); this.inhalt.replaceChildren(rubrik(id)); this.inhalt.scrollTop = 0; stand('alles'); if (!still) { A.merke('einstellungen', id); if (!A.breit()) this.inhalt.querySelector('h1').focus(); } A.kopf(); },
-  such() {
-    const q = this.feld.value.trim(); if (!q) return this.geh(this.offen || 'name'); const t = treffer(q); A.brichAb(); this.rahmen.classList.add('sucht'); reihen = []; stand('alles'); this.rahmen.classList.remove('nurliste'); for (const b of this.nav.querySelectorAll('[data-r]')) b.removeAttribute('aria-current');
-    this.inhalt.replaceChildren(h('section', { class: 'rubrik' }, h('h1', {}, q), t.length ? h('div', { class: 'karte' }, t.map(([r, id]) => h('button', { type: 'button', class: 'reihe', onclick: () => { this.geh(r.id); const z = reihen.find(x => x.id === id)?.e; z?.scrollIntoView({ block: 'center' }); z?.classList.add('gefunden'); z?.querySelector('input,button,select')?.focus({ preventScroll: true }); } }, h('span', { class: 'was' }, h('b', {}, text(id)), h('small', {}, T('r.' + r.id))), symbol('rechts')))) : h('p', { class: 'matt' }, T('nichts'))));
-  },
-  hoch() { if (this.offen === 'addons' && !this.rahmen.classList.contains('sucht') && !this.rahmen.classList.contains('nurliste') && window.ADDONS.zurueck()) return true; if (this.rahmen.classList.contains('sucht')) { this.feld.value = ''; if (A.breit()) this.geh(this.offen || 'name'); else { this.rahmen.classList.remove('sucht'); this.rahmen.classList.add('nurliste'); this.inhalt.replaceChildren(); } this.feld.focus(); return true; } if (!A.breit() && !this.rahmen.classList.contains('nurliste')) { this.rahmen.classList.add('nurliste'); A.brichAb(); reihen = []; stand('alles'); this.nav.querySelector(`[data-r="${this.offen}"]`)?.focus(); return true; } return false; },  // im schmalen Fenster zuerst zurück zur Liste
-  neu(was, ids) { if (was === 'reflexe') { this.rx.hidden = !S.reflexe.an; return; } if (['wahl', 'extra'].includes(was) && !this.feld.value && !this.rahmen.classList.contains('nurliste')) { const y = this.inhalt.scrollTop; if (was === 'extra') { this.inhalt.replaceChildren(rubrik(this.offen)); this.inhalt.scrollTop = y; } } stand(was, ids); },
-  zu() { A.brichAb(); reihen = []; stand('alles'); },
-};
-Object.assign(A, { BAUSTEINE: BAU, bilder, RUBRIKEN });
+  // -- Drawing a section: plain rows share a card, larger controls stand alone. Values the core has
+  // not reported yet are greyed out: a wrong "off" would be worse than none.
+  let rows = [],
+    isMetering = false;
+  function makeRow(id, kind, options = {}) {
+    const row = CONTROLS[kind](id, options);
+    row.id = id;
+    row.onlyIf = options.onlyIf;
+    if (options.isSub) row.element.classList.add('unter');
+    return row;
+  }
+  function placeRows(parent, list) {
+    let card = null;
+    for (const row of list) {
+      if (row.element.classList.contains('reihe')) {
+        if (!card) parent.append((card = make('div', { class: 'karte' })));
+        card.append(row.element);
+      } else {
+        card = null;
+        parent.append(row.element);
+      }
+    }
+  }
+  function buildSection(id) {
+    const section = SECTIONS.find(entry => entry.id === id) || SECTIONS[0],
+      extra = state.extra.filter(entry => (entry.rubrik || 'versuche') === section.id);
+    rows = [
+      ...section.rows.map(([settingId, kind, options]) => makeRow(settingId, kind, options)),
+      ...extra.map(entry => makeRow(entry.id, 'extra', entry)),
+    ];
+    // comes with its own title and description
+    if (section.id === 'addons') {
+      const element = make('section', { class: 'rubrik breit', 'aria-label': tr('r.addons') });
+      placeRows(element, rows);
+      return element;
+    }
+    const element = make(
+      'section',
+      { class: 'rubrik', 'aria-labelledby': 'rt' },
+      make('h1', { id: 'rt', tabindex: '-1' }, tr('r.' + section.id)),
+      make('p', { class: 'matt' }, tr('r.' + section.id + '.s')),
+    );
+    placeRows(element, rows);
+    element.append(
+      make(
+        'p',
+        { class: 'sag' },
+        symbol('mik'),
+        make('span', {}, tr('sagen'), ': ', make('q', {}, tr('r.' + section.id + '.sag'))),
+      ),
+    );
+    return element;
+  }
+  function refreshRows(what, ids) {
+    for (const row of rows) {
+      try {
+        row.refresh(what);
+      } catch (error) {
+        console.warn(row.id, String(error));
+      }
+      const lockReason = state.locked[row.id],
+        isHidden = row.onlyIf ? !row.onlyIf(state.values) : false;
+      row.element.hidden = isHidden;
+      const isUnknown =
+        !['kosten', 'wannfragt', 'wuensche', 'addons', 'erstprobe', 'nochaus'].includes(row.id) &&
+        !(row.id in state.values);
+      row.element.classList.toggle('unbekannt', isUnknown);
+      row.element.classList.toggle('gesperrt', !!lockReason);
+      showLockReason(row, lockReason);
+      if (lockReason || isUnknown || row.isLocked)
+        for (const control of row.element.querySelectorAll('input,button,select'))
+          control.disabled = !!lockReason || isUnknown;
+      row.isLocked = !!lockReason || isUnknown;
+    }
+    updateLevelMeter();
+  }
+  // only measure the microphone while the level meter is visible, which it is not in a closed
+  // window
+  function updateLevelMeter() {
+    const isWanted = !document.hidden && rows.some(row => row.usesMic && !row.element.hidden);
+    if (isWanted !== isMetering) {
+      isMetering = isWanted;
+      send({ art: 'tu', was: 'pegel', an: isWanted });
+    }
+  }
+  document.addEventListener('visibilitychange', updateLevelMeter);
+  // show why something is locked in the row itself, not just as a tooltip
+  function showLockReason(row, reason) {
+    const place = row.element.querySelector('.was') || row.element,
+      shown = row.element.querySelector('.warum');
+    if (shown?.textContent === (reason || '')) return;
+    shown?.remove();
+    if (reason) place.append(make('small', { class: 'warum' }, reason));
+  }
+  const fold = text =>
+    text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  function findMatches(query) {
+    // all settings whose name or description contains every word
+    const words = fold(query).split(/\s+/).filter(Boolean),
+      matches = candidate => words.every(word => fold(candidate).includes(word)),
+      found = [];
+    for (const section of SECTIONS)
+      for (const [id, kind, options] of section.rows)
+        if (
+          !['wannfragt', 'nochaus'].includes(kind) &&
+          !(kind === 'addons' && valueOf('addons.an') === false) &&
+          (!options?.onlyIf || options.onlyIf(state.values)) &&
+          matches(
+            [
+              settingText(id),
+              settingText(id, '.s'),
+              tr('r.' + section.id),
+              ...(options?.values || []).map(value => settingText(id, '.' + value)),
+              kind === 'addons' ? app.addonSearchText() : '',
+            ].join(' '),
+          )
+        )
+          found.push([section, id]);
+    const experiments = SECTIONS.find(section => section.id === 'versuche');
+    for (const entry of app.experimentSearchTexts())
+      if (matches(entry.text + ' ' + tr('r.versuche')))
+        found.push([experiments, entry.id, entry.name]);
+    return found;
+  }
+  app.views.einstellungen = {
+    title: 'seite.einstellungen',
+    backTo: 'start',
+    build(container, target) {
+      this.openSection = SECTIONS.some(section => section.id === target) ? target : null;
+      const isWide = app.isWide();
+      if (!this.openSection && isWide) this.openSection = 'name';
+      this.input = make('input', {
+        type: 'search',
+        'aria-label': tr('suchen'),
+        placeholder: tr('suchen'),
+        autocomplete: 'off',
+        spellcheck: 'false',
+        oninput: () => this.runSearch(),
+      });
+      this.nav = make(
+        'nav',
+        { 'aria-label': tr('seite.einstellungen') },
+        make('div', { class: 'suche' }, symbol('lupe'), this.input),
+        SECTIONS.map(section =>
+          make(
+            'button',
+            { type: 'button', 'data-r': section.id, onclick: () => this.openPart(section.id) },
+            symbol(section.icon),
+            make('span', {}, tr('r.' + section.id)),
+          ),
+        ),
+        (this.reflexButton = make(
+          'button',
+          { type: 'button', class: 'leise', onclick: () => app.show('reflexe') },
+          symbol('stern'),
+          make('span', {}, tr('seite.reflexe')),
+        )),
+        make(
+          'button',
+          { type: 'button', class: 'leise', onclick: () => app.show('protokoll') },
+          symbol('zeilen'),
+          make('span', {}, tr('seite.protokoll')),
+        ),
+      );
+      this.reflexButton.hidden = !state.reflexes.an;
+      this.updateAddonEntry();
+      this.content = make('div', { class: 'inhalt' });
+      this.frame = make('div', { class: 'zwei' }, this.nav, this.content);
+      container.append(this.frame);
+      if (this.openSection) this.openPart(this.openSection, true);
+      else this.frame.classList.add('nurliste');
+    },
+    openPart(id, quietly) {
+      app.cancelWaiting();
+      this.openSection = id;
+      this.input.value = '';
+      this.frame.classList.remove('sucht');
+      for (const button of this.nav.querySelectorAll('[data-r]'))
+        button.toggleAttribute('aria-current', button.dataset.r === id);
+      this.frame.classList.remove('nurliste');
+      this.content.replaceChildren(buildSection(id));
+      this.content.scrollTop = 0;
+      refreshRows('alles');
+      if (!quietly) {
+        app.rememberPage('einstellungen', id);
+        if (!app.isWide()) this.content.querySelector('h1').focus();
+      }
+      app.updateHeader();
+    },
+    runSearch() {
+      const query = this.input.value.trim();
+      if (!query) return this.openPart(this.openSection || 'name');
+      const matches = findMatches(query);
+      app.cancelWaiting();
+      this.frame.classList.add('sucht');
+      rows = [];
+      refreshRows('alles');
+      this.frame.classList.remove('nurliste');
+      for (const button of this.nav.querySelectorAll('[data-r]'))
+        button.removeAttribute('aria-current');
+      this.content.replaceChildren(
+        make(
+          'section',
+          { class: 'rubrik' },
+          make('h1', {}, query),
+          matches.length
+            ? make(
+                'div',
+                { class: 'karte' },
+                matches.map(([section, id, title]) =>
+                  make(
+                    'button',
+                    {
+                      type: 'button',
+                      class: 'reihe',
+                      onclick: () => {
+                        this.openPart(section.id);
+                        const element =
+                          rows.find(row => row.id === id)?.e ||
+                          this.content.querySelector(`[data-x="${id}"]`);
+                        element?.scrollIntoView({ block: 'center' });
+                        element?.classList.add('gefunden');
+                        element
+                          ?.querySelector('input,button,select')
+                          ?.focus({ preventScroll: true });
+                      },
+                    },
+                    make(
+                      'span',
+                      { class: 'was' },
+                      make('b', {}, title || settingText(id)),
+                      make('small', {}, tr('r.' + section.id)),
+                    ),
+                    symbol('rechts'),
+                  ),
+                ),
+              )
+            : make('p', { class: 'matt' }, tr('nichts')),
+        ),
+      );
+    },
+    // when add-ons are off entirely, they are only listed under "Experiments"
+    updateAddonEntry() {
+      this.nav.querySelector('[data-r=addons]').hidden = valueOf('addons.an') === false;
+    },
+    // in a narrow window, go back to the list first
+    goUp() {
+      if (
+        this.openSection === 'addons' &&
+        !this.frame.classList.contains('sucht') &&
+        !this.frame.classList.contains('nurliste') &&
+        window.ADDONS.goBack()
+      )
+        return true;
+      if (this.frame.classList.contains('sucht')) {
+        this.input.value = '';
+        if (app.isWide()) this.openPart(this.openSection || 'name');
+        else {
+          this.frame.classList.remove('sucht');
+          this.frame.classList.add('nurliste');
+          this.content.replaceChildren();
+        }
+        this.input.focus();
+        return true;
+      }
+      if (!app.isWide() && !this.frame.classList.contains('nurliste')) {
+        this.frame.classList.add('nurliste');
+        app.cancelWaiting();
+        rows = [];
+        refreshRows('alles');
+        this.nav.querySelector(`[data-r="${this.openSection}"]`)?.focus();
+        return true;
+      }
+      return false;
+    },
+    refresh(what, ids) {
+      if (what === 'einstellungen') this.updateAddonEntry();
+      if (what === 'reflexe') {
+        this.reflexButton.hidden = !state.reflexes.an;
+        return;
+      }
+      if (
+        ['wahl', 'extra'].includes(what) &&
+        !this.input.value &&
+        !this.frame.classList.contains('nurliste')
+      ) {
+        const scroll = this.content.scrollTop;
+        if (what === 'extra') {
+          this.content.replaceChildren(buildSection(this.openSection));
+          this.content.scrollTop = scroll;
+        }
+      }
+      refreshRows(what, ids);
+    },
+    close() {
+      app.cancelWaiting();
+      rows = [];
+      refreshRows('alles');
+    },
+  };
+  Object.assign(app, { controls: CONTROLS, boardPictures, SECTIONS });
 })();

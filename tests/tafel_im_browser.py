@@ -4,9 +4,9 @@ import json
 import time
 
 import attrappen as at
-from dirigent import bedienung, buehne, konfig
-from dirigent.protokoll import Protokoll
-from dirigent.werkzeuge import Werkzeuge
+from dirigent import controls, stage, configuration
+from dirigent.event_log import EventLog
+from dirigent.toolbox import Toolbox
 
 GRUND = {"dunkel": "linear-gradient(155deg,#8fa3ad,#5d6f79)", "hell": "linear-gradient(155deg,#edf1f3,#cfd8de)"}
 # Alles, was auf der Tafel geschrieben steht, mit seinem Rechteck; dazu, was über den Rand der Tafel ragt oder sich überdeckt
@@ -29,21 +29,21 @@ class TafelImBrowser:
         """ohne_grafik: Die Figur nimmt keine Grafikkarte. Ein 3D-Modell zeichnet dann als Standbild; es braucht False."""
         self.b, self.h, self.dpr = breite, hoehe, dpr
         self.pg = browser.new_page(viewport={"width": round(breite / dpr), "height": round(hoehe / dpr)}, device_scale_factor=dpr, reduced_motion="reduce" if ruhig else "no-preference")
-        self.fehler, self.post, self.offen, self.antworten = [], [], [], []
+        self.fehler, self.post, self.open, self.antworten = [], [], [], []
         self.pg.on("pageerror", lambda e: self.fehler.append(str(e)))
         self.pg.on("console", self._konsole)
-        html = buehne.seite().replace("<body>", f'<body style="background:{GRUND[ton]}">')
+        html = stage.page().replace("<body>", f'<body style="background:{GRUND[ton]}">')
         if ohne_grafik:
             html = html.replace('<script type="module">', "<script>HTMLCanvasElement.prototype.getContext = (alt => function (art, ...a) { return art === 'webgl2' ? null : alt.call(this, art, ...a); })(HTMLCanvasElement.prototype.getContext);</script><script type=\"module\">", 1)
         self.pg.set_content(html)
         self.bis("window.bereit === true")
         for d in ({"art": "tafel", "ton": ton}, {"art": "schirm", "links": 0, "oben": 0, "breite": breite, "hoehe": hoehe}, {"art": "zustand", "zustand": "idle"}):
-            self.sende(d)
-        self.w = Werkzeuge(at.Haende(), at.Augen(schirme=((0, 0, breite, hoehe),)), self, at.Mund(), at.Freigabe(), konfig.lies().regeln, Protokoll(None), at.stoppknopf())
-        self.w.teilt_ein = teilt
-        self.w.neues_bild()
+            self.send(d)
+        self.w = Toolbox(at.Haende(), at.Augen(schirme=((0, 0, breite, hoehe),)), self, at.Mund(), at.Freigabe(), configuration.read().rules, EventLog(None), at.stoppknopf())
+        self.w.options.arranges_board = teilt
+        self.w.new_image()
 
-    def sende(self, d):
+    def send(self, d):
         self.post.append(d)
         self.pg.evaluate("d => window.befehl(d)", json.loads(json.dumps(d)))
 
@@ -54,19 +54,19 @@ class TafelImBrowser:
             self.da = max(self.da, json.loads(n.text[8:])["nr"])
         elif n.text.startswith("ANTWORT:"):
             self.antworten.append(json.loads(n.text[8:]))
-        elif n.text.startswith(bedienung.EINTEILUNG):
-            self.offen.append(("einteilung", bedienung.lies_einteilung(n.text[len(bedienung.EINTEILUNG):])))
-        elif n.text.startswith(bedienung.TAFEL):
-            self.offen.append(("gelegt", bedienung.lies_gelegt(n.text[len(bedienung.TAFEL):], 0, 0)))
+        elif n.text.startswith(controls.ARRANGEMENT):
+            self.open.append(("einteilung", controls.read_arrangement(n.text[len(controls.ARRANGEMENT):])))
+        elif n.text.startswith(controls.BOARD):
+            self.open.append(("gelegt", controls.read_placed(n.text[len(controls.BOARD):], 0, 0)))
 
     def erledige(self):
         """Was die Seite wollte (im Betrieb ein eigener Faden)."""
-        while self.offen:
-            was, k = self.offen.pop(0)
+        while self.open:
+            was, k = self.open.pop(0)
             if was == "einteilung":
-                self.w.tafel_einteilung(k["id"])
+                self.w.send_arrangement(k["id"])
             else:
-                self.w.tafel_gelegt(k["id"], k["kasten"], *([k["plan"]] if "plan" in k else []))
+                self.w.board_was_dragged(k["id"], k["kasten"], *([k["plan"]] if "plan" in k else []))
 
     def warte(self, ms):
         self.pg.wait_for_timeout(ms)
@@ -96,28 +96,28 @@ class TafelImBrowser:
         return text
 
     def tafel(self):
-        return next(f for f in reversed(self.w._stehen_da()) if f["form"] == "tafel")
+        return next(f for f in reversed(self.w._standing_on_screen()) if f["form"] == "tafel")
 
     # -- Die Hand an der Ecke --
-    def maus(self, x, y): self.sende({"art": "maus", "x": x * self.dpr, "y": y * self.dpr})
-    def finger(self, wie): self.sende({"art": "finger", "wie": wie, "tue": {"was": "zieh"}})
+    def mouse(self, x, y): self.send({"art": "maus", "x": x * self.dpr, "y": y * self.dpr})
+    def finger(self, wie): self.send({"art": "finger", "wie": wie, "tue": {"was": "zieh"}})
 
     def fass(self, ecke="so"):
         l, o, r, u = self.sieh()["brett"]
         x, y = (r if "o" in ecke else l) - 4 * (1 if "o" in ecke else -1), (u if "s" in ecke else o) - 4 * (1 if "s" in ecke else -1)
-        self.maus(x, y)
+        self.mouse(x, y)
         self.warte(60)  # die Seite fragt, wie sich die Tafel ordnet
         self.warte(20)
         self.finger("unten")
-        self.ort = (x, y)
+        self.place = (x, y)
         return x, y
 
     def zieh(self, dx, dy, schritte=10, pause=16):
-        x, y = self.ort
+        x, y = self.place
         for i in range(1, schritte + 1):
-            self.maus(x + dx * i / schritte, y + dy * i / schritte)
+            self.mouse(x + dx * i / schritte, y + dy * i / schritte)
             self.warte(pause)
-        self.ort = (x + dx, y + dy)
+        self.place = (x + dx, y + dy)
 
     def lass(self):
         self.finger("los")

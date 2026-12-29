@@ -8,17 +8,18 @@ import subprocess
 
 import pytest
 
-from dirigent import konfig
-from dirigent.appfenster import masse
+from dirigent import configuration
+from page_source import flat
+from dirigent.app_window import window_size
 
-APP = konfig.WURZEL / "dirigent" / "web" / "app"
+APP = configuration.ROOT / "dirigent" / "web" / "app"
 DATEI = {p.name: p.read_text(encoding="utf-8") for p in APP.iterdir() if p.suffix in (".html", ".css", ".js")}
-SKRIPTE = {n: t for n, t in DATEI.items() if n.endswith(".js")}
+SKRIPTE = {n: flat(t) for n, t in DATEI.items() if n.endswith(".js")}
 node = pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
 
 
 def texte() -> dict:
-    aus = subprocess.run(["node", "-e", "globalThis.window=globalThis;require(process.argv[1]);console.log(JSON.stringify(APP.TEXTE))", str(APP / "texte.js")], capture_output=True, text=True, encoding="utf-8", check=True)
+    aus = subprocess.run(["node", "-e", "globalThis.window=globalThis;require(process.argv[1]);console.log(JSON.stringify(APP.TEXTS))", str(APP / "texte.js")], capture_output=True, text=True, encoding="utf-8", check=True)
     return json.loads(aus.stdout)
 
 
@@ -38,11 +39,11 @@ def test_jeder_text_steht_in_beiden_sprachen_mit_denselben_luecken():
 def test_jeder_benutzte_text_ist_da_und_keiner_nennt_den_nutzer_falsch():
     t = texte()["de"]
     alle = "\n".join(v for n, v in SKRIPTE.items() if n not in ("texte.js", "beispiel.js", "addons.js"))  # addons.js kommt aus dem Entwurf und bringt seine Texte mit
-    de, en = (dict.fromkeys(re.findall(r"(?:^|[,{]) ?'?([\w.]+)'?: '", teil, re.M)) for teil in SKRIPTE["addons.js"].split("const TEXTE = {")[1].split("\n};")[0].split("\n  en: {"))
-    assert de.keys() == en.keys() and len(de) > 20 and set(re.findall(r"\bT\('([\w.]+)'", SKRIPTE["addons.js"])) <= de.keys()
-    for k in re.findall(r"\b[TW]\('([\w.]+)'", alle):
+    de, en = (dict.fromkeys(re.findall(r"(?:^|[,{]) ?'?([\w.]+)'?: '", teil, re.M)) for teil in SKRIPTE["addons.js"].split("const TEXTS = {")[1].split("};")[0].split("}, en: {"))
+    assert de.keys() == en.keys() and len(de) > 20 and set(re.findall(r"\btr\('([\w.]+)'", SKRIPTE["addons.js"])) <= de.keys()
+    for k in re.findall(r"\btr\('([\w.]+)'", alle):
         assert k in t or k.endswith(".") and any(x.startswith(k) for x in t), k  # 'zeit.' + n: der Rest kommt erst beim Laufen dazu
-    for k in re.findall(r"\['([\w.]+)', '(?:schalter|segment|wahl|text|rufname|schieber|zahl|taste|mikrofon|woerter|stimme|aussehen|modell|stufen|kosten|schirm)'", DATEI["einstellungen.js"].split("const text")[0]):  # jede Einstellung hat einen Namen
+    for k in re.findall(r"\['([\w.]+)', '(?:schalter|segment|wahl|text|rufname|schieber|zahl|taste|mikrofon|woerter|stimme|aussehen|modell|stufen|kosten|schirm)'", SKRIPTE["einstellungen.js"].split("const settingText")[0]):  # jede Einstellung hat einen Namen
         assert "e." + k in t, k
     for k, v in t.items():  # hat ein Satz eine Du-Fassung, steht in ihr kein Sie mehr
         if isinstance(v, list):
@@ -55,7 +56,7 @@ def test_nichts_geht_ins_netz_und_nichts_kommt_als_markup_herein():
         assert "fetch(" not in t and "XMLHttpRequest" not in t and "WebSocket" not in t and "eval(" not in t, n
     for n, t in SKRIPTE.items():  # innerHTML nur für die eigenen Zeichnungen: Sie stehen in einer Vorlage und enthalten nichts von aussen
         for z in re.findall(r"(\S+)\.innerHTML", t):
-            assert z.endswith("t"), (n, z)
+            assert z in ("t", "template"), (n, z)
     for n in ("app.html",):
         assert "default-src 'none'" in DATEI[n] and "'unsafe-inline'" not in DATEI[n].split("style-src")[0], n
 
@@ -63,11 +64,11 @@ def test_nichts_geht_ins_netz_und_nichts_kommt_als_markup_herein():
 @node
 def test_was_man_nachsprechen_kann_versteht_er():
     """Unter jeder Rubrik steht ein Satz dazu. Er heisst wie der Schalter: "Zahlwörter-Sperre an" unter "Kassen und Rechnungen sperren" suchte man vergebens."""
-    from dirigent.weiche import verstehe
+    from dirigent.understanding import understand
     for sprache, t in texte().items():
         saetze = {k: w if isinstance(w, str) else w[0] for k, w in t.items() if re.fullmatch(r"r\.\w+\.sag", k) and k != "r.addons.sag"}  # Add-ons startet Claude, in jedem Wortlaut
-        assert len(saetze) >= 8 and not [s for s in saetze.values() if verstehe(s, weckwoerter=["morph"]).art == "frei"], sprache
-        assert verstehe(saetze["r.darf.sag"]).teile == verstehe(saetze["r.versuche.sag"]).teile == ("an",)
+        assert len(saetze) >= 8 and not [s for s in saetze.values() if understand(s, wake_words=["morph"]).kind == "frei"], sprache
+        assert understand(saetze["r.darf.sag"]).parts == understand(saetze["r.versuche.sag"]).parts == ("an",)
 
 
 def test_kein_fester_name():
@@ -78,9 +79,9 @@ def test_kein_fester_name():
 @node
 def test_die_umrisse_sind_dieselben_wie_auf_der_buehne():
     """formen.js ist eine Kopie, weil der Browser ein Modul nicht von der Festplatte lädt. Ändert sich die Quelle, fällt es hier auf."""
-    app = json.loads(subprocess.run(["node", "-e", "let k;globalThis.HTMLElement=class{};globalThis.customElements={get:()=>k,define:(n,c)=>{k=c}};require(process.argv[1]);console.log(JSON.stringify(k.umriss))", str(APP / "formen.js")], capture_output=True, text=True, check=True).stdout)
-    quelle = (konfig.WURZEL / "dirigent" / "web" / "dirigent-blob.js").as_uri()
-    skript = f"let k;globalThis.HTMLElement=class{{}};globalThis.customElements={{get:()=>k,define:(n,c)=>{{k=c}}}};globalThis.matchMedia=()=>({{matches:false,addEventListener(){{}}}});const t=(await import('node:fs')).readFileSync(new URL({json.dumps(quelle)}),'utf8');const m=await import('data:text/javascript;base64,'+Buffer.from(t).toString('base64'));console.log(JSON.stringify((m.DirigentBlob||k).umriss))"
+    app = json.loads(subprocess.run(["node", "-e", "let k;globalThis.HTMLElement=class{};globalThis.customElements={get:()=>k,define:(n,c)=>{k=c}};require(process.argv[1]);console.log(JSON.stringify(k.outlines))", str(APP / "formen.js")], capture_output=True, text=True, check=True).stdout)
+    quelle = (configuration.ROOT / "dirigent" / "web" / "dirigent-blob.js").as_uri()
+    skript = f"let k;globalThis.HTMLElement=class{{}};globalThis.customElements={{get:()=>k,define:(n,c)=>{{k=c}}}};globalThis.matchMedia=()=>({{matches:false,addEventListener(){{}}}});const t=(await import('node:fs')).readFileSync(new URL({json.dumps(quelle)}),'utf8');const m=await import('data:text/javascript;base64,'+Buffer.from(t).toString('base64'));console.log(JSON.stringify((m.DirigentBlob||k).outlines))"
     lauf = subprocess.run(["node", "--input-type=module", "-e", skript], capture_output=True, text=True)
     if lauf.returncode:
         pytest.skip("dirigent-blob.js läuft hier nicht ohne Browser: " + lauf.stderr[-200:])
@@ -129,7 +130,7 @@ def test_ohne_kern_behauptet_die_app_nichts(browser):
     pg.evaluate("nachricht({art:'ansicht',seite:'einstellungen',rubrik:'darf'})")
     assert pg.evaluate("[...document.querySelectorAll('.reihe input,.reihe button')].every(e=>e.disabled&&getComputedStyle(e).visibility==='hidden')")
     pg.evaluate("nachricht({art:'einstellungen',werte:{'freigabe.countdown_s':3,'freigabe.ja_ohne_taste':false}})")
-    assert pg.inner_text(".steller output") == "3 s" and pg.evaluate("[...document.querySelectorAll('.unbekannt')].length") == 4 and not pg.fehler
+    assert pg.inner_text(".steller output") == "3 s" and pg.evaluate("[...document.querySelectorAll('.unbekannt')].length") == 7 and not pg.fehler
 
 
 @pytest.mark.parametrize("sprache, knopf", [("de", "einstellungen.toml öffnen"), ("en", "Open einstellungen.toml")])
@@ -160,7 +161,7 @@ def test_die_app_laeuft_auch_wo_die_adresse_gesperrt_ist(browser):
     pg.goto((APP / "app.html").as_uri() + "#beispiel/start")
     pg.wait_for_timeout(500)
     assert pg.inner_text("h1") == "Ich höre zu" and 'APP:{"art":"bereit"}' in raus
-    pg.evaluate("APP.zeige('einstellungen','stimme')")
+    pg.evaluate("APP.show('einstellungen','stimme')")
     pg.click("[data-r=darf]")
     assert pg.inner_text(".inhalt h1") == "Wie viel er selbst darf" and not fehler
 
@@ -204,6 +205,34 @@ def test_karten_nur_bei_wichtigem_ist_ein_klick_und_sagt_was_es_heisst(browser):
     assert davor != danach and "niemand anderen betrifft" in danach and "weder diktiert" in danach and "die sicher von Ihnen kommen" in pg.inner_text(".inhalt") and not pg.fehler
 
 
+def test_was_noch_aus_ist_steht_auf_einer_seite_und_laesst_sich_dort_einschalten_und_ausprobieren(browser):
+    pg = seite(browser, "einstellungen/versuche", "schlank=1")
+    gesetzt = lambda: [(d["id"], d["wert"]) for d in pg.raus if d["art"] == "setze"]  # noqa: E731
+    auftraege = lambda: [d["text"] for d in pg.raus if d.get("was") == "auftrag"]  # noqa: E731
+    from dirigent import experiments
+    assert pg.locator(".xkarte").count() == len(experiments.EXPERIMENTS) and not pg.is_visible("[data-r=addons]")  # Add-ons stehen nur hier, solange sie aus sind
+    assert pg.evaluate("[...document.querySelectorAll('.xkarte')].every(k=>k.querySelector('svg')&&k.querySelectorAll('.xtat button').length===2&&k.querySelector('.xsatz').textContent&&k.querySelector('.xwie').textContent)")
+    karte, k = lambda i: pg.locator(f".xkarte[data-x='{i}']"), "text=Ausprobieren"  # noqa: E731
+    karte("lernen.papier").locator("button").first.click()
+    pg.wait_for_timeout(100)
+    assert gesetzt() == [("lernen.papier", True)] and karte("lernen.papier").locator("button").first.inner_text() == "Ausschalten" and not auftraege()  # sie bleibt stehen, bis man wiederkommt
+    pg.evaluate("nachricht({art:'einstellungen',gesperrt:{'versuche.frueh':'Dafür braucht es eine Grafikkarte von NVIDIA.'}})")
+    assert karte("versuche.frueh").locator("button").first.is_disabled() and "Grafikkarte von NVIDIA" in karte("versuche.frueh").inner_text()
+    karte("ohr.hoert").locator(k).click()  # das merkt man nur beim Reden: Er sagt, wie
+    pg.wait_for_timeout(100)
+    assert gesetzt()[-1] == ("ohr.hoert", "frei") and "Reden Sie ganz normal weiter" in karte("ohr.hoert").inner_text() and not auftraege()
+    karte("versuche.anrufe").locator(k).click()  # wen, weiss nur er: Der Satz steht im Feld, und nichts geschieht
+    assert gesetzt()[-1] == ("versuche.anrufe", True) and pg.input_value(".pille input") == "Ruf Alex auf Discord an" and not auftraege()
+    pg.evaluate("APP.show('einstellungen','versuche')")
+    assert not karte("lernen.papier").count() and pg.is_checked(".reihe[data-x='lernen.papier'] input") and not karte("ohr.hoert").count()  # an ist es: eine Zeile mit Schalter; frei zuhören steht unter "Zuhören"
+    karte("schwarm.an").locator(k).click()
+    assert gesetzt()[-1] == ("schwarm.an", True) and auftraege() == ["Schwarm: Vergleich die Preise von drei Monitoren mit 27 Zoll"] and pg.evaluate("document.documentElement.dataset.seite") == "start"
+    pg.evaluate("APP.show('einstellungen','versuche')")
+    pg.fill(".suche input", "zylinder")
+    pg.click(".rubrik .reihe")
+    assert "gefunden" in karte("lernen.nachlesen").get_attribute("class") and not pg.fehler
+
+
 def test_das_mikrofon_wird_nur_gemessen_solange_man_den_balken_sieht(browser):
     pg = seite(browser, "einstellungen/zuhoeren")
     pg.click("[data-r=stimme]")
@@ -237,7 +266,7 @@ def test_nichts_ist_abgeschnitten(browser, frage):
     for breite in (940, 460):
         pg = seite(browser, "einstellungen/name", frage, breite)
         for r in ("name", "stimme", "zuhoeren", "aussehen", "darf", "denken", "schirme", "versuche"):
-            pg.evaluate("r=>APP.zeige('einstellungen',r)", r)
+            pg.evaluate("r=>APP.show('einstellungen',r)", r)
             assert pg.evaluate(zu_breit) == [], (frage, breite, r)
         for s in ("hallo", "name", "anrede", "stimme", "aussehen", "denken", "auftrag", "anhalten", "nie"):
             pg.evaluate("s=>nachricht({art:'einrichten',schritt:s,schritte:['hallo','name','anrede','stimme','aussehen','denken','auftrag','anhalten','nie']})", s)
@@ -284,12 +313,12 @@ def test_der_erste_start_von_vorn_bis_hinten(browser):
     kommt("Das tue ich nie"), weiter()
     bis(pg, "document.documentElement.dataset.seite==='start'")
     klicks = [d for d in pg.raus if d.get("was") == "einrichten"]
-    assert {frozenset(d) for d in klicks} == {frozenset(("art", "was", "tat", "wert", "feld", "gang"))}  # die App prüft jedes Feld (appfenster.py)
+    assert {frozenset(d) for d in klicks} == {frozenset(("art", "was", "tat", "wert", "feld", "gang"))}  # die App prüft jedes Feld (app_window.py)
     assert not [d for d in pg.raus if d["art"] in ("setze", "schritt")] and not pg.fehler  # alles geht durch das Gespräch
 
 
 def wert(pg, id_):
-    return pg.evaluate("i=>APP.S.werte[i]", id_)
+    return pg.evaluate("i=>APP.state.values[i]", id_)
 
 
 def test_erst_die_letzte_antwort_des_kerns_gilt(browser):
@@ -297,12 +326,12 @@ def test_erst_die_letzte_antwort_des_kerns_gilt(browser):
     pg = seite(browser, None)
     n = lambda d: pg.evaluate("d=>nachricht(d)", d)  # noqa: E731
     n({"art": "einstellungen", "werte": {"freigabe.countdown_s": 3, "freigabe.ja_ohne_taste": True, "pfoertner.zahlwoerter": True}})
-    pg.evaluate("APP.setze('freigabe.countdown_s',5);APP.setze('freigabe.countdown_s',10)")
+    pg.evaluate("APP.change('freigabe.countdown_s',5);APP.change('freigabe.countdown_s',10)")
     n({"art": "abgelehnt", "id": "freigabe.countdown_s", "grund": "x"})
     assert wert(pg, "freigabe.countdown_s") == 10
     n({"art": "abgelehnt", "id": "freigabe.countdown_s", "grund": "x"})
     assert wert(pg, "freigabe.countdown_s") == 3
-    pg.evaluate("APP.setze('freigabe.ja_ohne_taste',false);APP.setze('pfoertner.zahlwoerter',false)")
+    pg.evaluate("APP.change('freigabe.ja_ohne_taste',false);APP.change('pfoertner.zahlwoerter',false)")
     n({"art": "abgelehnt", "id": "freigabe.ja_ohne_taste", "grund": "x"})
     assert wert(pg, "freigabe.ja_ohne_taste") is True and wert(pg, "pfoertner.zahlwoerter") is False
 
@@ -326,15 +355,15 @@ def test_eine_nachricht_verschluckt_keinen_klick_und_keinen_satz(browser):
 
 
 def test_jedes_modell_hat_seinen_eigenen_satz_und_keiner_verspricht_einen_preis_den_er_nicht_kennt(browser):
-    from dirigent import kosten
-    from dirigent.fuerapp import FuerApp
+    from dirigent import costs
+    from dirigent.app_feed import AppFeed
     pg = seite(browser, "einstellungen/denken")
-    modelle = FuerApp._modelle()
+    modelle = AppFeed._models()
     pg.evaluate("w => nachricht({art: 'einstellungen', wahl: {'gehirn.modell': w}})", modelle)
     saetze = {m["wert"]: pg.locator(f"label:has(input[value='{m['wert']}']) small").inner_text() for m in modelle}
     assert len(set(saetze.values())) == len(modelle) and all(saetze.values())
     for m, satz in saetze.items():
-        assert ("Preis noch fehlt" in satz) == (m not in kosten.PREISE), (m, satz)
+        assert ("Preis noch fehlt" in satz) == (m not in costs.PRICES), (m, satz)
     pg.close()
 
 
@@ -363,7 +392,7 @@ LAGEN = ({"zustand": "ruht", "mikrofon": "name"}, {"zustand": "denkt", "tut": "�
 @pytest.mark.parametrize("schrift, platz", [(1, (1920, 1040)), (1, (1092, 574)), (1.3, (1092, 574)), (1.3, None)], ids=["gewöhnlich", "kleiner Laptop", "kleiner Laptop, sehr gross", "so klein wie möglich gezogen"])
 def test_auf_der_startseite_steht_alles_still_und_nichts_liegt_aufeinander(browser, schrift, platz):
     """1092 x 574 bleibt von 1366 x 768 bei 125 Prozent. Wie lang der Satz auch ist: Figur und Feld bleiben, wo sie sind, und die Zeile mit dem Letzten liegt darunter."""
-    b, h = masse("start", schrift, platz) if platz else masse("mindestens", schrift, (1920, 1040))
+    b, h = window_size("start", schrift, platz) if platz else window_size("mindestens", schrift, (1920, 1040))
     pg = seite(browser, "start", f"schrift={schrift}&leiste=system", b, h)
     orte = set()
     for lage in LAGEN:
@@ -381,10 +410,10 @@ def test_auf_der_startseite_steht_alles_still_und_nichts_liegt_aufeinander(brows
 
 def test_auch_in_der_app_ist_er_die_gewaehlte_figur(browser):
     """Auf der Startseite, im ersten Start und wenn man sie umstellt, während sie zu sehen ist (gesprochen oder an der Bühne)."""
-    wer = "(() => { const l = [...document.querySelectorAll('.figur > *')]; return l.map(e => [e.localName, e.toene || '', Math.abs(e.offsetWidth - parseFloat(getComputedStyle(e.parentNode).width)) < 1]); })()"
+    wer = "(() => { const l = [...document.querySelectorAll('.figur > *')]; return l.map(e => [e.localName, e.palette || '', Math.abs(e.offsetWidth - parseFloat(getComputedStyle(e.parentNode).width)) < 1]); })()"
     for ort, frage, soll in (("start", "", ["dirigent-morph", "", True]), ("start", "figur=aurora", ["dirigent-aurora", "aurora", True]), ("start", "figur=aurora&ton=hell", ["dirigent-aurora", "perle", True]), ("einrichten", "figur=aurora", ["dirigent-aurora", "aurora", True])):
         pg = seite(browser, ort, frage)
-        if not pg.evaluate("document.createElement('dirigent-aurora').geht"):
+        if not pg.evaluate("document.createElement('dirigent-aurora').works"):
             pytest.skip("kein WebGL 2")
         assert pg.evaluate(wer) == [soll], (ort, frage)
         pg.evaluate("nachricht({art:'einstellungen',werte:{'buehne.skin':'aurora','aurora.look':'perle'}})")
@@ -449,9 +478,9 @@ def test_kaputte_nachrichten_halten_die_seite_nicht_an(browser):
               {"art": "protokoll", "zeilen": [None]}, {"art": "lage"}, {"art": "lage", "zustand": "gibtsnicht"}, {"art": "kosten"}, {"art": "einrichten", "schritte": []}, {"art": "einrichten", "schritte": ["x"]}, {"art": "ansicht", "seite": "x"}, {"art": "gehoert"}):
         pg.evaluate("d=>nachricht(d)", d)
     for r in ("stimme", "zuhoeren", "schirme"):
-        pg.evaluate("r=>APP.zeige('einstellungen',r)", r)
+        pg.evaluate("r=>APP.show('einstellungen',r)", r)
         assert pg.inner_text(".inhalt h1")
-    pg.evaluate("APP.zeige('start')")
+    pg.evaluate("APP.show('start')")
     assert pg.inner_text("h1") == "Einen Moment" and not pg.fehler  # was er nicht kennt, behauptet er nicht
 
 

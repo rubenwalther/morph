@@ -6,86 +6,87 @@ from types import SimpleNamespace as N
 
 import numpy as np
 
-from dirigent.konfig import WURZEL, lies_regeln
-from dirigent.pfoertner import Lage
-from dirigent.reflexe import Fenster
+from dirigent.configuration import ROOT, read_rules
+from dirigent.gatekeeper import Target
+from dirigent.reflexes import Window
+from program_parts import tool_groups
 
-REGELN = lies_regeln(WURZEL / "regeln.toml")
+REGELN = read_rules(ROOT / "regeln.toml")
 
 
 class Welt:
-    """Wie reflexe.Boden, ohne Windows und ohne Fäden."""
-    faeden = False
+    """Wie reflexes.Ground, ohne Windows und ohne Fäden."""
+    threads = False
     prozess_, titel_ = "chrome.exe", "Seite - Google Chrome"
 
     def __init__(self, links=100, oben=50, breite=1000, hoehe=700):
-        self.regeln, self.f, self._davor = REGELN, [links, oben, breite, hoehe], 0.0
-        self.vorn_, self.maus_weg, self.esc_, self.redet = 7, False, False, False
-        self.unten, self.getan, self.fokus_, self.schwarz = set(), [], Lage(self.prozess_, self.titel_, "", "document"), []
+        self.rules, self.f, self._davor = REGELN, [links, oben, breite, hoehe], 0.0
+        self.vorn_, self.maus_weg, self.esc_, self.talking = 7, False, False, False
+        self.held_keys, self.done, self.fokus_, self.schwarz = set(), [], Target(self.prozess_, self.titel_, "", "document"), []
         self.fragen = 0
         self.beim = lambda jetzt: None  # was von aussen geschieht, während er läuft
 
     # -- Uhr --
-    def uhr(self): return time.perf_counter() + self._davor
-    def schlafe(self, s):
+    def clock(self): return time.perf_counter() + self._davor
+    def sleep(self, s):
         self._davor += max(s, 0.0)
         self.weiter()
-        self.beim(self.uhr())
+        self.beim(self.clock())
     def weiter(self): pass
 
     # -- Fenster --
-    def vorn(self): return self.vorn_
-    def gehoert(self, hwnd, haupt): return hwnd == haupt
-    def titel(self, hwnd): return self.titel_ if hwnd == 7 else "Anderes Fenster"
-    def prozess(self, hwnd): return self.prozess_ if hwnd == 7 else "notepad.exe"
-    def fenster(self, hwnd): return Fenster(hwnd, self.prozess(hwnd), self.titel(hwnd), *self.f)
-    def eigenes(self, hwnd): return False
-    def alle(self): return [self.fenster(7), self.fenster(8)]
-    def nach_vorn(self, hwnd):
+    def front(self): return self.vorn_
+    def belongs_to(self, hwnd, main): return hwnd == main
+    def title(self, hwnd): return self.titel_ if hwnd == 7 else "Anderes Fenster"
+    def process(self, hwnd): return self.prozess_ if hwnd == 7 else "notepad.exe"
+    def window(self, hwnd): return Window(hwnd, self.process(hwnd), self.title(hwnd), *self.f)
+    def is_own(self, hwnd): return False
+    def all_windows(self): return [self.window(7), self.window(8)]
+    def bring_to_front(self, hwnd):
         self.vorn_ = hwnd
         return True
-    def stelle(self, f, breite, hoehe):
-        self.f = [f.links, f.oben, breite, hoehe]
-        return self.fenster(f.hwnd)
-    def fenster_bei(self, x, y): return self.vorn_
+    def place_window(self, window, width, height):
+        self.f = [window.left, window.top, width, height]
+        return self.window(window.hwnd)
+    def window_at(self, x, y): return self.vorn_
 
     # -- sehen --
     def bild(self): raise NotImplementedError
-    def foto(self, l, o, b, h):
+    def photo(self, left, top, width, height):
         self.weiter()
         ganz = np.zeros((self.f[1] + self.f[3] + 200, self.f[0] + self.f[2] + 200, 3), np.uint8)
         ganz[self.f[1]:self.f[1] + self.f[3], self.f[0]:self.f[0] + self.f[2]] = self.bild()[:self.f[3], :self.f[2]]
-        return ganz[o:o + h, l:l + b].copy()
-    def gesperrte(self): return self.schwarz
-    def fertig(self): pass
-    def lage_fokus(self):
+        return ganz[top:top + height, left:left + width].copy()
+    def blocked_areas(self): return self.schwarz
+    def finish(self): pass
+    def target_in_focus(self):
         self.fragen += 1
         return self.fokus_
-    def lage_bei(self, x, y): return Lage(self.prozess_, self.titel_, "", "document")
+    def target_at(self, x, y): return Target(self.prozess_, self.titel_, "", "document")
 
     # -- Hände --
-    def runter(self, kombi):
-        assert kombi not in self.unten
+    def press(self, combination):
+        assert combination not in self.held_keys
         self.weiter()
-        self.unten.add(kombi)
-        self.getan.append(("runter", kombi, round(self.uhr(), 3)))
-        self.taste(kombi)
-    def hoch(self, kombi):
-        self.unten.discard(kombi)
-        self.getan.append(("hoch", kombi, round(self.uhr(), 3)))
-    def taste(self, kombi): pass
-    def klick(self, x, y, art):
+        self.held_keys.add(combination)
+        self.done.append(("runter", combination, round(self.clock(), 3)))
+        self.key(combination)
+    def release(self, combination):
+        self.held_keys.discard(combination)
+        self.done.append(("hoch", combination, round(self.clock(), 3)))
+    def key(self, kombi): pass
+    def click(self, x, y, kind):
         self.weiter()
-        self.getan.append((art, x, y))
-        self.geklickt(x - self.f[0], y - self.f[1])
-    def geklickt(self, x, y): pass
-    def bewege(self, x, y): self.getan.append(("bewege", x, y))
-    def ziehe(self, x0, y0, x1, y1): self.getan.append(("ziehe", x0, y0, x1, y1))
-    def maus_merken(self): self.maus_weg = False
-    def maus_genommen(self): return self.maus_weg
-    def maus_frei(self): pass
+        self.done.append((kind, x, y))
+        self.clicked(x - self.f[0], y - self.f[1])
+    def clicked(self, x, y): pass
+    def move(self, x, y): self.done.append(("bewege", x, y))
+    def drag(self, x0, y0, x1, y1): self.done.append(("ziehe", x0, y0, x1, y1))
+    def remember_mouse(self): self.maus_weg = False
+    def mouse_was_taken(self): return self.maus_weg
+    def mouse_is_free(self): pass
     def esc(self): return self.esc_
-    def spricht(self): return self.redet
+    def is_talking(self): return self.talking
 
 
 STEINE = [((0, 240, 240), [[(0, 0), (1, 0), (2, 0), (3, 0)], [(1, 0), (1, 1), (1, 2), (1, 3)]]), ((240, 220, 0), [[(0, 0), (1, 0), (0, 1), (1, 1)]]),
@@ -97,7 +98,7 @@ STEINE = [((0, 240, 240), [[(0, 0), (1, 0), (2, 0), (3, 0)], [(1, 0), (1, 1), (1
 
 class Blockspiel(Welt):
     """10 mal 20, wie im Netz: Pfeile schieben und drehen, Leertaste lässt fallen. Der Stein sinkt alle 0.45 s, jede volle Reihe macht es etwas schneller."""
-    titel_, B, H, C, X, Y = "Blockspiel - Google Chrome", 10, 20, 26, 360, 90
+    titel_, B, H, ctypes, X, Y = "Blockspiel - Google Chrome", 10, 20, 26, 360, 90
 
     def __init__(self, saat=1, **wo):
         super().__init__(**wo)
@@ -105,8 +106,8 @@ class Blockspiel(Welt):
         self.neu()
 
     def neu(self):
-        self.feld, self.reihen, self.steine, self.aus = [[None] * self.B for _ in range(self.H)], 0, 0, False
-        self.sinkt = self.uhr()
+        self.field, self.reihen, self.steine, self.aus = [[None] * self.B for _ in range(self.H)], 0, 0, False
+        self.sinkt = self.clock()
         self._naechster()
 
     def _naechster(self):
@@ -115,26 +116,26 @@ class Blockspiel(Welt):
         self.aus = self.aus or not self._geht(0, 3, 0)
 
     def _geht(self, dreh, x, y):
-        return all(0 <= x + a < self.B and y + b < self.H and (y + b < 0 or self.feld[y + b][x + a] is None) for a, b in self.lagen[dreh % len(self.lagen)])
+        return all(0 <= x + a < self.B and y + b < self.H and (y + b < 0 or self.field[y + b][x + a] is None) for a, b in self.lagen[dreh % len(self.lagen)])
 
     def _liegt(self):
         for a, b in self.lagen[self.dreh % len(self.lagen)]:
-            self.feld[self.y + b][self.x + a] = self.farbe
-        rest = [z for z in self.feld if None in z]
+            self.field[self.y + b][self.x + a] = self.farbe
+        rest = [z for z in self.field if None in z]
         self.reihen += self.H - len(rest)
-        self.feld = [[None] * self.B for _ in range(self.H - len(rest))] + rest
+        self.field = [[None] * self.B for _ in range(self.H - len(rest))] + rest
         self._naechster()
 
     def weiter(self):
         takt = max(0.12, 0.45 - 0.01 * self.reihen)
-        while not self.aus and self.uhr() - self.sinkt > takt:
+        while not self.aus and self.clock() - self.sinkt > takt:
             self.sinkt += takt
             if self._geht(self.dreh, self.x, self.y + 1):
                 self.y += 1
             else:
                 self._liegt()
 
-    def taste(self, kombi):
+    def key(self, kombi):
         if kombi == "r" or self.aus and kombi in ("Return", "enter"):  # wie fast überall: R jederzeit, Enter nach dem Ende
             return self.neu()
         if self.aus:
@@ -149,15 +150,15 @@ class Blockspiel(Welt):
             while self._geht(self.dreh, self.x, self.y + 1):
                 self.y += 1
             self._liegt()
-            self.sinkt = self.uhr()
+            self.sinkt = self.clock()
 
     def bild(self):
         b = np.full((700, 1000, 3), (24, 26, 34), np.uint8)
-        X, Y, C = self.X, self.Y, self.C
+        X, Y, C = self.X, self.Y, self.ctypes
         b[Y - 4:Y + self.H * C + 4, X - 4:X + self.B * C + 4] = (90, 94, 110)
         b[Y:Y + self.H * C, X:X + self.B * C] = (12, 13, 18)
         stein = [(self.x + a, self.y + c, self.farbe) for a, c in self.lagen[self.dreh % len(self.lagen)]] if not self.aus else []
-        for x, y, f in [*((x, y, f) for y, z in enumerate(self.feld) for x, f in enumerate(z) if f), *stein]:
+        for x, y, f in [*((x, y, f) for y, z in enumerate(self.field) for x, f in enumerate(z) if f), *stein]:
             if y >= 0:
                 b[Y + y * C + 1:Y + (y + 1) * C - 1, X + x * C + 1:X + (x + 1) * C - 1] = f
                 b[Y + y * C + 1:Y + y * C + 4, X + x * C + 1:X + (x + 1) * C - 1] = [min(255, v + 60) for v in f]  # ein Glanz oben, wie bei jedem solchen Spiel
@@ -180,33 +181,33 @@ class Klickfolge(Welt):
 
     def __init__(self, **wo):
         super().__init__(**wo)
-        self.fokus_ = Lage(self.prozess_, self.titel_, "Blatt", "custom")
+        self.fokus_ = Target(self.prozess_, self.titel_, "Blatt", "custom")
         self.zurueck()
 
     def zurueck(self):
-        self.schritt, self.seit, self.fehl = 0, -1e9, 0
+        self.schritt, self.since, self.fehl = 0, -1e9, 0
 
     def da(self, i):
-        return i <= self.schritt and (i < self.schritt or self.uhr() - self.seit >= self.VERZUG[i]) if i < len(self.KNOEPFE) else False
+        return i <= self.schritt and (i < self.schritt or self.clock() - self.since >= self.VERZUG[i]) if i < len(self.KNOEPFE) else False
 
-    def geklickt(self, x, y):
+    def clicked(self, x, y):
         for i in range(len(self.KNOEPFE) - 1, -1, -1):
             _, l, o, b, h = self.KNOEPFE[i]
             if self.da(i) and l <= x < l + b and o <= y < o + h:
                 if i == self.schritt:
-                    self.schritt, self.seit = i + 1, self.uhr()
+                    self.schritt, self.since = i + 1, self.clock()
                 return
         self.fehl += 1
 
-    def taste(self, kombi):
+    def key(self, kombi):
         if kombi == "Escape":
             self.zurueck()
 
-    def lage_bei(self, x, y):
+    def target_at(self, x, y):
         for i, (name, l, o, b, h) in enumerate(self.KNOEPFE):
             if self.da(i) and l <= x - self.f[0] < l + b and o <= y - self.f[1] < o + h:
-                return Lage(self.prozess_, self.titel_, name, "button")
-        return Lage(self.prozess_, self.titel_, "Blatt", "custom")
+                return Target(self.prozess_, self.titel_, name, "button")
+        return Target(self.prozess_, self.titel_, "Blatt", "custom")
 
     def bild(self):
         b = np.full((700, 1000, 3), 245, np.uint8)
@@ -222,14 +223,14 @@ class Klickfolge(Welt):
 
 def abbild(welt):
     """Das Bild, wie Claude es sähe: hier so gross wie der Schirm."""
-    from dirigent.koordinaten import Abbild
-    return Abbild(0, 0, 1484, 835, 1484, 835)
+    from dirigent.coordinates import ScreenView
+    return ScreenView(0, 0, 1484, 835, 1484, 835)
 
 
 def werkzeuge(welt):
-    """Gerade so viel von werkzeuge.Werkzeuge, wie reflexe.Werkzeug braucht."""
+    """Gerade so viel von toolbox.Toolbox, wie reflexes.ReflexTool braucht."""
     import threading
-    return N(abbild=abbild(welt), stopp=threading.Event(), _vorbei=lambda: False, _maus_frei=lambda: None)
+    return N(view=abbild(welt), stop=threading.Event(), _is_over=lambda: False, _wait_for_mouse=lambda: None, **tool_groups())
 
 
 # So schreibt es Claude (nach einem seiner Programme gekürzt): Stein finden, jede Lage durchrechnen, hinschieben, fallen lassen

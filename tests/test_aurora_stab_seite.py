@@ -17,7 +17,7 @@ UNSICHTBAR = f"getComputedStyle({A}).visibility === 'hidden'"
 
 
 def stab(a, wie="stimme", **mehr):  # noqa: F811
-    a.sende(art="stab", an=True, wie=wie, **{"bild": bild(), "von": [60, 120, 900, 420], "zeilen": ZEILEN, "mal": 2.0, **mehr})
+    a.send(art="stab", an=True, wie=wie, **{"bild": bild(), "von": [60, 120, 900, 420], "zeilen": ZEILEN, "mal": 2.0, **mehr})
     a.pg.wait_for_timeout(150)  # das Bild entpackt sich nebenher
 
 
@@ -39,7 +39,7 @@ def test_er_gleitet_mit_der_stimme_zeile_fuer_zeile_und_sie_ist_der_stab(a):  # 
         a.warte(330)
         hoehen.append(mitte(a)[1])
     assert hoehen == sorted(hoehen) and hoehen[0] == pytest.approx(210, abs=3) and hoehen[-1] == pytest.approx(258, abs=3) and any(abs(h - 234) < 3 for h in hoehen)
-    a.sende(art="stab", an=False)
+    a.send(art="stab", an=False)
     a.zustand("idle")
     daheim(a, 3500)
     assert not a.hat(".stab") and not a.js(UNSICHTBAR)
@@ -64,7 +64,7 @@ def test_braucht_man_sie_ist_er_sofort_weg(a, was):  # noqa: F811
     if was == "karte":
         a.karte()
     elif was == "flieg":
-        a.sende(art="flieg", x=900, y=200)
+        a.send(art="flieg", x=900, y=200)
     else:
         a.zustand("listening")
     a.warte(33)
@@ -72,7 +72,7 @@ def test_braucht_man_sie_ist_er_sofort_weg(a, was):  # noqa: F811
     a.warte(1500)
     if was == "karte":
         assert werk(a) == "karte"
-        a.sende(art="karte_weg")
+        a.send(art="karte_weg")
     a.zustand("idle")
     daheim(a, 6500)
 
@@ -88,16 +88,16 @@ def test_unter_der_maus_bleibt_sie_daheim_und_jeder_klick_geht_hindurch(a):  # n
     x, y = mitte(a)
     assert y == pytest.approx(234, abs=2) and a.js("getComputedStyle(document.querySelector('.stab')).pointerEvents") == "none"
     vor = a.durch
-    a.klick(320, 239)
+    a.click(320, 239)
     assert a.durch == vor + 2 and a.hat(".stab")  # gedrückt und losgelassen, beides beim Fenster darunter
     a.zustand("listening")
     a.warte(600)
-    assert a.hat(".stab") and a.m("zustand") == "listening"  # sie hört derweil zu
+    assert a.hat(".stab") and a.m("state") == "listening"  # sie hört derweil zu
     a.stell(300, 380)  # keine Zeile in der Nähe: Er geht frei mit
     a.warte(700)
     assert mitte(a)[1] == pytest.approx(380, abs=2)
     a.warte(400)
-    a.sende(art="stab", an=False)
+    a.send(art="stab", an=False)
     a.zustand("idle")
     daheim(a, 2500)
     assert not a.hat(".stab")
@@ -113,7 +113,7 @@ def test_nach_dem_vorlesen_ist_er_wieder_unter_der_maus_und_sie_daheim(a):  # no
     a.zustand("idle")
     a.warte(3500)
     assert a.ist_daheim() and not a.js(UNSICHTBAR) and ort(a) == pytest.approx(a.daheim(), abs=2) and mitte(a)[1] == pytest.approx(210, abs=2)
-    a.sende(art="stab", an=False)
+    a.send(art="stab", an=False)
     a.warte(900)
     assert not a.hat(".stab")
 
@@ -123,7 +123,7 @@ FARBE = """([x, y]) => { const c = document.querySelector('.lupe.glas canvas'), 
 
 
 def zeig(a, m, **mehr):  # noqa: F811
-    a.sende(art="marken", setze=[m], weg=[], leise=[], dauer_ms=60000, **mehr)
+    a.send(art="marken", setze=[m], weg=[], leise=[], dauer_ms=60000, **mehr)
     for _ in range(4):
         a.warte(300)
         a.pg.wait_for_timeout(80)
@@ -139,8 +139,8 @@ def test_auf_dem_wortlaut_liegt_licht_und_am_rand_steht_die_antwort(a):  # noqa:
     assert max(daneben[:3]) - min(daneben[:3]) < 4 and max(da[:3]) - min(da[:3]) > 25  # nur auf der Stelle, sonst ist das Bild unverändert
     assert a.js("[...document.querySelectorAll('#tafel .zeiger')].filter(e => getComputedStyle(e).display === 'none').length") == 1  # statt des Strichs im Bild
     s = a.kasten(".antwort.da")
-    assert s[1] >= u and s[3] <= a.unten and (s[0] + s[2]) / 2 == pytest.approx((l + r) / 2, abs=2) and a.js("document.querySelector('.antwort').textContent") == "48 Franken im Monat"
-    a.sende(art="marken_weg", ids=["m1"])
+    assert s[1] >= u and s[3] <= a.bottom and (s[0] + s[2]) / 2 == pytest.approx((l + r) / 2, abs=2) and a.js("document.querySelector('.antwort').textContent") == "48 Franken im Monat"
+    a.send(art="marken_weg", ids=["m1"])
     a.warte(500)
     assert not a.hat(".antwort") and not a.hat(".lupe")
 
@@ -158,7 +158,7 @@ def test_im_selben_zug_gleitet_das_glas_zur_naechsten_stelle_statt_zu_und_auf_zu
     zeig(a, marke())
     a.warte(900)
     vor = a.kasten(".lupe")
-    a.sende(art="marken", setze=[{**marke("m2", x=620, y=200), "aus": "m1"}], weg=[], leise=[], dauer_ms=60000)
+    a.send(art="marken", setze=[{**marke("m2", x=620, y=200), "aus": "m1"}], weg=[], leise=[], dauer_ms=60000)
     a.warte(66)
     a.pg.wait_for_timeout(120)
     wege = []
@@ -181,33 +181,33 @@ def test_wandert_das_fenster_im_selben_augenblick_bleibt_kein_altes_glas_liegen(
         a.warte(400)
         a.pg.wait_for_timeout(60)
     assert a.js("document.querySelectorAll('.lupe').length") == 1 and a.kasten(".lupe")[:2] == pytest.approx([380, 262], abs=2)  # eines, und an der neuen Stelle
-    a.sende(art="wischen")
+    a.send(art="wischen")
     a.warte(500)
     assert not a.hat(".lupe")
 
 
 # -- Der Plopp ------------------------------------------------------------------------------------------------------------------------------
 TON = """window.toene = []; window.AudioContext = class { state = 'running'; currentTime = 0; destination = {}; resume() {} suspend() {} createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime(v) { toene.at(-1).laut = v; }, exponentialRampToValueAtTime() {} }, connect() {} }; }
-  createOscillator() { toene.push({ um: performance.now() }); return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop(t) { toene.at(-1).lang = t; } }; } };"""
+  createOscillator() { toene.push({ um: performance.now() }); return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop(t) { toene.at(-1).lang = t; } }; } }; void 0;"""  # Playwright calls what an expression returns
 
 
 def test_kommt_sie_von_einem_flug_heim_macht_es_einmal_leise_plopp(a):  # noqa: F811
     def flug(warte=6000):
-        a.sende(art="flieg", x=250, y=150)
+        a.send(art="flieg", x=250, y=150)
         a.warte(900)
-        a.sende(art="tippe", x=250, y=150)
+        a.send(art="tippe", x=250, y=150)
         a.warte(warte)
         assert a.ist_daheim()
         return a.js("window.toene.length")
     a.js(TON)
     assert flug() == 0  # niemand sagte, dass es darf
-    a.sende(art="plopp", an=True)
+    a.send(art="plopp", an=True)
     assert flug() == 1 and a.js("toene[0].laut") <= .06 and a.js("toene[0].lang") < .2
     for _ in range(3):
         flug(2600)
     um = a.js("toene.map(t => t.um)")
     assert len(um) < 4 and all(b - v >= 5000 for v, b in zip(um, um[1:]))  # nie dicht hintereinander
-    a.sende(art="plopp", an=False)
+    a.send(art="plopp", an=False)
     a.warte(6000)
     n = a.js("toene.length")
     assert flug() == n

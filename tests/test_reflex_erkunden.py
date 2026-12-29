@@ -3,14 +3,14 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexe as R
-from dirigent.pfoertner import Lage
+from dirigent import reflexes as R
+from dirigent.gatekeeper import Target
 from test_reflex_ueben import GANZ, Figur, baue as _baue, ueb
 
 
 def baue(welt):
     r, *rest = _baue(welt)
-    r.erkundet = True
+    r.explores = True
     return r, *rest
 
 
@@ -18,14 +18,14 @@ class Teilt(Figur):
     """Eine Figur, die auf w, a, s, d geht und sich auf der Leertaste in zwei halb so grosse teilt; bald sind sie wieder eins. Drei Punkte ziehen von selbst umher, und der Punktestand zählt von selbst."""
     bis = -1.0
 
-    def taste(self, kombi):
+    def key(self, kombi):
         if kombi == "space":
-            self.bis = self.uhr() + 0.8
+            self.bis = self.clock() + 0.8
 
     def bild(self):
         self.weiter()
         b = np.full((700, 1000, 3), 230, np.uint8)
-        t, (x, y) = self.uhr(), (int(v) for v in self.ort)
+        t, (x, y) = self.clock(), (int(v) for v in self.place)
         for i in range(3):
             px, py = int(500 + 200 * np.sin(t + 2 * i)), int(150 + 120 * i + 30 * np.cos(t + i))
             b[py - 9:py + 9, px - 9:px + 9] = (40, 160, 60)
@@ -44,52 +44,52 @@ def test_er_findet_die_faehigkeit_auf_der_leertaste_und_welche_tasten_lenken():
     r, wz, _ = baue(w)
     text = ueb(wz, STEUERT.format("right", "left"), GANZ, gut="weiter zu kommen", hoechstens_s=4)
     assert "Ich probiere kurz aus, was die Tasten hier tun." in r.gehoert and "Zuerst probierte er kurz aus" in text
-    wirkt = {x.split(":")[0]: x for x in r.uebt["entwurf"]["erkundet"]}
+    wirkt = {x.split(":")[0]: x for x in r.practising["entwurf"]["erkundet"]}
     assert "space" in wirkt and len({"w", "a", "s", "d"} & set(wirkt)) >= 2 and not {"q", "f", "x", "maus links im Feld", "klick in die Mitte"} & {n for n, x in wirkt.items() if "nur einmal gesehen" not in x}, wirkt
     assert "2 mehr von der Farbe (30, 90, 200), das Grösste in der Farbe (30, 90, 200) wird kleiner (" in wirkt["space"] and all(wohin in wirkt[t] for t, wohin in (("a", "nach links"), ("d", "nach rechts"), ("w", "nach oben"), ("s", "nach unten")) if t in wirkt)  # auf einem überlasteten Rechner reicht die Zeit nicht für alle
-    assert not [t for t in ("left", "right") if " zieht " in wirkt.get(t, "")] and not w.unten  # damit wollte Claude lenken: Es stimmt nicht, und er sagt es
-    n = len(w.getan)
+    assert not [t for t in ("left", "right") if " zieht " in wirkt.get(t, "")] and not w.held_keys  # damit wollte Claude lenken: Es stimmt nicht, und er sagt es
+    n = len(w.done)
     text = ueb(wz, STEUERT.format("d", "a"), GANZ, hoechstens_s=4)
-    assert "Zuerst probierte" not in text and "Ausprobiert hat er: " in text and {k for a, k, _ in w.getan[n:]} <= {"d", "a"}
-    r.beende()
-    assert r._gelesen(r.alle["ziele"])["erkundet"] == r.alle["ziele"]["erkundet"] == list(wirkt.values())
+    assert "Zuerst probierte" not in text and "Ausprobiert hat er: " in text and {k for a, k, _ in w.done[n:]} <= {"d", "a"}
+    r.finish()
+    assert r._read_entry(r.all_reflexes["ziele"])["erkundet"] == r.all_reflexes["ziele"]["erkundet"] == list(wirkt.values())
 
 
 def test_nur_vor_dem_ersten_mal_nur_wo_man_steuert_und_hoechstens_ein_paar_sekunden():
     w = Teilt()
     r, wz, _ = baue(w)
-    ab = w.uhr()
+    ab = w.clock()
     ueb(wz, STEUERT.format("d", "a"), GANZ, gut="weiter zu kommen", hoechstens_s=2)
-    assert w.uhr() - ab < 20
+    assert w.clock() - ab < 20
     w = Teilt()
     r, wz, _ = baue(w)
-    assert "probierte" not in ueb(wz, 'while True:\n    f = flecken("feld")\n    if f:\n        klick(f[0])\n    warte(0.2)', GANZ, hoechstens_s=2) and not [g for g in w.getan if g[0] == "runter"]
+    assert "probierte" not in ueb(wz, 'while True:\n    f = flecken("feld")\n    if f:\n        klick(f[0])\n    warte(0.2)', GANZ, hoechstens_s=2) and not [g for g in w.done if g[0] == "runter"]
 
 
 def test_in_ein_textfeld_tippt_er_dabei_nichts():
     w = Teilt()
-    w.fokus_ = Lage(w.prozess_, w.titel_, "Name", "edit")
+    w.fokus_ = Target(w.prozess_, w.titel_, "Name", "edit")
     r, wz, _ = baue(w)
-    u = r.beginne("ziele", GANZ, STEUERT.format("d", "a"), wz.w.abbild)
-    text, v = r.erkunde(u, STEUERT.format("d", "a"))
-    assert "steht in einem Textfeld" in text and v.ende == "fertig" and not [g for g in w.getan if g[0] == "runter"]
+    u = r.begin("ziele", GANZ, STEUERT.format("d", "a"), wz.tools.view)
+    text, v = r.explore(u, STEUERT.format("d", "a"))
+    assert "steht in einem Textfeld" in text and v.ending == "fertig" and not [g for g in w.done if g[0] == "runter"]
 
 
 def test_stopp_und_ein_gesperrter_ort_halten_auch_das_ausprobieren_an():
-    from dirigent.werkzeuge import Gestoppt
+    from dirigent.tools.errors import Stopped
     w = Teilt()
     r, wz, _ = baue(w)
-    wz.w.stopp.is_set = lambda: len([g for g in w.getan if g[0] == "runter"]) >= 3
-    with pytest.raises(Gestoppt):
+    wz.tools.stop.is_set = lambda: len([g for g in w.done if g[0] == "runter"]) >= 3
+    with pytest.raises(Stopped):
         ueb(wz, STEUERT.format("d", "a"), GANZ, hoechstens_s=4)
-    assert len([g for g in w.getan if g[0] == "runter"]) == 3 and not w.unten
+    assert len([g for g in w.done if g[0] == "runter"]) == 3 and not w.held_keys
 
 
 class Rollt(Teilt):
     """Kein Spiel hört auf die Leertaste: Der Browser rollt die Seite."""
     weg = 0
 
-    def taste(self, kombi): self.weg += 200 if kombi == "space" else 0
+    def key(self, kombi): self.weg += 200 if kombi == "space" else 0
 
     def bild(self):
         b = super().bild()
@@ -102,9 +102,9 @@ def test_rollt_eine_taste_die_ganze_seite_hoert_er_auf_und_sagt_es():
     w = Rollt()
     r, wz, _ = baue(w)
     text = ueb(wz, STEUERT.format("d", "a"), [{**GANZ[0], "y": 260, "y2": 640}], hoechstens_s=3)
-    assert "space: rollt oder ändert die ganze Seite" in text and [k for a, k, _ in w.getan if a == "runter"].count("space") == 1
+    assert "space: rollt oder ändert die ganze Seite" in text and [k for a, k, _ in w.done if a == "runter"].count("space") == 1
 
 
 def test_die_tasten_sind_harmlos():
-    from dirigent import reflexerkunden as E
-    assert not {"enter", "tab", "esc", "delete", "backspace"} & set(E.EINGABEN) and not [t for t in E.EINGABEN if "+" in t or t.startswith("f") and t != "f"]
+    from dirigent import reflex_exploring as E
+    assert not {"enter", "tab", "esc", "delete", "backspace"} & set(E.INPUTS) and not [t for t in E.INPUTS if "+" in t or t.startswith("f") and t != "f"]

@@ -4,16 +4,16 @@ import json
 
 import pytest
 
-from dirigent import bedienung as b
+from dirigent import controls as b
 from test_bedienung_seite import browser  # noqa: F401
 from test_karte_zuoberst import B, H, auf, da, gemeldet, trifft  # noqa: F401
 from test_sammelkarte_seite import viele
 
 FLAECHEN = {
     "Karte": (lambda s: s.karte(), "#karte"),
-    "Sprechblase": (lambda s: s.sende(art="sage", text="Ich habe drei Entwürfe gefunden, der neuste ist von heute Morgen."), "#blase"),
-    "Helfer": (lambda s: s.sende(art="chips", chips=[{"name": n, "text": "liest die Preise", "zustand": "arbeitet"} for n in ("Laden", "Vergleich", "Tests")]), "#chips"),
-    "Sammelkarte": (lambda s: s.karte("Soll ich diese 34 löschen?", "Downloads", SAMMLUNG.inhalt(), sammlung=SAMMLUNG.daten()), ".sk-karte"),
+    "Sprechblase": (lambda s: s.send(art="sage", text="Ich habe drei Entwürfe gefunden, der neuste ist von heute Morgen."), "#blase"),
+    "Helfer": (lambda s: s.send(art="chips", chips=[{"name": n, "text": "liest die Preise", "zustand": "arbeitet"} for n in ("Laden", "Vergleich", "Tests")]), "#chips"),
+    "Sammelkarte": (lambda s: s.karte("Soll ich diese 34 löschen?", "Downloads", SAMMLUNG.content(), sammlung=SAMMLUNG.data()), ".sk-karte"),
 }
 SAMMLUNG = viele(34)
 
@@ -36,15 +36,15 @@ def frei_auf(s, k):
 def test_ein_klick_darauf_bleibt_dort_und_daneben_geht_er_durch(auf, was):  # noqa: F811
     s = auf()
     k = steht_da(s, was)
-    s.fang.DOPPEL_S = 0
+    s.fang.DOUBLE_S = 0
     x, y = frei_auf(s, k)
     s.geh(x, y)
     s.warte(500)
-    assert s.klick() and s.durch == 0 and [t["was"] for t in s.tat] in (["nichts"], ["sammel"])
+    assert s.click() and s.durch == 0 and [t["was"] for t in s.tat] in (["nichts"], ["sammel"])
     assert da(s, FLAECHEN[was][1]) == pytest.approx(k, abs=2)  # und sie steht noch da
     s.geh(k[0] - 30 if k[0] > 60 else k[2] + 30, k[3] + 24 if k[3] < H - 40 else k[1] - 24)
     s.warte(500)
-    assert not s.klick() and s.durch == 2  # drücken und loslassen
+    assert not s.click() and s.durch == 2  # drücken und loslassen
 
 
 @pytest.mark.parametrize("was", ["Karte", "Sprechblase", "Helfer"])
@@ -55,17 +55,17 @@ def test_gemeldet_wird_nur_das_stueck_um_die_maus(auf, was):  # noqa: F811
     for x, y in ((k[0] + 3, k[1] + 3), ((k[0] + k[2]) / 2, (k[1] + k[3]) / 2), (k[2] - 3, k[3] - 3)):
         s.geh(x, y, 3)
         s.warte(300)
-        q = [f.kasten for f in s.fang.flaechen if f.tue["was"] == "nichts"]
-        assert len(q) == 1 and q[0][2] - q[0][0] <= b.HOECHSTENS[0] and q[0][3] - q[0][1] <= b.HOECHSTENS[1] and q[0][0] <= x < q[0][2] and q[0][1] <= y < q[0][3]
+        q = [f.box for f in s.fang.areas if f.action["was"] == "nichts"]
+        assert len(q) == 1 and q[0][2] - q[0][0] <= b.AT_MOST[0] and q[0][3] - q[0][1] <= b.AT_MOST[1] and q[0][0] <= x < q[0][2] and q[0][1] <= y < q[0][3]
         assert q[0][0] >= k[0] - 2 and q[0][1] >= k[1] - 2 and q[0][2] <= k[2] + 2 and q[0][3] <= k[3] + 2  # nie über ihren Rand hinaus
-    s.fang.uhr = lambda alt=s.fang.uhr: alt() + s.fang.GILT_S + .1
-    assert not s.klick()  # die Bühne meldet sich nicht mehr: Alles geht wieder durch
+    s.fang.clock = lambda alt=s.fang.clock: alt() + s.fang.COUNTS_S + .1
+    assert not s.click()  # die Bühne meldet sich nicht mehr: Alles geht wieder durch
 
 
 def test_auch_die_groesste_karte_bleibt_unter_der_grenze_und_verliert_keinen_knopf(auf):  # noqa: F811
     """Mehr als SUMME nimmt die Bühne nicht an: Dann gälte kein einziger Knopf mehr."""
     s = auf(werte={"buehne": {"figur": 1.5, "schrift": 1.3}})
-    s.bedienung.zeige_groesse()
+    s.bedienung.show_size()
     s.karte(unwichtig=True)  # mit "Nicht mehr fragen": so viele Knöpfe hat keine andere
     s.steht()
     s.warte(900)
@@ -74,21 +74,21 @@ def test_auch_die_groesste_karte_bleibt_unter_der_grenze_und_verliert_keinen_kno
         s.geh(x, y, 4)
         s.warte(400)
         assert {"ja", "nein", "nichtmehr", "nichts"} <= set(s.knoepfe())
-        roh = json.loads(next(z for z in reversed(s.roh) if z.startswith(b.FLAECHEN))[len(b.FLAECHEN):])["f"]
-        assert sum((f["k"][2] - f["k"][0]) * (f["k"][3] - f["k"][1]) for f in roh) <= b.SUMME
+        roh = json.loads(next(z for z in reversed(s.roh) if z.startswith(b.AREAS))[len(b.AREAS):])["f"]
+        assert sum((f["k"][2] - f["k"][0]) * (f["k"][3] - f["k"][1]) for f in roh) <= b.SUM
 
 
 def test_ging_sie_eben_erst_auf_gehoert_der_klick_noch_dem_fenster(auf):  # noqa: F811
     s = auf()
     x, y = frei_auf(s, steht_da(s, "Karte"))
-    s.sende(art="karte_weg")
-    s.sende(art="zustand", zustand="idle")
+    s.send(art="karte_weg")
+    s.send(art="zustand", zustand="idle")
     s.geh(x, y)
     s.steht()
     s.durch = 0
     s.karte()
     s.stell(x, y)
-    assert not s.klick() and s.durch == 2
+    assert not s.click() and s.durch == 2
 
 
 def test_das_kreuz_an_der_sprechblase_geht_weiter(auf):  # noqa: F811
@@ -97,13 +97,13 @@ def test_das_kreuz_an_der_sprechblase_geht_weiter(auf):  # noqa: F811
     k = steht_da(s, "Sprechblase")
     s.geh(k[0] + 40, (k[1] + k[3]) / 2)
     s.warte(500)
-    assert s.klick() and s.tat[-1] == {"was": "nichts"}
-    s.fang.DOPPEL_S = 0
+    assert s.click() and s.tat[-1] == {"was": "nichts"}
+    s.fang.DOUBLE_S = 0
     s.warte(300)
     x, y, _ = s.ort_von("blase")
     s.geh(x, y)
     s.warte(300)
-    assert s.klick() and s.tat[-1] == {"was": "blase"}
+    assert s.click() and s.tat[-1] == {"was": "blase"}
 
 
 def test_unter_der_karte_ist_kein_knopf_mehr_zu_treffen(auf):  # noqa: F811
@@ -115,14 +115,14 @@ def test_unter_der_karte_ist_kein_knopf_mehr_zu_treffen(auf):  # noqa: F811
     s.geh(x, y)
     s.warte(500)
     assert gemeldet(s, x, y) == "nichts" and not s.js("document.querySelector('.probeknopf').classList.contains('drauf')")
-    assert s.klick() and [t["was"] for t in s.tat] == ["nichts"]
+    assert s.click() and [t["was"] for t in s.tat] == ["nichts"]
 
 
 # Satz und Helfer kommen ungefragt: Hier gehen sie dort auf, wo die Maus schon ist. zeig, wahl, weg
 UNGEFRAGT = {
-    "gesprochener Satz": (lambda s: s.sende(art="sage", text="Der Entwurf liegt jetzt in Ihrem Ordner, ich habe den Betreff angepasst und die beiden Anhänge dazugelegt."), "#blase", lambda s: s.sende(art="sage", text="")),
-    "geschriebener Satz": (lambda s: s.sende(art="sage", lesen=True, text="Der Entwurf liegt jetzt in Ihrem Ordner, ich habe den Betreff angepasst und die beiden Anhänge dazugelegt."), "#blase", lambda s: s.sende(art="sage", text="")),
-    "Helfer": (FLAECHEN["Helfer"][0], "#chips", lambda s: s.sende(art="chips", chips=[])),
+    "gesprochener Satz": (lambda s: s.send(art="sage", text="Der Entwurf liegt jetzt in Ihrem Ordner, ich habe den Betreff angepasst und die beiden Anhänge dazugelegt."), "#blase", lambda s: s.send(art="sage", text="")),
+    "geschriebener Satz": (lambda s: s.send(art="sage", lesen=True, text="Der Entwurf liegt jetzt in Ihrem Ordner, ich habe den Betreff angepasst und die beiden Anhänge dazugelegt."), "#blase", lambda s: s.send(art="sage", text="")),
+    "Helfer": (FLAECHEN["Helfer"][0], "#chips", lambda s: s.send(art="chips", chips=[])),
 }
 
 
@@ -139,7 +139,7 @@ def unter_die_maus(s, was):
     s.warte(500)
     assert not da(s, wahl) and gemeldet(s, x, y) is None
     s.tat.clear()
-    s.durch, s.fang.DOPPEL_S = 0, 0
+    s.durch, s.fang.DOUBLE_S = 0, 0
     zeig(s)
     return x, y, wahl
 
@@ -153,12 +153,12 @@ def test_geht_sie_unter_der_maus_auf_arbeitet_man_darunter_weiter(auf, was):  # 
     for dx, dy, pause in klicks:
         s.stell(x + dx, y + dy)
         s.warte(pause)
-        assert not s.klick() and da(s, wahl)
+        assert not s.click() and da(s, wahl)
     assert s.durch == 2 * len(klicks) and not s.tat
     s.geh(x, y + 200, 4)
     s.geh(x, y, 4)
     s.warte(450)
-    assert da(s, wahl) and s.klick() and [t["was"] for t in s.tat] == ["nichts"] and s.durch == 2 * len(klicks)
+    assert da(s, wahl) and s.click() and [t["was"] for t in s.tat] == ["nichts"] and s.durch == 2 * len(klicks)
 
 
 @pytest.mark.parametrize("wie", ["gesprochen", "geschrieben"])
@@ -166,7 +166,7 @@ def test_ein_satz_bleibt_nur_stehen_wenn_man_auf_ihn_faehrt(auf, wie):  # noqa: 
     """Der geschriebene blieb, solange die Maus auf ihm war, also gerade dann, wenn jemand darunter weiterarbeitete. Der gesprochene ging, während man ihn las."""
     s, lesen = auf(), {"lesen": True} if wie == "geschrieben" else {}
     x, y, wahl = unter_die_maus(s, f"{wie}er Satz")
-    s.sende(art="sage", text="Der Entwurf liegt jetzt in Ihrem Ordner.", **lesen)
+    s.send(art="sage", text="Der Entwurf liegt jetzt in Ihrem Ordner.", **lesen)
     for i in range(24):
         s.stell(x + i % 3, y)
         s.warte(400)
@@ -174,11 +174,11 @@ def test_ein_satz_bleibt_nur_stehen_wenn_man_auf_ihn_faehrt(auf, wie):  # noqa: 
             break
     assert not da(s, wahl)
     s.geh(x, y + 200, 4)
-    s.sende(art="sage", text="Der Entwurf liegt jetzt in Ihrem Ordner.", **lesen)
+    s.send(art="sage", text="Der Entwurf liegt jetzt in Ihrem Ordner.", **lesen)
     s.warte(300)
     s.geh(x, y, 4)
     s.warte(8000)
-    assert da(s, wahl) and s.klick() and s.tat[-1] == {"was": "nichts"}
+    assert da(s, wahl) and s.click() and s.tat[-1] == {"was": "nichts"}
     s.geh(x, y + 200, 4)
     s.bis("!document.querySelector('#blase').classList.contains('da')")
 
@@ -187,7 +187,7 @@ def test_ein_langer_gesprochener_satz_wartet_mit_dem_naechsten_stueck_und_neues_
     """Er läuft in Stücken weiter, ohne Zurück: Fährt man auf eines, wartet er damit. Sagt Morph inzwischen etwas Neues, steht das da."""
     s = auf()
     eins, zwei = "Der Entwurf liegt jetzt in Ihrem Ordner, ich habe den Betreff angepasst und beide Anhänge dazugelegt.", "Die Adresse von Frau Muster fehlt noch, die habe ich nirgends gefunden, auch nicht in den alten Mails."
-    s.sende(art="sage", text=f"{eins} {zwei}")
+    s.send(art="sage", text=f"{eins} {zwei}")
     s.steht()
     s.warte(700)
     k = da(s, "#blase")
@@ -200,7 +200,7 @@ def test_ein_langer_gesprochener_satz_wartet_mit_dem_naechsten_stueck_und_neues_
     k = da(s, "#blase")
     s.geh((k[0] + k[2]) / 2, (k[1] + k[3]) / 2, 4)
     s.warte(400)
-    s.sende(art="sage", text="Gefunden.")
+    s.send(art="sage", text="Gefunden.")
     s.warte(300)
     assert s.js(dort) == "Gefunden."
 
@@ -210,17 +210,17 @@ def test_liegt_darunter_etwas_von_morph_geht_der_klick_auch_dann_nicht_daran_vor
     """Die Liste geht unter der Maus auf, aber dort lag nicht das Fenster, sondern eine Tafel oder ein Knopf: Er träfe unsichtbar, was hinter beiden liegt."""
     s = auf(breite=1536, hoehe=816)
     if darunter == "Tafel":
-        s.sende(art="zeichne", dauer_ms=60000, formen=[{"form": "tafel", "nr": "f1", "text": "Bremsweg", "x": 460, "y": 20, "x2": 1080, "y2": 500}])
+        s.send(art="zeichne", dauer_ms=60000, formen=[{"form": "tafel", "nr": "f1", "text": "Bremsweg", "x": 460, "y": 20, "x2": 1080, "y2": 500}])
         s.warte(1500)
         x, y = 768, 55
     else:
         zuschauen = {"art": "zuschauen", "an": True, "neu": True, "satz": "Schaut zu", "was": "", "knopf": "Beenden", "voll": False, "kasten": [200, 60, 1300, 780]}
-        s.sende(**zuschauen)
+        s.send(**zuschauen)
         k, c = steht_da(s, "Helfer"), da(s, "#schau .pille .knopf")
         assert trifft(k, c)
         x, y = (max(k[0], c[0]) + min(k[2], c[2])) / 2, (max(k[1], c[1]) + min(k[3], c[3])) / 2
-        s.sende(art="chips", chips=[])
-        s.sende(**zuschauen)  # die Pille geht sonst nach ein paar Sekunden von selbst
+        s.send(art="chips", chips=[])
+        s.send(**zuschauen)  # die Pille geht sonst nach ein paar Sekunden von selbst
     s.geh(x, y)
     s.warte(500)
     assert gemeldet(s, x, y) == {"Tafel": "zieh", "Beenden": "schau_zu"}[darunter]
@@ -228,7 +228,7 @@ def test_liegt_darunter_etwas_von_morph_geht_der_klick_auch_dann_nicht_daran_vor
     s.warte(300)
     s.stell(x + 1, y)
     s.warte(700)
-    assert s.klick() and [t["was"] for t in s.tat] == ["nichts"] and s.durch == 0
+    assert s.click() and [t["was"] for t in s.tat] == ["nichts"] and s.durch == 0
 
 
 # Was man zuoberst sieht: die Liste oder die Pille
@@ -242,11 +242,11 @@ def test_die_helferliste_liegt_ueber_der_zuschau_pille_und_bekommt_dort_den_klic
     """Der Knopf "Beenden" lag unsichtbar unter der Liste, und ein Klick auf sie beendete das Zuschauen. Wo man ihn sieht, gilt er weiterhin."""
     breite, hoehe, kasten, helfer = LAGEN[lage]
     s = auf(breite=breite, hoehe=hoehe)
-    s.fang.DOPPEL_S = 0
+    s.fang.DOUBLE_S = 0
 
     def zeig():
-        s.sende(art="zuschauen", an=True, neu=True, satz="Schaut zu", was="", knopf="Beenden", voll=False, kasten=kasten)
-        s.sende(art="chips", chips=[{"name": n, "text": "liest die Preise und vergleicht sie", "zustand": "arbeitet"} for n in ("Laden", "Vergleich", "Tests", "Suche", "Reise", "Hotel")[:helfer]])
+        s.send(art="zuschauen", an=True, neu=True, satz="Schaut zu", was="", knopf="Beenden", voll=False, kasten=kasten)
+        s.send(art="chips", chips=[{"name": n, "text": "liest die Preise und vergleicht sie", "zustand": "arbeitet"} for n in ("Laden", "Vergleich", "Tests", "Suche", "Reise", "Hotel")[:helfer]])
         s.steht()
         s.warte(700)
         return da(s, "#schau .pille .knopf"), da(s, "#chips")
@@ -267,13 +267,13 @@ def test_die_helferliste_liegt_ueber_der_zuschau_pille_und_bekommt_dort_den_klic
         s.warte(700)
         s.stell(*o)
         s.tat.clear()
-        assert s.klick() and [t["was"] for t in s.tat] == [oben] and s.durch == 0
+        assert s.click() and [t["was"] for t in s.tat] == [oben] and s.durch == 0
 
 
 def test_das_kreuz_gehoert_zu_dem_was_man_unter_der_maus_sieht(auf):  # noqa: F811
     """Liegen Liste und Pille übereinander, schliesst es die Liste: Sie liegt oben."""
     s = auf(breite=1536, hoehe=816)
-    s.sende(art="zuschauen", an=True, neu=True, satz="Schaut zu", was="", knopf="Beenden", voll=False, kasten=[200, 60, 1300, 780])
+    s.send(art="zuschauen", an=True, neu=True, satz="Schaut zu", was="", knopf="Beenden", voll=False, kasten=[200, 60, 1300, 780])
     k = steht_da(s, "Helfer")
     p = da(s, "#schau .pille")
     assert trifft(p, k)
@@ -287,4 +287,4 @@ def test_morphs_eigener_klick_geht_hindurch(auf):  # noqa: F811
     x, y = frei_auf(s, steht_da(s, "Sprechblase"))
     s.geh(x, y)
     s.warte(500)
-    assert not s.klick(echt=False) and s.durch and not s.tat
+    assert not s.click(echt=False) and s.durch and not s.tat

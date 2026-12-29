@@ -1,374 +1,486 @@
-"""Der ganze Text des vorderen Fensters, auch was weggerollt ist, für das Werkzeug `dokument` (dokument.py). NOCH NIE UNTER WINDOWS GELAUFEN.
+"""The whole text of the front window, also what is scrolled away, for the tool `dokument`
+(open_document.py).
 
-Windows gibt ihn über das Textmuster her (TextPattern, wie uia.terminal). Zu erwarten ist:
-- Word, Editor, Outlook (klassisch): alles, sofort. Terminals: alles, was sich dort hochrollen lässt.
-- Chrome, Edge, Brave, Firefox und Programme aus Webteilen (neues Outlook, Slack): die ganze Seite. Sie bauen ihren Baum erst auf, wenn jemand fragt, ein PDF
-  im Browser sogar Seite für Seite: Darum fragt er, bis nichts mehr dazukommt. Was eine Seite erst beim Rollen lädt, fehlt.
-- VS Code: oft nur die sichtbaren Zeilen. Google Docs und Spiele: nichts, dort ist der Text gemalt.
-Gibt es kein Textmuster, setzt er die Namen der einzelnen Textstellen zusammen ("baum").
+Windows gives it through the text pattern (TextPattern, like uia.terminal). To be expected:
+- Word, Notepad, Outlook (classic): everything, at once. Terminals: everything that can be scrolled
+  up to.
+- Chrome, Edge, Brave, Firefox and programs made of web parts (new Outlook, Slack): the whole page.
+  They only build their tree when somebody asks, for a PDF in the browser even page by page:
+  therefore it asks until nothing more is added. What a page only loads while scrolling is missing.
+- VS Code: often only the visible lines. Google Docs and games: nothing, the text is painted there.
 
-Was in Passwort- und Kartenfeldern steht, wird herausgeschnitten. Geht das nicht sicher, gibt es gar keinen Text.
+If there is no text pattern, the names of the single text items are put together ("baum").
 
-Läuft nur im eigenen Faden (dokument._neben): Ein Aufruf in ein fremdes Programm lässt sich nicht abbrechen.
+What is in password and payment card fields is cut out. If that does not work for sure, there is no
+text at all.
+
+Runs only in a thread of its own (open_document.run_beside): a call into somebody else's program
+cannot be cancelled.
 """
+
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Any
 
 from . import uia
 from . import windows as w
-from .pfoertner import ADRESSFELD, Lage, geschuetzt, glatt
+from .gatekeeper import ADDRESS_FIELD, Target, is_protected, normalized
 
-TEXTMUSTER = 10014
-EDIT, KOMBI, STELLE, DOKUMENT = 50004, 50003, 50020, 50030  # UIA_..ControlTypeId
-TYP, NAME, NACHKOMMEN = 30003, 30005, 4  # UIA_ControlTypePropertyId, UIA_NamePropertyId, TreeScope_Descendants
-ANFANG, ENDE = 0, 1  # TextPatternRangeEndpoint
-ZEICHEN = 0  # TextUnit_Character
-MAX = 3_000_000  # Zeichen
-WAHL_S = 0.6  # so lange darf es dauern, bis Windows die neue Markierung nennt
-GEDULD_S, TAKT_S, LEER_S = 5.0, 0.25, 1.2  # so lange wächst eine Webseite höchstens; so oft sieht er nach; so lange wartet er, wenn noch gar nichts kam
-SICHT = "\ue000"  # steht im Text dort, wo das Sichtbare endet
-VERDECKT = "[verdecktes Feld]"
+TEXT_PATTERN = 10014
+EDIT, COMBO, TEXT_ITEM, DOCUMENT = 50004, 50003, 50020, 50030  # UIA_..ControlTypeId
+# UIA_ControlTypePropertyId, UIA_NamePropertyId, TreeScope_Descendants
+TYPE, NAME, DESCENDANTS = 30003, 30005, 4
+START, END = 0, 1  # TextPatternRangeEndpoint
+CHARACTER = 0  # TextUnit_Character
+MAX = 3_000_000  # characters
+SELECT_S = 0.6  # this long it may take until Windows names the new selection
+# this long a web page grows at most; so often it looks again; this long it waits if nothing at all
+# has come yet
+PATIENCE_S, LOOK_AGAIN_S, EMPTY_S = 5.0, 0.25, 1.2
+VISIBLE_END = "\ue000"  # stands in the text where the visible part ends
+HIDDEN_FIELD = "[verdecktes Feld]"
 
 
-class Unsicher(Exception):
-    """Ein Passwort- oder Kartenfeld, dessen Inhalt sich nicht sicher herausschneiden lässt."""
+class UnsureError(Exception):
+    """A password or payment card field whose content cannot be cut out for sure."""
 
 
-class ZuLange(Unsicher):
-    """Die Zeit reichte nicht, um alle Felder zu prüfen. Von einem Passwortfeld weiss er nichts."""
+class TooSlowError(UnsureError):
+    """The time was not enough to check all fields. Nothing is known about a password field."""
 
 
 @dataclass(frozen=True)
-class Fenstertext:
+class WindowText:
     text: str = ""
-    wie: str = ""  # "muster" oder "baum"
-    adresse: str = ""  # was in der Adresszeile des Browsers steht
-    web: bool = False  # eine Webseite oder ein Programm daraus: Kommt sehr wenig, fehlt wohl der Rest
-    grund: str = ""  # "geschuetzt": kein Text wegen eines Passwort- oder Kartenfelds; "zeit": nicht fertig geprüft; "eigen": das eigene Fenster
+    how: str = ""  # "muster" or "baum"
+    address: str = ""  # what is in the address bar of the browser
+    # a web page or a program made of one: if very little comes, the rest is probably missing
+    web: bool = False
+    # "geschuetzt": no text because of a password or payment card field; "zeit": not checked to the
+    # end; "eigen": Morph's own window
+    reason: str = ""
 
 
-def _dienst():
+def _service() -> Any:
     from uiautomation.uiautomation import _AutomationClient
+
     return _AutomationClient.instance().IUIAutomation
 
 
-def _alle(element, typ: int, hoechstens: int = 2000) -> list:
-    """Alle Nachkommen dieser Art. Windows sucht selbst (FindAll), das geht viel schneller, als jedes Element einzeln zu holen."""
-    funde = element.FindAll(NACHKOMMEN, _dienst().CreatePropertyCondition(TYP, typ))
-    if funde and funde.Length > hoechstens:
-        raise Unsicher("zu viele")
-    return [funde.GetElement(i) for i in range(funde.Length)] if funde else []
+def all_of_type(element: Any, control_type: int, at_most: int = 2000) -> list:
+    """All descendants of this kind.
+
+    Windows searches itself (FindAll), which is much faster than fetching every element one by one.
+    """
+    found = element.FindAll(DESCENDANTS, _service().CreatePropertyCondition(TYPE, control_type))
+    if found and found.Length > at_most:
+        raise UnsureError("zu viele")
+    return [found.GetElement(i) for i in range(found.Length)] if found else []
 
 
-def _geheime(element, ende: float) -> list:
-    """Die Passwort- und Kartenfelder darin."""
-    aus = []
-    for e in _alle(element, EDIT) + _alle(element, KOMBI):
-        if time.monotonic() > ende:
-            raise ZuLange("dauert zu lange")
-        if geschuetzt(Lage(element=e.CurrentName or "", typ="edit", passwort=bool(e.CurrentIsPassword))):
-            aus.append(e)
-    return aus
+def _secret_fields(element: Any, deadline: float) -> list:
+    """The password and payment card fields in it."""
+    out = []
+    for edit in all_of_type(element, EDIT) + all_of_type(element, COMBO):
+        if time.monotonic() > deadline:
+            raise TooSlowError("dauert zu lange")
+        if is_protected(
+            Target(
+                element=edit.CurrentName or "", role="edit", password=bool(edit.CurrentIsPassword)
+            )
+        ):
+            out.append(edit)
+    return out
 
 
-def _bis(ganz, stueck, wo: int) -> int:
-    """So viele Zeichen stehen vor dem Anfang oder dem Ende dieses Stücks."""
-    davor = ganz.Clone()
-    davor.MoveEndpointByRange(ENDE, stueck, wo)
-    return len(davor.GetText(MAX))
+def characters_before(whole: Any, piece: Any, which_end: int) -> int:
+    """So many characters are before the start or the end of this piece."""
+    before = whole.Clone()
+    before.MoveEndpointByRange(END, piece, which_end)
+    return len(before.GetText(MAX))
 
 
-def _text_von(c, ende: float) -> str:
-    """Der ganze Text eines Elements, ohne Geheimes, mit SICHT am Ende des Sichtbaren."""
-    muster = c.GetPattern(TEXTMUSTER)
-    if not muster:
+def _text_of(control: Any, deadline: float) -> str:
+    """The whole text of an element, without anything secret, with VISIBLE_END at the end of the
+    visible part.
+    """
+    pattern = control.GetPattern(TEXT_PATTERN)
+    if not pattern:
         return ""
-    muster = getattr(muster, "pattern", muster)  # die Schnittstelle von Windows selbst: RangeFromChild ging in der Hülle nicht immer
-    ganz = muster.DocumentRange
-    text = ganz.GetText(MAX) or ""
+    # the interface of Windows itself: RangeFromChild did not always work in the wrapper
+    pattern = getattr(pattern, "pattern", pattern)
+    whole = pattern.DocumentRange
+    text = whole.GetText(MAX) or ""
     if not text.strip():
         return ""
-    weg = []
-    for e in _geheime(c.Element, ende):
+    cut = []
+    for field in _secret_fields(control.Element, deadline):
         try:
-            stueck = muster.RangeFromChild(e)
-            inhalt = stueck.GetText(MAX) or ""
-            ab = _bis(ganz, stueck, ANFANG) if inhalt.strip() else 0
+            piece = pattern.RangeFromChild(field)
+            content = piece.GetText(MAX) or ""
+            start = characters_before(whole, piece, START) if content.strip() else 0
         except Exception:
-            raise Unsicher("Windows sagt nicht, wo das Feld steht") from None
-        if inhalt.strip():
-            if text[ab:ab + len(inhalt)] != inhalt:
-                raise Unsicher("das Feld steht nicht, wo Windows sagt")
-            weg.append((ab, ab + len(inhalt)))
+            raise UnsureError("Windows sagt nicht, wo das Feld steht") from None
+        if content.strip():
+            if text[start : start + len(content)] != content:
+                raise UnsureError("das Feld steht nicht, wo Windows sagt")
+            cut.append((start, start + len(content)))
     try:
-        sicht = muster.GetVisibleRanges()
-        bis = _bis(ganz, sicht.GetElement(sicht.Length - 1), ENDE) if sicht and sicht.Length else 0
-    except Exception:  # nur ein Hinweis
-        bis = 0
-    text = text.replace(SICHT, " ")
-    if 0 < bis < len(text.rstrip()):
-        text = text[:bis] + SICHT + text[bis:]
-        weg = [(a + (a >= bis), e + (e > bis)) for a, e in weg]
-    for a, e in sorted(weg, reverse=True):
-        text = text[:a] + VERDECKT + (SICHT if SICHT in text[a:e] else "") + text[e:]
+        visible = pattern.GetVisibleRanges()
+        end_of_visible = (
+            characters_before(whole, visible.GetElement(visible.Length - 1), END)
+            if visible and visible.Length
+            else 0
+        )
+    except Exception:  # only a hint
+        end_of_visible = 0
+    text = text.replace(VISIBLE_END, " ")
+    if 0 < end_of_visible < len(text.rstrip()):
+        text = text[:end_of_visible] + VISIBLE_END + text[end_of_visible:]
+        cut = [
+            (cut_start + (cut_start >= end_of_visible), cut_end + (cut_end > end_of_visible))
+            for cut_start, cut_end in cut
+        ]
+    for cut_start, cut_end in sorted(cut, reverse=True):
+        text = (
+            text[:cut_start]
+            + HIDDEN_FIELD
+            + (VISIBLE_END if VISIBLE_END in text[cut_start:cut_end] else "")
+            + text[cut_end:]
+        )
     return text
 
 
-def _flaeche(c) -> int:
+def _area(control: Any) -> int:
     try:
-        r = c.BoundingRectangle
-        return max(r.right - r.left, 0) * max(r.bottom - r.top, 0)
+        rect = control.BoundingRectangle
+        return max(rect.right - rect.left, 0) * max(rect.bottom - rect.top, 0)
     except Exception:
         return 0
 
 
-def _kandidaten(auto, wurzel) -> list:
-    """Wo der Text stehen kann: die Dokumente im Fenster, das grösste zuerst; ohne solche das Feld mit dem Cursor (auch ein Terminal)."""
-    aus = []
-    for e in _alle(wurzel.Element, DOKUMENT):
-        if not e.CurrentIsOffscreen:  # Tabs im Hintergrund
-            aus.append(auto.Control.CreateControlFromElement(e))
-    if aus:
-        return sorted(aus, key=_flaeche, reverse=True)[:12]
-    c = auto.GetFocusedControl()
+def candidates(auto: Any, root: Any) -> list:
+    """Where the text can be: the documents in the window, the largest first; without any, the field
+    with the cursor (also a terminal).
+    """
+    out = []
+    for document in all_of_type(root.Element, DOCUMENT):
+        if not document.CurrentIsOffscreen:  # tabs in the background
+            out.append(auto.Control.CreateControlFromElement(document))
+    if out:
+        return sorted(out, key=_area, reverse=True)[:12]
+    control = auto.GetFocusedControl()
     for i in range(8):
-        if c is None:
+        if control is None:
             break
-        if (i == 0 or uia._typ(c) in ("document", "edit")) and not geschuetzt(Lage(element=c.Name or "", typ="edit", passwort=uia._passwort(c))) and c.GetPattern(TEXTMUSTER):
-            return [c]
-        c = c.GetParentControl()
+        if (
+            (i == 0 or uia.type_of(control) in ("document", "edit"))
+            and not is_protected(
+                Target(element=control.Name or "", role="edit", password=uia.is_password(control))
+            )
+            and control.GetPattern(TEXT_PATTERN)
+        ):
+            return [control]
+        control = control.GetParentControl()
     return []
 
 
-def _eng(text: str) -> str:
+def squeezed(text: str) -> str:
     return "".join(text.split())
 
 
-def _baum(element, ende: float) -> str:
-    """Ohne Textmuster: die Namen aller Textstellen, in einem einzigen Aufruf geholt."""
-    if _geheime(element, ende):  # ob das Feld leer ist, lässt sich hier nicht sicher sagen
-        raise Unsicher("Passwort- oder Kartenfeld")
-    dienst = _dienst()
-    nur = dienst.CreateCacheRequest()
-    nur.AddProperty(NAME)
-    funde = element.FindAllBuildCache(NACHKOMMEN, dienst.CreatePropertyCondition(TYP, STELLE), nur)
-    aus: list[str] = []
-    for i in range(min(funde.Length if funde else 0, 20000)):
-        name = (funde.GetElement(i).CachedName or "").strip()
-        if name and (not aus or aus[-1] != name):
-            aus.append(name)
-    return "\n".join(aus)
+def _text_tree(element: Any, deadline: float) -> str:
+    """Without a text pattern: the names of all text items, fetched in a single call."""
+    if _secret_fields(element, deadline):  # whether the field is empty cannot be said for sure here
+        raise UnsureError("Passwort- oder Kartenfeld")
+    service = _service()
+    request = service.CreateCacheRequest()
+    request.AddProperty(NAME)
+    found = element.FindAllBuildCache(
+        DESCENDANTS, service.CreatePropertyCondition(TYPE, TEXT_ITEM), request
+    )
+    out: list[str] = []
+    for i in range(min(found.Length if found else 0, 20000)):
+        name = (found.GetElement(i).CachedName or "").strip()
+        if name and (not out or out[-1] != name):
+            out.append(name)
+    return "\n".join(out)
 
 
-def _adresse(auto, wurzel, ende: float) -> str:
-    """Die Adresszeile des Browsers. Nie ein Feld in der Seite: Eine Seite könnte sonst selbst sagen, welche Datei offen ist."""
-    for e in _alle(wurzel.Element, EDIT)[:60]:
-        if time.monotonic() > ende:
+def address_bar(auto: Any, root: Any, deadline: float) -> str:
+    """The address bar of the browser.
+
+    Never a field in the page: a page could otherwise say itself which file is open.
+    """
+    for edit in all_of_type(root.Element, EDIT)[:60]:
+        if time.monotonic() > deadline:
             return ""
-        if not ADRESSFELD.search(glatt(e.CurrentName or "")):
+        if not ADDRESS_FIELD.search(normalized(edit.CurrentName or "")):
             continue
-        c = feld = auto.Control.CreateControlFromElement(e)
-        while c is not None and uia._typ(c) != "document" and time.monotonic() < ende:
-            c = c.GetParentControl()
-        if c is None:
-            return uia._wert(feld)
+        control = field = auto.Control.CreateControlFromElement(edit)
+        while (
+            control is not None
+            and uia.type_of(control) != "document"
+            and time.monotonic() < deadline
+        ):
+            control = control.GetParentControl()
+        if control is None:
+            return uia.value_of(field)
     return ""
 
 
-def _einmal(hwnd, ende: float) -> Fenstertext:
+def _once(hwnd: int, deadline: float) -> WindowText:
     auto = uia._auto()
-    wurzel = auto.ControlFromHandle(hwnd)
-    if wurzel is None:
-        return Fenstertext()
-    texte: list[str] = []
+    root = auto.ControlFromHandle(hwnd)
+    if root is None:
+        return WindowText()
+    texts: list[str] = []
     web = False
     try:
-        for c in _kandidaten(auto, wurzel):
+        for control in candidates(auto, root):
             try:
-                web = web or (c.FrameworkId or "") in ("Chrome", "Gecko")
-                text = _text_von(c, ende)
-            except Unsicher:
+                web = web or (control.FrameworkId or "") in ("Chrome", "Gecko")
+                text = _text_of(control, deadline)
+            except UnsureError:
                 raise
-            except Exception:  # COM: Dieses Element antwortet nicht
+            except Exception:  # COM: this element does not answer
                 continue
-            if text.strip() and not any(_eng(text.replace(SICHT, ""))[:400] in _eng(da.replace(SICHT, "")) for da in texte):  # ein Rahmen, dessen Text schon im äusseren steht
-                texte.append(text if SICHT not in "".join(texte) else text.replace(SICHT, ""))
-        text, wie = "\n\n".join(texte), "muster"
+            # a frame whose text is in the outer one already
+            if text.strip() and not any(
+                squeezed(text.replace(VISIBLE_END, ""))[:400]
+                in squeezed(earlier.replace(VISIBLE_END, ""))
+                for earlier in texts
+            ):
+                texts.append(
+                    text if VISIBLE_END not in "".join(texts) else text.replace(VISIBLE_END, "")
+                )
+        text, how = "\n\n".join(texts), "muster"
         if not text.strip():
-            text, wie = _baum(wurzel.Element, ende), "baum"
-    except ZuLange:
-        return Fenstertext(grund="zeit", web=web)
-    except Unsicher:
-        return Fenstertext(grund="geschuetzt")
+            text, how = _text_tree(root.Element, deadline), "baum"
+    except TooSlowError:
+        return WindowText(reason="zeit", web=web)
+    except UnsureError:
+        return WindowText(reason="geschuetzt")
     try:
-        adresse = _adresse(auto, wurzel, ende)
+        address = address_bar(auto, root, deadline)
     except Exception:
-        adresse = ""
-    return Fenstertext(text, wie if text.strip() else "", adresse, web)
+        address = ""
+    return WindowText(text, how if text.strip() else "", address, web)
 
 
-def lies(geduld_s: float = GEDULD_S) -> Fenstertext:
-    """Der Text des vorderen Fensters. Wirft nie; ging es nicht, ist er leer."""
+def read_window(patience_s: float = PATIENCE_S) -> WindowText:
+    """The text of the front window. Never raises; if it did not work, it is empty."""
     hwnd = w.user32.GetForegroundWindow()
-    if hwnd in uia.EIGENE_HWNDS or uia._pid(hwnd) in uia.APP_PIDS | uia.EIGENE_PIDS:
-        return Fenstertext(grund="eigen")
-    start, da = time.monotonic(), Fenstertext()
+    if hwnd in uia.OWN_HWNDS or uia.pid_of(hwnd) in uia.APP_PIDS | uia.OWN_PIDS:
+        return WindowText(reason="eigen")
+    started, so_far = time.monotonic(), WindowText()
     while True:
         try:
-            neu = _einmal(hwnd, start + geduld_s)
+            new = _once(hwnd, started + patience_s)
         except Exception:
-            neu = Fenstertext()
-        if neu.grund:  # lief nur die Zeit ab, gilt, was davor schon ganz geprüft war
-            return da if neu.grund == "zeit" and da.text.strip() else neu
-        gewachsen, leer = len(neu.text) > len(da.text), not (neu.text.strip() or da.text.strip())
-        da = neu if gewachsen or leer else da
-        if time.monotonic() - start > (LEER_S if leer else geduld_s) or not leer and not (neu.web and gewachsen):
-            return da
-        time.sleep(TAKT_S)
+            new = WindowText()
+        if new.reason:  # if only the time ran out, what had been checked completely before counts
+            return so_far if new.reason == "zeit" and so_far.text.strip() else new
+        grown, empty = (
+            len(new.text) > len(so_far.text),
+            not (new.text.strip() or so_far.text.strip()),
+        )
+        so_far = new if grown or empty else so_far
+        if (
+            time.monotonic() - started > (EMPTY_S if empty else patience_s)
+            or not empty
+            and not (new.web and grown)
+        ):
+            return so_far
+        time.sleep(LOOK_AGAIN_S)
 
 
-def _feld():
-    """Das Textmuster des Felds mit dem Cursor. None: Es ist kein gewöhnliches Textfeld, oder Windows nennt seinen Text nicht. Nie das Dokument darum herum: In einem Chat wäre das der ganze Verlauf."""
+def _field_pattern() -> Any:
+    """The text pattern of the field with the cursor. None: it is no ordinary text field, or Windows
+    does not name its text.
+
+    Never the document around it: in a chat that would be the whole history.
+    """
     auto, hwnd = uia._auto(), w.user32.GetForegroundWindow()
-    if hwnd in uia.EIGENE_HWNDS or uia._pid(hwnd) in uia.APP_PIDS | uia.EIGENE_PIDS or (c := auto.GetFocusedControl()) is None or uia._typ(c) not in ("edit", "document") \
-            or geschuetzt(Lage(element=c.Name or "", typ="edit", passwort=uia._passwort(c))):
+    if (
+        hwnd in uia.OWN_HWNDS
+        or uia.pid_of(hwnd) in uia.APP_PIDS | uia.OWN_PIDS
+        or (control := auto.GetFocusedControl()) is None
+        or uia.type_of(control) not in ("edit", "document")
+        or is_protected(
+            Target(element=control.Name or "", role="edit", password=uia.is_password(control))
+        )
+    ):
         return None
-    muster = c.GetPattern(TEXTMUSTER)
-    return getattr(muster, "pattern", muster) if muster else None
+    pattern = control.GetPattern(TEXT_PATTERN)
+    return getattr(pattern, "pattern", pattern) if pattern else None
 
 
-def feld_lesen() -> tuple[str, bool] | None:
-    """(alles, was in dem Feld mit dem Cursor steht; steht der Cursor am Ende?), für textaendern.py. None: Das sagt Windows hier nicht."""
-    if (muster := _feld()) is None:
+def read_field() -> tuple[str, bool] | None:
+    """(everything in the field with the cursor; is the cursor at the end?), for text_changes.py.
+
+    None: Windows does not say it here.
+    """
+    if (pattern := _field_pattern()) is None:
         return None
-    ganz = muster.DocumentRange
-    text = ganz.GetText(MAX) or ""
+    whole = pattern.DocumentRange
+    text = whole.GetText(MAX) or ""
     try:
-        wahl = muster.GetSelection()
-        am_ende = bool(wahl and wahl.Length) and _bis(ganz, wahl.GetElement(wahl.Length - 1), ENDE) >= len(text.rstrip())
-    except Exception:  # nur, wohin der Cursor nachher soll
-        am_ende = False
-    return text, am_ende
+        selection = pattern.GetSelection()
+        at_end = bool(selection and selection.Length) and characters_before(
+            whole, selection.GetElement(selection.Length - 1), END
+        ) >= len(text.rstrip())
+    except Exception:  # only where the cursor should go afterwards
+        at_end = False
+    return text, at_end
 
 
-def feld_waehlen(davor: str, alt: str) -> tuple[str, str] | None:
-    """Markiert in diesem Feld die Stelle `alt`, vor der `davor` steht, und gibt zurück, was laut Windows danach wirklich davor steht und markiert ist. None: Es gibt sie nicht. Ob beides stimmt, prüft der
-    Aufrufer, bevor er etwas ersetzt. Beides mit \\n als Umbruch; Windows nennt ihn oft anders, darum sucht er die erste Zeile mit Text und zählt von dort.
+def select_in_field(before: str, old: str) -> tuple[str, str] | None:
+    r"""Select the spot `old` in this field that has `before` in front of it.
 
-    Suchen lässt sich der Text nicht überall: Im eigenen Testfeld (Qt) ging es am 24.12. auf dem PC des Nutzers nicht, im Editor am selben Tag schon. Stimmt die Stelle danach nicht, zählt er sie von vorn ab."""
-    if (muster := _feld()) is None or not alt.strip():
+    Returns what is really before it and selected afterwards according to Windows. None: it does not
+    exist. Whether both are right, the caller checks before replacing anything. Both with \n as the
+    break; Windows often names it differently, therefore search the first line with text and count
+    from there.
+
+    The text cannot be searched everywhere: in a Qt test field it did not work, in Notepad it did.
+    If the spot is not right afterwards, it is counted from the start.
+    """
+    if (pattern := _field_pattern()) is None or not old.strip():
         return None
-    ganz, da = muster.DocumentRange, None
-    for finde in (_gesucht, _abgezaehlt):
+    whole, so_far = pattern.DocumentRange, None
+    for find in (find_by_search, find_by_counting):
         try:
-            fund = finde(ganz, davor, alt)
-        except Exception:  # dieses Programm kann es nicht: der andere Weg
-            fund = None
-        if fund is None:
+            found = find(whole, before, old)
+        except Exception:  # this program cannot do it: the other way
+            found = None
+        if found is None:
             continue
-        da = _markiert(muster, ganz, fund) or da
-        if da is not None and (_umbruch(da[0]), _umbruch(da[1])) == (davor, alt):
-            return da
-    return da
+        so_far = _select(pattern, whole, found) or so_far
+        if so_far is not None and (plain_breaks(so_far[0]), plain_breaks(so_far[1])) == (
+            before,
+            old,
+        ):
+            return so_far
+    return so_far
 
 
-def _umbruch(text: str) -> str:
+def plain_breaks(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n").replace("\u2029", "\n")
 
 
-def _gesucht(ganz, davor: str, alt: str):
-    """Windows sucht die erste Zeile mit Text."""
-    erste = next(z for z in alt.split("\n") if z.strip())
-    vorn = alt.index(erste)
-    if (fund := _fund(ganz, erste, (davor + alt).count(erste, 0, len(davor) + vorn))) is not None:
-        _weite(fund, vorn, len(alt) - vorn - len(erste))
-    return fund
+def find_by_search(whole: Any, before: str, old: str) -> Any:
+    """Windows searches the first line with text."""
+    first_line = next(line for line in old.split("\n") if line.strip())
+    position = old.index(first_line)
+    if (
+        found := nth_match(
+            whole, first_line, (before + old).count(first_line, 0, len(before) + position)
+        )
+    ) is not None:
+        _widen(found, position, len(old) - position - len(first_line))
+    return found
 
 
-def _abgezaehlt(ganz, davor: str, alt: str):
-    """Zeichen für Zeichen vom Anfang des Felds. Was ein Zeichen ist, sieht nicht jedes Programm gleich (Umbrüche, Emojis): Er liest nach und rückt zurecht."""
-    if davor + alt not in _umbruch(ganz.GetText(MAX) or ""):
+def find_by_counting(whole: Any, before: str, old: str) -> Any:
+    """Character by character from the start of the field.
+
+    Not every program agrees on what a character is (breaks, emojis): read again and adjust.
+    """
+    if before + old not in plain_breaks(whole.GetText(MAX) or ""):
         return None
-    ab = ganz.Clone()
-    ab.MoveEndpointByRange(ENDE, ganz, ANFANG)
-    _dehne(ab, len(davor))
-    fund = ab.Clone()
-    fund.MoveEndpointByRange(ANFANG, ab, ENDE)
-    _dehne(fund, len(alt))
-    return fund
+    start = whole.Clone()
+    start.MoveEndpointByRange(END, whole, START)
+    _stretch(start, len(before))
+    found = start.Clone()
+    found.MoveEndpointByRange(START, start, END)
+    _stretch(found, len(old))
+    return found
 
 
-def _dehne(stueck, n: int) -> None:
+def _stretch(piece: Any, count: int) -> None:
     for _ in range(4):
-        if not (fehlt := n - len(_umbruch(stueck.GetText(MAX) or ""))):
+        if not (missing := count - len(plain_breaks(piece.GetText(MAX) or ""))):
             return
-        stueck.MoveEndpointByUnit(ENDE, ZEICHEN, fehlt)
+        piece.MoveEndpointByUnit(END, CHARACTER, missing)
 
 
-def _markiert(muster, ganz, fund) -> tuple[str, str] | None:
-    """Markiert es und liest nach: was laut Windows davor steht und was markiert ist."""
-    soll = fund.GetText(MAX)
-    fund.Select()
-    ende = time.monotonic() + WAHL_S
-    while True:  # Browser und Programme aus Webteilen markieren erst einen Augenblick später
-        wahl = muster.GetSelection()
-        ist = wahl.GetElement(0) if wahl and wahl.Length == 1 else None
-        if ist is not None and ist.GetText(MAX) == soll or time.monotonic() > ende:
+def _select(pattern: Any, whole: Any, found: Any) -> tuple[str, str] | None:
+    """Select it and read again: what is before it and what is selected according to Windows."""
+    wanted = found.GetText(MAX)
+    found.Select()
+    deadline = time.monotonic() + SELECT_S
+    while True:  # browsers and programs made of web parts only select a moment later
+        selection = pattern.GetSelection()
+        actual = selection.GetElement(0) if selection and selection.Length == 1 else None
+        if actual is not None and actual.GetText(MAX) == wanted or time.monotonic() > deadline:
             break
         time.sleep(0.03)
-    if ist is None:
+    if actual is None:
         return None
-    kopf = ganz.Clone()
-    kopf.MoveEndpointByRange(ENDE, ist, ANFANG)
-    return kopf.GetText(MAX) or "", ist.GetText(MAX) or ""
+    head = whole.Clone()
+    head.MoveEndpointByRange(END, actual, START)
+    return head.GetText(MAX) or "", actual.GetText(MAX) or ""
 
 
-def _fund(ganz, erste: str, nr: int):
-    """Die nr-te Stelle (ab 0), an der das steht, oder None."""
-    rest, fund = ganz.Clone(), None
-    for i in range(nr + 1):
-        fund = rest.FindText(erste, False, False)
-        if not fund:
+def nth_match(whole: Any, first_line: str, number: int) -> Any:
+    """The spot number `number` (from 0) at which this stands, or None."""
+    rest, found = whole.Clone(), None
+    for i in range(number + 1):
+        found = rest.FindText(first_line, False, False)
+        if not found:
             return None
-        if i < nr:
-            rest.MoveEndpointByRange(ANFANG, fund, ENDE)
-    return fund
+        if i < number:
+            rest.MoveEndpointByRange(START, found, END)
+    return found
 
 
-def _weite(fund, davor: int, dahinter: int) -> None:
-    """Umbrüche davor und dahinter zählt Windows als je ein Zeichen."""
-    if davor:
-        fund.MoveEndpointByUnit(ANFANG, ZEICHEN, -davor)
-    if dahinter:
-        fund.MoveEndpointByUnit(ENDE, ZEICHEN, dahinter)
+def _widen(found: Any, before: int, after: int) -> None:
+    """Windows counts breaks before and after as one character each."""
+    if before:
+        found.MoveEndpointByUnit(START, CHARACTER, -before)
+    if after:
+        found.MoveEndpointByUnit(END, CHARACTER, after)
 
 
-def adresse(sekunden: float = 1.5) -> str:
-    """Nur die Adresszeile des Browsers vorn, ganz ("arxiv.org/pdf/1706.03762"), ohne auf den Text zu warten (papier.py). "" wenn Windows sie nicht nennt. NOCH NIE UNTER WINDOWS GELAUFEN."""
+def address(seconds: float = 1.5) -> str:
+    """Only the address bar of the browser in front, whole ("arxiv.org/pdf/1706.03762"), without
+    waiting for the text (papers.py).
+
+    "" if Windows does not name it.
+    """
     auto, hwnd = uia._auto(), w.user32.GetForegroundWindow()
-    if hwnd in uia.EIGENE_HWNDS or (wurzel := auto.ControlFromHandle(hwnd)) is None:
+    if hwnd in uia.OWN_HWNDS or (root := auto.ControlFromHandle(hwnd)) is None:
         return ""
-    return _adresse(auto, wurzel, time.monotonic() + sekunden)
+    return address_bar(auto, root, time.monotonic() + seconds)
 
 
-def waehle(alt: str, erste: str, nr: int) -> str | None:
-    """Markiert im vorderen Text genau diese Stelle und gibt zurück, was danach laut Windows markiert ist; None, wenn es sie dort nicht gibt. erste: ihre erste Zeile mit Text, nr: die wievielte
-    davon es ist, ab 0. Ob es das Richtige ist, vergleicht der Aufrufer (textaendern.py), bevor er etwas löscht."""
+def select_text(old: str, first_line: str, number: int) -> str | None:
+    """Select exactly this spot in the front text and return what is selected afterwards according
+    to Windows; None if it is not there.
+
+    first_line: its first line with text, number: which one of them it is, from 0. Whether it is the
+    right one, the caller compares (text_changes.py) before deleting anything.
+    """
     auto, hwnd = uia._auto(), w.user32.GetForegroundWindow()
-    if hwnd in uia.EIGENE_HWNDS or uia._pid(hwnd) in uia.APP_PIDS | uia.EIGENE_PIDS or (wurzel := auto.ControlFromHandle(hwnd)) is None:
+    if (
+        hwnd in uia.OWN_HWNDS
+        or uia.pid_of(hwnd) in uia.APP_PIDS | uia.OWN_PIDS
+        or (root := auto.ControlFromHandle(hwnd)) is None
+    ):
         return None
-    for c in _kandidaten(auto, wurzel)[:3]:
-        muster = c.GetPattern(TEXTMUSTER)
-        if not muster:
+    for control in candidates(auto, root)[:3]:
+        pattern = control.GetPattern(TEXT_PATTERN)
+        if not pattern:
             continue
-        muster = getattr(muster, "pattern", muster)
-        if (fund := _fund(muster.DocumentRange, erste, nr)) is None:
+        pattern = getattr(pattern, "pattern", pattern)
+        if (found := nth_match(pattern.DocumentRange, first_line, number)) is None:
             continue
-        davor = alt.index(erste)
-        _weite(fund, davor, len(alt) - davor - len(erste))
-        fund.Select()
-        wahl = muster.GetSelection()
-        return wahl.GetElement(0).GetText(MAX) if wahl and wahl.Length else None
+        before = old.index(first_line)
+        _widen(found, before, len(old) - before - len(first_line))
+        found.Select()
+        selection = pattern.GetSelection()
+        return selection.GetElement(0).GetText(MAX) if selection and selection.Length else None
     return None

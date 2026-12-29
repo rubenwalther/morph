@@ -16,8 +16,8 @@ import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import spielwelt as sw  # noqa: E402
-from dirigent import reflexe as R  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
+from dirigent import reflexes as R  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
 
 GRUND, LINIE, BUNT, GRUEN = 255, 213, (31, 111, 255), (40, 180, 70)
 
@@ -30,9 +30,9 @@ class Aufgabe(sw.Welt):
         super().__init__(links=0, oben=0, breite=1000, hoehe=700)
         self.takt, self.foto_s, self.mpx_s, self.w = 1 / hz, foto_s, mpx_s, random.Random(saat)
         self.richtig = self.falsch = self.verpasst = 0
-        self.zeiten, self.wann_falsch = [], []  # wie lange er brauchte; wann er danebengriff
+        self.times, self.wann_falsch = [], []  # wie lange er brauchte; wann er danebengriff
         self.gezeigt = []
-        self.beginne(self.uhr())
+        self.beginne(self.clock())
         self.zeichne(-1e9)
 
     # -- der Bildschirm --
@@ -41,23 +41,23 @@ class Aufgabe(sw.Welt):
         ab = jetzt if jetzt < 0 else (math.floor(jetzt / self.takt) + 2) * self.takt
         self.gezeigt = [*self.gezeigt[-60:], (ab, self.merke())]
 
-    def foto(self, l, o, b, h):
+    def photo(self, l, o, b, h):
         dauert = self.foto_s + self.mpx_s * b * h / 1e6
-        self.schlafe(dauert / 2)
-        t = self.uhr()
+        self.sleep(dauert / 2)
+        t = self.clock()
         zu_sehen = next(z for ab, z in reversed(self.gezeigt) if ab <= t)
         bild = np.full((700, 1000, 3), GRUND, np.uint8)
         self.male(bild[self.Y:self.Y + self.H, self.X:self.X + self.B], zu_sehen, (math.floor(t / self.takt) - 1) * self.takt)
-        self.schlafe(dauert / 2)
+        self.sleep(dauert / 2)
         return bild[o:o + h, l:l + b]
 
-    def klick_flink(self, x, y): self.klick(x, y, "flink")
+    def quick_click(self, x, y): self.click(x, y, "flink")
 
-    def lage_bei(self, x, y):
-        self.schlafe(0.07)
-        return Lage(self.prozess_, self.titel_, "", "document")
+    def target_at(self, x, y):
+        self.sleep(0.07)
+        return Target(self.prozess_, self.titel_, "", "document")
 
-    def geklickt(self, x, y): self.getroffen(x - self.X, y - self.Y, self.uhr())
+    def clicked(self, x, y): self.getroffen(x - self.X, y - self.Y, self.clock())
 
     def daneben(self, jetzt):
         self.falsch += 1
@@ -109,7 +109,7 @@ class Bewegt(Aufgabe):
         w = self.w.uniform(0, 2 * math.pi)
         self.z = (self.w.uniform(60, self.B - 60), self.w.uniform(60, self.H - 60), self.V * math.cos(w), self.V * math.sin(w), jetzt)
 
-    def ort(self, z, t):
+    def place(self, z, t):
         def prallt(p, v, bis):
             weit = bis - 2 * self.R_
             p = (p + v * max(t - z[4], 0) - self.R_) % (2 * weit)
@@ -117,10 +117,10 @@ class Bewegt(Aufgabe):
         return prallt(z[0], z[2], self.B), prallt(z[1], z[3], self.H)
 
     def merke(self): return self.z
-    def male(self, b, z, t): kreis(b, *self.ort(z, t), self.R_, BUNT)
+    def male(self, b, z, t): kreis(b, *self.place(z, t), self.R_, BUNT)
 
     def getroffen(self, x, y, jetzt):
-        a, b = self.ort(self.z, jetzt)
+        a, b = self.place(self.z, jetzt)
         if math.hypot(x - a, y - b) > self.R_:
             return self.daneben(jetzt)
         self.richtig += 1
@@ -137,14 +137,14 @@ class Farbwechsel(Aufgabe):
     def male(self, b, z, t): b[:] = GRUEN if z else (120, 120, 120)
 
     def weiter(self):
-        if self.gezeigt and not self.gruen and self.uhr() >= self.um:
+        if self.gezeigt and not self.gruen and self.clock() >= self.um:
             self.gruen = True
             self.zeichne(self.um)
 
     def getroffen(self, x, y, jetzt):
         if not self.gruen:
             return self.daneben(jetzt)
-        self.zeiten.append(jetzt - self.um)
+        self.times.append(jetzt - self.um)
         self.richtig += 1
         self.gruen, self.um = False, jetzt + self.w.uniform(0.3, 0.9)
         self.zeichne(jetzt)
@@ -168,8 +168,8 @@ class Tippen(Aufgabe):
                     if da == "1":
                         b[y + r * 8:y + r * 8 + 8, x + s * 8:x + s * 8 + 8] = 30
 
-    def taste(self, kombi):
-        jetzt, alt = self.uhr(), self.zeichen
+    def key(self, kombi):
+        jetzt, alt = self.clock(), self.zeichen
         if kombi != alt:
             return self.daneben(jetzt)
         self.richtig += 1
@@ -195,7 +195,7 @@ class Kreise(Aufgabe):
             kreis(b, k[0], k[1], self.r(k, t), BUNT)
 
     def weiter(self):
-        while self.gezeigt and self.uhr() >= self.naechster:
+        while self.gezeigt and self.clock() >= self.naechster:
             um, self.naechster = self.naechster, self.naechster + self.ALLE_S
             weg = [k for k in self.kreise if um - k[2] >= self.DAUER]
             self.verpasst += len(weg)
@@ -296,27 +296,27 @@ while True:
 
 def lauf(name: str, programm: str, sekunden=10.0, **wie):
     """Ein Lauf wie bei laufen und sofort, ohne die Sammlung darum herum."""
-    from dirigent.reflexsprache import Programm
+    from dirigent.reflex_language import Program
     welt = AUFGABEN[name](**wie)
-    r = R.Reflexe(None, lambda: welt)
-    felder = r.felder_von(welt.felder(), welt.fenster(7), sw.abbild(welt))
-    r._bilder_merken({"felder": felder}, welt, welt.fenster(7))
+    r = R.Reflexes(None, lambda: welt)
+    felder = r.fields_from(welt.felder(), welt.window(7), sw.abbild(welt))
+    r._remember_images({"felder": felder}, welt, welt.window(7))
     ab = welt.richtig, welt.falsch, welt.verpasst
-    einer = R.Lauf(welt, welt.fenster(7), felder, Programm(programm, R.KANN, felder), welt.regeln, lambda: False, sekunden, lernt=True)
+    einer = R.Run(welt, welt.window(7), felder, Program(programm, R.ABILITIES, felder), welt.rules, lambda: False, sekunden, learns=True)
 
     def frischt_auf(jetzt):  # unter Windows tut das ein eigener Faden (_flaechen_wache)
-        for f in einer._flaechen.values():
-            if jetzt - f["seit"] > R.FLAECHE_S / 4:
+        for f in einer._surfaces.values():
+            if jetzt - f["seit"] > R.SURFACE_S / 4:
                 f["seit"] = jetzt
     welt.beim = frischt_auf
-    bogen = einer.laufe()
-    return bogen, {"richtig": welt.richtig - ab[0], "falsch": welt.falsch - ab[1], "verpasst": welt.verpasst - ab[2], "ms": round(1000 * float(np.median(welt.zeiten))) if welt.zeiten else None}, welt
+    bogen = einer.execute()
+    return bogen, {"richtig": welt.richtig - ab[0], "falsch": welt.falsch - ab[1], "verpasst": welt.verpasst - ab[2], "ms": round(1000 * float(np.median(welt.times))) if welt.times else None}, welt
 
 
 def zeile(name, bogen, st) -> str:
-    n = max(bogen.haende, 1)
-    return (f"{name:7} {st['richtig'] / bogen.sekunden:5.1f} Treffer/s {st['falsch']:4} daneben" + (f" {st['verpasst']} verpasst" if st["verpasst"] else "") + (f" Reaktion {st['ms']} ms" if st["ms"] else "") +
-            f" {bogen.bilder / n:.1f} Fotos/Griff {bogen.ende} {bogen.text[:60]}; ms je Griff: " + ", ".join(f"{k} {1000 * v / n:.1f}" for k, v in bogen.zeiten.items()))
+    n = max(bogen.hands, 1)
+    return (f"{name:7} {st['richtig'] / bogen.seconds:5.1f} Treffer/s {st['falsch']:4} daneben" + (f" {st['verpasst']} verpasst" if st["verpasst"] else "") + (f" Reaktion {st['ms']} ms" if st["ms"] else "") +
+            f" {bogen.images / n:.1f} Fotos/Griff {bogen.ending} {bogen.text[:60]}; ms je Griff: " + ", ".join(f"{k} {1000 * v / n:.1f}" for k, v in bogen.times.items()))
 
 
 def haupt(sekunden: float, namen: list[str], arten=(("bisher", BISHER), ("neu", NEU)), hzs=(60, 120, 144), fotos=(0.028, 0.004)):

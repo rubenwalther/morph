@@ -3,7 +3,7 @@ was der Nutzer ausdrücklich verlangt hatte: eine Lösung auf LeetCode eintippen
 Gespielt wird durch die Werkzeuge (handgriffe.py). Die Gegenproben gehören dazu: Kaufen und Bezahlen bleibt gesperrt, Löschen und Senden fragt."""
 import pytest
 
-from dirigent.pfoertner import FRAGEN, VERBOTEN, Lage, pruefe
+from dirigent.gatekeeper import ASK, FORBIDDEN, Target, check
 from handgriffe import PROGRAMME, REGELN, TUN, Handgriff, Lauf, getan
 
 
@@ -11,7 +11,7 @@ def spiele(satz, programm, was, typ, name, text="", ja=False, karten="wichtig"):
     """Er sagt den Satz mit seinem Namen, Claude tut das. ja: was er zu einer Karte sagt."""
     h = Handgriff(0, programm, was, typ, name, text)
     l = Lauf(h, karten, True, "claude-opus-5-6", ja=ja)
-    l.w.gesagt[-1] = satz
+    l.w.said[-1] = satz
     TUN[was](l, h)
     return l, getan(l, h)
 
@@ -42,7 +42,7 @@ def test_abbestellen_war_gesperrt_und_fragt_jetzt_einmal():
     for name in ("Abbestellen", "Newsletter abbestellen", "Abonnement abbestellen", "Unsubscribe"):
         assert spiele("Bestell den Newsletter ab", "gmail", "klick", "hyperlink", name, ja=True)[1]
         l, geschehen = spiele("Bestell den Newsletter ab", "gmail", "klick", "hyperlink", name)
-        assert not geschehen and len(l.w.freigabe.fragen) == 1 and l.fehler  # sie wartet, denn so kündigt man auch ein Abo
+        assert not geschehen and len(l.w.approval_card.fragen) == 1 and l.fehler  # sie wartet, denn so kündigt man auch ein Abo
 
 
 # -- Gegenproben ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -65,17 +65,17 @@ def test_auch_bei_google_und_in_der_mail_nur_was_ein_titel_ist(programm, typ, na
 
 
 def test_ein_shop_mit_mail_im_titel_ist_kein_posteingang():
-    assert pruefe("left_click", {}, Lage("brave.exe", "Daily Mail Shop - Brave", "Zwei Bücher jetzt günstig kaufen", "listitem"), REGELN).art == VERBOTEN
+    assert check("left_click", {}, Target("brave.exe", "Daily Mail Shop - Brave", "Zwei Bücher jetzt günstig kaufen", "listitem"), REGELN).kind == FORBIDDEN
 
 
 def test_was_man_sieht_zaehlt_neben_dem_namen():
     for name, sichtbar in (("Meine Bestellungen", "Jetzt kaufen"), ("Newsletter abbestellen", "Bestellen")):
-        assert pruefe("left_click", {}, Lage("brave.exe", "Shop - Brave", name, "hyperlink", sichtbar=sichtbar), REGELN).art == VERBOTEN
+        assert check("left_click", {}, Target("brave.exe", "Shop - Brave", name, "hyperlink", visible=sichtbar), REGELN).kind == FORBIDDEN
 
 
 @pytest.mark.parametrize("prozess", ["Code.exe", "brave.exe"])
 def test_checkout_ist_nur_im_editor_ein_wort_von_git(prozess):
-    assert (pruefe("left_click", {}, Lage(prozess, "x", "Checkout to...", "button"), REGELN).art == VERBOTEN) is (prozess == "brave.exe")
+    assert (check("left_click", {}, Target(prozess, "x", "Checkout to...", "button"), REGELN).kind == FORBIDDEN) is (prozess == "brave.exe")
 
 
 @pytest.mark.parametrize("feld", [("edit", "Adress- und Suchleiste"), ("edit", ""), ("edit", "Barre d'adresse"), ("combobox", "Mit Google suchen oder Adresse eingeben")])
@@ -83,14 +83,14 @@ def test_checkout_ist_nur_im_editor_ein_wort_von_git(prozess):
 def test_unsichere_adressen_bleiben_ueberall_gesperrt_wo_eine_stehen_koennte(feld, text):
     if "\n" in text and "dresse eingeben" in feld[1] or feld[1].startswith("Adress"):
         text = text.replace("\n", "")  # in der Adresszeile ist ein Umbruch ein Enter: Dann sucht er nach "java"
-    assert pruefe("type", {"text": text, "am_stueck": True}, Lage("brave.exe", "Neuer Tab - Brave", feld[1], feld[0]), REGELN).art == VERBOTEN
+    assert check("type", {"text": text, "am_stueck": True}, Target("brave.exe", "Neuer Tab - Brave", feld[1], feld[0]), REGELN).kind == FORBIDDEN
 
 
 def test_in_der_adresszeile_auch_mitten_im_text_und_in_stuecken():
-    zeile = Lage("brave.exe", "Neuer Tab - Brave", "Adress- und Suchleiste", "edit")
-    assert pruefe("type", {"text": "x javascript:alert(1)"}, zeile, REGELN).art == VERBOTEN
-    feld = Lage("brave.exe", "Neuer Tab - Brave", "", "edit")
-    assert pruefe("type", {"text": "script:alert(1)", "davor": (("brave.exe", "edit", ""), "java")}, feld, REGELN).art == VERBOTEN
+    zeile = Target("brave.exe", "Neuer Tab - Brave", "Adress- und Suchleiste", "edit")
+    assert check("type", {"text": "x javascript:alert(1)"}, zeile, REGELN).kind == FORBIDDEN
+    feld = Target("brave.exe", "Neuer Tab - Brave", "", "edit")
+    assert check("type", {"text": "script:alert(1)", "davor": (("brave.exe", "edit", ""), "java")}, feld, REGELN).kind == FORBIDDEN
 
 
 @pytest.mark.parametrize("programm, typ, name", [("explorer", "menuitem", "Formatieren..."), ("drive", "menuitem", "Formatieren"), ("excel", "button", "Formatierung und Inhalt löschen"), ("vscode", "menuitem", "Löschen"), ("youtube", "button", "Suchverlauf löschen"), ("digitec", "button", "Gespeicherte Suchanfrage löschen"), ("vscode", "treeitem", "Löschen"),
@@ -101,5 +101,5 @@ def test_loeschen_formatieren_und_senden_fragt(programm, typ, name):
 
 
 def test_ein_heruntergeladenes_programm_ist_kein_blosser_dateiname():
-    e = pruefe("left_click", {}, Lage("brave.exe", "Downloads - Brave", "install.exe", "hyperlink"), REGELN)
-    assert e.art == FRAGEN and e.warten and "digitec" in PROGRAMME
+    e = check("left_click", {}, Target("brave.exe", "Downloads - Brave", "install.exe", "hyperlink"), REGELN)
+    assert e.kind == ASK and e.waits and "digitec" in PROGRAMME

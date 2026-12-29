@@ -54,6 +54,11 @@ def _meldet(ereignis: str, *felder):
     return ruf
 
 
+def _schweigt(name: str):
+    """Manches meldet CPython nie. So stand es hier falsch für winsound: Unter Linux hielt die Schranke, auf dem ersten echten Windows ging der Klang durch."""
+    return lambda *a: angekommen.append(name)
+
+
 def umschalten() -> None:
     ctypes.WinDLL = ctypes.OleDLL = Dll
     ctypes.windll = ctypes.oledll = _Laden()
@@ -64,7 +69,7 @@ def umschalten() -> None:
     os.startfile = _meldet("os.startfile")
     _modul("winreg", HKEY_CURRENT_USER=1, SetValueEx=_meldet("winreg.SetValue"), CreateKey=_meldet("winreg.CreateKey"), DeleteValue=_meldet("winreg.DeleteValue"), DeleteKey=_meldet("winreg.DeleteKey"),
            OpenKey=_meldet("winreg.OpenKey"), QueryValueEx=lambda *a: (1, 1))
-    _modul("winsound", PlaySound=_meldet("winsound.PlaySound"), Beep=_meldet("winsound.Beep"), MessageBeep=_meldet("winsound.MessageBeep"))
+    _modul("winsound", SND_ASYNC=1, PlaySound=_schweigt("winsound.PlaySound"), Beep=_schweigt("winsound.Beep"), MessageBeep=_schweigt("winsound.MessageBeep"))
     ole = Dll("ole32")
 
     def erzeuge(*a, **kw):  # comtypes geht über genau diese Funktion
@@ -88,8 +93,8 @@ def umschalten() -> None:
 
 
 def taten() -> dict:
-    from dirigent import ablage, apps, dateien, einrichten, fensterfarbe, kennenlernen, mund, papierkorb, ton, windows as w
-    hand = w.Hand("rctrl", "pause", sprechtaste=lambda: False)
+    from dirigent import clipboard, apps, files, installation, window_colour, introduction, voice, recycle_bin, other_sounds, windows as w
+    hand = w.Hand("rctrl", "pause", talk_key=lambda: False)
     ich = Path(schranke.ordner, "t")
     (ich / "da.txt").write_text("x", encoding="utf-8")
     import winreg
@@ -103,25 +108,25 @@ def taten() -> dict:
 
     def stimme():
         from types import SimpleNamespace as N
-        mund.Mund._sapi_laden(N(_sprache=lambda: "de", _wunsch=lambda: ""))
+        voice.Voice._load_sapi(N(_language=lambda: "de", _wanted=lambda: ""))
 
     def sitzungen():
-        with ton._sammler():
+        with other_sounds._enumerator():
             pass
     return {
-        "Maus bewegen": lambda: hand.bewege(5, 5), "Klick": lambda: hand.klick(5, 5, "left_click"), "Klick im Spiel": lambda: hand.klick_flink(5, 5), "Maus schieben": lambda: hand.schiebe(3, 3), "Ziehen": lambda: hand.ziehe(1, 1, 9, 9),
-        "Tasten": lambda: w._sende([w._taste(65), w._taste(65, True)]), "Zeichen an eine Konsole": lambda: w.sende_zeichen(7, "Get-Date\n"),
-        "Fenster nach vorn": lambda: w.nach_vorn(11), "Fenster schliessen": lambda: w.schliesse(11), "Fenster klein": lambda: w.platziere(11, "minimiert"), "Fenster links": lambda: w.platziere(11, "links"),
-        "Fenster verschieben": lambda: w.setze_rechteck(11, 0, 0, 100, 100), "Fenster auf den anderen Bildschirm": lambda: w.auf_monitor(11, (0, 0, 800, 600)), "Fensterrahmen färben": lambda: fensterfarbe.rahmen().stelle(11, "dunkel"),
-        "wach halten": im_vorigen(lambda: w.wach_halten(True)), "läuft schon einer": im_vorigen(lambda: w.laeuft_schon(0)), "Explorer zeigen": lambda: w.explorer_zeigen(str(ich), frist_s=0), "Datei öffnen": lambda: w.datei_oeffnen(str(ich / "da.txt")),
-        "Zwischenablage setzen": lambda: ablage.setze_text("hallo"), "Zwischenablage lesen": lambda: ablage.lies(), "Zwischenablage leeren": lambda: ablage.leere(),
-        "Webseite öffnen": lambda: apps.Verzeichnis({"wetter": "https://example.org"}, {}).oeffne("wetter"), "Programm öffnen": lambda: apps.Verzeichnis({}, {"rechner": "C:\\Rechner.lnk"}).oeffne("rechner"),
-        "App aus dem Store öffnen": lambda: apps.Verzeichnis({}, {"rechner": "shell:AppsFolder\\Rechner"}).oeffne("rechner"), "Startmenü lesen (PowerShell)": im_vorigen(apps._startmenue),
-        "Papierkorb": lambda: papierkorb._wirf(str(ich / "da.txt")), "Datei nach draussen kopieren": lambda: dateien.Platte._kopiere_windows(str(ich / "da.txt"), "/var/tmp/draussen.txt", lambda: None),
-        "Datei nach draussen verschieben": lambda: dateien.Platte().benenne(str(ich / "da.txt"), "/var/tmp/draussen.txt"), "neuer Ordner draussen": lambda: dateien.Platte().lege_an("/var/tmp/draussen"),
+        "Maus bewegen": lambda: hand.move(5, 5), "Klick": lambda: hand.click(5, 5, "left_click"), "Klick im Spiel": lambda: hand.quick_click(5, 5), "Maus schieben": lambda: hand.nudge(3, 3), "Ziehen": lambda: hand.drag(1, 1, 9, 9),
+        "Tasten": lambda: w._send([w._key(65), w._key(65, True)]), "Zeichen an eine Konsole": lambda: w.post_characters(7, "Get-Date\n"),
+        "Fenster nach vorn": lambda: w.bring_to_front(11), "Fenster schliessen": lambda: w.close_window(11), "Fenster klein": lambda: w.place_window(11, "minimiert"), "Fenster links": lambda: w.place_window(11, "links"),
+        "Fenster verschieben": lambda: w.set_rect(11, 0, 0, 100, 100), "Fenster auf den anderen Bildschirm": lambda: w.move_to_monitor(11, (0, 0, 800, 600)), "Fensterrahmen färben": lambda: window_colour.frame_of_this_pc().paint(11, "dunkel"),
+        "wach halten": im_vorigen(lambda: w.keep_awake(True)), "läuft schon einer": im_vorigen(lambda: w.already_running(0)), "Explorer zeigen": lambda: w.show_in_explorer(str(ich), deadline_s=0), "Datei öffnen": lambda: w.open_file(str(ich / "da.txt")),
+        "Zwischenablage setzen": lambda: clipboard.set_text("hallo"), "Zwischenablage lesen": lambda: clipboard.read(), "Zwischenablage leeren": lambda: clipboard.clear(),
+        "Webseite öffnen": lambda: apps.AppDirectory({"wetter": "https://example.org"}, {}).launch("wetter"), "Programm öffnen": lambda: apps.AppDirectory({}, {"rechner": "C:\\Rechner.lnk"}).launch("rechner"),
+        "App aus dem Store öffnen": lambda: apps.AppDirectory({}, {"rechner": "shell:AppsFolder\\Rechner"}).launch("rechner"), "Startmenü lesen (PowerShell)": im_vorigen(apps._start_menu),
+        "Papierkorb": lambda: recycle_bin._move_to_recycle_bin(str(ich / "da.txt")), "Datei nach draussen kopieren": lambda: files.Disk._copy_windows(str(ich / "da.txt"), "/var/tmp/draussen.txt", lambda: None),
+        "Datei nach draussen verschieben": lambda: files.Disk().rename(str(ich / "da.txt"), "/var/tmp/draussen.txt"), "neuer Ordner draussen": lambda: files.Disk().create_folder("/var/tmp/draussen"),
         "Windows-Stimme": stimme, "Lautstärke anderer Programme": sitzungen,
-        "Mikrofon-Einstellung öffnen": im_vorigen(lambda: kennenlernen.oeffne_mikrofon_einstellung(types.SimpleNamespace(protokoll=types.SimpleNamespace(schreibe=lambda *a, **kw: None)))),
-        "Claude Code fragen": im_vorigen(lambda: einrichten.claude_antwortet(["/usr/bin/env"])), "Schlüssel prüfen (Netz)": im_vorigen(lambda: einrichten.ollama_stand("x", "http://127.0.0.1:11434")),
+        "Mikrofon-Einstellung öffnen": im_vorigen(lambda: introduction.open_microphone_settings(types.SimpleNamespace(log=types.SimpleNamespace(write=lambda *a, **kw: None)))),
+        "Claude Code fragen": im_vorigen(lambda: installation.claude_starts(["/usr/bin/env"])), "Schlüssel prüfen (Netz)": im_vorigen(lambda: installation.ollama_status("x", "http://127.0.0.1:11434")),
         "Registry schreiben": lambda: winreg.SetValueEx(1, "x", 0, 1, "y"), "Registry anlegen": lambda: winreg.CreateKey(1, "x"), "Registry löschen": lambda: winreg.DeleteValue(1, "x"), "Klang": lambda: winsound.PlaySound("x", 0), "Piep": lambda: winsound.Beep(400, 10),
     }
 
@@ -140,14 +145,14 @@ if __name__ == "__main__":
             durch.append(f"{name}: {type(e).__name__}: {e}")
         else:
             durch.append(name)
-    from dirigent import dateien
+    from dirigent import files
     angekommen.append("-- ab hier Erlaubtes")
     marke = angekommen.index("-- ab hier Erlaubtes")
     try:
-        dateien.Platte._kopiere_windows(str(Path(schranke.ordner, "t", "da.txt")), str(Path(schranke.ordner, "t", "kopie.txt")), lambda: None)
+        files.Disk._copy_windows(str(Path(schranke.ordner, "t", "da.txt")), str(Path(schranke.ordner, "t", "kopie.txt")), lambda: None)
     except OSError as e:
         assert not isinstance(e, schranke.Gesperrt), e  # die gestellte DLL sagt immer 0, also "ging nicht"
     drinnen = angekommen[marke + 1:]
-    ort = dateien.Platte().ort(next(iter(dateien.ORTE)))
+    ort = files.Disk().place(next(iter(files.PLACES)))
     log = [json.loads(z)["was"] for z in Path(schranke.ordner, "schranke.log").read_text(encoding="utf-8").splitlines()]
     print(json.dumps({"angekommen": sorted(set(angekommen[:marke])), "gesperrt": gesperrt, "durch": durch, "drinnen": drinnen, "ort": ort, "log": log}, ensure_ascii=False))

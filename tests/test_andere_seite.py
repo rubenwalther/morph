@@ -9,7 +9,7 @@ import pytest
 
 import attrappen as at
 from dirigent import uia
-from dirigent.pfoertner import Lage
+from dirigent.gatekeeper import Target
 from test_alltag import antwort, bau, fertig  # noqa: F401
 from test_ja import El
 from test_karten_wichtig import sprich, warte_auf_karte, wie_am_pc, zeilen
@@ -19,9 +19,9 @@ BERICHT = "11. «Prüf dich», hier ist der Bericht:"
 
 class Tab:
     def __init__(self, titel, host, nummer):
-        self.titel, self.host = titel, host
+        self.title, self.host = titel, host
         self.seite = El("Document", nummer, El("Pane", 1))
-        self.feld, self.flaeche = El("Edit", nummer + 1, self.seite, wert=""), El("Group", nummer + 2, self.seite)
+        self.field, self.flaeche = El("Edit", nummer + 1, self.seite, wert=""), El("Group", nummer + 2, self.seite)
 
     def neu_geladen(self, nummer):
         self.seite.Element = N(GetRuntimeId=lambda: (42, nummer), CurrentIsPassword=False)
@@ -29,7 +29,7 @@ class Tab:
 
 class Browser(at.Haende):
     """Ein Fenster von Brave mit Tabs. Was er in ein Feld schreibt, steht danach im Feld dieses Tabs. Auf seinem PC lag ein Bild in der Zwischenablage."""
-    prozess = "brave.exe"
+    process = "brave.exe"
 
     def __init__(self, **tabs):
         super().__init__()
@@ -38,52 +38,52 @@ class Browser(at.Haende):
 
     @property
     def tab(self): return self.tabs[self.an]
-    def titel(self): return f"{self.tab.titel} - Brave"
-    def lage_vorn(self): return Lage(self.prozess, self.titel())
-    def lage_fokus(self): return Lage(self.prozess, self.titel(), "", "edit" if self.im_feld else "document")
+    def title(self): return f"{self.tab.title} - Brave"
+    def front_target(self): return Target(self.process, self.title())
+    def target_in_focus(self): return Target(self.process, self.title(), "", "edit" if self.im_feld else "document")
 
-    def lage_bei(self, x, y):
+    def target_at(self, x, y):
         if x < 400:  # links das Textfeld, rechts die Fläche; knopf: Was Windows dort nennt
-            return Lage(self.prozess, self.titel(), "", "edit")
-        return Lage(self.prozess, self.titel(), *(self.knopf or ("", "group")))
+            return Target(self.process, self.title(), "", "edit")
+        return Target(self.process, self.title(), *(self.knopf or ("", "group")))
 
-    def klick(self, x, y, art, tasten):
-        super().klick(x, y, art, tasten)
+    def click(self, x, y, art, tasten):
+        super().click(x, y, art, tasten)
         self.im_feld = x < 400
 
-    def tippe(self, text, halt):
-        super().tippe(text, halt)
-        self.tab.feld.wert += text
+    def type_text(self, text, halt):
+        super().type_text(text, halt)
+        self.tab.field.value += text
 
-    def taste(self, kombi, mal):
-        super().taste(kombi, mal)
+    def key(self, kombi, mal):
+        super().key(kombi, mal)
         if kombi == "ctrl+v" and self.im_feld:
-            self.tab.feld.wert += "Prüfbericht von Morph"
+            self.tab.field.value += "Prüfbericht von Morph"
 
-    def ablage_lesen(self): return self.ablage
-    def adresse_vorn(self): return self.tab.host if self.nennt_adresse else ""
+    def read_clipboard(self): return self.ablage
+    def front_address(self): return self.tab.host if self.nennt_adresse else ""
 
     # die wirklichen Funktionen; sie fragen das nachgebaute Windows unten
-    feld_spur, entwuerfe, seite_bei, seite_vorn = staticmethod(uia.feld_spur), staticmethod(uia.entwuerfe), staticmethod(uia.seite_bei), staticmethod(uia.seite_vorn)
+    field_trace, drafts, page_at, front_page = staticmethod(uia.field_trace), staticmethod(uia.drafts), staticmethod(uia.page_at), staticmethod(uia.front_page)
 
 
 @pytest.fixture
 def browser(monkeypatch):
     b = Browser(chat=Tab("Morph 9.2 testen - Claude", "claude.ai", 100), spiel=Tab("Play Webgrid | Neuralink", "neuralink.com", 200))
-    monkeypatch.setattr(uia, "_auto", lambda: N(GetFocusedControl=lambda: b.tab.feld if b.im_feld else b.tab.seite, ControlFromPoint=lambda x, y: b.tab.feld if x < 400 else b.tab.flaeche))
-    monkeypatch.setattr(uia, "w", N(user32=N(GetForegroundWindow=lambda: 1, WindowFromPoint=lambda p: 1), POINT=lambda x, y: (x, y), wurzel=lambda h: h, titel_von=lambda h: b.titel(), prozess_von=lambda h: b.prozess))
-    monkeypatch.setattr(uia, "_pid", lambda h: 99)
-    seite = uia._seite
-    monkeypatch.setattr(uia, "_seite", lambda c, s=0.0: seite(c, 9.0) if b.nennt_seite else ())  # ein voller Rechner beim Testen ist kein langsames Windows
+    monkeypatch.setattr(uia, "_auto", lambda: N(GetFocusedControl=lambda: b.tab.field if b.im_feld else b.tab.seite, ControlFromPoint=lambda x, y: b.tab.field if x < 400 else b.tab.flaeche))
+    monkeypatch.setattr(uia, "w", N(user32=N(GetForegroundWindow=lambda: 1, WindowFromPoint=lambda p: 1), POINT=lambda x, y: (x, y), root=lambda h: h, title_of=lambda h: b.title(), process_of=lambda h: b.process))
+    monkeypatch.setattr(uia, "pid_of", lambda h: 99)
+    seite = uia._page
+    monkeypatch.setattr(uia, "_page", lambda c, s=0.0: seite(c, 9.0) if b.nennt_seite else ())  # ein voller Rechner beim Testen ist kein langsames Windows
     return b
 
 
 def an_seinem_pc(d, b, karten="wichtig"):
     d = wie_am_pc(d, karten)
-    d.k["freigabe"]["countdown_nur_mit_taste"] = False
-    d.freigabe.countdown_s = 0.05
-    d.werkzeuge.haende = d.haende = d.hand = b
-    d.werkzeuge.einfuegen_ab, d.werkzeuge.einfuegen_pause_s = 40, 0
+    d.config["freigabe"]["countdown_nur_mit_taste"] = False
+    d.approval_card.countdown_s = 0.05
+    d.tools.hands = d.hands = d.hand = b
+    d.tools.options.paste_from, d.tools.paste_pause_s = 40, 0
     return d
 
 
@@ -103,7 +103,7 @@ def auftrag(d, satz, *rufe):
 def fuegt_den_bericht_ein(d):
     """16:17:39 bis 16:17:43, Handgriff für Handgriff aus dem Protokoll: Der erste Text mit Umbrüchen ging nicht (in der Zwischenablage lag ein Bild), dann zeilenweise, dann Strg+V. Abgeschickt hat er nichts."""
     auftrag(d, "Morph, füg den Bericht bei Claude ein", im_feld(), taste("ctrl+End"), tippen(BERICHT + "\n\n" + BERICHT), taste("shift+Return", repeat=2), tippen(BERICHT), taste("shift+Return"), taste("ctrl+v"))
-    assert zeilen(d, "karte") == [] and d.haende.tabs["chat"].feld.wert.endswith("Prüfbericht von Morph")
+    assert zeilen(d, "karte") == [] and d.hands.tabs["chat"].field.value.endswith("Prüfbericht von Morph")
 
 
 # -- Sieben Karten ------------------------------------------------------------------------------------------------------------------------------------
@@ -123,9 +123,9 @@ def test_auch_das_erste_mal_steht_nur_da_was_wirklich_ankam(bau, browser):  # no
     """Auf seiner Karte stand der Satz zweimal: Der erste Versuch war abgelehnt, bevor ein Zeichen dastand."""
     d = an_seinem_pc(bau(opus=True), browser)
     fuegt_den_bericht_ein(d)
-    assert [x.text.strip() for x in d.werkzeuge._geschrieben if x.da] == [BERICHT, "(aus der Zwischenablage eingefügt)"]
+    assert [x.text.strip() for x in d.tools._written if x.arrived] == [BERICHT, "(aus der Zwischenablage eingefügt)"]
     auftrag(d, "Morph, klick da", flaeche())
-    assert str([p for p in d.buehne.post if p["art"] == "karte"][-1]).count(BERICHT) == 1
+    assert str([p for p in d.stage.post if p["art"] == "karte"][-1]).count(BERICHT) == 1
 
 
 @pytest.mark.parametrize("nennt", ["seite", "adresse"])
@@ -144,7 +144,7 @@ def test_viele_felder_auf_vielen_seiten_machen_nicht_jede_seite_ungewiss(bau, br
     for i in range(40):
         browser.tabs[f"t{i}"] = Tab(f"Formular {i}", f"seite{i}.example", 1000 + 10 * i)
         browser.an, browser.im_feld = f"t{i}", True
-        d.werkzeuge.runde([tippen("Hallo")])
+        d.tools.run_round([tippen("Hallo")])
     browser.an = "spiel"
     assert auftrag(d, "Morph, spiel mal das Spiel da", flaeche()) == []
     browser.an = "t3"
@@ -153,7 +153,7 @@ def test_viele_felder_auf_vielen_seiten_machen_nicht_jede_seite_ungewiss(bau, br
 
 # -- Und hier muss sie bleiben ------------------------------------------------------------------------------------------------------------------------
 def nachgelesen(d):
-    d.werkzeuge.seiten.faden.join(5)
+    d.tools.pages.thread.join(5)
 
 
 @pytest.mark.parametrize("wie", ["gleich", "zaehler", "anderer titel", "neu geladen", "windows sagt nichts", "gleicher rechner", "zurueck vom spiel"])
@@ -164,18 +164,18 @@ def test_auf_der_seite_mit_dem_text_kommt_sie_weiter(bau, browser, wie):  # noqa
     fuegt_den_bericht_ein(d)
     nachgelesen(d)
     if wie == "zaehler":
-        chat.titel = "(1) " + chat.titel
+        chat.title = "(1) " + chat.title
         chat.neu_geladen(900)
     elif wie == "neu geladen":
         chat.neu_geladen(900)
     elif wie != "gleich" and wie != "zurueck vom spiel":
-        chat.titel = "Lea hat dir geschrieben"  # den Titel ändert eine Seite selbst, er allein beweist nichts
+        chat.title = "Lea hat dir geschrieben"  # den Titel ändert eine Seite selbst, er allein beweist nichts
     if wie == "zurueck vom spiel":
         browser.an = "spiel"
         assert auftrag(d, "Morph, spiel mal das Spiel da", flaeche()) == []
         browser.an = "chat"
     assert len(auftrag(d, "Morph, klick da", flaeche())) == 1
-    karte = [p for p in d.buehne.post if p["art"] == "karte"][-1]
+    karte = [p for p in d.stage.post if p["art"] == "karte"][-1]
     assert BERICHT in str(karte)
 
 
@@ -186,60 +186,60 @@ def test_ein_senden_knopf_fragt_ueberall_und_zeigt_keinen_text_von_anderswo(bau,
     d.claude.antworten = [at.antwort(flaeche()), antwort("Fertig.")]
     sprich(d, "Morph, spiel mal das Spiel da")
     warte_auf_karte(d)
-    karte = [p for p in d.buehne.post if p["art"] == "karte"][-1]
-    d.notstopp()
+    karte = [p for p in d.stage.post if p["art"] == "karte"][-1]
+    d.emergency_stop()
     fertig(d)
     assert zeilen(d, "karte")[0]["wie"] == "frage" and BERICHT not in str(karte) and browser.taten()[-1][0] != "left_click"
 
 
 def test_schick_es_ab_meint_nicht_den_knopf_in_einem_anderen_tab(bau, browser):  # noqa: F811
-    w = an_seinem_pc(bau(opus=True), browser).werkzeuge
+    w = an_seinem_pc(bau(opus=True), browser).tools
     browser.knopf = "Senden", "button"
-    w.gesagt.append("Schreib Hallo Lea und schick es ab")
-    w.runde([im_feld(), tippen("Hallo Lea")])
+    w.said.append("Schreib Hallo Lea und schick es ab")
+    w.run_round([im_feld(), tippen("Hallo Lea")])
     browser.an = "spiel"
-    lage = browser.lage_bei(900, 300)
-    from dirigent.pfoertner import pruefe
-    w.seiten.neu((900, 300))
-    assert w._wie_fragen("left_click", {}, lage, pruefe("left_click", {}, lage, w.regeln))[0] == "frage"
+    lage = browser.target_at(900, 300)
+    from dirigent.gatekeeper import check
+    w.pages.new_action((900, 300))
+    assert w._how_to_ask("left_click", {}, lage, check("left_click", {}, lage, w.rules))[0] == "frage"
     browser.an = "chat"
-    w.seiten.neu((900, 300))
-    assert [x.text for x in w._steht_hier(browser.lage_bei(900, 300))] == ["Hallo Lea"]
+    w.pages.new_action((900, 300))
+    assert [x.text for x in w._written_here(browser.target_at(900, 300))] == ["Hallo Lea"]
 
 
 def test_senden_auf_einer_seite_vergisst_den_text_auf_der_anderen_nicht(bau, browser):  # noqa: F811
     d = an_seinem_pc(bau(opus=True), browser)
     fuegt_den_bericht_ein(d)
-    w = d.werkzeuge
+    w = d.tools
     browser.an, browser.im_feld = "spiel", True
-    w.runde([tippen("Hallo")])
-    w.freigabe = at.Freigabe(True)
+    w.run_round([tippen("Hallo")])
+    w.approval_card = at.Freigabe(True)
     browser.knopf = ("Senden", "button")
-    w.runde([flaeche()])
+    w.run_round([flaeche()])
     browser.knopf = None
-    assert [x.text.strip() for x in w._geschrieben] == [BERICHT, "(aus der Zwischenablage eingefügt)"] and "brave.exe" in w.getippt
-    vorher = len(w.freigabe.fragen + w.freigabe.countdowns)
-    w.runde([flaeche()])
-    assert len(w.freigabe.fragen + w.freigabe.countdowns) == vorher  # hier ist nichts mehr zu senden
+    assert [x.text.strip() for x in w._written] == [BERICHT, "(aus der Zwischenablage eingefügt)"] and "brave.exe" in w.typed_into
+    vorher = len(w.approval_card.fragen + w.approval_card.countdowns)
+    w.run_round([flaeche()])
+    assert len(w.approval_card.fragen + w.approval_card.countdowns) == vorher  # hier ist nichts mehr zu senden
     browser.an = "chat"
-    w.runde([flaeche()])
-    assert len(w.freigabe.fragen + w.freigabe.countdowns) == vorher + 1
+    w.run_round([flaeche()])
+    assert len(w.approval_card.fragen + w.approval_card.countdowns) == vorher + 1
 
 
 def test_pruef_dich_sagt_ob_windows_die_seite_nennt_aber_nie_welche(browser, monkeypatch):
-    from dirigent import konfig, selbsttest as st, ton
-    fenster = N(hwnd=1, titel=browser.titel(), prozess="brave.exe", links=400, oben=0, rechts=2000, unten=900, klein=False)
-    w = N(alle_fenster=lambda: [fenster], wurzel=lambda h: h, user32=N(WindowFromPoint=lambda p: 1), POINT=lambda x, y: (x, y))
-    monkeypatch.setattr(ton, "windows_seite", lambda f: N(adresse=browser.adresse_vorn()))
-    u = N(w=w, uia=uia, k=konfig.lies())
-    u.soll = lambda ja, grund: None if ja else (_ for _ in ()).throw(st.GehtNicht(grund))
+    from dirigent import configuration, self_test as st, other_sounds
+    fenster = N(hwnd=1, title=browser.title(), process="brave.exe", left=400, top=0, right=2000, bottom=900, minimized=False)
+    w = N(all_windows=lambda: [fenster], root=lambda h: h, user32=N(WindowFromPoint=lambda p: 1), POINT=lambda x, y: (x, y))
+    monkeypatch.setattr(other_sounds, "windows_page", lambda f: N(address=browser.front_address()))
+    u = N(windows=w, uia=uia, config=configuration.read())
+    u.expect = lambda ja, grund: None if ja else (_ for _ in ()).throw(st.Fails(grund))
     text = st._tabs(u)
     assert "Dokument erkannt: ja" in text and "claude.ai" not in text and "Morph" not in text
     browser.nennt_seite = browser.nennt_adresse = False
-    with pytest.raises(st.GehtNicht):
+    with pytest.raises(st.Fails):
         st._tabs(u)
-    fenster.klein = True
-    with pytest.raises(st.Ausgelassen):
+    fenster.minimized = True
+    with pytest.raises(st.Skipped):
         st._tabs(u)
 
 
@@ -249,6 +249,6 @@ def test_die_adresse_des_fensters_vorn_gilt_nicht_fuer_eines_daneben(bau, browse
     browser.nennt_seite = False
     fuegt_den_bericht_ein(d)
     nachgelesen(d)
-    browser.tabs["chat"].titel = "Lea hat dir geschrieben"
-    browser.lage_vorn, browser.adresse_vorn = lambda: Lage("brave.exe", "Play Webgrid | Neuralink - Brave"), lambda: "neuralink.com"
+    browser.tabs["chat"].title = "Lea hat dir geschrieben"
+    browser.front_target, browser.front_address = lambda: Target("brave.exe", "Play Webgrid | Neuralink - Brave"), lambda: "neuralink.com"
     assert len(auftrag(d, "Morph, klick da", flaeche())) == 1

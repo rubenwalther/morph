@@ -3,7 +3,7 @@ Ohne Browser übersprungen. Die Ebenen darunter (Fenster, Rahmen): test_fensterf
 import pytest
 
 import qt_attrappe
-from dirigent import appfenster as f, fensterfarbe as ff, konfig, texte
+from dirigent import app_window as f, window_colour as ff, configuration, texts
 from test_app_seiten import browser, seite  # noqa: F401
 
 GRUND = "(()=>{const z=e=>getComputedStyle(e).backgroundColor;return [z(document.documentElement),z(document.body)]})()"
@@ -11,27 +11,27 @@ GRUND = "(()=>{const z=e=>getComputedStyle(e).backgroundColor;return [z(document
 
 @pytest.fixture
 def app(monkeypatch, tmp_path, browser):  # noqa: F811
-    """baue(ton, schrift, sprache, ziel) -> (Schleife, Fenster, Seite): das echte appfenster.py; die App hat der Seite noch nicht geantwortet."""
+    """baue(ton, schrift, sprache, ziel) -> (Schleife, Fenster, Seite): das echte app_window.py; die App hat der Seite noch nicht geantwortet."""
     auf = []
 
     def baue(ton="dunkel", schrift=1.0, sprache="de", ziel=""):
         for n in ("einstellungen.toml", "regeln.toml"):
-            (tmp_path / n).write_text((konfig.WURZEL / n).read_text(encoding="utf-8"), encoding="utf-8")
+            (tmp_path / n).write_text((configuration.ROOT / n).read_text(encoding="utf-8"), encoding="utf-8")
         for wo, was, wert in (("ohr", "sprache", sprache), ("buehne", "aussehen", ton), ("buehne", "schrift", schrift)):
-            konfig.merke(tmp_path / "einstellungen.toml", wo, was, wert)
-        monkeypatch.setattr(konfig, "WURZEL", tmp_path)
-        texte.setze(sprache)
+            configuration.save_value(tmp_path / "einstellungen.toml", wo, was, wert)
+        monkeypatch.setattr(configuration, "ROOT", tmp_path)
+        texts.set_language(sprache)
         s, w = qt_attrappe.lade(monkeypatch, browser), []
-        v = f.Vermittler(lambda art, daten: False, lambda was, n: w[0].masse(n["seite"]) if was == "seite" else None, konfig.lies_nachsichtig, lambda ms, tut: s.in_ms(ms, tut), lambda: "Kiwi")
+        v = f.Mediator(lambda art, daten: False, lambda was, n: w[0].fit_to_page(n["seite"]) if was == "seite" else None, configuration.read_leniently, lambda ms, tut: s.in_ms(ms, tut), lambda: "Kiwi")
         if ziel:
-            v.zeige(ziel)
-        w.append(f.baue(v, lambda: "x"))
+            v.show(ziel)
+        w.append(f.build_window(v, lambda: "x"))
         w[0].vermittler = v
         w[0].show()
         auf.append(s.fenster.pg)
         return s, w[0], s.fenster.pg
     yield baue
-    texte.setze("de")
+    texts.set_language("de")
     for pg in auf:
         pg.close()
 
@@ -42,11 +42,11 @@ def test_das_erste_bild_stimmt_und_danach_schlaegt_nichts_um(app, ton):
     pg.evaluate("window.war=[];new MutationObserver(l=>l.forEach(x=>war.push(x.attributeName))).observe(document.documentElement,{attributes:true,attributeFilter:['data-tafel','lang']});0")
     vorher = pg.evaluate("[document.documentElement.dataset.tafel,document.documentElement.lang,document.querySelector('h1').textContent,getComputedStyle(document.documentElement).getPropertyValue('--schrift')]")
     assert vorher == ["hell" if ton == "hell" else "dunkel", "en", "One moment", "1.3"]
-    n = int(ff.GRUND[ff.ton(ton)][1:3], 16)
-    assert pg.evaluate(GRUND) == [f"rgb({n}, {n}, {n})"] * 2 and w.blatt.grund == ff.GRUND[ff.ton(ton)] and pg.evaluate("innerWidth") == 676  # die Grösse stimmt auch schon
+    n = int(ff.BACKGROUND[ff.tone_of(ton)][1:3], 16)
+    assert pg.evaluate(GRUND) == [f"rgb({n}, {n}, {n})"] * 2 and w.page.reason == ff.BACKGROUND[ff.tone_of(ton)] and pg.evaluate("innerWidth") == 676  # die Grösse stimmt auch schon
     s.laufe(s=.5)
     assert pg.evaluate("[document.documentElement.dataset.tafel,document.documentElement.lang,document.querySelector('h1').textContent,getComputedStyle(document.documentElement).getPropertyValue('--schrift')]") == vorher
-    assert pg.evaluate("APP.S.werte['buehne.aussehen']") == ton and not pg.fehler
+    assert pg.evaluate("APP.state.values['buehne.aussehen']") == ton and not pg.fehler
 
 
 def test_wer_das_protokoll_will_sieht_nie_die_startseite(app):
@@ -67,9 +67,9 @@ def test_die_naechste_seite_steht_nie_im_alten_fenster(app):
     s.laufe(s=.3)
     w.setWindowState(2)  # gross: Es bleibt gross, also gibt es nichts abzuwarten
     s.laufe(s=.2)
-    pg.evaluate("APP.zeige('start');0")
+    pg.evaluate("APP.show('start');0")
     assert pg.evaluate("document.body.className") == ""
-    assert pg.evaluate("nachricht({art:'masse',soll:{start:[520,580],zuletzt:[700,700]}}),APP.zeige('zuletzt'),document.body.className") == "gleich"  # und bleibt die neue Grösse aus, geht es trotzdem weiter
+    assert pg.evaluate("nachricht({art:'masse',soll:{start:[520,580],zuletzt:[700,700]}}),APP.show('zuletzt'),document.body.className") == "gleich"  # und bleibt die neue Grösse aus, geht es trotzdem weiter
     pg.wait_for_timeout(300)
     assert pg.evaluate("document.body.className") == "" and not pg.fehler
 
@@ -80,8 +80,8 @@ def test_nach_dem_schlaf_laedt_sie_wirklich_neu(app):
     s.laufe(s=.4)
     pg.evaluate("window.alt=1")
     w.hide()
-    w._schlafe()
-    w.zeigen()
+    w._unload()
+    w.present()
     assert s.laufe(lambda: pg.evaluate("window.bereit===true&&!window.alt"), 10) and not pg.fehler
 
 
@@ -89,15 +89,15 @@ def test_nach_dem_schlaf_laedt_sie_wirklich_neu(app):
 def test_nach_dem_schlaf_steht_schon_das_erste_bild_im_passenden_fenster(app, vorher, ziel, breit, titel):
     """Er schloss es bei den Einstellungen, oder er will jetzt das Protokoll: Die Seite steht nie zuerst im Fenster von vorhin."""
     s, w, pg = app("hell")
-    w.zeigen()
+    w.present()
     s.laufe(s=.4)
-    pg.evaluate(f"APP.zeige('{vorher}');0")
+    pg.evaluate(f"APP.show('{vorher}');0")
     s.laufe(s=.4)
     w.hide()
-    w._schlafe()
+    w._unload()
     if ziel:
-        w.vermittler.zeige(ziel)
-    w.zeigen()
+        w.vermittler.show(ziel)
+    w.present()
     bild = "[innerWidth,document.querySelector('h1').textContent,document.body.className]"
     assert pg.evaluate(bild) == [breit, titel, ""]
     s.laufe(s=.4)
@@ -116,7 +116,7 @@ def test_eine_meldung_nutzt_die_breite_und_der_satz_ist_nie_halb_zu_sehen(browse
 
 @pytest.mark.parametrize("schrift", [1, 1.3])
 def test_im_kleinsten_fenster_sieht_man_was_zu_tun_ist(browser, schrift):  # noqa: F811
-    b, h = f.masse("mindestens", schrift, (1920, 1040))
+    b, h = f.window_size("mindestens", schrift, (1920, 1040))
     ganz = "(q=>{const e=document.querySelector(q),r=e.getBoundingClientRect(),l=document.querySelector('.links')?.getBoundingClientRect()||{bottom:innerHeight};return r.height>0&&r.top>=0&&r.bottom<=Math.min(l.bottom,innerHeight)+1})"
     for schritt, was in (("hallo", ".tastatur .hier"), ("name", "input.gross"), ("anrede", "label.gross"), ("auftrag", ".wahl"), ("nie", ".nie li")):
         pg = seite(browser, "einrichten", f"schrift={schrift}&schritt={schritt}", b, h)

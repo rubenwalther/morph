@@ -1,8 +1,10 @@
-"""Verbinden, Weg 3 (dirigent/bruecke.py, anschluss.py): das Tor mit seinen Karten, der Dienst, die Brücke über stdio und das Eintragen bei Claude.
+"""Verbinden, Weg 3 (dirigent/chat_bridge.py, bridge_registration.py): das Tor mit seinen Karten, der Dienst, die Brücke über stdio und das Eintragen bei Claude.
 Mit Attrappen für Karte und Claude Code; kein Konto, kein Netz ausser 127.0.0.1."""
+import http.client
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -15,9 +17,9 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import anschluss, konfig  # noqa: E402
-from dirigent import bruecke as br  # noqa: E402
-from dirigent.protokoll import Protokoll  # noqa: E402
+from dirigent import bridge_registration, configuration, tool_service  # noqa: E402
+from dirigent import chat_bridge as br  # noqa: E402
+from dirigent.event_log import EventLog  # noqa: E402
 from test_einrichten import Fragen  # noqa: E402
 
 WURZEL = Path(__file__).resolve().parent.parent
@@ -36,7 +38,7 @@ def tor(karte=None, **mehr):
     getan = []
     griffe = {"sprich": lambda a: getan.append(("sprich", a["text"])) or "Gesagt.", "auftrag": lambda a: getan.append(("auftrag", a["text"])) or "Erledigt.",
               "zettel": lambda a: getan.append(("zettel", a["name"], a["punkte"])) or "OK", "loesche_alles": lambda a: getan.append("nie")}
-    t = br.ChatTor(griffe, karte or Karte(), **mehr)
+    t = br.ChatGate(griffe, karte or Karte(), **mehr)
     return t, getan
 
 
@@ -48,11 +50,11 @@ def satz(ergebnis) -> str:
 def test_erster_aufruf_und_jedes_handeln_brauchen_die_karte():
     k = Karte("ja", "ja", "nein")
     t, getan = tor(k)
-    assert not t.rufe("sprich", {"text": "Hallo"}, "c1", "Claude")["isError"]
-    t.rufe("sprich", {"text": "nochmals"}, "c1", "Claude")
+    assert not t.call("sprich", {"text": "Hallo"}, "c1", "Claude")["isError"]
+    t.call("sprich", {"text": "nochmals"}, "c1", "Claude")
     assert k.gezeigt == [("verbinden", "Claude", "")]
-    assert not t.rufe("auftrag", {"text": "Öffne Spotify"}, "c1", "Claude")["isError"]
-    assert satz(t.rufe("auftrag", {"text": "Schick die Mail"}, "c1", "Claude")) == br.S_KARTE_NEIN
+    assert not t.call("auftrag", {"text": "Öffne Spotify"}, "c1", "Claude")["isError"]
+    assert satz(t.call("auftrag", {"text": "Schick die Mail"}, "c1", "Claude")) == br.SAYS_CARD_REFUSED
     assert k.gezeigt[1:] == [("auftrag", "Claude", "Öffne Spotify"), ("auftrag", "Claude", "Schick die Mail")]
     assert getan == [("sprich", "Hallo"), ("sprich", "nochmals"), ("auftrag", "Öffne Spotify")]
 
@@ -61,45 +63,45 @@ def test_nein_bleibt_nein_auch_nach_dem_trennen():
     k = Karte("nein")
     t, getan = tor(k)
     for text in "ab":
-        assert satz(t.rufe("sprich", {"text": text}, "c1")) == br.S_NEIN
-    t.trennen()
-    t.stopp()
-    assert satz(t.rufe("sprich", {"text": "c"}, "c1")) == br.S_NEIN and len(k.gezeigt) == 1 and getan == []
+        assert satz(t.call("sprich", {"text": text}, "c1")) == br.SAYS_REFUSED
+    t.disconnect()
+    t.stop()
+    assert satz(t.call("sprich", {"text": "c"}, "c1")) == br.SAYS_REFUSED and len(k.gezeigt) == 1 and getan == []
 
 
 def test_niemand_da_ist_kein_nein_aber_er_draengt_nicht():
     zeit = [0.0]
     k = Karte("zeit", "ja")
-    t, getan = tor(k, uhr=lambda: zeit[0])
-    assert satz(t.rufe("sprich", {"text": "a"}, "c1")) == br.S_NIEMAND and satz(t.rufe("sprich", {"text": "b"}, "c1")) == br.S_NIEMAND
+    t, getan = tor(k, clock=lambda: zeit[0])
+    assert satz(t.call("sprich", {"text": "a"}, "c1")) == br.SAYS_NOBODY and satz(t.call("sprich", {"text": "b"}, "c1")) == br.SAYS_NOBODY
     assert len(k.gezeigt) == 1
-    zeit[0] = br.SPAETER_S + 1
-    assert not t.rufe("sprich", {"text": "c"}, "c1")["isError"] and getan == [("sprich", "c")]
+    zeit[0] = br.LATER_S + 1
+    assert not t.call("sprich", {"text": "c"}, "c1")["isError"] and getan == [("sprich", "c")]
 
 
 def test_besetzt_merkt_er_sich_nicht():
     k = Karte("besetzt", "ja")
     t, _ = tor(k)
-    assert satz(t.rufe("sprich", {"text": "a"}, "c1")) == br.S_BESETZT and not t.rufe("sprich", {"text": "a"}, "c1")["isError"]
+    assert satz(t.call("sprich", {"text": "a"}, "c1")) == br.SAYS_BUSY and not t.call("sprich", {"text": "a"}, "c1")["isError"]
 
 
 def test_getrennt_kommt_nicht_sofort_die_naechste_karte():
     zeit = [0.0]
     k = Karte()
-    t, _ = tor(k, uhr=lambda: zeit[0])
-    t.rufe("sprich", {"text": "a"}, "c1")
-    assert t.trennen() is True and t.trennen() is False
-    assert "getrennt" in satz(t.rufe("sprich", {"text": "b"}, "c1")) and len(k.gezeigt) == 1
-    zeit[0] = br.GETRENNT_S + 1
-    assert not t.rufe("sprich", {"text": "c"}, "c1")["isError"] and len(k.gezeigt) == 2
+    t, _ = tor(k, clock=lambda: zeit[0])
+    t.call("sprich", {"text": "a"}, "c1")
+    assert t.disconnect() is True and t.disconnect() is False
+    assert "getrennt" in satz(t.call("sprich", {"text": "b"}, "c1")) and len(k.gezeigt) == 1
+    zeit[0] = br.DISCONNECTED_S + 1
+    assert not t.call("sprich", {"text": "c"}, "c1")["isError"] and len(k.gezeigt) == 2
 
 
 def test_immer_neue_namen_bekommen_nicht_immer_neue_karten():
     k = Karte(*["nein"] * 50)
     t, _ = tor(k)
     for i in range(12):
-        assert t.rufe("sprich", {"text": "x"}, f"c{i}")["isError"]
-    assert len(k.gezeigt) == br.KARTEN_MAX
+        assert t.call("sprich", {"text": "x"}, f"c{i}")["isError"]
+    assert len(k.gezeigt) == br.MAX_CARDS
 
 
 def test_zwei_aufrufe_zugleich_eine_karte():
@@ -112,7 +114,7 @@ def test_zwei_aufrufe_zugleich_eine_karte():
             return "ja"
     k = Langsam()
     t, getan = tor(k)
-    faeden = [threading.Thread(target=t.rufe, args=("sprich", {"text": str(i)}, "c1")) for i in range(3)]
+    faeden = [threading.Thread(target=t.call, args=("sprich", {"text": str(i)}, "c1")) for i in range(3)]
     for f in faeden:
         f.start()
     time.sleep(0.1)
@@ -130,43 +132,43 @@ def test_zwei_aufrufe_zugleich_eine_karte():
 def test_falsches_wird_abgelehnt_bevor_etwas_gezeigt_wird(name, arg):
     k = Karte()
     t, getan = tor(k)
-    assert t.rufe(name, arg, "c")["isError"] and getan == [] and k.gezeigt == []
+    assert t.call(name, arg, "c")["isError"] and getan == [] and k.gezeigt == []
 
 
 def test_auf_der_karte_steht_genau_was_geschieht():
     k = Karte()
     t, getan = tor(k)
-    t.rufe("auftrag", {"text": "Öffne\u202e Spotify\u200b\x07"}, "c", "Claude\u202e\nCode")
+    t.call("auftrag", {"text": "Öffne\u202e Spotify\u200b\x07"}, "c", "Claude\u202e\nCode")
     assert k.gezeigt[-1] == ("auftrag", "Claude Code", "Öffne Spotify") and getan == [("auftrag", "Öffne Spotify")]
 
 
 def test_zu_oft_und_programmfehler():
-    t, getan = tor(uhr=lambda: 0.0)
-    for _ in range(br.JE_MINUTE):
-        t.rufe("sprich", {"text": "x"}, "c")
-    assert satz(t.rufe("sprich", {"text": "x"}, "c")) == br.S_ZU_OFT and len(getan) == br.JE_MINUTE
+    t, getan = tor(clock=lambda: 0.0)
+    for _ in range(br.PER_MINUTE):
+        t.call("sprich", {"text": "x"}, "c")
+    assert satz(t.call("sprich", {"text": "x"}, "c")) == br.SAYS_TOO_OFTEN and len(getan) == br.PER_MINUTE
     t, _ = tor()
-    t.griffe["sprich"] = lambda a: 1 / 0
-    assert satz(t.rufe("sprich", {"text": "x"}, "c")) == "Programmfehler: ZeroDivisionError"
+    t.actions["sprich"] = lambda a: 1 / 0
+    assert satz(t.call("sprich", {"text": "x"}, "c")) == "Programmfehler: ZeroDivisionError"
 
 
 def test_im_protokoll_steht_nie_was_gesagt_wurde():
-    p = Protokoll(None)
-    t, _ = tor(protokoll=p)
-    t.rufe("sprich", {"text": "geheimer Satz"}, "c")
-    t.rufe("geheimes Werkzeug", {}, "c")
-    assert "geheim" not in json.dumps(p.zeilen) and [z["name"] for z in p.zeilen] == ["sprich", "?"]
+    p = EventLog(None)
+    t, _ = tor(log=p)
+    t.call("sprich", {"text": "geheimer Satz"}, "c")
+    t.call("geheimes Werkzeug", {}, "c")
+    assert "geheim" not in json.dumps(p.lines) and [z["name"] for z in p.lines] == ["sprich", "?"]
 
 
 def test_nie_zwei_auftraege_zugleich():
     los = threading.Event()
     t, _ = tor()
-    t.griffe["auftrag"] = lambda a: los.wait(3) and "Erledigt."
-    f = threading.Thread(target=t.rufe, args=("auftrag", {"text": "a"}, "c"))
+    t.actions["auftrag"] = lambda a: los.wait(3) and "Erledigt."
+    f = threading.Thread(target=t.call, args=("auftrag", {"text": "a"}, "c"))
     f.start()
     time.sleep(0.1)
-    assert satz(t.rufe("auftrag", {"text": "b"}, "c")) == br.S_BESETZT
-    assert not t.rufe("sprich", {"text": "dazwischen"}, "c")["isError"]  # reden darf er dabei
+    assert satz(t.call("auftrag", {"text": "b"}, "c")) == br.SAYS_BUSY
+    assert not t.call("sprich", {"text": "dazwischen"}, "c")["isError"]  # reden darf er dabei
     los.set()
     f.join(3)
 
@@ -174,32 +176,32 @@ def test_nie_zwei_auftraege_zugleich():
 def test_bricht_der_chat_seinen_auftrag_ab_haelt_morph_an():
     los, gehalten = threading.Event(), []
     t, _ = tor()
-    t.halt = lambda: gehalten.append(1)
-    t.griffe["auftrag"] = lambda a: los.wait(3) and "Erledigt."
-    f = threading.Thread(target=t.rufe, args=("auftrag", {"text": "a"}, "c"))
+    t.stop_task = lambda: gehalten.append(1)
+    t.actions["auftrag"] = lambda a: los.wait(3) and "Erledigt."
+    f = threading.Thread(target=t.call, args=("auftrag", {"text": "a"}, "c"))
     f.start()
     time.sleep(0.1)
-    t.weg("fremd", "auftrag")
-    t.weg("c", "sprich")
+    t.gone("fremd", "auftrag")
+    t.gone("c", "sprich")
     assert gehalten == []
-    t.weg("c")  # "lange nichts gehört" beendet nur das Zuhören
+    t.gone("c")  # "lange nichts gehört" beendet nur das Zuhören
     assert gehalten == []
-    t.weg("c", "auftrag")
+    t.gone("c", "auftrag")
     los.set()
     f.join(3)
     assert gehalten == [1]
-    t.weg("c", zu=True)
-    t.trennen()
+    t.gone("c", is_closed=True)
+    t.disconnect()
     assert gehalten == [1]  # es läuft keiner mehr
 
 
-@pytest.mark.parametrize("womit", [lambda t: t.trennen(), lambda t: t.weg("c", zu=True)])
+@pytest.mark.parametrize("womit", [lambda t: t.disconnect(), lambda t: t.gone("c", is_closed=True)])
 def test_trennen_und_schliessen_halten_den_laufenden_auftrag_des_chats_an(womit):
     los, gehalten = threading.Event(), []
     t, _ = tor()
-    t.halt = lambda: (gehalten.append(1), los.set())
-    t.griffe["auftrag"] = lambda a: los.wait(3) and "Angehalten."
-    f = threading.Thread(target=t.rufe, args=("auftrag", {"text": "a"}, "c"))
+    t.stop_task = lambda: (gehalten.append(1), los.set())
+    t.actions["auftrag"] = lambda a: los.wait(3) and "Angehalten."
+    f = threading.Thread(target=t.call, args=("auftrag", {"text": "a"}, "c"))
     f.start()
     time.sleep(0.1)
     womit(t)
@@ -211,54 +213,54 @@ def test_trennen_und_schliessen_halten_den_laufenden_auftrag_des_chats_an(womit)
 # -- Zuhören -------------------------------------------------------------------------------------------------------------------------
 def hoere(t, chat="c", warte=5):
     aus = []
-    f = threading.Thread(target=lambda: aus.append(t.rufe("hoere", {"warte_s": warte}, chat, f"Chat {chat}")), daemon=True)
+    f = threading.Thread(target=lambda: aus.append(t.call("hoere", {"warte_s": warte}, chat, f"Chat {chat}")), daemon=True)
     f.start()
     ende = time.monotonic() + 3
-    while not (t._hoerer == chat) and time.monotonic() < ende:
+    while not (t._listener == chat) and time.monotonic() < ende:
         time.sleep(0.01)
     return f, aus
 
 
 def test_hoere_nur_mit_taste():
     t, _ = tor()
-    assert t.gespraech() == "" and not t.lege("zu früh", True)
+    assert t.conversation() == "" and not t.put("zu früh", True)
     f, aus = hoere(t)
-    assert t.gespraech() == "Chat c" and not t.lege("aus dem Video", False) and not t.lege("  ", True)
-    assert t.lege(" Mach weiter ", True)
+    assert t.conversation() == "Chat c" and not t.put("aus dem Video", False) and not t.put("  ", True)
+    assert t.put(" Mach weiter ", True)
     f.join(3)
-    assert satz(aus[0]) == "Der Nutzer sagt: Mach weiter" and t.gespraech()  # während er arbeitet, geht der nächste Satz auch an ihn
+    assert satz(aus[0]) == "Der Nutzer sagt: Mach weiter" and t.conversation()  # während er arbeitet, geht der nächste Satz auch an ihn
 
 
 def test_hoere_haelt_sprich_nicht_auf():
     t, getan = tor()
     f, _ = hoere(t)
     start = time.monotonic()
-    t.rufe("sprich", {"text": "dazwischen"}, "c")
+    t.call("sprich", {"text": "dazwischen"}, "c")
     assert time.monotonic() - start < 1.0 and f.is_alive() and getan
-    t.stopp()
+    t.stop()
     f.join(3)
 
 
-@pytest.mark.parametrize("womit, wort", [("stopp", "Stopp gesagt"), ("trennen", "getrennt")])
+@pytest.mark.parametrize("womit, wort", [("stop", "Stopp gesagt"), ("disconnect", "getrennt")])
 def test_stopp_und_trennen_beenden_das_warten_sofort(womit, wort):
     t, _ = tor()
     f, aus = hoere(t, warte=100)
     start = time.monotonic()
     getattr(t, womit)()
     f.join(3)
-    assert time.monotonic() - start < 1.0 and wort in satz(aus[0]) and t.gespraech() == "" and not t.lege("x", True)
+    assert time.monotonic() - start < 1.0 and wort in satz(aus[0]) and t.conversation() == "" and not t.put("x", True)
 
 
 def test_stopp_erreicht_auch_einen_chat_der_gerade_arbeitet_aber_nur_kurz(monkeypatch):
     t, getan = tor()
-    t.rufe("sprich", {"text": "a"}, "c")
-    t.stopp()
-    r = t.rufe("auftrag", {"text": "weiter"}, "c")
+    t.call("sprich", {"text": "a"}, "c")
+    t.stop()
+    r = t.call("auftrag", {"text": "weiter"}, "c")
     assert r["isError"] and "Stopp gesagt" in satz(r) and getan == [("sprich", "a")]
-    assert not t.rufe("sprich", {"text": "b"}, "c")["isError"]  # einmal genügt, danach darf der Nutzer im Chat neu anfangen
-    t.stopp()
-    monkeypatch.setattr(br, "GRUND_S", -1.0)
-    assert not t.rufe("sprich", {"text": "c"}, "c")["isError"]
+    assert not t.call("sprich", {"text": "b"}, "c")["isError"]  # einmal genügt, danach darf der Nutzer im Chat neu anfangen
+    t.stop()
+    monkeypatch.setattr(br, "REASON_HOLDS_S", -1.0)
+    assert not t.call("sprich", {"text": "c"}, "c")["isError"]
 
 
 def test_ein_zweiter_chat_uebernimmt():
@@ -266,8 +268,8 @@ def test_ein_zweiter_chat_uebernimmt():
     f1, aus1 = hoere(t, "c1")
     f2, aus2 = hoere(t, "c2")
     f1.join(3)
-    assert "anderer Chat" in satz(aus1[0]) and t.gespraech() == "Chat c2"
-    t.lege("für zwei", True)
+    assert "anderer Chat" in satz(aus1[0]) and t.conversation() == "Chat c2"
+    t.put("für zwei", True)
     f2.join(3)
     assert "für zwei" in satz(aus2[0])
 
@@ -278,56 +280,56 @@ def test_ein_abgebrochenes_hoere_nimmt_keinen_satz_mit():
     f2, aus = hoere(t)
     f1.join(3)
     time.sleep(0.1)
-    t.lege("los", True)
+    t.put("los", True)
     f2.join(3)
     assert "los" in satz(aus[0])
     f3, _ = hoere(t)
-    t.weg("fremd")
-    assert t.gespraech()
-    t.weg("c", "hoere")
+    t.gone("fremd")
+    assert t.conversation()
+    t.gone("c", "hoere")
     f3.join(3)
-    assert t.gespraech() == ""
+    assert t.conversation() == ""
 
 
 def test_eine_wortlos_beendete_bruecke_faellt_auf(monkeypatch):
-    monkeypatch.setattr(br, "TOT_S", 0.3)
+    monkeypatch.setattr(br, "DEAD_AFTER_S", 0.3)
     t, _ = tor()
-    t.da("c")
+    t.heartbeat("c")
     f, _ = hoere(t, warte=100)
-    assert t.gespraech()
+    assert t.conversation()
     f.join(3)
-    assert not f.is_alive() and t.gespraech() == "" and not t.lege("x", True)
+    assert not f.is_alive() and t.conversation() == "" and not t.put("x", True)
 
 
 def test_lange_nichts_gehoert_beendet_die_schleife(monkeypatch):
     t, _ = tor()
-    t.rufe("sprich", {"text": "a"}, "c")
+    t.call("sprich", {"text": "a"}, "c")
     zeit = [0.0]
     monkeypatch.setattr(br.time, "monotonic", lambda: zeit.__setitem__(0, zeit[0] + 3.0) or zeit[0])
-    texte = [satz(t.rufe("hoere", {"warte_s": "x"}, "c")) for _ in range(br.LEER_MAX)]
-    assert "wieder auf" in texte[0] and "nicht mehr" in texte[-1] and t._hoerer == ""
+    texte = [satz(t.call("hoere", {"warte_s": "x"}, "c")) for _ in range(br.MAX_EMPTY)]
+    assert "wieder auf" in texte[0] and "nicht mehr" in texte[-1] and t._listener == ""
 
 
 # -- Dienst und Brücke ---------------------------------------------------------------------------------------------------------------
 @pytest.mark.skipif(sys.platform == "win32", reason="Unter Windows wird sie wortlos beendet, dafür gibt es das Lebenszeichen")
 def test_beim_beenden_durch_claude_sagt_sie_noch_bescheid(dienst):
-    los = f"import sys; sys.path.append({str(WURZEL)!r}); from dirigent.__main__ import haupt; sys.exit(haupt(['bruecke', {str(dienst.datei)!r}]))"
+    los = f"import sys; sys.path.append({str(WURZEL)!r}); from dirigent.__main__ import main; sys.exit(main(['bruecke', {str(dienst.datei)!r}]))"
     p = subprocess.Popen([sys.executable, "-I", "-c", los], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     p.stdin.write((rpc(1, "tools/call", name="hoere", arguments={"warte_s": 100}) + "\n").encode())
     p.stdin.flush()
-    assert warte_auf(dienst.tor.gespraech, 10)
+    assert warte_auf(dienst.tor.conversation, 10)
     p.terminate()
-    assert p.wait(10) == 0 and warte_auf(lambda: not dienst.tor.gespraech()) and p.stderr.read() == b""
+    assert p.wait(10) == 0 and warte_auf(lambda: not dienst.tor.conversation()) and p.stderr.read() == b""
 
 
 @pytest.fixture
 def dienst(tmp_path):
     t, getan = tor()
-    d = br.chat_dienst(t, Protokoll(None)).start()
-    datei = br.verbindungsdatei(tmp_path)
-    br.verbindung_schreiben(datei, d.url, d.token)
-    yield N(tor=t, getan=getan, d=d, datei=datei)
-    d.ende()
+    d = br.chat_service(t, EventLog(None)).start()
+    datei = br.connection_file(tmp_path)
+    br.write_connection(datei, d.url, d.token)
+    yield N(tor=t, done=getan, d=d, datei=datei)
+    d.close()
 
 
 def warte_auf(bedingung, s=3.0) -> bool:
@@ -343,7 +345,7 @@ def rpc(kennung, methode, **params) -> str:
 
 def durch_die_bruecke(datei, *zeilen) -> dict:
     aus = io.StringIO()
-    br.Bruecke(datei, aus).lauf(io.StringIO("\n".join(zeilen) + "\n"))
+    br.Bridge(datei, aus).run(io.StringIO("\n".join(zeilen) + "\n"))
     return {a["id"]: a for a in map(json.loads, aus.getvalue().splitlines())}
 
 
@@ -353,21 +355,21 @@ def test_bruecke_ganz_durch(dienst):
     assert a[1]["result"]["protocolVersion"] == "2025-06-18" and "Morph" in a[1]["result"]["instructions"] and a[5]["result"] == {}
     assert {w["name"] for w in a[2]["result"]["tools"]} == {"sprich", "hoere", "zettel", "bild", "auftrag"}
     assert a[3]["result"] == {"content": [{"type": "text", "text": "Gesagt."}], "isError": False} and a[4]["error"]["code"] == -32601
-    assert dienst.getan == [("sprich", "Grüezi")] and dienst.tor.karte.gezeigt == [("verbinden", "claude-code", "")]
+    assert dienst.done == [("sprich", "Grüezi")] and dienst.tor.card.gezeigt == [("verbinden", "claude-code", "")]
 
 
 def test_abbruch_im_chat_kommt_bei_morph_an(dienst):
     aus = io.StringIO()
-    b = br.Bruecke(dienst.datei, aus)
-    b.zeile(rpc(7, "tools/call", name="hoere", arguments={"warte_s": 100}))
+    b = br.Bridge(dienst.datei, aus)
+    b.on_line(rpc(7, "tools/call", name="hoere", arguments={"warte_s": 100}))
     ende = time.monotonic() + 3
-    while not dienst.tor.gespraech() and time.monotonic() < ende:
+    while not dienst.tor.conversation() and time.monotonic() < ende:
         time.sleep(0.01)
-    assert dienst.tor.gespraech() and warte_auf(lambda: dienst.tor._herz)  # und sie meldet sich, solange er zuhört
-    b.zeile(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 7}}))
-    for f in b.faeden:
+    assert dienst.tor.conversation() and warte_auf(lambda: dienst.tor._heartbeats)  # und sie meldet sich, solange er zuhört
+    b.on_line(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 7}}))
+    for f in b.threads:
         f.join(3)
-    assert dienst.tor.gespraech() == "" and aus.getvalue() == ""  # auf einen abgebrochenen Aufruf keine Antwort
+    assert dienst.tor.conversation() == "" and aus.getvalue() == ""  # auf einen abgebrochenen Aufruf keine Antwort
 
 
 def test_bruecke_ohne_morph_und_nie_an_fremde(tmp_path, dienst):
@@ -388,11 +390,32 @@ def test_dienst_ohne_token_und_aus_dem_browser(dienst):
             return e.code
     gut = {"Authorization": f"Bearer {dienst.d.token}"}
     assert (code(), code(**gut, Origin="https://boese.example"), code(**gut)) == (401, 403, 200)
-    assert dienst.getan == [("sprich", "x")] and dienst.d._server.server_address[0] == "127.0.0.1"
+    assert dienst.done == [("sprich", "x")] and dienst.d._server.server_address[0] == "127.0.0.1"
+
+
+def test_a_rejected_request_is_read_to_its_end(dienst):
+    """Otherwise its body is taken for the next request on the same connection, and Windows drops the answer."""
+    connection = http.client.HTTPConnection("127.0.0.1", dienst.d.port, timeout=5)
+    call = rpc(1, "tools/call", name="sprich", arguments={"text": "x"})
+    codes = []
+    for headers in ({}, {"Authorization": f"Bearer {dienst.d.token}"}):
+        connection.request("POST", "/mcp", call, headers)
+        answer = connection.getresponse()
+        answer.read()
+        codes.append(answer.status)
+    connection.close()
+    assert codes == [401, 200] and dienst.done == [("sprich", "x")]
+
+
+def test_a_body_that_never_comes_does_not_hold_the_service(dienst, monkeypatch):
+    monkeypatch.setattr(tool_service, "BODY_TIMEOUT_S", 0.2)
+    with socket.create_connection(("127.0.0.1", dienst.d.port), timeout=5) as half:
+        half.sendall(b"POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\n\r\n{")
+        assert half.makefile("rb").read().startswith(b"HTTP/1.1 401")  # answered and closed
 
 
 def test_neues_token_bei_jedem_start_und_nur_fuer_mich(dienst, tmp_path):
-    zweiter = br.chat_dienst(tor()[0])
+    zweiter = br.chat_service(tor()[0])
     assert zweiter.token != dienst.d.token
     zweiter._server.server_close()
     assert [p.name for p in dienst.datei.parent.iterdir()] == ["morph.json"]
@@ -402,12 +425,12 @@ def test_neues_token_bei_jedem_start_und_nur_fuer_mich(dienst, tmp_path):
 
 def test_als_eigener_prozess_nur_mcp_auf_der_ausgabe(dienst, tmp_path):
     (tmp_path / "json.py").write_text("raise SystemExit('fremder Code')")
-    los = f"import sys; sys.path.append({str(WURZEL)!r}); from dirigent.__main__ import haupt; sys.exit(haupt(['bruecke', {str(dienst.datei)!r}]))"
+    los = f"import sys; sys.path.append({str(WURZEL)!r}); from dirigent.__main__ import main; sys.exit(main(['bruecke', {str(dienst.datei)!r}]))"
     r = subprocess.run([sys.executable, "-I", "-c", los], input=(rpc(1, "initialize", clientInfo={"title": "Claude Ü"}) + "\n" + rpc(2, "tools/call", name="sprich", arguments={"text": "Grüezi"}) + "\n").encode(),
                        capture_output=True, cwd=tmp_path, timeout=60)
     zeilen = r.stdout.split(b"\n")
     assert r.returncode == 0 and zeilen[-1] == b"" and b"\r" not in r.stdout and [json.loads(z)["id"] for z in zeilen[:-1]] == [1, 2]
-    assert dienst.getan == [("sprich", "Grüezi")] and dienst.tor.karte.gezeigt[0][1] == "Claude Ü"
+    assert dienst.done == [("sprich", "Grüezi")] and dienst.tor.card.gezeigt[0][1] == "Claude Ü"
 
 
 # -- Eintragen -------------------------------------------------------------------------------------------------------------------------
@@ -428,13 +451,13 @@ class Lauf:
 
 def richte_ein(tmp_path, *antworten, lauf=None, dateien=(), claude=lambda: ["claude"]):
     ui, gemerkt, lauf = Fragen(*antworten), [], lauf or Lauf()
-    code = anschluss.einrichten(ui, True, claude=claude, lauf=lauf, dateien=list(dateien), merken=gemerkt.append, python="py thon", daten=tmp_path)
+    code = bridge_registration.connect(ui, True, claude=claude, run_command=lauf, configs=list(dateien), save=gemerkt.append, python="py thon", data_folder=tmp_path)
     return N(code=code, ui=ui, gemerkt=gemerkt, lauf=lauf)
 
 
 def test_zeigt_genau_was_es_ausfuehrt_und_schaltet_ein(tmp_path):
     e = richte_ein(tmp_path, "ja")
-    start = ["py thon", "-I", "-m", "dirigent", "bruecke", str(br.verbindungsdatei(tmp_path))]
+    start = ["py thon", "-I", "-m", "dirigent", "bruecke", str(br.connection_file(tmp_path))]
     assert e.lauf.befehle == [start, ["claude", "mcp", "add", "--scope", "user", "morph", "--", *start]]
     assert "claude mcp add --scope user morph -- \"py thon\" -I -m dirigent bruecke" in e.ui.alles() and (e.code, e.gemerkt) == (0, [True])
 
@@ -447,13 +470,13 @@ def test_ohne_ja_geschieht_nichts(tmp_path, antworten):
 
 def test_ohne_konsole_oder_wenn_die_bruecke_nicht_startet(tmp_path):
     ui = Fragen("ja")
-    assert anschluss.einrichten(ui, False, claude=lambda: ["claude"], lauf=Lauf(), dateien=[], merken=lambda an: 1 / 0) == 1 and "connect" not in ui.alles()
+    assert bridge_registration.connect(ui, False, claude=lambda: ["claude"], run_command=Lauf(), configs=[], save=lambda an: 1 / 0) == 1 and "connect" not in ui.alles()
     e = richte_ein(tmp_path, "ja", lauf=Lauf(startet=False))
     assert (e.code, e.gemerkt) == (1, []) and len(e.lauf.befehle) == 1
 
 
 def test_schon_eingetragen(tmp_path):
-    datei = str(br.verbindungsdatei(tmp_path))
+    datei = str(br.connection_file(tmp_path))
     e = richte_ein(tmp_path, "ja", lauf=Lauf(da=f"Command: py thon\n Args: -I -m dirigent bruecke {datei}"))
     assert (e.code, e.gemerkt) == (0, [True]) and "schon eingetragen" in e.ui.alles()
     e = richte_ein(tmp_path, "ja", lauf=Lauf(da="Command: anderes"))
@@ -494,27 +517,28 @@ def test_eigener_alter_eintrag_wird_ersetzt_nein_laesst_alles(tmp_path):
 
 def test_wo_die_desktop_app_ihre_datei_hat(tmp_path):
     env = {"APPDATA": str(tmp_path / "R"), "LOCALAPPDATA": str(tmp_path / "L")}
-    assert anschluss.desktop_dateien(env) == [] and anschluss.desktop_dateien({}) == []
+    assert bridge_registration.desktop_configs(env) == [] and bridge_registration.desktop_configs({}) == []
     klassisch, store = tmp_path / "R" / "Claude", tmp_path / "L" / "Packages" / "Claude_abc" / "LocalCache" / "Roaming" / "Claude"
     for o in (klassisch, store):
         o.mkdir(parents=True)
         (o / "claude_desktop_config.json").write_text("{}")
-    assert anschluss.desktop_dateien(env) == [klassisch / "claude_desktop_config.json", store / "claude_desktop_config.json"]
+    assert bridge_registration.desktop_configs(env) == [klassisch / "claude_desktop_config.json", store / "claude_desktop_config.json"]
 
 
 def test_vorgabe_ist_aus_und_der_befehl_merkt_es(tmp_path, monkeypatch):
-    assert konfig.verbinden_an(konfig.lies()) is False and not konfig.verbinden_an({"verbinden": {"an": "true"}}) and not konfig.verbinden_an({})
-    ohne = (konfig.WURZEL / "einstellungen.toml").read_text(encoding="utf-8").split("[verbinden]")[0]  # wie eine ältere Datei ohne diesen Abschnitt
+    assert configuration.connection_on(configuration.read()) is False and not configuration.connection_on({"verbinden": {"an": "true"}}) and not configuration.connection_on({})
+    ohne = (configuration.ROOT / "einstellungen.toml").read_text(encoding="utf-8").split("[verbinden]")[0]  # wie eine ältere Datei ohne diesen Abschnitt
     (tmp_path / "einstellungen.toml").write_text(ohne, encoding="utf-8")
-    monkeypatch.setattr(konfig, "WURZEL", tmp_path)
-    anschluss._merken(True)
-    assert konfig.verbinden_an(konfig.lies_nachsichtig(tmp_path))
+    monkeypatch.setattr(configuration, "ROOT", tmp_path)
+    bridge_registration._save_enabled(True)
+    assert configuration.connection_on(configuration.read_leniently(tmp_path))
     import dirigent.__main__ as haupt
+    from program_parts import replace_in_main
     gesagt = []
-    monkeypatch.setattr(haupt, "sag", gesagt.append)
+    replace_in_main(monkeypatch, "say", gesagt.append)
     for wort in (["verbinden", "aus"], ["connect", "off"]):
-        assert haupt.haupt(wort) == 0 and not konfig.verbinden_an(konfig.lies_nachsichtig(tmp_path))
+        assert haupt.main(wort) == 0 and not configuration.connection_on(configuration.read_leniently(tmp_path))
     assert "claude mcp remove" in gesagt[0]
-    monkeypatch.setattr(haupt.einrichten, "interaktiv", lambda: False)
-    assert haupt.haupt(["connect"]) == 1
-    assert haupt.BEFEHLE["verbinden"] == ("verbinden", "connect") and os.name
+    monkeypatch.setattr(haupt.installation, "is_interactive", lambda: False)
+    assert haupt.main(["connect"]) == 1
+    assert haupt.COMMANDS["verbinden"] == ("verbinden", "connect") and os.name

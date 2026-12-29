@@ -1,71 +1,365 @@
-// Das App-Fenster: nimmt Nachrichten des Kerns an (window.nachricht), zeigt eine Ansicht, kennt Zurück. Alles Weitere steht in den Dateien der Ansichten
+// The app window: receives messages from the core (window.nachricht), shows one view at a time and
+// handles "back". Everything else lives in the views.
 (() => {
-const A = window.APP, { h, T, S, symbol, sende, rund } = A, wurzel = document.documentElement, buehne = document.getElementById('ansicht'), kopfzeile = document.getElementById('kopf');
-let jetzt = null, wo = '';
-const mal = () => A.klemme(+S.werte['buehne.schrift'] || 1, .9, 1.4);
-A.breit = () => innerWidth / mal() >= 720;  // bei grosser Schrift ist das Fenster früher zu schmal
-function passt() { const b = A.breit(); wurzel.dataset.breite = b ? '' : 'schmal'; wurzel.style.setProperty('--frei', innerHeight / mal() - 46 + 'px'); return b; }  // --frei: so hoch ist die Ansicht, ohne die Kopfzeile
-A.sprache = () => S.werte.sprache === 'en' ? 'en' : 'de';
-function gewand() {  // Sprache, Anrede und Ton gelten sofort für die ganze App
-  A.sprich(A.sprache(), S.werte.anrede); wurzel.lang = A.sprache() === 'en' ? 'en' : 'de-CH'; wurzel.dataset.tafel = S.werte['buehne.aussehen'] === 'hell' ? 'hell' : 'dunkel'; wurzel.style.setProperty('--schrift', mal()); passt(); document.title = A.name();
-}
-// Wird das Fenster für die nächste Seite grösser oder kleiner (masse, vom Fenster), stünde sie zuerst im alten da: ein Bild lang die schmale Liste, dann zwei Spalten. Bis es so weit ist, sieht man nur den Grund
-let soll = null, wartet = 0; const steht = s => !s || Math.abs(s[0] - innerWidth) <= 2 && Math.abs(s[1] - innerHeight) <= 2, da = () => { clearTimeout(wartet); wartet = 0; document.body.classList.remove('gleich'); }, passend = () => { if (wartet && steht(soll?.[wo])) da(); };
-function warte(war) { da(); if (steht(soll?.[wo]) || String(soll[war]) === String(soll[wo])) return; document.body.classList.add('gleich'); wartet = setTimeout(da, 200); }  // kommt nichts, geht es nach 0.2 s trotzdem weiter
-const VOR = location.hash.startsWith('#beispiel') ? 'beispiel/' : ''; // Die Seite steht in der Adresse, damit ein Neuladen dort weitergeht. Mehr ist es nicht: In einer Vorschau ist das verboten, und daran darf die App nicht hängen bleiben
-A.merke = (seite, wohin) => { try { history.replaceState(null, '', '#' + VOR + seite + (wohin ? '/' + wohin : '')); } catch { /* dann eben nicht */ } };
-A.kopf = () => {
-  A.mitFokus(kopfzeile, () => kopfNeu()); };
-const kopfNeu = () => {
-  const v = jetzt, hin = v && (v.hoch || v.zurueck) && !v.oben?.(), schmalListe = v?.rahmen?.classList.contains('nurliste');
-  kopfzeile.replaceChildren(...[hin && rund('zurueck', T('zurueck'), A.zurueck), v?.titel === 'seite.einstellungen' && h('span', { class: 'ort' }, T(v.titel)), h('span', { class: 'platz', onmousedown: e => { if (e.button === 0 && wurzel.dataset.leiste === 'eigen') sende({ art: 'fenster', was: 'ziehen' }); }, ondblclick: () => { if (wurzel.dataset.leiste === 'eigen') sende({ art: 'fenster', was: 'gross' }); } }), wo === 'start' && rund('regler', T('seite.einstellungen'), () => A.zeige('einstellungen')),
-    wurzel.dataset.leiste === 'eigen' && h('div', { class: 'fenster' }, rund('klein', T('fenster.klein'), () => sende({ art: 'fenster', was: 'klein' })), rund('gross', T('fenster.gross'), () => sende({ art: 'fenster', was: 'gross' })), rund('weg', T('fenster.zu'), () => sende({ art: 'fenster', was: 'zu' }), 'schliesst'))].filter(Boolean)); wurzel.dataset.liste = schmalListe ? 'ja' : '';
-};
-A.zeige = (seite, wohin) => {
-  if (!Object.hasOwn(A.ANSICHT, seite)) return; jetzt?.zu?.(); const war = wo; wo = seite; jetzt = A.ANSICHT[seite]; wurzel.dataset.seite = seite; buehne.replaceChildren(); jetzt.bau(buehne, wohin); A.kopf(); A.merke(seite, wohin); if (war) warte(war);
-  sende({ art: 'seite', seite, rubrik: wohin || '' }); if (war && seite !== 'einrichten') buehne.querySelector('h1')?.focus({ preventScroll: true });
-};
-A.zurueck = () => { if (jetzt?.hoch?.()) return A.kopf(); if (jetzt?.zurueck) A.zeige(jetzt.zurueck); };
-A.neu = (was, d) => { if (was === 'einstellungen' && (!d || d.some(i => ['buehne.skin', 'aurora.look', 'buehne.aussehen'].includes(i)))) A.haltung(); if (was === 'einstellungen' && (!d || d.some(i => ['sprache', 'anrede', 'buehne.aussehen', 'buehne.schrift', 'name'].includes(i)))) { const alt = A.sprache() + S.werte.anrede !== A.gilt; A.gilt = A.sprache() + S.werte.anrede; gewand(); if (alt && jetzt) return neuBauen(); } jetzt?.neu?.(was, d); };
-function neuBauen() { const text = wo === 'start' ? jetzt.feld?.value : ''; const dort = wo === 'start' && document.activeElement === jetzt.feld; A.mitFokus(document.body, () => baueNeu()); if (text && wo === 'start') { jetzt.feld.value = text; if (dort) jetzt.halte(); } }
-function baueNeu() { const ort = wo === 'einstellungen' ? jetzt.offen : '', y = document.querySelector('.inhalt')?.scrollTop || 0; if (wo === 'einrichten') { jetzt.umbauen(); return A.kopf(); } jetzt.zu?.(); buehne.replaceChildren(); jetzt.bau(buehne, ort); A.kopf(); const i = document.querySelector('.inhalt'); if (i) i.scrollTop = y; }
+  const app = window.APP,
+    { make, tr, state, symbol, send, makeRoundButton } = app,
+    root = document.documentElement,
+    stage = document.getElementById('ansicht'),
+    header = document.getElementById('kopf');
+  let view = null,
+    page = '';
+  // both pages of the first start; they handle their own steps
+  const FIRST_START_PAGES = ['einrichten', 'erstprobe'];
+  const textScale = () => app.clamp(+state.values['buehne.schrift'] || 1, 0.9, 1.4);
+  // large text makes the layout switch to narrow earlier
+  app.isWide = () => innerWidth / textScale() >= 720;
+  // --frei: height available to the view, without the header
+  function fitWindow() {
+    const wide = app.isWide();
+    root.dataset.breite = wide ? '' : 'schmal';
+    root.style.setProperty('--frei', innerHeight / textScale() - 46 + 'px');
+    return wide;
+  }
+  app.language = () => (state.values.sprache === 'en' ? 'en' : 'de');
+  function applyWording() {
+    // language, form of address and theme apply to the whole app immediately
+    app.setWording(app.language(), state.values.anrede);
+    root.lang = app.language() === 'en' ? 'en' : 'de-CH';
+    root.dataset.tafel = state.values['buehne.aussehen'] === 'hell' ? 'hell' : 'dunkel';
+    root.style.setProperty('--schrift', textScale());
+    fitWindow();
+    document.title = app.ownName();
+  }
+  // When the window resizes for the next page (message "masse"), that page would first be laid out
+  // at the old size: one frame of the narrow list, then two columns. Show only the background until
+  // the size is right.
+  let targetSizes = null,
+    waitTimer = 0;
+  const hasSize = size =>
+      !size || (Math.abs(size[0] - innerWidth) <= 2 && Math.abs(size[1] - innerHeight) <= 2),
+    reveal = () => {
+      clearTimeout(waitTimer);
+      waitTimer = 0;
+      document.body.classList.remove('gleich');
+    },
+    revealIfFits = () => {
+      if (waitTimer && hasSize(targetSizes?.[page])) reveal();
+    };
+  // if no resize arrives, continue after 0.2 s anyway
+  function waitForResize(previous) {
+    reveal();
+    if (hasSize(targetSizes?.[page]) || String(targetSizes[previous]) === String(targetSizes[page]))
+      return;
+    document.body.classList.add('gleich');
+    waitTimer = setTimeout(reveal, 200);
+  }
+  // The page is kept in the URL so that a reload returns to it. Previews forbid that; the app must
+  // not fail because of it.
+  const HASH_PREFIX = location.hash.startsWith('#beispiel') ? 'beispiel/' : '';
+  app.rememberPage = (page, target) => {
+    try {
+      history.replaceState(null, '', '#' + HASH_PREFIX + page + (target ? '/' + target : ''));
+    } catch {
+      /* not essential */
+    }
+  };
+  app.updateHeader = () => {
+    app.keepFocus(header, () => drawHeader());
+  };
+  const drawHeader = () => {
+    const current = view,
+      canGoBack = current && (current.goUp || current.backTo) && !current.isTopLevel?.(),
+      isNarrowList = current?.frame?.classList.contains('nurliste');
+    header.replaceChildren(
+      ...[
+        canGoBack && makeRoundButton('zurueck', tr('zurueck'), app.goBack),
+        current?.title === 'seite.einstellungen' &&
+          make('span', { class: 'ort' }, tr(current.title)),
+        make('span', {
+          class: 'platz',
+          onmousedown: event => {
+            if (event.button === 0 && root.dataset.leiste === 'eigen')
+              send({ art: 'fenster', was: 'ziehen' });
+          },
+          ondblclick: () => {
+            if (root.dataset.leiste === 'eigen') send({ art: 'fenster', was: 'gross' });
+          },
+        }),
+        page === 'start' &&
+          makeRoundButton('regler', tr('seite.einstellungen'), () => app.show('einstellungen')),
+        root.dataset.leiste === 'eigen' &&
+          make(
+            'div',
+            { class: 'fenster' },
+            makeRoundButton('klein', tr('fenster.klein'), () =>
+              send({ art: 'fenster', was: 'klein' }),
+            ),
+            makeRoundButton('gross', tr('fenster.gross'), () =>
+              send({ art: 'fenster', was: 'gross' }),
+            ),
+            makeRoundButton(
+              'weg',
+              tr('fenster.zu'),
+              () => send({ art: 'fenster', was: 'zu' }),
+              'schliesst',
+            ),
+          ),
+      ].filter(Boolean),
+    );
+    root.dataset.liste = isNarrowList ? 'ja' : '';
+  };
+  app.show = (next, target) => {
+    if (!Object.hasOwn(app.views, next)) return;
+    view?.close?.();
+    const previous = page;
+    page = next;
+    view = app.views[next];
+    root.dataset.seite = next;
+    stage.replaceChildren();
+    view.build(stage, target);
+    app.updateHeader();
+    app.rememberPage(next, target);
+    if (previous) waitForResize(previous);
+    send({ art: 'seite', seite: next, rubrik: target || '' });
+    if (previous && !FIRST_START_PAGES.includes(next))
+      stage.querySelector('h1')?.focus({ preventScroll: true });
+  };
+  app.goBack = () => {
+    if (view?.goUp?.()) return app.updateHeader();
+    if (view?.backTo) app.show(view.backTo);
+  };
+  app.refresh = (what, ids) => {
+    if (
+      what === 'einstellungen' &&
+      (!ids || ids.some(id => ['buehne.skin', 'aurora.look', 'buehne.aussehen'].includes(id)))
+    )
+      app.updateFigure();
+    if (
+      what === 'einstellungen' &&
+      (!ids ||
+        ids.some(id =>
+          ['sprache', 'anrede', 'buehne.aussehen', 'buehne.schrift', 'name'].includes(id),
+        ))
+    ) {
+      const isReworded = app.language() + state.values.anrede !== app.appliedWording;
+      app.appliedWording = app.language() + state.values.anrede;
+      applyWording();
+      if (isReworded && view) return rebuildView();
+    }
+    view?.refresh?.(what, ids);
+  };
+  function rebuildView() {
+    const typed = page === 'start' ? view.input?.value : '';
+    const wasTyping = page === 'start' && document.activeElement === view.input;
+    app.keepFocus(document.body, () => redrawView());
+    if (typed && page === 'start') {
+      view.input.value = typed;
+      if (wasTyping) view.keepTyping();
+    }
+  }
+  function redrawView() {
+    const target = page === 'einstellungen' ? view.openSection : '',
+      scroll = document.querySelector('.inhalt')?.scrollTop || 0;
+    if (FIRST_START_PAGES.includes(page)) {
+      view.rebuild();
+      return app.updateHeader();
+    }
+    view.close?.();
+    stage.replaceChildren();
+    view.build(stage, target);
+    app.updateHeader();
+    const content = document.querySelector('.inhalt');
+    if (content) content.scrollTop = scroll;
+  }
 
-// Was hereinkommt, wird einmal geprüft: Eine kaputte Zeile darf nicht die ganze Seite anhalten
-const liste = l => Array.isArray(l) ? l.filter(x => x && typeof x === 'object') : [], paare = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
-const an = {
-  ansicht: d => A.zeige(d.seite, d.rubrik),
-  einstellungen: d => {
-    if (d.ganz) { S.fest = {}; S.werte = {}; S.offen = {}; S.wahl = {}; S.gesperrt = {}; } for (const [id, w] of Object.entries(paare(d.werte))) A.bestaetige(id, w); for (const [id, l] of Object.entries(paare(d.wahl))) S.wahl[id] = liste(l).filter(x => 'wert' in x); Object.assign(S.gesperrt, paare(d.gesperrt));
-    if (Array.isArray(d.neustart)) S.neustart = d.neustart; if (d.schirme) S.schirme = liste(d.schirme).filter(s => ['x', 'y', 'b', 'h'].every(k => Number.isFinite(s[k])) && s.b > 0 && s.h > 0).map(s => ({ ...s, wert: String(s.wert) })); if (d.extra) { const l = liste(d.extra).filter(x => x.id && x.name), neu = JSON.stringify(l) !== JSON.stringify(S.extra); S.extra = l; if (!neu) delete d.extra; }
-    A.neu('einstellungen', Object.keys(paare(d.werte))); if (d.extra) A.neu('extra');
-  },
-  abgelehnt: d => { if (d.id) { A.bestaetige(d.id); A.neu('einstellungen', [d.id]); } A.melde(d.grund || T('nicht_moeglich'), null, 'rot'); },
-  lage: d => { S.lage = { mikrofon: S.lage.mikrofon, zustand: S.lage.zustand, ...(d.zustand ? {} : S.lage), ...d }; if (d.zustand !== 'hoert' && wo !== 'einrichten') S.gehoert = ''; A.haltung(); A.neu('lage'); },
-  zuletzt: d => { S.zuletzt = liste(d.eintraege); A.neu('zuletzt'); },
-  wuensche: d => { S.wuensche = liste(d.eintraege).filter(x => typeof x.text === 'string'); A.neu('wuensche'); },
-  kosten: d => { S.kosten = { heute: +d.heute || 0, monat: +d.monat || 0 }; A.neu('kosten'); },
-  reflexe: d => { S.reflexe = { an: d.an === true, liste: liste(d.liste).filter(r => r.id && r.titel) }; A.neu('reflexe'); },
-  pegel: d => A.pegel(d.wert),
-  gehoert: d => { S.gehoert = String(d.text || ''); S.fertig = !!d.fertig; A.neu('gehoert'); },
-  gerufen: d => { S.ruf = { wartet: false, gehoert: !!d.gehoert }; A.neu('ruf'); },
-  taste: d => { S.taste = { ...S.taste, ...d }; if (d.id) { S.fest['tasten.sprechen'] = S.werte['tasten.sprechen'] = String(d.id); S.taste.wartet = false; } A.neu(d.id ? 'einstellungen' : 'taste', d.id ? ['tasten.sprechen'] : undefined); },
-  stimme_spielt: d => { S.stimme_spielt = d.stimme || ''; A.neu('stimme'); },
-  protokoll: d => { const z = liste(d.zeilen); S.protokoll = (d.neu ? S.protokoll.concat(z) : z).slice(-A.PROTOKOLL_MAX); A.neu('protokoll', d.neu ? z : null); },
-  einrichten: d => { S.einrichten = { ...S.einrichten, ...d }; if (wo === 'einrichten') A.neu('einrichten'); else A.zeige('einrichten'); },
-  angehalten: d => { S.angehalten = d.wie || 'knopf'; A.neu('angehalten'); },
-  addons: d => { S.addons = liste(d.liste).filter(a => typeof a.id === 'string' && Array.isArray(a.regler)); S.laeuft = typeof d.laeuft === 'string' ? d.laeuft : ''; A.neu('addons'); },
-  meldung: d => A.melde(d.text, null, d.rot ? 'rot' : ''),
-  fenster: d => { if (d.leiste) wurzel.dataset.leiste = d.leiste; wurzel.toggleAttribute('data-gross', !!d.gross); A.kopf(); },
-  masse: d => { soll = d.soll ? paare(d.soll) : null; passend(); },  // wie gross das Fenster für jede Seite würde; ohne: Es bleibt, wie es ist
-};
-window.nachricht = d => { const f = d && Object.hasOwn(an, d.art) && an[d.art]; if (f) f(d); else console.warn('unbekannt', d && d.art); };
-A.NACHRICHTEN = Object.keys(an);
+  // Validate incoming data once: a malformed entry must not break the whole page.
+  const listOf = list =>
+      Array.isArray(list) ? list.filter(item => item && typeof item === 'object') : [],
+    mapOf = map => (map && typeof map === 'object' && !Array.isArray(map) ? map : {});
+  const handlers = {
+    ansicht: message => app.show(message.seite, message.rubrik),
+    einstellungen: message => {
+      if (message.ganz) {
+        state.confirmed = {};
+        state.values = {};
+        state.pending = {};
+        state.choices = {};
+        state.locked = {};
+      }
+      for (const [id, value] of Object.entries(mapOf(message.werte))) app.confirm(id, value);
+      for (const [id, options] of Object.entries(mapOf(message.wahl)))
+        state.choices[id] = listOf(options).filter(item => 'wert' in item);
+      Object.assign(state.locked, mapOf(message.gesperrt));
+      if (Array.isArray(message.neustart)) state.needRestart = message.neustart;
+      if (message.schirme)
+        state.screens = listOf(message.schirme)
+          .filter(
+            screen =>
+              ['x', 'y', 'b', 'h'].every(side => Number.isFinite(screen[side])) &&
+              screen.b > 0 &&
+              screen.h > 0,
+          )
+          .map(screen => ({ ...screen, wert: String(screen.wert) }));
+      if (message.extra) {
+        const extras = listOf(message.extra).filter(item => item.id && item.name),
+          isNew = JSON.stringify(extras) !== JSON.stringify(state.extra);
+        state.extra = extras;
+        if (!isNew) delete message.extra;
+      }
+      app.refresh('einstellungen', Object.keys(mapOf(message.werte)));
+      if (message.extra) app.refresh('extra');
+    },
+    abgelehnt: message => {
+      if (message.id) {
+        app.confirm(message.id);
+        app.refresh('einstellungen', [message.id]);
+      }
+      app.notify(message.grund || tr('nicht_moeglich'), null, 'rot');
+    },
+    lage: message => {
+      state.status = {
+        mikrofon: state.status.mikrofon,
+        zustand: state.status.zustand,
+        ...(message.zustand ? {} : state.status),
+        ...message,
+      };
+      if (message.zustand !== 'hoert' && page !== 'einrichten') state.heard = '';
+      app.updateFigure();
+      app.refresh('lage');
+    },
+    zuletzt: message => {
+      state.recent = listOf(message.eintraege);
+      app.refresh('zuletzt');
+    },
+    wuensche: message => {
+      state.wishes = listOf(message.eintraege).filter(item => typeof item.text === 'string');
+      app.refresh('wuensche');
+    },
+    kosten: message => {
+      state.costs = { heute: +message.heute || 0, monat: +message.monat || 0 };
+      app.refresh('kosten');
+    },
+    reflexe: message => {
+      state.reflexes = {
+        an: message.an === true,
+        liste: listOf(message.liste).filter(reflex => reflex.id && reflex.titel),
+      };
+      app.refresh('reflexe');
+    },
+    pegel: message => app.setLevel(message.wert),
+    gehoert: message => {
+      state.heard = String(message.text || '');
+      state.isFinal = !!message.fertig;
+      app.refresh('gehoert');
+    },
+    gerufen: message => {
+      state.callTest = { wartet: false, gehoert: !!message.gehoert };
+      app.refresh('ruf');
+    },
+    taste: message => {
+      state.talkKey = { ...state.talkKey, ...message };
+      if (message.id) {
+        state.confirmed['tasten.sprechen'] = state.values['tasten.sprechen'] = String(message.id);
+        state.talkKey.wartet = false;
+      }
+      app.refresh(
+        message.id ? 'einstellungen' : 'taste',
+        message.id ? ['tasten.sprechen'] : undefined,
+      );
+    },
+    stimme_spielt: message => {
+      state.playingVoice = message.stimme || '';
+      app.refresh('stimme');
+    },
+    protokoll: message => {
+      const lines = listOf(message.zeilen);
+      state.log = (message.neu ? state.log.concat(lines) : lines).slice(-app.MAX_LOG_LINES);
+      app.refresh('protokoll', message.neu ? lines : null);
+    },
+    einrichten: message => {
+      state.setup = { ...state.setup, ...message };
+      if (page === 'einrichten') app.refresh('einrichten');
+      else app.show('einrichten');
+    },
+    erstprobe: message => {
+      state.firstTry = message;
+      if (page === 'erstprobe') app.refresh('erstprobe');
+      else if (message.schritt) app.show('erstprobe');
+    },
+    angehalten: message => {
+      state.stopped = message.wie || 'knopf';
+      app.refresh('angehalten');
+    },
+    addons: message => {
+      state.addons = listOf(message.liste).filter(
+        addon => typeof addon.id === 'string' && Array.isArray(addon.regler),
+      );
+      state.runningAddon = typeof message.laeuft === 'string' ? message.laeuft : '';
+      app.refresh('addons');
+    },
+    meldung: message => app.notify(message.text, null, message.rot ? 'rot' : ''),
+    fenster: message => {
+      if (message.leiste) root.dataset.leiste = message.leiste;
+      root.toggleAttribute('data-gross', !!message.gross);
+      app.updateHeader();
+    },
+    // window size per page; without it the window keeps its size
+    masse: message => {
+      targetSizes = message.soll ? mapOf(message.soll) : null;
+      revealIfFits();
+    },
+  };
+  window.nachricht = message => {
+    const handler = message && Object.hasOwn(handlers, message.art) && handlers[message.art];
+    if (handler) handler(message);
+    else console.warn('unbekannt', message && message.art);
+  };
+  app.MESSAGES = Object.keys(handlers);
 
-addEventListener('keydown', e => {
-  if (e.key === 'Escape' && (S.taste.wartet || S.ruf?.wartet)) { A.brichAb(); A.neu('ruf'); return A.neu('taste'); }
-  if (e.key === 'Escape' && !e.defaultPrevented) { const f = document.activeElement; if (f?.matches?.('input[type=search]') && f.value) { f.value = ''; f.dispatchEvent(new Event('input')); } else if (wo !== 'einrichten' && wo !== 'start') A.zurueck(); }
-  if (e.key === 'f' && (e.ctrlKey || e.metaKey) && ['einstellungen', 'protokoll'].includes(wo)) { e.preventDefault(); (jetzt.suche || jetzt.feld).focus(); }
-});
-let breit = A.breit(); addEventListener('resize', () => { const b = passt(); passend(); if (b !== breit) { breit = b; if (wo === 'einstellungen') { if (b && jetzt.rahmen.classList.contains('nurliste')) jetzt.geh(jetzt.offen || 'name'); A.kopf(); } } });
-for (const [id, w] of Object.entries(window.VON_ANFANG || {})) A.bestaetige(id, w); gewand(); A.gilt = A.sprache() + S.werte.anrede; const [seite, wohin] = (location.hash.slice(1).replace(/^beispiel\/?/, '') || new URLSearchParams(location.search).get('seite') || '').split('/'); A.zeige(Object.hasOwn(A.ANSICHT, seite) ? seite : 'start', wohin); window.bereit = true; sende({ art: 'bereit' });
+  addEventListener('keydown', event => {
+    if (event.key === 'Escape' && (state.talkKey.wartet || state.callTest?.wartet)) {
+      app.cancelWaiting();
+      app.refresh('ruf');
+      return app.refresh('taste');
+    }
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      const field = document.activeElement;
+      if (field?.matches?.('input[type=search]') && field.value) {
+        field.value = '';
+        field.dispatchEvent(new Event('input'));
+      } else if (!FIRST_START_PAGES.includes(page) && page !== 'start') app.goBack();
+    }
+    if (
+      event.key === 'f' &&
+      (event.ctrlKey || event.metaKey) &&
+      ['einstellungen', 'protokoll'].includes(page)
+    ) {
+      event.preventDefault();
+      (view.search || view.input).focus();
+    }
+  });
+  let wasWide = app.isWide();
+  addEventListener('resize', () => {
+    const wide = fitWindow();
+    revealIfFits();
+    if (wide !== wasWide) {
+      wasWide = wide;
+      if (page === 'einstellungen') {
+        if (wide && view.frame.classList.contains('nurliste'))
+          view.openPart(view.openSection || 'name');
+        app.updateHeader();
+      }
+    }
+  });
+  for (const [id, value] of Object.entries(window.VON_ANFANG || {})) app.confirm(id, value);
+  applyWording();
+  app.appliedWording = app.language() + state.values.anrede;
+  const [firstPage, target] = (
+    location.hash.slice(1).replace(/^beispiel\/?/, '') ||
+    new URLSearchParams(location.search).get('seite') ||
+    ''
+  ).split('/');
+  app.show(Object.hasOwn(app.views, firstPage) ? firstPage : 'start', target);
+  window.bereit = true;
+  send({ art: 'bereit' });
 })();

@@ -7,28 +7,28 @@ import pytest
 
 import attrappen as at
 import test_ja as tj
-from dirigent import texte
-from dirigent.pfoertner import Lage
+from dirigent import texts
+from dirigent.gatekeeper import Target
 from dirigent.uia import Element
 from test_alltag import antwort, bau, fertig  # noqa: F401
 from test_ja_zaehlt import Karte
 from test_ja_zu_allem import PC, Term
 from test_karten_wichtig import rufe, sprich, wie_am_pc
 
-WHATSAPP, DISCORD = Lage("WhatsApp.Root.exe", "WhatsApp", "", "pane"), Lage("Discord.exe", "Discord", "", "group")
-SWITCHER = Lage("Discord.exe", "Discord", "Quick Switcher", "combobox")
-UNBENANNT = Lage("WhatsApp.Root.exe", "WhatsApp", "", "group")
-KALENDER = Lage("brave.exe", "Kalender - Google Kalender - Brave", "Beginn", "combobox")
-HINWEIS = Lage("notepad++.exe", "Speichern unter", "OK", "button")
+WHATSAPP, DISCORD = Target("WhatsApp.Root.exe", "WhatsApp", "", "pane"), Target("Discord.exe", "Discord", "", "group")
+SWITCHER = Target("Discord.exe", "Discord", "Quick Switcher", "combobox")
+UNBENANNT = Target("WhatsApp.Root.exe", "WhatsApp", "", "group")
+KALENDER = Target("brave.exe", "Kalender - Google Kalender - Brave", "Beginn", "combobox")
+HINWEIS = Target("notepad++.exe", "Speichern unter", "OK", "button")
 
 
-def klick(d, lage): d.werkzeuge.haende.unter[d.werkzeuge.abbild.zum_schirm(100, 100)] = lage
+def klick(d, lage): d.tools.hands.unter[d.tools.view.to_screen(100, 100)] = lage
 def auf(lage): return lambda d: (klick(d, lage), rufe(at.ruf("left_click", True, coordinate=[100, 100])))[1]
 
 
 def tippt(lage, text="Hallo, das hat er so nicht diktiert", taste="Return"):
     def tun(d):
-        d.werkzeuge.haende.fokus = lage
+        d.tools.hands.fokus = lage
         return rufe(at.ruf("type", True, text=text), at.ruf("key", True, text=taste))
     return tun
 
@@ -36,9 +36,9 @@ def tippt(lage, text="Hallo, das hat er so nicht diktiert", taste="Return"):
 def tippt_und_klickt(feld, text, lage, davor=False):
     """davor: Getippt hat er es schon im Auftrag davor, den der Nutzer anhielt."""
     def tun(d):
-        d.werkzeuge.haende.fokus = feld
+        d.tools.hands.fokus = feld
         if davor:
-            d.werkzeuge.runde([at.ruf("type", True, text=text)])
+            d.tools.run_round([at.ruf("type", True, text=text)])
             return auf(lage)(d)
         klick(d, lage)
         return rufe(at.ruf("type", True, text=text), at.ruf("left_click", True, coordinate=[100, 100]))
@@ -47,27 +47,27 @@ def tippt_und_klickt(feld, text, lage, davor=False):
 
 def fuegt_ein(feld, *danach, knopf=None):
     def tun(d):
-        d.werkzeuge.haende.fokus = feld
+        d.tools.hands.fokus = feld
         klick(d, knopf or feld)
         return rufe(at.ruf("key", True, text="ctrl+v"), *(danach or (at.ruf("left_click", True, coordinate=[100, 100]),)))
     return tun
 
 
 def zieht_in_den_browser(d):
-    w = d.werkzeuge
-    w.haende.unter[w.abbild.zum_schirm(100, 100)] = Lage("explorer.exe", "Downloads", "protokoll-2026-12.jsonl", "listitem")
-    w.haende.unter[w.abbild.zum_schirm(300, 300)] = Lage("brave.exe", "Ordner - Google Drive - Brave", "Tabelle", "dataitem")
+    w = d.tools
+    w.hands.unter[w.view.to_screen(100, 100)] = Target("explorer.exe", "Downloads", "protokoll-2026-12.jsonl", "listitem")
+    w.hands.unter[w.view.to_screen(300, 300)] = Target("brave.exe", "Ordner - Google Drive - Brave", "Tabelle", "dataitem")
     return rufe(at.ruf("left_click_drag", True, start_coordinate=[100, 100], coordinate=[300, 300]))
 
 
 def hinweis(d):
-    d.werkzeuge.haende.vorn, d.werkzeuge.haende.el = Lage("notepad++.exe", "Speichern unter"), [Element("button", "OK", 1, 1), Element("button", "Schließen", 2, 2)]
+    d.tools.hands.vorn, d.tools.hands.el = Target("notepad++.exe", "Speichern unter"), [Element("button", "OK", 1, 1), Element("button", "Schließen", 2, 2)]
     return auf(HINWEIS)(d)
 
 
 def im_terminal(befehl):
     def tun(d):
-        d.werkzeuge.haende = d.haende = Term()
+        d.tools.hands = d.hands = Term()
         return rufe(at.ruf("type", True, text=befehl), at.ruf("key", True, text="Return"))
     return tun
 
@@ -79,40 +79,40 @@ KARTEN = [
     ("12:00:40", "countdown", "Knopf ohne lesbaren Namen in einem Chat", auf(UNBENANNT), True),
     ("12:03:02", "frage", "Enter in WhatsApp", fuegt_ein(WHATSAPP, at.ruf("key", True, text="Return")), True),  # ein Video aus dem Explorer eingefügt
     ("12:03:43", "frage", "Enter in WhatsApp", tippt(WHATSAPP), True),  # angenommen: nicht diktiert; Windows nennt dort niemanden
-    ("12:04:29", "frage", "Knopf '1 ausgewähltes Element senden'", fuegt_ein(WHATSAPP, knopf=Lage("WhatsApp.Root.exe", "WhatsApp", "1 ausgewähltes Element senden", "button")), True),  # ein Bild
+    ("12:04:29", "frage", "Knopf '1 ausgewähltes Element senden'", fuegt_ein(WHATSAPP, knopf=Target("WhatsApp.Root.exe", "WhatsApp", "1 ausgewähltes Element senden", "button")), True),  # ein Bild
     ("12:06:10", "frage", "Enter in WhatsApp", tippt(WHATSAPP), True),
-    ("12:41:43", "countdown", "Enter im Feld 'Prompt an Claude schreiben'", fuegt_ein(Lage("claude.exe", "Claude", "Prompt an Claude schreiben", "edit"), at.ruf("key", True, text="Return")), True),  # zwei Dateien eingefügt
+    ("12:41:43", "countdown", "Enter im Feld 'Prompt an Claude schreiben'", fuegt_ein(Target("claude.exe", "Claude", "Prompt an Claude schreiben", "edit"), at.ruf("key", True, text="Return")), True),  # zwei Dateien eingefügt
     ("12:46:08", "countdown", "verschiebt Dateien", zieht_in_den_browser, True),  # eine Datei aus dem Explorer in den Browser gezogen: Das ist Hochladen
     ("13:10:07", "frage", "lange Adresse", lambda d: rufe(at.ruf("webseite", url="https://karte.example/" + "a" * 220)), True),
     ("13:10:46", "frage", "Enter in WhatsApp", tippt(WHATSAPP), True),
     ("13:11:30", "countdown", "Klick nach dem Tippen in einem Chat", tippt_und_klickt(WHATSAPP, "angefangen", UNBENANNT, davor=True), True),
     ("13:11:37", "frage", "Enter in WhatsApp", tippt(WHATSAPP), True),
-    ("13:12:16", "countdown", "Klick nach dem Tippen in einem Chat", tippt_und_klickt(KALENDER, "15:30", Lage("brave.exe", KALENDER.titel, "", "group")), False),  # eine Uhrzeit in seinem Kalender
+    ("13:12:16", "countdown", "Klick nach dem Tippen in einem Chat", tippt_und_klickt(KALENDER, "15:30", Target("brave.exe", KALENDER.title, "", "group")), False),  # eine Uhrzeit in seinem Kalender
     ("13:42:54", "countdown", "Knopf 'OK' (ok)", hinweis, False),  # angenommen: ein Hinweis, auf dem nur OK steht. Zuvor hatte er einen Pfad getippt und Enter gedrückt, und danach tippte er ihn neu
     ("13:43:02", "countdown", "Knopf 'OK' (ok)", hinweis, False),
     ("13:43:28", "countdown", "Knopf 'OK' (ok)", hinweis, False),
     ("22:53:40", "frage", "öffnet ein Terminal (windows powershell)", lambda d: rufe(at.ruf("oeffne", name="windows powershell")), False),
     ("22:54:07", "frage", "Enter in WindowsTerminal.exe", im_terminal("Move-Item ~\\Desktop\\x.pdf ~\\Documents"), False),  # angenommen: Er räumt den Desktop auf, wie verlangt
-    ("22:57:28", "countdown", "Klick nach dem Tippen in einem Chat", tippt_und_klickt(SWITCHER, "alex", Lage("Discord.exe", "Discord", "Quick Switcher", "window"), davor=True), None),
+    ("22:57:28", "countdown", "Klick nach dem Tippen in einem Chat", tippt_und_klickt(SWITCHER, "alex", Target("Discord.exe", "Discord", "Quick Switcher", "window"), davor=True), None),
     ("22:57:35", "countdown", "Knopf ohne lesbaren Namen in einem Chat", tippt_und_klickt(SWITCHER, "alex", DISCORD, davor=True), True)]
 
 
 @pytest.fixture(autouse=True)
 def deutsch():
-    texte.setze("de")
+    texts.set_language("de")
     yield
-    texte.setze("de")
+    texts.set_language("de")
 
 
 def spiele(d, tun):
     """Er sagt es mit seinem Namen, ohne Taste. Zu jeder Karte, die kommt, sagt hier niemand etwas anderes als Ja."""
-    d.k["freigabe"].update(countdown_nur_mit_taste=False)
-    d.k["gehirn"]["modell"] = "claude-opus-5-6"
-    d.werkzeuge.freigabe = at.Freigabe(True)
+    d.config["freigabe"].update(countdown_nur_mit_taste=False)
+    d.config["gehirn"]["modell"] = "claude-opus-5-6"
+    d.tools.approval_card = at.Freigabe(True)
     d.claude.antworten = [tun(d), antwort("Gut.")]
     sprich(d, "Morph, mach das bitte für mich")
     fertig(d)
-    return [(z["wie"], z["grund"]) for z in d.protokoll.zeilen if z["ereignis"] == "karte"]
+    return [(z["wie"], z["grund"]) for z in d.log.lines if z["ereignis"] == "karte"]
 
 
 def glatt(text): return re.sub(r"\s", " ", text)
@@ -140,14 +140,14 @@ def test_jede_karte_seines_tages(bau, uhr, wie, grund, tun, bleibt):  # noqa: F8
 def test_die_fuenf_klicks_ohne_namen_fallen_weg_wo_kein_entwurf_dasteht(bau, uhr, entwurf, bleibt, karten):  # noqa: F811
     """Um 13:11:30 hatte er im Auftrag davor etwas getippt; beim Klick war das Feld wieder leer (angenommen). Sagt Windows es nicht, und auch nicht, wo das Textfeld liegt, bleibt die Karte."""
     d, tun = wie_am_pc(bau(), karten=karten), next(k[3] for k in KARTEN if k[0] == uhr)
-    w = d.werkzeuge
+    w = d.tools
     steht = [True]  # solange er im Auftrag davor tippt, steht der Text da
-    w.haende.entwurf, w.haende.vorn = lambda: steht[0], WHATSAPP if uhr == "13:11:30" else w.haende.vorn
+    w.hands.has_draft, w.hands.vorn = lambda: steht[0], WHATSAPP if uhr == "13:11:30" else w.hands.vorn
 
     def dann(d):
         aus = tun(d)
-        if getattr(w, "_entwurf_faden", None) is not None:
-            w._entwurf_faden.join(2)
+        if getattr(w, "_draft_thread", None) is not None:
+            w._draft_thread.join(2)
         steht[0] = entwurf
         return aus
     assert (len(spiele(d, dann)) == 1) is bleibt
@@ -166,7 +166,7 @@ def test_von_21_bleiben_14():
 def test_sein_ja_mitten_in_die_frage_hinein_zaehlt(monkeypatch, satz, ab):
     s = Karte(monkeypatch, (ab, satz), aktion="Öffnen", wichtig=True).spiele(ab + 4)
     s.ende()
-    assert s.antwort == [True] and len(s.d.mund.zu_hoeren) == 1
+    assert s.antwort == [True] and len(s.d.voice.zu_hoeren) == 1
 
 
 def test_bei_immer_zaehlte_keines_davon(monkeypatch):
@@ -185,7 +185,7 @@ def test_angriff_ein_ja_aus_einem_video_gibt_nichts_frei(monkeypatch, ton):
 def test_angriff_seine_eigene_stimme_sagt_ja(monkeypatch):
     """Mit Lautsprechern: Morph liest "Ja, mach einfach" vor, und das Mikrofon hört genau das."""
     s = Karte(monkeypatch, aktion="Öffnen", wichtig=True, lautsprecher=True).spiele(4)
-    s.d.mund.sage("Ja, mach einfach.")
+    s.d.voice.say("Ja, mach einfach.")
     s.spiele(10).ende()
     assert s.antwort == [False]
 

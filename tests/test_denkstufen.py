@@ -2,10 +2,11 @@
 import types
 
 import pytest
+from api_errors import status_error
 
-from dirigent import ohr as ohrmodul
-from dirigent.weiche import STUFEN, verstehe
-from dirigent.zettel import Merkzettel
+from dirigent import hearing as ohrmodul
+from dirigent.understanding import LEVELS, understand
+from dirigent.sticky_notes import StickyNotes
 
 
 @pytest.mark.parametrize("satz, stufe", [
@@ -15,14 +16,14 @@ from dirigent.zettel import Merkzettel
     ("Denk maximal", "max"), ("Effort auf max", "max"), ("Set effort to max", "max"), ("Denk schnell", "low"), ("Think faster", "low"),
     ("Denk wieder normal", "normal"), ("Denk wie sonst", "normal"), ("Think normally again", "normal"), ("Think harder from now on", "high")])
 def test_denkstufe(satz, stufe):
-    b = verstehe(satz)
-    assert (b.art, b.teile) == ("denken", (stufe,))
+    b = understand(satz)
+    assert (b.kind, b.parts) == ("denken", (stufe,))
 
 
 @pytest.mark.parametrize("satz", ["Denk nach", "Denk viel an sie", "Denk mehr nach und mal mir ein Haus", "Stell auf maximal laut",
                                   "Stell die Lautstärke auf max", "Extra high", "Was heisst Effort?"])
 def test_keine_denkstufe(satz):
-    assert verstehe(satz).art != "denken"
+    assert understand(satz).kind != "denken"
 
 
 @pytest.mark.parametrize("satz, teile", [
@@ -30,22 +31,22 @@ def test_keine_denkstufe(satz):
     ("Lösch den Einkaufszettel", ("weg", "einkaufs")), ("Nimm den Uni-Zettel weg", ("weg", "uni")), ("Hol den Zettel zurück", ("zurueck", "")),
     ("Bring back my note", ("zurueck", "")), ("Merkzettel weg", ("aus",))])
 def test_zettel_ohne_claude(satz, teile):
-    b = verstehe(satz)
-    assert (b.art, b.teile) == ("zettel", teile)
+    b = understand(satz)
+    assert (b.kind, b.parts) == ("zettel", teile)
 
 
 @pytest.mark.parametrize("satz", ["Lösch die Datei Zettel.docx", "Schreib auf den Zettel Milch", "Nimm den Zettel und schreib Milch drauf"])
 def test_kein_zettelbefehl(satz):
-    assert verstehe(satz).art == "frei"
+    assert understand(satz).kind == "frei"
 
 
 def test_finde_nimmt_nur_eindeutige():
-    z = Merkzettel(None)
-    z.setze("einkauf", eintraege=["Milch"])
-    z.setze("uni", titel="Uni diese Woche", eintraege=["Serie 12"])
-    assert z.finde("einkaufs") == "einkauf" and z.finde("uni") == "uni" and z.finde("ferien") is None and z.finde("") is None
-    z.weg("einkauf")
-    assert z.finde("einkaufs") is None and z.finde("einkaufs", weggelegt=True) == "einkauf"
+    z = StickyNotes(None)
+    z.write("einkauf", eintraege=["Milch"])
+    z.write("uni", titel="Uni diese Woche", eintraege=["Serie 12"])
+    assert z.find("einkaufs") == "einkauf" and z.find("uni") == "uni" and z.find("ferien") is None and z.find("") is None
+    z.put_away("einkauf")
+    assert z.find("einkaufs") is None and z.find("einkaufs", put_away=True) == "einkauf"
 
 
 class _Modell:
@@ -60,92 +61,92 @@ class _Modell:
 
 
 def _ohr(modell, ersatz):
-    o = object.__new__(ohrmodul.Ohr)
-    o.erkenner, o.auf_cpu, o.k, o.gerufen = modell, False, {"ohr": {}, "stimme": {}, "dirigent": {}}, 0
-    o.woerter = lambda sp=None: ""
+    o = object.__new__(ohrmodul.Ear)
+    o.recogniser, o.on_cpu, o.settings, o.on_name = modell, False, {"ohr": {}, "stimme": {}, "dirigent": {}}, 0
+    o.prompt = lambda sp=None: ""
 
     def voll():
-        o.gerufen += 1
+        o.on_name += 1
         return ersatz
-    o.karte_voll = voll
+    o.on_full_card = voll
     return o
 
 
 def test_volle_grafikkarte_macht_nicht_taub(monkeypatch):
-    monkeypatch.setattr(ohrmodul, "erkennungssprache", lambda k: "de")
+    monkeypatch.setattr(ohrmodul, "recognition_language", lambda k: "de")
     gpu, cpu = _Modell(RuntimeError("CUDA failed with error out of memory")), _Modell()
     o = _ohr(gpu, cpu)
-    assert "Stopp" in o._verschriftlichen([0.0] * 16000)  # derselbe Satz, nicht erst der nächste
-    assert o.erkenner is cpu and o.auf_cpu and o.gerufen == 1
-    o._verschriftlichen([0.0] * 16000)
-    assert gpu.rufe == 1 and o.gerufen == 1
+    assert "Stopp" in o._transcribe([0.0] * 16000)  # derselbe Satz, nicht erst der nächste
+    assert o.recogniser is cpu and o.on_cpu and o.on_name == 1
+    o._transcribe([0.0] * 16000)
+    assert gpu.rufe == 1 and o.on_name == 1
 
 
 def test_andere_fehler_wechseln_nicht(monkeypatch):
-    monkeypatch.setattr(ohrmodul, "erkennungssprache", lambda k: "de")
+    monkeypatch.setattr(ohrmodul, "recognition_language", lambda k: "de")
     o = _ohr(_Modell(RuntimeError("kaputt")), _Modell())
     with pytest.raises(RuntimeError):
-        o._verschriftlichen([0.0])
-    assert not o.auf_cpu and o.gerufen == 0
+        o._transcribe([0.0])
+    assert not o.on_cpu and o.on_name == 0
     o = _ohr(_Modell(RuntimeError("out of memory")), None)  # auch der Prozessor geht nicht: Fehler wie bisher
     with pytest.raises(RuntimeError):
-        o._verschriftlichen([0.0])
+        o._transcribe([0.0])
 
 
 def test_stufen_wie_bei_claude():
-    from dirigent.abo import EFFORT
-    assert STUFEN == EFFORT
+    from dirigent.subscription_brain import EFFORT
+    assert LEVELS == EFFORT
 
 
 def test_ohne_kontingent_weg_und_zurueck():
-    """Kein Aufruf von Claude: d.hirn fehlt hier ganz."""
+    """Kein Aufruf von Claude: d.brain fehlt hier ganz."""
     from test_weckwort_countdown import dirigent
     d = dirigent()
-    d.zettel = d.werkzeuge.zettel = Merkzettel(None, d.buehne.sende)
-    d.zettel.setze("einkauf", eintraege=["Milch"])
-    d.zettel.setze("uni", eintraege=["Serie 12"])
-    d._fest(verstehe("Lösch den Einkaufszettel"))
-    assert list(d.zettel.zettel) == ["uni"]
-    d._fest(verstehe("Hol den Zettel zurück"))
-    assert set(d.zettel.zettel) == {"einkauf", "uni"} and d.zettel.zettel["einkauf"]["eintraege"][0]["text"] == "Milch"
-    d._fest(verstehe("Merkzettel löschen"))
-    assert not d.zettel.zettel
-    d._fest(verstehe("Hol den Einkaufszettel zurück"))
-    assert list(d.zettel.zettel) == ["einkauf"]
+    d.notes = d.tools.features.notes = StickyNotes(None, d.stage.send)
+    d.notes.write("einkauf", eintraege=["Milch"])
+    d.notes.write("uni", eintraege=["Serie 12"])
+    d._run_fixed(understand("Lösch den Einkaufszettel"))
+    assert list(d.notes.by_name) == ["uni"]
+    d._run_fixed(understand("Hol den Zettel zurück"))
+    assert set(d.notes.by_name) == {"einkauf", "uni"} and d.notes.by_name["einkauf"]["eintraege"][0]["text"] == "Milch"
+    d._run_fixed(understand("Merkzettel löschen"))
+    assert not d.notes.by_name
+    d._run_fixed(understand("Hol den Einkaufszettel zurück"))
+    assert list(d.notes.by_name) == ["einkauf"]
 
 
 def test_unbekannter_zettel_geht_an_claude():
     from test_weckwort_countdown import dirigent
     d = dirigent()
-    d.zettel = d.werkzeuge.zettel = Merkzettel(None, d.buehne.sende)
-    d.zettel.setze("uni", eintraege=["Serie 12"])
-    assert d._zettel_ohne_claude("weg", "ferien") is False and d._zettel_ohne_claude("zurueck", "ferien") is False and list(d.zettel.zettel) == ["uni"]
+    d.notes = d.tools.features.notes = StickyNotes(None, d.stage.send)
+    d.notes.write("uni", eintraege=["Serie 12"])
+    assert d._note_without_claude("weg", "ferien") is False and d._note_without_claude("zurueck", "ferien") is False and list(d.notes.by_name) == ["uni"]
 
 
 def test_mehr_geht_je_eine_stufe_weniger_zurueck_auf_sonst(tmp_path, monkeypatch):
-    from dirigent import konfig
+    from dirigent import configuration
     from test_englisch import dirigent
     d = dirigent(tmp_path, monkeypatch)
-    d.vorwaermen = lambda: None
-    d.k["gehirn"]["gruendlichkeit"] = "low"
+    d.warm_up = lambda: None
+    d.config["gehirn"]["gruendlichkeit"] = "low"
     gesehen = []
     for _ in range(5):
-        satz = d.einstellen("gruendlichkeit", "+1")
-        gesehen.append(d.denktiefe.gilt())
+        satz = d.change_setting("gruendlichkeit", "+1")
+        gesehen.append(d.thinking_depth.current())
     assert gesehen == ["medium", "high", "xhigh", "max", "max"] and "Mehr geht nicht" in satz
-    assert konfig.lies(tmp_path)["gehirn"]["gruendlichkeit"] == "low"  # nie gemerkt: Sonst dächte er bei allem so lange
-    satz = d.einstellen("gruendlichkeit", "-1")  # "Effort auf Max", dann "Denk weniger!": wieder wie sonst, nie "gründlicher, Stufe 4"
-    assert d.denktiefe.gilt() is None and "wie sonst" in satz
-    satz = d.einstellen("gruendlichkeit", "-1")
-    assert d.denktiefe.gilt() is None and d.k["gehirn"]["gruendlichkeit"] == "low" and "Weniger geht nicht" in satz
+    assert configuration.read(tmp_path)["gehirn"]["gruendlichkeit"] == "low"  # nie gemerkt: Sonst dächte er bei allem so lange
+    satz = d.change_setting("gruendlichkeit", "-1")  # "Effort auf Max", dann "Denk weniger!": wieder wie sonst, nie "gründlicher, Stufe 4"
+    assert d.thinking_depth.current() is None and "wie sonst" in satz
+    satz = d.change_setting("gruendlichkeit", "-1")
+    assert d.thinking_depth.current() is None and d.config["gehirn"]["gruendlichkeit"] == "low" and "Weniger geht nicht" in satz
 
 
 def test_modell_ohne_max_denkt_gruendlich_statt_gar_nicht(tmp_path):
-    from dirigent import hirn as hirnmodul
+    from dirigent import api_brain as hirnmodul
     import attrappen as at
     from test_kern import bau, hirn
-    k = at.Klient(hirnmodul.anthropic.BadRequestError("output_config.effort: 'max' is not supported on this model"), at.antwort(at.text("Fertig.")))
+    k = at.Klient(status_error("BadRequestError", "output_config.effort: 'max' is not supported on this model"), at.antwort(at.text("Fertig.")))
     h = hirn(tmp_path, k, bau())
-    h.k["gehirn"]["gruendlichkeit"] = "max"
-    assert h.auftrag("denk").art == "fertig"
+    h.config["gehirn"]["gruendlichkeit"] = "max"
+    assert h.run_task("denk").kind == "fertig"
     assert k.anfragen[-1]["output_config"]["effort"] == "high" and k.anfragen[-1]["max_tokens"] == 32000

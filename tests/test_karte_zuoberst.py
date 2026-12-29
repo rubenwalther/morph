@@ -5,14 +5,14 @@ import re
 import pytest
 
 from buehne_im_browser import ImBrowser
-from dirigent import addons, buehne, konfig
+from dirigent import addons, stage, configuration
 from test_addons import bis, halter  # noqa: F401
 from test_bedienung_seite import browser  # noqa: F401
 from test_lernkarte import DORT, HIER, h, uebt  # noqa: F401
 from test_reflex_zeichen_seite import UEBEN
 from test_sammelkarte_seite import viele
 
-WEB = konfig.WURZEL / "dirigent" / "web"
+WEB = configuration.ROOT / "dirigent" / "web"
 W = UEBEN | {"bisher": "bisher {wert}", "stopp": "Stopp"}
 B, H = 1280, 760
 FELDER = {"links": [60, 60, 760, 700], "rechts": [520, 60, 1220, 700], "mitte": [330, 160, 950, 600], "alles": [0, 36, 1280, 720]}
@@ -21,7 +21,7 @@ GEZOGEN = {"auf die Karte": [.7, .6], "in die Mitte": [.5, .5], "nach links": [.
 
 # -- Ohne Browser ----------------------------------------------------------------------------------------------------------------------------------
 def test_nichts_auf_der_buehne_hat_eine_hoehere_ebene_als_die_karte():
-    """Jede Ebene, die irgendwo in den Dateien der Bühne steht, auch in einer, die erst noch dazukommt. Über der Karte liegt nur die Linie, an der augen.py ein Foto erkennt: Dann gibt es keine Knöpfe."""
+    """Jede Ebene, die irgendwo in den Dateien der Bühne steht, auch in einer, die erst noch dazukommt. Über der Karte liegt nur die Linie, an der eyes.py ein Foto erkennt: Dann gibt es keine Knöpfe."""
     ebenen = []
     for p in [*WEB.glob("*.css"), *WEB.glob("*.js"), *(WEB / "sammelkarte").glob("*.*")]:
         text = re.sub(r"/\*.*?\*/", "", p.read_text(encoding="utf-8"), flags=re.S)
@@ -51,7 +51,7 @@ def auf(browser, monkeypatch, tmp_path):  # noqa: F811
 
 
 def uebe(s, feld, **mehr):
-    s.sende(**{"art": "reflex", "was": "uebt", "titel": "Blockspiel", "nr": 2, "form": "punkte", "griffe": [], "ziel": 10, "hoechstens": 30, "davor": [{"sekunden": 12, "punkte": 4, "griffe": [], "kurve": [[0, 0], [12, 4]]}], "worte": W, "meidet": feld, **mehr})
+    s.send(**{"art": "reflex", "was": "uebt", "titel": "Blockspiel", "nr": 2, "form": "punkte", "griffe": [], "ziel": 10, "hoechstens": 30, "davor": [{"sekunden": 12, "punkte": 4, "griffe": [], "kurve": [[0, 0], [12, 4]]}], "worte": W, "meidet": feld, **mehr})
 
 
 DA = "q => { const e = document.querySelector(q); if (!e) return null; const s = getComputedStyle(e), r = e.getBoundingClientRect(); return s.visibility === 'visible' && +s.opacity > .1 && r.width ? [r.left, r.top, r.right, r.bottom] : null; }"
@@ -71,7 +71,7 @@ def ohne_ecken(k): return [o for o in netz(k) if min(o[0] - k[0], k[2] - o[0]) >
 
 def gemeldet(s, x, y):
     """Was der Fang dort nähme."""
-    return next((f.tue["was"] for f in s.fang.flaechen if f.trifft(round(x * s.dpr), round(y * s.dpr))), None)
+    return next((f.action["was"] for f in s.fang.areas if f.hits(round(x * s.dpr), round(y * s.dpr))), None)
 
 
 def pruefe(s, sammel=False):
@@ -107,7 +107,7 @@ def test_die_uebungskarte_liegt_nie_auf_der_karte(auf, feld, zuerst):
 @pytest.mark.parametrize("schmal", [False, True])
 def test_auch_wohin_er_sie_selbst_zog_weicht_sie_und_kommt_danach_dorthin_zurueck(auf, wo, schmal):
     s = auf()
-    s.sende(art="reflexplatz", wo=GEZOGEN[wo], schmal=schmal)
+    s.send(art="reflexplatz", wo=GEZOGEN[wo], schmal=schmal)
     uebe(s, FELDER["links"])
     s.warte(400)
     welche = "#rx-pille" if schmal else "#rx-uebt"
@@ -116,7 +116,7 @@ def test_auch_wohin_er_sie_selbst_zog_weicht_sie_und_kommt_danach_dorthin_zuruec
     s.karte()
     s.warte(500)
     pruefe(s)
-    s.sende(art="karte_weg")
+    s.send(art="karte_weg")
     s.warte(400)
     assert da(s, welche) == pytest.approx(vorher, abs=1)
 
@@ -126,8 +126,8 @@ def test_auch_auf_der_sammelkarte_liegt_sie_nie(auf, feld):
     s, sammlung = auf(), viele(34)
     uebe(s, FELDER[feld])
     s.warte(1700)
-    s.karte("Soll ich diese 34 löschen?", "Downloads", sammlung.inhalt(), sammlung=sammlung.daten())
-    s.bis("SAMMELKARTE.lage().reif")
+    s.karte("Soll ich diese 34 löschen?", "Downloads", sammlung.content(), sammlung=sammlung.data())
+    s.bis("SAMMELKARTE.state().isReady")
     pruefe(s, sammel=True)
 
 
@@ -142,7 +142,7 @@ def test_findet_sie_neben_der_karte_keinen_platz_ist_sie_so_lange_weg(auf):
     s.stell(*[(a + b) / 2 for a, b in ((vorher[0], vorher[2]), (vorher[1], vorher[3]))])  # wo sie stand, lässt sie sich so lange auch nicht greifen
     s.warte(300)
     assert "reflexzug" not in s.knoepfe()
-    s.sende(art="karte_weg")
+    s.send(art="karte_weg")
     s.warte(400)
     assert da(s, "#rx-uebt") == pytest.approx(vorher, abs=1)
 
@@ -157,11 +157,11 @@ def test_ein_klick_auf_die_uebungskarte_ist_nie_ein_ja(auf):
     rx = da(s, "#rx-uebt")
     if rx is None:  # sie wich ganz: Dort, wo sie stand, ist jetzt nur die Karte
         return
-    s.fang.DOPPEL_S = 0
+    s.fang.DOUBLE_S = 0
     for x, y in netz(rx, 60):
         s.geh(x, y, 2)
         s.warte(700)
-        s.klick()
+        s.click()
     assert not [t for t in s.tat if t["was"] in ("ja", "nichtmehr", "nein")]
 
 
@@ -169,13 +169,13 @@ def test_laeuft_ein_reflex_bleibt_sein_stopp_neben_der_karte(auf):
     """Die Pille ist klein: Sie findet immer einen Platz, und ihr Knopf hält den Reflex an, nicht die Karte."""
     s = auf()
     s.karte()
-    s.sende(art="reflex", was="laeuft", titel="Blockspiel", meidet=FELDER["links"], worte=W, spaet=0)
+    s.send(art="reflex", was="laeuft", titel="Blockspiel", meidet=FELDER["links"], worte=W, spaet=0)
     s.warte(1700)
     assert pruefe(s)
     q = da(s, "#rx-pille .stopp")
     s.geh((q[0] + q[2]) / 2, (q[1] + q[3]) / 2)
     s.warte(300)
-    assert s.klick() and s.tat[-1] == {"was": "halt"}
+    assert s.click() and s.tat[-1] == {"was": "halt"}
 
 
 # Wie weit der Knopf "Ja" bei jedem Bild von dem Ort entfernt ist, an dem ein Klick gerade als Ja gälte
@@ -192,7 +192,7 @@ def test_gleitet_die_karte_gilt_kein_ja_wo_der_knopf_eben_noch_stand(auf):
     s.warte(900)
     vorher = da(s, "#karte .knopf.ja")
     s.js(GLEITET)
-    s.sende(art="bedienung", figur=1.5, schrift=1)  # die Figur wird grösser, die Karte rückt zur Seite
+    s.send(art="bedienung", figur=1.5, schrift=1)  # die Figur wird grösser, die Karte rückt zur Seite
     s.warte(900)
     assert abs(da(s, "#karte .knopf.ja")[0] - vorher[0]) > 15 and s.js("window.schief") <= 3
     assert gemeldet(s, *[(a + b) / 2 for a, b in zip(da(s, "#karte .knopf.ja")[:2], da(s, "#karte .knopf.ja")[2:])]) == "ja"  # und am neuen Ort gilt es wieder
@@ -202,7 +202,7 @@ def test_den_klick_bekommt_was_man_sieht_auch_ohne_karte(auf):
     """Die Übungskarte liegt auf der Figur, weil er sie dorthin zog: Dann meint er sie, nicht die Figur darunter."""
     s = auf()
     x, y = s.steht()
-    s.sende(art="reflexplatz", wo=[x / B, (y + 6) / H], schmal=False)
+    s.send(art="reflexplatz", wo=[x / B, (y + 6) / H], schmal=False)
     uebe(s, FELDER["links"])
     s.warte(300)
     s.stell(x, y + 6)
@@ -213,15 +213,15 @@ def test_den_klick_bekommt_was_man_sieht_auch_ohne_karte(auf):
 
 # Alles andere, was auf der Bühne liegen kann, hier mit Gewalt mitten auf die Karte geschoben: So nah kommt es ihr sonst kaum, aber die Ebene muss auch dann stimmen
 AUF_DER_BUEHNE = {
-    "Tafel": (lambda s: s.sende(art="zeichne", dauer_ms=60000, formen=[{"form": "tafel", "nr": "f1", "text": "Bremsweg", "x": 700, "y": 200, "x2": 1200, "y2": 640}]), ".brett"),
-    "Merkzettel": (lambda s: s.sende(art="zettel", an=True, zettel=[{"name": "heute", "titel": "Heute", "art": "haken", "eintraege": [{"text": "Milch"}]}]), "#zettel"),
-    "Helfer": (lambda s: s.sende(art="chips", chips=[{"name": "Laden", "text": "liest die Preise", "zustand": "arbeitet"}]), "#chips"),
-    "Aufnahme": (lambda s: s.sende(art="aufnahme", an=True, text="Ich sehe zu"), "#aufnahme"),
-    "Untertitel": (lambda s: s.sende(art="prompt", text="Vergleich mir die Preise"), "#prompt"),
-    "Stoppuhr": (lambda s: s.sende(art="stoppuhr", an=True, zustand="bereit"), "#stoppuhr"),
-    "Eingabe": (lambda s: s.sende(art="eingabe", an=True), "#platte"),
-    "Pille beim Zuschauen": (lambda s: s.sende(art="zuschauen", an=True, neu=True, satz="Schaut zu", was="", knopf="Beenden", kasten=[100, 80, 640, 500]), "#schau .pille"),
-    "Pille eines Reflexes": (lambda s: s.sende(art="reflex", was="laeuft", titel="Blockspiel", meidet=None, worte=W, spaet=0), "#rx-pille"),
+    "Tafel": (lambda s: s.send(art="zeichne", dauer_ms=60000, formen=[{"form": "tafel", "nr": "f1", "text": "Bremsweg", "x": 700, "y": 200, "x2": 1200, "y2": 640}]), ".brett"),
+    "Merkzettel": (lambda s: s.send(art="zettel", an=True, zettel=[{"name": "heute", "titel": "Heute", "art": "haken", "eintraege": [{"text": "Milch"}]}]), "#zettel"),
+    "Helfer": (lambda s: s.send(art="chips", chips=[{"name": "Laden", "text": "liest die Preise", "zustand": "arbeitet"}]), "#chips"),
+    "Aufnahme": (lambda s: s.send(art="aufnahme", an=True, text="Ich sehe zu"), "#aufnahme"),
+    "Untertitel": (lambda s: s.send(art="prompt", text="Vergleich mir die Preise"), "#prompt"),
+    "Stoppuhr": (lambda s: s.send(art="stoppuhr", an=True, zustand="bereit"), "#stoppuhr"),
+    "Eingabe": (lambda s: s.send(art="eingabe", an=True), "#platte"),
+    "Pille beim Zuschauen": (lambda s: s.send(art="zuschauen", an=True, neu=True, satz="Schaut zu", was="", knopf="Beenden", kasten=[100, 80, 640, 500]), "#schau .pille"),
+    "Pille eines Reflexes": (lambda s: s.send(art="reflex", was="laeuft", titel="Blockspiel", meidet=None, worte=W, spaet=0), "#rx-pille"),
     "Lupe": (lambda s: s.js("() => { const e = document.createElement('div'); e.className = 'lupe da'; document.body.append(e); }"), ".lupe"),
     "Welle": (lambda s: s.js("() => { const e = document.createElement('div'); e.className = 'welle'; document.body.append(e); }"), ".welle"),
     "Figur": (lambda s: None, "#figur"),
@@ -252,71 +252,71 @@ def test_was_auch_immer_auf_die_karte_geraet_liegt_darunter(auf, was):
 def test_die_eingabe_liegt_nie_auf_den_knoepfen(auf, breite, hoehe, schrift, zeilen):
     """Das Feld darin ist ein eigenes Fenster und liegt über der Bühne: Hier hilft keine Ebene, es muss daneben stehen, auch wenn die Karte fast den ganzen Bildschirm braucht."""
     s = auf(breite=breite, hoehe=hoehe, werte={"buehne": {"schrift": schrift}})
-    s.bedienung.zeige_groesse()
+    s.bedienung.show_size()
     for platz in ((.9, .5), (.5, .85), (.1, .9), (.92, .92)):
-        s.sende(art="platz", wo=list(platz))
+        s.send(art="platz", wo=list(platz))
         s.warte(80)
-        s.sende(art="eingabe", an=True)
+        s.send(art="eingabe", an=True)
         s.karte(inhalt="Guten Tag, die Heizung im dritten Stock ist seit gestern kalt.\n" * zeilen)
         s.steht()
         feld = da(s, "#platte")
         assert feld and not [w for w in ("ja", "nein") if trifft(feld, da(s, f"#karte .knopf.{w}"))], (platz, feld, da(s, "#karte .knopf.ja"))
-        s.sende(art="eingabe", an=False)
-        s.sende(art="karte_weg")
-        s.sende(art="zustand", zustand="idle")
+        s.send(art="eingabe", an=False)
+        s.send(art="karte_weg")
+        s.send(art="zustand", zustand="idle")
 
 
-# -- Die zweite Bühne: ein eigenes Fenster auf dem anderen Bildschirm (reflexkarte.py) ----------------------------------------------------------------
-def auf_dem(b, schirm): b.schirm = dict(zip(("links", "oben", "breite", "hoehe"), schirm))
+# -- Die zweite Bühne: ein eigenes Fenster auf dem anderen Bildschirm (reflex_card.py) ----------------------------------------------------------------
+def auf_dem(b, schirm): b.screen = dict(zip(("links", "oben", "breite", "hoehe"), schirm))
 
 
 def test_wartet_dort_eine_karte_ist_die_zweite_buehne_so_lange_nicht_zu_sehen(h):  # noqa: F811
     """Ihre Lernkarte weiss nichts von der Karte der ersten, und wessen Fenster oben liegt, entscheidet, welches zuletzt umzog."""
-    h.k.sende(uebt())
+    h.k.send(uebt())
     h.eng()
     [n] = h.neue
     auf_dem(n, DORT)
-    auf_dem(h.d.buehne, HIER)
+    auf_dem(h.d.stage, HIER)
     schlaf = lambda: [p["an"] for p in n.post if p["art"] == "schlaf"]  # noqa: E731
-    assert h.k.drueben and schlaf() == [False]
-    h.d.buehne.karte_offen = True  # auf dem Bildschirm mit dem Spiel: Die beiden begegnen sich nicht
-    h.k.pruefe()
+    assert h.k.is_over_there and schlaf() == [False]
+    h.d.stage.card_is_open = True  # auf dem Bildschirm mit dem Spiel: Die beiden begegnen sich nicht
+    h.k.check()
     assert schlaf() == [False]
-    auf_dem(h.d.buehne, DORT)  # die Bühne zog für die Karte hinüber
-    h.k.pruefe()
-    h.k.pruefe()
+    auf_dem(h.d.stage, DORT)  # die Bühne zog für die Karte hinüber
+    h.k.check()
+    h.k.check()
     assert schlaf() == [False, True]
-    h.k.sende({"art": "reflex", "was": "stand", "haende": 5})  # der Reflex merkt davon nichts
-    h.d.buehne.karte_offen = False
-    h.k.pruefe()
-    assert schlaf() == [False, True, False] and h.k.drueben
-    h.d.buehne.karte_offen = True
-    h.k.pruefe()
-    h.k.sende({"art": "reflex", "was": "weg"})
-    h.d.buehne.karte_offen = False
-    h.k.pruefe()
-    assert schlaf() == [False, True, False, True, True] and not h.k.drueben  # ist er fertig, bleibt sie weg
+    h.k.send({"art": "reflex", "was": "stand", "haende": 5})  # der Reflex merkt davon nichts
+    h.d.stage.card_is_open = False
+    h.k.check()
+    assert schlaf() == [False, True, False] and h.k.is_over_there
+    h.d.stage.card_is_open = True
+    h.k.check()
+    h.k.send({"art": "reflex", "was": "weg"})
+    h.d.stage.card_is_open = False
+    h.k.check()
+    assert schlaf() == [False, True, False, True, True] and not h.k.is_over_there  # ist er fertig, bleibt sie weg
 
 
 def test_steht_die_karte_schon_da_kommt_die_zweite_buehne_gar_nicht_erst_hervor(h):  # noqa: F811
-    auf_dem(h.d.buehne, DORT)
-    h.d.buehne.karte_offen = True
-    h.k.sende(uebt())
+    auf_dem(h.d.stage, DORT)
+    h.d.stage.card_is_open = True
+    h.k.send(uebt())
     h.eng()
     [n] = h.neue
-    assert h.k.drueben and [p["an"] for p in n.post if p["art"] == "schlaf"] == [True]  # die Attrappe sagt nicht, wo sie liegt: im Zweifel weg
-    h.d.buehne.karte_offen = False
-    h.k.pruefe()
+    assert h.k.is_over_there and [p["an"] for p in n.post if p["art"] == "schlaf"] == [True]  # die Attrappe sagt nicht, wo sie liegt: im Zweifel weg
+    h.d.stage.card_is_open = False
+    h.k.check()
     assert n.post[-1] == {"art": "schlaf", "an": False}
 
 
 def test_die_buehne_sagt_ob_eine_karte_dasteht():
-    b = buehne.Buehne(False, None)
-    assert b.karte_offen is False
-    b.sende({"art": "karte", "aktion": "x"})
-    assert b.karte_offen is True
-    b.sende({"art": "karte_weg"})
-    assert b.karte_offen is False
+    b = stage.Stage(False, None)
+    assert b.card_is_open is False
+    b.send({"art": "karte", "aktion": "x"})
+    assert b.card_is_open is True
+    b.send({"art": "karte_weg"})
+    assert b.card_is_open is False
 
 
 # -- Ein Add-on: auch ein eigenes Fenster, und ein Moment liegt sonst über der Bühne (addons.py) ------------------------------------------------------
@@ -324,19 +324,19 @@ def test_ein_moment_geht_unter_die_buehne_sobald_dort_eine_karte_steht(halter): 
     """Eine Karte zur Freigabe beendet ihn ohnehin. Eine blosse Frage ("Soll ich ihn reparieren?") lässt ihn stehen: Dann liegt sie über ihm."""
     hh = halter
     a = hh.dazu("glanz", dauer_s=8)
-    hh.d.buehne.karte_offen = False
-    hh.a._zeige(a, {})
-    bis(lambda: hh.a.laeufe["glanz"].bereit_um is not None)
+    hh.d.stage.card_is_open = False
+    hh.a._show(a, {})
+    bis(lambda: hh.a.runs["glanz"].ready_at is not None)
     hh.takt(0.02, 3)
     assert not [x for x in hh.erhalten("glanz") if x["art"] == "unter"]
-    hh.d.buehne.karte_offen = True
+    hh.d.stage.card_is_open = True
     hh.takt(0.02, 3)
     bis(lambda: [x for x in hh.erhalten("glanz") if x["art"] == "unter"])
-    assert len([x for x in hh.erhalten("glanz") if x["art"] == "unter"]) == 1 and "glanz" in hh.a.laeufe
+    assert len([x for x in hh.erhalten("glanz") if x["art"] == "unter"]) == 1 and "glanz" in hh.a.runs
 
 
 def test_unter_die_buehne_legt_der_prozess_jedes_seiner_fenster():
     gelegt = []
     stand = {"start": {"ueber": True}, "liegt": [("bild1", [0, 0, 10, 10], {11}), ("bild2", [10, 0, 10, 10], {11})]}
-    addons.unter_die_buehne(stand, lambda *a: gelegt.append((stand["start"]["ueber"], *a)))
+    addons.below_the_stage(stand, lambda *a: gelegt.append((stand["start"]["ueber"], *a)))
     assert gelegt == [(False, "bild1", [0, 0, 10, 10], {11}), (False, "bild2", [10, 0, 10, 10], {11})]

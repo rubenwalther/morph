@@ -9,13 +9,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import dokument, konfig, uia_text  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
-from dirigent.protokoll import Protokoll  # noqa: E402
-from dirigent.uia_text import Fenstertext  # noqa: E402
-from dirigent.werkzeuge import Gestoppt, Werkzeuge  # noqa: E402
+from dirigent import open_document, configuration, uia_text  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
+from dirigent.event_log import EventLog  # noqa: E402
+from dirigent.uia_text import WindowText  # noqa: E402
+from dirigent.tools.errors import Stopped  # noqa: E402
+from dirigent.toolbox import Toolbox  # noqa: E402
 
-R = konfig.lies().regeln
+R = configuration.read().rules
 LEISTE = 40  # was oben im Fenster stehen bleibt
 
 
@@ -24,21 +25,21 @@ class Schirm:
 
     def __init__(self, lang, ab=0, kasten=(800, 150, 1150, 820), prozess="WhatsApp.Root.exe", titel="WhatsApp"):
         self.lang, self.y, self.kasten, self.anfang = lang, ab, kasten, kasten
-        self.f = N(hwnd=7, prozess=prozess, titel=titel, klein=False)
+        self.f = N(hwnd=7, process=prozess, title=titel, minimized=False)
         self.rasten, self.bilder, self.groessen = [], [], []
         h = at.Haende()
         h.monitore_liste = [{"bereich": (0, 0, 2560, 1440), "arbeit": (0, 0, 2560, 1392)}]
-        h.vorn, h.offen, h.unter = Lage(prozess, titel), [self.f], {}
-        h.lage_bei = lambda x, y: Lage(prozess, titel, "", "group")
-        h.fenster_text = lambda: Fenstertext(grund="geschuetzt")
-        h.arbeitsfenster = lambda punkt=None: (7, self.kasten[0], self.kasten[1], self.kasten[0] + self.kasten[2], self.kasten[1] + self.kasten[3])
-        h.vorn_merken = lambda: 7
-        h.rolle, h.setze_rechteck = self._rolle, self._setze
+        h.vorn, h.open, h.unter = Target(prozess, titel), [self.f], {}
+        h.target_at = lambda x, y: Target(prozess, titel, "", "group")
+        h.window_text = lambda: WindowText(reason="geschuetzt")
+        h.working_window = lambda punkt=None: (7, self.kasten[0], self.kasten[1], self.kasten[0] + self.kasten[2], self.kasten[1] + self.kasten[3])
+        h.front_handle = lambda: 7
+        h.scroll, h.set_rect = self._rolle, self._setze
         augen = at.Augen()
-        augen.seite = augen.ausschnitt = self._bild
-        augen.zeilen = lambda a, k: [b"kopf%d" % i for i in range(LEISTE)] + [b"z%d" % i for i in range(self.y, self.y + self.sicht)]
-        self.w = Werkzeuge(h, augen, at.Buehne(), at.Mund(), at.Freigabe(), R, Protokoll(None), at.stoppknopf())
-        self.w.neues_bild()
+        augen.page_image = augen.cutout = self._bild
+        augen.pixel_rows = lambda a, k: [b"kopf%d" % i for i in range(LEISTE)] + [b"z%d" % i for i in range(self.y, self.y + self.sicht)]
+        self.w = Toolbox(h, augen, at.Buehne(), at.Mund(), at.Freigabe(), R, EventLog(None), at.stoppknopf())
+        self.w.new_image()
 
     @property
     def sicht(self): return self.kasten[3] - LEISTE
@@ -59,7 +60,7 @@ class Schirm:
         return b"\xff\xd8" + str(self.y).encode()
 
     def lies(self, **eingabe):
-        e = self.w.runde([at.ruf("dokument", **eingabe)])[0]
+        e = self.w.run_round([at.ruf("dokument", **eingabe)])[0]
         assert not e.get("is_error") and self.lang >= self.sicht, e["content"]
         return e["content"][0]["text"], [b for b in e["content"] if b["type"] == "image"]
 
@@ -105,9 +106,9 @@ def test_was_schon_gross_ist_bleibt_wie_es_ist():
 
 def test_auch_nach_stopp_hat_das_fenster_seine_groesse_wieder():
     s = Schirm(9000)
-    s.w.augen.ruhe = lambda t=0.6: s.rasten and s.w.stopp.set()
-    with pytest.raises(Gestoppt):
-        s.w.runde([at.ruf("dokument")])
+    s.w.eyes.wait_until_still = lambda t=0.6: s.rasten and s.w.stop.set()
+    with pytest.raises(Stopped):
+        s.w.run_round([at.ruf("dokument")])
     assert s.kasten == s.anfang and len(s.groessen) == 2
 
 
@@ -130,14 +131,14 @@ def test_ein_foto_wird_gross_aber_nie_gerollt():  # dort zoomt das Rad
 
 def test_ein_blinkender_cursor_ist_kein_neuer_text():
     s, n = Schirm(900), iter(range(10**6))
-    s.w.augen.seite = lambda a, k: (s._bild(a, k), b"\xff\xd8" + str(next(n)).encode())[1]
+    s.w.eyes.page_image = lambda a, k: (s._bild(a, k), b"\xff\xd8" + str(next(n)).encode())[1]
     satz, bilder = s.lies()
     assert "ganz unten" in satz and len(bilder) <= 3
 
 
 def test_im_gefuehrten_modus_bleibt_das_fenster_wie_es_ist():
     s = Schirm(4000)
-    s.w.fuehrung.nur_zeigen = True
+    s.w.guide.only_shows = True
     s.lies()
     assert not s.groessen and not s.rasten
 
@@ -145,38 +146,38 @@ def test_im_gefuehrten_modus_bleibt_das_fenster_wie_es_ist():
 def test_verschiebung():
     seite = [b"kopf"] * 5 + [b"%d" % i for i in range(500)]
     v = lambda a: seite[:5] + seite[5 + a:5 + a + 200]  # noqa: E731
-    assert dokument.verschiebung(v(0), v(130)) == 130 and dokument.verschiebung(v(130), v(0)) == -130 and dokument.verschiebung(v(3), v(3)) == 0
-    assert dokument.verschiebung(v(0), [b"anders%d" % i for i in range(205)]) is None
+    assert open_document.shift_between(v(0), v(130)) == 130 and open_document.shift_between(v(130), v(0)) == -130 and open_document.shift_between(v(3), v(3)) == 0
+    assert open_document.shift_between(v(0), [b"anders%d" % i for i in range(205)]) is None
 
 
 # -- Windows: Wächst eine Seite noch und läuft dabei die Zeit ab, gilt, was schon geprüft da ist --------------------------------------------
 def test_laeuft_die_zeit_ab_bleibt_was_schon_gelesen_ist(monkeypatch):
-    folge = [Fenstertext("Kopf und Mitte", "muster", "", True), Fenstertext(grund="zeit", web=True)]
+    folge = [WindowText("Kopf und Mitte", "muster", "", True), WindowText(reason="zeit", web=True)]
     monkeypatch.setattr(uia_text.w, "user32", N(GetForegroundWindow=lambda: 1), raising=False)
-    monkeypatch.setattr(uia_text.uia, "_pid", lambda h: 7)
-    monkeypatch.setattr(uia_text, "TAKT_S", 0.0)
-    monkeypatch.setattr(uia_text, "_einmal", lambda h, ende: folge.pop(0))
-    assert uia_text.lies().text == "Kopf und Mitte"
+    monkeypatch.setattr(uia_text.uia, "pid_of", lambda h: 7)
+    monkeypatch.setattr(uia_text, "LOOK_AGAIN_S", 0.0)
+    monkeypatch.setattr(uia_text, "_once", lambda h, ende: folge.pop(0))
+    assert uia_text.read_window().text == "Kopf und Mitte"
 
 
 def test_ein_passwortfeld_das_dazukommt_verwirft_alles(monkeypatch):
-    folge = [Fenstertext("Kopf und Mitte", "muster", "", True), Fenstertext(grund="geschuetzt")]
+    folge = [WindowText("Kopf und Mitte", "muster", "", True), WindowText(reason="geschuetzt")]
     monkeypatch.setattr(uia_text.w, "user32", N(GetForegroundWindow=lambda: 1), raising=False)
-    monkeypatch.setattr(uia_text.uia, "_pid", lambda h: 7)
-    monkeypatch.setattr(uia_text, "TAKT_S", 0.0)
-    monkeypatch.setattr(uia_text, "_einmal", lambda h, ende: folge.pop(0))
-    assert uia_text.lies() == Fenstertext(grund="geschuetzt")
+    monkeypatch.setattr(uia_text.uia, "pid_of", lambda h: 7)
+    monkeypatch.setattr(uia_text, "LOOK_AGAIN_S", 0.0)
+    monkeypatch.setattr(uia_text, "_once", lambda h, ende: folge.pop(0))
+    assert uia_text.read_window() == WindowText(reason="geschuetzt")
 
 
 def test_die_zeit_ist_kein_passwortfeld():
     class Lahm:
         def FindAll(self, wo, was): return N(Length=1, GetElement=lambda i: N(CurrentName="Suche", CurrentIsPassword=False))
-    alt, uia_text._dienst = uia_text._dienst, lambda: N(CreatePropertyCondition=lambda a, b: (a, b))
+    alt, uia_text._service = uia_text._service, lambda: N(CreatePropertyCondition=lambda a, b: (a, b))
     try:
-        with pytest.raises(uia_text.ZuLange):
-            uia_text._geheime(Lahm(), -1e9)
+        with pytest.raises(uia_text.TooSlowError):
+            uia_text._secret_fields(Lahm(), -1e9)
     finally:
-        uia_text._dienst = alt
+        uia_text._service = alt
 
 
 def test_wo_windows_eben_lange_nichts_hergab_wartet_er_nicht_nochmals(monkeypatch):
@@ -186,22 +187,22 @@ def test_wo_windows_eben_lange_nichts_hergab_wartet_er_nicht_nochmals(monkeypatc
     def lahm():
         gelesen.append(1)
         uhr[0] += 5.5
-        return Fenstertext(grund="geschuetzt")
-    s.w.haende.fenster_text = lahm
-    monkeypatch.setattr(dokument.time, "monotonic", lambda: uhr[0])
-    s.w.dokument._neben = lambda was, tue, frist: tue()
-    s.w.uhr = lambda: uhr[0]
+        return WindowText(reason="geschuetzt")
+    s.w.hands.window_text = lahm
+    monkeypatch.setattr(open_document.time, "monotonic", lambda: uhr[0])
+    s.w.document.run_beside = lambda what, action, frist: action()
+    s.w.clock = lambda: uhr[0]
     s.lies()
     s.lies()
     assert len(gelesen) == 1
-    uhr[0] += dokument.GILT_S + 1
+    uhr[0] += open_document.HOLDS_S + 1
     s.lies()
     assert len(gelesen) == 2
 
 
 def test_ging_es_schnell_fragt_er_wieder():  # vielleicht war die Seite nur noch nicht da
     s, gelesen = Schirm(2000), []
-    s.w.haende.fenster_text = lambda: (gelesen.append(1), Fenstertext())[1]
+    s.w.hands.window_text = lambda: (gelesen.append(1), WindowText())[1]
     s.lies()
     s.lies()
     assert len(gelesen) == 2

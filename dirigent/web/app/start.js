@@ -1,58 +1,336 @@
-// Die Startseite: nur er, ein Satz, ein Feld und das Letzte, was er getan hat. Dazu die Liste dahinter
+// The start page: the figure, one sentence, an input and the most recent task. Behind it, the list
+// of recent tasks.
 (() => {
-const A = window.APP, { h, T, S, symbol, sende, knopf, rund, figur, worte, zitat } = A;
-const ARBEITET = ['denkt', 'spricht'], ZEICHEN = { fertig: 'ok', angehalten: 'halt', fehler: 'fehl' };
-// Was in der Mitte steht: [Titel, Satz, Knopf]. Der Knopf ersetzt das Eingabefeld nur, solange er arbeitet
-function lage() {
-  const l = S.lage, z = l.zustand, w = worte(), mik = l.mikrofon || 'name';
-  if (z === 'laedt') return [T('start.laedt'), l.mikrofon ? T('start.laedt.s') : ''];  // bis der Kern etwas sagt, behauptet die Seite nichts
-  if (z === 'aus') return [T('start.beendet'), l.grund || T('start.beendet.s'), knopf(T('start.beendet.k'), () => sende({ art: 'tu', was: 'einschalten' }), { art: 'voll' }),
-    l.datei ? h('button', { type: 'button', class: 'wort', onclick: () => sende({ art: 'tu', was: 'datei' }) }, T('start.beendet.datei', { datei: l.datei })) : null];
-  if (z === 'hoert') return [T('start.hoert'), S.gehoert ? zitat(S.gehoert) : T('start.hoert.s')];
-  if (z === 'karte') return [T('start.karte'), l.tut || T('start.karte.s'), knopf(T('anhalten'), halt, { art: 'voll', zeichen: 'stopp' })];
-  if (ARBEITET.includes(z)) return [l.tut || T('start.' + z), l.schritt || '', knopf(T('anhalten'), halt, { art: 'voll', zeichen: 'stopp' })];
-  if (z === 'gestoppt') return [T('start.gestoppt'), l.schritt || T('start.gestoppt.s')];
-  if (z === 'fehler') return [T('start.fehler'), l.grund || ''];
-  if (z !== 'ruht') return [T('start.laedt'), ''];
-  const m = ['frei', 'taste', 'immer', 'aus', 'fehlt'].includes(mik) ? mik : 'name';
-  return [T('start.' + m, w), T('start.' + m + (m === 'frei' && A.wert('ohr.frei_handeln') ? '.tut' : '') + '.s', w), null, m === 'aus' ? h('button', { type: 'button', class: 'wort', onclick: () => sende({ art: 'tu', was: 'mikrofon', auf: ['taste', 'frei'].includes(A.wert('ohr.hoert')) ? A.wert('ohr.hoert') : 'name' }) }, T('start.aus.k')) : m === 'fehlt' ? h('button', { type: 'button', class: 'wort', onclick: () => A.zeige('einstellungen', 'zuhoeren') }, T('start.fehlt.k')) : null];
-}
-const halt = () => sende({ art: 'tu', was: 'anhalten' });
-function mikrofonKnopf() {
-  const m = S.lage.mikrofon, zu = m === 'aus' || m === 'fehlt'; return rund(zu ? 'mikaus' : 'mik', A.mikWort(m), () => m === 'fehlt' ? A.zeige('einstellungen', 'zuhoeren') : sende({ art: 'tu', was: 'mikrofon', auf: A.mikWeiter(m) }), zu ? 'zu' : m === 'immer' ? 'dauernd' : '');
-}
-A.ANSICHT.start = {
-  bau(w) {
-    const feld = h('input', { type: 'text', 'aria-label': T('start.eingabe.l'), placeholder: T('start.eingabe'), autocomplete: 'off', spellcheck: 'false', onblur: () => setTimeout(() => { if (this.wartet) this.neu('lage'); }, 120) }); this.feld = feld;
-    const zeile = h('form', { class: 'pille', onsubmit: e => { e.preventDefault(); if (A.auftrag(feld.value)) feld.value = ''; else feld.focus(); } }, h('span', { class: 'mikplatz' }), feld, h('button', { class: 'rund voll', 'aria-label': T('start.los') }, symbol('pfeil')));
-    this.h1 = h('h1', { tabindex: '-1' }); this.satz = h('p'); this.dazu = h('div', { class: 'dazu' }); this.mitte = h('div', { class: 'tat' }); this.zeile = zeile; this.unten = h('div', { class: 'unten' }); const satz = this.satz, h1 = this.h1; new ResizeObserver(() => satz.classList.toggle('kurz', h1.offsetHeight > 50)).observe(h1);
-    w.append(h('div', { class: 'mitte' }, figur(210), h('div', { class: 'sagt' }, h('div', { class: 'satz', 'aria-live': 'polite' }, this.h1, this.satz), this.dazu), this.mitte), this.unten); this.neu('alles');
-  },
-  halte() { this.mitte.replaceChildren(this.zeile); this.art = 'feld'; this.feld.focus({ preventScroll: true }); this.neu('lage'); },  // nach einem Sprachwechsel mitten im Satz geht es dort weiter
-  neu(was) {
-    if (['alles', 'lage', 'gehoert', 'einstellungen'].includes(was)) {
-      const [t, s, k, dazu] = lage(); this.h1.closest('.sagt').classList.toggle('grund', S.lage.zustand === 'aus' && !!S.lage.grund); if (this.h1.textContent !== t) this.h1.textContent = t; if (this.satz.textContent !== s) this.satz.textContent = s; this.dazu.replaceChildren(...dazu ? [dazu] : []);
-      // Wer gerade tippt, wird nicht unterbrochen: Das Feld bleibt, bis der Satz weg ist, und Anhalten steht so lange als Wort darüber
-      this.wartet = !!k && document.activeElement === this.feld && !!this.feld.value.trim(); if (this.wartet) this.dazu.replaceChildren(h('button', { type: 'button', class: 'wort', onclick: S.lage.zustand === 'aus' ? () => sende({ art: 'tu', was: 'einschalten' }) : halt }, k.textContent));
-      const art = k && !this.wartet ? 'k:' + S.lage.zustand + A.sprache() : 'feld'; if (this.art !== art || was === 'alles') { const hatte = this.mitte.contains(document.activeElement); this.art = art; this.mitte.replaceChildren(k && !this.wartet ? k : this.zeile); if (hatte) (art === 'feld' ? this.feld : this.h1).focus({ preventScroll: true }); }
-      const m = S.lage.mikrofon + A.sprache(); if (this.mik !== m || was === 'alles') { this.mik = m; A.mitFokus(this.zeile, () => this.zeile.firstChild.replaceChildren(mikrofonKnopf())); }
-    }
-    if (was === 'alles' || was === 'zuletzt') {
-      const e = S.zuletzt[0]; this.unten.replaceChildren(e ? h('button', { type: 'button', class: 'letztes', title: T('zuletzt.alle'), onclick: () => A.zeige('zuletzt') }, h('span', { class: 'wie ' + (e.wie || 'fertig') }, symbol(ZEICHEN[e.wie] || 'ok')), h('span', { class: 'text' }, e.text), h('time', {}, e.wann), symbol('rechts')) : '');
-    }
-  },
-};
-A.ANSICHT.zuletzt = {
-  titel: 'seite.zuletzt', zurueck: 'start',
-  bau(w) { this.liste = h('div', { class: 'spalte' }); w.append(this.liste); this.neu('zuletzt'); },
-  neu(was) {
-    if (was !== 'zuletzt' && was !== 'alles') return; const stand = JSON.stringify(S.zuletzt); if (was === 'zuletzt' && this.stand === stand && this.liste.children.length) return; this.stand = stand; const aus = [h('h1', { tabindex: '-1' }, T('seite.zuletzt'))]; let tag = null;
-    if (!S.zuletzt.length) aus.push(h('p', { class: 'matt' }, T('zuletzt.leer')));
-    for (const e of S.zuletzt) {
-      const t = e.tag || 'heute'; if (t !== tag) { tag = t; aus.push(h('h2', {}, ['heute', 'gestern', 'frueher'].includes(t) ? T(t) : t), h('ul', { class: 'liste' })); }
-      aus.at(-1).append(h('li', {}, h('span', { class: 'wie ' + (e.wie || 'fertig'), role: 'img', 'aria-label': T('wie.' + (ZEICHEN[e.wie] ? e.wie : 'fertig')) }, symbol(ZEICHEN[e.wie] || 'ok')), h('div', { class: 'text' }, h('b', {}, e.text), e.mehr && h('small', {}, e.mehr)), h('time', {}, e.wann), e.nochmal !== false && rund('nochmal', `${T('nochmal')}: ${e.text}`, () => { sende({ art: 'tu', was: 'nochmal', nr: e.nr }); A.zeige('start'); })));
-    }
-    A.mitFokus(this.liste, () => this.liste.replaceChildren(...aus));
-  },
-};
+  const app = window.APP,
+    {
+      make,
+      tr,
+      state,
+      symbol,
+      send,
+      makeButton,
+      makeRoundButton,
+      placeFigure,
+      placeholders,
+      quote,
+    } = app;
+  const BUSY = ['denkt', 'spricht'],
+    RESULT_ICONS = { fertig: 'ok', angehalten: 'halt', fehler: 'fehl' };
+  // The centre as [title, sentence, button]. The button only replaces the input while it is
+  // working.
+  function describeStatus() {
+    const status = state.status,
+      condition = status.zustand,
+      words = placeholders(),
+      mic = status.mikrofon || 'name';
+    // claim nothing until the core has reported
+    if (condition === 'laedt')
+      return [tr('start.laedt'), status.mikrofon ? tr('start.laedt.s') : ''];
+    if (condition === 'aus')
+      return [
+        tr('start.beendet'),
+        status.grund || tr('start.beendet.s'),
+        makeButton(tr('start.beendet.k'), () => send({ art: 'tu', was: 'einschalten' }), {
+          kind: 'voll',
+        }),
+        status.datei
+          ? make(
+              'button',
+              { type: 'button', class: 'wort', onclick: () => send({ art: 'tu', was: 'datei' }) },
+              tr('start.beendet.datei', { datei: status.datei }),
+            )
+          : null,
+      ];
+    if (condition === 'hoert')
+      return [tr('start.hoert'), state.heard ? quote(state.heard) : tr('start.hoert.s')];
+    if (condition === 'karte')
+      return [
+        tr('start.karte'),
+        status.tut || tr('start.karte.s'),
+        makeButton(tr('anhalten'), stop, { kind: 'voll', icon: 'stopp' }),
+      ];
+    if (BUSY.includes(condition))
+      return [
+        status.tut || tr('start.' + condition),
+        status.schritt || '',
+        makeButton(tr('anhalten'), stop, { kind: 'voll', icon: 'stopp' }),
+      ];
+    if (condition === 'gestoppt')
+      return [tr('start.gestoppt'), status.schritt || tr('start.gestoppt.s')];
+    if (condition === 'fehler') return [tr('start.fehler'), status.grund || ''];
+    if (condition !== 'ruht') return [tr('start.laedt'), ''];
+    const mode = ['frei', 'taste', 'immer', 'aus', 'fehlt'].includes(mic) ? mic : 'name';
+    if (mode === 'fehlt' && status.gesperrt)
+      return [
+        tr('p.gesperrt'),
+        tr('start.gesperrt.s'),
+        null,
+        make(
+          'button',
+          {
+            type: 'button',
+            class: 'wort',
+            onclick: () => send({ art: 'tu', was: 'erstprobe', tat: 'einstellung', wert: '' }),
+          },
+          tr('s.hallo.einstellung'),
+        ),
+      ];
+    if (status.hinweis)
+      return [
+        tr('start.' + mode, words),
+        status.hinweis,
+        null,
+        make(
+          'button',
+          { type: 'button', class: 'wort', onclick: () => send({ art: 'tu', was: 'datei' }) },
+          tr('start.beendet.datei', { datei: status.datei }),
+        ),
+      ]; // a line in einstellungen.toml is invalid: it runs anyway, and this names the line
+    return [
+      tr('start.' + mode, words),
+      tr(
+        'start.' + mode + (mode === 'frei' && app.valueOf('ohr.frei_handeln') ? '.tut' : '') + '.s',
+        words,
+      ),
+      null,
+      mode === 'aus'
+        ? make(
+            'button',
+            {
+              type: 'button',
+              class: 'wort',
+              onclick: () =>
+                send({
+                  art: 'tu',
+                  was: 'mikrofon',
+                  auf: ['taste', 'frei'].includes(app.valueOf('ohr.hoert'))
+                    ? app.valueOf('ohr.hoert')
+                    : 'name',
+                }),
+            },
+            tr('start.aus.k'),
+          )
+        : mode === 'fehlt'
+          ? make(
+              'button',
+              {
+                type: 'button',
+                class: 'wort',
+                onclick: () => app.show('einstellungen', 'zuhoeren'),
+              },
+              tr('start.fehlt.k'),
+            )
+          : null,
+    ];
+  }
+  const stop = () => send({ art: 'tu', was: 'anhalten' });
+  function micButton() {
+    const mode = state.status.mikrofon,
+      isOff = mode === 'aus' || mode === 'fehlt';
+    return makeRoundButton(
+      isOff ? 'mikaus' : 'mik',
+      app.micText(mode),
+      () =>
+        mode === 'fehlt'
+          ? app.show('einstellungen', 'zuhoeren')
+          : send({ art: 'tu', was: 'mikrofon', auf: app.nextMicMode(mode) }),
+      isOff ? 'zu' : mode === 'immer' ? 'dauernd' : '',
+    );
+  }
+  app.views.start = {
+    build(container) {
+      const input = make('input', {
+        type: 'text',
+        'aria-label': tr('start.eingabe.l'),
+        placeholder: tr('start.eingabe'),
+        autocomplete: 'off',
+        spellcheck: 'false',
+        onblur: () =>
+          setTimeout(() => {
+            if (this.isHeldBack) this.refresh('lage');
+          }, 120),
+      });
+      this.input = input;
+      const form = make(
+        'form',
+        {
+          class: 'pille',
+          onsubmit: event => {
+            event.preventDefault();
+            if (app.giveTask(input.value)) input.value = '';
+            else input.focus();
+          },
+        },
+        make('span', { class: 'mikplatz' }),
+        input,
+        make('button', { class: 'rund voll', 'aria-label': tr('start.los') }, symbol('pfeil')),
+      );
+      this.heading = make('h1', { tabindex: '-1' });
+      this.sentence = make('p');
+      this.extra = make('div', { class: 'dazu' });
+      this.action = make('div', { class: 'tat' });
+      this.form = form;
+      this.lastTask = make('div', { class: 'unten' });
+      const sentence = this.sentence,
+        heading = this.heading;
+      new ResizeObserver(() =>
+        sentence.classList.toggle('kurz', heading.offsetHeight > 50),
+      ).observe(heading);
+      container.append(
+        make(
+          'div',
+          { class: 'mitte' },
+          placeFigure(210),
+          make(
+            'div',
+            { class: 'sagt' },
+            make('div', { class: 'satz', 'aria-live': 'polite' }, this.heading, this.sentence),
+            this.extra,
+          ),
+          this.action,
+        ),
+        this.lastTask,
+      );
+      this.refresh('alles');
+    },
+    // continue in the input after the language changed mid-sentence
+    keepTyping() {
+      this.action.replaceChildren(this.form);
+      this.shown = 'feld';
+      this.input.focus({ preventScroll: true });
+      this.refresh('lage');
+    },
+    refresh(what) {
+      if (['alles', 'lage', 'gehoert', 'einstellungen'].includes(what)) {
+        const [title, text, button, extra] = describeStatus();
+        this.heading
+          .closest('.sagt')
+          .classList.toggle(
+            'grund',
+            (state.status.zustand === 'aus' && !!state.status.grund) ||
+              (state.status.zustand === 'ruht' && !!state.status.hinweis),
+          );
+        if (this.heading.textContent !== title) this.heading.textContent = title;
+        if (this.sentence.textContent !== text) this.sentence.textContent = text;
+        this.extra.replaceChildren(...(extra ? [extra] : []));
+        // Never interrupt someone who is typing: the input stays until it is empty, with "stop" as
+        // a text button above it.
+        this.isHeldBack =
+          !!button && document.activeElement === this.input && !!this.input.value.trim();
+        if (this.isHeldBack)
+          this.extra.replaceChildren(
+            make(
+              'button',
+              {
+                type: 'button',
+                class: 'wort',
+                onclick:
+                  state.status.zustand === 'aus'
+                    ? () => send({ art: 'tu', was: 'einschalten' })
+                    : stop,
+              },
+              button.textContent,
+            ),
+          );
+        const kind =
+          button && !this.isHeldBack ? 'k:' + state.status.zustand + app.language() : 'feld';
+        if (this.shown !== kind || what === 'alles') {
+          const hadFocus = this.action.contains(document.activeElement);
+          this.shown = kind;
+          this.action.replaceChildren(button && !this.isHeldBack ? button : this.form);
+          if (hadFocus)
+            (kind === 'feld' ? this.input : this.heading).focus({ preventScroll: true });
+        }
+        const micState = state.status.mikrofon + app.language();
+        if (this.shownMic !== micState || what === 'alles') {
+          this.shownMic = micState;
+          app.keepFocus(this.form, () => this.form.firstChild.replaceChildren(micButton()));
+        }
+      }
+      if (what === 'alles' || what === 'zuletzt') {
+        const entry = state.recent[0];
+        this.lastTask.replaceChildren(
+          entry
+            ? make(
+                'button',
+                {
+                  type: 'button',
+                  class: 'letztes',
+                  title: tr('zuletzt.alle'),
+                  onclick: () => app.show('zuletzt'),
+                },
+                make(
+                  'span',
+                  { class: 'wie ' + (entry.wie || 'fertig') },
+                  symbol(RESULT_ICONS[entry.wie] || 'ok'),
+                ),
+                make('span', { class: 'text' }, entry.text),
+                make('time', {}, entry.wann),
+                symbol('rechts'),
+              )
+            : '',
+        );
+      }
+    },
+  };
+  app.views.zuletzt = {
+    title: 'seite.zuletzt',
+    backTo: 'start',
+    build(container) {
+      this.list = make('div', { class: 'spalte' });
+      container.append(this.list);
+      this.refresh('zuletzt');
+    },
+    refresh(what) {
+      if (what !== 'zuletzt' && what !== 'alles') return;
+      const snapshot = JSON.stringify(state.recent);
+      if (what === 'zuletzt' && this.snapshot === snapshot && this.list.children.length) return;
+      this.snapshot = snapshot;
+      const children = [make('h1', { tabindex: '-1' }, tr('seite.zuletzt'))];
+      let day = null;
+      if (!state.recent.length) children.push(make('p', { class: 'matt' }, tr('zuletzt.leer')));
+      for (const entry of state.recent) {
+        const entryDay = entry.tag || 'heute';
+        if (entryDay !== day) {
+          day = entryDay;
+          children.push(
+            make(
+              'h2',
+              {},
+              ['heute', 'gestern', 'frueher'].includes(entryDay) ? tr(entryDay) : entryDay,
+            ),
+            make('ul', { class: 'liste' }),
+          );
+        }
+        children.at(-1).append(
+          make(
+            'li',
+            {},
+            make(
+              'span',
+              {
+                class: 'wie ' + (entry.wie || 'fertig'),
+                role: 'img',
+                'aria-label': tr('wie.' + (RESULT_ICONS[entry.wie] ? entry.wie : 'fertig')),
+              },
+              symbol(RESULT_ICONS[entry.wie] || 'ok'),
+            ),
+            make(
+              'div',
+              { class: 'text' },
+              make('b', {}, entry.text),
+              entry.mehr && make('small', {}, entry.mehr),
+            ),
+            make('time', {}, entry.wann),
+            entry.nochmal !== false &&
+              makeRoundButton('nochmal', `${tr('nochmal')}: ${entry.text}`, () => {
+                send({ art: 'tu', was: 'nochmal', nr: entry.nr });
+                app.show('start');
+              }),
+          ),
+        );
+      }
+      app.keepFocus(this.list, () => this.list.replaceChildren(...children));
+    },
+  };
 })();

@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,16 @@ KIND = {k: v for k, v in os.environ.items() if not k.startswith("DIRIGENT_SCHRAN
 
 
 def lauf(*befehl, **mehr):
-    return subprocess.run([sys.executable, *map(str, befehl)], env=KIND | mehr, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    """Into files, not pipes: on Windows a grandchild that stays holds a pipe open, and then not even the time limit ends the waiting."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8") as out, tempfile.TemporaryFile("w+", encoding="utf-8") as err:
+        try:
+            code = subprocess.run([sys.executable, *map(str, befehl)], env=KIND | mehr, stdin=subprocess.DEVNULL, stdout=out, stderr=err, timeout=240).returncode
+        except subprocess.TimeoutExpired:
+            code = None
+        out.seek(0), err.seek(0)
+        said, errors = out.read(), err.read()
+    assert code is not None, f"no end after 240 s\n{said[-1500:]}\n{errors[-3000:]}"
+    return subprocess.CompletedProcess(befehl, code, said, errors)
 
 
 def test_sie_haelt_und_sperrt_nicht_zu_viel():
@@ -63,18 +73,18 @@ def test_im_eigenen_ordner_darf_windows_kopieren(spiel):
 def test_jede_funktion_von_windows_im_code_ist_eingeteilt():
     """Alles, was Morph aus einer DLL holt, liest nur, oder es ist zu. Kommt etwas Neues dazu, das nach Lesen aussieht, steht es hier: Dann einmal nachsehen, ob es wirklich nur liest."""
     namen = set()
-    for p in sorted((HIER.parent / "dirigent").glob("*.py")):
+    for p in sorted((HIER.parent / "dirigent").rglob("*.py")):
         for k in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
             if isinstance(k, ast.Attribute) and isinstance(k.value, (ast.Name, ast.Attribute)) and (k.value.id if isinstance(k.value, ast.Name) else k.value.attr) in (
                     "user32", "u32", "kernel32", "k32", "dwmapi", "shell32", "shell", "ole32", "ole", "gdi32", "gdi", "winmm", "k", "u", "dwm") and k.attr[:1].isupper():
                 namen.add(k.attr)
-            if isinstance(k, ast.Tuple) and len(k.elts) == 4 and isinstance(k.elts[1], ast.Constant) and isinstance(k.elts[1].value, str) and k.elts[1].value[:1].isupper():  # die Tabellen in windows.py und ablage.py
+            if isinstance(k, ast.Tuple) and len(k.elts) == 4 and isinstance(k.elts[1], ast.Constant) and isinstance(k.elts[1].value, str) and k.elts[1].value[:1].isupper():  # die Tabellen in windows.py und clipboard.py
                 namen.add(k.elts[1].value)
     offen = {n for n in namen if schranke.liest_nur(n) and n not in schranke.STUMM}
     assert len(namen) > 90 and {"SendInput", "SetWindowsHookExW", "OpenClipboard", "GetClipboardData", "GetMessageW", "PrintWindow", "SetWindowPos"} <= namen - offen
     assert {n for n in offen if not n.startswith(("Get", "Is", "Enum"))} <= {
         "ClientToScreen", "CloseHandle", "CoTaskMemFree", "CreateToolhelp32Snapshot", "DwmFlush", "DwmGetWindowAttribute", "GlobalAlloc", "GlobalFree", "GlobalLock", "GlobalMemoryStatusEx", "GlobalSize", "GlobalUnlock",
-        "K32GetProcessMemoryInfo", "LoadCursorW", "MapVirtualKeyW", "MonitorFromPoint", "MonitorFromWindow", "Process32FirstW", "Process32NextW", "PropVariantClear", "QueryFullProcessImageNameW", "ReleaseDC",
+        "K32GetProcessMemoryInfo", "LoadCursorW", "MapVirtualKeyW", "MonitorFromPoint", "MonitorFromWindow", "Process32FirstW", "Process32NextW", "PropVariantClear", "QueryFullProcessImageNameW", "RegisterClipboardFormatW", "ReleaseDC",
         "SHQueryUserNotificationState", "SetProcessDpiAwarenessContext", "ToUnicodeEx", "VkKeyScanExW", "VkKeyScanW", "WaitForSingleObject", "WindowFromPoint"}
 
 
@@ -140,6 +150,12 @@ class Proaktor:
 p = baue("asyncio.windows_events", IocpProactor=Proaktor).IocpProactor()
 assert zu(lambda: p.connect(None, (schranke.NIRGENDS, 9))) and zu(lambda: p.sendto(None, b"", 0, (schranke.NIRGENDS, 9))) and p.sendto(None, b"") == "da"
 os.environ["QT_QPA_PLATFORM"] = "windows"; baue("PySide6"); assert os.environ["QT_QPA_PLATFORM"] == "offscreen"
+# winsound meldet nichts: zu ist, was man darin rufen kann, die Zahlen bleiben
+k = baue("winsound", PlaySound=lambda *a: 1, Beep=lambda *a: 1, MessageBeep=lambda *a: 1, WasNeues=lambda *a: 1, SND_ASYNC=1)
+assert all(zu(lambda: getattr(k, n)(None, 0)) for n in ("PlaySound", "Beep", "MessageBeep", "WasNeues")) and k.SND_ASYNC == 1
+kopiert = []
+a = baue("_winapi", CopyFile2=lambda von, nach, art=0: kopiert.append(nach))
+assert zu(lambda: a.CopyFile2("a", "/var/tmp/draussen.txt", 0)) and not zu(lambda: a.CopyFile2("a", str(wo / "t" / "b"), 0)) and kopiert == [str(wo / "t" / "b")]
 import sounddevice
 for n in ("InputStream", "play", "rec", "query_devices"): assert zu(lambda: getattr(sounddevice, n)())
 print("alles zu")
@@ -150,3 +166,34 @@ print("alles zu")
 def test_was_nur_windows_meldet_und_was_in_c_vorbeiginge():
     r = lauf("-c", FREMD, PYTHONPATH=str(HIER))
     assert r.stdout.strip() == "alles zu", r.stderr
+
+
+@pytest.mark.skipif(schranke.aktiv, reason="nur von einem Prozess aus, in dem sie selbst nicht gilt")
+@pytest.mark.parametrize("art", ["eingebaut", "eigene Datei"])
+def test_ein_modul_aus_c_ist_auch_zu_wenn_es_erst_spaeter_geladen_wird(art):
+    """winsound ist je nach Python eingebaut oder eine eigene Datei. Hier steht ein anderes Modul aus C dafür, das noch niemand geladen hat."""
+    text = """import importlib, importlib.util, sys
+from pathlib import Path
+import schranke
+schranke.gilt()
+def ruft(n): return [k for k in dir(importlib.import_module(n)) if not k.startswith("__")]
+if ART == "eingebaut":
+    namen = [n for n in sys.builtin_module_names if n not in sys.modules and n in ("_symtable", "_tokenize", "atexit", "syslog", "_typing", "faulthandler", "pwd")]
+else:
+    namen = [n for n in ("syslog", "termios", "_bisect", "_heapq", "_csv", "_lsprof", "_curses", "_elementtree", "mmap", "resource") if n not in sys.modules and n not in sys.builtin_module_names and importlib.util.find_spec(n) and (importlib.util.find_spec(n).origin or "").endswith(".so")]
+if not namen:
+    print("keines"); raise SystemExit
+schranke.NACH[namen[0]] = schranke.NACH["winsound"]
+m = importlib.import_module(namen[0])
+tun = [k for k in dir(m) if not k.startswith("__") and callable(getattr(m, k))]
+def zu(k):
+    try: getattr(m, k)()
+    except schranke.Gesperrt: return True
+    return False
+assert tun and all(zu(k) for k in tun), (namen[0], tun)
+print("alles zu")
+"""
+    r = lauf("-c", text.replace("ART", repr(art), 1), PYTHONPATH=str(HIER))
+    if r.stdout.strip() == "keines":
+        pytest.skip("dieses Python hat keines, das noch frei ist")
+    assert r.stdout.strip() == "alles zu", r.stdout + r.stderr

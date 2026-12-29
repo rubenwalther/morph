@@ -14,9 +14,9 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import aufgaben_browser as ab  # noqa: E402
 import steuerwelt as st  # noqa: E402
-from dirigent import reflexe as R  # noqa: E402
-from dirigent.koordinaten import Abbild  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
+from dirigent import reflexes as R  # noqa: E402
+from dirigent.coordinates import ScreenView  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
 
 BREITE, HOEHE, FELD = 1000, 860, (40, 90, 900, 600)
 SEITE = """<!doctype html><html lang=de><meta charset=utf-8><title>Spiel</title><style>html,body{margin:0;background:#f4f5f8;font:18px Arial;overflow:hidden}#kopf{position:absolute;left:40px;top:18px;font-size:30px;font-weight:700}#stand{position:absolute;left:560px;top:14px;font-size:38px;font-weight:700}
@@ -108,23 +108,23 @@ class Boden(ab.Boden):
 
     def __init__(self, seite, foto_s=0.028, uia_s=0.05):
         super().__init__(foto_s)
-        self.seite, self.uia_s, self.getan, self.post = seite, uia_s, [], queue.Queue()
+        self.seite, self.uia_s, self.done, self.post = seite, uia_s, [], queue.Queue()
         self.dx, self.dy = seite.evaluate("() => [window.screenX, window.screenY + window.outerHeight - window.innerHeight]")
         self.x.XAutoRepeatOff(ab.C.c_void_p(self.d))  # auch unter Windows wiederholt eine vom Programm gehaltene Taste nicht
         self.titel_ = seite.title() + " - Google Chrome"
-        self.lage = Lage("chrome.exe", self.titel_, "", "document")
+        self.lage = Target("chrome.exe", self.titel_, "", "document")
 
-    def titel(self, hwnd): return self.titel_
+    def title(self, hwnd): return self.titel_
 
     def _taste(self, k, unten):
         super()._taste({"enter": "Return", "return": "Return", "space": "space", "left": "Left", "right": "Right", "up": "Up", "down": "Down", "ä": "adiaeresis", "ö": "odiaeresis", "ü": "udiaeresis"}.get(k, k), unten)
-        self.getan.append((k, unten, time.perf_counter()))
+        self.done.append((k, unten, time.perf_counter()))
 
-    def bewege(self, x, y):
+    def move(self, x, y):
         self.t.XTestFakeMotionEvent(self.d, -1, x, y, 0)
         self.x.XFlush(self.d)
 
-    def lage_bei(self, x, y):
+    def target_at(self, x, y):
         self.fragen += 1
         antwort = queue.Queue()
         self.post.put(([x - self.dx, y - self.dy], antwort))
@@ -133,7 +133,7 @@ class Boden(ab.Boden):
         except queue.Empty:
             return self.lage
         time.sleep(self.uia_s)
-        return Lage("chrome.exe", self.titel_, text, typ)
+        return Target("chrome.exe", self.titel_, text, typ)
 
     def bediene(self, tue):
         """Tut das in einem eigenen Faden und beantwortet solange die Fragen an die Seite."""
@@ -187,14 +187,14 @@ KARTEN = {"name": "karten", "art": "raster", "x": 210, "y": 110, "x2": 770, "y2"
 
 
 def lauf(schirm: Schirm, name: str, programm: str, sekunden=30.0, saat=1, foto_s=0.028, mehr=(), gelenk=None):
-    from dirigent.reflexsprache import Programm
+    from dirigent.reflex_language import Program
     schirm.seite.evaluate("([n, s]) => window.beginne(n, s)", [name, saat])
     time.sleep(0.4)
     b = Boden(schirm.seite, foto_s)
-    felder = R.Reflexe(None, lambda: b).felder_von(schirm.felder(*mehr), b.fenster(7), Abbild(0, 0, BREITE, HOEHE, BREITE, HOEHE))
-    einer = R.Lauf(b, b.fenster(7), felder, Programm(programm, R.KANN, felder), b.regeln, lambda: False, sekunden, lernt=True)
-    einer.gelenk = gelenk
-    bogen = b.bediene(einer.laufe)
+    felder = R.Reflexes(None, lambda: b).fields_from(schirm.felder(*mehr), b.window(7), ScreenView(0, 0, BREITE, HOEHE, BREITE, HOEHE))
+    einer = R.Run(b, b.window(7), felder, Program(programm, R.ABILITIES, felder), b.rules, lambda: False, sekunden, learns=True)
+    einer.steering_data = gelenk
+    bogen = b.bediene(einer.execute)
     time.sleep(0.2)
     st_ = schirm.seite.evaluate("() => window.stand")
     return bogen, st_, einer
@@ -202,7 +202,7 @@ def lauf(schirm: Schirm, name: str, programm: str, sekunden=30.0, saat=1, foto_s
 
 def zeile(name, bogen, st_) -> str:
     je = [p for p, _ in st_["partien"]] + ([] if st_["aus"] else [st_["punkte"]])
-    return f"{name:10} Punkte je Partie {je[:14]} beste {st_['beste']} daneben {st_['daneben']} | {bogen.sekunden:.0f} s {bogen.ende} {bogen.text[:80]} | gezählt {bogen.punkte}, {bogen.haende} Griffe, {bogen.gewirkt} wirkten, {bogen.fehl} nicht, {bogen.bilder / max(bogen.sekunden, .1):.0f} Bilder/s"
+    return f"{name:10} Punkte je Partie {je[:14]} beste {st_['beste']} daneben {st_['daneben']} | {bogen.seconds:.0f} s {bogen.ending} {bogen.text[:80]} | gezählt {bogen.points}, {bogen.hands} Griffe, {bogen.effective} wirkten, {bogen.misses} nicht, {bogen.images / max(bogen.seconds, .1):.0f} Bilder/s"
 
 
 def haupt(sekunden, arten, namen, saaten=(1, 2, 3)):
@@ -212,7 +212,7 @@ def haupt(sekunden, arten, namen, saaten=(1, 2, 3)):
             for wie, programme in arten:
                 for saat in saaten:
                     bogen, st_, einer = lauf(s, name, programme[name], sekunden, saat, mehr=(STAND,))
-                    print(f"{wie:7}" + zeile(name, bogen, st_), "|", bogen.gelernt_ueber[:200], flush=True)
+                    print(f"{wie:7}" + zeile(name, bogen, st_), "|", bogen.learned_about[:200], flush=True)
     finally:
         s.zu()
 

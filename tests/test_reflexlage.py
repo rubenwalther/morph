@@ -1,9 +1,9 @@
-"""Nie ins Leere klicken: Vor dem ersten Handgriff sieht der Reflex nach, ob seine Felder noch dort liegen, für jede Art Feld (reflexlage.py)."""
+"""Nie ins Leere klicken: Vor dem ersten Handgriff sieht der Reflex nach, ob seine Felder noch dort liegen, für jede Art Feld (reflex_outline.py)."""
 import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexe as R, reflexlage as L
+from dirigent import reflexes as R, reflex_outline as L
 from test_reflex_ueben import LANGSAM, baue
 
 GROSS = {"raster": (600, 480), "flaeche": (600, 480), "knopf": (120, 40)}
@@ -38,28 +38,28 @@ def seite(art="raster", x=300, y=150, z=1.0, inhalt=1, dunkel=False, b=1400, h=9
 @pytest.mark.parametrize("art", GROSS)
 def test_findet_jede_art_feld_wieder_auch_verschoben_anders_gross_und_dunkel(art):
     b, h = GROSS[art]
-    u = L.umriss(seite(art), (300, 150, b, h))
-    assert L.gueltig(u) and sum(len(str(v)) for v in u.values()) < 13_000
+    u = L.outline(seite(art), (300, 150, b, h))
+    assert L.is_valid(u) and sum(len(str(v)) for v in u.values()) < 13_000
     for bild in (seite(art, inhalt=7), seite(art, inhalt=7, dunkel=True)):
-        g, um = L.gleiche(u, bild, (300, 150, b, h))
+        g, um = L.compare(u, bild, (300, 150, b, h))
         assert g > 0.8 and max(map(abs, um)) < 0.6
-    g, um = L.gleiche(u, seite(art, 306, 146, inhalt=3), (300, 150, b, h))
-    assert g > L.GLEICH and abs(um[0] - 6) < 1.5 and abs(um[1] + 4) < 1.5
+    g, um = L.compare(u, seite(art, 306, 146, inhalt=3), (300, 150, b, h))
+    assert g > L.SAME and abs(um[0] - 6) < 1.5 and abs(um[1] + 4) < 1.5
     for x, y, z in ((520, 260, 1.0), (340, 180, 1.25), (700, 300, 0.75)):
         bild = seite(art, x, y, z, inhalt=4)
-        assert L.gleiche(u, bild, (300, 150, b, h))[0] < L.FREMD
-        g, ort = L.suche(u, bild)
+        assert L.compare(u, bild, (300, 150, b, h))[0] < L.OTHER
+        g, ort = L.search(u, bild)
         assert max(abs(p - q) for p, q in zip(ort, (x, y, b * z, h * z))) < 4, (ort, (x, y, z))
-    assert L.suche(u, seite("nichts")) is None
+    assert L.search(u, seite("nichts")) is None
 
 
 def test_zweimal_dasselbe_ist_nicht_sicher_und_eine_leere_flaeche_kein_umriss():
-    u = L.umriss(seite("knopf"), (300, 150, 120, 40))
+    u = L.outline(seite("knopf"), (300, 150, 120, 40))
     a = seite("knopf", 700, 300)
     a[600:640, 700:820] = a[300:340, 700:820]
-    assert L.suche(u, a) is None
-    assert L.umriss(np.full((600, 900, 3), 250, np.uint8), (200, 200, 300, 200)) is None
-    assert not L.gueltig({"mass": [9, 9]}) and not L.gueltig(None) and not L.gueltig(u | {"kanten": "x"})
+    assert L.search(u, a) is None
+    assert L.outline(np.full((600, 900, 3), 250, np.uint8), (200, 200, 300, 200)) is None
+    assert not L.is_valid({"mass": [9, 9]}) and not L.is_valid(None) and not L.is_valid(u | {"kanten": "x"})
 
 
 class Seite(sw.Welt):
@@ -69,16 +69,16 @@ class Seite(sw.Welt):
     def __init__(self, wo=(300, 150, 1.0)):
         super().__init__(breite=1400, hoehe=900)
         self.w, self.wo, self.treffer, self.daneben, self.weg = np.random.default_rng(1), wo, 0, 0, False
-        self._neu()
+        self._new()
 
-    def _neu(self): self.ziel = int(self.w.integers(1, 19)), int(self.w.integers(1, 15))
-    def klick_flink(self, x, y): self.klick(x, y, "flink")
+    def _new(self): self.ziel = int(self.w.integers(1, 19)), int(self.w.integers(1, 15))
+    def quick_click(self, x, y): self.click(x, y, "flink")
 
-    def geklickt(self, x, y):
+    def clicked(self, x, y):
         (l, o, z), c = self.wo, 30
         if (int((x - l) / z) // c, int((y - o) / z) // c) == self.ziel and not self.weg:
             self.treffer += 1
-            self._neu()
+            self._new()
         else:
             self.daneben += 1
 
@@ -100,41 +100,41 @@ SOFORT = LANGSAM.replace(", (240, 150, 40)", "").format(w=0.05)
 def test_liegt_das_feld_anderswo_findet_er_es_selbst_und_merkt_es_sich(wo, tmp_path):
     w = Seite()
     r, wz, _ = baue(w)
-    r.pfad = tmp_path / "r.json"
-    wz.tue("sofort", "Ziele", felder=FELD, programm=SOFORT, hoechstens_s=3)
-    assert w.treffer > 10 and w.daneben == 0 and r.alle["ziele"]["felder"][0]["umriss"]
-    r2 = R.Reflexe(r.pfad, lambda: w)  # nach einem Neustart
-    w.schlafe(1)
+    r.path = tmp_path / "r.json"
+    wz.do("sofort", "Ziele", felder=FELD, programm=SOFORT, hoechstens_s=3)
+    assert w.treffer > 10 and w.daneben == 0 and r.all_reflexes["ziele"]["felder"][0]["umriss"]
+    r2 = R.Reflexes(r.path, lambda: w)  # nach einem Neustart
+    w.sleep(1)
     w.wo, n = wo, w.treffer
-    _, v = r2.laufe("Ziele", hoechstens_s=3)
-    assert w.daneben == 0 and w.treffer > n + 10 and v.ende == "zeit"
-    f = r2.alle["ziele"]["felder"][0]
+    _, v = r2.execute("Ziele", at_most_s=3)
+    assert w.daneben == 0 and w.treffer > n + 10 and v.ending == "zeit"
+    f = r2.all_reflexes["ziele"]["felder"][0]
     assert max(abs(f["x"] - wo[0]), abs(f["y"] - wo[1]), abs(f["b"] - 600 * wo[2])) < 5
 
 
 def test_findet_er_es_nicht_klickt_er_gar_nicht_und_claude_sagt_ihm_wo():
     w = Seite()
     r, wz, _ = baue(w)
-    wz.tue("sofort", "Ziele", felder=FELD, programm=SOFORT, hoechstens_s=3)
-    w.schlafe(1)
-    w.weg, n = True, len(w.getan)
-    text = wz.tue("laufen", "Ziele")
-    assert len(w.getan) == n and "liegt nicht mehr dort" in text and "mit felder an den neuen Orten" in text and r.gehoert[-1] == "Das Feld liegt nicht mehr dort, wo ich es kenne. Ich sehe nach."
+    wz.do("sofort", "Ziele", felder=FELD, programm=SOFORT, hoechstens_s=3)
+    w.sleep(1)
+    w.weg, n = True, len(w.done)
+    text = wz.do("laufen", "Ziele")
+    assert len(w.done) == n and "liegt nicht mehr dort" in text and "mit felder an den neuen Orten" in text and r.gehoert[-1] == "Das Feld liegt nicht mehr dort, wo ich es kenne. Ich sehe nach."
     w.weg, w.wo, w.f = False, (600, 200, 0.6), [100, 50, 1400, 900]  # viel kleiner: Claude sieht es im Bild
-    text = wz.tue("laufen", "Ziele", felder=[{"name": "feld", "art": "stelle", "x": 700, "y": 250, "x2": 1060, "y2": 538}], hoechstens_s=3)
+    text = wz.do("laufen", "Ziele", felder=[{"name": "feld", "art": "stelle", "x": 700, "y": 250, "x2": 1060, "y2": 538}], hoechstens_s=3)
     assert "lief, bis die Zeit um war" in text and w.daneben == 0
-    with pytest.raises(R.ReflexFehler):
-        wz.tue("laufen", "Ziele", felder=[{"name": "anderes", "art": "stelle", "x": 700, "y": 250, "x2": 1060, "y2": 538}])
+    with pytest.raises(R.ReflexError):
+        wz.do("laufen", "Ziele", felder=[{"name": "anderes", "art": "stelle", "x": 700, "y": 250, "x2": 1060, "y2": 538}])
 
 
 def test_verrutscht_es_mitten_im_lauf_haelt_er_an_und_findet_es_wieder():
     w = Seite()
     r, wz, _ = baue(w)
-    wz.tue("sofort", "Ziele", felder=FELD, programm=SOFORT, hoechstens_s=3)
-    w.schlafe(1)
+    wz.do("sofort", "Ziele", felder=FELD, programm=SOFORT, hoechstens_s=3)
+    w.sleep(1)
     n = w.treffer
     w.beim = lambda jetzt: setattr(w, "wo", (420, 260, 1.0)) if w.treffer > n + 15 else None
-    r.laufe("Ziele", hoechstens_s=8)
+    r.execute("Ziele", at_most_s=8)
     assert w.treffer > n + 60 and w.daneben <= 12
 
 
@@ -142,13 +142,13 @@ def test_auch_orte_als_zahlen_im_programm_wandern_mit():
     w = Seite()
     r, wz, _ = baue(w)
     fest = "for i in range(4):\n    klick(500 + 60 * i, 300)\n    warte(0.05)"
-    w.geklickt = lambda x, y: orte.append((x, y)) or setattr(w, "ziel", (int(w.w.integers(1, 19)), int(w.w.integers(1, 15))))
+    w.clicked = lambda x, y: orte.append((x, y)) or setattr(w, "ziel", (int(w.w.integers(1, 19)), int(w.w.integers(1, 15))))
     orte = []
-    wz.tue("sofort", "Vier", felder=FELD, programm=fest, hoechstens_s=3)
+    wz.do("sofort", "Vier", felder=FELD, programm=fest, hoechstens_s=3)
     davor, orte = orte[:4], []
-    w.schlafe(1)
+    w.sleep(1)
     w.wo = (420, 260, 1.0)
-    r.laufe("Vier", hoechstens_s=3)
+    r.execute("Vier", at_most_s=3)
     assert [(round(x - a), round(y - b)) for (x, y), (a, b) in zip(orte, davor)] == [(120, 110)] * 4
 
 
@@ -157,7 +157,7 @@ def test_zieht_die_ganze_welt_unter_der_figur_durch_heisst_das_nicht_verrutscht(
     import numpy as np
 
     import spielwelt as sw
-    from dirigent import reflexe as R
+    from dirigent import reflexes as R
 
     class Wandert(sw.Welt):
         titel_ = "Spiel - Google Chrome"
@@ -169,13 +169,13 @@ def test_zieht_die_ganze_welt_unter_der_figur_durch_heisst_das_nicht_verrutscht(
             self.um = None
 
         def weiter(self):
-            jetzt = self.uhr()
+            jetzt = self.clock()
             dt, self.um = min(jetzt - (self.um or jetzt), 0.1), jetzt
-            self.x = min(max(self.x + (("d" in self.unten) - ("a" in self.unten)) * 300 * dt, 0), 2500)
-            self.y = min(max(self.y + (("s" in self.unten) - ("w" in self.unten)) * 300 * dt, 0), 1900)
+            self.x = min(max(self.x + (("d" in self.held_keys) - ("a" in self.held_keys)) * 300 * dt, 0), 2500)
+            self.y = min(max(self.y + (("s" in self.held_keys) - ("w" in self.held_keys)) * 300 * dt, 0), 1900)
 
-        def schlafe(self, s):
-            super().schlafe(s)
+        def sleep(self, s):
+            super().sleep(s)
             self.weiter()
 
         def bild(self):
@@ -188,19 +188,19 @@ def test_zieht_die_ganze_welt_unter_der_figur_durch_heisst_das_nicht_verrutscht(
             b[330:370, 480:520] = (30, 90, 200)
             return b
     w = Wandert()
-    r = R.Reflexe(None, lambda: w, lambda m: None)
-    r.erkundet = False
-    wz = R.Werkzeug(sw.werkzeuge(w), r)
+    r = R.Reflexes(None, lambda: w, lambda m: None)
+    r.explores = False
+    wz = R.ReflexTool(sw.werkzeuge(w), r)
     ganz = [{"name": "feld", "art": "stelle", "x": 100, "y": 50, "x2": 1099, "y2": 749}]
     quelle = 'while True:\n    f = flecken("feld", (30, 90, 200))\n    if f:\n        tasten(["d"] if int(zeit()) % 4 < 2 else ["a"])\n    warte_neu("feld", 0.1)'
-    wz.tue("ueben", "Wandern", felder=ganz, programm='while True:\n    f = flecken("feld", (1, 2, 3))\n    if f:\n        taste("d")\n    warte(0.1)', hoechstens_s=3)  # er tut nichts: Daraus lernt er auch nichts
+    wz.do("ueben", "Wandern", felder=ganz, programm='while True:\n    f = flecken("feld", (1, 2, 3))\n    if f:\n        taste("d")\n    warte(0.1)', hoechstens_s=3)  # er tut nichts: Daraus lernt er auch nichts
     w.x = w.y = 1300.0
-    text = wz.tue("ueben", "Wandern", programm=quelle, hoechstens_s=5)
+    text = wz.do("ueben", "Wandern", programm=quelle, hoechstens_s=5)
     assert "verrutscht" not in text and "liegt nicht mehr dort" not in text, text
-    r.nach_auftrag()
-    r.alle.clear()
-    assert "Das kann er" in wz.tue("sofort", "Wandern", felder=ganz, programm=quelle, hoechstens_s=6)
-    r.nach_auftrag()
+    r.after_task()
+    r.all_reflexes.clear()
+    assert "Das kann er" in wz.do("sofort", "Wandern", felder=ganz, programm=quelle, hoechstens_s=6)
+    r.after_task()
     w.x, w.y = 2100.0, 300.0
-    _, v = r.laufe("wandern", hoechstens_s=4)
-    assert v.ende == "zeit" and v.haende >= 2
+    _, v = r.execute("wandern", at_most_s=4)
+    assert v.ending == "zeit" and v.hands >= 2

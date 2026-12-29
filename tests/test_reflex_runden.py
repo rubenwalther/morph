@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from dirigent.pfoertner import Lage
+from dirigent.gatekeeper import Target
 from test_reflex_erkunden import Teilt
 from test_reflex_ueben import FELD, GANZ, LANGSAM, Figur, Punkte, baue, ueb
 
@@ -13,7 +13,7 @@ class Flimmert(Figur):
     """Im ganzen Fenster flimmert alles: Ob eine Taste etwas tut, ist nicht zu sehen."""
     def bild(self):
         self.weiter()
-        return np.random.default_rng(int(self.uhr() * 60)).integers(0, 255, (70, 100, 3), np.uint8).repeat(10, axis=0).repeat(10, axis=1)
+        return np.random.default_rng(int(self.clock() * 60)).integers(0, 255, (70, 100, 3), np.uint8).repeat(10, axis=0).repeat(10, axis=1)
 
 
 KLEIN = [{"name": "ich", "art": "stelle", "x": 500, "y": 300, "x2": 620, "y2": 420}]
@@ -24,45 +24,45 @@ def test_ohne_gemessene_wirkung_ist_nichts_gelernt_und_ein_kleines_feld_bricht_n
     w = Flimmert()
     r, wz, _ = baue(w)
     gefeiert = []
-    r.bei_gelernt = lambda x, versuche, sonst: bool(gefeiert.append(1)) or True
-    text = wz.tue("sofort", "Fliegen", felder=KLEIN, programm=TIPPT, hoechstens_s=60)
+    r.on_learned = lambda x, versuche, sonst: bool(gefeiert.append(1)) or True
+    text = wz.do("sofort", "Fliegen", felder=KLEIN, programm=TIPPT, hoechstens_s=60)
     assert "GEMESSEN IST NICHTS" in text and "Er sieht nur 124 mal 124 Pixel" in text and "Das kann er" not in text and "Das genügt noch nicht" in text
-    assert not r.alle and not gefeiert and r._sofort[1][-1].sekunden < 7
-    assert "genügte nicht" in r.weiter()  # hört Claude jetzt auf, geht es trotzdem weiter
-    text = wz.tue("ueben", "Fliegen", felder=KLEIN, programm=TIPPT, gut="weiter zu fliegen", hoechstens_s=60)
-    assert "Das zählt nicht als Versuch" in text and not r.uebt["versuche"]
+    assert not r.all_reflexes and not gefeiert and r._at_once_runs[1][-1].seconds < 7
+    assert "genügte nicht" in r.go_on()  # hört Claude jetzt auf, geht es trotzdem weiter
+    text = wz.do("ueben", "Fliegen", felder=KLEIN, programm=TIPPT, gut="weiter zu fliegen", hoechstens_s=60)
+    assert "Das zählt nicht als Versuch" in text and not r.practising["versuche"]
 
 
 def test_auch_ein_grosses_feld_ohne_messung_heisst_nicht_gelernt_ausser_der_nutzer_sagt_es():
     w = Flimmert()
     r, wz, _ = baue(w)
     gefeiert = []
-    r.bei_gelernt = lambda x, versuche, sonst: bool(gefeiert.append(1)) or True
-    text = wz.tue("sofort", "Fliegen", felder=[{**GANZ[0], "name": "ich"}], programm=TIPPT, hoechstens_s=8)
-    assert r._sofort[1][-1].sekunden > 7.9 and "GEMESSEN IST NICHTS" in text and not r.alle and not gefeiert
-    assert "Gemerkt" in wz.tue("ergebnis", "Fliegen", urteil="gut") and r.alle["fliegen"]["kann"] and gefeiert
+    r.on_learned = lambda x, versuche, sonst: bool(gefeiert.append(1)) or True
+    text = wz.do("sofort", "Fliegen", felder=[{**GANZ[0], "name": "ich"}], programm=TIPPT, hoechstens_s=8)
+    assert r._at_once_runs[1][-1].seconds > 7.9 and "GEMESSEN IST NICHTS" in text and not r.all_reflexes and not gefeiert
+    assert "Gemerkt" in wz.do("ergebnis", "Fliegen", urteil="gut") and r.all_reflexes["fliegen"]["kann"] and gefeiert
 
 
 class Stirbt(Teilt):
     """Nach fünf Sekunden ist die Partie aus: Die Figur steht, ringsum zieht alles weiter, und mitten im Fenster liegt ein Knopf."""
     def __init__(self):
         super().__init__()
-        self.beginnt, self.partien, self.gedrueckt = self.uhr(), 1, 0
+        self.beginnt, self.partien, self.gedrueckt = self.clock(), 1, 0
 
-    def _aus(self): return self.uhr() - self.beginnt > 5
+    def _aus(self): return self.clock() - self.beginnt > 5
 
     def weiter(self):
         if not self._aus():
             super().weiter()
 
-    def lage_bei(self, x, y):
+    def target_at(self, x, y):
         da = self._aus() and 380 <= x - self.f[0] < 620 and 290 <= y - self.f[1] < 360
-        return Lage(self.prozess_, self.titel_, "Nochmal", "button") if da else super().lage_bei(x, y)
+        return Target(self.prozess_, self.titel_, "Nochmal", "button") if da else super().target_at(x, y)
 
-    def geklickt(self, x, y):
+    def clicked(self, x, y):
         self.gedrueckt += 1
         if self._aus() and 380 <= x < 620 and 290 <= y < 360:
-            self.beginnt, self.partien, self.ort = self.uhr(), self.partien + 1, [300.0, 300.0]
+            self.beginnt, self.partien, self.place = self.clock(), self.partien + 1, [300.0, 300.0]
 
     def bild(self):
         b = super().bild()
@@ -76,20 +76,20 @@ def test_ist_die_partie_aus_hoert_er_auf_und_beginnt_die_naechste_runde_selbst()
     w = Stirbt()
     r, wz, _ = baue(w)
     text = ueb(wz, LENKT, GANZ, gut="länger zu leben", hoechstens_s=60)
-    assert "Mitten im Spielfeld steht jetzt ein Knopf" in text and r.uebt["versuche"][0].sekunden < 9.5 and "start brauchen Sie nicht" in text and w.gedrueckt == 0
+    assert "Mitten im Spielfeld steht jetzt ein Knopf" in text and r.practising["versuche"][0].seconds < 9.5 and "start brauchen Sie nicht" in text and w.gedrueckt == 0
     text = ueb(wz, LENKT.replace("0.05", "0.06"), hoechstens_s=60)
-    assert w.partien == 2 and w.gedrueckt == 1 and len(r.uebt["versuche"]) == 2 and 4 < r.uebt["versuche"][1].sekunden < 9.5
-    w.beginnt, w.partien = w.uhr(), 3  # diesmal drückte Claude ihn selbst: Dann klickt er nicht mitten ins laufende Spiel
+    assert w.partien == 2 and w.gedrueckt == 1 and len(r.practising["versuche"]) == 2 and 4 < r.practising["versuche"][1].seconds < 9.5
+    w.beginnt, w.partien = w.clock(), 3  # diesmal drückte Claude ihn selbst: Dann klickt er nicht mitten ins laufende Spiel
     ueb(wz, LENKT.replace("0.05", "0.07"), hoechstens_s=60)
-    assert w.gedrueckt == 1 and w.partien == 3 and len(r.uebt["versuche"]) == 3
+    assert w.gedrueckt == 1 and w.partien == 3 and len(r.practising["versuche"]) == 3
 
 
 def test_ein_knopf_der_schon_immer_da_war_beendet_nichts():
     w = Teilt()
-    w.lage_bei = lambda x, y: Lage(w.prozess_, w.titel_, "Menü", "button")
+    w.target_at = lambda x, y: Target(w.prozess_, w.titel_, "Menü", "button")
     r, wz, _ = baue(w)
     ueb(wz, LENKT, GANZ, gut="weiter zu kommen", hoechstens_s=9)
-    assert r.uebt["versuche"][0].ende == "zeit" and r.uebt["versuche"][0].sekunden > 8.9
+    assert r.practising["versuche"][0].ending == "zeit" and r.practising["versuche"][0].seconds > 8.9
 
 
 def test_was_besser_wurde_sagt_er_kurz_und_sonst_nichts():
@@ -107,30 +107,30 @@ def test_was_besser_wurde_sagt_er_kurz_und_sonst_nichts():
 def test_sagt_der_nutzer_etwas_gilt_es_ab_der_naechsten_runde_und_nicht_erst_nach_minuten():
     w = Punkte()
     r, wz, _ = baue(w)
-    ab = w.uhr()
-    wz.w.zuruf_da = lambda: w.uhr() - ab > 12
+    ab = w.clock()
+    wz.tools.user.interjection_waits = lambda: w.clock() - ab > 12
     text = ueb(wz, LANGSAM.format(w=0.1).replace("while True:", "n = 0\nwhile True:\n    n = n + 2.5\n    punkte(n)"), gut="mehr zu treffen", hoechstens_s=60)
-    assert w.uhr() - ab < 17 and "Der Nutzer sagte währenddessen etwas" in text and len(r.uebt["versuche"]) == 1
+    assert w.clock() - ab < 17 and "Der Nutzer sagte währenddessen etwas" in text and len(r.practising["versuche"]) == 1
     from test_reflex_drehen import P
     w = Punkte()
     r, wz, _ = baue(w)
-    ab = w.uhr()
-    wz.w.zuruf_da = lambda: w.uhr() - ab > 30
+    ab = w.clock()
+    wz.tools.user.interjection_waits = lambda: w.clock() - ab > 30
     text = ueb(wz, P, gut="schneller zu treffen", hoechstens_s=10)
-    assert w.uhr() - ab < 40 and "Der Nutzer sagte etwas: Es steht dabei und gilt ab jetzt" in text
+    assert w.clock() - ab < 40 and "Der Nutzer sagte etwas: Es steht dabei und gilt ab jetzt" in text
 
 
 class Sprintet(Figur):
     """Die Leertaste tut nur etwas, während die Figur läuft: Sie springt ein Stück weiter."""
-    def taste(self, kombi):
-        if kombi == "space" and (d := ("d" in self.unten) - ("a" in self.unten)):
-            self.ort[0] = min(max(self.ort[0] + 180 * d, 40), 900)
+    def key(self, kombi):
+        if kombi == "space" and (d := ("d" in self.held_keys) - ("a" in self.held_keys)):
+            self.place[0] = min(max(self.place[0] + 180 * d, 40), 900)
 
 
 def test_eine_faehigkeit_die_nur_in_bewegung_wirkt_findet_er_auch():
     w = Sprintet()
-    w.ort = [450.0, 300.0]
+    w.place = [450.0, 300.0]
     r, wz, _ = baue(w)
-    r.erkundet = True
+    r.explores = True
     text = ueb(wz, LENKT, GANZ, gut="weiter zu kommen", hoechstens_s=3)
-    assert "space: während er a oder d hält, " in text and "zieht" in text.split("space: ")[1][:120] and not w.unten
+    assert "space: während er a oder d hält, " in text and "zieht" in text.split("space: ")[1][:120] and not w.held_keys

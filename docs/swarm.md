@@ -2,11 +2,11 @@
 
 [Back to the README](../README.md)
 
-Say "Swarm: ..." ("Schwarm: ..."), for example to compare prices in several shops. Browser helpers work in parallel in their own Chromium windows, not logged in anywhere. You get a short spoken summary.
+Say "Swarm: ..." ("Schwarm: ..."), for example "Swarm: compare the price of this monitor in four shops". Browser helpers work in parallel in their own Chromium windows, not logged in anywhere. You get a short spoken summary.
 
 Four work at the same time by default, up to eight if you set it (`max_helfer`, or "use eight helpers"). If free memory is not enough for that many, fewer start and it says so. If there are more parts than helpers, the next part starts as soon as a window is free.
 
-The swarm is experimental: over Gemini it is only tested against fakes.
+The swarm is experimental and [off at first](configuration.md#on-at-the-start-off-at-first): say "Swarm: ..." and Morph offers to turn it on. Over Gemini it is only tested against fakes.
 
 ## What the helpers think with
 

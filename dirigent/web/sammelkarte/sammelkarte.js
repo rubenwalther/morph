@@ -1,364 +1,2080 @@
-// Die Sammelkarte: Er sammelt alles und fragt einmal. Jede Datei ist ein kleines Blatt; beim Ja fliegen die Blätter zu ihm, beim Rückgängig kommen sie wieder.
-//   Herein   zeige(d)  nimmHeraus(ids, satz)  nimmHinein(ids)  gehoert(text)  los(ids)  fortschritt(ids)  fertig(d)  rueckgaengig(ids)  weg()  figur(x, y, r)
-//   Hinaus   SAMMELKARTE.melde = d => ...   { art: 'ja' | 'nein' | 'heraus' | 'hinein' | 'gruppe' | 'rueckgaengig' | 'flaechen', id, ... }
-//   Stellen  anteil: so viel vom Bildschirm darf sie in jede Richtung höchstens decken (.5)     schluck = anteil => ...: Ein Blatt ist bei ihm angekommen, für die Figur auf derselben Seite
-//   Bühne    flaechen()  klick(was)  maus(x, y)  rolle(x, y, dy)  taste(name): Das Fenster ist für die Maus durchlässig, darum sagt die Karte nur, wo ihre Knöpfe liegen
-// Sie zeigt nur an und handelt nie. Nichts gilt als geschehen, bevor der Kern es gemeldet hat: Die Blätter fliegen im Takt von fortschritt(), und was liegen bleibt, steht da.
-// Aus dem Entwurf. Für die echte Bühne dazu (bruecke.js): selbst = false (sie hört selbst auf keinen Klick und keine Taste; was gilt, sagt nur der Kern), sagen als { muster, bsp }, hinweis(text), und bei der Grösse steht nicht mehr «werden frei»: Im Papierkorb belegt es den Platz noch
-// Alles von aussen kommt nur als Text herein. Zeichen, die man nicht sähe, werden sichtbar (sichtbar()), weil sie den wahren Namen einer Datei verstecken können.
+// The collection card: gathers everything and asks once. Every file is a little sheet; after a yes
+// the sheets fly to the figure, on undo they come back.
+// In: show(d), exclude(ids, sentence), include(ids), heard(text), start(ids), progress(ids),
+// finish(d), undo(ids), hide(), moveFigure(x, y, r).
+// Out: SAMMELKARTE.onMessage = d => ..., with { art: 'ja' | 'nein' | 'heraus' | 'hinein' | 'gruppe'
+// | 'rueckgaengig' | 'flaechen', id, ... }.
+// Options: maxShare, how much of the screen it may cover in each direction; onSwallow(share),
+// called when a sheet has reached a figure on the same page; isStandalone = false on the stage,
+// where it listens to no click or key itself.
+// For the stage: clickAreas(), click(was), pointAt(x, y), scroll(x, y, dy), pressKey(name). The
+// window lets the mouse through, so the card only says where its buttons are.
+// It only displays and never acts. Nothing counts as done before the core has reported it: the
+// sheets fly in step with progress(), and what stays behind is listed.
+// Everything from outside is inserted as text. Characters one could not see are made visible,
+// because they can hide the real name of a file.
 (() => {
-'use strict';
-const SCHONFRIST_MS = 700, LUFT_MAX = 45, ZEILE = 36, LISTE = 182, LISTE_MIN = 110, FLACH_BIS = 5, KORN_AB = 150, BRUCH_AB = 600, SEITLICH = 14, RAND = 16, BREITE = 436;
+  'use strict';
+  const SETTLE_MS = 700,
+    MAX_IN_AIR = 45,
+    ROW_HEIGHT = 36,
+    LIST_HEIGHT = 182,
+    LIST_MIN_HEIGHT = 110,
+    FLAT_UP_TO = 5,
+    GRAINS_ABOVE = 150,
+    CLUSTERS_ABOVE = 600,
+    GAP = 14,
+    MARGIN = 16,
+    WIDTH = 436;
 
-// == Texte ==================================================================================================================
-// Paare sind Einzahl und Mehrzahl. {n} die Zahl, {r} der Rest
-const TEXTE = {
-  de: {
-    ding: { dateien: ['Datei', 'Dateien'], nachrichten: ['Nachricht', 'Nachrichten'], befehle: ['Befehl', 'Befehle'] },
-    frage: { papierkorb: ['Datei in den Papierkorb?', 'Dateien in den Papierkorb?'], verschieben: ['Datei verschieben?', 'Dateien verschieben?'], senden: ['Nachricht senden?', 'Nachrichten senden?'], ausfuehren: ['Befehl im Terminal ausführen?', 'Befehle im Terminal ausführen?'] },
-    laeuft: { papierkorb: ['wird weggeräumt', 'werden weggeräumt'], verschieben: ['wird verschoben', 'werden verschoben'], senden: ['wird gesendet', 'werden gesendet'], ausfuehren: ['wird ausgeführt', 'werden ausgeführt'], sonst: ['ist in Arbeit', 'sind in Arbeit'] },
-    da: { papierkorb: 'im Papierkorb', verschieben: 'verschoben', senden: 'gesendet', ausfuehren: 'ausgeführt', sonst: 'erledigt' },
-    nicht: { papierkorb: ['liess sich nicht löschen', 'liessen sich nicht löschen'], verschieben: ['liess sich nicht verschieben', 'liessen sich nicht verschieben'], senden: ['ging nicht hinaus', 'gingen nicht hinaus'], ausfuehren: ['lief nicht durch', 'liefen nicht durch'], sonst: ['ging nicht', 'gingen nicht'] },
-    mindestens: 'mindestens {g}', bleibt: ['{n} bleibt', '{n} bleiben'], bleibtwort: 'bleibt',
-    jaalle: 'Ja, alle {n}', jadiese: 'Ja, diese {n}', jaeine: { dateien: 'Ja, die eine', nachrichten: 'Ja, die eine', befehle: 'Ja, den einen' }, ja: 'Ja', nein: 'Nein', nichts: 'Nichts ausgewählt',
-    sagen: 'Taste halten und sagen: {a}, {b} oder {c}', zitat: '„{t}“', ausserpdf: 'Ja, ausser die PDFs', ausserdaspdf: 'Ja, ausser das PDF', aussergruppe: 'Ja, ausser {g}', aussernach: 'Ja, ausser die zweite', nurbis: 'Ja, aber nur die ersten drei', ausserdatei: 'Ja, ausser die zweite',
-    gleich: 'Geht gleich los. {k} hält an.', moment: 'Einen Moment', anhalten: 'Anhalten', haeltan: 'Wird angehalten',
-    heraus: 'Herausnehmen: {t}', hinein: 'Doch mitnehmen: {t}', liste: 'Einträge, Leertaste nimmt einen heraus oder wieder hinein', gruppe: 'Gruppe: {t}',
-    weiterdateien: ['noch {n} weiter unten', 'noch {n} weiter unten'], weiternachrichten: 'Weiter unten kommt noch Text', weiterbefehle: 'Weiter unten kommt noch mehr', weitergruppen: 'Weiter unten kommt noch mehr', hoch: 'Zurück nach oben',
-    korn: 'Ein Korn steht für bis zu {n} Dateien', verdeckt: ['{n} Name enthält Zeichen, die man sonst nicht sieht. Sie sind gelb umrandet.', '{n} Namen enthalten Zeichen, die man sonst nicht sieht. Sie sind gelb umrandet.'], verdecktsonst: 'Der Text enthält Zeichen, die man sonst nicht sieht. Sie sind gelb umrandet.', zeichen: 'unsichtbares Zeichen {c}',
-    ganz: '{n} {ding} {da}', teil: '{n} {da}, {r} {nicht}', abbruch: ['{n} {da}, {r} bleibt', '{n} {da}, {r} bleiben'], garnicht: '{r} {ding} {nicht}', garabbruch: 'Angehalten, nichts geschehen', undweitere: ['und {n} weitere', 'und {n} weitere'],
-    verworfen: 'Verworfen, alles bleibt', rueckgaengig: 'Rückgängig', zurueck: ['{ding} zurückgeholt', '{ding} zurückgeholt'], zurueckteil: '{n} zurückgeholt, {r} nicht',
-  },
-  en: {
-    ding: { dateien: ['file', 'files'], nachrichten: ['message', 'messages'], befehle: ['command', 'commands'] },
-    frage: { papierkorb: ['file to the Recycle Bin?', 'files to the Recycle Bin?'], verschieben: ['file to move?', 'files to move?'], senden: ['message to send?', 'messages to send?'], ausfuehren: ['command to run in the terminal?', 'commands to run in the terminal?'] },
-    laeuft: { papierkorb: ['is being cleared away', 'are being cleared away'], verschieben: ['is being moved', 'are being moved'], senden: ['is being sent', 'are being sent'], ausfuehren: ['is running', 'are running'], sonst: ['in progress', 'in progress'] },
-    da: { papierkorb: 'in the Recycle Bin', verschieben: 'moved', senden: 'sent', ausfuehren: 'run', sonst: 'done' },
-    nicht: { papierkorb: ['could not be deleted', 'could not be deleted'], verschieben: ['could not be moved', 'could not be moved'], senden: ['was not sent', 'were not sent'], ausfuehren: ['did not finish', 'did not finish'], sonst: ['did not work', 'did not work'] },
-    mindestens: 'at least {g}', bleibt: ['{n} stays', '{n} stay'], bleibtwort: 'stays',
-    jaalle: 'Yes, all {n}', jadiese: 'Yes, these {n}', jaeine: { dateien: 'Yes, just the one', nachrichten: 'Yes, just the one', befehle: 'Yes, just the one' }, ja: 'Yes', nein: 'No', nichts: 'Nothing selected',
-    sagen: 'Hold the key and say: {a}, {b} or {c}', zitat: '“{t}”', ausserpdf: 'Yes, except the PDFs', ausserdaspdf: 'Yes, except the PDF', aussergruppe: 'Yes, except {g}', aussernach: 'Yes, except the second', nurbis: 'Yes, but only the first three', ausserdatei: 'Yes, except the second',
-    gleich: 'About to start. {k} stops it.', moment: 'One moment', anhalten: 'Stop', haeltan: 'Stopping',
-    heraus: 'Leave out: {t}', hinein: 'Include again: {t}', liste: 'Entries, space leaves one out or includes it again', gruppe: 'Group: {t}',
-    weiterdateien: ['{n} more below', '{n} more below'], weiternachrichten: 'The text continues below', weiterbefehle: 'There is more below', weitergruppen: 'There is more below', hoch: 'Back to the top',
-    korn: 'One grain stands for up to {n} files', verdeckt: ['{n} name contains characters you would not normally see. They have a yellow outline.', '{n} names contain characters you would not normally see. They have a yellow outline.'], verdecktsonst: 'The text contains characters you would not normally see. They have a yellow outline.', zeichen: 'invisible character {c}',
-    ganz: '{n} {ding} {da}', teil: '{n} {da}, {r} {nicht}', abbruch: ['{n} {da}, {r} stays', '{n} {da}, {r} stay'], garnicht: '{r} {ding} {nicht}', garabbruch: 'Stopped, nothing was done', undweitere: ['and {n} more', 'and {n} more'],
-    verworfen: 'Dismissed, everything stays', rueckgaengig: 'Undo', zurueck: ['{ding} brought back', '{ding} brought back'], zurueckteil: '{n} brought back, {r} not',
-  },
-};
-const fuelle = (t, w = {}) => t.replace(/\{(\w+)\}/g, (_, k) => w[k] ?? '');
+  // Texts. Pairs are singular and plural. {n} is the number, {r} the rest.
+  const TEXTS = {
+    de: {
+      ding: {
+        dateien: ['Datei', 'Dateien'],
+        nachrichten: ['Nachricht', 'Nachrichten'],
+        befehle: ['Befehl', 'Befehle'],
+      },
+      frage: {
+        papierkorb: ['Datei in den Papierkorb?', 'Dateien in den Papierkorb?'],
+        verschieben: ['Datei verschieben?', 'Dateien verschieben?'],
+        senden: ['Nachricht senden?', 'Nachrichten senden?'],
+        ausfuehren: ['Befehl im Terminal ausführen?', 'Befehle im Terminal ausführen?'],
+      },
+      laeuft: {
+        papierkorb: ['wird weggeräumt', 'werden weggeräumt'],
+        verschieben: ['wird verschoben', 'werden verschoben'],
+        senden: ['wird gesendet', 'werden gesendet'],
+        ausfuehren: ['wird ausgeführt', 'werden ausgeführt'],
+        sonst: ['ist in Arbeit', 'sind in Arbeit'],
+      },
+      da: {
+        papierkorb: 'im Papierkorb',
+        verschieben: 'verschoben',
+        senden: 'gesendet',
+        ausfuehren: 'ausgeführt',
+        sonst: 'erledigt',
+      },
+      nicht: {
+        papierkorb: ['liess sich nicht löschen', 'liessen sich nicht löschen'],
+        verschieben: ['liess sich nicht verschieben', 'liessen sich nicht verschieben'],
+        senden: ['ging nicht hinaus', 'gingen nicht hinaus'],
+        ausfuehren: ['lief nicht durch', 'liefen nicht durch'],
+        sonst: ['ging nicht', 'gingen nicht'],
+      },
+      mindestens: 'mindestens {g}',
+      bleibt: ['{n} bleibt', '{n} bleiben'],
+      bleibtwort: 'bleibt',
+      jaalle: 'Ja, alle {n}',
+      jadiese: 'Ja, diese {n}',
+      jaeine: { dateien: 'Ja, die eine', nachrichten: 'Ja, die eine', befehle: 'Ja, den einen' },
+      ja: 'Ja',
+      nein: 'Nein',
+      nichts: 'Nichts ausgewählt',
+      sagen: 'Taste halten und sagen: {a}, {b} oder {c}',
+      zitat: '„{t}“',
+      ausserpdf: 'Ja, ausser die PDFs',
+      ausserdaspdf: 'Ja, ausser das PDF',
+      aussergruppe: 'Ja, ausser {g}',
+      aussernach: 'Ja, ausser die zweite',
+      nurbis: 'Ja, aber nur die ersten drei',
+      ausserdatei: 'Ja, ausser die zweite',
+      gleich: 'Geht gleich los. {k} hält an.',
+      moment: 'Einen Moment',
+      anhalten: 'Anhalten',
+      haeltan: 'Wird angehalten',
+      heraus: 'Herausnehmen: {t}',
+      hinein: 'Doch mitnehmen: {t}',
+      liste: 'Einträge, Leertaste nimmt einen heraus oder wieder hinein',
+      gruppe: 'Gruppe: {t}',
+      weiterdateien: ['noch {n} weiter unten', 'noch {n} weiter unten'],
+      weiternachrichten: 'Weiter unten kommt noch Text',
+      weiterbefehle: 'Weiter unten kommt noch mehr',
+      weitergruppen: 'Weiter unten kommt noch mehr',
+      hoch: 'Zurück nach oben',
+      korn: 'Ein Korn steht für bis zu {n} Dateien',
+      verdeckt: [
+        '{n} Name enthält Zeichen, die man sonst nicht sieht. Sie sind gelb umrandet.',
+        '{n} Namen enthalten Zeichen, die man sonst nicht sieht. Sie sind gelb umrandet.',
+      ],
+      verdecktsonst: 'Der Text enthält Zeichen, die man sonst nicht sieht. Sie sind gelb umrandet.',
+      zeichen: 'unsichtbares Zeichen {c}',
+      ganz: '{n} {ding} {da}',
+      teil: '{n} {da}, {r} {nicht}',
+      abbruch: ['{n} {da}, {r} bleibt', '{n} {da}, {r} bleiben'],
+      garnicht: '{r} {ding} {nicht}',
+      garabbruch: 'Angehalten, nichts geschehen',
+      undweitere: ['und {n} weitere', 'und {n} weitere'],
+      verworfen: 'Verworfen, alles bleibt',
+      rueckgaengig: 'Rückgängig',
+      zurueck: ['{ding} zurückgeholt', '{ding} zurückgeholt'],
+      zurueckteil: '{n} zurückgeholt, {r} nicht',
+    },
+    en: {
+      ding: {
+        dateien: ['file', 'files'],
+        nachrichten: ['message', 'messages'],
+        befehle: ['command', 'commands'],
+      },
+      frage: {
+        papierkorb: ['file to the Recycle Bin?', 'files to the Recycle Bin?'],
+        verschieben: ['file to move?', 'files to move?'],
+        senden: ['message to send?', 'messages to send?'],
+        ausfuehren: ['command to run in the terminal?', 'commands to run in the terminal?'],
+      },
+      laeuft: {
+        papierkorb: ['is being cleared away', 'are being cleared away'],
+        verschieben: ['is being moved', 'are being moved'],
+        senden: ['is being sent', 'are being sent'],
+        ausfuehren: ['is running', 'are running'],
+        sonst: ['in progress', 'in progress'],
+      },
+      da: {
+        papierkorb: 'in the Recycle Bin',
+        verschieben: 'moved',
+        senden: 'sent',
+        ausfuehren: 'run',
+        sonst: 'done',
+      },
+      nicht: {
+        papierkorb: ['could not be deleted', 'could not be deleted'],
+        verschieben: ['could not be moved', 'could not be moved'],
+        senden: ['was not sent', 'were not sent'],
+        ausfuehren: ['did not finish', 'did not finish'],
+        sonst: ['did not work', 'did not work'],
+      },
+      mindestens: 'at least {g}',
+      bleibt: ['{n} stays', '{n} stay'],
+      bleibtwort: 'stays',
+      jaalle: 'Yes, all {n}',
+      jadiese: 'Yes, these {n}',
+      jaeine: {
+        dateien: 'Yes, just the one',
+        nachrichten: 'Yes, just the one',
+        befehle: 'Yes, just the one',
+      },
+      ja: 'Yes',
+      nein: 'No',
+      nichts: 'Nothing selected',
+      sagen: 'Hold the key and say: {a}, {b} or {c}',
+      zitat: '“{t}”',
+      ausserpdf: 'Yes, except the PDFs',
+      ausserdaspdf: 'Yes, except the PDF',
+      aussergruppe: 'Yes, except {g}',
+      aussernach: 'Yes, except the second',
+      nurbis: 'Yes, but only the first three',
+      ausserdatei: 'Yes, except the second',
+      gleich: 'About to start. {k} stops it.',
+      moment: 'One moment',
+      anhalten: 'Stop',
+      haeltan: 'Stopping',
+      heraus: 'Leave out: {t}',
+      hinein: 'Include again: {t}',
+      liste: 'Entries, space leaves one out or includes it again',
+      gruppe: 'Group: {t}',
+      weiterdateien: ['{n} more below', '{n} more below'],
+      weiternachrichten: 'The text continues below',
+      weiterbefehle: 'There is more below',
+      weitergruppen: 'There is more below',
+      hoch: 'Back to the top',
+      korn: 'One grain stands for up to {n} files',
+      verdeckt: [
+        '{n} name contains characters you would not normally see. They have a yellow outline.',
+        '{n} names contain characters you would not normally see. They have a yellow outline.',
+      ],
+      verdecktsonst:
+        'The text contains characters you would not normally see. They have a yellow outline.',
+      zeichen: 'invisible character {c}',
+      ganz: '{n} {ding} {da}',
+      teil: '{n} {da}, {r} {nicht}',
+      abbruch: ['{n} {da}, {r} stays', '{n} {da}, {r} stay'],
+      garnicht: '{r} {ding} {nicht}',
+      garabbruch: 'Stopped, nothing was done',
+      undweitere: ['and {n} more', 'and {n} more'],
+      verworfen: 'Dismissed, everything stays',
+      rueckgaengig: 'Undo',
+      zurueck: ['{ding} brought back', '{ding} brought back'],
+      zurueckteil: '{n} brought back, {r} not',
+    },
+  };
+  const fill = (text, values = {}) => text.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? '');
 
-// == Zeichnungen: eigene, ohne Daten von aussen. Nur darum darf hier Markup stehen ==========================================
-const ZEICHEN = {
-  zu: '<path d="m5.4 5.4 9.2 9.2M14.6 5.4l-9.2 9.2"/>', ok: '<circle cx="10" cy="10" r="7.6"/><path d="m6.7 10.3 2.3 2.3 4.4-4.9"/>', fehl: '<circle cx="10" cy="10" r="7.6"/><path d="M10 6v4.6M10 13.7h.01"/>', halt: '<circle cx="10" cy="10" r="7.6"/><path d="M7 10h6"/>',
-  mik: '<rect x="7.2" y="2.5" width="5.6" height="9.5" rx="2.8"/><path d="M4.2 9.6a5.8 5.8 0 0 0 11.6 0M10 15.4v2.3"/>', runter: '<path d="m4.8 7.6 5.2 5.2 5.2-5.2"/>', zurueck: '<path d="M4.4 8.2h7.2a4.2 4.2 0 0 1 0 8.4H7.4M7.6 4.8 4.2 8.2l3.4 3.4"/>',
-};
-const BLATT = {  // Breite, Höhe, Zeichnung
-  bild: [28, 21, '<rect class="sk-bl" x=".5" y=".5" width="27" height="20" rx="3"/><path class="sk-st" d="m4.5 16 6-6.5 4.5 4.5 3-2.8 5.5 4.8"/><circle class="sk-st" cx="20.5" cy="6.5" r="1.8"/>'],
-  paket: [22, 22, '<rect class="sk-bl" x=".5" y=".5" width="21" height="21" rx="4"/><path class="sk-st" d="M11 5.5V13M7.8 10.2 11 13.3l3.2-3.1M6.5 16.5h9"/>'],
-  pdf: [20, 25, '<path class="sk-bl" d="M3.5.5h9l7 7v14a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3v-18a3 3 0 0 1 3-3z"/><path class="sk-st" d="M12.5.8v6.7h6.7M5 13h10M5 16.5h10M5 20h6"/>'],
-  zip: [20, 25, '<rect class="sk-bl" x=".5" y=".5" width="19" height="24" rx="3"/><path class="sk-st" d="M10 3v2M10 7.5v2M10 12v2M8 17h4v3.5H8z"/>'],
-  text: [20, 25, '<rect class="sk-bl" x=".5" y=".5" width="19" height="24" rx="3"/><path class="sk-st" d="M5 6.5h10M5 10.5h7M5 14.5h10M5 18.5h5"/>'],
-  ordner: [27, 21, '<path class="sk-bl" d="M3.5.5h6.2l2.6 3h11.2a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3h-20a3 3 0 0 1-3-3v-14a3 3 0 0 1 3-3z"/><path class="sk-st" d="M.8 7.6h25.4"/>'],
-  sonst: [20, 25, '<path class="sk-bl" d="M3.5.5h9l7 7v14a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3v-18a3 3 0 0 1 3-3z"/><path class="sk-st" d="M12.5.8v6.7h6.7"/>'],
-};
-const vorlage = markup => { const t = document.createElement('template'); t.innerHTML = markup; return t.content.firstChild; }, vorrat = new Map();
-const hole = (k, markup) => { if (!vorrat.has(k)) vorrat.set(k, vorlage(markup())); return vorrat.get(k).cloneNode(true); };
-const symbol = (n, klasse = '') => { const e = hole('i' + n, () => `<svg class="sk-i" viewBox="0 0 20 20" aria-hidden="true">${ZEICHEN[n]}</svg>`); if (klasse) e.classList.add(klasse); return e; };
-const blatt = (art, s = 1) => hole(art + s, () => { const [b, h, m] = BLATT[art]; return `<svg class="sk-d" width="${(b * s).toFixed(1)}" height="${(h * s).toFixed(1)}" viewBox="0 0 ${b} ${h}" aria-hidden="true">${m}</svg>`; });
-const el = (name, klasse = '', ...kinder) => { const e = document.createElement(name); if (klasse) e.className = klasse; if (name === 'button') { e.type = 'button'; } e.append(...kinder); return e; };
+  // Drawings of our own, without data from outside: the only reason markup is allowed here.
+  const ICONS = {
+    zu: '<path d="m5.4 5.4 9.2 9.2M14.6 5.4l-9.2 9.2"/>',
+    ok: '<circle cx="10" cy="10" r="7.6"/><path d="m6.7 10.3 2.3 2.3 4.4-4.9"/>',
+    fehl: '<circle cx="10" cy="10" r="7.6"/><path d="M10 6v4.6M10 13.7h.01"/>',
+    halt: '<circle cx="10" cy="10" r="7.6"/><path d="M7 10h6"/>',
+    mik: '<rect x="7.2" y="2.5" width="5.6" height="9.5" rx="2.8"/><path d="M4.2 9.6a5.8 5.8 0 0 0 11.6 0M10 15.4v2.3"/>',
+    runter: '<path d="m4.8 7.6 5.2 5.2 5.2-5.2"/>',
+    zurueck: '<path d="M4.4 8.2h7.2a4.2 4.2 0 0 1 0 8.4H7.4M7.6 4.8 4.2 8.2l3.4 3.4"/>',
+  };
+  const SHEETS = {
+    // width, height, drawing
+    bild: [
+      28,
+      21,
+      '<rect class="sk-bl" x=".5" y=".5" width="27" height="20" rx="3"/><path class="sk-st" d="m4.5 16 6-6.5 4.5 4.5 3-2.8 5.5 4.8"/><circle class="sk-st" cx="20.5" cy="6.5" r="1.8"/>',
+    ],
+    paket: [
+      22,
+      22,
+      '<rect class="sk-bl" x=".5" y=".5" width="21" height="21" rx="4"/><path class="sk-st" d="M11 5.5V13M7.8 10.2 11 13.3l3.2-3.1M6.5 16.5h9"/>',
+    ],
+    pdf: [
+      20,
+      25,
+      '<path class="sk-bl" d="M3.5.5h9l7 7v14a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3v-18a3 3 0 0 1 3-3z"/><path class="sk-st" d="M12.5.8v6.7h6.7M5 13h10M5 16.5h10M5 20h6"/>',
+    ],
+    zip: [
+      20,
+      25,
+      '<rect class="sk-bl" x=".5" y=".5" width="19" height="24" rx="3"/><path class="sk-st" d="M10 3v2M10 7.5v2M10 12v2M8 17h4v3.5H8z"/>',
+    ],
+    text: [
+      20,
+      25,
+      '<rect class="sk-bl" x=".5" y=".5" width="19" height="24" rx="3"/><path class="sk-st" d="M5 6.5h10M5 10.5h7M5 14.5h10M5 18.5h5"/>',
+    ],
+    ordner: [
+      27,
+      21,
+      '<path class="sk-bl" d="M3.5.5h6.2l2.6 3h11.2a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3h-20a3 3 0 0 1-3-3v-14a3 3 0 0 1 3-3z"/><path class="sk-st" d="M.8 7.6h25.4"/>',
+    ],
+    sonst: [
+      20,
+      25,
+      '<path class="sk-bl" d="M3.5.5h9l7 7v14a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3v-18a3 3 0 0 1 3-3z"/><path class="sk-st" d="M12.5.8v6.7h6.7"/>',
+    ],
+  };
+  const fromMarkup = markup => {
+      const template = document.createElement('template');
+      template.innerHTML = markup;
+      return template.content.firstChild;
+    },
+    templates = new Map();
+  const cloneOf = (key, markup) => {
+    if (!templates.has(key)) templates.set(key, fromMarkup(markup()));
+    return templates.get(key).cloneNode(true);
+  };
+  const icon = (name, className = '') => {
+    const svg = cloneOf(
+      'i' + name,
+      () => `<svg class="sk-i" viewBox="0 0 20 20" aria-hidden="true">${ICONS[name]}</svg>`,
+    );
+    if (className) svg.classList.add(className);
+    return svg;
+  };
+  const sheetIcon = (kind, scale = 1) =>
+    cloneOf(kind + scale, () => {
+      const [width, height, markup] = SHEETS[kind];
+      return `<svg class="sk-d" width="${(width * scale).toFixed(1)}" height="${(height * scale).toFixed(1)}" viewBox="0 0 ${width} ${height}" aria-hidden="true">${markup}</svg>`;
+    });
+  const el = (name, className = '', ...children) => {
+    const element = document.createElement(name);
+    if (className) element.className = className;
+    if (name === 'button') {
+      element.type = 'button';
+    }
+    element.append(...children);
+    return element;
+  };
 
-// == Text, der nichts verstecken kann =======================================================================================
-// Unsichtbares und Richtungswechsel bekommen einen Rahmen mit ihrer Nummer. Ein Verbinder zwischen zwei Emojis gehört zum Bild und bleibt
-const VERDECKT = /[\u0000-\u0008\u000B-\u001F\u007F-\u00A0\u00AD\u034F\u061C\u115F\u1160\u1680\u17B4\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u2800\u3000\u3164\uFEFF\uFFA0\uFFF0-\uFFFB]|[\u{E0000}-\u{E0FFF}]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu;
-const BILDCHEN = /\p{Extended_Pictographic}/u, nummer = c => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
-function teile(text, zeilen) {  // [Text | { c: 'U+202E' }]
-  const s = String(text ?? '').replace(/\r\n?/g, '\n'), aus = []; let ab = 0; const nimm = (i, laenge, c) => { if (i > ab) aus.push(s.slice(ab, i)); aus.push({ c }); ab = i + laenge; };
-  VERDECKT.lastIndex = 0; for (let m; (m = VERDECKT.exec(s));) { if (m[0] === '\u200D' && BILDCHEN.test(s.slice(Math.max(0, m.index - 3), m.index)) && BILDCHEN.test(s.slice(m.index + 1, m.index + 3))) continue; if (m[0] === '\u00A0' && zeilen) continue; nimm(m.index, m[0].length, nummer(m[0])); }
-  if (ab < s.length) aus.push(s.slice(ab)); if (zeilen) return aus;
-  return aus.flatMap(q => typeof q !== 'string' ? [q] : q.split(/([\n\t]| {3,})/).filter(Boolean).map(x => x === '\n' ? { c: 'U+000A' } : x === '\t' ? { c: 'U+0009' } : /^ {3,}$/.test(x) ? { c: `${x.length}× U+0020` } : x));  // im Namen auch Umbrüche und lange Lücken: "rechnung.pdf            .exe"
-}
-const setzeText = (e, stuecke) => { e.replaceChildren(...stuecke.map(q => { if (typeof q === 'string') return q; const z = el('span', 'sk-verdeckt', q.c); z.setAttribute('role', 'img'); z.setAttribute('aria-label', fuelle(t.zeichen, { c: q.c })); return z; })); return e; };
-const lesbar = text => teile(text).map(q => typeof q === 'string' ? q : `[${q.c}]`).join('');
-const trenner = 'Segmenter' in Intl ? new Intl.Segmenter() : null, buchstaben = s => trenner ? Array.from(trenner.segment(s), q => q.segment) : Array.from(s);
-function nameElement(text) {  // Zu lange Namen kürzt er in der Mitte: Das Ende mit der Endung ist immer zu sehen
-  const e = el('span', 'sk-name'), q = teile(text); if (q.length === 1 && typeof q[0] === 'string') { const b = buchstaben(q[0]), n = b.length > 20 ? 14 : 0; if (n) { e.append(el('span', 'sk-vorn', b.slice(0, -n).join('')), el('span', 'sk-hinten', b.slice(-n).join(''))); return e; } }
-  const v = el('span', 'sk-vorn'), h = el('span', 'sk-hinten'), letzte = q.at(-1); if (q.length > 1 && typeof letzte === 'string') { const b = buchstaben(letzte); setzeText(v, [...q.slice(0, -1), b.slice(0, -14).join('')].filter(Boolean)); h.textContent = b.slice(-14).join(''); e.append(v, h); } else e.append(setzeText(v, q)); return e;
-}
-const kurz = (text, n = 34) => { const b = buchstaben(lesbar(text)); return b.length > n ? b.slice(0, n - 15).join('') + '…' + b.slice(-14).join('') : b.join(''); };
-
-// == Zustand ================================================================================================================
-// zu, fragt, gehoert (gleich geht es los), beauftragt (Ja gemeldet, der Kern hat noch nichts gesagt), laeuft, fertig, zurueck
-let t = TEXTE.de, sprache = 'de', k = null, zustand = 'zu', lauf = 0, ruhigAb = 0, fig = null, seite = 'links', ortFest = null, tasten = false, vorher = null, flaechenAlt = '', druff = null;
-let platz, karte, zahlE, titelE, kleinE, mitte, fuss, pille, luft, mitteMehr, warnE;
-const ruhigeBewegung = matchMedia('(prefers-reduced-motion: reduce)'), ruhig = () => ruhigeBewegung.matches || document.hidden, warte = ms => new Promise(r => setTimeout(r, ms)), klemme = (x, a, b) => Math.min(Math.max(x, a), b);
-const API = { melde: null, schluck: null, anteil: .5, selbst: true }, melde = d => { try { API.melde?.(d); } catch (e) { console.error(e); } };
-const zahlText = n => n.toLocaleString(sprache === 'en' ? 'en-US' : 'de-CH'), mz = (paar, n) => paar[n === 1 ? 0 : 1], massstab = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s')) || 1;
-const groesse = b => { for (const [e, w] of [['GB', 2 ** 30], ['MB', 2 ** 20], ['KB', 1024]]) if (b >= w * .9995) { const x = b / w; return (e === 'GB' || x < 9.95 && e === 'MB' ? x.toFixed(1) : zahlText(Math.round(x))) + ' ' + e; } return zahlText(b) + ' Byte' + (sprache === 'en' && b !== 1 ? 's' : ''); };  // wie im Explorer: 1024
-const summe = L => { let b = 0, offen = false; for (const d of L) if (Number.isFinite(d.groesse)) b += d.groesse; else offen = true; return !b && offen ? '' : offen ? fuelle(t.mindestens, { g: groesse(b) }) : groesse(b); };
-const drin = () => k.alle.filter(d => !d.raus), wort = (tab, n) => mz(t[tab][k.aktion] || t[tab].sonst, n), daWort = () => t.da[k.aktion] || t.da.sonst;
-
-function baue() {
-  if (platz) return; const l = el('div', 'sk-luft'); l.setAttribute('aria-hidden', 'true'); luft = l;
-  platz = el('div', 'sk-platz sk-sofort'); karte = el('div', 'sk-karte'); karte.setAttribute('role', 'dialog'); karte.tabIndex = -1; pille = el('div', 'sk-pille'); pille.setAttribute('role', 'status'); platz.append(karte); const p2 = el('div', 'sk-platz sk-sofort'); p2.append(pille); document.body.append(platz, p2, luft);
-  if (API.selbst) {
-  karte.addEventListener('click', e => { const z = e.target.closest('[data-was]'); if (z) klick(z.dataset.was); }); pille.addEventListener('click', e => { const z = e.target.closest('[data-was]'); if (z) klick(z.dataset.was); });
-  document.addEventListener('keydown', e => { if (!e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey && druck(e.key, e.shiftKey, e.repeat)) e.preventDefault(); });
-  for (const z of ['pointerdown', 'pointermove']) document.addEventListener(z, () => { if (tasten) { tasten = false; karte.classList.remove('sk-tasten'); pille.classList.remove('sk-tasten'); } }, { passive: true });
+  // Text that cannot hide anything: invisible characters and changes of direction get a frame with
+  // their number. A joiner between two emojis belongs to the picture and stays.
+  const HIDDEN_CHARS =
+    /[\u0000-\u0008\u000B-\u001F\u007F-\u00A0\u00AD\u034F\u061C\u115F\u1160\u1680\u17B4\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u2800\u3000\u3164\uFEFF\uFFA0\uFFF0-\uFFFB]|[\u{E0000}-\u{E0FFF}]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu;
+  const PICTOGRAPH = /\p{Extended_Pictographic}/u,
+    codePoint = char => 'U+' + char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+  function partsOf(text, allowsLines) {
+    // Returns [text | { c: 'U+202E' }].
+    const source = String(text ?? '').replace(/\r\n?/g, '\n'),
+      parts = [];
+    let from = 0;
+    const take = (index, length, code) => {
+      if (index > from) parts.push(source.slice(from, index));
+      parts.push({ c: code });
+      from = index + length;
+    };
+    HIDDEN_CHARS.lastIndex = 0;
+    for (let match; (match = HIDDEN_CHARS.exec(source)); ) {
+      if (
+        match[0] === '\u200D' &&
+        PICTOGRAPH.test(source.slice(Math.max(0, match.index - 3), match.index)) &&
+        PICTOGRAPH.test(source.slice(match.index + 1, match.index + 3))
+      )
+        continue;
+      if (match[0] === '\u00A0' && allowsLines) continue;
+      take(match.index, match[0].length, codePoint(match[0]));
+    }
+    if (from < source.length) parts.push(source.slice(from));
+    if (allowsLines) return parts;
+    // In names, line breaks and long gaps count as well: "invoice.pdf            .exe".
+    return parts.flatMap(part =>
+      typeof part !== 'string'
+        ? [part]
+        : part
+            .split(/([\n\t]| {3,})/)
+            .filter(Boolean)
+            .map(piece =>
+              piece === '\n'
+                ? { c: 'U+000A' }
+                : piece === '\t'
+                  ? { c: 'U+0009' }
+                  : /^ {3,}$/.test(piece)
+                    ? { c: `${piece.length}× U+0020` }
+                    : piece,
+            ),
+    );
   }
-  addEventListener('resize', () => { if (zustand === 'zu') return; ortFest = null; if (zustand === 'fertig') legePille(); else { passe(); lege(); } });
-}
-
-// == Zeigen =================================================================================================================
-function zeige(d) {
-  const art = d.art in TEXTE.de.ding ? d.art : 'dateien', roh = d.gruppen || [{ id: 'alle', name: null, eintraege: d.eintraege || [] }], alle = [], nach = new Map();
-  const gruppen = roh.map(g => ({ id: g.id, name: g.name, name1: g.name1, L: g.eintraege.map(e => { if (nach.has(e.id)) throw new TypeError(`Sammelkarte: Die id ${e.id} kommt zweimal vor`); const q = { ...e, i: alle.length, art: Object.hasOwn(BLATT, e.art) ? e.art : 'sonst', raus: false, rausSicht: false, erledigt: false, wegSicht: false }; nach.set(e.id, q); alle.push(q); return q; }) })).filter(g => g.L.length);
-  if (!alle.length) throw new TypeError('Sammelkarte: Es gibt nichts zu fragen');  // eine leere Frage wäre ein Ja zu nichts
-  baue(); raeume(); lauf++; zustand = 'fragt'; sprache = d.sprache === 'en' ? 'en' : 'de'; t = TEXTE[sprache];
-  k = { id: d.id, art, aktion: d.aktion || { nachrichten: 'senden', befehle: 'ausfuehren' }[art] || 'papierkorb', titel: d.titel, unter: d.unter, tasten: { ja: '', nein: 'Esc', ...d.tasten }, sagen: d.sagen, alle, nach, gruppen, mitGruppen: art === 'dateien' && alle.length > FLACH_BIS, auf: null, aktiv: 0, blaetter: [], text: '', gleich: false, schlange: [], spitze: 0, inLuft: 0, pumpt: false, schluss: null, danach: null, raeumt: 0, angehalten: false, gezeigt: alle.length, orte: new Map() };
-  k.verdeckt = alle.filter(d2 => { const text = art === 'befehle' ? d2.befehl : art === 'nachrichten' ? [d2.name, d2.text].join('\n') : d2.name; return teile(text, art !== 'dateien').some(q => typeof q !== 'string'); }).length;
-  zahlE = el('div', 'sk-zahl'); titelE = el('b'); titelE.id = 'sk-titel'; kleinE = el('small'); karte.setAttribute('aria-labelledby', 'sk-titel'); karte.lang = sprache === 'en' ? 'en' : 'de-CH'; pille.lang = karte.lang;
-  mitte = el('div', 'sk-mitte'); mitteMehr = mehrKnopf('mitte'); warnE = el('div', 'sk-warn', symbol('fehl'), el('span', '', art === 'dateien' ? fuelle(mz(t.verdeckt, k.verdeckt), { n: zahlText(k.verdeckt) }) : t.verdecktsonst)); if (k.verdeckt) mitte.append(warnE); fuss = el('div', 'sk-fuss');
-  if (k.mitGruppen) mitte.append(...gruppen.map(gruppe)); else { const f = el('div', 'sk-flach'); f.append(...alle.map(art === 'dateien' ? (q => zeile(q)) : art === 'nachrichten' ? nachricht : befehl)); mitte.append(f); } if (k.mitGruppen) { k.legende = el('p', 'sk-legende'); mitte.append(k.legende); }
-  mitte.addEventListener('scroll', () => { mehrStand(); flaechenBald(); }, { passive: true });
-  karte.className = 'sk-karte'; karte.dataset.art = art; karte.replaceChildren(el('div', 'sk-kopf', zahlE, el('div', '', titelE, kleinE)), mitte, mitteMehr, fuss); pille.classList.remove('sk-da');
-  zahlE.textContent = zahlText(alle.length); setzeZustand('fragt'); stand(); ortFest = null; if (k.mitGruppen) { karte.classList.add('sk-misst'); const b = Math.max(...gruppen.map(g => g.b.offsetWidth)); karte.classList.remove('sk-misst'); mitte.style.setProperty('--sk-spalte', klemme(b + 1, 158, 188) + 'px'); } passe(); platz.classList.add('sk-sofort'); lege(); karte.offsetWidth; karte.classList.add('sk-da'); schone();
-  if (API.selbst && document.hasFocus()) { vorher = document.activeElement; karte.focus({ preventScroll: true }); }  // sonst nähme sie einem anderen Fenster die Tasten weg
-}
-function gruppe(g, nr) {
-  const b = el('b'), s = el('small'), f = el('span', 'sk-feld'), kopf = el('button', 'sk-g', el('span', '', b, s), f, symbol('runter')); f.setAttribute('aria-hidden', 'true'); kopf.dataset.was = 'gruppe:' + g.id; kopf.setAttribute('aria-expanded', 'false'); Object.assign(g, { kopf, b, s, f, nr }); g.e = el('div', 'sk-gruppe', kopf); return g.e;
-}
-const xKnopf = d => { const x = el('button', 'sk-x'); x.dataset.was = 'zeile:' + d.id; x.tabIndex = k.art === 'dateien' && k.mitGruppen ? -1 : 0; return x; };
-function zeile(d) { const sym = blatt(d.art, .8), z = el('div', 'sk-z', el('span', 'sk-sym', sym), nameElement(d.name), el('em')); z.dataset.was = 'zeile:' + d.id; z.title = lesbar(d.name); z.append(xKnopf(d)); if (!k.mitGruppen) d.zeile = z; d.eigen = { e: sym, L: [d] }; if (!k.mitGruppen) k.blaetter.push(d.eigen); faerbeZeile(z, d); return z; }
-function nachricht(d) { const kopf = el('div', '', setzeText(el('b'), teile(d.name)), el('small', '', lesbar(d.kanal || '')), el('small', 'sk-bleibt-wort'), xKnopf(d)); d.zeile = el('div', 'sk-n', kopf, setzeText(el('p'), teile(d.text, true))); faerbeZeile(d.zeile, d); return d.zeile; }
-function befehl(d) { const zeichen = teile(d.befehl, true).flatMap(q => typeof q === 'string' ? q.split(/(\n)/).filter(Boolean).map(x => x === '\n' ? { c: '↵' } : x) : [q]), c = el('code'); setzeText(c, zeichen); for (const u of c.querySelectorAll('.sk-verdeckt')) if (u.textContent === '↵') u.after('\n'); d.zeile = el('div', 'sk-c', el('i', '', String(d.i + 1)), c, el('span', 'sk-bleibt-wort'), el('small', '', lesbar(d.erklaerung || '')), xKnopf(d)); faerbeZeile(d.zeile, d); return d.zeile; }
-function faerbeZeile(z, d) {
-  z.classList.toggle('sk-bleibt', d.rausSicht); const wo = z.querySelector('em'), x = z.querySelector('.sk-x'), w = z.querySelector('.sk-bleibt-wort'); if (wo) wo.textContent = d.rausSicht ? t.bleibtwort : Number.isFinite(d.groesse) ? groesse(d.groesse) : ''; if (w) w.textContent = d.rausSicht ? t.bleibtwort : '';
-  if (x) { x.replaceChildren(symbol(d.rausSicht ? 'zurueck' : 'zu')); x.setAttribute('aria-label', fuelle(d.rausSicht ? t.hinein : t.heraus, { t: lesbar(d.name ?? d.befehl) })); x.hidden = !['fragt', 'gehoert'].includes(zustand); }
-  if (k?.mitGruppen) z.setAttribute('aria-selected', String(!d.rausSicht)); if (d.eigen && z.contains(d.eigen.e)) faerbeBlatt(d.eigen);
-}
-function faerbeBlatt(q) { let r = 0, w = 0; for (const d of q.L) { if (d.rausSicht) r++; else if (d.wegSicht) w++; } const n = q.L.length; q.e.classList.toggle('sk-raus', r === n); q.e.classList.toggle('sk-teils', r > 0 && r < n); q.e.classList.toggle('sk-fort', w > 0 && r + w === n); }
-
-// Kopf, Gruppen und Knopf sagen immer dasselbe: was mitgeht und was bleibt
-function stand(zahlAuch = false) {
-  const L = k.alle.filter(d => !d.rausSicht), n = L.length, b = k.alle.length - n, fragt = ['fragt', 'gehoert', 'beauftragt'].includes(zustand); if (zahlAuch) zaehle(n);
-  if (fragt) {
-    titelE.textContent = k.titel || (t.frage[k.aktion] ? mz(t.frage[k.aktion], n) : mz(t.ding[k.art], n) + '?'); const g = k.art === 'dateien' ? summe(L) : '', bleibt = b ? fuelle(mz(t.bleibt, b), { n: zahlText(b) }) : '';
-    kleinE.textContent = [k.unter && !b ? lesbar(k.unter) : '', g && n ? g : '', bleibt].filter(Boolean).join(', ');
+  const setParts = (element, parts) => {
+    element.replaceChildren(
+      ...parts.map(part => {
+        if (typeof part === 'string') return part;
+        const mark = el('span', 'sk-verdeckt', part.c);
+        mark.setAttribute('role', 'img');
+        mark.setAttribute('aria-label', fill(texts.zeichen, { c: part.c }));
+        return mark;
+      }),
+    );
+    return element;
+  };
+  const readable = text =>
+    partsOf(text)
+      .map(part => (typeof part === 'string' ? part : `[${part.c}]`))
+      .join('');
+  const segmenter = 'Segmenter' in Intl ? new Intl.Segmenter() : null,
+    graphemes = text =>
+      segmenter ? Array.from(segmenter.segment(text), part => part.segment) : Array.from(text);
+  function nameElement(text) {
+    // Names that are too long are shortened in the middle, so the ending with its extension stays
+    // visible.
+    const element = el('span', 'sk-name'),
+      parts = partsOf(text);
+    if (parts.length === 1 && typeof parts[0] === 'string') {
+      const chars = graphemes(parts[0]),
+        tail = chars.length > 20 ? 14 : 0;
+      if (tail) {
+        element.append(
+          el('span', 'sk-vorn', chars.slice(0, -tail).join('')),
+          el('span', 'sk-hinten', chars.slice(-tail).join('')),
+        );
+        return element;
+      }
+    }
+    const front = el('span', 'sk-vorn'),
+      back = el('span', 'sk-hinten'),
+      last = parts.at(-1);
+    if (parts.length > 1 && typeof last === 'string') {
+      const chars = graphemes(last);
+      setParts(front, [...parts.slice(0, -1), chars.slice(0, -14).join('')].filter(Boolean));
+      back.textContent = chars.slice(-14).join('');
+      element.append(front, back);
+    } else element.append(setParts(front, parts));
+    return element;
   }
-  if (k.mitGruppen) for (const g of k.gruppen) { const da = g.L.filter(d => !d.rausSicht), r = g.L.length - da.length; g.b.textContent = `${zahlText(da.length)} ${lesbar(g.name == null ? mz(t.ding.dateien, da.length) : da.length === 1 && g.name1 || g.name)}`; g.s.textContent = [da.length ? summe(da) : '', r ? fuelle(mz(t.bleibt, r), { n: zahlText(r) }) : ''].filter(Boolean).join(', '); }
-  const ja = fuss.querySelector('.sk-ja>span'); if (ja) { const ganz = k.alle.length; ja.textContent = !n ? t.nichts : ganz === 1 ? t.ja : !b ? fuelle(t.jaalle, { n: zahlText(n) }) : n === 1 ? t.jaeine[k.art] : fuelle(t.jadiese, { n: zahlText(n) }); ja.parentNode.setAttribute('aria-disabled', String(!n)); ja.parentNode.querySelector('small')?.toggleAttribute('hidden', !n); }
-}
-let zahlLauf = 0;
-function zaehle(auf, ms = 340) {  // die Zahl läuft, statt zu springen
-  const von = k.gezeigt, nr = ++zahlLauf, t0 = performance.now(), ende = () => { if (nr === zahlLauf) { zahlLauf++; k.gezeigt = auf; zahlE.textContent = zahlText(auf); } }; if (ruhig() || von === auf || !ms) return ende();
-  (function schritt() { if (nr !== zahlLauf) return; const u = Math.min((performance.now() - t0) / ms, 1); if (u >= 1) return ende(); k.gezeigt = Math.round(von + (auf - von) * (1 - (1 - u) ** 2)); zahlE.textContent = zahlText(k.gezeigt); requestAnimationFrame(schritt); })(); setTimeout(ende, ms + 80);
-}
+  const shorten = (text, limit = 34) => {
+    const chars = graphemes(readable(text));
+    return chars.length > limit
+      ? chars.slice(0, limit - 15).join('') + '…' + chars.slice(-14).join('')
+      : chars.join('');
+  };
 
-// == Der Fuss ===============================================================================================================
-function beispielSatz() {
-  if (typeof k.sagen === 'string') return k.sagen; if (k.sagen) return k.sagen.bsp; const n = k.alle.length; if (n < 2) return ''; if (k.art === 'nachrichten') return t.aussernach; if (k.art === 'befehle') return n > 3 ? t.nurbis : t.aussernach;
-  const p = k.alle.filter(d => d.art === 'pdf').length; if (p && p < n) return p === 1 ? t.ausserdaspdf : t.ausserpdf; return t.ausserdatei;
-}
-function zeichneFuss() {
-  const an = document.activeElement?.dataset?.was, fokus = fuss.contains(document.activeElement); fuss.replaceChildren(); const knopf = (was, klasse, text, taste) => { const b = el('button', klasse, el('span', '', text)); if (taste) b.append(el('small', '', taste)); b.dataset.was = was; return b; }, zitat = s => el('b', '', fuelle(t.zitat, { t: s }));
-  const satz = (muster, w) => { const e = el('div', 'sk-sag'); e.append(...muster.split(/(\{\w\})/).map(q => /^\{\w\}$/.test(q) ? w[q[1]] : q)); return e; }, esc = () => el('b', '', k.tasten.nein || 'Esc'), gesagt = () => el('div', 'sk-gehoert', symbol('mik'), el('span', '', fuelle(t.zitat, { t: lesbar(k.text) })));
-  if (zustand === 'gehoert') { const s = satz(t.gleich, { k: esc() }); s.classList.add('sk-immer'); fuss.append(gesagt(), s); }
-  else if (zustand === 'fragt') { if (k.text) fuss.append(gesagt()); if (k.hinweis) fuss.append(el('div', 'sk-hinweis', lesbar(k.hinweis))); fuss.append(el('div', 'sk-knoepfe', knopf('ja', 'sk-ja', '', k.tasten.ja), knopf('nein', 'sk-nein', t.nein, k.tasten.nein))); const b = beispielSatz(); if (k.sagen !== false && b && !k.text) fuss.append(satz(k.sagen?.muster || t.sagen, { a: zitat(t.ja), b: zitat(t.nein), c: zitat(b) })); }
-  else if (zustand === 'beauftragt' || zustand === 'laeuft') { const b = knopf('anhalten', 'sk-anhalten', k.angehalten ? t.haeltan : t.anhalten, k.angehalten ? '' : k.tasten.nein); if (k.angehalten) b.setAttribute('aria-disabled', 'true'); fuss.append(el('div', 'sk-knoepfe', b)); if (k.text) fuss.prepend(gesagt()); }
-  if (fokus) (fuss.querySelector(`[data-was="${CSS.escape(an || '')}"]`) || karte).focus({ preventScroll: true });
-}
-function setzeZustand(z) { zustand = z; if (!k) return; karte.classList.toggle('sk-ruhig', !['fragt', 'gehoert'].includes(z)); karte.setAttribute('aria-busy', String(['beauftragt', 'laeuft'].includes(z))); zeichneFuss(); if (z !== 'fragt' && z !== 'gehoert') for (const x of karte.querySelectorAll('.sk-x')) x.hidden = true; }
+  // State. Phases: zu, fragt, gehoert (about to start), beauftragt (yes reported, no word from the
+  // core yet), laeuft, fertig, zurueck.
+  let texts = TEXTS.de,
+    language = 'de',
+    card = null,
+    phase = 'zu',
+    run = 0,
+    readyAt = 0,
+    figure = null,
+    side = 'links',
+    fixedAt = null,
+    usesKeys = false,
+    focusBefore = null,
+    lastAreas = '',
+    hovered = null;
+  let place,
+    cardElement,
+    countElement,
+    titleElement,
+    subtitleElement,
+    body,
+    footer,
+    pill,
+    airLayer,
+    bodyMore,
+    warning;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'),
+    isCalm = () => reducedMotion.matches || document.hidden,
+    wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    clamp = (x, min, max) => Math.min(Math.max(x, min), max);
+  const API = { onMessage: null, onSwallow: null, maxShare: 0.5, isStandalone: true },
+    report = message => {
+      try {
+        API.onMessage?.(message);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+  const formatCount = count => count.toLocaleString(language === 'en' ? 'en-US' : 'de-CH'),
+    pluralOf = (pair, count) => pair[count === 1 ? 0 : 1],
+    uiScale = () =>
+      parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--s')) || 1;
+  // Units of 1024, as in the Explorer.
+  const formatSize = bytes => {
+    for (const [unit, size] of [
+      ['GB', 2 ** 30],
+      ['MB', 2 ** 20],
+      ['KB', 1024],
+    ])
+      if (bytes >= size * 0.9995) {
+        const value = bytes / size;
+        return (
+          (unit === 'GB' || (value < 9.95 && unit === 'MB')
+            ? value.toFixed(1)
+            : formatCount(Math.round(value))) +
+          ' ' +
+          unit
+        );
+      }
+    return formatCount(bytes) + ' Byte' + (language === 'en' && bytes !== 1 ? 's' : '');
+  };
+  const totalSize = entries => {
+    let bytes = 0,
+      isPartial = false;
+    for (const entry of entries)
+      if (Number.isFinite(entry.groesse)) bytes += entry.groesse;
+      else isPartial = true;
+    return !bytes && isPartial
+      ? ''
+      : isPartial
+        ? fill(texts.mindestens, { g: formatSize(bytes) })
+        : formatSize(bytes);
+  };
+  const included = () => card.all.filter(entry => !entry.isExcluded),
+    wordFor = (table, count) => pluralOf(texts[table][card.action] || texts[table].sonst, count),
+    doneWord = () => texts.da[card.action] || texts.da.sonst;
 
-// == Platz: neben ihm, nie über ihm, höchstens der halbe Bildschirm in jede Richtung. Was nicht passt, rollt innen =============
-const tief = () => typeof unten === 'function' ? unten() : innerHeight;  // Aurora wohnt über der Taskleiste: Dann liegt auch die Karte neben ihr nicht darauf
-const figurOrt = () => fig || { x: innerWidth - 110, y: innerHeight * .6, r: 60 };
-function rahmen(wunsch) {  // Seite, grösste Breite und grösste Höhe in Bildpunkten der Seite
-  const f = figurOrt(), W = innerWidth, H = innerHeight, l = f.x - f.r - SEITLICH - RAND, r = W - f.x - f.r - SEITLICH - RAND, b = Math.min(wunsch, Math.max(W * API.anteil, Math.min(320, W - 2 * RAND))), h = Math.max(H * API.anteil, Math.min(300, H - 2 * RAND)), lieber = f.x > W / 2 ? 'links' : 'rechts', andere = lieber === 'links' ? 'rechts' : 'links', frei = { links: l, rechts: r };
-  for (const s of [lieber, andere]) if (frei[s] >= b) return { s, b, h }; if (frei[lieber] >= Math.min(b, 300)) return { s: lieber, b: frei[lieber], h };
-  const o = f.y - f.r - SEITLICH - RAND, u = H - f.y - f.r - SEITLICH - RAND, s = o >= u ? 'oben' : 'unten'; return { s, b: Math.min(b, W - 2 * RAND), h: Math.min(h, Math.max(o, u)) };
-}
-function passe() {  // so gross wie im Entwurf, wenn es passt, sonst Schritt für Schritt dichter
-  if (!k) return; const s = massstab(), r = rahmen(BREITE * s), g = k.auf; seite = r.s; karte.style.zoom = s === 1 ? '' : s; karte.style.width = Math.floor(r.b / s) + 'px'; karte.style.maxHeight = Math.floor(r.h / s) + 'px';
-  for (const x of ['links', 'rechts', 'oben', 'unten']) { karte.classList.toggle('sk-' + x, x === seite); pille.classList.toggle('sk-' + x, x === seite); }
-  const zuviel = () => mitte.scrollHeight - mitte.clientHeight, ganz = g ? g.L.length * ZEILE + 1 : 0, liste = h => { g.hoch = h; g.liste.style.height = h + 'px'; g.mehr.hidden = ganz <= h; }; mitteMehr.hidden = true;
-  karte.classList.toggle('sk-schmal', r.b / s < 380); karte.dataset.eng = 0; if (k.art !== 'dateien' && zuviel() > 1) {  // Text wird zuerst breiter, aber nur, wenn es etwas bringt. Erst dann rollt er
-    const w = [BREITE, 540, 620].map(b => { karte.style.width = Math.floor(rahmen(b * s).b / s) + 'px'; return [karte.style.width, Math.max(0, zuviel())]; }), wenig = Math.min(...w.map(q => q[1])); karte.style.width = w.find(q => q[1] <= wenig + 2)[0];
+  function build() {
+    if (place) return;
+    const layer = el('div', 'sk-luft');
+    layer.setAttribute('aria-hidden', 'true');
+    airLayer = layer;
+    place = el('div', 'sk-platz sk-sofort');
+    cardElement = el('div', 'sk-karte');
+    cardElement.setAttribute('role', 'dialog');
+    cardElement.tabIndex = -1;
+    pill = el('div', 'sk-pille');
+    pill.setAttribute('role', 'status');
+    place.append(cardElement);
+    const pillPlace = el('div', 'sk-platz sk-sofort');
+    pillPlace.append(pill);
+    document.body.append(place, pillPlace, airLayer);
+    if (API.isStandalone) {
+      cardElement.addEventListener('click', event => {
+        const button = event.target.closest('[data-was]');
+        if (button) click(button.dataset.was);
+      });
+      pill.addEventListener('click', event => {
+        const button = event.target.closest('[data-was]');
+        if (button) click(button.dataset.was);
+      });
+      document.addEventListener('keydown', event => {
+        if (
+          !event.defaultPrevented &&
+          !event.ctrlKey &&
+          !event.altKey &&
+          !event.metaKey &&
+          onKey(event.key, event.shiftKey, event.repeat)
+        )
+          event.preventDefault();
+      });
+      for (const type of ['pointerdown', 'pointermove'])
+        document.addEventListener(
+          type,
+          () => {
+            if (usesKeys) {
+              usesKeys = false;
+              cardElement.classList.remove('sk-tasten');
+              pill.classList.remove('sk-tasten');
+            }
+          },
+          { passive: true },
+        );
+    }
+    addEventListener('resize', () => {
+      if (phase === 'zu') return;
+      fixedAt = null;
+      if (phase === 'fertig') placePill();
+      else {
+        fit();
+        placeCard();
+      }
+    });
   }
-  for (let eng = 0; eng < (g ? 5 : 4); eng++) {
-    karte.dataset.eng = eng; if (k.mitGruppen) zeichneFelder(eng); if (g) { liste(Math.min(LISTE, ganz)); if (zuviel() > 1) { const h = Math.max(Math.min(ganz, LISTE_MIN), g.hoch - zuviel() - (g.mehr.hidden ? 32 : 0)); if (h < g.hoch) liste(h); } }
-    if (zuviel() <= 1) break;
-  }
-  if (g) zeichneListe(g); k.orte.clear(); mehrStand();
-}
-// Unter 600 ist jedes Blatt eine Datei. Darüber steht ein Korn für 2, 5, 10, 20 ... Dateien, und das steht da
-const STUFEN = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
-function zeichneFelder(eng) {
-  const n = k.alle.length, korn = n > KORN_AB, ziel = [n <= BRUCH_AB ? BRUCH_AB : 500, 300, 200][Math.min(eng, 2)], je = korn ? STUFEN.find(x => n / x <= ziel) || Math.ceil(n / ziel) : 1, art = eng >= 3 ? 'keine' : [korn, je, korn ? eng > 0 : eng].join(); k.legende.hidden = je === 1 || eng >= 3; k.legende.textContent = je > 1 ? fuelle(t.korn, { n: zahlText(je) }) : ''; if (k.felder === art) return; k.felder = art; k.blaetter = [];
-  if (art === 'keine') { for (const g of k.gruppen) { g.f.replaceChildren(); for (const d of g.L) d.blatt = null; } return; }
-  for (const g of k.gruppen) {
-    const aus = []; for (let i = 0; i < g.L.length; i += je) { const L = g.L.slice(i, i + je), e = korn ? el('i', 'sk-d sk-korn sk-k-' + L[0].art) : blatt(L[0].art, eng ? .62 : 1), q = { e, L }; for (const d of L) d.blatt = q; faerbeBlatt(q); k.blaetter.push(q); aus.push(e); }
-    g.f.className = 'sk-feld' + (korn ? ' sk-viel' : eng ? ' sk-klein' : '') + (korn && (eng > 0 || g.L.length / je > KORN_AB) ? ' sk-fein' : ''); g.f.replaceChildren(...aus);
-  }
-}
-function lege() {
-  if (!k) return; const f = figurOrt(), s = massstab(), b = karte.offsetWidth * s, h = karte.offsetHeight * s; let x, y; if (seite === 'links' || seite === 'rechts') { x = seite === 'links' ? f.x - f.r - SEITLICH - b : f.x + f.r + SEITLICH; y = ortFest ? ortFest.y : f.y - h / 2; } else { x = f.x - b / 2; y = seite === 'oben' ? f.y - f.r - SEITLICH - h : f.y + f.r + SEITLICH; }
-  x = Math.round(klemme(x, RAND, Math.max(RAND, innerWidth - b - RAND))); y = Math.round(klemme(y, RAND, Math.max(RAND, tief() - h - RAND))); ortFest = { y }; const neu = `translate(${x}px,${y}px)`;
-  if (platz.style.transform !== neu) { platz.style.transform = neu; k.orte.clear(); } requestAnimationFrame(() => platz.classList.remove('sk-sofort')); flaechenBald();
-}
-function legePille() {
-  const f = figurOrt(), s = massstab(), p = pille.parentNode, r = rahmen((pille.querySelector('small') ? 520 : 420) * s); pille.style.zoom = s === 1 ? '' : s; pille.style.maxWidth = Math.floor(r.b / s) + 'px'; const b = pille.offsetWidth * s, h = pille.offsetHeight * s; for (const x of ['links', 'rechts', 'oben', 'unten']) pille.classList.toggle('sk-' + x, x === r.s);
-  const x = r.s === 'links' ? f.x - f.r - SEITLICH - b : r.s === 'rechts' ? f.x + f.r + SEITLICH : f.x - b / 2, y = r.s === 'oben' ? f.y - f.r - SEITLICH - h : r.s === 'unten' ? f.y + f.r + SEITLICH : f.y - h / 2; p.style.transform = `translate(${Math.round(klemme(x, RAND, Math.max(RAND, innerWidth - b - RAND)))}px,${Math.round(klemme(y, RAND, Math.max(RAND, tief() - h - RAND)))}px)`; flaechenBald();
-}
-function figur(x, y, r = 60) {
-  if (![x, y, r].every(Number.isFinite)) return; if (fig && Math.abs(fig.x - x) < 1 && Math.abs(fig.y - y) < 1 && fig.r === r) return; fig = { x, y, r }; if (!platz || zustand === 'zu') return; if (zustand === 'fertig') return legePille(); ortFest = null; passe(); lege(); schone();
-}
-// Ein Ja zählt erst, wenn die Karte da ist und ruhig steht. Rückt der Knopf, beginnt die Frist von vorn: Sonst träfe ein Klick, der etwas anderem galt, plötzlich das Ja
-function schone() { ruhigAb = performance.now() + SCHONFRIST_MS; clearTimeout(uhr.reif); uhr.reif = setTimeout(meldeFlaechen, SCHONFRIST_MS + 10); flaechenBald(); }
-const reif = () => performance.now() >= ruhigAb;
-function umbau(tun) { const ja = fuss.querySelector('.sk-ja'), a = ja?.getBoundingClientRect(); tun(); passe(); lege(); const n = fuss.querySelector('.sk-ja'), c = n?.getBoundingClientRect(); if (!a || !c || Math.abs(a.top - c.top) > 1 || Math.abs(a.left - c.left) > 1) schone(); flaechenBald(); }
 
-// == Rollen: Unter jedem Teil, der nicht ganz passt, steht ein Knopf. So geht es auch ohne Mausrad ===============================
-function mehrKnopf(name) { const b = el('button', 'sk-mehr', el('span'), symbol('runter')); b.dataset.was = 'weiter:' + name; b.hidden = true; return b; }
-function mehrEiner(b, r, unten) { const rest = r.scrollHeight - r.clientHeight - r.scrollTop, rollt = r.scrollHeight - r.clientHeight > 1; b.hidden = !rollt; if (!rollt) return; const ende = rest <= 1; b.classList.toggle('sk-hoch', ende); b.firstChild.textContent = ende ? t.hoch : unten(); }
-function mehrStand() {
-  if (!k) return; mehrEiner(mitteMehr, mitte, () => k.art === 'nachrichten' ? t.weiternachrichten : k.art === 'befehle' ? t.weiterbefehle : t.weitergruppen);
-  const g = k.auf; if (g) mehrEiner(g.mehr, g.liste, () => { const n = g.L.length - Math.floor((g.liste.scrollTop + g.liste.clientHeight + 4) / ZEILE); return n < 1 ? t.weitergruppen : fuelle(mz(t.weiterdateien, n), { n: zahlText(n) }); });
-}
-function blaettere(r) { const ende = r.scrollHeight - r.clientHeight - r.scrollTop <= 1; r.scrollTo({ top: ende ? 0 : r.scrollTop + r.clientHeight - (r === mitte ? 40 : ZEILE), behavior: ruhig() ? 'auto' : 'smooth' }); }
+  // Showing the card.
+  function show(message) {
+    const kind = message.art in TEXTS.de.ding ? message.art : 'dateien',
+      raw = message.gruppen || [{ id: 'alle', name: null, eintraege: message.eintraege || [] }],
+      all = [],
+      byId = new Map();
+    const groups = raw
+      .map(group => ({
+        id: group.id,
+        name: group.name,
+        name1: group.name1,
+        entries: group.eintraege.map(data => {
+          if (byId.has(data.id))
+            throw new TypeError(`Sammelkarte: Die id ${data.id} kommt zweimal vor`);
+          const entry = {
+            ...data,
+            index: all.length,
+            art: Object.hasOwn(SHEETS, data.art) ? data.art : 'sonst',
+            isExcluded: false,
+            showsExcluded: false,
+            isDone: false,
+            showsGone: false,
+          };
+          byId.set(data.id, entry);
+          all.push(entry);
+          return entry;
+        }),
+      }))
+      .filter(group => group.entries.length);
+    // an empty question would be a yes to nothing
+    if (!all.length) throw new TypeError('Sammelkarte: Es gibt nichts zu fragen');
+    build();
+    reset();
+    run++;
+    phase = 'fragt';
+    language = message.sprache === 'en' ? 'en' : 'de';
+    texts = TEXTS[language];
+    card = {
+      id: message.id,
+      kind,
+      action:
+        message.aktion || { nachrichten: 'senden', befehle: 'ausfuehren' }[kind] || 'papierkorb',
+      title: message.titel,
+      subtitle: message.unter,
+      keys: { ja: '', nein: 'Esc', ...message.tasten },
+      sayHint: message.sagen,
+      all,
+      byId,
+      groups,
+      isGrouped: kind === 'dateien' && all.length > FLAT_UP_TO,
+      openGroup: null,
+      activeIndex: 0,
+      sheets: [],
+      saidText: '',
+      startsSoon: false,
+      queue: [],
+      peak: 0,
+      inAir: 0,
+      isPumping: false,
+      outcome: null,
+      afterwards: null,
+      clearing: 0,
+      isStopping: false,
+      shownCount: all.length,
+      positions: new Map(),
+    };
+    card.hiddenCount = all.filter(entry => {
+      const content =
+        kind === 'befehle'
+          ? entry.befehl
+          : kind === 'nachrichten'
+            ? [entry.name, entry.text].join('\n')
+            : entry.name;
+      return partsOf(content, kind !== 'dateien').some(part => typeof part !== 'string');
+    }).length;
+    countElement = el('div', 'sk-zahl');
+    titleElement = el('b');
+    titleElement.id = 'sk-titel';
+    subtitleElement = el('small');
+    cardElement.setAttribute('aria-labelledby', 'sk-titel');
+    cardElement.lang = language === 'en' ? 'en' : 'de-CH';
+    pill.lang = cardElement.lang;
+    body = el('div', 'sk-mitte');
+    bodyMore = moreButton('mitte');
+    warning = el(
+      'div',
+      'sk-warn',
+      icon('fehl'),
+      el(
+        'span',
+        '',
+        kind === 'dateien'
+          ? fill(pluralOf(texts.verdeckt, card.hiddenCount), { n: formatCount(card.hiddenCount) })
+          : texts.verdecktsonst,
+      ),
+    );
+    if (card.hiddenCount) body.append(warning);
+    footer = el('div', 'sk-fuss');
+    if (card.isGrouped) body.append(...groups.map(groupElement));
+    else {
+      const flat = el('div', 'sk-flach');
+      flat.append(
+        ...all.map(
+          kind === 'dateien'
+            ? entry => fileRow(entry)
+            : kind === 'nachrichten'
+              ? messageRow
+              : commandRow,
+        ),
+      );
+      body.append(flat);
+    }
+    if (card.isGrouped) {
+      card.legend = el('p', 'sk-legende');
+      body.append(card.legend);
+    }
+    body.addEventListener(
+      'scroll',
+      () => {
+        updateMoreButtons();
+        reportAreasSoon();
+      },
+      { passive: true },
+    );
+    cardElement.className = 'sk-karte';
+    cardElement.dataset.art = kind;
+    cardElement.replaceChildren(
+      el('div', 'sk-kopf', countElement, el('div', '', titleElement, subtitleElement)),
+      body,
+      bodyMore,
+      footer,
+    );
+    pill.classList.remove('sk-da');
+    countElement.textContent = formatCount(all.length);
+    setPhase('fragt');
+    updateTexts();
+    fixedAt = null;
+    if (card.isGrouped) {
+      cardElement.classList.add('sk-misst');
+      const widest = Math.max(...groups.map(group => group.title.offsetWidth));
+      cardElement.classList.remove('sk-misst');
+      body.style.setProperty('--sk-spalte', clamp(widest + 1, 158, 188) + 'px');
+    }
+    fit();
+    place.classList.add('sk-sofort');
+    placeCard();
+    cardElement.offsetWidth;
+    cardElement.classList.add('sk-da');
+    settle();
+    // Otherwise it would take the keys away from another window.
+    if (API.isStandalone && document.hasFocus()) {
+      focusBefore = document.activeElement;
+      cardElement.focus({ preventScroll: true });
+    }
+  }
+  function groupElement(group, index) {
+    const title = el('b'),
+      details = el('small'),
+      field = el('span', 'sk-feld'),
+      header = el('button', 'sk-g', el('span', '', title, details), field, icon('runter'));
+    field.setAttribute('aria-hidden', 'true');
+    header.dataset.was = 'gruppe:' + group.id;
+    header.setAttribute('aria-expanded', 'false');
+    Object.assign(group, { header, title, details, field, index });
+    group.element = el('div', 'sk-gruppe', header);
+    return group.element;
+  }
+  const toggleButton = entry => {
+    const button = el('button', 'sk-x');
+    button.dataset.was = 'zeile:' + entry.id;
+    button.tabIndex = card.kind === 'dateien' && card.isGrouped ? -1 : 0;
+    return button;
+  };
+  function fileRow(entry) {
+    const sheet = sheetIcon(entry.art, 0.8),
+      row = el('div', 'sk-z', el('span', 'sk-sym', sheet), nameElement(entry.name), el('em'));
+    row.dataset.was = 'zeile:' + entry.id;
+    row.title = readable(entry.name);
+    row.append(toggleButton(entry));
+    if (!card.isGrouped) entry.row = row;
+    entry.ownSheet = { element: sheet, entries: [entry] };
+    if (!card.isGrouped) card.sheets.push(entry.ownSheet);
+    updateRow(row, entry);
+    return row;
+  }
+  function messageRow(entry) {
+    const header = el(
+      'div',
+      '',
+      setParts(el('b'), partsOf(entry.name)),
+      el('small', '', readable(entry.kanal || '')),
+      el('small', 'sk-bleibt-wort'),
+      toggleButton(entry),
+    );
+    entry.row = el('div', 'sk-n', header, setParts(el('p'), partsOf(entry.text, true)));
+    updateRow(entry.row, entry);
+    return entry.row;
+  }
+  function commandRow(entry) {
+    const parts = partsOf(entry.befehl, true).flatMap(part =>
+        typeof part === 'string'
+          ? part
+              .split(/(\n)/)
+              .filter(Boolean)
+              .map(piece => (piece === '\n' ? { c: '↵' } : piece))
+          : [part],
+      ),
+      code = el('code');
+    setParts(code, parts);
+    for (const mark of code.querySelectorAll('.sk-verdeckt'))
+      if (mark.textContent === '↵') mark.after('\n');
+    entry.row = el(
+      'div',
+      'sk-c',
+      el('i', '', String(entry.index + 1)),
+      code,
+      el('span', 'sk-bleibt-wort'),
+      el('small', '', readable(entry.erklaerung || '')),
+      toggleButton(entry),
+    );
+    updateRow(entry.row, entry);
+    return entry.row;
+  }
+  function updateRow(row, entry) {
+    row.classList.toggle('sk-bleibt', entry.showsExcluded);
+    const place = row.querySelector('em'),
+      button = row.querySelector('.sk-x'),
+      word = row.querySelector('.sk-bleibt-wort');
+    if (place)
+      place.textContent = entry.showsExcluded
+        ? texts.bleibtwort
+        : Number.isFinite(entry.groesse)
+          ? formatSize(entry.groesse)
+          : '';
+    if (word) word.textContent = entry.showsExcluded ? texts.bleibtwort : '';
+    if (button) {
+      button.replaceChildren(icon(entry.showsExcluded ? 'zurueck' : 'zu'));
+      button.setAttribute(
+        'aria-label',
+        fill(entry.showsExcluded ? texts.hinein : texts.heraus, {
+          t: readable(entry.name ?? entry.befehl),
+        }),
+      );
+      button.hidden = !['fragt', 'gehoert'].includes(phase);
+    }
+    if (card?.isGrouped) row.setAttribute('aria-selected', String(!entry.showsExcluded));
+    if (entry.ownSheet && row.contains(entry.ownSheet.element)) updateSheet(entry.ownSheet);
+  }
+  function updateSheet(sheet) {
+    let excluded = 0,
+      gone = 0;
+    for (const entry of sheet.entries) {
+      if (entry.showsExcluded) excluded++;
+      else if (entry.showsGone) gone++;
+    }
+    const total = sheet.entries.length;
+    sheet.element.classList.toggle('sk-raus', excluded === total);
+    sheet.element.classList.toggle('sk-teils', excluded > 0 && excluded < total);
+    sheet.element.classList.toggle('sk-fort', gone > 0 && excluded + gone === total);
+  }
 
-// == Eine Gruppe aufklappen. Auch bei 5000 Zeilen stehen nur die sichtbaren im Dokument ==========================================
-function faltZu() { const g = k.auf; if (!g) return; g.kopf.setAttribute('aria-expanded', 'false'); g.kopf.removeAttribute('aria-controls'); g.e.classList.remove('sk-auf'); g.liste.remove(); g.mehr.remove(); g.liste = g.mehr = null; k.auf = null; }
-function klappe(g, auf = k.auf !== g) {
-  if (auf === (k.auf === g)) return; umbau(() => {
-    faltZu();
-    if (auf) { k.auf = g; k.aktiv = 0; g.von = -1; g.liste = el('div', 'sk-liste', el('div', 'sk-hoehe')); g.liste.id = 'sk-liste'; g.liste.tabIndex = 0; g.liste.setAttribute('role', 'listbox'); g.liste.setAttribute('aria-multiselectable', 'true'); g.liste.setAttribute('aria-label', `${g.b.textContent}. ${t.liste}`); g.liste.firstChild.style.height = g.L.length * ZEILE + 1 + 'px'; g.mehr = mehrKnopf('liste'); g.kopf.setAttribute('aria-expanded', 'true'); g.kopf.setAttribute('aria-controls', 'sk-liste'); g.e.append(g.liste, g.mehr); g.e.classList.add('sk-auf'); g.liste.addEventListener('scroll', () => { zeichneListe(g); mehrStand(); flaechenBald(); }, { passive: true }); }
+  // Header, groups and button always say the same: what is included and what stays.
+  function updateTexts(withCount = false) {
+    const staying = card.all.filter(entry => !entry.showsExcluded),
+      count = staying.length,
+      excluded = card.all.length - count,
+      isAsking = ['fragt', 'gehoert', 'beauftragt'].includes(phase);
+    if (withCount) countTo(count);
+    if (isAsking) {
+      titleElement.textContent =
+        card.title ||
+        (texts.frage[card.action]
+          ? pluralOf(texts.frage[card.action], count)
+          : pluralOf(texts.ding[card.kind], count) + '?');
+      const size = card.kind === 'dateien' ? totalSize(staying) : '',
+        excludedText = excluded
+          ? fill(pluralOf(texts.bleibt, excluded), { n: formatCount(excluded) })
+          : '';
+      subtitleElement.textContent = [
+        card.subtitle && !excluded ? readable(card.subtitle) : '',
+        size && count ? size : '',
+        excludedText,
+      ]
+        .filter(Boolean)
+        .join(', ');
+    }
+    if (card.isGrouped)
+      for (const group of card.groups) {
+        const present = group.entries.filter(entry => !entry.showsExcluded),
+          missing = group.entries.length - present.length;
+        group.title.textContent = `${formatCount(present.length)} ${readable(group.name == null ? pluralOf(texts.ding.dateien, present.length) : (present.length === 1 && group.name1) || group.name)}`;
+        group.details.textContent = [
+          present.length ? totalSize(present) : '',
+          missing ? fill(pluralOf(texts.bleibt, missing), { n: formatCount(missing) }) : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
+      }
+    const yes = footer.querySelector('.sk-ja>span');
+    if (yes) {
+      const total = card.all.length;
+      yes.textContent = !count
+        ? texts.nichts
+        : total === 1
+          ? texts.ja
+          : !excluded
+            ? fill(texts.jaalle, { n: formatCount(count) })
+            : count === 1
+              ? texts.jaeine[card.kind]
+              : fill(texts.jadiese, { n: formatCount(count) });
+      yes.parentNode.setAttribute('aria-disabled', String(!count));
+      yes.parentNode.querySelector('small')?.toggleAttribute('hidden', !count);
+    }
+  }
+  let countRun = 0;
+  function countTo(target, duration = 340) {
+    // Counts instead of jumping.
+    const start = card.shownCount,
+      current = ++countRun,
+      startedAt = performance.now(),
+      done = () => {
+        if (current === countRun) {
+          countRun++;
+          card.shownCount = target;
+          countElement.textContent = formatCount(target);
+        }
+      };
+    if (isCalm() || start === target || !duration) return done();
+    (function step() {
+      if (current !== countRun) return;
+      const progress = Math.min((performance.now() - startedAt) / duration, 1);
+      if (progress >= 1) return done();
+      card.shownCount = Math.round(start + (target - start) * (1 - (1 - progress) ** 2));
+      countElement.textContent = formatCount(card.shownCount);
+      requestAnimationFrame(step);
+    })();
+    setTimeout(done, duration + 80);
+  }
+
+  // The footer.
+  function exampleSentence() {
+    if (typeof card.sayHint === 'string') return card.sayHint;
+    if (card.sayHint) return card.sayHint.bsp;
+    const count = card.all.length;
+    if (count < 2) return '';
+    if (card.kind === 'nachrichten') return texts.aussernach;
+    if (card.kind === 'befehle') return count > 3 ? texts.nurbis : texts.aussernach;
+    const pdfs = card.all.filter(entry => entry.art === 'pdf').length;
+    if (pdfs && pdfs < count) return pdfs === 1 ? texts.ausserdaspdf : texts.ausserpdf;
+    return texts.ausserdatei;
+  }
+  function renderFooter() {
+    const focused = document.activeElement?.dataset?.was,
+      hadFocus = footer.contains(document.activeElement);
+    footer.replaceChildren();
+    const button = (action, className, label, key) => {
+        const element = el('button', className, el('span', '', label));
+        if (key) element.append(el('small', '', key));
+        element.dataset.was = action;
+        return element;
+      },
+      quote = text => el('b', '', fill(texts.zitat, { t: text }));
+    const sentence = (pattern, values) => {
+        const element = el('div', 'sk-sag');
+        element.append(
+          ...pattern
+            .split(/(\{\w\})/)
+            .map(part => (/^\{\w\}$/.test(part) ? values[part[1]] : part)),
+        );
+        return element;
+      },
+      escape = () => el('b', '', card.keys.nein || 'Esc'),
+      saidElement = () =>
+        el(
+          'div',
+          'sk-gehoert',
+          icon('mik'),
+          el('span', '', fill(texts.zitat, { t: readable(card.saidText) })),
+        );
+    if (phase === 'gehoert') {
+      const line = sentence(texts.gleich, { k: escape() });
+      line.classList.add('sk-immer');
+      footer.append(saidElement(), line);
+    } else if (phase === 'fragt') {
+      if (card.saidText) footer.append(saidElement());
+      if (card.note) footer.append(el('div', 'sk-hinweis', readable(card.note)));
+      footer.append(
+        el(
+          'div',
+          'sk-knoepfe',
+          button('ja', 'sk-ja', '', card.keys.ja),
+          button('nein', 'sk-nein', texts.nein, card.keys.nein),
+        ),
+      );
+      const example = exampleSentence();
+      if (card.sayHint !== false && example && !card.saidText)
+        footer.append(
+          sentence(card.sayHint?.muster || texts.sagen, {
+            a: quote(texts.ja),
+            b: quote(texts.nein),
+            c: quote(example),
+          }),
+        );
+    } else if (phase === 'beauftragt' || phase === 'laeuft') {
+      const stop = button(
+        'anhalten',
+        'sk-anhalten',
+        card.isStopping ? texts.haeltan : texts.anhalten,
+        card.isStopping ? '' : card.keys.nein,
+      );
+      if (card.isStopping) stop.setAttribute('aria-disabled', 'true');
+      footer.append(el('div', 'sk-knoepfe', stop));
+      if (card.saidText) footer.prepend(saidElement());
+    }
+    if (hadFocus)
+      (footer.querySelector(`[data-was="${CSS.escape(focused || '')}"]`) || cardElement).focus({
+        preventScroll: true,
+      });
+  }
+  function setPhase(next) {
+    phase = next;
+    if (!card) return;
+    cardElement.classList.toggle('sk-ruhig', !['fragt', 'gehoert'].includes(next));
+    cardElement.setAttribute('aria-busy', String(['beauftragt', 'laeuft'].includes(next)));
+    renderFooter();
+    if (next !== 'fragt' && next !== 'gehoert')
+      for (const button of cardElement.querySelectorAll('.sk-x')) button.hidden = true;
+  }
+
+  // Placement: beside the figure, never over it, at most half the screen in each direction. What
+  // does not fit scrolls inside.
+  // Aurora lives above the taskbar, so the card beside her must not lie on it either
+  const bottomEdge = () => (typeof floorY === 'function' ? floorY() : innerHeight);
+  const figurePlace = () => figure || { x: innerWidth - 110, y: innerHeight * 0.6, radius: 60 };
+  function frameFor(wanted) {
+    // Side, maximum width and maximum height in page pixels.
+    const figure = figurePlace(),
+      viewWidth = innerWidth,
+      viewHeight = innerHeight,
+      left = figure.x - figure.radius - GAP - MARGIN,
+      right = viewWidth - figure.x - figure.radius - GAP - MARGIN,
+      width = Math.min(
+        wanted,
+        Math.max(viewWidth * API.maxShare, Math.min(320, viewWidth - 2 * MARGIN)),
+      ),
+      height = Math.max(viewHeight * API.maxShare, Math.min(300, viewHeight - 2 * MARGIN)),
+      preferred = figure.x > viewWidth / 2 ? 'links' : 'rechts',
+      other = preferred === 'links' ? 'rechts' : 'links',
+      free = { links: left, rechts: right };
+    for (const side of [preferred, other]) if (free[side] >= width) return { side, width, height };
+    if (free[preferred] >= Math.min(width, 300))
+      return { side: preferred, width: free[preferred], height };
+    const above = figure.y - figure.radius - GAP - MARGIN,
+      below = viewHeight - figure.y - figure.radius - GAP - MARGIN,
+      side = above >= below ? 'oben' : 'unten';
+    return {
+      side,
+      width: Math.min(width, viewWidth - 2 * MARGIN),
+      height: Math.min(height, Math.max(above, below)),
+    };
+  }
+  function fit() {
+    // As large as designed if it fits, otherwise denser step by step.
+    if (!card) return;
+    const scale = uiScale(),
+      frame = frameFor(WIDTH * scale),
+      group = card.openGroup;
+    side = frame.side;
+    cardElement.style.zoom = scale === 1 ? '' : scale;
+    cardElement.style.width = Math.floor(frame.width / scale) + 'px';
+    cardElement.style.maxHeight = Math.floor(frame.height / scale) + 'px';
+    for (const name of ['links', 'rechts', 'oben', 'unten']) {
+      cardElement.classList.toggle('sk-' + name, name === side);
+      pill.classList.toggle('sk-' + name, name === side);
+    }
+    const overflow = () => body.scrollHeight - body.clientHeight,
+      fullHeight = group ? group.entries.length * ROW_HEIGHT + 1 : 0,
+      setListHeight = height => {
+        group.listHeight = height;
+        group.list.style.height = height + 'px';
+        group.more.hidden = fullHeight <= height;
+      };
+    bodyMore.hidden = true;
+    cardElement.classList.toggle('sk-schmal', frame.width / scale < 380);
+    cardElement.dataset.eng = 0;
+    if (card.kind !== 'dateien' && overflow() > 1) {
+      // Text gets wider first, but only if that helps. Only then does it scroll.
+      const widths = [WIDTH, 540, 620].map(width => {
+          cardElement.style.width = Math.floor(frameFor(width * scale).width / scale) + 'px';
+          return [cardElement.style.width, Math.max(0, overflow())];
+        }),
+        least = Math.min(...widths.map(candidate => candidate[1]));
+      cardElement.style.width = widths.find(candidate => candidate[1] <= least + 2)[0];
+    }
+    for (let density = 0; density < (group ? 5 : 4); density++) {
+      cardElement.dataset.eng = density;
+      if (card.isGrouped) renderFields(density);
+      if (group) {
+        setListHeight(Math.min(LIST_HEIGHT, fullHeight));
+        if (overflow() > 1) {
+          const height = Math.max(
+            Math.min(fullHeight, LIST_MIN_HEIGHT),
+            group.listHeight - overflow() - (group.more.hidden ? 32 : 0),
+          );
+          if (height < group.listHeight) setListHeight(height);
+        }
+      }
+      if (overflow() <= 1) break;
+    }
+    if (group) renderList(group);
+    card.positions.clear();
+    updateMoreButtons();
+  }
+  // Up to 600, every sheet is a file. Above that a grain stands for 2, 5, 10, 20 ... files, and
+  // says so.
+  const GRAIN_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+  function renderFields(density) {
+    const total = card.all.length,
+      isGrain = total > GRAINS_ABOVE,
+      target = [total <= CLUSTERS_ABOVE ? CLUSTERS_ABOVE : 500, 300, 200][Math.min(density, 2)],
+      perSheet = isGrain
+        ? GRAIN_STEPS.find(step => total / step <= target) || Math.ceil(total / target)
+        : 1,
+      layout = density >= 3 ? 'keine' : [isGrain, perSheet, isGrain ? density > 0 : density].join();
+    card.legend.hidden = perSheet === 1 || density >= 3;
+    card.legend.textContent = perSheet > 1 ? fill(texts.korn, { n: formatCount(perSheet) }) : '';
+    if (card.layout === layout) return;
+    card.layout = layout;
+    card.sheets = [];
+    if (layout === 'keine') {
+      for (const group of card.groups) {
+        group.field.replaceChildren();
+        for (const entry of group.entries) entry.sheet = null;
+      }
+      return;
+    }
+    for (const group of card.groups) {
+      const elements = [];
+      for (let i = 0; i < group.entries.length; i += perSheet) {
+        const entries = group.entries.slice(i, i + perSheet),
+          element = isGrain
+            ? el('i', 'sk-d sk-korn sk-k-' + entries[0].art)
+            : sheetIcon(entries[0].art, density ? 0.62 : 1),
+          sheet = { element, entries };
+        for (const entry of entries) entry.sheet = sheet;
+        updateSheet(sheet);
+        card.sheets.push(sheet);
+        elements.push(element);
+      }
+      group.field.className =
+        'sk-feld' +
+        (isGrain ? ' sk-viel' : density ? ' sk-klein' : '') +
+        (isGrain && (density > 0 || group.entries.length / perSheet > GRAINS_ABOVE)
+          ? ' sk-fein'
+          : '');
+      group.field.replaceChildren(...elements);
+    }
+  }
+  function placeCard() {
+    if (!card) return;
+    const figure = figurePlace(),
+      scale = uiScale(),
+      width = cardElement.offsetWidth * scale,
+      height = cardElement.offsetHeight * scale;
+    let x, y;
+    if (side === 'links' || side === 'rechts') {
+      x =
+        side === 'links' ? figure.x - figure.radius - GAP - width : figure.x + figure.radius + GAP;
+      y = fixedAt ? fixedAt.y : figure.y - height / 2;
+    } else {
+      x = figure.x - width / 2;
+      y =
+        side === 'oben' ? figure.y - figure.radius - GAP - height : figure.y + figure.radius + GAP;
+    }
+    x = Math.round(clamp(x, MARGIN, Math.max(MARGIN, innerWidth - width - MARGIN)));
+    y = Math.round(clamp(y, MARGIN, Math.max(MARGIN, bottomEdge() - height - MARGIN)));
+    fixedAt = { y };
+    const transform = `translate(${x}px,${y}px)`;
+    if (place.style.transform !== transform) {
+      place.style.transform = transform;
+      card.positions.clear();
+    }
+    requestAnimationFrame(() => place.classList.remove('sk-sofort'));
+    reportAreasSoon();
+  }
+  function placePill() {
+    const figure = figurePlace(),
+      scale = uiScale(),
+      place = pill.parentNode,
+      frame = frameFor((pill.querySelector('small') ? 520 : 420) * scale);
+    pill.style.zoom = scale === 1 ? '' : scale;
+    pill.style.maxWidth = Math.floor(frame.width / scale) + 'px';
+    const width = pill.offsetWidth * scale,
+      height = pill.offsetHeight * scale;
+    for (const name of ['links', 'rechts', 'oben', 'unten'])
+      pill.classList.toggle('sk-' + name, name === frame.side);
+    const x =
+        frame.side === 'links'
+          ? figure.x - figure.radius - GAP - width
+          : frame.side === 'rechts'
+            ? figure.x + figure.radius + GAP
+            : figure.x - width / 2,
+      y =
+        frame.side === 'oben'
+          ? figure.y - figure.radius - GAP - height
+          : frame.side === 'unten'
+            ? figure.y + figure.radius + GAP
+            : figure.y - height / 2;
+    place.style.transform = `translate(${Math.round(clamp(x, MARGIN, Math.max(MARGIN, innerWidth - width - MARGIN)))}px,${Math.round(clamp(y, MARGIN, Math.max(MARGIN, bottomEdge() - height - MARGIN)))}px)`;
+    reportAreasSoon();
+  }
+  function moveFigure(x, y, radius = 60) {
+    if (![x, y, radius].every(Number.isFinite)) return;
+    if (
+      figure &&
+      Math.abs(figure.x - x) < 1 &&
+      Math.abs(figure.y - y) < 1 &&
+      figure.radius === radius
+    )
+      return;
+    figure = { x, y, radius };
+    if (!place || phase === 'zu') return;
+    if (phase === 'fertig') return placePill();
+    fixedAt = null;
+    fit();
+    placeCard();
+    settle();
+  }
+  // A yes counts only once the card is there and at rest. If the button moves, the wait starts
+  // again: otherwise a click meant for something else could suddenly hit the yes.
+  function settle() {
+    readyAt = performance.now() + SETTLE_MS;
+    clearTimeout(timers.ready);
+    timers.ready = setTimeout(reportAreas, SETTLE_MS + 10);
+    reportAreasSoon();
+  }
+  const isReady = () => performance.now() >= readyAt;
+  function rearrange(change) {
+    const yesBefore = footer.querySelector('.sk-ja'),
+      before = yesBefore?.getBoundingClientRect();
+    change();
+    fit();
+    placeCard();
+    const yesAfter = footer.querySelector('.sk-ja'),
+      after = yesAfter?.getBoundingClientRect();
+    if (
+      !before ||
+      !after ||
+      Math.abs(before.top - after.top) > 1 ||
+      Math.abs(before.left - after.left) > 1
+    )
+      settle();
+    reportAreasSoon();
+  }
+
+  // Scrolling: below every part that does not fit there is a button, so it works without a wheel.
+  function moreButton(name) {
+    const button = el('button', 'sk-mehr', el('span'), icon('runter'));
+    button.dataset.was = 'weiter:' + name;
+    button.hidden = true;
+    return button;
+  }
+  function updateMore(button, scroller, label) {
+    const remaining = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+      scrolls = scroller.scrollHeight - scroller.clientHeight > 1;
+    button.hidden = !scrolls;
+    if (!scrolls) return;
+    const atEnd = remaining <= 1;
+    button.classList.toggle('sk-hoch', atEnd);
+    button.firstChild.textContent = atEnd ? texts.hoch : label();
+  }
+  function updateMoreButtons() {
+    if (!card) return;
+    updateMore(bodyMore, body, () =>
+      card.kind === 'nachrichten'
+        ? texts.weiternachrichten
+        : card.kind === 'befehle'
+          ? texts.weiterbefehle
+          : texts.weitergruppen,
+    );
+    const group = card.openGroup;
+    if (group)
+      updateMore(group.more, group.list, () => {
+        const remaining =
+          group.entries.length -
+          Math.floor((group.list.scrollTop + group.list.clientHeight + 4) / ROW_HEIGHT);
+        return remaining < 1
+          ? texts.weitergruppen
+          : fill(pluralOf(texts.weiterdateien, remaining), { n: formatCount(remaining) });
+      });
+  }
+  function pageDown(scroller) {
+    const atEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1;
+    scroller.scrollTo({
+      top: atEnd
+        ? 0
+        : scroller.scrollTop + scroller.clientHeight - (scroller === body ? 40 : ROW_HEIGHT),
+      behavior: isCalm() ? 'auto' : 'smooth',
+    });
+  }
+
+  // Unfolding a group. Even with 5000 rows only the visible ones are in the document.
+  function collapse() {
+    const group = card.openGroup;
+    if (!group) return;
+    group.header.setAttribute('aria-expanded', 'false');
+    group.header.removeAttribute('aria-controls');
+    group.element.classList.remove('sk-auf');
+    group.list.remove();
+    group.more.remove();
+    group.list = group.more = null;
+    card.openGroup = null;
+  }
+  function toggleGroup(group, open = card.openGroup !== group) {
+    if (open === (card.openGroup === group)) return;
+    rearrange(() => {
+      collapse();
+      if (open) {
+        card.openGroup = group;
+        card.activeIndex = 0;
+        group.first = -1;
+        group.list = el('div', 'sk-liste', el('div', 'sk-hoehe'));
+        group.list.id = 'sk-liste';
+        group.list.tabIndex = 0;
+        group.list.setAttribute('role', 'listbox');
+        group.list.setAttribute('aria-multiselectable', 'true');
+        group.list.setAttribute('aria-label', `${group.title.textContent}. ${texts.liste}`);
+        group.list.firstChild.style.height = group.entries.length * ROW_HEIGHT + 1 + 'px';
+        group.more = moreButton('liste');
+        group.header.setAttribute('aria-expanded', 'true');
+        group.header.setAttribute('aria-controls', 'sk-liste');
+        group.element.append(group.list, group.more);
+        group.element.classList.add('sk-auf');
+        group.list.addEventListener(
+          'scroll',
+          () => {
+            renderList(group);
+            updateMoreButtons();
+            reportAreasSoon();
+          },
+          { passive: true },
+        );
+      }
+    });
+    if (open && body.scrollHeight - body.clientHeight > 1) {
+      const bodyBox = body.getBoundingClientRect(),
+        groupBox = group.element.getBoundingClientRect();
+      if (groupBox.bottom > bodyBox.bottom)
+        body.scrollTop += Math.min(groupBox.bottom - bodyBox.bottom, groupBox.top - bodyBox.top);
+      updateMoreButtons();
+    }
+    report({ art: 'gruppe', id: card.id, gruppe: group.id, offen: open });
+  }
+  function renderList(group, force = false) {
+    if (!group.list) return;
+    const first = Math.max(0, Math.floor(group.list.scrollTop / ROW_HEIGHT) - 3),
+      last = Math.min(group.entries.length, first + Math.ceil(group.listHeight / ROW_HEIGHT) + 7);
+    if (!force && first === group.first && last === group.last) return;
+    group.first = first;
+    group.last = last;
+    group.list.firstChild.replaceChildren(
+      ...group.entries.slice(first, last).map((entry, offset) => {
+        const row = fileRow(entry),
+          i = first + offset;
+        row.style.transform = `translateY(${i * ROW_HEIGHT}px)`;
+        row.id = 'sk-z-' + entry.index;
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-posinset', i + 1);
+        row.setAttribute('aria-setsize', group.entries.length);
+        row.classList.toggle('sk-aktiv', i === card.activeIndex);
+        return row;
+      }),
+    );
+    const active = group.entries[card.activeIndex];
+    if (active && card.activeIndex >= first && card.activeIndex < last)
+      group.list.setAttribute('aria-activedescendant', 'sk-z-' + active.index);
+    else group.list.removeAttribute('aria-activedescendant');
+  }
+  function activate(group, i) {
+    card.activeIndex = clamp(i, 0, group.entries.length - 1);
+    const top = card.activeIndex * ROW_HEIGHT,
+      list = group.list;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (top + ROW_HEIGHT > list.scrollTop + list.clientHeight)
+      list.scrollTop = top + ROW_HEIGHT - list.clientHeight;
+    renderList(group, true);
+    updateMoreButtons();
+  }
+
+  // Leaving entries out and including them again.
+  function showExcluded(entries) {
+    const sheets = new Set();
+    for (const entry of entries) {
+      entry.showsExcluded = entry.isExcluded;
+      if (entry.sheet) sheets.add(entry.sheet);
+      if (entry.row) updateRow(entry.row, entry);
+    }
+    sheets.forEach(updateSheet);
+    if (
+      card.openGroup &&
+      entries.some(
+        entry =>
+          entry.index >= card.openGroup.entries[0].index &&
+          entry.index <= card.openGroup.entries.at(-1).index,
+      )
+    )
+      renderList(card.openGroup, true);
+  }
+  function toggleEntry(entry) {
+    if (!entry || !['fragt', 'gehoert'].includes(phase) || card.clearing) return;
+    entry.isExcluded = !entry.isExcluded;
+    showExcluded([entry]);
+    updateTexts(true);
+    reportAreasSoon();
+    report({ art: entry.isExcluded ? 'heraus' : 'hinein', id: card.id, eintrag: entry.id });
+  }
+  const find = ids => {
+    const found = [];
+    for (const id of new Set(ids || [])) {
+      const entry = card.byId.get(id);
+      if (entry) found.push(entry);
+    }
+    return found;
+  };
+  async function exclude(ids, sentence, { startsSoon: startsSoon = true } = {}) {
+    // "Yes, except the PDFs": counts at once, is shown one after the other.
+    if (!card || !['fragt', 'gehoert'].includes(phase)) return;
+    const current = run,
+      entries = find(ids).filter(entry => !entry.isExcluded);
+    for (const entry of entries) entry.isExcluded = true;
+    card.clearing++;
+    if (sentence) heard(sentence, { startsSoon });
+    settle();
+    if (sentence && !isCalm()) await wait(500);
+    const batch = Math.max(1, Math.ceil(entries.length / MAX_IN_AIR)),
+      pause = isCalm() ? 0 : entries.length > 60 ? 20 : entries.length > 20 ? 40 : 110;
+    for (let i = 0; i < entries.length; i += isCalm() ? entries.length : batch) {
+      if (current !== run) return;
+      const part = entries.slice(i, isCalm() ? entries.length : i + batch),
+        element = sheetOf(part[0]);
+      if (element && !isCalm() && card.inAir < MAX_IN_AIR) flyOut(positionOf(element), part[0].art);
+      showExcluded(part);
+      updateTexts();
+      countTo(card.all.filter(entry => !entry.showsExcluded).length, 0);
+      settle();
+      if (pause) await wait(pause);
+    }
+    if (current !== run) return;
+    updateTexts(true);
+    if (!isCalm() && entries.length) await wait(sentence ? 420 : 120);
+    if (current !== run) return;
+    card.clearing--;
+    reportAreasSoon();
+    if (!card.clearing && card.afterwards) {
+      const next = card.afterwards;
+      card.afterwards = null;
+      next();
+    }
+  }
+  function include(ids) {
+    if (!card || !['fragt', 'gehoert'].includes(phase)) return;
+    const entries = find(ids).filter(entry => entry.isExcluded);
+    for (const entry of entries) entry.isExcluded = false;
+    showExcluded(entries);
+    updateTexts(true);
+    reportAreasSoon();
+  }
+  function heard(text, { startsSoon: startsSoon = true } = {}) {
+    if (!card || !['fragt', 'gehoert'].includes(phase)) return;
+    card.saidText = String(text ?? '');
+    rearrange(() => {
+      setPhase(card.saidText && startsSoon ? 'gehoert' : 'fragt');
+      updateTexts();
+    });
+  }
+
+  // Something the user has to know now, above the buttons: for example why their yes did not count.
+  function setNote(text) {
+    if (!card || phase !== 'fragt' || (card.note || '') === (text || '')) return;
+    card.note = String(text || '');
+    rearrange(() => {
+      renderFooter();
+      updateTexts();
+    });
+  }
+
+  // Start: the sheets fly in step with what the core reports.
+  function start(ids) {
+    if (!card || !['fragt', 'gehoert', 'beauftragt'].includes(phase)) return;
+    if (card.clearing) {
+      card.afterwards = () => start(ids);
+      return;
+    }
+    // The core knows what is really included.
+    if (ids) {
+      const wanted = new Set(find(ids));
+      if (!wanted.size) return;
+      for (const entry of card.all) entry.isExcluded = !wanted.has(entry);
+      showExcluded(card.all.filter(entry => entry.isExcluded !== entry.showsExcluded));
+    }
+    card.running = included();
+    if (!card.running.length) return;
+    rearrange(() => {
+      collapse();
+      card.saidText = '';
+      setPhase('laeuft');
+      updateTexts();
+      titleElement.textContent = wordFor('laeuft', card.running.length);
+      for (const group of card.groups)
+        if (group.header) group.header.setAttribute('aria-disabled', 'true');
+    });
+    countTo(card.running.length, 0);
+    if (card.queue.length || card.outcome) pump();
+  }
+  function progress(ids) {
+    // Accepts only the new ones or all so far.
+    if (!card || !['fragt', 'gehoert', 'beauftragt', 'laeuft'].includes(phase)) return;
+    const fresh = find(ids).filter(entry => !entry.isDone);
+    for (const entry of fresh) entry.isDone = true;
+    if (!fresh.length) return;
+    if (phase !== 'laeuft' && !card.afterwards) start();
+    card.queue.push(...fresh);
+    card.peak = Math.max(card.peak, card.queue.length);
+    pump();
+  }
+  function pump() {
+    if (phase !== 'laeuft' || card.isPumping) return;
+    const current = run;
+    card.isPumping = true;
+    const step = () => {
+      if (current !== run) return;
+      if (!card.queue.length) {
+        card.isPumping = false;
+        card.peak = 0;
+        if (card.outcome && !card.inAir) conclude();
+        return;
+      }
+      const atOnce = isCalm(),
+        count = atOnce
+          ? card.queue.length
+          : Math.max(
+              1,
+              Math.ceil(card.peak / 46),
+              card.outcome ? Math.ceil(card.queue.length / 40) : 0,
+            ),
+        part = card.queue.splice(0, count),
+        element = sheetOf(part[0]);
+      if (card.isGrouped || card.kind === 'dateien') {
+        const from = element && positionOf(element);
+        showGone(part);
+        if (from && !atOnce && card.inAir < MAX_IN_AIR) flyIn(from, part[0].art);
+      } else
+        for (const entry of part) {
+          entry.showsGone = true;
+          tick(entry);
+        }
+      countTo(card.running.filter(entry => !entry.showsGone).length, 0);
+      const total = card.running.length;
+      setTimeout(step, atOnce ? 0 : total > 60 ? 30 : total > 10 ? 38 : 130);
+    };
+    step();
+  }
+  function showGone(entries, isGone = true) {
+    const sheets = new Set();
+    for (const entry of entries) {
+      entry.showsGone = isGone;
+      if (entry.sheet) sheets.add(entry.sheet);
+      if (!card.isGrouped && entry.ownSheet) sheets.add(entry.ownSheet);
+    }
+    sheets.forEach(updateSheet);
+  }
+  function tick(entry) {
+    const row = entry.row;
+    if (!row || row.querySelector('.sk-ok')) return;
+    if (card.kind === 'befehle') row.firstChild.replaceChildren(icon('ok', 'sk-ok'));
+    else row.querySelector('.sk-x').before(icon('ok', 'sk-ok'));
+  }
+  function finish(outcome = {}) {
+    // { anzahl, rueckgaengig, abgebrochen }: the number comes from the core, the rest is what was
+    // planned and did not happen.
+    if (!card || !['fragt', 'gehoert', 'beauftragt', 'laeuft'].includes(phase)) return;
+    card.outcome = { ...outcome };
+    if (phase !== 'laeuft' && !card.afterwards) start();
+    if (phase === 'laeuft' && !card.isPumping && !card.inAir) conclude();
+  }
+  async function conclude() {
+    if (phase !== 'laeuft') return;
+    const current = run,
+      outcome = card.outcome,
+      total = card.running.length,
+      reported = card.running.filter(entry => entry.isDone).length,
+      done = Number.isInteger(outcome.anzahl) ? clamp(outcome.anzahl, 0, total) : reported,
+      remaining = total - done;
+    phase = 'fertig';
+    card.doneCount = done;
+    if (!isCalm() && card.kind !== 'dateien') await wait(260);
+    if (current !== run) return;
+    cardElement.classList.remove('sk-da');
+    restoreFocus();
+    await wait(isCalm() ? 0 : 160);
+    if (current !== run) return;
+    const values = {
+      n: formatCount(done),
+      r: formatCount(remaining),
+      da: doneWord(),
+      ding: pluralOf(texts.ding[card.kind], done),
+    };
+    let text = !remaining
+        ? fill(texts.ganz, values)
+        : outcome.abgebrochen
+          ? done
+            ? fill(pluralOf(texts.abbruch, remaining), values)
+            : texts.garabbruch
+          : done
+            ? fill(texts.teil, { ...values, nicht: wordFor('nicht', remaining) })
+            : fill(texts.garnicht, {
+                ...values,
+                ding: pluralOf(texts.ding[card.kind], remaining),
+                nicht: wordFor('nicht', remaining),
+              }),
+      details = '';
+    if (remaining && !outcome.abgebrochen && reported === done) {
+      const failed = card.running.filter(entry => !entry.isDone),
+        names = failed.slice(0, 2).map(entry => shorten(entry.name ?? entry.befehl));
+      details = [
+        names.join(', '),
+        failed.length > 2
+          ? fill(pluralOf(texts.undweitere, failed.length - 2), {
+              n: formatCount(failed.length - 2),
+            })
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+    }
+    showPill(
+      remaining ? (outcome.abgebrochen ? 'halt' : 'fehl') : 'ok',
+      text,
+      details,
+      !!outcome.rueckgaengig && done > 0,
+    );
+  }
+  function showPill(iconName, text, details = '', withUndo = false) {
+    const label = el('span', '', text);
+    if (details) label.append(el('small', '', details));
+    pill.replaceChildren(icon(iconName), label);
+    pill.classList.toggle('sk-teil', iconName !== 'ok');
+    if (withUndo) {
+      const button = el('button', '', icon('zurueck'), el('span', '', texts.rueckgaengig));
+      button.dataset.was = 'rueckgaengig';
+      pill.append(button);
+    }
+    placePill();
+    pill.offsetWidth;
+    pill.parentNode.classList.remove('sk-sofort');
+    pill.classList.add('sk-da');
+    reportAreasSoon();
+  }
+  async function undo(ids) {
+    // Only once the core says that they are back.
+    if (!card || phase !== 'fertig' || !card.running) return;
+    const current = ++run,
+      entries = ids
+        ? find(ids).filter(entry => card.running.includes(entry))
+        : card.running.filter(entry => entry.isDone || entry.showsGone),
+      missing = Math.max(0, (card.doneCount ?? entries.length) - entries.length);
+    phase = 'zurueck';
+    pill.classList.remove('sk-da');
+    const sentence = count =>
+      fill(pluralOf(texts.zurueck, count), { ding: pluralOf(texts.ding[card.kind], count) });
+    if (card.kind === 'dateien' && !isCalm() && entries.length) {
+      footer.replaceChildren();
+      titleElement.textContent = sentence(entries.length);
+      subtitleElement.textContent = '';
+      card.shownCount = 0;
+      countElement.textContent = '0';
+      cardElement.classList.add('sk-ruhig');
+      fit();
+      placeCard();
+      cardElement.classList.add('sk-da');
+      await wait(120);
+      if (current !== run) return;
+      const batch = Math.max(1, Math.ceil(entries.length / 40)),
+        flights = [],
+        start = figurePlace();
+      let arrived = 0;
+      for (let i = 0; i < entries.length; i += batch) {
+        if (current !== run) return;
+        const part = entries.slice(i, i + batch),
+          element = sheetOf(part[0]),
+          land = () => {
+            if (current !== run) return;
+            showGone(part, false);
+            arrived += part.length;
+            countTo(arrived, 0);
+          };
+        if (element && card.inAir < MAX_IN_AIR)
+          flights.push(
+            fly([start.x, start.y + 6], positionOf(element), part[0].art, {
+              backwards: true,
+              duration: 480,
+            }).then(land),
+          );
+        else land();
+        await wait(24);
+      }
+      await Promise.all(flights);
+      await wait(900);
+      if (current !== run) return;
+      cardElement.classList.remove('sk-da');
+      await wait(160);
+      if (current !== run) return;
+    }
+    phase = 'fertig';
+    showPill(
+      missing ? 'fehl' : 'ok',
+      missing
+        ? fill(texts.zurueckteil, { n: formatCount(entries.length), r: formatCount(missing) })
+        : `${formatCount(entries.length)} ${sentence(entries.length)}`,
+    );
+    card.running = null;
+    setTimeout(() => {
+      if (current === run) hide();
+    }, 3200);
+  }
+  async function decline() {
+    // Whether it could still be stopped, the core says with finish({ abgebrochen: true }).
+    if (phase === 'laeuft' || phase === 'beauftragt') {
+      if (card.isStopping) return;
+      card.isStopping = true;
+      renderFooter();
+      reportAreasSoon();
+      report({ art: 'nein', id: card.id });
+      return;
+    }
+    if (phase !== 'fragt' && phase !== 'gehoert') return;
+    const current = ++run,
+      id = card.id;
+    phase = 'fertig';
+    card.running = null;
+    cardElement.classList.remove('sk-da');
+    restoreFocus();
+    clearAir();
+    report({ art: 'nein', id });
+    if (current !== run) return;
+    await wait(isCalm() ? 0 : 160);
+    if (current !== run) return;
+    showPill('halt', texts.verworfen);
+    await wait(1900);
+    if (current === run) hide();
+  }
+  const restoreFocus = () => {
+    if (cardElement.contains(document.activeElement)) {
+      if (focusBefore?.isConnected && focusBefore !== document.body)
+        focusBefore.focus({ preventScroll: true });
+      else document.activeElement.blur();
+    }
+    focusBefore = null;
+  };
+  function clearAir() {
+    airLayer?.replaceChildren();
+    if (card) card.inAir = 0;
+  }
+  function reset() {
+    clearAir();
+    if (card) {
+      card.openGroup = null;
+    }
+  }
+  function hide() {
+    if (!place) return;
+    run++;
+    countRun++;
+    restoreFocus();
+    phase = 'zu';
+    cardElement.classList.remove('sk-da');
+    pill.classList.remove('sk-da');
+    clearAir();
+    reportAreasSoon();
+  }
+
+  // Flights: only moving, scaling and opacity, at most 45 at a time.
+  const sheetOf = entry =>
+    (entry.sheet || (!card.isGrouped ? entry.ownSheet : null))?.element ||
+    (card.isGrouped ? card.groups.find(group => group.entries.includes(entry))?.header : entry.row);
+  function positionOf(element) {
+    let position = card.positions.get(element);
+    if (!position) {
+      const box = element.getBoundingClientRect(),
+        bodyBox = body.getBoundingClientRect();
+      position = [
+        box.left + box.width / 2,
+        clamp(box.top + box.height / 2, bodyBox.top, bodyBox.bottom),
+      ];
+      card.positions.set(element, position);
+    }
+    return position;
+  }
+  function launch(kind, frames, timing) {
+    const element = el('div', 'sk-flug', sheetIcon(kind, 1)),
+      owner = card;
+    airLayer.append(element);
+    owner.inAir++;
+    const animation = element.animate(frames, { fill: 'both', ...timing }),
+      duration = timing.duration;
+    // the timer covers a window that is hidden and draws nothing
+    return Promise.race([animation.finished.catch(() => {}), wait(duration + 400)]).then(() => {
+      if (element.isConnected) {
+        element.remove();
+        owner.inAir--;
+      }
+    });
+  }
+  function fly([fromX, fromY], [toX, toY], kind, { duration = 620, backwards = false } = {}) {
+    // Along an arc. The way back is the same one in reverse.
+    const [startX, startY, endX, endY] = backwards
+        ? [toX, toY, fromX, fromY]
+        : [fromX, fromY, toX, toY],
+      controlX = startX + (endX - startX) * 0.45,
+      controlY = Math.min(startY, endY) - 46 - Math.abs(endY - startY) * 0.25,
+      spin = (Math.random() - 0.5) * 120,
+      frames = Array.from({ length: 9 }, (_, i) => {
+        const t = i / 8,
+          rest = 1 - t;
+        return {
+          transform: `translate(${(rest * rest * startX + 2 * t * rest * controlX + t * t * endX).toFixed(1)}px,${(rest * rest * startY + 2 * t * rest * controlY + t * t * endY).toFixed(1)}px) translate(-50%,-50%) rotate(${(spin * t).toFixed(1)}deg) scale(${(1 - 0.74 * t ** 2.2).toFixed(3)})`,
+          opacity: t < 0.97 ? 1 : 0,
+        };
+      });
+    return launch(kind, frames, {
+      duration,
+      easing: 'cubic-bezier(.45,.05,.7,.6)',
+      direction: backwards ? 'reverse' : 'normal',
+    });
+  }
+  function flyIn(from, kind) {
+    const current = run,
+      figure = figurePlace();
+    fly(from, [figure.x, figure.y + 6], kind).then(() => {
+      if (current !== run) return;
+      try {
+        API.onSwallow?.(1 - card.shownCount / card.running.length);
+      } catch (error) {
+        console.error(error);
+      }
+      if (card.outcome && !card.inAir && !card.isPumping) conclude();
+    });
+  }
+  function flyOut([x, y], kind) {
+    const direction = side === 'rechts' ? 1 : -1;
+    launch(
+      kind,
+      [
+        { transform: `translate(${x}px,${y}px) translate(-50%,-50%)`, opacity: 1 },
+        {
+          transform: `translate(${x + direction * 26}px,${y - 34}px) translate(-50%,-50%) scale(1.25) rotate(${direction * 8}deg)`,
+          opacity: 1,
+          offset: 0.35,
+        },
+        {
+          transform: `translate(${x + direction * 150}px,${y - 60}px) translate(-50%,-50%) rotate(${direction * 24}deg)`,
+          opacity: 0,
+        },
+      ],
+      { duration: 760, easing: 'cubic-bezier(.3,.1,.3,1)' },
+    );
+  }
+
+  // Mouse and keyboard.
+  function click(action) {
+    // The same entry for the browser and for the core, which caught the click on a reported area.
+    if (!card || phase === 'zu') return false;
+    const [name, ...parts] = String(action).split(':'),
+      target = parts.join(':');
+    if (name === 'ja') {
+      if (phase !== 'fragt' || !isReady() || card.clearing || !included().length) return false;
+      const ids = included().map(entry => entry.id);
+      setPhase('beauftragt');
+      titleElement.textContent = texts.moment;
+      reportAreasSoon();
+      report({ art: 'ja', id: card.id, ids });
+      return true;
+    }
+    if (name === 'nein') {
+      if (phase !== 'fragt' || !isReady()) return false;
+      decline();
+      return true;
+    }
+    if (name === 'anhalten') {
+      decline();
+      return true;
+    }
+    if (name === 'gruppe') {
+      const group = card.groups.find(item => String(item.id) === target);
+      if (!group || !['fragt', 'gehoert'].includes(phase)) return false;
+      toggleGroup(group);
+      return true;
+    }
+    if (name === 'zeile') {
+      const entry = card.all.find(item => String(item.id) === target);
+      if (!entry) return false;
+      if (card.openGroup) card.activeIndex = Math.max(0, card.openGroup.entries.indexOf(entry));
+      toggleEntry(entry);
+      return true;
+    }
+    if (name === 'weiter') {
+      pageDown(target === 'liste' && card.openGroup ? card.openGroup.list : body);
+      return true;
+    }
+    if (name === 'rueckgaengig') {
+      const button = pill.querySelector('button');
+      if (phase !== 'fertig' || !button || button.getAttribute('aria-disabled') === 'true')
+        return false;
+      button.setAttribute('aria-disabled', 'true');
+      reportAreasSoon();
+      report({ art: 'rueckgaengig', id: card.id });
+      return true;
+    }
+    return false;
+  }
+  const focusables = () =>
+    [...(phase === 'fertig' ? pill : cardElement).querySelectorAll('button,[tabindex="0"]')].filter(
+      element =>
+        element.tabIndex >= 0 &&
+        element.offsetParent &&
+        element.getAttribute('aria-disabled') !== 'true',
+    );
+  function onKey(key, backwards = false, isRepeat = false) {
+    // Returns whether the card has used the key.
+    if (!card || phase === 'zu' || phase === 'zurueck') return false;
+    if (key === 'Escape' || key === 'Esc') {
+      if (!['fragt', 'gehoert', 'beauftragt', 'laeuft'].includes(phase)) return false;
+      decline();
+      return true;
+    }
+    const active = document.activeElement,
+      isInside = cardElement.contains(active) || pill.contains(active),
+      focusable = focusables(),
+      group = card.openGroup,
+      openList = group?.list === active ? group : null;
+    if (!isInside && key !== 'Tab') return false;
+    const focus = element => {
+      if (!element) return false;
+      usesKeys = true;
+      cardElement.classList.add('sk-tasten');
+      pill.classList.add('sk-tasten');
+      element.focus({ preventScroll: true });
+      if (body.contains(element)) element.scrollIntoView({ block: 'nearest' });
+      return true;
+    };
+    if (key === 'Tab') {
+      if (!focusable.length || (!isInside && active && active !== document.body)) return false;
+      const i = focusable.indexOf(active),
+        j = i < 0 ? (backwards ? focusable.length - 1 : 0) : i + (backwards ? -1 : 1);
+      return focus(focusable[(j + focusable.length) % focusable.length]);
+    }
+    if (openList) {
+      const page = Math.max(1, Math.floor(openList.listHeight / ROW_HEIGHT) - 1),
+        target = {
+          ArrowDown: card.activeIndex + 1,
+          ArrowUp: card.activeIndex - 1,
+          PageDown: card.activeIndex + page,
+          PageUp: card.activeIndex - page,
+          Home: 0,
+          End: openList.entries.length - 1,
+        }[key];
+      if (target !== undefined) {
+        if (target < 0 && key === 'ArrowUp') return focus(openList.header);
+        focus(openList.list);
+        activate(openList, target);
+        return true;
+      }
+      if ([' ', 'Enter', 'Delete'].includes(key)) {
+        if (!isRepeat) toggleEntry(openList.entries[card.activeIndex]);
+        return true;
+      }
+      if (key === 'ArrowLeft') {
+        focus(openList.header);
+        toggleGroup(openList, false);
+        return true;
+      }
+      return false;
+    }
+    const headerOf = card.isGrouped ? card.groups.find(group => group.header === active) : null;
+    if (headerOf) {
+      if (key === 'ArrowRight') {
+        if (card.openGroup !== headerOf) toggleGroup(headerOf, true);
+        else focus(headerOf.list);
+        return true;
+      }
+      if (key === 'ArrowLeft') {
+        toggleGroup(headerOf, false);
+        return true;
+      }
+      if (key === 'ArrowDown')
+        return card.openGroup === headerOf
+          ? focus(headerOf.list)
+          : focus(card.groups[headerOf.index + 1]?.header) || true;
+      if (key === 'ArrowUp') return focus(card.groups[headerOf.index - 1]?.header) || true;
+    }
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      if (active?.classList.contains('sk-x')) {
+        const buttons = [...body.querySelectorAll('.sk-x')];
+        return focus(buttons[buttons.indexOf(active) + (key === 'ArrowDown' ? 1 : -1)]) || true;
+      }
+      if (active === cardElement) {
+        body.scrollBy({ top: key === 'ArrowDown' ? 60 : -60 });
+        return true;
+      }
+      return false;
+    }
+    if (key === 'Enter' || key === ' ') {
+      const action = active?.dataset?.was;
+      if (!action) return false;
+      if (!isRepeat) click(action);
+      return true;
+    }
+    return false; // a key held down is not a yes
+  }
+
+  // All buttons that count right now, in page pixels (not screen pixels), clipped where a list
+  // ends.
+  function clickAreas() {
+    if (!card || phase === 'zu' || phase === 'zurueck') return [];
+    const areas = [],
+      add = (element, ...clips) => {
+        const box = element.getBoundingClientRect();
+        let left = box.left,
+          top = box.top,
+          right = box.right,
+          bottom = box.bottom;
+        for (const clip of clips) {
+          const clipBox = clip.getBoundingClientRect();
+          left = Math.max(left, clipBox.left);
+          right = Math.min(right, clipBox.right);
+          top = Math.max(top, clipBox.top);
+          bottom = Math.min(bottom, clipBox.bottom);
+        }
+        if (right - left >= 6 && bottom - top >= 6)
+          areas.push({
+            was: element.dataset.was,
+            x: Math.round(left),
+            y: Math.round(top),
+            width: Math.round(right - left),
+            height: Math.round(bottom - top),
+          });
+      };
+    if (phase === 'fertig') {
+      const button = pill.querySelector('button');
+      if (
+        button &&
+        pill.classList.contains('sk-da') &&
+        button.getAttribute('aria-disabled') !== 'true'
+      )
+        add(button);
+      return areas;
+    }
+    for (const button of footer.querySelectorAll('[data-was]'))
+      if (
+        button.getAttribute('aria-disabled') !== 'true' &&
+        (button.dataset.was === 'anhalten' || isReady())
+      )
+        add(button);
+    if (!bodyMore.hidden) add(bodyMore);
+    if (!['fragt', 'gehoert'].includes(phase)) return areas;
+    if (card.openGroup) {
+      if (!card.openGroup.more.hidden) add(card.openGroup.more, body);
+      if (!card.clearing)
+        for (const row of card.openGroup.list.querySelectorAll('.sk-z'))
+          add(row, card.openGroup.list, body);
+    }
+    if (card.isGrouped) for (const group of card.groups) add(group.header, body);
+    else if (!card.clearing)
+      for (const row of body.querySelectorAll('.sk-z,:is(.sk-n,.sk-c) .sk-x')) add(row, body);
+    return areas;
+  }
+  const timers = {};
+  // Only if something has changed.
+  function reportAreas() {
+    const areas = clickAreas(),
+      json = JSON.stringify(areas);
+    if (json === lastAreas) return;
+    lastAreas = json;
+    report({ art: 'flaechen', id: card?.id ?? null, flaechen: areas });
+  }
+  // At once, and again when everything has arrived.
+  function reportAreasSoon(delay = 280) {
+    timers.soon ||= setTimeout(() => {
+      timers.soon = 0;
+      reportAreas();
+    }, 0);
+    clearTimeout(timers.settled);
+    timers.settled = setTimeout(reportAreas, delay);
+  }
+  function pointAt(x, y) {
+    if (!card) return '';
+    const area = clickAreas().find(
+        area => x >= area.x && x <= area.x + area.width && y >= area.y && y <= area.y + area.height,
+      ),
+      element =
+        area &&
+        [
+          ...cardElement.querySelectorAll('[data-was]'),
+          ...pill.querySelectorAll('[data-was]'),
+        ].find(item => item.dataset.was === area.was);
+    if (hovered !== element) {
+      hovered?.classList.remove('sk-drauf');
+      element?.classList.add('sk-drauf');
+      hovered = element;
+    }
+    return area?.was || '';
+  }
+  function scroll(x, y, delta) {
+    if (!card || !cardElement.classList.contains('sk-da')) return false;
+    for (const scroller of [card.openGroup?.list, body]) {
+      if (!scroller) continue;
+      const box = scroller.getBoundingClientRect();
+      if (
+        x < box.left ||
+        x > box.right ||
+        y < box.top ||
+        y > box.bottom ||
+        scroller.scrollHeight - scroller.clientHeight <= 1
+      )
+        continue;
+      const before = scroller.scrollTop;
+      scroller.scrollTop += delta;
+      if (scroller.scrollTop !== before) return true;
+    }
+    return false;
+  }
+  const state = () => ({
+    phase,
+    id: card?.id ?? null,
+    ids: card ? (card.running || included()).map(entry => entry.id) : [],
+    count: card?.shownCount ?? 0,
+    inAir: card?.inAir ?? 0,
+    isReady: phase === 'fragt' && isReady() && !card.clearing,
+    density: card ? +cardElement.dataset.eng : 0,
   });
-  if (auf && mitte.scrollHeight - mitte.clientHeight > 1) { const m = mitte.getBoundingClientRect(), q = g.e.getBoundingClientRect(); if (q.bottom > m.bottom) mitte.scrollTop += Math.min(q.bottom - m.bottom, q.top - m.top); mehrStand(); } melde({ art: 'gruppe', id: k.id, gruppe: g.id, offen: auf });
-}
-function zeichneListe(g, neu = false) {
-  if (!g.liste) return; const von = Math.max(0, Math.floor(g.liste.scrollTop / ZEILE) - 3), bis = Math.min(g.L.length, von + Math.ceil(g.hoch / ZEILE) + 7); if (!neu && von === g.von && bis === g.bis) return; g.von = von; g.bis = bis;
-  g.liste.firstChild.replaceChildren(...g.L.slice(von, bis).map((d, j) => { const z = zeile(d), i = von + j; z.style.transform = `translateY(${i * ZEILE}px)`; z.id = 'sk-z-' + d.i; z.setAttribute('role', 'option'); z.setAttribute('aria-posinset', i + 1); z.setAttribute('aria-setsize', g.L.length); z.classList.toggle('sk-aktiv', i === k.aktiv); return z; })); const a = g.L[k.aktiv]; if (a && k.aktiv >= von && k.aktiv < bis) g.liste.setAttribute('aria-activedescendant', 'sk-z-' + a.i); else g.liste.removeAttribute('aria-activedescendant');
-}
-function aktiviere(g, i) { k.aktiv = klemme(i, 0, g.L.length - 1); const o = k.aktiv * ZEILE, r = g.liste; if (o < r.scrollTop) r.scrollTop = o; else if (o + ZEILE > r.scrollTop + r.clientHeight) r.scrollTop = o + ZEILE - r.clientHeight; zeichneListe(g, true); mehrStand(); }
 
-// == Herausnehmen und wieder hineinnehmen ===================================================================================
-function zeigeRaus(L) { const B = new Set(); for (const d of L) { d.rausSicht = d.raus; if (d.blatt) B.add(d.blatt); if (d.zeile) faerbeZeile(d.zeile, d); } B.forEach(faerbeBlatt); if (k.auf && L.some(d => d.i >= k.auf.L[0].i && d.i <= k.auf.L.at(-1).i)) zeichneListe(k.auf, true); }
-function wechsle(d) { if (!d || !['fragt', 'gehoert'].includes(zustand) || k.raeumt) return; d.raus = !d.raus; zeigeRaus([d]); stand(true); flaechenBald(); melde({ art: d.raus ? 'heraus' : 'hinein', id: k.id, eintrag: d.id }); }
-const finde = ids => { const aus = []; for (const i of new Set(ids || [])) { const d = k.nach.get(i); if (d) aus.push(d); } return aus; };
-async function nimmHeraus(ids, satz, { los: gleich = true } = {}) {  // "Ja, ausser die PDFs": gültig ist es sofort, zu sehen der Reihe nach
-  if (!k || !['fragt', 'gehoert'].includes(zustand)) return; const nr = lauf, L = finde(ids).filter(d => !d.raus); for (const d of L) d.raus = true; k.raeumt++; if (satz) gehoert(satz, { los: gleich }); schone();
-  if (satz && !ruhig()) await warte(500); const je = Math.max(1, Math.ceil(L.length / LUFT_MAX)), takt = ruhig() ? 0 : L.length > 60 ? 20 : L.length > 20 ? 40 : 110;
-  for (let i = 0; i < L.length; i += ruhig() ? L.length : je) { if (nr !== lauf) return; const teil = L.slice(i, ruhig() ? L.length : i + je), e = blattVon(teil[0]); if (e && !ruhig() && k.inLuft < LUFT_MAX) hinaus(ort(e), teil[0].art); zeigeRaus(teil); stand(); zaehle(k.alle.filter(d => !d.rausSicht).length, 0); schone(); if (takt) await warte(takt); }
-  if (nr !== lauf) return; stand(true); if (!ruhig() && L.length) await warte(satz ? 420 : 120); if (nr !== lauf) return; k.raeumt--; flaechenBald(); if (!k.raeumt && k.danach) { const f = k.danach; k.danach = null; f(); }
-}
-function nimmHinein(ids) { if (!k || !['fragt', 'gehoert'].includes(zustand)) return; const L = finde(ids).filter(d => d.raus); for (const d of L) d.raus = false; zeigeRaus(L); stand(true); flaechenBald(); }
-function gehoert(text, { los: gleich = true } = {}) { if (!k || !['fragt', 'gehoert'].includes(zustand)) return; k.text = String(text ?? ''); umbau(() => { setzeZustand(k.text && gleich ? 'gehoert' : 'fragt'); stand(); }); }
-
-function hinweis(text) { if (!k || zustand !== 'fragt' || (k.hinweis || '') === (text || '')) return; k.hinweis = String(text || ''); umbau(() => { zeichneFuss(); stand(); }); }  // etwas, das er jetzt wissen muss, über den Knöpfen: warum sein Ja eben nicht zählte
-
-// == Los: Die Blätter fliegen im Takt dessen, was der Kern meldet ============================================================
-function los(ids) {
-  if (!k || !['fragt', 'gehoert', 'beauftragt'].includes(zustand)) return; if (k.raeumt) { k.danach = () => los(ids); return; }
-  if (ids) { const soll = new Set(finde(ids)); if (!soll.size) return; for (const d of k.alle) d.raus = !soll.has(d); zeigeRaus(k.alle.filter(d => d.raus !== d.rausSicht)); }  // Was wirklich geht, weiss der Kern
-  k.L = drin(); if (!k.L.length) return; umbau(() => { faltZu(); k.text = ''; setzeZustand('laeuft'); stand(); titelE.textContent = wort('laeuft', k.L.length); for (const g of k.gruppen) if (g.kopf) g.kopf.setAttribute('aria-disabled', 'true'); });
-  zaehle(k.L.length, 0); if (k.schlange.length || k.schluss) pumpe();
-}
-function fortschritt(ids) {  // nur die neuen oder alle bisherigen, beides geht
-  if (!k || !['fragt', 'gehoert', 'beauftragt', 'laeuft'].includes(zustand)) return; const neu = finde(ids).filter(d => !d.erledigt); for (const d of neu) d.erledigt = true; if (!neu.length) return; if (zustand !== 'laeuft' && !k.danach) los(); k.schlange.push(...neu); k.spitze = Math.max(k.spitze, k.schlange.length); pumpe();
-}
-function pumpe() {
-  if (zustand !== 'laeuft' || k.pumpt) return; const nr = lauf; k.pumpt = true;
-  const schritt = () => {
-    if (nr !== lauf) return; if (!k.schlange.length) { k.pumpt = false; k.spitze = 0; if (k.schluss && !k.inLuft) abschluss(); return; }
-    const alles = ruhig(), n = alles ? k.schlange.length : Math.max(1, Math.ceil(k.spitze / 46), k.schluss ? Math.ceil(k.schlange.length / 40) : 0), teil = k.schlange.splice(0, n), e = blattVon(teil[0]);
-    if (k.mitGruppen || k.art === 'dateien') { const von = e && ort(e); zeigeWeg(teil); if (von && !alles && k.inLuft < LUFT_MAX) hinein(von, teil[0].art); } else for (const d of teil) { d.wegSicht = true; hake(d); }
-    zaehle(k.L.filter(d => !d.wegSicht).length, 0); const m = k.L.length; setTimeout(schritt, alles ? 0 : m > 60 ? 30 : m > 10 ? 38 : 130);
-  }; schritt();
-}
-function zeigeWeg(L, weg = true) { const B = new Set(); for (const d of L) { d.wegSicht = weg; if (d.blatt) B.add(d.blatt); if (!k.mitGruppen && d.eigen) B.add(d.eigen); } B.forEach(faerbeBlatt); }
-function hake(d) { const z = d.zeile; if (!z || z.querySelector('.sk-ok')) return; if (k.art === 'befehle') z.firstChild.replaceChildren(symbol('ok', 'sk-ok')); else z.querySelector('.sk-x').before(symbol('ok', 'sk-ok')); }
-function fertig(d = {}) {  // { anzahl, rueckgaengig, abgebrochen }: Die Zahl kommt vom Kern, der Rest ist, was geplant war und nicht geschah
-  if (!k || !['fragt', 'gehoert', 'beauftragt', 'laeuft'].includes(zustand)) return; k.schluss = { ...d }; if (zustand !== 'laeuft' && !k.danach) los(); if (zustand === 'laeuft' && !k.pumpt && !k.inLuft) abschluss();
-}
-async function abschluss() {
-  if (zustand !== 'laeuft') return; const nr = lauf, s = k.schluss, n = k.L.length, gemeldet = k.L.filter(d => d.erledigt).length, da = Number.isInteger(s.anzahl) ? klemme(s.anzahl, 0, n) : gemeldet, rest = n - da; zustand = 'fertig'; k.da = da; if (!ruhig() && k.art !== 'dateien') await warte(260); if (nr !== lauf) return;
-  karte.classList.remove('sk-da'); zurueckgeben(); await warte(ruhig() ? 0 : 160); if (nr !== lauf) return; const w = { n: zahlText(da), r: zahlText(rest), da: daWort(), ding: mz(t.ding[k.art], da) };
-  let text = !rest ? fuelle(t.ganz, w) : s.abgebrochen ? da ? fuelle(mz(t.abbruch, rest), w) : t.garabbruch : da ? fuelle(t.teil, { ...w, nicht: wort('nicht', rest) }) : fuelle(t.garnicht, { ...w, ding: mz(t.ding[k.art], rest), nicht: wort('nicht', rest) }), klein = '';
-  if (rest && !s.abgebrochen && gemeldet === da) { const L = k.L.filter(d => !d.erledigt), name = L.slice(0, 2).map(d => kurz(d.name ?? d.befehl)); klein = [name.join(', '), L.length > 2 ? fuelle(mz(t.undweitere, L.length - 2), { n: zahlText(L.length - 2) }) : ''].filter(Boolean).join(' '); }
-  zeigePille(rest ? s.abgebrochen ? 'halt' : 'fehl' : 'ok', text, klein, !!s.rueckgaengig && da > 0);
-}
-function zeigePille(zeichen, text, klein = '', knopf = false) {
-  const s = el('span', '', text); if (klein) s.append(el('small', '', klein)); pille.replaceChildren(symbol(zeichen), s); pille.classList.toggle('sk-teil', zeichen !== 'ok'); if (knopf) { const b = el('button', '', symbol('zurueck'), el('span', '', t.rueckgaengig)); b.dataset.was = 'rueckgaengig'; pille.append(b); } legePille(); pille.offsetWidth; pille.parentNode.classList.remove('sk-sofort'); pille.classList.add('sk-da'); flaechenBald();
-}
-async function rueckgaengig(ids) {  // erst wenn der Kern sagt, dass sie wieder da sind
-  if (!k || zustand !== 'fertig' || !k.L) return; const nr = ++lauf, L = ids ? finde(ids).filter(d => k.L.includes(d)) : k.L.filter(d => d.erledigt || d.wegSicht), rest = Math.max(0, (k.da ?? L.length) - L.length); zustand = 'zurueck'; pille.classList.remove('sk-da');
-  const satz = n => fuelle(mz(t.zurueck, n), { ding: mz(t.ding[k.art], n) }); if (k.art === 'dateien' && !ruhig() && L.length) {
-    fuss.replaceChildren(); titelE.textContent = satz(L.length); kleinE.textContent = ''; k.gezeigt = 0; zahlE.textContent = '0'; karte.classList.add('sk-ruhig'); passe(); lege(); karte.classList.add('sk-da'); await warte(120); if (nr !== lauf) return; const je = Math.max(1, Math.ceil(L.length / 40)), alle = [], start = figurOrt(); let da = 0;
-    for (let i = 0; i < L.length; i += je) { if (nr !== lauf) return; const teil = L.slice(i, i + je), e = blattVon(teil[0]), an = () => { if (nr !== lauf) return; zeigeWeg(teil, false); da += teil.length; zaehle(da, 0); }; if (e && k.inLuft < LUFT_MAX) alle.push(fliege([start.x, start.y + 6], ort(e), teil[0].art, { zurueck: true, ms: 480 }).then(an)); else an(); await warte(24); }
-    await Promise.all(alle); await warte(900); if (nr !== lauf) return; karte.classList.remove('sk-da'); await warte(160); if (nr !== lauf) return;
-  }
-  zustand = 'fertig'; zeigePille(rest ? 'fehl' : 'ok', rest ? fuelle(t.zurueckteil, { n: zahlText(L.length), r: zahlText(rest) }) : `${zahlText(L.length)} ${satz(L.length)}`); k.L = null; setTimeout(() => { if (nr === lauf) weg(); }, 3200);
-}
-async function nein() {
-  if (zustand === 'laeuft' || zustand === 'beauftragt') { if (k.angehalten) return; k.angehalten = true; zeichneFuss(); flaechenBald(); melde({ art: 'nein', id: k.id }); return; }  // ob er noch anhalten konnte, sagt der Kern mit fertig({ abgebrochen: true })
-  if (zustand !== 'fragt' && zustand !== 'gehoert') return; const nr = ++lauf, id = k.id; zustand = 'fertig'; k.L = null; karte.classList.remove('sk-da'); zurueckgeben(); raeumeLuft(); melde({ art: 'nein', id }); if (nr !== lauf) return; await warte(ruhig() ? 0 : 160); if (nr !== lauf) return; zeigePille('halt', t.verworfen); await warte(1900); if (nr === lauf) weg();
-}
-const zurueckgeben = () => { if (karte.contains(document.activeElement)) { if (vorher?.isConnected && vorher !== document.body) vorher.focus({ preventScroll: true }); else document.activeElement.blur(); } vorher = null; };
-function raeumeLuft() { luft?.replaceChildren(); if (k) k.inLuft = 0; }
-function raeume() { raeumeLuft(); if (k) { k.auf = null; } }
-function weg() { if (!platz) return; lauf++; zahlLauf++; zurueckgeben(); zustand = 'zu'; karte.classList.remove('sk-da'); pille.classList.remove('sk-da'); raeumeLuft(); flaechenBald(); }
-
-// == Flug: nur Verschieben, Skalieren und Durchsichtigkeit, höchstens 45 zugleich ================================================
-const blattVon = d => (d.blatt || (!k.mitGruppen ? d.eigen : null))?.e || (k.mitGruppen ? k.gruppen.find(g => g.L.includes(d))?.kopf : d.zeile);
-function ort(e) { let o = k.orte.get(e); if (!o) { const a = e.getBoundingClientRect(), m = mitte.getBoundingClientRect(); o = [a.left + a.width / 2, klemme(a.top + a.height / 2, m.top, m.bottom)]; k.orte.set(e, o); } return o; }
-function steigeAuf(art, bilder, ablauf) {
-  const e = el('div', 'sk-flug', blatt(art, 1)), q = k; luft.append(e); q.inLuft++; const an = e.animate(bilder, { fill: 'both', ...ablauf }), ms = ablauf.duration;
-  return Promise.race([an.finished.catch(() => {}), warte(ms + 400)]).then(() => { if (e.isConnected) { e.remove(); q.inLuft--; } });  // die Uhr daneben, falls das Fenster gerade verdeckt ist und nichts zeichnet
-}
-function fliege([x0, y0], [x1, y1], art, { ms = 620, zurueck = false } = {}) {  // eine Bogenbahn. Zurück ist dieselbe, nur rückwärts
-  const [ax, ay, bx, by] = zurueck ? [x1, y1, x0, y0] : [x0, y0, x1, y1], cx = ax + (bx - ax) * .45, cy = Math.min(ay, by) - 46 - Math.abs(by - ay) * .25, w = (Math.random() - .5) * 120, bilder = Array.from({ length: 9 }, (_, i) => { const u = i / 8, v = 1 - u; return { transform: `translate(${(v * v * ax + 2 * u * v * cx + u * u * bx).toFixed(1)}px,${(v * v * ay + 2 * u * v * cy + u * u * by).toFixed(1)}px) translate(-50%,-50%) rotate(${(w * u).toFixed(1)}deg) scale(${(1 - .74 * u ** 2.2).toFixed(3)})`, opacity: u < .97 ? 1 : 0 }; });
-  return steigeAuf(art, bilder, { duration: ms, easing: 'cubic-bezier(.45,.05,.7,.6)', direction: zurueck ? 'reverse' : 'normal' });
-}
-function hinein(von, art) { const nr = lauf, f = figurOrt(); fliege(von, [f.x, f.y + 6], art).then(() => { if (nr !== lauf) return; try { API.schluck?.(1 - k.gezeigt / k.L.length); } catch (e) { console.error(e); } if (k.schluss && !k.inLuft && !k.pumpt) abschluss(); }); }
-function hinaus([x, y], art) { const s = seite === 'rechts' ? 1 : -1; steigeAuf(art, [{ transform: `translate(${x}px,${y}px) translate(-50%,-50%)`, opacity: 1 }, { transform: `translate(${x + s * 26}px,${y - 34}px) translate(-50%,-50%) scale(1.25) rotate(${s * 8}deg)`, opacity: 1, offset: .35 }, { transform: `translate(${x + s * 150}px,${y - 60}px) translate(-50%,-50%) rotate(${s * 24}deg)`, opacity: 0 }], { duration: 760, easing: 'cubic-bezier(.3,.1,.3,1)' }); }
-
-// == Maus und Tastatur ======================================================================================================
-function klick(was) {  // dieselbe Stelle für den Browser und für den Kern, der den Klick auf eine gemeldete Fläche gefangen hat
-  if (!k || zustand === 'zu') return false; const [name, ...r] = String(was).split(':'), rest = r.join(':');
-  if (name === 'ja') { if (zustand !== 'fragt' || !reif() || k.raeumt || !drin().length) return false; const ids = drin().map(d => d.id); setzeZustand('beauftragt'); titelE.textContent = t.moment; flaechenBald(); melde({ art: 'ja', id: k.id, ids }); return true; }
-  if (name === 'nein') { if (zustand !== 'fragt' || !reif()) return false; nein(); return true; } if (name === 'anhalten') { nein(); return true; }
-  if (name === 'gruppe') { const g = k.gruppen.find(q => String(q.id) === rest); if (!g || !['fragt', 'gehoert'].includes(zustand)) return false; klappe(g); return true; }
-  if (name === 'zeile') { const d = k.alle.find(q => String(q.id) === rest); if (!d) return false; if (k.auf) k.aktiv = Math.max(0, k.auf.L.indexOf(d)); wechsle(d); return true; }
-  if (name === 'weiter') { blaettere(rest === 'liste' && k.auf ? k.auf.liste : mitte); return true; }
-  if (name === 'rueckgaengig') { const b = pille.querySelector('button'); if (zustand !== 'fertig' || !b || b.getAttribute('aria-disabled') === 'true') return false; b.setAttribute('aria-disabled', 'true'); flaechenBald(); melde({ art: 'rueckgaengig', id: k.id }); return true; } return false;
-}
-const fokusse = () => [...(zustand === 'fertig' ? pille : karte).querySelectorAll('button,[tabindex="0"]')].filter(e => e.tabIndex >= 0 && e.offsetParent && e.getAttribute('aria-disabled') !== 'true');
-function druck(taste, um = false, wiederholt = false) {  // wahr, wenn die Karte die Taste gebraucht hat
-  if (!k || zustand === 'zu' || zustand === 'zurueck') return false; if (taste === 'Escape' || taste === 'Esc') { if (!['fragt', 'gehoert', 'beauftragt', 'laeuft'].includes(zustand)) return false; nein(); return true; }
-  const a = document.activeElement, innen = karte.contains(a) || pille.contains(a), F = fokusse(), g = k.auf, L = g?.liste === a ? g : null; if (!innen && taste !== 'Tab') return false;
-  const nimm = e => { if (!e) return false; tasten = true; karte.classList.add('sk-tasten'); pille.classList.add('sk-tasten'); e.focus({ preventScroll: true }); if (mitte.contains(e)) e.scrollIntoView({ block: 'nearest' }); return true; };
-  if (taste === 'Tab') { if (!F.length || (!innen && a && a !== document.body)) return false; const i = F.indexOf(a), j = i < 0 ? um ? F.length - 1 : 0 : i + (um ? -1 : 1); return nimm(F[(j + F.length) % F.length]); }
-  if (L) { const s = Math.max(1, Math.floor(L.hoch / ZEILE) - 1), z = { ArrowDown: k.aktiv + 1, ArrowUp: k.aktiv - 1, PageDown: k.aktiv + s, PageUp: k.aktiv - s, Home: 0, End: L.L.length - 1 }[taste]; if (z !== undefined) { if (z < 0 && taste === 'ArrowUp') return nimm(L.kopf); nimm(L.liste); aktiviere(L, z); return true; } if ([' ', 'Enter', 'Delete'].includes(taste)) { if (!wiederholt) wechsle(L.L[k.aktiv]); return true; } if (taste === 'ArrowLeft') { nimm(L.kopf); klappe(L, false); return true; } return false; }
-  const h = k.mitGruppen ? k.gruppen.find(q => q.kopf === a) : null;
-  if (h) { if (taste === 'ArrowRight') { if (k.auf !== h) klappe(h, true); else nimm(h.liste); return true; } if (taste === 'ArrowLeft') { klappe(h, false); return true; } if (taste === 'ArrowDown') return k.auf === h ? nimm(h.liste) : nimm(k.gruppen[h.nr + 1]?.kopf) || true; if (taste === 'ArrowUp') return nimm(k.gruppen[h.nr - 1]?.kopf) || true; }
-  if (taste === 'ArrowDown' || taste === 'ArrowUp') { if (a?.classList.contains('sk-x')) { const X = [...mitte.querySelectorAll('.sk-x')]; return nimm(X[X.indexOf(a) + (taste === 'ArrowDown' ? 1 : -1)]) || true; } if (a === karte) { mitte.scrollBy({ top: taste === 'ArrowDown' ? 60 : -60 }); return true; } return false; }
-  if (taste === 'Enter' || taste === ' ') { const was = a?.dataset?.was; if (!was) return false; if (!wiederholt) klick(was); return true; } return false;  // eine gehaltene Taste ist kein Ja
-}
-
-// Alle Knöpfe, die gerade gelten, in Bildpunkten der Seite (nicht des Bildschirms). Was unter dem Rand einer Liste liegt, ist abgeschnitten
-function flaechen() {
-  if (!k || zustand === 'zu' || zustand === 'zurueck') return []; const aus = [], nimm = (e, ...r) => { const q = e.getBoundingClientRect(); let l = q.left, o = q.top, re = q.right, u = q.bottom; for (const x of r) { const c = x.getBoundingClientRect(); l = Math.max(l, c.left); re = Math.min(re, c.right); o = Math.max(o, c.top); u = Math.min(u, c.bottom); } if (re - l >= 6 && u - o >= 6) aus.push({ was: e.dataset.was, x: Math.round(l), y: Math.round(o), b: Math.round(re - l), h: Math.round(u - o) }); };
-  if (zustand === 'fertig') { const b = pille.querySelector('button'); if (b && pille.classList.contains('sk-da') && b.getAttribute('aria-disabled') !== 'true') nimm(b); return aus; }
-  for (const e of fuss.querySelectorAll('[data-was]')) if (e.getAttribute('aria-disabled') !== 'true' && (e.dataset.was === 'anhalten' || reif())) nimm(e); if (!mitteMehr.hidden) nimm(mitteMehr); if (!['fragt', 'gehoert'].includes(zustand)) return aus;
-  if (k.auf) { if (!k.auf.mehr.hidden) nimm(k.auf.mehr, mitte); if (!k.raeumt) for (const z of k.auf.liste.querySelectorAll('.sk-z')) nimm(z, k.auf.liste, mitte); } if (k.mitGruppen) for (const g of k.gruppen) nimm(g.kopf, mitte); else if (!k.raeumt) for (const z of mitte.querySelectorAll('.sk-z,:is(.sk-n,.sk-c) .sk-x')) nimm(z, mitte); return aus;
-}
-const uhr = {};
-function meldeFlaechen() { const l = flaechen(), s = JSON.stringify(l); if (s === flaechenAlt) return; flaechenAlt = s; melde({ art: 'flaechen', id: k?.id ?? null, flaechen: l }); }  // nur wenn sich etwas geändert hat
-function flaechenBald(ms = 280) { uhr.gleich ||= setTimeout(() => { uhr.gleich = 0; meldeFlaechen(); }, 0); clearTimeout(uhr.danach); uhr.danach = setTimeout(meldeFlaechen, ms); }  // gleich, und nochmals, wenn alles angekommen ist
-function maus(x, y) { if (!k) return ''; const f = flaechen().find(q => x >= q.x && x <= q.x + q.b && y >= q.y && y <= q.y + q.h), e = f && [...karte.querySelectorAll('[data-was]'), ...pille.querySelectorAll('[data-was]')].find(q => q.dataset.was === f.was); if (druff !== e) { druff?.classList.remove('sk-drauf'); e?.classList.add('sk-drauf'); druff = e; } return f?.was || ''; }
-function rolle(x, y, dy) { if (!k || !karte.classList.contains('sk-da')) return false; for (const r of [k.auf?.liste, mitte]) { if (!r) continue; const q = r.getBoundingClientRect(); if (x < q.left || x > q.right || y < q.top || y > q.bottom || r.scrollHeight - r.clientHeight <= 1) continue; const vor = r.scrollTop; r.scrollTop += dy; if (r.scrollTop !== vor) return true; } return false; }
-const lage = () => ({ zustand, id: k?.id ?? null, ids: k ? (k.L || drin()).map(d => d.id) : [], zahl: k?.gezeigt ?? 0, luft: k?.inLuft ?? 0, reif: zustand === 'fragt' && reif() && !k.raeumt, eng: k ? +karte.dataset.eng : 0 });
-
-Object.assign(API, { zeige, nimmHeraus, nimmHinein, gehoert, hinweis, los, fortschritt, fertig, rueckgaengig, weg, figur, flaechen, klick, maus, rolle, taste: (name, { um = false, wiederholt = false } = {}) => druck(name, um, wiederholt), lage, TEXTE }); window.SAMMELKARTE = API;
+  Object.assign(API, {
+    show,
+    exclude,
+    include,
+    heard,
+    setNote,
+    start,
+    progress,
+    finish,
+    undo,
+    hide,
+    moveFigure,
+    clickAreas,
+    click,
+    pointAt,
+    scroll,
+    pressKey: (name, { shift = false, isRepeat = false } = {}) => onKey(name, shift, isRepeat),
+    state,
+    TEXTS,
+  });
+  window.SAMMELKARTE = API;
 })();

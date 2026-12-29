@@ -1,7 +1,20 @@
-// Vor allem anderen, noch vor den Farben: Ton, Schriftgrösse, Sprache, Anrede und Name stehen in der Adresse (appfenster.py, adresse). So stimmt schon das erste Bild.
-// Sonst stünde die Seite zuerst dunkel, deutsch und in normaler Schrift da und schlüge einen Augenblick später um. app.js übernimmt, was hier steht
+// Runs before anything else, even before the colours. Theme, font size, language, form of address
+// and name are in the page's URL (app_window.py, adresse), so the very first frame is already right
+// instead of flashing up dark, German and at normal size. app.js takes over from here.
 (() => {
-const w = document.documentElement, q = new URLSearchParams(location.search), von = window.VON_ANFANG = {};
-for (const [kurz, id] of [['ton', 'buehne.aussehen'], ['schrift', 'buehne.schrift'], ['sprache', 'sprache'], ['anrede', 'anrede'], ['name', 'name']]) { const x = q.get(kurz); if (x) von[id] = kurz === 'schrift' ? +x || 1 : x; }
-w.dataset.tafel = von['buehne.aussehen'] === 'hell' ? 'hell' : 'dunkel'; if (von.sprache === 'en') w.lang = 'en';
+  const root = document.documentElement,
+    query = new URLSearchParams(location.search),
+    known = (window.VON_ANFANG = {});
+  for (const [short, id] of [
+    ['ton', 'buehne.aussehen'],
+    ['schrift', 'buehne.schrift'],
+    ['sprache', 'sprache'],
+    ['anrede', 'anrede'],
+    ['name', 'name'],
+  ]) {
+    const value = query.get(short);
+    if (value) known[id] = short === 'schrift' ? +value || 1 : value;
+  }
+  root.dataset.tafel = known['buehne.aussehen'] === 'hell' ? 'hell' : 'dunkel';
+  if (known.sprache === 'en') root.lang = 'en';
 })();

@@ -1,1081 +1,1718 @@
-"""Windows: Fenster, Maus, Tastatur. Nur ctypes, keine Hooks.
+"""Windows: windows, mouse, keyboard. Only ctypes, no hooks.
 
-Am PC unter Windows gelaufen (Stand 21.12.2026; geschrieben unter Linux, 20.12.2026). `uv run morph pruefen` testet jede
-Stufe einzeln.
-Warum keine Hooks: Ein Maus-Hook in Python bremst die Maus im ganzen System. Stattdessen werden nur drei Tasten abgefragt
-(Sprechen, Stopp, Esc), und die Übernahme durch den Nutzer erkennt man daran, dass der Zeiger nicht mehr dort steht, wo der
-Dirigent ihn hingesetzt hat. Der Dirigent kann die Sprechtaste selbst nie drücken (siehe VERBOTENE_TASTEN).
+Why no hooks: a mouse hook in Python slows the mouse down in the whole system. Instead only three
+keys are polled (talk, stop, Esc), and that the user has taken over is seen from the pointer no
+longer being where Morph put it. (The one exception is MousePath, only while the talk key is held.)
+Morph itself can never press the talk key (see Hand.forbidden). `uv run morph pruefen` tests each
+step on its own.
 """
+
 from __future__ import annotations
 
-import ctypes as C
+import ctypes
 import os
 import re
 import sys
 import threading
 import time
-from ctypes import c_int32 as LONG, c_size_t as PTR, c_uint16 as WORD, c_uint32 as DWORD
+from collections.abc import Callable, Iterable, Set
 from dataclasses import dataclass
+from typing import Any
 
-IST_WINDOWS = sys.platform == "win32"
+ON_WINDOWS = sys.platform == "win32"
+
+# the names Windows uses in its own documentation
+LONG = ctypes.c_int32
+PTR = ctypes.c_size_t
+WORD = ctypes.c_uint16
+DWORD = ctypes.c_uint32
 
 
-class MOUSEINPUT(C.Structure):
-    _fields_ = [("dx", LONG), ("dy", LONG), ("mouseData", DWORD), ("dwFlags", DWORD), ("time", DWORD), ("dwExtraInfo", PTR)]
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", LONG),
+        ("dy", LONG),
+        ("mouseData", DWORD),
+        ("dwFlags", DWORD),
+        ("time", DWORD),
+        ("dwExtraInfo", PTR),
+    ]
 
 
-class KEYBDINPUT(C.Structure):
-    _fields_ = [("wVk", WORD), ("wScan", WORD), ("dwFlags", DWORD), ("time", DWORD), ("dwExtraInfo", PTR)]
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [
+        ("wVk", WORD),
+        ("wScan", WORD),
+        ("dwFlags", DWORD),
+        ("time", DWORD),
+        ("dwExtraInfo", PTR),
+    ]
 
 
-class _U(C.Union):
+class _U(ctypes.Union):
     _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT)]
 
 
-class INPUT(C.Structure):
+class INPUT(ctypes.Structure):
     _fields_ = [("type", DWORD), ("u", _U)]
 
 
-class RECT(C.Structure):
+class RECT(ctypes.Structure):
     _fields_ = [("left", LONG), ("top", LONG), ("right", LONG), ("bottom", LONG)]
 
 
-class POINT(C.Structure):
+class POINT(ctypes.Structure):
     _fields_ = [("x", LONG), ("y", LONG)]
 
 
-class MSLLHOOKSTRUCT(C.Structure):
-    _fields_ = [("pt", POINT), ("mouseData", DWORD), ("flags", DWORD), ("time", DWORD), ("dwExtraInfo", PTR)]
+class MSLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [
+        ("pt", POINT),
+        ("mouseData", DWORD),
+        ("flags", DWORD),
+        ("time", DWORD),
+        ("dwExtraInfo", PTR),
+    ]
 
 
-class MSG(C.Structure):
-    _fields_ = [("hwnd", C.c_void_p), ("message", C.c_uint), ("wParam", C.c_size_t), ("lParam", C.c_ssize_t), ("time", DWORD),
-                ("pt", POINT), ("lPrivate", DWORD)]
+class MSG(ctypes.Structure):
+    _fields_ = [
+        ("hwnd", ctypes.c_void_p),
+        ("message", ctypes.c_uint),
+        ("wParam", ctypes.c_size_t),
+        ("lParam", ctypes.c_ssize_t),
+        ("time", DWORD),
+        ("pt", POINT),
+        ("lPrivate", DWORD),
+    ]
 
 
-class MONITORINFO(C.Structure):
+class MONITORINFO(ctypes.Structure):
     _fields_ = [("cbSize", DWORD), ("rcMonitor", RECT), ("rcWork", RECT), ("dwFlags", DWORD)]
 
 
-assert C.sizeof(INPUT) == (40 if C.sizeof(C.c_void_p) == 8 else 28), "INPUT hat die falsche Grösse"
+assert ctypes.sizeof(INPUT) == (40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28), (
+    "INPUT hat die falsche Grösse"
+)
 
-VK = {"backspace": 8, "tab": 9, "enter": 13, "return": 13, "kp_enter": 13, "shift": 16, "ctrl": 17, "control": 17, "strg": 17,
-      "alt": 18, "capslock": 20, "caps_lock": 20, "escape": 27, "esc": 27, "space": 32, "pageup": 33, "page_up": 33, "prior": 33,
-      "pagedown": 34, "page_down": 34, "next": 34, "end": 35, "home": 36, "left": 37, "up": 38, "right": 39, "down": 40,
-      "printscreen": 44, "print": 44, "insert": 45, "delete": 46, "del": 46, "entf": 46, "super": 91, "win": 91, "windows": 91,
-      "cmd": 91, "meta": 91, "super_l": 91, "menu": 93, "plus": 0x6B, "kp_add": 0x6B, "minus": 0x6D, "kp_subtract": 0x6D, "comma": 0xBC, "period": 0xBE,
-      "volumemute": 173, "volumedown": 174, "volumeup": 175, "playpause": 179, "medianext": 176, "pause": 19, "numlock": 0x90, "num_lock": 0x90,
-      "scrolllock": 0x91, "scroll_lock": 0x91, "kp_multiply": 0x6A, "kp_divide": 0x6F, "kp_decimal": 0x6E,
-      **{f"kp_{i}": 0x60 + i for i in range(10)},
-      **{f"f{i}": 111 + i for i in range(1, 25)}, **{str(i): 48 + i for i in range(10)}, **{chr(97 + i): 65 + i for i in range(26)}}
-ABFRAGE = {"rctrl": 0xA3, "lctrl": 0xA2, "ralt": 0xA5, "rshift": 0xA1, "insert": 0x2D, "pause": 19, "scrolllock": 145,
-           "capslock": 20, "esc": 27, **{f"f{i}": 111 + i for i in range(1, 25)}}
-# Als Sprechtaste geeignet: nichts, was Claude selbst drücken kann (lctrl, lshift) oder was etwas umschaltet (capslock).
-SPRECHTASTEN = ("rshift", "rctrl", "ralt", "insert", "scrolllock", "pause", *(f"f{i}" for i in range(1, 25)))
-SCHREIBT_MIT = ("rshift", "rctrl", "ralt")  # diese hält man auch beim Schreiben: Grossbuchstaben, Kürzel, "@"
-NAMEN = {"rshift": "rechte Umschalttaste", "rctrl": "rechte Strg-Taste", "ralt": "Alt Gr", "insert": "Einfg",
-         "scrolllock": "Rollen", "pause": "Pause"}
-ERWEITERT = {33, 34, 35, 36, 37, 38, 39, 40, 44, 45, 46, 91, 93}
-MODIFIKATOREN = {16, 17, 18, 91}
+VK = {
+    "backspace": 8,
+    "tab": 9,
+    "enter": 13,
+    "return": 13,
+    "kp_enter": 13,
+    "shift": 16,
+    "ctrl": 17,
+    "control": 17,
+    "strg": 17,
+    "alt": 18,
+    "capslock": 20,
+    "caps_lock": 20,
+    "escape": 27,
+    "esc": 27,
+    "space": 32,
+    "pageup": 33,
+    "page_up": 33,
+    "prior": 33,
+    "pagedown": 34,
+    "page_down": 34,
+    "next": 34,
+    "end": 35,
+    "home": 36,
+    "left": 37,
+    "up": 38,
+    "right": 39,
+    "down": 40,
+    "printscreen": 44,
+    "print": 44,
+    "insert": 45,
+    "delete": 46,
+    "del": 46,
+    "entf": 46,
+    "super": 91,
+    "win": 91,
+    "windows": 91,
+    "cmd": 91,
+    "meta": 91,
+    "super_l": 91,
+    "menu": 93,
+    "plus": 0x6B,
+    "kp_add": 0x6B,
+    "minus": 0x6D,
+    "kp_subtract": 0x6D,
+    "comma": 0xBC,
+    "period": 0xBE,
+    "volumemute": 173,
+    "volumedown": 174,
+    "volumeup": 175,
+    "playpause": 179,
+    "medianext": 176,
+    "pause": 19,
+    "numlock": 0x90,
+    "num_lock": 0x90,
+    "scrolllock": 0x91,
+    "scroll_lock": 0x91,
+    "kp_multiply": 0x6A,
+    "kp_divide": 0x6F,
+    "kp_decimal": 0x6E,
+    **{f"kp_{i}": 0x60 + i for i in range(10)},
+    **{f"f{i}": 111 + i for i in range(1, 25)},
+    **{str(i): 48 + i for i in range(10)},
+    **{chr(97 + i): 65 + i for i in range(26)},
+}
+POLL_CODES = {
+    "rctrl": 0xA3,
+    "lctrl": 0xA2,
+    "ralt": 0xA5,
+    "rshift": 0xA1,
+    "insert": 0x2D,
+    "pause": 19,
+    "scrolllock": 145,
+    "capslock": 20,
+    "esc": 27,
+    **{f"f{i}": 111 + i for i in range(1, 25)},
+}
+# Suitable as the talk key: nothing that Claude can press itself (lctrl, lshift) or that switches
+# something (capslock).
+TALK_KEYS = (
+    "rshift",
+    "rctrl",
+    "ralt",
+    "insert",
+    "scrolllock",
+    "pause",
+    *(f"f{i}" for i in range(1, 25)),
+)
+# these are also held while typing: capital letters, shortcuts, "@"
+ALSO_FOR_TYPING = ("rshift", "rctrl", "ralt")
+KEY_NAMES = {
+    "rshift": "rechte Umschalttaste",
+    "rctrl": "rechte Strg-Taste",
+    "ralt": "Alt Gr",
+    "insert": "Einfg",
+    "scrolllock": "Rollen",
+    "pause": "Pause",
+}
+EXTENDED = {33, 34, 35, 36, 37, 38, 39, 40, 44, 45, 46, 91, 93}
+MODIFIERS = {16, 17, 18, 91}
 
 
-class TastenFehler(OSError):
+class UnusableKeyError(OSError):
     pass
 
 
-class Mausweg:
-    """Umkreisen: Solange die Sprechtaste gehalten ist, gehört die linke Maustaste dem Dirigenten. Klicks gehen nicht an
-    Programme, der Zeiger bewegt sich normal, der Weg wird gesammelt. Eigene (eingespielte) Klicks laufen durch."""
-    RUNTER, HOCH, BEWEGT = 0x0201, 0x0202, 0x0200
+class MousePath:
+    """Circling: as long as the talk key is held, the left mouse button belongs to Morph.
 
-    def __init__(self):
-        self._sperre = threading.Lock()
-        self._strich: list[tuple[int, int]] = []
-        self._fertig: list[list[tuple[int, int]]] = []
-        self.unten = False
-        self.aktiv = False
-        self._faden = self._tid = self._hook = self._proc = None
+    Clicks do not go to programs, the pointer moves as usual, the path is collected. Its own
+    (injected) clicks go through.
+    """
 
-    def ereignis(self, nachricht: int, x: int, y: int, injiziert: bool) -> bool:
-        """Gibt True, wenn das Ereignis geschluckt wird (nicht an Programme geht). Reine Logik, ohne Windows testbar."""
-        if not self.aktiv or injiziert:
+    DOWN, UP, MOVED = 0x0201, 0x0202, 0x0200
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._stroke: list[tuple[int, int]] = []
+        self._finished: list[list[tuple[int, int]]] = []
+        self.pressed = False
+        self.active = False
+        self._thread: threading.Thread | None = None
+        self._tid: int | None = None
+        self._hook: int | None = None
+        self._proc: Any = None
+
+    def on_event(self, message: int, x: int, y: int, injected: bool) -> bool:
+        """Returns True if the event is swallowed (does not go to programs).
+
+        Pure logic, can be tested without Windows.
+        """
+        if not self.active or injected:
             return False
-        with self._sperre:
-            if nachricht == self.RUNTER:
-                self.unten, self._strich = True, [(x, y)]
+        with self._lock:
+            if message == self.DOWN:
+                self.pressed, self._stroke = True, [(x, y)]
                 return True
-            if nachricht == self.HOCH and self.unten:
-                self.unten = False
-                if self._strich:
-                    self._fertig.append(self._strich)
-                self._strich = []
+            if message == self.UP and self.pressed:
+                self.pressed = False
+                if self._stroke:
+                    self._finished.append(self._stroke)
+                self._stroke = []
                 return True
-            if nachricht == self.BEWEGT and self.unten:
-                lx, ly = self._strich[-1]
-                if abs(x - lx) + abs(y - ly) >= 3 and len(self._strich) < 2000:
-                    self._strich.append((x, y))
-        return False  # Bewegungen immer durchlassen, sonst steht der Zeiger
+            if message == self.MOVED and self.pressed:
+                lx, ly = self._stroke[-1]
+                if abs(x - lx) + abs(y - ly) >= 3 and len(self._stroke) < 2000:
+                    self._stroke.append((x, y))
+        return False  # always let movements through, otherwise the pointer stands still
 
-    def strich(self) -> list[tuple[int, int]]:
-        with self._sperre:
-            return list(self._strich)
+    def stroke(self) -> list[tuple[int, int]]:
+        with self._lock:
+            return list(self._stroke)
 
-    def fertige(self) -> list[list[tuple[int, int]]]:
-        with self._sperre:
-            aus, self._fertig = self._fertig, []
-        return aus
+    def take_finished(self) -> list[list[tuple[int, int]]]:
+        with self._lock:
+            out, self._finished = self._finished, []
+        return out
 
-    def an(self) -> None:
-        self.aktiv = True
-        if self._faden is None and IST_WINDOWS:
-            bereit = threading.Event()
-            self._faden = threading.Thread(target=self._schleife, args=(bereit,), daemon=True)
-            self._faden.start()
-            bereit.wait(1)
+    def switch_on(self) -> None:
+        self.active = True
+        if self._thread is None and ON_WINDOWS:
+            ready = threading.Event()
+            self._thread = threading.Thread(target=self._loop, args=(ready,), daemon=True)
+            self._thread.start()
+            ready.wait(1)
 
-    def aus(self) -> None:
-        self.aktiv = False
-        with self._sperre:
-            if self.unten and self._strich:
-                self._fertig.append(self._strich)
-            self.unten, self._strich = False, []
-        if self._faden is not None and self._tid:
-            user32.PostThreadMessageW(self._tid, 0x0012, 0, 0)  # WM_QUIT beendet die Schleife und löst den Hook
-        self._faden = None
+    def switch_off(self) -> None:
+        self.active = False
+        with self._lock:
+            if self.pressed and self._stroke:
+                self._finished.append(self._stroke)
+            self.pressed, self._stroke = False, []
+        if self._thread is not None and self._tid:
+            # WM_QUIT ends the loop and releases the hook
+            user32.PostThreadMessageW(self._tid, 0x0012, 0, 0)
+        self._thread = None
 
-    def _schleife(self, bereit) -> None:
+    def _loop(self, ready: threading.Event) -> None:
         self._tid = kernel32.GetCurrentThreadId()
 
-        def rueckruf(code, wparam, lparam):
+        def callback(code: int, wparam: int, lparam: int) -> int:
             if code == 0:
-                info = C.cast(lparam, C.POINTER(MSLLHOOKSTRUCT)).contents
+                info = ctypes.cast(lparam, ctypes.POINTER(MSLLHOOKSTRUCT)).contents
                 try:
-                    if self.ereignis(wparam, info.pt.x, info.pt.y, bool(info.flags & 1)):
+                    if self.on_event(wparam, info.pt.x, info.pt.y, bool(info.flags & 1)):
                         return 1
                 except Exception:
                     pass
             return user32.CallNextHookEx(None, code, wparam, lparam)
-        self._proc = HOOKPROC(rueckruf)  # Verweis halten, sonst räumt Python ihn weg
-        self._hook = user32.SetWindowsHookExW(14, self._proc, kernel32.GetModuleHandleW(None), 0)  # WH_MOUSE_LL
-        bereit.set()
+
+        self._proc = HOOKPROC(callback)  # hold the reference, otherwise Python clears it away
+        # WH_MOUSE_LL
+        self._hook = user32.SetWindowsHookExW(14, self._proc, kernel32.GetModuleHandleW(None), 0)
+        ready.set()
         msg = MSG()
-        while user32.GetMessageW(C.byref(msg), None, 0, 0) > 0:
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             pass
         if self._hook:
             user32.UnhookWindowsHookEx(self._hook)
         self._hook = None
 
 
-class Sprechtaste:
-    """Die Sprechtaste, mit Schutz gegen eine klemmende Taste: länger als `klemmt_nach` Sekunden am Stück gilt sie
-    als nicht gedrückt, bis sie einmal losgelassen wurde."""
+class TalkKey:
+    """The talk key, protected against a key that is stuck.
 
-    def __init__(self, name: str, klemmt_nach: float = 46.0, lese=None):
-        self.name, self.klemmt_nach, self._lese = name, klemmt_nach, lese
-        self.seit: float | None = None
-        self.klemmt = False
+    Held for longer than `stuck_after` seconds in one go, it counts as not pressed until it has been
+    released once.
+    """
+
+    def __init__(
+        self, name: str, stuck_after: float = 46.0, read: Callable[[str], bool] | None = None
+    ) -> None:
+        self.name, self.stuck_after, self._read = name, stuck_after, read
+        self.since: float | None = None
+        self.is_stuck = False
 
     def __call__(self) -> bool:
-        an = (self._lese or gedrueckt)(self.name)
-        if not an:
-            self.seit, self.klemmt = None, False
+        on = (self._read or is_pressed)(self.name)
+        if not on:
+            self.since, self.is_stuck = None, False
             return False
-        jetzt = time.monotonic()
-        if self.seit is None:
-            self.seit = jetzt
-        if jetzt - self.seit > self.klemmt_nach:
-            self.klemmt = True
-        return not self.klemmt
+        now = time.monotonic()
+        if self.since is None:
+            self.since = now
+        if now - self.since > self.stuck_after:
+            self.is_stuck = True
+        return not self.is_stuck
 
 
-ZEICHEN_NAMEN = {"slash": "/", "backslash": "\\", "semicolon": ";", "apostrophe": "'", "equal": "=", "bracketleft": "[",
-                 "bracketright": "]", "grave": "`", "question": "?", "exclam": "!", "at": "@", "numbersign": "#", "dollar": "$",
-                 "percent": "%", "asterisk": "*", "parenleft": "(", "parenright": ")", "underscore": "_", "colon": ":",
-                 "quotedbl": '"', "less": "<", "greater": ">", "ampersand": "&", "bar": "|", "tilde": "~", "asciicircum": "^",
-                 "braceleft": "{", "braceright": "}", "dead_circumflex": "^", "section": "\u00a7"}
+CHARACTER_NAMES = {
+    "slash": "/",
+    "backslash": "\\",
+    "semicolon": ";",
+    "apostrophe": "'",
+    "equal": "=",
+    "bracketleft": "[",
+    "bracketright": "]",
+    "grave": "`",
+    "question": "?",
+    "exclam": "!",
+    "at": "@",
+    "numbersign": "#",
+    "dollar": "$",
+    "percent": "%",
+    "asterisk": "*",
+    "parenleft": "(",
+    "parenright": ")",
+    "underscore": "_",
+    "colon": ":",
+    "quotedbl": '"',
+    "less": "<",
+    "greater": ">",
+    "ampersand": "&",
+    "bar": "|",
+    "tilde": "~",
+    "asciicircum": "^",
+    "braceleft": "{",
+    "braceright": "}",
+    "dead_circumflex": "^",
+    "section": "\u00a7",
+}
 
 
-def zeichen_taste(z: str) -> list[int]:
-    """Ein Zeichen als Taste nach dem eingestellten Tastaturlayout (Schweizer Layout: '@' ist AltGr+2)."""
-    if not IST_WINDOWS:
-        return [0x10000 + ord(z)]  # nur zum Prüfen unter Linux, wird nie gesendet
-    r = user32.VkKeyScanW(ord(z))
-    if r == -1:
-        raise TastenFehler(f"Das Zeichen '{z}' gibt es auf dieser Tastatur nicht; Text mit type tippen")
-    zusatz = [c for bit, c in ((1, 16), (2, 17), (4, 18)) if (r >> 8) & bit]
-    return zusatz + [r & 0xFF]
+def key_for_character(character: str) -> list[int]:
+    """A character as a key, by the keyboard layout that is set (Swiss layout: '@' is AltGr+2)."""
+    if not ON_WINDOWS:
+        return [0x10000 + ord(character)]  # only for checking on Linux, is never sent
+    # The character itself, not its number: declared as c_wchar, which holds no emoji on Windows.
+    scan = user32.VkKeyScanW(character) if ord(character) <= 0xFFFF else -1
+    if scan == -1:
+        raise UnusableKeyError(
+            f"Das Zeichen '{character}' gibt es auf dieser Tastatur nicht; Text mit type tippen"
+        )
+    modifiers = [code for bit, code in ((1, 16), (2, 17), (4, 18)) if (scan >> 8) & bit]
+    return modifiers + [scan & 0xFF]
 
 
-def zerlege(kombi: str, verboten=frozenset()) -> list[list[int]]:
-    """'ctrl+shift+t' wird zu [[17, 16, 84]], 'a b' zu [[65], [66]]. Unbekanntes und die eigenen Tasten: Fehler."""
-    folgen = []
-    for teil in kombi.strip().split():
+def parse_keys(keys: str, forbidden: Iterable[int] = frozenset()) -> list[list[int]]:
+    """Turn 'ctrl+shift+t' into [[17, 16, 84]] and 'a b' into [[65], [66]].
+
+    Something unknown and Morph's own keys: an error.
+    """
+    presses = []
+    for combination in keys.strip().split():
         codes = []
-        for name in (["plus"] if teil == "+" else [t for t in re.split(r"\+(?!$)", teil)]):
-            n = "plus" if name == "+" else name.lower()
-            if n in VK:
-                neu = [VK[n]]
-            elif n in ZEICHEN_NAMEN or len(name) == 1:
-                neu = zeichen_taste(ZEICHEN_NAMEN.get(n, name))
+        for name in (
+            ["plus"]
+            if combination == "+"
+            else [piece for piece in re.split(r"\+(?!$)", combination)]
+        ):
+            lower = "plus" if name == "+" else name.lower()
+            if lower in VK:
+                codes_new = [VK[lower]]
+            elif lower in CHARACTER_NAMES or len(name) == 1:
+                codes_new = key_for_character(CHARACTER_NAMES.get(lower, name))
             else:
-                raise TastenFehler(f"Taste '{name}' unbekannt. Beispiele: Return, ctrl+s, alt+Tab, super, Page_Down, F5, slash, kp_5")
-            if any(c in verboten for c in neu):
-                raise TastenFehler(f"Taste '{name}' gehört dem Nutzer (Sprechen oder Stopp)")
-            codes += [c for c in neu if c not in codes]
-        folgen.append(codes)
-    if not folgen:
-        raise TastenFehler("keine Taste angegeben")
-    return folgen
+                raise UnusableKeyError(
+                    f"Taste '{name}' unbekannt. Beispiele: Return, ctrl+s, alt+Tab, super, "
+                    f"Page_Down, F5, slash, kp_5"
+                )
+            if any(code in forbidden for code in codes_new):
+                raise UnusableKeyError(f"Taste '{name}' gehört dem Nutzer (Sprechen oder Stopp)")
+            codes += [code for code in codes_new if code not in codes]
+        presses.append(codes)
+    if not presses:
+        raise UnusableKeyError("keine Taste angegeben")
+    return presses
 
 
-def platz_rechteck(platz: str, arbeit: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
-    """Ziel (links, oben, breite, hoehe) für einen Platz auf der Arbeitsfläche (links, oben, rechts, unten)."""
-    l, o, r, u = arbeit
-    b, h = r - l, u - o
-    mb, mh = b // 2, h // 2
-    x, br = (l, mb) if "links" in platz else (l + mb, b - mb) if "rechts" in platz else (l, b)
-    y, ho = (o, mh) if "oben" in platz else (o + mh, h - mh) if "unten" in platz else (o, h)
-    return x, y, br, ho
+def place_rect(place: str, area: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """Target (left, top, width, height) for a place on the work area (left, top, right, bottom)."""
+    left, top, right, bottom = area
+    width, height = right - left, bottom - top
+    half_width, half_height = width // 2, height // 2
+    x, target_width = (
+        (left, half_width)
+        if "links" in place
+        else (left + half_width, width - half_width)
+        if "rechts" in place
+        else (left, width)
+    )
+    y, target_height = (
+        (top, half_height)
+        if "oben" in place
+        else (top + half_height, height - half_height)
+        if "unten" in place
+        else (top, height)
+    )
+    return x, y, target_width, target_height
 
 
 @dataclass(frozen=True)
-class Fenster:
+class Window:
     hwnd: int
-    titel: str
-    prozess: str
-    links: int
-    oben: int
-    rechts: int
-    unten: int
-    klein: bool
+    title: str
+    process: str
+    left: int
+    top: int
+    right: int
+    bottom: int
+    minimized: bool
 
 
-if IST_WINDOWS:
-    user32, kernel32, dwmapi, shell32 = (C.WinDLL(n, use_last_error=True) for n in ("user32", "kernel32", "dwmapi", "shell32"))
-    H = C.c_void_p
-    ENUM = C.WINFUNCTYPE(C.c_int, H, C.c_ssize_t)
-    HOOKPROC = C.WINFUNCTYPE(C.c_ssize_t, C.c_int, C.c_size_t, C.c_ssize_t)
-    MONITORENUMPROC = C.WINFUNCTYPE(C.c_int, H, H, C.POINTER(RECT), C.c_ssize_t)
+if ON_WINDOWS:
+    user32, kernel32, dwmapi, shell32 = (
+        ctypes.WinDLL(name, use_last_error=True)
+        for name in ("user32", "kernel32", "dwmapi", "shell32")
+    )
+    H = ctypes.c_void_p
+    ENUM = ctypes.WINFUNCTYPE(ctypes.c_int, H, ctypes.c_ssize_t)
+    HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t)
+    MONITORENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, H, H, ctypes.POINTER(RECT), ctypes.c_ssize_t)
     for lib, name, res, args in [
-        (user32, "SendInput", C.c_uint, [C.c_uint, C.POINTER(INPUT), C.c_int]), (user32, "GetAsyncKeyState", C.c_short, [C.c_int]),
-        (user32, "GetCursorPos", C.c_int, [C.POINTER(POINT)]), (user32, "GetLastInputInfo", C.c_int, [C.c_void_p]), (user32, "GetForegroundWindow", H, []),
-        (user32, "SetForegroundWindow", C.c_int, [H]), (user32, "ShowWindow", C.c_int, [H, C.c_int]), (user32, "IsIconic", C.c_int, [H]),
-        (user32, "IsWindowVisible", C.c_int, [H]), (user32, "EnumWindows", C.c_int, [ENUM, C.c_ssize_t]),
-        (user32, "GetWindowTextW", C.c_int, [H, C.c_wchar_p, C.c_int]), (user32, "GetWindowRect", C.c_int, [H, C.POINTER(RECT)]),
-        (user32, "GetWindowThreadProcessId", DWORD, [H, C.POINTER(DWORD)]), (user32, "WindowFromPoint", H, [POINT]),
-        (user32, "GetAncestor", H, [H, C.c_uint]), (user32, "MonitorFromWindow", H, [H, DWORD]),
-        (user32, "GetMonitorInfoW", C.c_int, [H, C.POINTER(MONITORINFO)]), (user32, "GetSystemMetrics", C.c_int, [C.c_int]),
-        (user32, "SetWindowPos", C.c_int, [H, H, C.c_int, C.c_int, C.c_int, C.c_int, C.c_uint]),
-        (user32, "SetProcessDpiAwarenessContext", C.c_int, [H]), (user32, "SetWindowDisplayAffinity", C.c_int, [H, DWORD]),
-        (user32, "SetCursorPos", C.c_int, [C.c_int, C.c_int]), (user32, "PostMessageW", C.c_int, [H, C.c_uint, C.c_size_t, C.c_ssize_t]), (user32, "MapVirtualKeyW", C.c_uint, [C.c_uint, C.c_uint]),
-        (user32, "AttachThreadInput", C.c_int, [DWORD, DWORD, C.c_int]), (user32, "BringWindowToTop", C.c_int, [H]),
-        (kernel32, "GetCurrentThreadId", DWORD, []), (kernel32, "GetConsoleWindow", H, []), (kernel32, "SetThreadExecutionState", DWORD, [DWORD]), (kernel32, "GetModuleHandleW", H, [C.c_wchar_p]),
-        (user32, "SetWindowsHookExW", H, [C.c_int, HOOKPROC, H, DWORD]), (user32, "UnhookWindowsHookEx", C.c_int, [H]),
-        (user32, "CallNextHookEx", C.c_ssize_t, [H, C.c_int, C.c_size_t, C.c_ssize_t]),
-        (user32, "GetMessageW", C.c_int, [C.POINTER(MSG), H, C.c_uint, C.c_uint]),
-        (user32, "PostThreadMessageW", C.c_int, [DWORD, C.c_uint, C.c_size_t, C.c_ssize_t]), (kernel32, "SetConsoleTitleW", C.c_int, [C.c_wchar_p]), (user32, "VkKeyScanW", C.c_short, [C.c_wchar]),
-        (user32, "VkKeyScanExW", C.c_short, [C.c_wchar, H]), (user32, "GetKeyboardLayout", H, [DWORD]), (user32, "GetKeyState", C.c_short, [C.c_int]), (user32, "GetClassNameW", C.c_int, [H, C.c_wchar_p, C.c_int]),
-        (user32, "ToUnicodeEx", C.c_int, [C.c_uint, C.c_uint, C.POINTER(C.c_ubyte), C.c_wchar_p, C.c_int, C.c_uint, H]),
-        (kernel32, "OpenProcess", H, [DWORD, C.c_int, DWORD]), (kernel32, "CloseHandle", C.c_int, [H]), (kernel32, "WaitForSingleObject", DWORD, [H, DWORD]),
-        (kernel32, "QueryFullProcessImageNameW", C.c_int, [H, DWORD, C.c_wchar_p, C.POINTER(DWORD)]),
-        (dwmapi, "DwmGetWindowAttribute", C.c_long, [H, DWORD, C.c_void_p, DWORD]), (shell32, "IsUserAnAdmin", C.c_int, []),
-        (shell32, "SHQueryUserNotificationState", C.c_long, [C.POINTER(C.c_int)]),
-        (user32, "EnumDisplayMonitors", C.c_int, [H, C.c_void_p, MONITORENUMPROC, C.c_ssize_t]), (user32, "IsZoomed", C.c_int, [H]), (user32, "GetWindowLongPtrW", C.c_ssize_t, [H, C.c_int]),
-        (user32, "GetDpiForSystem", C.c_uint, []), (user32, "GetDpiForWindow", C.c_uint, [H])]:
-        f = getattr(lib, name)
-        f.restype, f.argtypes = res, args
+        (user32, "SendInput", ctypes.c_uint, [ctypes.c_uint, ctypes.POINTER(INPUT), ctypes.c_int]),
+        (user32, "GetAsyncKeyState", ctypes.c_short, [ctypes.c_int]),
+        (user32, "GetCursorPos", ctypes.c_int, [ctypes.POINTER(POINT)]),
+        (user32, "GetLastInputInfo", ctypes.c_int, [ctypes.c_void_p]),
+        (user32, "GetForegroundWindow", H, []),
+        (user32, "SetForegroundWindow", ctypes.c_int, [H]),
+        (user32, "ShowWindow", ctypes.c_int, [H, ctypes.c_int]),
+        (user32, "IsIconic", ctypes.c_int, [H]),
+        (user32, "IsWindowVisible", ctypes.c_int, [H]),
+        (user32, "EnumWindows", ctypes.c_int, [ENUM, ctypes.c_ssize_t]),
+        (user32, "GetWindowTextW", ctypes.c_int, [H, ctypes.c_wchar_p, ctypes.c_int]),
+        (user32, "GetWindowRect", ctypes.c_int, [H, ctypes.POINTER(RECT)]),
+        (user32, "GetWindowThreadProcessId", DWORD, [H, ctypes.POINTER(DWORD)]),
+        (user32, "WindowFromPoint", H, [POINT]),
+        (user32, "GetAncestor", H, [H, ctypes.c_uint]),
+        (user32, "MonitorFromWindow", H, [H, DWORD]),
+        (user32, "GetMonitorInfoW", ctypes.c_int, [H, ctypes.POINTER(MONITORINFO)]),
+        (user32, "GetSystemMetrics", ctypes.c_int, [ctypes.c_int]),
+        (
+            user32,
+            "SetWindowPos",
+            ctypes.c_int,
+            [H, H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint],
+        ),
+        (user32, "SetProcessDpiAwarenessContext", ctypes.c_int, [H]),
+        (user32, "SetWindowDisplayAffinity", ctypes.c_int, [H, DWORD]),
+        (user32, "SetCursorPos", ctypes.c_int, [ctypes.c_int, ctypes.c_int]),
+        (
+            user32,
+            "PostMessageW",
+            ctypes.c_int,
+            [H, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t],
+        ),
+        (user32, "MapVirtualKeyW", ctypes.c_uint, [ctypes.c_uint, ctypes.c_uint]),
+        (user32, "AttachThreadInput", ctypes.c_int, [DWORD, DWORD, ctypes.c_int]),
+        (user32, "BringWindowToTop", ctypes.c_int, [H]),
+        (kernel32, "GetCurrentThreadId", DWORD, []),
+        (kernel32, "GetConsoleWindow", H, []),
+        (kernel32, "SetThreadExecutionState", DWORD, [DWORD]),
+        (kernel32, "GetModuleHandleW", H, [ctypes.c_wchar_p]),
+        (user32, "SetWindowsHookExW", H, [ctypes.c_int, HOOKPROC, H, DWORD]),
+        (user32, "UnhookWindowsHookEx", ctypes.c_int, [H]),
+        (
+            user32,
+            "CallNextHookEx",
+            ctypes.c_ssize_t,
+            [H, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t],
+        ),
+        (
+            user32,
+            "GetMessageW",
+            ctypes.c_int,
+            [ctypes.POINTER(MSG), H, ctypes.c_uint, ctypes.c_uint],
+        ),
+        (
+            user32,
+            "PostThreadMessageW",
+            ctypes.c_int,
+            [DWORD, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t],
+        ),
+        (kernel32, "SetConsoleTitleW", ctypes.c_int, [ctypes.c_wchar_p]),
+        (user32, "VkKeyScanW", ctypes.c_short, [ctypes.c_wchar]),
+        (user32, "VkKeyScanExW", ctypes.c_short, [ctypes.c_wchar, H]),
+        (user32, "GetKeyboardLayout", H, [DWORD]),
+        (user32, "GetKeyState", ctypes.c_short, [ctypes.c_int]),
+        (user32, "GetClassNameW", ctypes.c_int, [H, ctypes.c_wchar_p, ctypes.c_int]),
+        (
+            user32,
+            "ToUnicodeEx",
+            ctypes.c_int,
+            [
+                ctypes.c_uint,
+                ctypes.c_uint,
+                ctypes.POINTER(ctypes.c_ubyte),
+                ctypes.c_wchar_p,
+                ctypes.c_int,
+                ctypes.c_uint,
+                H,
+            ],
+        ),
+        (kernel32, "OpenProcess", H, [DWORD, ctypes.c_int, DWORD]),
+        (kernel32, "CloseHandle", ctypes.c_int, [H]),
+        (kernel32, "WaitForSingleObject", DWORD, [H, DWORD]),
+        (
+            kernel32,
+            "QueryFullProcessImageNameW",
+            ctypes.c_int,
+            [H, DWORD, ctypes.c_wchar_p, ctypes.POINTER(DWORD)],
+        ),
+        (dwmapi, "DwmGetWindowAttribute", ctypes.c_long, [H, DWORD, ctypes.c_void_p, DWORD]),
+        (shell32, "IsUserAnAdmin", ctypes.c_int, []),
+        (shell32, "SHQueryUserNotificationState", ctypes.c_long, [ctypes.POINTER(ctypes.c_int)]),
+        (
+            user32,
+            "EnumDisplayMonitors",
+            ctypes.c_int,
+            [H, ctypes.c_void_p, MONITORENUMPROC, ctypes.c_ssize_t],
+        ),
+        (user32, "IsZoomed", ctypes.c_int, [H]),
+        (user32, "GetWindowLongPtrW", ctypes.c_ssize_t, [H, ctypes.c_int]),
+        (user32, "GetDpiForSystem", ctypes.c_uint, []),
+        (user32, "GetDpiForWindow", ctypes.c_uint, [H]),
+        (user32, "IsWindow", ctypes.c_int, [H]),
+        (user32, "EnumChildWindows", ctypes.c_int, [H, ENUM, ctypes.c_ssize_t]),
+        (user32, "ClientToScreen", ctypes.c_int, [H, ctypes.POINTER(POINT)]),
+        (user32, "GetGUIThreadInfo", ctypes.c_int, [DWORD, ctypes.c_void_p]),
+        (user32, "GetWindowDisplayAffinity", ctypes.c_int, [H, ctypes.POINTER(DWORD)]),
+        (user32, "GetCurrentInputMessageSource", ctypes.c_int, [ctypes.c_void_p]),
+    ]:
+        function = getattr(lib, name)
+        function.restype, function.argtypes = res, args
 
 
-def dpi_an() -> None:
-    """Echte Pixel auf jedem Monitor. Muss vor allem anderen laufen."""
+def use_real_pixels() -> None:
+    """Real pixels on every monitor. Has to run before everything else."""
     user32.SetProcessDpiAwarenessContext(H(-4))
 
 
-def ist_admin() -> bool:
+def is_admin() -> bool:
     return bool(shell32.IsUserAnAdmin())
 
 
-_NUR_EINER = None  # der Mutex bleibt offen, solange er läuft; Windows schliesst ihn mit dem Prozess, auch nach einem Absturz
+# the mutex stays open while Morph runs; Windows closes it with the process, also after a crash
+_only_one = None
 
 
-def laeuft_schon(warte_s: float = 10.0) -> bool:
-    """Läuft in dieser Anmeldung schon ein Dirigent? Einer, der sich gerade beendet, bekommt dafür Zeit. Im Zweifel nein: Das darf den Start nie verhindern."""
-    global _NUR_EINER
-    ende = time.monotonic() + warte_s
+def already_running(wait_s: float = 10.0) -> bool:
+    """Is a Morph running already in this session?
+
+    One that is just ending gets time for it. If in doubt no: this must never prevent the start.
+    """
+    global _only_one
+    deadline = time.monotonic() + wait_s
     try:
-        anlegen = kernel32.CreateMutexW
-        anlegen.restype, anlegen.argtypes = C.c_void_p, [C.c_void_p, C.c_int, C.c_wchar_p]
+        create = kernel32.CreateMutexW
+        create.restype, create.argtypes = (
+            ctypes.c_void_p,
+            [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p],
+        )
         while True:
-            C.set_last_error(0)
-            griff = anlegen(None, 0, "Local\\dirigent-laeuft")
-            if not griff or C.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
-                _NUR_EINER = griff
+            ctypes.set_last_error(0)
+            handle = create(None, 0, "Local\\dirigent-laeuft")
+            if not handle or ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+                _only_one = handle
                 return False
-            kernel32.CloseHandle(griff)  # sonst hielte er selbst fest, worauf er wartet
-            if time.monotonic() >= ende:
+            kernel32.CloseHandle(handle)  # otherwise it would itself hold what it is waiting for
+            if time.monotonic() >= deadline:
                 return True
             time.sleep(0.3)
     except (AttributeError, OSError, NameError):
         return False
 
 
-def vollbild_spiel() -> bool:
-    z = C.c_int(0)
-    return shell32.SHQueryUserNotificationState(C.byref(z)) == 0 and z.value == 3  # QUNS_RUNNING_D3D_FULL_SCREEN
+def full_screen_game() -> bool:
+    state = ctypes.c_int(0)
+    # QUNS_RUNNING_D3D_FULL_SCREEN
+    return shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value == 3
 
 
-def gedrueckt(name: str) -> bool:
-    return bool(user32.GetAsyncKeyState(ABFRAGE[name]) & 0x8000)
+def is_pressed(name: str) -> bool:
+    return bool(user32.GetAsyncKeyState(POLL_CODES[name]) & 0x8000)
 
 
-def getippt(name: str) -> bool:
-    """Seit der letzten Frage gedrückt, auch wenn die Taste schon wieder oben ist. Die Pause-Taste meldet Drücken und
-    Loslassen auf vielen Tastaturen im selben Augenblick; gedrueckt() alle 20 ms verpasst sie dann."""
-    return bool(user32.GetAsyncKeyState(ABFRAGE[name]) & 0x8001)
+def was_pressed(name: str) -> bool:
+    """Has the key been pressed since the last question, even if it is up again already?
+
+    On many keyboards the Pause key reports press and release in the same moment; is_pressed() every
+    20 ms misses it then.
+    """
+    return bool(user32.GetAsyncKeyState(POLL_CODES[name]) & 0x8001)
 
 
-def prozess_von(hwnd) -> str:
+def process_of(hwnd: int) -> str:
     pid = DWORD(0)
-    user32.GetWindowThreadProcessId(hwnd, C.byref(pid))
-    return prozess_von_pid(pid.value)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return process_of_pid(pid.value)
 
 
-def prozess_von_pid(pid: int) -> str:
-    return programmpfad_von_pid(pid).rsplit("\\", 1)[-1]
+def process_of_pid(pid: int) -> str:
+    return program_path_of_pid(pid).rsplit("\\", 1)[-1]
 
 
-def programmpfad_von_pid(pid: int) -> str:
-    """Der ganze Pfad der .exe; leer, wenn Windows ihn nicht verrät."""
-    griff = kernel32.OpenProcess(0x1000, 0, pid)
-    if not griff:
+def program_path_of_pid(pid: int) -> str:
+    """The whole path of the .exe; empty if Windows does not tell it."""
+    handle = kernel32.OpenProcess(0x1000, 0, pid)
+    if not handle:
         return ""
     try:
-        puffer, n = C.create_unicode_buffer(1024), DWORD(1024)
-        return puffer.value if kernel32.QueryFullProcessImageNameW(griff, 0, puffer, C.byref(n)) else ""
+        buffer, length = ctypes.create_unicode_buffer(1024), DWORD(1024)
+        return (
+            buffer.value
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(length))
+            else ""
+        )
     finally:
-        kernel32.CloseHandle(griff)
+        kernel32.CloseHandle(handle)
 
 
-def lebt(pid: int) -> bool:
-    """Läuft dieses Programm noch? Windows gibt den Griff auch noch her, wenn es schon zu ist: Darum fragt er nach, ob es endete."""
-    griff = kernel32.OpenProcess(0x100000, 0, pid)  # SYNCHRONIZE
-    if not griff:
+def is_running(pid: int) -> bool:
+    """Is this program still running?
+
+    Windows also gives the handle when it is closed already: therefore ask whether it has ended.
+    """
+    handle = kernel32.OpenProcess(0x100000, 0, pid)  # SYNCHRONIZE
+    if not handle:
         return False
     try:
-        return kernel32.WaitForSingleObject(griff, 0) == 0x102  # WAIT_TIMEOUT
+        return kernel32.WaitForSingleObject(handle, 0) == 0x102  # WAIT_TIMEOUT
     finally:
-        kernel32.CloseHandle(griff)
+        kernel32.CloseHandle(handle)
 
 
-def programmpfad(hwnd) -> str:
+def program_path(hwnd: int) -> str:
     pid = DWORD(0)
-    user32.GetWindowThreadProcessId(hwnd, C.byref(pid))
-    return programmpfad_von_pid(pid.value)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return program_path_of_pid(pid.value)
 
 
-def titel_von(hwnd) -> str:
-    puffer = C.create_unicode_buffer(512)
-    user32.GetWindowTextW(hwnd, puffer, 512)
-    return puffer.value
+def title_of(hwnd: int) -> str:
+    buffer = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(hwnd, buffer, 512)
+    return buffer.value
 
 
-def fensterklasse(hwnd) -> str:
-    puffer = C.create_unicode_buffer(128)
-    user32.GetClassNameW(hwnd, puffer, 128)
-    return puffer.value
+def window_class(hwnd: int) -> str:
+    buffer = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(hwnd, buffer, 128)
+    return buffer.value
 
 
-def rahmen(hwnd) -> RECT:
-    """Sichtbarer Rahmen ohne den unsichtbaren Rand von Windows 11."""
-    r = RECT()
-    if dwmapi.DwmGetWindowAttribute(hwnd, 9, C.byref(r), C.sizeof(r)) != 0:
-        user32.GetWindowRect(hwnd, C.byref(r))
-    return r
+def visible_frame(hwnd: int) -> RECT:
+    """The visible frame without the invisible border of Windows 11."""
+    rect = RECT()
+    if dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rect), ctypes.sizeof(rect)) != 0:
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    return rect
 
 
-def fuellt(hwnd, bereich: tuple[int, int, int, int]) -> bool:
-    """Füllt dieses Fenster den ganzen Bildschirm, auch über der Taskleiste (Film, Spiel, Präsentation, F11)? Ein maximiertes Fenster behält seinen Titel und zählt nicht, der Desktop auch nicht."""
-    if not hwnd or not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd) or fensterklasse(hwnd) in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+def fills(hwnd: int, area: tuple[int, int, int, int]) -> bool:
+    """Does this window fill the whole screen, also over the taskbar (film, game, presentation,
+    F11)?
+
+    A maximised window keeps its title and does not count, neither does the desktop.
+    """
+    if (
+        not hwnd
+        or not user32.IsWindowVisible(hwnd)
+        or user32.IsIconic(hwnd)
+        or window_class(hwnd) in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+    ):
         return False
-    r = rahmen(hwnd)
-    return r.left <= bereich[0] + 1 and r.top <= bereich[1] + 1 and r.right >= bereich[2] - 1 and r.bottom >= bereich[3] - 1 and user32.GetWindowLongPtrW(hwnd, -16) & 0x00C00000 != 0x00C00000  # WS_CAPTION
+    rect = visible_frame(hwnd)
+    # WS_CAPTION
+    return (
+        rect.left <= area[0] + 1
+        and rect.top <= area[1] + 1
+        and rect.right >= area[2] - 1
+        and rect.bottom >= area[3] - 1
+        and user32.GetWindowLongPtrW(hwnd, -16) & 0x00C00000 != 0x00C00000
+    )
 
 
-def wurzel(hwnd):
+def root(hwnd: int) -> int:
     return user32.GetAncestor(hwnd, 2) or hwnd
 
 
-def alle_fenster(ohne_pids: set[int] = frozenset(), ohne_titel: bool = False) -> list[Fenster]:
-    """Sichtbare Fenster mit Titel, vorderstes zuerst. ohne_titel: auch titellose (Popups), für das Schwärzen."""
-    aus: list[Fenster] = []
+def all_windows(without_pids: Set[int] = frozenset(), untitled: bool = False) -> list[Window]:
+    """Visible windows with a title, the front one first.
 
-    def eines(hwnd, _):
-        verborgen, pid = C.c_int(0), DWORD(0)
-        dwmapi.DwmGetWindowAttribute(hwnd, 14, C.byref(verborgen), 4)
-        user32.GetWindowThreadProcessId(hwnd, C.byref(pid))
-        sichtbar = user32.IsWindowVisible(hwnd) and not verborgen.value and pid.value not in ohne_pids
-        t = titel_von(hwnd) if sichtbar else ""
-        if sichtbar and (t or ohne_titel) and t != "Program Manager":
-            r = rahmen(hwnd)
-            aus.append(Fenster(hwnd, t, prozess_von(hwnd), r.left, r.top, r.right, r.bottom, bool(user32.IsIconic(hwnd))))
+    untitled: also those without one (popups), for blacking out.
+    """
+    out: list[Window] = []
+
+    def one_window(hwnd: int, _: int) -> int:
+        cloaked, pid = ctypes.c_int(0), DWORD(0)
+        dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        visible = (
+            user32.IsWindowVisible(hwnd) and not cloaked.value and pid.value not in without_pids
+        )
+        title = title_of(hwnd) if visible else ""
+        if visible and (title or untitled) and title != "Program Manager":
+            rect = visible_frame(hwnd)
+            out.append(
+                Window(
+                    hwnd,
+                    title,
+                    process_of(hwnd),
+                    rect.left,
+                    rect.top,
+                    rect.right,
+                    rect.bottom,
+                    bool(user32.IsIconic(hwnd)),
+                )
+            )
         return 1
-    user32.EnumWindows(ENUM(eines), 0)
-    return aus
+
+    user32.EnumWindows(ENUM(one_window), 0)
+    return out
 
 
-def verborgene() -> set[int]:
-    """Fenster mit Titel, die es gibt, ohne dass man sie sieht: Discord, Spotify oder Steam, wenn sie nur neben der Uhr stecken. Ohne die leeren Rahmen, die Windows für Store-Apps bereithält."""
-    aus: set[int] = set()
+def hidden_windows() -> set[int]:
+    """Windows with a title that exist without being seen: Discord, Spotify or Steam when they only
+    sit next to the clock.
 
-    def eines(hwnd, _):
-        if not user32.IsWindowVisible(hwnd) and titel_von(hwnd) and prozess_von(hwnd).lower() != "applicationframehost.exe":
-            aus.add(hwnd)
+    Without the empty frames that Windows keeps ready for store apps.
+    """
+    out: set[int] = set()
+
+    def one_window(hwnd: int, _: int) -> int:
+        if (
+            not user32.IsWindowVisible(hwnd)
+            and title_of(hwnd)
+            and process_of(hwnd).lower() != "applicationframehost.exe"
+        ):
+            out.add(hwnd)
         return 1
-    user32.EnumWindows(ENUM(eines), 0)
-    return aus
+
+    user32.EnumWindows(ENUM(one_window), 0)
+    return out
 
 
-def _explorer(hwnd, lies) -> list:
-    """lies(tab) für jeden Tab dieses Explorer-Fensters (hwnd None: aller); None steht für einen, der sich nicht lesen lässt. [] wenn Windows nichts sagt."""
+def _explorer(hwnd: int | None, read: Callable[[Any], Any]) -> list:
+    """Call read(tab) for every tab of this Explorer window (hwnd None: of all). None stands for one
+    that cannot be read.
+
+    [] if Windows says nothing.
+    """
     try:
         import comtypes
         import comtypes.client
+
         try:
             comtypes.CoInitialize()
-            eigen = True
-        except OSError:  # der Faden ist schon anders angemeldet (RPC_E_CHANGED_MODE): geht trotzdem, dann aber nicht abmelden
-            eigen = False
+            initialised = True
+        # COM is already initialised in this thread in another mode (RPC_E_CHANGED_MODE): it works
+        # all the same, but then do not uninitialise it
+        except OSError:
+            initialised = False
         try:
-            fenster = comtypes.client.CreateObject("Shell.Application", dynamic=True).Windows()
-            aus = []
-            for i in range(fenster.Count):  # einzeln: Ein fremdes, störrisches Fenster verdirbt nicht die ganze Antwort
+            explorer_windows = comtypes.client.CreateObject(
+                "Shell.Application", dynamic=True
+            ).Windows()
+            out = []
+            # one by one: somebody else's stubborn window does not spoil the whole answer
+            for i in range(explorer_windows.Count):
                 try:
-                    f = fenster.Item(i)
-                    if f is None or hwnd is not None and int(f.HWND) != int(hwnd):
+                    tab = explorer_windows.Item(i)
+                    if tab is None or hwnd is not None and int(tab.HWND) != int(hwnd):
                         continue
                 except Exception:
                     continue
                 try:
-                    aus.append(lies(f))
+                    out.append(read(tab))
                 except Exception:
-                    aus.append(None)
-            return aus
+                    out.append(None)
+            return out
         finally:
-            if eigen:
+            if initialised:
                 comtypes.CoUninitialize()
     except Exception:
         return []
 
 
-def explorer_pfad(hwnd) -> str:
-    """Der Ordner, den dieses Explorer-Fenster gerade zeigt; '' wenn Windows es nicht sagt oder mehrere Tabs offen sind (dann gilt der Titel)."""
-    pfade = {p or "" for p in _explorer(hwnd, lambda f: str(f.Document.Folder.Self.Path))}
-    return next(iter(pfade)) if len(pfade) == 1 and os.path.isdir(next(iter(pfade))) else ""
+def explorer_path(hwnd: int) -> str:
+    """The folder this Explorer window shows right now.
+
+    '' if Windows does not say it or several tabs are open (then the title counts).
+    """
+    paths = {path or "" for path in _explorer(hwnd, lambda tab: str(tab.Document.Folder.Self.Path))}
+    return next(iter(paths)) if len(paths) == 1 and os.path.isdir(next(iter(paths))) else ""
 
 
-def explorer_zeigen(pfad: str, unseres: int = 0, frist_s: float = 2.0, oeffne=None) -> int:
-    """Bringt genau ein Explorer-Fenster mit diesem Ordner nach vorn: eines, das ihn schon zeigt, sonst das, in dem er zuletzt einen zeigte (unseres), sonst ein neues. Gibt das Fenster, 0: Es ging nicht.
-    Fenster mit mehreren Tabs rührt er nicht an, ausser der gesuchte Ordner ist dort vorn (das sagt ihr Titel). NOCH NIE UNTER WINDOWS GELAUFEN."""
-    gleich = lambda a, b: os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))  # noqa: E731
+def show_in_explorer(
+    path: str,
+    ours: int = 0,
+    deadline_s: float = 2.0,
+    open_with: Callable[[str], object] | None = None,
+) -> int:
+    """Bring exactly one Explorer window with this folder to the front. Returns the window, 0: it
+    did not work.
 
-    def alle() -> list[tuple[int, str]]:
-        return [x for x in _explorer(None, lambda f: (int(f.HWND), str(f.Document.Folder.Self.Path))) if x]
+    One that shows it already, otherwise the one in which Morph last showed one (ours), otherwise a
+    new one. Explorer windows with several tabs are left alone unless the folder is in front there
+    (their title says so).
+    """
 
-    def zeigt(fenster) -> int:
-        einzeln = [h for h, _ in fenster]
-        name = os.path.basename(os.path.normpath(pfad)).lower()
-        return next((h for h, p in fenster if gleich(p, pfad) and (einzeln.count(h) == 1 or name and titel_von(h).lower().startswith(name))), 0)
-    da = alle()
-    if not (hwnd := zeigt(da)):
-        if unseres and [h for h, _ in da].count(unseres) == 1:
-            _explorer(unseres, lambda f: f.Navigate2(pfad))
+    def same(first: str, second: str) -> bool:
+        normal = [os.path.normcase(os.path.normpath(each)) for each in (first, second)]
+        return normal[0] == normal[1]
+
+    def all_shown() -> list[tuple[int, str]]:
+        return [
+            x
+            for x in _explorer(
+                None, lambda tab: (int(tab.HWND), str(tab.Document.Folder.Self.Path))
+            )
+            if x
+        ]
+
+    def window_showing_it(shown_now: list[tuple[int, str]]) -> int:
+        handles = [handle for handle, _ in shown_now]
+        name = os.path.basename(os.path.normpath(path)).lower()
+        return next(
+            (
+                handle
+                for handle, shown_path in shown_now
+                if same(shown_path, path)
+                and (
+                    handles.count(handle) == 1 or name and title_of(handle).lower().startswith(name)
+                )
+            ),
+            0,
+        )
+
+    shown = all_shown()
+    if not (hwnd := window_showing_it(shown)):
+        if ours and [handle for handle, _ in shown].count(ours) == 1:
+            _explorer(ours, lambda tab: tab.Navigate2(path))
         else:
-            (oeffne or os.startfile)(pfad)  # noqa: S606, ein Ordner, den dateien.py eben geprüft hat
-        ende = time.monotonic() + frist_s
-        while not (hwnd := zeigt(alle())) and time.monotonic() < ende:
+            # noqa: S606, a folder that files.py has just checked
+            (open_with or os.startfile)(path)
+        deadline = time.monotonic() + deadline_s
+        while not (hwnd := window_showing_it(all_shown())) and time.monotonic() < deadline:
             time.sleep(0.1)
     if hwnd:
-        nach_vorn(hwnd)
+        bring_to_front(hwnd)
     return hwnd
 
 
-def datei_oeffnen(pfad: str) -> bool:
-    """Mit dem Programm, das Windows für diese Endung kennt. Nur für Textdateien, die dateien.py eben selbst geschrieben und geprüft hat (dateien.SCHREIBT). NOCH NIE UNTER WINDOWS GELAUFEN."""
-    os.startfile(pfad)  # noqa: S606
+def open_file(path: str) -> bool:
+    """Open a file with the program that Windows knows for this ending.
+
+    Only for text files that files.py has just written and checked itself (files.WRITES).
+    """
+    os.startfile(path)  # noqa: S606
     return True
 
 
-def vollbild() -> bool:
-    """Läuft ein Spiel, ein Film oder eine Präsentation im Vollbild? Dann geht nichts davor auf."""
-    z = C.c_int(0)
-    return shell32.SHQueryUserNotificationState(C.byref(z)) == 0 and z.value in (2, 3, 4)  # QUNS_BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
+def full_screen() -> bool:
+    """Is a game, a film or a presentation running in full screen?
+
+    Then nothing opens in front of it.
+    """
+    state = ctypes.c_int(0)
+    # QUNS_BUSY, RUNNING_D3D_FULL_SCREEN, PRESENTATION_MODE
+    return shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value in (
+        2,
+        3,
+        4,
+    )
 
 
-def explorer_auswahl(hwnd) -> tuple[str, ...]:
-    """Die ganzen Pfade von allem, was in diesem Explorer-Fenster gewählt ist; () wenn Windows es nicht sicher sagt. Bei mehreren Tabs ist unklar,
-    welcher vorn ist."""
-    def gewaehlt(f) -> tuple[str, ...]:
-        liste = f.Document.SelectedItems()
-        return tuple(str(liste.Item(i).Path) for i in range(liste.Count))
-    tabs = _explorer(hwnd, gewaehlt)
+def explorer_selection(hwnd: int) -> tuple[str, ...]:
+    """The whole paths of everything selected in this Explorer window; () if Windows does not say it
+    for sure.
+
+    With several tabs it is unclear which one is in front.
+    """
+
+    def selected(tab: Any) -> tuple[str, ...]:
+        items = tab.Document.SelectedItems()
+        return tuple(str(items.Item(i).Path) for i in range(items.Count))
+
+    tabs = _explorer(hwnd, selected)
     return tabs[0] or () if len(tabs) == 1 else ()
 
 
-def wach_halten(an: bool) -> bool:
-    """Langer Auftrag: Bildschirm und PC schlafen solange nicht ein. Gilt für den Faden, der es ruft; danach gilt wieder Ihre Einstellung.
-    Gegen einen zugeklappten Deckel hilft es nicht. Gibt, ob Windows es angenommen hat."""
+def keep_awake(on: bool) -> bool:
+    """Long task: screen and PC do not fall asleep meanwhile. Returns whether Windows accepted it.
+
+    It holds for the thread that calls it; afterwards the user's setting holds again. It does not
+    help against a closed lid.
+    """
     try:
-        return bool(kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 | 0x00000002 if an else 0)))  # ES_CONTINUOUS, SYSTEM und DISPLAY_REQUIRED
+        # ES_CONTINUOUS, SYSTEM and DISPLAY_REQUIRED
+        return bool(
+            kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 | 0x00000002 if on else 0))
+        )
     except Exception:
         return False
 
 
-class _FadenInfo(C.Structure):  # GUITHREADINFO
-    _fields_ = [("cbSize", DWORD), ("flags", DWORD), *((n, C.c_void_p) for n in ("aktiv", "fokus", "fang", "menue", "zieht", "caret")), ("ort", RECT)]
+class _ThreadInfo(ctypes.Structure):  # GUITHREADINFO
+    _fields_ = [
+        ("cbSize", DWORD),
+        ("flags", DWORD),
+        *(
+            (name, ctypes.c_void_p)
+            for name in ("active", "focus", "capture", "menu", "moved", "caret")
+        ),
+        ("place", RECT),
+    ]
 
 
-def im_menue() -> bool:
-    """Ist im vorderen Fenster gerade die Menüleiste oder das Fenstermenü dran? Dann schluckt es jeden Buchstaben, auch wenn man vom Menü nichts sieht (Konsole)."""
+def in_menu() -> bool:
+    """Is the menu bar or the window menu active in the front window right now?
+
+    Then it swallows every letter, even if nothing can be seen of the menu (console).
+    """
     try:
-        i = _FadenInfo(cbSize=C.sizeof(_FadenInfo))
-        return bool(user32.GetGUIThreadInfo(0, C.byref(i))) and bool(i.flags & 0x1C)  # GUI_INMENUMODE, GUI_SYSTEMMENUMODE, GUI_POPUPMENUMODE
+        info = _ThreadInfo(cbSize=ctypes.sizeof(_ThreadInfo))
+        # GUI_INMENUMODE, GUI_SYSTEMMENUMODE, GUI_POPUPMENUMODE
+        return bool(user32.GetGUIThreadInfo(0, ctypes.byref(info))) and bool(info.flags & 0x1C)
     except (AttributeError, OSError, ValueError):
         return False
 
 
-def zieht_fenster() -> bool:
-    """Hält der Nutzer gerade irgendein Fenster an seiner Titelleiste oder am Rand? Dann baut die Bühne nichts an sich um (buehne.py)."""
+def is_dragging_window() -> bool:
+    """Is the user holding any window by its title bar or edge right now?
+
+    Then the stage rebuilds nothing on itself (stage.py).
+    """
     try:
-        i = _FadenInfo(cbSize=C.sizeof(_FadenInfo))
-        return bool(user32.GetGUIThreadInfo(0, C.byref(i))) and bool(i.flags & 0x02)  # GUI_INMOVESIZE
+        info = _ThreadInfo(cbSize=ctypes.sizeof(_ThreadInfo))
+        # GUI_INMOVESIZE
+        return bool(user32.GetGUIThreadInfo(0, ctypes.byref(info))) and bool(info.flags & 0x02)
     except (AttributeError, OSError, ValueError):
         return False
 
 
-def textcursor() -> tuple[int, int, int, int] | None:
-    """Wo der Textcursor des vorderen Fensters steht, in echten Pixeln. None: Dieses Programm sagt es Windows nicht (Browser, VS Code)."""
+def text_cursor() -> tuple[int, int, int, int] | None:
+    """Where the text cursor of the front window is, in real pixels.
+
+    None: this program does not tell Windows (browser, VS Code).
+    """
     try:
-        i = _FadenInfo(cbSize=C.sizeof(_FadenInfo))
-        if not user32.GetGUIThreadInfo(0, C.byref(i)) or not i.caret or i.ort.bottom <= i.ort.top:
+        info = _ThreadInfo(cbSize=ctypes.sizeof(_ThreadInfo))
+        if (
+            not user32.GetGUIThreadInfo(0, ctypes.byref(info))
+            or not info.caret
+            or info.place.bottom <= info.place.top
+        ):
             return None
-        ecken = []
-        for x, y in ((i.ort.left, i.ort.top), (i.ort.right, i.ort.bottom)):
-            p = POINT(x, y)
-            if not user32.ClientToScreen(H(i.caret), C.byref(p)):
+        corners = []
+        for x, y in ((info.place.left, info.place.top), (info.place.right, info.place.bottom)):
+            point = POINT(x, y)
+            if not user32.ClientToScreen(H(info.caret), ctypes.byref(point)):
                 return None
-            ecken += [p.x, p.y]
-        return tuple(ecken)
+            corners += [point.x, point.y]
+        return tuple(corners)
     except (AttributeError, OSError, ValueError, NameError):
         return None
 
 
-def menue_zu() -> bool:
-    """Schliesst ein Menü, in dem das vordere Fenster gerade steckt. True, wenn eines offen war. Sonst drückt er nichts."""
-    if not im_menue():
+def close_menu() -> bool:
+    """Close a menu in which the front window is stuck.
+
+    True if one was open. Otherwise nothing is pressed.
+    """
+    if not in_menu():
         return False
-    _sende([_taste(27), _taste(27, hoch=True)])
+    _send([_key(27), _key(27, up=True)])
     time.sleep(0.05)
     return True
 
 
-def nach_vorn(hwnd) -> bool:
+def bring_to_front(hwnd: int) -> bool:
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)
     if user32.GetForegroundWindow() == hwnd:
         return True
-    # Windows lässt nur das Programm nach vorn, das die Eingabe hat. Darum kurz an dessen Eingabe anhängen.
-    vorn = user32.GetForegroundWindow()
-    fremd = user32.GetWindowThreadProcessId(vorn, None) if vorn else 0
-    eigen = kernel32.GetCurrentThreadId()
-    angehaengt = bool(fremd and fremd != eigen and user32.AttachThreadInput(eigen, fremd, 1))
+    # Windows only lets the program with the input come to the front. Therefore attach to its input
+    # for a moment.
+    front = user32.GetForegroundWindow()
+    foreign = user32.GetWindowThreadProcessId(front, None) if front else 0
+    own = kernel32.GetCurrentThreadId()
+    attached = bool(foreign and foreign != own and user32.AttachThreadInput(own, foreign, 1))
     try:
         user32.BringWindowToTop(hwnd)
         user32.SetForegroundWindow(hwnd)
     finally:
-        if angehaengt:
-            user32.AttachThreadInput(eigen, fremd, 0)
+        if attached:
+            user32.AttachThreadInput(own, foreign, 0)
     time.sleep(0.05)
     if user32.GetForegroundWindow() == hwnd:
         return True
-    # Rückfall: Alt kurz tippen. Kann in alten Programmen die Menüleiste aktivieren, darum nur im Notfall, und danach geht sie wieder zu.
-    _sende([_taste(18), _taste(18, hoch=True)])
+    # Fallback: tap Alt briefly. In old programs it can activate the menu bar, therefore only as a
+    # last resort, and afterwards it closes again.
+    _send([_key(18), _key(18, up=True)])
     user32.SetForegroundWindow(hwnd)
     time.sleep(0.05)
     if user32.GetForegroundWindow() != hwnd:
         return False
-    menue_zu()
+    close_menu()
     return True
 
 
-def schliesse(hwnd) -> None:
-    """Wie das X oben rechts: das Programm darf noch nach dem Speichern fragen."""
+def close_window(hwnd: int) -> None:
+    """Like the X at the top right: the program may still ask about saving."""
     user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
 
 
-def platziere(hwnd, platz: str) -> bool:
-    if platz == "minimiert":
+def place_window(hwnd: int, place: str) -> bool:
+    if place == "minimiert":
         return bool(user32.ShowWindow(hwnd, 6)) or True
-    vorn = nach_vorn(hwnd)
-    if platz == "maximiert":
+    came_to_front = bring_to_front(hwnd)
+    if place == "maximiert":
         user32.ShowWindow(hwnd, 3)
-    elif platz == "wiederherstellen":
+    elif place == "wiederherstellen":
         user32.ShowWindow(hwnd, 9)
-    elif platz != "vorn":
+    elif place != "vorn":
         user32.ShowWindow(hwnd, 9)
-        info = MONITORINFO(cbSize=C.sizeof(MONITORINFO))
-        user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), C.byref(info))
-        a = info.rcWork
-        return _sichtbar_setzen(hwnd, *platz_rechteck(platz, (a.left, a.top, a.right, a.bottom)), 0x0014)
-    return vorn
+        info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+        user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(info))
+        area = info.rcWork
+        return _set_visible_frame(
+            hwnd, *place_rect(place, (area.left, area.top, area.right, area.bottom)), 0x0014
+        )
+    return came_to_front
 
 
-def _sichtbar_setzen(hwnd, x: int, y: int, b: int, h: int, flaggen: int, oben=None) -> bool:
-    """Setzt den SICHTBAREN Rahmen auf (x, y, b, h) in echten Pixeln: Windows 11 hat einen unsichtbaren Rand um jedes Fenster."""
-    aussen, innen = RECT(), rahmen(hwnd)
-    user32.GetWindowRect(hwnd, C.byref(aussen))
-    l, o, r, u = innen.left - aussen.left, innen.top - aussen.top, aussen.right - innen.right, aussen.bottom - innen.bottom
-    if not (0 <= l < 40 and 0 <= o < 40 and 0 <= r < 40 and 0 <= u < 40):
-        l = o = r = u = 0  # Rahmen nicht lesbar: lieber ohne Ausgleich
-    return bool(user32.SetWindowPos(hwnd, oben, x - l, y - o, b + l + r, h + o + u, flaggen))
+def _set_visible_frame(
+    hwnd: int, x: int, y: int, width: int, height: int, flags: int, insert_after: Any = None
+) -> bool:
+    """Set the VISIBLE frame to (x, y, width, height) in real pixels: Windows 11 has an invisible
+    border around every window.
+    """
+    outer, inner = RECT(), visible_frame(hwnd)
+    user32.GetWindowRect(hwnd, ctypes.byref(outer))
+    left, top, right, bottom = (
+        inner.left - outer.left,
+        inner.top - outer.top,
+        outer.right - inner.right,
+        outer.bottom - inner.bottom,
+    )
+    if not (0 <= left < 40 and 0 <= top < 40 and 0 <= right < 40 and 0 <= bottom < 40):
+        # frame not readable: then rather without compensating for it
+        left = top = right = bottom = 0
+    return bool(
+        user32.SetWindowPos(
+            hwnd,
+            insert_after,
+            x - left,
+            y - top,
+            width + left + right,
+            height + top + bottom,
+            flags,
+        )
+    )
 
 
-def auf_monitor(hwnd, arbeit: tuple[int, int, int, int]) -> bool:
-    """Legt ein Fenster auf eine andere Arbeitsfläche (links, oben, rechts, unten; echte Pixel): Maximiertes bleibt maximiert,
-    sonst gleiche Grösse (höchstens die Fläche), mittig, ohne den Fokus zu nehmen (Arbeitsbildschirm, [augen] bildschirm)."""
-    from .ordnen import ziel_auf_schirm
-    maximiert = bool(user32.IsZoomed(hwnd))
-    if maximiert or user32.IsIconic(hwnd):
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE: ein maximiertes Fenster lässt sich sonst nicht verschieben
-    r = rahmen(hwnd)
-    ok = _sichtbar_setzen(hwnd, *ziel_auf_schirm((r.left, r.top, r.right, r.bottom), arbeit), 0x0014)  # NOZORDER, NOACTIVATE
-    if maximiert:
-        user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE, jetzt auf dem neuen Bildschirm
+def move_to_monitor(hwnd: int, area: tuple[int, int, int, int]) -> bool:
+    """Put a window on another work area (left, top, right, bottom; real pixels), without taking the
+    focus.
+
+    What is maximised stays maximised, otherwise the same size (at most the area), centred (work
+    screen, [augen] bildschirm).
+    """
+    from .window_layouts import target_on_screen
+
+    maximised = bool(user32.IsZoomed(hwnd))
+    if maximised or user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE: a maximised window cannot be moved otherwise
+    rect = visible_frame(hwnd)
+    # NOZORDER, NOACTIVATE
+    ok = _set_visible_frame(
+        hwnd, *target_on_screen((rect.left, rect.top, rect.right, rect.bottom), area), 0x0014
+    )
+    if maximised:
+        user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE, now on the new screen
     return ok
 
 
-def skala_vorn() -> float:
-    """Wie gross Windows im vorderen Fenster alles zeichnet: 1.5 heisst 150 Prozent."""
+def front_scale() -> float:
+    """How large Windows draws everything in the front window: 1.5 means 150 percent."""
     dpi = getattr(user32, "GetDpiForWindow", None)
     return ((dpi(user32.GetForegroundWindow()) if dpi is not None else 0) or 96) / 96
 
 
-def monitore() -> list[dict]:
-    """Alle Bildschirme in der Reihenfolge von Windows (wie bei den Bildschirmfotos): Bereich und Arbeitsfläche ohne Taskleiste,
-    in echten Pixeln."""
-    aus: list[dict] = []
+def monitors() -> list[dict]:
+    """All screens in the order of Windows (as for the screenshots): area and work area without the
+    taskbar, in real pixels.
+    """
+    out: list[dict] = []
 
-    def einer(griff, _dc, _rect, _daten):
-        info = MONITORINFO(cbSize=C.sizeof(MONITORINFO))
-        if user32.GetMonitorInfoW(griff, C.byref(info)):
-            m, a = info.rcMonitor, info.rcWork
-            aus.append({"bereich": (m.left, m.top, m.right, m.bottom), "arbeit": (a.left, a.top, a.right, a.bottom)})
+    def one_monitor(handle: int, _dc: int, _rect: Any, _data: int) -> int:
+        info = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+        if user32.GetMonitorInfoW(handle, ctypes.byref(info)):
+            monitor, area = info.rcMonitor, info.rcWork
+            out.append(
+                {
+                    "bereich": (monitor.left, monitor.top, monitor.right, monitor.bottom),
+                    "arbeit": (area.left, area.top, area.right, area.bottom),
+                }
+            )
         return 1
-    user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(einer), 0)
-    return aus
+
+    user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(one_monitor), 0)
+    return out
 
 
-def setze_rechteck(hwnd, x: int, y: int, b: int, h: int, nach_oben: bool = True) -> tuple[int, int, int, int]:
-    """Fenster auf (x, y, b, h) in echten Pixeln (sichtbarer Rahmen). Maximiertes oder minimiertes Fenster wird vorher normal.
-    nach_oben: in der Reihenfolge nach oben, ohne den Fokus zu nehmen. Gibt zurück, wo es danach wirklich steht (fürs Protokoll)."""
+def set_rect(
+    hwnd: int, x: int, y: int, width: int, height: int, raise_it: bool = True
+) -> tuple[int, int, int, int]:
+    """Put a window at (x, y, width, height) in real pixels (visible frame). Returns where it really
+    is afterwards (for the log).
+
+    A maximised or minimised window becomes normal before. raise_it: up in the order, without taking
+    the focus.
+    """
     if user32.IsIconic(hwnd) or user32.IsZoomed(hwnd):
         user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-    flaggen = 0x0010 | (0 if nach_oben else 0x0004)  # SWP_NOACTIVATE, sonst auch SWP_NOZORDER
-    if not _sichtbar_setzen(hwnd, x, y, b, h, flaggen, H(0) if nach_oben else None):  # H(0) = HWND_TOP
+    flags = 0x0010 | (0 if raise_it else 0x0004)  # SWP_NOACTIVATE, otherwise SWP_NOZORDER as well
+    # H(0) = HWND_TOP
+    if not _set_visible_frame(hwnd, x, y, width, height, flags, H(0) if raise_it else None):
         raise OSError("Windows hat das Fenster nicht bewegt")
-    r = rahmen(hwnd)
-    if max(abs(r.left - x), abs(r.top - y), abs(r.right - r.left - b), abs(r.bottom - r.top - h)) > 8:
-        # Auf einen Monitor mit anderer Skalierung verschoben, passt das Programm seine Grösse an: einmal nachsetzen
-        _sichtbar_setzen(hwnd, x, y, b, h, flaggen | 0x0004)
-        r = rahmen(hwnd)
-    return r.left, r.top, r.right - r.left, r.bottom - r.top
+    rect = visible_frame(hwnd)
+    if (
+        max(
+            abs(rect.left - x),
+            abs(rect.top - y),
+            abs(rect.right - rect.left - width),
+            abs(rect.bottom - rect.top - height),
+        )
+        > 8
+    ):
+        # Moved to a monitor with another scaling, the program adapts its size: set it once more
+        _set_visible_frame(hwnd, x, y, width, height, flags | 0x0004)
+        rect = visible_frame(hwnd)
+    return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
 
 
-# -- Eingaben ---------------------------------------------------------------------------------------------------------
+# -- input ----------------------------------------------------------------------------------------
 def _scan(vk: int) -> int:
-    return user32.MapVirtualKeyW(vk, 0) if IST_WINDOWS else 0  # manche Programme brauchen den Scancode
+    return user32.MapVirtualKeyW(vk, 0) if ON_WINDOWS else 0  # some programs need the scan code
 
 
-def _taste(vk: int, hoch: bool = False) -> INPUT:
-    return INPUT(1, _U(ki=KEYBDINPUT(vk, _scan(vk), (2 if hoch else 0) | (1 if vk in ERWEITERT else 0), 0, 0)))
+def _key(vk: int, up: bool = False) -> INPUT:
+    return INPUT(
+        1, _U(ki=KEYBDINPUT(vk, _scan(vk), (2 if up else 0) | (1 if vk in EXTENDED else 0), 0, 0))
+    )
 
 
-def _zeichen(einheit: int, hoch: bool = False) -> INPUT:
-    return INPUT(1, _U(ki=KEYBDINPUT(0, einheit, 4 | (2 if hoch else 0), 0, 0)))
+def _character(unit: int, up: bool = False) -> INPUT:
+    return INPUT(1, _U(ki=KEYBDINPUT(0, unit, 4 | (2 if up else 0), 0, 0)))
 
 
-def _maus(flaggen: int, dx: int = 0, dy: int = 0, daten: int = 0) -> INPUT:
-    return INPUT(0, _U(mi=MOUSEINPUT(dx, dy, daten & 0xFFFFFFFF, flaggen, 0, 0)))
+def _mouse(flags: int, dx: int = 0, dy: int = 0, data: int = 0) -> INPUT:
+    return INPUT(0, _U(mi=MOUSEINPUT(dx, dy, data & 0xFFFFFFFF, flags, 0, 0)))
 
 
-class LASTINPUTINFO(C.Structure):
+class LASTINPUTINFO(ctypes.Structure):
     _fields_ = [("cbSize", DWORD), ("dwTime", DWORD)]
 
 
-def letzte_eingabe() -> int | None:
-    """Wann Windows zuletzt eine Eingabe sah, von wem auch immer (Millisekunden seit dem Start). Setzt ein Programm oder Windows selbst den Zeiger, zählt das nicht dazu.
-    None: Windows sagt es nicht."""
+def last_input() -> int | None:
+    """When Windows last saw an input, from whomever (milliseconds since Windows started). None:
+    Windows does not say it.
+
+    If a program or Windows itself sets the pointer, that does not count.
+    """
     try:
-        info = LASTINPUTINFO(C.sizeof(LASTINPUTINFO), 0)
-        return info.dwTime if user32.GetLastInputInfo(C.byref(info)) else None
-    except Exception:  # hier gibt es das nicht (Linux, Attrappe)
+        info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+        return info.dwTime if user32.GetLastInputInfo(ctypes.byref(info)) else None
+    except Exception:  # it does not exist here (Linux, stand-in)
         return None
 
 
-_eigene_eingabe: int | None = None  # dieselbe Uhr: seine letzte eigene
-EIGENE_MS = 60  # so viel später meldet Windows eine eigene Eingabe vielleicht noch als letzte
-_sendet = 0  # so viele Fäden sind gerade in SendInput: Windows zählt die Eingabe schon, und _eigene_eingabe weiss es erst danach
-_zaehlt = threading.Lock()
+_own_input: int | None = None  # the same clock: Morph's own last one
+OWN_MS = 60  # so much later Windows may still report an input of Morph's own as the last one
+# so many threads are in SendInput right now: Windows counts the input already, and _own_input only
+# knows it afterwards
+_sending = 0
+_sending_lock = threading.Lock()
 
 
-def _sende(liste: list[INPUT]) -> None:
-    global _eigene_eingabe, _sendet
-    feld = (INPUT * len(liste))(*liste)
-    with _zaehlt:
-        _sendet += 1
+def _send(items: list[INPUT]) -> None:
+    global _own_input, _sending
+    inputs = (INPUT * len(items))(*items)
+    with _sending_lock:
+        _sending += 1
     try:
-        if user32.SendInput(len(liste), feld, C.sizeof(INPUT)) != len(liste):
-            raise OSError("Windows hat die Eingabe nicht angenommen (läuft das Fenster als Administrator?)")
-        _eigene_eingabe = letzte_eingabe()
+        if user32.SendInput(len(items), inputs, ctypes.sizeof(INPUT)) != len(items):
+            raise OSError(
+                "Windows hat die Eingabe nicht angenommen (läuft das Fenster als Administrator?)"
+            )
+        _own_input = last_input()
     finally:
-        with _zaehlt:
-            _sendet -= 1
+        with _sending_lock:
+            _sending -= 1
 
 
-def zeichen_folge(text: str) -> list[INPUT]:
-    """Text als Tastendrücke. Zeilenumbruch und Tab als echte Tasten, der Rest als Unicode."""
-    aus = []
-    for z in text.replace("\r\n", "\n").replace("\r", "\n"):
-        if z in "\n\t":
-            vk = 13 if z == "\n" else 9
-            aus += [_taste(vk), _taste(vk, True)]
+def character_inputs(text: str) -> list[INPUT]:
+    """Text as key presses. Line break and tab as real keys, the rest as Unicode."""
+    out = []
+    for character in text.replace("\r\n", "\n").replace("\r", "\n"):
+        if character in "\n\t":
+            vk = 13 if character == "\n" else 9
+            out += [_key(vk), _key(vk, True)]
         else:
-            roh = z.encode("utf-16-le")
-            for i in range(0, len(roh), 2):
-                e = int.from_bytes(roh[i:i + 2], "little")
-                aus += [_zeichen(e), _zeichen(e, True)]
-    return aus
+            raw = character.encode("utf-16-le")
+            for i in range(0, len(raw), 2):
+                unit = int.from_bytes(raw[i : i + 2], "little")
+                out += [_character(unit), _character(unit, True)]
+    return out
 
 
-# -- Tippen in der klassischen Konsole (conhost.exe) ---------------------------------------------------------------------------------
-# "Prüf dich" auf dem PC des Nutzers (Windows 11, Build 26300, 23.12.2026): Im eigenen Konsolenfenster kam «Get-Date» nicht an, ein einzelnes Zeichen auch nicht, eine echte Taste schon. Ein Zeichen schickt
-# SendInput ohne Taste (KEYEVENTF_UNICODE); Windows macht daraus die Taste VK_PACKET, und erst das Programm macht daraus wieder ein Zeichen. Alle anderen Fenster tun das, diese Konsole offenbar
-# nicht. Darum tippt er dort wie eine Hand: mit den Tasten der eingestellten Belegung. Gibt es ein Zeichen darauf nicht, geht der ganze Text als fertige Zeichen an das Fenster (WM_CHAR), so
-# wie Windows sie der Konsole auch nach einer echten Taste schickt. Nie gemischt: Nachrichten überholen Tasten
-KONSOLE = "ConsoleWindowClass"
+# -- typing into the classic console (conhost.exe) ------------------------------------------------
+# In the classic console window, characters do not arrive, a real key does (seen on Windows 11,
+# build 26300). SendInput sends a character without a key (KEYEVENTF_UNICODE); Windows makes the key
+# VK_PACKET out of it, and only the program makes it a character again. All other windows do that,
+# this console does not. Therefore Morph types there like a hand: with the keys of the layout that
+# is set. If a character does not exist on it, the whole text goes to the window as finished
+# characters (WM_CHAR), just as Windows sends them to the console after a real key. Never mixed:
+# messages overtake keys
+CONSOLE = "ConsoleWindowClass"
 WM_CHAR = 0x0102
-UMSCHALT, STRG, ALT, FEST, LEER = 16, 17, 18, 20, 32
+SHIFT, CTRL, ALT, CAPS_LOCK, SPACE = 16, 17, 18, 20, 32
 
 
-def klassische_konsole(hwnd) -> bool:
-    """Das alte Konsolenfenster, nicht das Windows Terminal."""
-    return bool(hwnd) and fensterklasse(hwnd) == KONSOLE
+def is_classic_console(hwnd: int) -> bool:
+    """The old console window, not the Windows Terminal."""
+    return bool(hwnd) and window_class(hwnd) == CONSOLE
 
 
-def belegung(hwnd) -> int:
-    """Die Tastaturbelegung, die in diesem Fenster gilt. Ein Konsolenfenster nennt manchmal keine: dann die eigene, das ist die gewöhnliche des Nutzers."""
-    return user32.GetKeyboardLayout(user32.GetWindowThreadProcessId(hwnd, None)) or user32.GetKeyboardLayout(0)
+def keyboard_layout(hwnd: int) -> int:
+    """The keyboard layout that holds in this window.
+
+    A console window sometimes names none: then Morph's own one, which is the user's usual one.
+    """
+    return user32.GetKeyboardLayout(
+        user32.GetWindowThreadProcessId(hwnd, None)
+    ) or user32.GetKeyboardLayout(0)
 
 
-def tasten_folge(text: str, layout) -> list[list[INPUT]] | None:
-    """Text als echte Tasten, je Zeichen eine Gruppe. None: Eines davon gibt es auf dieser Tastatur nicht, oder die Feststelltaste ist an (dann käme alles verkehrt)."""
-    if user32.GetKeyState(FEST) & 1:
+def key_inputs(text: str, layout: int) -> list[list[INPUT]] | None:
+    """Text as real keys, one group per character.
+
+    None: one of them does not exist on this keyboard, or Caps Lock is on (then upper and lower case
+    would arrive swapped).
+    """
+    if user32.GetKeyState(CAPS_LOCK) & 1:
         return None
-    aus = []
-    for z in text.replace("\r\n", "\n").replace("\r", "\n"):
-        if z in "\n\t":
-            vk = 13 if z == "\n" else 9
-            aus.append([_taste(vk), _taste(vk, True)])
+    out = []
+    for character in text.replace("\r\n", "\n").replace("\r", "\n"):
+        if character in "\n\t":
+            vk = 13 if character == "\n" else 9
+            out.append([_key(vk), _key(vk, True)])
             continue
-        if ord(z) > 0xFFFF or (r := user32.VkKeyScanExW(z, layout)) == -1 or (r >> 8) & 0xF8:
+        if (
+            ord(character) > 0xFFFF
+            or (scan := user32.VkKeyScanExW(character, layout)) == -1
+            or (scan >> 8) & 0xF8
+        ):
             return None
-        vk, dazu = r & 0xFF, [c for bit, c in ((1, UMSCHALT), (2, STRG), (4, ALT)) if (r >> 8) & bit]  # @ auf der Schweizer Tastatur ist AltGr+2, also Strg und Alt
-        unten, puffer = (C.c_ubyte * 256)(), C.create_unicode_buffer(8)
-        for c in (*dazu, vk):
-            unten[c] = 0x80
-        n = user32.ToUnicodeEx(vk, _scan(vk), unten, puffer, 8, 4, layout)  # 4: ohne die Tastatur zu verstellen. Unter 0: eine tote Taste (^, `, ~), die auf das nächste Zeichen wartet
-        if puffer.value[:1] != z or n > 1:
+        # @ on the Swiss keyboard is AltGr+2, so Ctrl and Alt
+        vk, modifiers = (
+            scan & 0xFF,
+            [code for bit, code in ((1, SHIFT), (2, CTRL), (4, ALT)) if (scan >> 8) & bit],
+        )
+        down, buffer = (ctypes.c_ubyte * 256)(), ctypes.create_unicode_buffer(8)
+        for code in (*modifiers, vk):
+            down[code] = 0x80
+        # 4: without changing the state of the keyboard. Below 0: a dead key (^, `, ~) that waits
+        # for the next character
+        count = user32.ToUnicodeEx(vk, _scan(vk), down, buffer, 8, 4, layout)
+        if buffer.value[:1] != character or count > 1:
             return None
-        aus.append([_taste(c) for c in dazu] + [_taste(vk), _taste(vk, True)] + [_taste(c, True) for c in reversed(dazu)] + ([_taste(LEER), _taste(LEER, True)] if n < 0 else []))
-    return aus
+        out.append(
+            [_key(code) for code in modifiers]
+            + [_key(vk), _key(vk, True)]
+            + [_key(code, True) for code in reversed(modifiers)]
+            + ([_key(SPACE), _key(SPACE, True)] if count < 0 else [])
+        )
+    return out
 
 
-def sende_zeichen(hwnd, text: str) -> None:
-    """Fertige Zeichen an ein Konsolenfenster, ohne Tastatur."""
-    roh = text.replace("\r\n", "\n").replace("\n", "\r").encode("utf-16-le")
-    for i in range(0, len(roh), 2):
-        if not user32.PostMessageW(hwnd, WM_CHAR, int.from_bytes(roh[i:i + 2], "little"), 1):
-            raise OSError("Windows hat die Eingabe nicht angenommen (läuft das Fenster als Administrator?)")
+def post_characters(hwnd: int, text: str) -> None:
+    """Send finished characters to a console window, without the keyboard."""
+    raw = text.replace("\r\n", "\n").replace("\n", "\r").encode("utf-16-le")
+    for i in range(0, len(raw), 2):
+        if not user32.PostMessageW(hwnd, WM_CHAR, int.from_bytes(raw[i : i + 2], "little"), 1):
+            raise OSError(
+                "Windows hat die Eingabe nicht angenommen (läuft das Fenster als Administrator?)"
+            )
 
 
-def maus_absolut(x: int, y: int, flaeche: tuple[int, int, int, int]) -> tuple[int, int]:
-    """Echte Pixel zu 0..65535 über alle Monitore (links, oben, breite, hoehe)."""
-    l, o, b, h = flaeche
-    return ((x - l) * 65536 + 32768) // b, ((y - o) * 65536 + 32768) // h
+def absolute_position(x: int, y: int, area: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Real pixels to 0..65535 across all monitors (left, top, width, height)."""
+    left, top, width, height = area
+    return ((x - left) * 65536 + 32768) // width, ((y - top) * 65536 + 32768) // height
 
 
 class Hand:
-    """Bewegt Maus und Tastatur. `verboten` sind die eigenen Tasten des Nutzers. Wem die Maus gehört: Bewegt der Nutzer sie, während Morph klickt, zieht oder tippt (ab maus_merken
-    oder der eigenen Bewegung bis loslassen), ist das `uebernommen`, und er lässt sofort los. Dazwischen zählt nur `bewegt_vor`: Dann wartet er auf Ruhe.
+    """Moves mouse and keyboard. `forbidden` are the user's own keys.
 
-    Was keine Hand ist, hält nichts an (24.12.2026: "Ich habe nicht mal die Maus bewegt"):
-    - ein Stoss an den Tisch oder ein langsames Wandern: 24 Pixel sind bei einer feinen Maus nicht einmal ein halber Millimeter. Erst GRIFF Pixel binnen GRIFF_S sind eine Hand,
-      sonst wandert die gemerkte Stelle mit.
-    - ein Programm oder Windows, das den Zeiger setzt (Dialog, Spiel, Bildschirmwechsel): Da sah Windows keine Eingabe.
-    - eine Bewegung, die ein anderer Faden von Morph gerade selbst macht, und eine Stelle, die Windows im Augenblick nicht nennt (Abfrage der Rechte, Sperrbildschirm).
-    Nur unmittelbar bevor er selbst bewegt, gilt die feine Grenze: Er reisst sie nie aus einer Hand, die eben zugreift. Alles davon geht an `melde`, mit Weite, Zeit und Tempo."""
-    ZITTERN = 4  # Pixel, die eine liegende Maus von selbst wandert
-    GRIFF, GRIFF_S = 80, 1.0
+    Whom the mouse belongs to: if the user moves it while Morph clicks, drags or types (from
+    remember_mouse or its own movement until `release()`), that is `taken_over`, and Morph lets go
+    at once. In between only `moved_ago` counts: then Morph waits for quiet.
 
-    def __init__(self, sprechen: str, stopp: str, duldung: int = 24, sprechtaste=None):
-        self.sprechen, self.duldung = sprechen, duldung
-        self.sprechtaste = sprechtaste or (lambda: gedrueckt(sprechen))
-        # Die Tasten des Nutzers. rctrl und pause kann er ohnehin nicht senden (nicht in VK); eine F-Taste als Sprechtaste schon.
-        self.verboten = {ABFRAGE[sprechen], ABFRAGE[stopp]}
-        self.zuletzt: tuple[int, int] | None = None
-        self._genommen = False  # mitten in seiner Bewegung griff der Nutzer zu; gilt bis loslassen
-        self._gesehen: tuple[int, int] | None = None  # wo die Maus beim letzten Blick stand
-        self._bewegt = -1e9  # wann der Nutzer sie zuletzt bewegt hat
-        self._eigene = threading.RLock()  # gehalten, solange er sie selbst bewegt: Das ist nie der Nutzer
-        self._ort = (0, 0)  # was Windows zuletzt nannte
-        self._seit = self._weg_seit = 0.0  # wann er die Stelle merkte; seit wann sie ein Stück daneben steht
-        self._tick: int | None = None  # letzte Eingabe, als er sie merkte
-        self._tat = -1e9  # wann der Nutzer zuletzt klickte, rollte oder tippte
-        self._eingabe: tuple[int | None, float] = (None, -1e9)  # die letzte Eingabe, die nicht von ihm selbst kam, und wann er sie sah
-        self.melde = lambda **was: None  # vom Hauptprogramm: ins Protokoll
+    What is no hand halts nothing:
+    - a bump against the table or a slow drift: with a fine mouse, 24 pixels are not even half a
+      millimetre. Only GRAB pixels within GRAB_S are a hand, otherwise the remembered spot drifts
+      along.
+    - a program or Windows setting the pointer (dialog, game, change of screens): Windows saw no
+      input there.
+    - a movement that another thread of Morph is making itself right now, and a spot that Windows
+      does not name at the moment (question about rights, lock screen).
 
-    def blick(self) -> None:
-        """Alle paar Millisekunden aus der Tastenschleife: Hat der Nutzer die Maus bewegt? Hält nie auf."""
-        if not self._eigene.acquire(blocking=False):
+    Only right before Morph itself moves does the fine limit hold: it never tears the mouse out of a
+    hand that is just taking it. All of this goes to `report`, with distance, time and speed.
+    """
+
+    JITTER = 4  # pixels that a mouse lying still drifts by itself
+    GRAB, GRAB_S = 80, 1.0
+
+    def __init__(
+        self,
+        talk_key_name: str,
+        stop_key_name: str,
+        tolerance: int = 24,
+        talk_key: Callable[[], bool] | None = None,
+    ) -> None:
+        self.talk_key_name, self.tolerance = talk_key_name, tolerance
+        self.talk_key = talk_key or (lambda: is_pressed(talk_key_name))
+        # The user's keys. rctrl cannot be sent anyway (not in VK); pause and an F key could be.
+        self.forbidden = {POLL_CODES[talk_key_name], POLL_CODES[stop_key_name]}
+        self.last_spot: tuple[int, int] | None = None
+        # the user took the mouse in the middle of Morph's movement; holds until `release()`
+        self._taken = False
+        self._seen: tuple[int, int] | None = None  # where the mouse was at the last look
+        self._moved_at = -1e9  # when the user last moved it
+        # held while Morph moves it itself: that is never the user
+        self._own_move = threading.RLock()
+        self._spot = (0, 0)  # what Windows named last
+        # when the spot was remembered; since when it has been a bit beside it
+        self._since = self._away_since = 0.0
+        self._tick: int | None = None  # the last input when it was remembered
+        self._acted_at = -1e9  # when the user last clicked, scrolled or typed
+        # the last input that did not come from Morph itself, and when it was seen
+        self._input: tuple[int | None, float] = (None, -1e9)
+        self.report = lambda **event: None  # from the main program: into the log
+
+    def look(self) -> None:
+        """Every few milliseconds from the key loop: has the user moved the mouse?
+
+        Never holds anything up.
+        """
+        if not self._own_move.acquire(blocking=False):
             return
         try:
-            ort, jetzt, tick, alt = self.cursor(), time.monotonic(), letzte_eingabe(), self._eingabe[0]
-            fremd = tick is None or alt is not None and tick != alt and not _sendet and not (_eigene_eingabe is not None and tick <= _eigene_eingabe + EIGENE_MS)  # None: Windows sagt es nicht, dann ist jede Bewegung eine Hand
+            spot, now, tick, before = self.cursor(), time.monotonic(), last_input(), self._input[0]
+            # None: Windows does not say it, then every movement is a hand
+            foreign = (
+                tick is None
+                or before is not None
+                and tick != before
+                and not _sending
+                and not (_own_input is not None and tick <= _own_input + OWN_MS)
+            )
             if tick is not None:
-                self._eingabe = tick, jetzt if fremd else self._eingabe[1]
-            if self._gesehen is None:
-                self._gesehen = ort
-            elif max(abs(ort[0] - self._gesehen[0]), abs(ort[1] - self._gesehen[1])) > self.ZITTERN:
-                self._gesehen, self._bewegt = ort, jetzt if fremd else self._bewegt
-            elif fremd and tick is not None and ort == self._gesehen:
-                self._tat = jetzt  # eine Eingabe, und die Maus steht: ein Klick, das Rad oder eine Taste
-            self.uebernommen()  # führt die gemerkte Stelle nach, solange sie nur wandert
+                self._input = tick, now if foreign else self._input[1]
+            if self._seen is None:
+                self._seen = spot
+            elif max(abs(spot[0] - self._seen[0]), abs(spot[1] - self._seen[1])) > self.JITTER:
+                self._seen, self._moved_at = spot, now if foreign else self._moved_at
+            elif foreign and tick is not None and spot == self._seen:
+                # an input, and the mouse stands still: a click, the wheel or a key
+                self._acted_at = now
+            self.taken_over()  # moves the remembered spot along as long as it only drifts
         finally:
-            self._eigene.release()
+            self._own_move.release()
 
-    def bewegt_vor(self) -> float:
-        """Vor wie vielen Sekunden der Nutzer die Maus zuletzt bewegt hat."""
-        self.blick()
-        return time.monotonic() - self._bewegt
+    def moved_ago(self) -> float:
+        """How many seconds ago the user last moved the mouse."""
+        self.look()
+        return time.monotonic() - self._moved_at
 
-    def benutzt_vor(self) -> float:
-        """Vor wie vielen Sekunden der Nutzer zuletzt selbst etwas tat: die Maus bewegt, geklickt, gerollt oder getippt. Wie oft oder was, erfährt niemand."""
-        return min(self.bewegt_vor(), time.monotonic() - self._eingabe[1])
+    def used_ago(self) -> float:
+        """How many seconds ago the user last did something themselves: moved the mouse, clicked,
+        scrolled or typed.
 
-    def tat_vor(self) -> float:
-        """Vor wie vielen Sekunden er zuletzt klickte, rollte oder tippte: Danach sieht es vielleicht anders aus, nach blossem Bewegen nicht."""
-        self.blick()
-        return time.monotonic() - self._tat
+        Nobody learns how often or what.
+        """
+        return min(self.moved_ago(), time.monotonic() - self._input[1])
+
+    def acted_ago(self) -> float:
+        """How many seconds ago they last clicked, scrolled or typed: afterwards things may look
+        different, after mere moving they do not.
+        """
+        self.look()
+        return time.monotonic() - self._acted_at
 
     def cursor(self) -> tuple[int, int]:
-        p = POINT()
-        if user32.GetCursorPos(C.byref(p)) != 0:  # 0: gerade nicht zu haben. Das leere (0, 0) sähe sonst aus wie ein weiter Griff
-            self._ort = p.x, p.y
-        return self._ort
+        point = POINT()
+        # 0: not available right now. The empty (0, 0) would otherwise look like a wide grab
+        if user32.GetCursorPos(ctypes.byref(point)) != 0:
+            self._spot = point.x, point.y
+        return self._spot
 
-    def loslassen(self) -> None:
-        """Vor einem Auftrag und nach jeder Handlung: Die Maus gehört wieder dem Nutzer, und wo sie steht, zählt nicht mehr."""
-        self.zuletzt, self._genommen = None, False
+    def release(self) -> None:
+        """Before a task and after every action: the mouse belongs to the user again, and where it
+        stands no longer counts.
+        """
+        self.last_spot, self._taken = None, False
 
-    def maus_merken(self) -> None:
-        """Vor einem Countdown und unmittelbar vor jedem Klick und Tippen: Bewegt der Nutzer die Maus ab jetzt, gehört sie ihm.
-        Sonst zählte eine Bewegung erst, nachdem der Dirigent die Maus selbst einmal bewegt hat."""
-        if self.zuletzt is None:
-            self._merke(self.cursor())
+    def remember_mouse(self) -> None:
+        """Before a countdown and right before every click and typing: if the user moves the mouse
+        from now on, it is theirs.
 
-    def _merke(self, ort: tuple[int, int]) -> None:
-        self.zuletzt, self._seit, self._weg_seit, self._tick = ort, time.monotonic(), 0.0, letzte_eingabe()
+        Otherwise a movement would only count after Morph itself has moved the mouse once.
+        """
+        if self.last_spot is None:
+            self._remember(self.cursor())
 
-    def uebernommen(self) -> bool:
-        """Ab der ersten eigenen Bewegung oder ab maus_merken, bis loslassen: Hat der Nutzer sie genommen?"""
-        if self._genommen:
+    def _remember(self, spot: tuple[int, int]) -> None:
+        self.last_spot, self._since, self._away_since, self._tick = (
+            spot,
+            time.monotonic(),
+            0.0,
+            last_input(),
+        )
+
+    def taken_over(self) -> bool:
+        """Has the user taken the mouse?
+
+        Counts from Morph's first own movement or from remember_mouse, until `release()`.
+        """
+        if self._taken:
             return True
-        if self.zuletzt is None or not self._eigene.acquire(blocking=False):  # bewegt sie gerade ein anderer Faden von ihm, sieht der selbst nach
+        # if another thread of Morph is moving it right now, that one looks itself
+        if self.last_spot is None or not self._own_move.acquire(blocking=False):
             return False
         try:
-            return self._gegriffen(self.GRIFF, "in der Handlung")
+            return self._grabbed(self.GRAB, "in der Handlung")
         finally:
-            self._eigene.release()
+            self._own_move.release()
 
-    def _gegriffen(self, grenze: int, wobei: str) -> bool:
-        stelle, ort, jetzt = self.zuletzt, self.cursor(), time.monotonic()
-        if stelle is None:
+    def _grabbed(self, limit: int, during: str) -> bool:
+        remembered, spot, now = self.last_spot, self.cursor(), time.monotonic()
+        if remembered is None:
             return False
-        weit = max(abs(ort[0] - stelle[0]), abs(ort[1] - stelle[1]))
-        if weit <= self.duldung:
-            self._weg_seit = 0.0
+        distance = max(abs(spot[0] - remembered[0]), abs(spot[1] - remembered[1]))
+        if distance <= self.tolerance:
+            self._away_since = 0.0
             return False
-        tick, eigene = letzte_eingabe(), max((t for t in (self._tick, _eigene_eingabe) if t is not None), default=None)
-        keine_eingabe = tick is not None and eigene is not None and tick <= eigene
-        self._weg_seit = self._weg_seit or jetzt
-        if not keine_eingabe and weit <= grenze and jetzt - self._weg_seit < self.GRIFF_S:
-            return False  # noch unklar: Eine Hand ist gleich weiter, ein Stoss steht wieder still
-        hand = not keine_eingabe and weit > grenze
-        dauer = max(jetzt - self._seit, 0.0)
-        self.melde(art="hand" if hand else "programm" if keine_eingabe else "gewandert", weit=weit, von=list(stelle), nach=list(ort), seit_merken_s=round(dauer, 2),
-                   px_s=round(weit / max(jetzt - max(self._seit, self._weg_seit), 0.02)), ruht_s=round(jetzt - self._bewegt, 2) if self._bewegt > 0 else None,
-                   eingabe=None if tick is None else not keine_eingabe, wobei=wobei)
+        tick, own = (
+            last_input(),
+            max(
+                (moment for moment in (self._tick, _own_input) if moment is not None), default=None
+            ),
+        )
+        no_input = tick is not None and own is not None and tick <= own
+        self._away_since = self._away_since or now
+        if not no_input and distance <= limit and now - self._away_since < self.GRAB_S:
+            # still unclear: a hand is further away in a moment, a bump stands still again
+            return False
+        hand = not no_input and distance > limit
+        duration = max(now - self._since, 0.0)
+        self.report(
+            art="hand" if hand else "programm" if no_input else "gewandert",
+            weit=distance,
+            von=list(remembered),
+            nach=list(spot),
+            seit_merken_s=round(duration, 2),
+            px_s=round(distance / max(now - max(self._since, self._away_since), 0.02)),
+            ruht_s=round(now - self._moved_at, 2) if self._moved_at > 0 else None,
+            eingabe=None if tick is None else not no_input,
+            wobei=during,
+        )
         if hand:
-            self._genommen = True
+            self._taken = True
             return True
-        self._merke(ort)
+        self._remember(spot)
         return False
 
-    def bereit(self) -> None:
-        """Wartet, bis der Nutzer die Sprechtaste loslässt: sonst würde aus jedem Buchstaben ein Strg-Kürzel."""
-        ende = time.monotonic() + 25
-        while self.sprechtaste():
-            if time.monotonic() > ende:
+    def wait_until_key_is_up(self) -> None:
+        """Wait until the user lets go of the talk key: otherwise every letter would become a Ctrl
+        shortcut.
+        """
+        deadline = time.monotonic() + 25
+        while self.talk_key():
+            if time.monotonic() > deadline:
                 raise OSError("Die Sprechtaste ist noch gedrückt")
             time.sleep(0.02)
 
-    def bewege(self, x: int, y: int) -> None:
-        with self._eigene:
-            if self._genommen or self._gegriffen(self.duldung, "vor der Bewegung"):  # er griff im letzten Augenblick zu: nicht aus der Hand nehmen
-                self._genommen = True
+    def move(self, x: int, y: int) -> None:
+        with self._own_move:
+            # they took it at the last moment: do not take it out of their hand
+            if self._taken or self._grabbed(self.tolerance, "vor der Bewegung"):
+                self._taken = True
                 raise OSError("Der Nutzer bewegt die Maus")
             try:
-                self._bewege(x, y)
+                self._move(x, y)
             finally:
-                self._gesehen = self.cursor()
+                self._seen = self.cursor()
 
-    def schiebe(self, dx: int, dy: int) -> None:
-        """Ein Stück weit, von dort, wo die Maus steht: für Spiele, die sie festhalten und nur die Bewegung lesen. Wo sie danach steht, war er."""
-        with self._eigene:
-            if self._genommen or self._gegriffen(self.duldung, "vor der Bewegung"):
-                self._genommen = True
+    def nudge(self, dx: int, dy: int) -> None:
+        """Move it a bit from where it stands: for games that hold the mouse and only read the
+        movement. Where it stands afterwards is Morph's doing, not the user's.
+        """
+        with self._own_move:
+            if self._taken or self._grabbed(self.tolerance, "vor der Bewegung"):
+                self._taken = True
                 raise OSError("Der Nutzer bewegt die Maus")
-            _sende([_maus(0x0001, dx, dy)])
-            self._gesehen = self.cursor()
-            self._merke(self._gesehen)
+            _send([_mouse(0x0001, dx, dy)])
+            self._seen = self.cursor()
+            self._remember(self._seen)
 
-    def _bewege(self, x: int, y: int) -> None:
-        fl = tuple(user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
-        dx, dy = maus_absolut(x, y, fl)
-        _sende([_maus(0x0001 | 0x8000 | 0x4000, dx, dy)])
+    def _move(self, x: int, y: int) -> None:
+        desktop = tuple(user32.GetSystemMetrics(i) for i in (76, 77, 78, 79))
+        dx, dy = absolute_position(x, y, desktop)
+        _send([_mouse(0x0001 | 0x8000 | 0x4000, dx, dy)])
         time.sleep(0.01)
         cx, cy = self.cursor()
-        if abs(cx - x) > 2 or abs(cy - y) > 2:  # bei Monitoren mit verschiedener Skalierung landet er manchmal daneben
+        # with monitors of different scaling it sometimes lands beside it
+        if abs(cx - x) > 2 or abs(cy - y) > 2:
             user32.SetCursorPos(x, y)
             time.sleep(0.01)
             cx, cy = self.cursor()
         if abs(cx - x) > 2 or abs(cy - y) > 2:
             time.sleep(0.03)
-            self._merke((cx, cy))
-            self._genommen = self._genommen or self.cursor() != (cx, cy)  # wandert sie weiter, ist es der Nutzer, sonst Windows
+            self._remember((cx, cy))
+            # if it drifts on, it is the user, otherwise Windows
+            self._taken = self._taken or self.cursor() != (cx, cy)
             raise OSError(f"Maus landete bei {cx},{cy} statt {x},{y}")
-        self._merke((cx, cy))
+        self._remember((cx, cy))
 
-    def klick(self, x: int, y: int, art: str, tasten: str = "") -> None:
-        ab, auf = {"right_click": (0x0008, 0x0010), "middle_click": (0x0020, 0x0040)}.get(art, (0x0002, 0x0004))
-        mal = {"double_click": 2, "triple_click": 3}.get(art, 1)
-        halten = [c for folge in (zerlege(tasten, self.verboten) if tasten.strip() else []) for c in folge]
-        if any(c not in MODIFIKATOREN for c in halten):
-            raise TastenFehler("Beim Klicken gehen nur shift, ctrl, alt und super als Zusatz")
-        self.bewege(x, y)
-        _sende([_taste(c) for c in halten] + [_maus(f) for _ in range(mal) for f in (ab, auf)] + [_taste(c, True) for c in reversed(halten)])
+    def click(self, x: int, y: int, kind: str, keys: str = "") -> None:
+        button_down, button_up = {
+            "right_click": (0x0008, 0x0010),
+            "middle_click": (0x0020, 0x0040),
+        }.get(kind, (0x0002, 0x0004))
+        times = {"double_click": 2, "triple_click": 3}.get(kind, 1)
+        to_hold = [
+            code
+            for press in (parse_keys(keys, self.forbidden) if keys.strip() else [])
+            for code in press
+        ]
+        if any(code not in MODIFIERS for code in to_hold):
+            raise UnusableKeyError("Beim Klicken gehen nur shift, ctrl, alt und super als Zusatz")
+        self.move(x, y)
+        _send(
+            [_key(code) for code in to_hold]
+            + [_mouse(flag) for _ in range(times) for flag in (button_down, button_up)]
+            + [_key(code, True) for code in reversed(to_hold)]
+        )
 
-    def klick_flink(self, x: int, y: int) -> None:
-        """Für Reflexe (reflexe.py): ein Linksklick ohne Pause. SetCursorPos wirkt sofort, und erst wenn die Maus wirklich dort steht, drückt er. Landet sie daneben, geht es den gewöhnlichen, langsameren Weg."""
-        with self._eigene:
-            if self._genommen or self._gegriffen(self.duldung, "vor der Bewegung"):
-                self._genommen = True
+    def quick_click(self, x: int, y: int) -> None:
+        """For reflexes (reflexes.py): a left click without a pause.
+
+        SetCursorPos works at once, and only when the mouse really stands there is the button
+        pressed. If it lands beside it, the usual, slower way is taken.
+        """
+        with self._own_move:
+            if self._taken or self._grabbed(self.tolerance, "vor der Bewegung"):
+                self._taken = True
                 raise OSError("Der Nutzer bewegt die Maus")
-            for _ in range(2):  # zwischen Bildschirmen mit verschiedener Skalierung stimmt oft erst das zweite Mal
+            # between screens of different scaling often only the second time is right
+            for _ in range(2):
                 user32.SetCursorPos(x, y)
                 cx, cy = self.cursor()
-                self._merke((cx, cy))  # auch daneben war es er selbst: Sonst hielte er die Stelle gleich für die Hand des Nutzers
-                self._gesehen = (cx, cy)
-                if abs(cx - x) <= self.ZITTERN and abs(cy - y) <= self.ZITTERN:  # liegt die Hand des Nutzers auf der Maus, wandert sie; so weit herum ist dieselbe glatte Fläche (reflexe.GLATT_PX)
-                    _sende([_maus(0x0002), _maus(0x0004)])
+                # also beside it, it was Morph itself: otherwise it would take the spot for the
+                # user's hand
+                self._remember((cx, cy))
+                self._seen = (cx, cy)
+                # if the user's hand lies on the mouse, it drifts; this far around is the same
+                # smooth area (reflexes.SMOOTH_PX)
+                if abs(cx - x) <= self.JITTER and abs(cy - y) <= self.JITTER:
+                    _send([_mouse(0x0002), _mouse(0x0004)])
                     return
-            self.klick(x, y, "left_click")
+            self.click(x, y, "left_click")
 
-    def ziehe(self, x0: int, y0: int, x1: int, y1: int) -> None:
-        """Greift der Nutzer mitten im Ziehen zu, bricht er es mit Escape ab, bevor er loslässt: Sonst fiele die Datei dorthin, wo die Maus gerade ist."""
-        self.bewege(x0, y0)
-        _sende([_maus(0x0002)])
-        weg_x = weg_y = 0  # zusammengezählt: Jeder Schritt holt die Maus zurück, eine langsame Hand fiele sonst nie auf
+    def drag(self, x0: int, y0: int, x1: int, y1: int) -> None:
+        """Drag from one point to another.
+
+        If the user takes the mouse in the middle of it, Morph cancels with Escape before letting
+        go: otherwise the file would drop where the mouse is right now.
+        """
+        self.move(x0, y0)
+        _send([_mouse(0x0002)])
+        # added up: every step fetches the mouse back, so a slow hand would never show otherwise
+        off_x = off_y = 0
         try:
             for i in range(1, 13):
-                self.bewege(x0 + (x1 - x0) * i // 12, y0 + (y1 - y0) * i // 12)
+                self.move(x0 + (x1 - x0) * i // 12, y0 + (y1 - y0) * i // 12)
                 time.sleep(0.01)
                 x, y = self.cursor()
-                soll = self.zuletzt or (x, y)  # None: Ein anderer Faden gab die Maus eben frei (Stopp), das ist keine Bewegung
-                weg_x, weg_y = weg_x + x - soll[0], weg_y + y - soll[1]
-                if max(abs(weg_x), abs(weg_y)) > self.ZITTERN:
-                    self._genommen = True
-                    self.melde(art="hand", weit=max(abs(weg_x), abs(weg_y)), von=list(soll), nach=[x, y], wobei="beim Ziehen")
+                # None: another thread has just released the mouse (stop), that is no movement
+                expected = self.last_spot or (x, y)
+                off_x, off_y = off_x + x - expected[0], off_y + y - expected[1]
+                if max(abs(off_x), abs(off_y)) > self.JITTER:
+                    self._taken = True
+                    self.report(
+                        art="hand",
+                        weit=max(abs(off_x), abs(off_y)),
+                        von=list(expected),
+                        nach=[x, y],
+                        wobei="beim Ziehen",
+                    )
                     raise OSError("Beim Ziehen bewegte der Nutzer die Maus, abgebrochen")
         except OSError:
-            _sende([_taste(27), _taste(27, True)])
-            time.sleep(0.02)  # das Programm muss Escape sehen, solange die Taste der Maus noch unten ist
+            _send([_key(27), _key(27, True)])
+            time.sleep(0.02)  # the program has to see Escape while the mouse button is still down
             raise
         finally:
-            _sende([_maus(0x0004)])
+            _send([_mouse(0x0004)])
 
-    def rolle(self, x: int, y: int, richtung: str, menge: int) -> None:
-        self.bewege(x, y)
-        flagge = 0x0800 if richtung in ("up", "down") else 0x1000
-        schritt = 120 if richtung in ("up", "right") else -120
-        _sende([_maus(flagge, daten=schritt)] * menge)
+    def scroll(self, x: int, y: int, direction: str, amount: int) -> None:
+        self.move(x, y)
+        flag = 0x0800 if direction in ("up", "down") else 0x1000
+        step = 120 if direction in ("up", "right") else -120
+        _send([_mouse(flag, data=step)] * amount)
 
-    def tippe(self, text: str, halt) -> None:
-        if klassische_konsole(vorn := user32.GetForegroundWindow()):
-            return self._in_konsole(vorn, text, halt)
-        folge = zeichen_folge(text)
-        for i in range(0, len(folge), 40):
-            halt()
-            _sende(folge[i:i + 40])
+    def type_text(self, text: str, check_stop: Callable[[], object]) -> None:
+        if is_classic_console(front := user32.GetForegroundWindow()):
+            return self._into_console(front, text, check_stop)
+        inputs = character_inputs(text)
+        for i in range(0, len(inputs), 40):
+            check_stop()
+            _send(inputs[i : i + 40])
             time.sleep(0.004)
 
-    def _in_konsole(self, hwnd, text: str, halt) -> None:
-        """Angehalten wird nur zwischen zwei Zeichen: Sonst bliebe die Umschalttaste unten."""
-        gruppen, stueck = tasten_folge(text, belegung(hwnd)), []
-        if gruppen is None:
+    def _into_console(self, hwnd: int, text: str, check_stop: Callable[[], object]) -> None:
+        """Halt only between two characters: otherwise the Shift key would stay down."""
+        groups, piece = key_inputs(text, keyboard_layout(hwnd)), []
+        if groups is None:
             for i in range(0, len(text), 20):
-                halt()
-                sende_zeichen(hwnd, text[i:i + 20])
+                check_stop()
+                post_characters(hwnd, text[i : i + 20])
                 time.sleep(0.004)
             return
-        for n, g in enumerate(gruppen, 1):
-            stueck += g
-            if len(stueck) >= 40 or n == len(gruppen):
-                halt()
-                _sende(stueck)
-                stueck = []
+        for number, group in enumerate(groups, 1):
+            piece += group
+            if len(piece) >= 40 or number == len(groups):
+                check_stop()
+                _send(piece)
+                piece = []
                 time.sleep(0.004)
 
-    def taste(self, kombi: str, mal: int = 1) -> None:
-        folgen = zerlege(kombi, self.verboten)
-        for _ in range(mal):
-            for codes in folgen:
-                _sende([_taste(c) for c in codes] + [_taste(c, True) for c in reversed(codes)])
+    def press(self, combination: str, times: int = 1) -> None:
+        presses = parse_keys(combination, self.forbidden)
+        for _ in range(times):
+            for codes in presses:
+                _send(
+                    [_key(code) for code in codes] + [_key(code, True) for code in reversed(codes)]
+                )
                 time.sleep(0.01)
 
-    def druecke(self, kombi: str) -> None:
-        """Für Reflexe (reflexe.py): nur hinunter. Wer das ruft, lässt sie auch wieder los (lass), was immer geschieht."""
-        _sende([_taste(c) for folge in zerlege(kombi, self.verboten) for c in folge])
+    def press_down(self, combination: str) -> None:
+        """For reflexes (reflexes.py): only down.
 
-    def lass(self, kombi: str) -> None:
-        _sende([_taste(c, True) for folge in zerlege(kombi, self.verboten) for c in reversed(folge)])
+        Whoever calls this also lets them go again (release_keys), whatever happens.
+        """
+        _send([_key(code) for press in parse_keys(combination, self.forbidden) for code in press])
 
-    def halte(self, kombi: str, sekunden: float, halt=lambda: None) -> None:
-        codes = [c for folge in zerlege(kombi, self.verboten) for c in folge]
-        _sende([_taste(c) for c in codes])
+    def release_keys(self, combination: str) -> None:
+        _send(
+            [
+                _key(code, True)
+                for press in parse_keys(combination, self.forbidden)
+                for code in reversed(press)
+            ]
+        )
+
+    def hold(
+        self, combination: str, seconds: float, check_stop: Callable[[], object] = lambda: None
+    ) -> None:
+        codes = [code for press in parse_keys(combination, self.forbidden) for code in press]
+        _send([_key(code) for code in codes])
         try:
-            ende = time.monotonic() + sekunden
-            while time.monotonic() < ende:
-                halt()  # Notstopp lässt die Taste sofort los
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                check_stop()  # the emergency stop releases the key at once
                 time.sleep(0.05)
         finally:
-            _sende([_taste(c, True) for c in reversed(codes)])
+            _send([_key(code, True) for code in reversed(codes)])

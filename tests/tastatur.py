@@ -18,6 +18,7 @@ class Tastatur:
     def GetWindowThreadProcessId(self, hwnd, pid): return 0 if self.klasse(hwnd) == "ConsoleWindowClass" else 9
     def GetKeyboardLayout(self, faden): return 0x08070807 if faden == 0 else 0  # für den Faden einer Konsole nennt Windows keine
     def GetKeyState(self, vk): return 1 if vk == 20 and self.fest else 0
+    def MapVirtualKeyW(self, key, kind): return 0  # only asked for on Windows
 
     def VkKeyScanExW(self, z, layout):
         assert layout == 0x08070807 and len(z) == 1

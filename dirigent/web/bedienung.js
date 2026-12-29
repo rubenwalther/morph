@@ -1,431 +1,2172 @@
-// Bedienung mit der Maus: was wann erscheint, und wo gerade ein Knopf ist. Wie es aussieht, steht in bedienung.css, die Zeichen in app/symbole.js; was ein Klick bewirkt, nur in dirigent/bedienung.py.
-//   Tropfen   Fährt man zu ihm hin, bleibt er stehen, und drei Tropfen lösen sich: Einstellungen, Eintippen, Mikrofon. Solange er arbeitet, ist der oberste "Anhalten".
-//   Marke     Am Körper sitzt nur dann ein kleines Zeichen, wenn etwas anders ist als sonst: Mikrofon aus oder fort (dann ist auch sein Licht grau), oder er hört dauernd zu.
-//   Weg       Zugleich erscheint an ihm ein kleines Kreuz: Ein Klick, und er geht aus dem Weg wie bei "Geh weg" (schirme.geh). Es hält nichts an, und eine Karte bleibt stehen.
-//   Karte     "Senden" und "Nein" samt Kürzel, bei Unwichtigem darunter leiser "Nicht mehr fragen".      Kreuz   an dem, was unter der Maus steht.      Eingabe   die runde Zeile neben ihm.      Ziehen   ihn selbst, und jede Tafel.
-// Die Seite nimmt selbst nie einen Klick an. Sie meldet, wo Knöpfe stehen (FLAECHEN:), und bekommt zurück, was mit ihnen geschah ("finger").
-// Ein Knopf ist jedes Element mit data-tue='{"was": ...}'. Klassen daran: drauf (Maus darüber), unten (gedrückt). Diese Datei steht als letzte im Modul und benutzt, was davor steht.
+// Using the figure with the mouse: what appears when, and where a button is right now. How it looks
+// is in bedienung.css, the signs in app/symbole.js; what a click does only in dirigent/controls.py.
+// Drops: when the mouse goes to the figure, it stays and three drops come loose: settings, typing,
+// microphone. While it works, the top one is "stop".
+// Mark: a small sign sits on its body only if something is different from usual: microphone off or
+// missing (then its light is grey, too), or it listens all the time.
+// Away: a small cross appears on it at the same time: one click, and it goes out of the way as with
+// "Geh weg" (schirme.geh). That stops nothing, and a card stays.
+// Card: "send" and "no" with their shortcuts, for unimportant things the quieter "don't ask again"
+// below. Cross: on whatever is below the mouse. Input: the round line next to the figure. Dragging:
+// the figure itself and every board.
+// The page never takes a click itself. It reports where buttons are (FLAECHEN:) and is told what
+// happened to them ("finger"). A button is every element with data-tue='{"was": ...}'. Classes on
+// it: drauf (mouse above), unten (pressed).
+// This file is the last one in the module and uses what comes before it.
 {
-const HIN_MS = 140, WEG_MS = 450, KREUZ_MS = 120, NAH_PX = 260, NEU_MS = 300;  // so lange bis die Tropfen kommen und wieder gehen; ab da meldet er Knöpfe, und so oft
-const REIF = { ja: 600, nichtmehr: 600, nein: 250, figur: 120, hervor: 250 }, REIF_SONST = 180;  // so lange muss ein Knopf still dastehen, bis ein Klick gilt: Vorher galt er wohl dem Fenster darunter
-const KOERPER = 37, HOF = 56, RAUS = 94, HALB = 23, GRAD = 35, MARKE = .56;  // bei Grösse 1: sein Körper; ab hier kommen die Tropfen; so weit fliegen sie, so gross sind sie, so weit stehen sie auseinander; die Marke
-const HALS = 170;  // die Zeichnung der Hälse reicht nur so weit um ihn: Über den ganzen Bildschirm gelegt, malte sie ihn bei jedem Bild neu
-const GROESSTER = 98, ALLE = 58000;  // was die Bühne von einer Fläche und von allen zusammen noch annimmt (bedienung.HOECHSTENS, SUMME), mit etwas Luft: Zu viel, und kein Knopf gälte mehr
-const { symbol } = globalThis.APP, BILD = { einstellungen: 'regler', halt: 'stopp', tippen: 'tast', mikro: 'mik' };
-const neu = (klasse, eltern, was) => { const e = document.createElement('div'); e.className = klasse; if (was) e.dataset.tue = JSON.stringify({ was }); if (eltern) eltern.append(e); return e; };
-const box = neu('', document.body), koerper = neu('koerper', box, 'figur'), hals = el('svg', { id: 'hals', 'aria-hidden': 'true' }, document.body);
-const tropfen = ['einstellungen', 'tippen', 'mikro'].map((was, i) => { const e = neu('tropfen', document.body, was); e.dataset.rund = '1'; e.append(symbol(BILD[was])); return { e, p: el('path', {}, hals), i, was, bild: BILD[was], w: 0, t: 0, v: 0, ab: 0 }; }), mikro = tropfen[2];
-const satz = neu('wort satz', document.body), kreuz = neu('kreuz', document.body, 'blase'), kreuzwort = neu('wort', document.body);
-const griffe = neu('', document.body); griffe.id = 'griffe'; for (const k of ['pille', 'ecke nw', 'ecke no', 'ecke sw', 'ecke so']) neu(k, griffe);
-const platte = neu('', document.body), schreibfeld = neu('schreibfeld', platte), platteAb = neu('knopf tippen_ab', platte, 'tippen_ab'); platteAb.append(symbol('pfeil'));
-const entscheide = neu('knoepfe', null), kurzHinweis = neu('hk', null), fertigKnopf = neu('knopf fertig', null, 'fertig');
-box.id = 'bedienung'; platte.id = 'platte'; kreuz.id = 'kreuz'; kreuz.append(symbol('zu')); koerper.dataset.rund = kreuz.dataset.rund = platteAb.dataset.rund = '1';
-for (const e of [box, satz, platte, kreuz, kreuzwort, griffe, ...tropfen.map(q => q.e)]) e.setAttribute('aria-hidden', 'true');
-$('kh').before(entscheide); $('kh').before(kurzHinweis);
+  const OPEN_MS = 140,
+    CLOSE_MS = 450,
+    CROSS_MS = 120,
+    NEAR_PX = 260,
+    // this long until the drops come and go again; from here on buttons are reported, and how often
+    REPORT_MS = 300;
+  const SETTLED_MS = { ja: 600, nichtmehr: 600, nein: 250, figur: 120, hervor: 250 },
+    // This long a button has to stand still until a click counts: before that it was probably meant
+    // for the window below.
+    SETTLED_DEFAULT_MS = 180;
+  const BODY_RADIUS = 37,
+    HOVER_RADIUS = 56,
+    DROP_DISTANCE = 94,
+    DROP_RADIUS = 23,
+    FAN_DEGREES = 35,
+    // At size 1: its body; from here on the drops come; how far they fly, how large they are, how
+    // far apart; the mark.
+    MARK_SCALE = 0.56;
+  // the drawing of the necks only reaches this far around the figure: laid across the whole screen
+  // it would repaint the figure with every image
+  const NECK_REACH = 170;
+  const MAX_BODY = 98,
+    // What the stage still accepts for one area and for all together (bedienung.HOECHSTENS, SUMME),
+    // with some room: if it is too much, no button counts any more.
+    MAX_TOTAL_AREA = 58000;
+  const { symbol } = globalThis.APP,
+    ICONS = { einstellungen: 'regler', halt: 'stopp', tippen: 'tast', mikro: 'mik' };
+  const create = (className, parent, action) => {
+    const element = document.createElement('div');
+    element.className = className;
+    if (action) element.dataset.tue = JSON.stringify({ was: action });
+    if (parent) parent.append(element);
+    return element;
+  };
+  const box = create('', document.body),
+    bodyButton = create('koerper', box, 'figur'),
+    neckSvg = addSvg('svg', { id: 'hals', 'aria-hidden': 'true' }, document.body);
+  const drops = ['einstellungen', 'tippen', 'mikro'].map((action, index) => {
+      const element = create('tropfen', document.body, action);
+      element.dataset.rund = '1';
+      element.append(symbol(ICONS[action]));
+      return {
+        element,
+        neckPath: addSvg('path', {}, neckSvg),
+        index,
+        action,
+        icon: ICONS[action],
+        angle: 0,
+        openness: 0,
+        speed: 0,
+        delayUntil: 0,
+      };
+    }),
+    micDrop = drops[2];
+  const caption = create('wort satz', document.body),
+    cross = create('kreuz', document.body, 'blase'),
+    crossLabel = create('wort', document.body);
+  const handles = create('', document.body);
+  handles.id = 'griffe';
+  for (const className of ['pille', 'ecke nw', 'ecke no', 'ecke sw', 'ecke so'])
+    create(className, handles);
+  const inputPlate = create('', document.body),
+    inputField = create('schreibfeld', inputPlate),
+    sendButton = create('knopf tippen_ab', inputPlate, 'tippen_ab');
+  sendButton.append(symbol('pfeil'));
+  const decisions = create('knoepfe', null),
+    shortHint = create('hk', null),
+    doneButton = create('knopf fertig', null, 'fertig');
+  box.id = 'bedienung';
+  inputPlate.id = 'platte';
+  cross.id = 'kreuz';
+  cross.append(symbol('zu'));
+  bodyButton.dataset.rund = cross.dataset.rund = sendButton.dataset.rund = '1';
+  for (const element of [
+    box,
+    caption,
+    inputPlate,
+    cross,
+    crossLabel,
+    handles,
+    ...drops.map(drop => drop.element),
+  ])
+    element.setAttribute('aria-hidden', 'true');
+  $('kh').before(decisions);
+  $('kh').before(shortHint);
 
-let offen = false, nahe = false, sperreBis = 0, winkel = null, hinUhr = 0, wegUhr = 0, kreuzUhr = 0, neuUhr = 0, spaeter = null, gemeint = null, gezogen = null, hoert = { wie: 'name', satz: '' }, namen = {}, chipsZu = '', gemeldet = false, morphMaus = null;
-const setzeTue = (e, tue) => { const t = JSON.stringify(tue); if (e.dataset.tue !== t) e.dataset.tue = t; }, wasTut = e => JSON.parse(e.dataset.tue).was, hat = (e, k) => e.classList.contains(k);
-const rechteck = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-const drin = (r, rand = 0, p = maus) => p.x > r.left - rand && p.x < r.right + rand && p.y > r.top - rand && p.y < r.bottom + rand;
-const gesperrt = () => schlaeft || !!zieht || hat(flaeche, 'an') || hat(document.body, 'foto') || hat(document.body, 'nur');
-const zettelkarten = () => [...document.querySelectorAll('#zettel:not(.aus) .zettelkarte:not(.weg)')];
+  let isOpen = false,
+    isNear = false,
+    blockedUntil = 0,
+    crossAngle = null,
+    openTimer = 0,
+    closeTimer = 0,
+    crossTimer = 0,
+    reportTimer = 0,
+    pendingMove = null,
+    crossTarget = null,
+    figureDrag = null,
+    listening = { wie: 'name', satz: '' },
+    labels = {},
+    closedChips = '',
+    hasReported = false,
+    ownPointer = null;
+  const setAction = (element, action) => {
+      const text = JSON.stringify(action);
+      if (element.dataset.tue !== text) element.dataset.tue = text;
+    },
+    actionOf = element => JSON.parse(element.dataset.tue).was,
+    has = (element, className) => element.classList.contains(className);
+  const rectOf = element => {
+    const box = element.getBoundingClientRect();
+    return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+  };
+  const isInside = (box, margin = 0, point = pointer) =>
+    point.x > box.left - margin &&
+    point.x < box.right + margin &&
+    point.y > box.top - margin &&
+    point.y < box.bottom + margin;
+  const isBlocked = () =>
+    isAsleep ||
+    !!movingFrom ||
+    has(drawArea, 'an') ||
+    has(document.body, 'foto') ||
+    has(document.body, 'nur');
+  const noteCards = () => [
+    ...document.querySelectorAll('#zettel:not(.aus) .zettelkarte:not(.weg)'),
+  ];
 
-// -- Die Tropfen ---------------------------------------------------------------------------------------------------------------------
-const taub = () => ['aus', 'taub', 'weg'].includes(hoert.wie), markiert = () => (taub() || hoert.wie === 'immer') && zustand !== 'listening' && !hat(figur, 'klein') && ruht !== 'weg' && !inBewegung();
-// Auch wenn er gerade auf Kontingent wartet, läuft etwas, das man anhalten kann: Dann steht unter ihm, was
-let zusatz = false;  // läuft ein Add-on, etwa Fokus? Auch das hält der Stopp-Knopf an
-const arbeitet = () => ['thinking', 'speaking', 'confirm'].includes(zustand) || hat(figur, 'steht') || hat($('anlauf'), 'da') || hat($('arbeit'), 'an') || zusatz || typeof schautZu === 'function' && schautZu();
-// Die Knöpfe gehören zu Morphs Körper. Bei Aurora gehören sie zu ihrem Platz: Dort gehen sie auf, auch wenn sie gerade unterwegs ist, und sie fliegt frei herum, ohne dass ihr etwas folgt oder sie festhält
-const amPlatz = () => !!flug && !(gezogen && gezogen.weit) && !fort() && !ruht && !inBewegung(), unterwegs = () => amPlatz() && flug.fort, anker = () => amPlatz() ? flug.wohnt : [sanft.x, sanft.y];
-const tiefer = () => flug ? 0 : 6 * mass, mitte = () => { const [x, y] = anker(); return [x, y + tiefer()]; }, zielVon = q => { const [x, y] = mitte(); return [x + Math.cos(q.w) * RAUS * mass, y + Math.sin(q.w) * RAUS * mass]; };
-// Zeigt Aurora mit der Spitze auf eine Stelle, gehört diese Stelle dem Fenster darunter, auch wenn ihre Knöpfe daneben offen sind. Ihr Körper nimmt unterwegs keine Maus an
-const FREI = 20, gezeigt = () => !gezogen && !!flug && flug.fort && flug.wie === 'zeig' ? flug.punkt : null, aufDerStelle = (x, y, r) => { const p = gezeigt(); return !!p && Math.hypot(x - p[0], y - p[1]) < r + FREI * zuSehen(); };
-const kastenStelle = () => { const p = gezeigt(), r = FREI * zuSehen(); return p && { left: p[0] - r, right: p[0] + r, top: p[1] - r, bottom: p[1] + r }; };
-function belege() {  // was auf den Tropfen steht
-  for (const [q, was, bild] of [[tropfen[0], ...arbeitet() ? ['halt', 'stopp'] : ['einstellungen', 'regler']], [mikro, 'mikro', taub() ? 'mikaus' : 'mik']]) {
-    if (q.was !== was) { q.was = was; setzeTue(q.e, { was }); q.e.classList.toggle('halt', was === 'halt'); } if (q.bild !== bild) { q.bild = bild; q.e.replaceChildren(symbol(bild)); }
+  // The drops.
+  const isDeaf = () => ['aus', 'taub', 'weg'].includes(listening.wie),
+    isMarked = () =>
+      (isDeaf() || listening.wie === 'immer') &&
+      figureState !== 'listening' &&
+      !has(figure, 'klein') &&
+      restMode !== 'weg' &&
+      !isInTransit();
+  // Even when it is only waiting for quota something is running that can be stopped: then the line
+  // below it says what.
+  let isAddonRunning = false; // is an add-on running, such as focus? The stop button stops that, too
+  const isWorking = () =>
+    ['thinking', 'speaking', 'confirm'].includes(figureState) ||
+    has(figure, 'steht') ||
+    has($('anlauf'), 'da') ||
+    has($('arbeit'), 'an') ||
+    isAddonRunning ||
+    (typeof isWatching === 'function' && isWatching());
+  // The buttons belong to Morph's body. With Aurora they belong to her home: there they open even
+  // while she is on her way, and she flies about freely without anything following or holding her.
+  const isAtHome = () =>
+      !!flight && !(figureDrag && figureDrag.hasMoved) && !isAway() && !restMode && !isInTransit(),
+    isTravelling = () => isAtHome() && flight.isOut,
+    anchor = () => (isAtHome() ? flight.homeAt : [figureAt.x, figureAt.y]);
+  const dropOffset = () => (flight ? 0 : 6 * figureScale),
+    center = () => {
+      const [x, y] = anchor();
+      return [x, y + dropOffset()];
+    },
+    dropTarget = drop => {
+      const [x, y] = center();
+      return [
+        x + Math.cos(drop.angle) * DROP_DISTANCE * figureScale,
+        y + Math.sin(drop.angle) * DROP_DISTANCE * figureScale,
+      ];
+    };
+  // If Aurora points at a spot with her tip, that spot belongs to the window below, even if her
+  // buttons are open next to it. Her body takes no mouse on the way.
+  const POINTED_PX = 20,
+    pointedSpot = () =>
+      !figureDrag && !!flight && flight.isOut && flight.manner === 'zeig' ? flight.point : null,
+    isOnPointedSpot = (x, y, radius) => {
+      const spot = pointedSpot();
+      return !!spot && Math.hypot(x - spot[0], y - spot[1]) < radius + POINTED_PX * visibleScale();
+    };
+  const pointedBox = () => {
+    const spot = pointedSpot(),
+      radius = POINTED_PX * visibleScale();
+    return (
+      spot && {
+        left: spot[0] - radius,
+        right: spot[0] + radius,
+        top: spot[1] - radius,
+        bottom: spot[1] + radius,
+      }
+    );
+  };
+  function updateDrops() {
+    // What is on the drops.
+    for (const [drop, action, icon] of [
+      [drops[0], ...(isWorking() ? ['halt', 'stopp'] : ['einstellungen', 'regler'])],
+      [micDrop, 'mikro', isDeaf() ? 'mikaus' : 'mik'],
+    ]) {
+      if (drop.action !== action) {
+        drop.action = action;
+        setAction(drop.element, { was: action });
+        drop.element.classList.toggle('halt', action === 'halt');
+      }
+      if (drop.icon !== icon) {
+        drop.icon = icon;
+        drop.element.replaceChildren(symbol(icon));
+      }
+    }
+    micDrop.element.dataset.wie = listening.wie;
+    micDrop.element.classList.toggle('marke', !isOpen && isMarked());
+    figure.classList.toggle('taub', isDeaf() && figureState === 'idle');
+    placeDrops();
+    if (isOpen) showCaption();
   }
-  mikro.e.dataset.wie = hoert.wie; mikro.e.classList.toggle('marke', !offen && markiert()); figur.classList.toggle('taub', taub() && zustand === 'idle'); stelleTropfen(); if (offen) sageSatz();
-}
-// Wohin sie sich lösen: zur Mitte des Bildschirms hin. Ist dort die Karte, ein Satz oder der Rand, dreht sich der Fächer weiter, bis alle drei frei stehen
-const kreisIn = (x, y, r, q) => Math.hypot(Math.max(q.left - x, 0, x - q.right), Math.max(q.top - y, 0, y - q.bottom)) < r;
-// Über der Taskleiste und mit der Spitze in einer Ecke hat Aurora rundum wenig Platz: Daheim öffnet sie sich nach oben. Läge ein Tropfen auf ihrem Satz, rückt der so lange weiter weg
-let satzWich = false; const satzKann = () => !!flug && hat(blase, 'da') && !hat(blase, 'unterschrift');
-function satzWeicht() { if (satzKann() && tropfen.some(q => kreisIn(...zielVon(q), HALB * mass + 4, amZiel(blase, 12)))) { satzWich = true; legeDaneben(blase); } }
-function faecher() {
-  const [x, y] = mitte(), r = HALB * mass + 4, d0 = RAUS * mass, rechts = x > innerWidth / 2, runter = y - tiefer() < innerHeight / 2 ? 1 : -1, daheim = hat(figur, 'daheim') || unterwegs(), fest = [amKarte(), hat(platte, 'da') && rechteck(platte), kastenStelle()].filter(Boolean);
-  const weich = [chipsBox, uhrBox, $('aufnahme')].filter(e => hat(e, 'da')).map(rechteck).concat(satzKann() && daheim ? [] : amSatz() || [], zettelkarten().map(rechteck), bretter().map(b => ({ left: b.l, right: b.r, top: b.o, bottom: b.u })));
-  let best = null, wenig = 500;  // darüber: Es ist kein Platz, der nicht auf der Karte oder ausserhalb liegt
-  for (let grad = 0; grad <= 180; grad += 15) for (const v of grad ? [1, -1] : [1]) {
-    const w = [-1, 0, 1].map(n => (daheim ? -90 + n * GRAD + v * grad : rechts ? 180 - n * GRAD - v * runter * grad : n * GRAD + v * runter * grad) * Math.PI / 180); let wert = grad / 100 + (v < 0 ? .01 : 0);
-    for (const a of w) { const px = x + Math.cos(a) * d0, py = y + Math.sin(a) * d0; if (px < r || py < r || px > innerWidth - r || py > unten() - r || fest.some(q => kreisIn(px, py, r, q))) wert += 500; wert += 5 * weich.filter(q => kreisIn(px, py, r, q)).length; }
-    if (wert < wenig) { wenig = wert; best = w; }
+  // Where they go when they come loose: towards the middle of the screen. If the card, a sentence
+  // or the edge is there, the fan turns on until all three are free.
+  const circleHits = (x, y, radius, box) =>
+    Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom)) <
+    radius;
+  // Above the taskbar and with her tip in a corner Aurora has little space around her: at home she
+  // opens upwards. If a drop would lie on her sentence, the sentence moves away for that time.
+  let hasMovedBubble = false;
+  const canMoveBubble = () => !!flight && has(bubble, 'da') && !has(bubble, 'unterschrift');
+  function moveBubbleAway() {
+    if (
+      canMoveBubble() &&
+      drops.some(drop =>
+        circleHits(...dropTarget(drop), DROP_RADIUS * figureScale + 4, boxAtTarget(bubble, 12)),
+      )
+    ) {
+      hasMovedBubble = true;
+      placeBeside(bubble);
+    }
   }
-  return best;
-}
-function stelleTropfen() {
-  const marke = markiert(), g = mass, [gx, gy] = mitte(), r = v => v.toFixed(1); let halsDa = false;
-  for (const q of tropfen) {
-    const mik = q === mikro && marke, da = !schlaeft && (mik || q.t > .03 || offen && ruhig || warm), ruhe = mik ? MARKE : .5, s = klemme(ruhe + (1 - ruhe) * q.t, 0, 1.15) * g, a = q.w, d = 8 + (RAUS * g - 8) * q.t; let x = gx + Math.cos(a) * d, y = gy + Math.sin(a) * d;
-    if (mik) { const e = klemme(q.t, 0, 1.2), mx = gx - 30 * g, my = gy - tiefer() + 28 * g; x = mx + (x - mx) * e; y = my + (y - my) * e; }
-    if (q.da !== da) { q.da = da; q.e.style.visibility = da ? 'visible' : 'hidden'; } if (da) { q.e.style.transform = `translate(${r(x)}px,${r(y)}px) scale(${s.toFixed(3)})`; const z = mik || q.t > .7 ? 4 : 2; if (q.z !== z) q.e.style.zIndex = q.z = z; }
-    const f = da && (q.t > .05 || warm) && q.t < .8 ? 1 - q.t / .8 : 0; if (f) halsDa = true; if (!f) { if (q.hals) { q.hals = false; q.p.setAttribute('d', ''); } continue; }
-    q.hals = true;  // der Hals wird dünner und reisst ab
-    x += HALS - gx; y += HALS - gy; const cx = HALS + Math.cos(a) * 14 * g, cy = HALS + Math.sin(a) * 14 * g, nx = -Math.sin(a), ny = Math.cos(a), w1 = (14 + 8 * f) * g, w2 = HALB * s * (.55 + .4 * f), m = Math.max(1, 17 * f) * g, ux = (cx + x) / 2 + Math.cos(a) * 8, uy = (cy + y) / 2 + Math.sin(a) * 8;
-    q.p.setAttribute('d', `M${r(cx + nx * w1)},${r(cy + ny * w1)}Q${r(ux + nx * m)},${r(uy + ny * m)} ${r(x + nx * w2)},${r(y + ny * w2)}L${r(x - nx * w2)},${r(y - ny * w2)}Q${r(ux - nx * m)},${r(uy - ny * m)} ${r(cx - nx * w1)},${r(cy - ny * w1)}Z`);
+  function fanAngles() {
+    const [x, y] = center(),
+      radius = DROP_RADIUS * figureScale + 4,
+      distance = DROP_DISTANCE * figureScale,
+      isRight = x > innerWidth / 2,
+      downwards = y - dropOffset() < innerHeight / 2 ? 1 : -1,
+      isAtHomeNow = has(figure, 'daheim') || isTravelling(),
+      forbidden = [cardBox(), has(inputPlate, 'da') && rectOf(inputPlate), pointedBox()].filter(
+        Boolean,
+      );
+    const avoided = [chipsBox, stopwatchBox, $('aufnahme')]
+      .filter(element => has(element, 'da'))
+      .map(rectOf)
+      .concat(
+        canMoveBubble() && isAtHomeNow ? [] : bubbleBox() || [],
+        noteCards().map(rectOf),
+        listBoards().map(board => ({
+          left: board.left,
+          right: board.right,
+          top: board.top,
+          bottom: board.bottom,
+        })),
+      );
+    let best = null,
+      lowest = 500; // above that there is no place that is not on the card or outside
+    for (let degrees = 0; degrees <= 180; degrees += 15)
+      for (const direction of degrees ? [1, -1] : [1]) {
+        const angles = [-1, 0, 1].map(
+          slot =>
+            ((isAtHomeNow
+              ? -90 + slot * FAN_DEGREES + direction * degrees
+              : isRight
+                ? 180 - slot * FAN_DEGREES - direction * downwards * degrees
+                : slot * FAN_DEGREES + direction * downwards * degrees) *
+              Math.PI) /
+            180,
+        );
+        let cost = degrees / 100 + (direction < 0 ? 0.01 : 0);
+        for (const angle of angles) {
+          const dropX = x + Math.cos(angle) * distance,
+            dropY = y + Math.sin(angle) * distance;
+          if (
+            dropX < radius ||
+            dropY < radius ||
+            dropX > innerWidth - radius ||
+            dropY > floorY() - radius ||
+            forbidden.some(box => circleHits(dropX, dropY, radius, box))
+          )
+            cost += 500;
+          cost += 5 * avoided.filter(box => circleHits(dropX, dropY, radius, box)).length;
+        }
+        if (cost < lowest) {
+          lowest = cost;
+          best = angles;
+        }
+      }
+    return best;
   }
-  if (halsDa) hals.style.transform = `translate(${r(gx - HALS)}px,${r(gy - HALS)}px)`;
-}
-// Einmal unter seinem Körper gemalt, bevor man sie braucht: Das allererste Malen hielte die Bühne sonst mitten im Aufgehen an (gemessen: bis zu einer halben Sekunde ohne Grafikkarte)
-let warm = false; setTimeout(() => { if (offen || zustand !== 'idle') return; warm = true; stelleTropfen(); setTimeout(() => { warm = false; stelleTropfen(); }, 250); }, 3000);
-let federt = false, federZeit = 0;
-function feder(jetzt) {  // läuft nur, solange sich etwas bewegt
-  const dt = Math.min(Math.max(jetzt - federZeit, 0) / 1000, .032), z = offen ? 1 : 0; federZeit = jetzt; let los = false;
-  for (const q of tropfen) {
-    if (q.ab > jetzt) { los = true; continue; }
-    for (let i = 0; i < 2; i++) { q.v += ((z - q.t) * (z ? 230 : 320) - q.v * (z ? 20 : 34)) * dt / 2; q.t += q.v * dt / 2; }
-    if (Math.abs(z - q.t) > .002 || Math.abs(q.v) > .02) los = true; else { q.t = z; q.v = 0; }
+  function placeDrops() {
+    const isMark = isMarked(),
+      scale = figureScale,
+      [centerX, centerY] = center(),
+      round = value => value.toFixed(1);
+    let anyNeck = false;
+    for (const drop of drops) {
+      const isMicMark = drop === micDrop && isMark,
+        isShown =
+          !isAsleep &&
+          (isMicMark || drop.openness > 0.03 || (isOpen && reducedMotion) || isWarmingUp),
+        restScale = isMicMark ? MARK_SCALE : 0.5,
+        size = clamp(restScale + (1 - restScale) * drop.openness, 0, 1.15) * scale,
+        angle = drop.angle,
+        distance = 8 + (DROP_DISTANCE * scale - 8) * drop.openness;
+      let x = centerX + Math.cos(angle) * distance,
+        y = centerY + Math.sin(angle) * distance;
+      if (isMicMark) {
+        const share = clamp(drop.openness, 0, 1.2),
+          markX = centerX - 30 * scale,
+          markY = centerY - dropOffset() + 28 * scale;
+        x = markX + (x - markX) * share;
+        y = markY + (y - markY) * share;
+      }
+      if (drop.isShown !== isShown) {
+        drop.isShown = isShown;
+        drop.element.style.visibility = isShown ? 'visible' : 'hidden';
+      }
+      if (isShown) {
+        drop.element.style.transform = `translate(${round(x)}px,${round(y)}px) scale(${size.toFixed(3)})`;
+        const layer = isMicMark || drop.openness > 0.7 ? 4 : 2;
+        if (drop.layer !== layer) drop.element.style.zIndex = drop.layer = layer;
+      }
+      const neckShare =
+        isShown && (drop.openness > 0.05 || isWarmingUp) && drop.openness < 0.8
+          ? 1 - drop.openness / 0.8
+          : 0;
+      if (neckShare) anyNeck = true;
+      if (!neckShare) {
+        if (drop.hasNeck) {
+          drop.hasNeck = false;
+          drop.neckPath.setAttribute('d', '');
+        }
+        continue;
+      }
+      drop.hasNeck = true; // the neck gets thinner and tears
+      x += NECK_REACH - centerX;
+      y += NECK_REACH - centerY;
+      const neckX = NECK_REACH + Math.cos(angle) * 14 * scale,
+        neckY = NECK_REACH + Math.sin(angle) * 14 * scale,
+        normalX = -Math.sin(angle),
+        normalY = Math.cos(angle),
+        widthAtBody = (14 + 8 * neckShare) * scale,
+        widthAtDrop = DROP_RADIUS * size * (0.55 + 0.4 * neckShare),
+        waist = Math.max(1, 17 * neckShare) * scale,
+        middleX = (neckX + x) / 2 + Math.cos(angle) * 8,
+        middleY = (neckY + y) / 2 + Math.sin(angle) * 8;
+      drop.neckPath.setAttribute(
+        'd',
+        `M${round(neckX + normalX * widthAtBody)},${round(neckY + normalY * widthAtBody)}Q${round(middleX + normalX * waist)},${round(middleY + normalY * waist)} ${round(x + normalX * widthAtDrop)},${round(y + normalY * widthAtDrop)}L${round(x - normalX * widthAtDrop)},${round(y - normalY * widthAtDrop)}Q${round(middleX - normalX * waist)},${round(middleY - normalY * waist)} ${round(neckX - normalX * widthAtBody)},${round(neckY - normalY * widthAtBody)}Z`,
+      );
+    }
+    if (anyNeck)
+      neckSvg.style.transform = `translate(${round(centerX - NECK_REACH)}px,${round(centerY - NECK_REACH)}px)`;
   }
-  stelleTropfen(); if (los) requestAnimationFrame(feder); else federt = false;
-}
-function federn() { if (ruhig) { for (const q of tropfen) { q.t = offen ? 1 : 0; q.v = 0; } return stelleTropfen(); } if (!federt) { federt = true; federZeit = performance.now(); requestAnimationFrame(feder); } }
-function auf() {
-  hinUhr = 0; if (offen || nahe || gesperrt() || griff || gezogen) return; if (laeuft && !amPlatz() && Math.hypot(ziel.x - sanft.x, ziel.y - sanft.y) > 6) { hinUhr = setTimeout(auf, HIN_MS); return; }  // er fliegt noch: gleich nochmals
-  const w = faecher(); nahe = true; winkel = null; if (!w) { kreuzSuchen(); drauf(); return melden(); } offen = umgeben = true;  // auch wo die Tropfen keinen Platz haben, lässt er sich wegschicken
-  const j = performance.now(); tropfen.forEach((q, i) => { q.w = w[i]; q.ab = ruhig ? 0 : j + [70, 35, 0][i]; });
-  figur.classList.add('bedient'); satzWeicht(); belege(); federn(); legePlatte(); kreuzSuchen(); drauf(); melden();
-}
-function zu() {
-  clearTimeout(hinUhr); clearTimeout(wegUhr); hinUhr = wegUhr = 0; if (!offen && !nahe) return; offen = nahe = umgeben = false; kreuzSuchen(); for (const q of tropfen) q.ab = 0;
-  figur.classList.remove('bedient'); satz.classList.remove('da'); if (satzWich && satzKann() && !drin(rechteck(blase), 14)) legeDaneben(blase); satzWich = false; belege(); federn(); nachholen(); regung();
-  tafelSuchen(); kreuzSuchen(); melden();  // liegt darunter eine Tafel, ist sie jetzt wieder gemeint
-}
-let gelegt = null; const danebenBisher = legeDaneben; legeDaneben = (k, sofort) => { gelegt = k; danebenBisher(k, sofort); gelegt = null; if (offen) { sageSatz(); legePlatte(); } };
-function nachholen() {  // ohne Stelle hiess: an seinen Platz. Wurde er inzwischen geholt, ist das nicht mehr der am Rand
-  if (offen || nahe || hat(platte, 'da') || gezogen) return; const ort = spaeter; spaeter = null;
-  if (ort && ort.length) fliege(...ort); else if (ort && (ruht || fort())) fliege(); else if (flug) flug.heim(); else if (ort) heim(true);
-}
-function sageSatz() {  // was der Knopf unter der Maus tut. Das Wort steht neben seinem Tropfen, dort, wo es keinen anderen und nicht die Karte trifft
-  const q = offen && tropfen.find(q => hat(q.e, 'drauf')), text = q ? q === mikro ? [hoert.satz, namen.klick].filter(Boolean).join('. ') : namen[q.was] || '' : ''; satz.classList.toggle('da', !!text); if (!text) return;
-  if (satz.textContent !== text) satz.textContent = text; const b = satz.offsetWidth, h = satz.offsetHeight, [x, y] = zielVon(q), r = HALB * mass + 10, k = amKarte(), s = amSatz(), links = Math.cos(q.w) < 0, quer = Math.abs(Math.cos(q.w)) > .5, L = [x - r - b, y - h / 2], R = [x + r, y - h / 2], O = [x - b / 2, y - r - h], U = [x - b / 2, y + r];
-  const kopf = Math.sin(q.w) < 0 ? [O, U] : [U, O], seiten = links ? [L, R] : [R, L], im = [...tropfen.map(p => { const [px, py] = zielVon(p), a = HALB * mass; return { left: px - a, right: px + a, top: py - a, bottom: py + a }; }), { left: anker()[0] - 44 * mass, right: anker()[0] + 44 * mass, top: anker()[1] - 36 * mass, bottom: anker()[1] + 40 * mass }, ...amWegkreuz(), ...k ? [k, k, k] : [], ...s ? [s] : [], ...kastenStelle() ? [kastenStelle()] : []];
-  let ort = null, wenig = Infinity; for (const [l, o] of quer ? [...seiten, ...kopf] : [...kopf, ...seiten]) { const p = [klemme(l, 8, innerWidth - b - 8), klemme(o, 8, innerHeight - h - 8)], w = ueberdeckt(p[0], p[1], b, h, im); if (w < wenig - 1) { wenig = w; ort = p; } }
-  if (wenig > 4) return satz.classList.remove('da');  // kein Platz mehr: Das Zeichen auf dem Tropfen sagt es auch
-  satz.style.transform = `translate(${Math.round(ort[0])}px,${Math.round(ort[1])}px)`;
-}
+  // Painted once below its body before they are needed: otherwise the very first painting would
+  // hold up the stage in the middle of opening (measured: up to half a second without a graphics
+  // card).
+  let isWarmingUp = false;
+  setTimeout(() => {
+    if (isOpen || figureState !== 'idle') return;
+    isWarmingUp = true;
+    placeDrops();
+    setTimeout(() => {
+      isWarmingUp = false;
+      placeDrops();
+    }, 250);
+  }, 3000);
+  let isSpringing = false,
+    springTime = 0;
+  function springFrame(now) {
+    // Only runs while something moves.
+    const dt = Math.min(Math.max(now - springTime, 0) / 1000, 0.032),
+      goal = isOpen ? 1 : 0;
+    springTime = now;
+    let goesOn = false;
+    for (const drop of drops) {
+      if (drop.delayUntil > now) {
+        goesOn = true;
+        continue;
+      }
+      for (let round = 0; round < 2; round++) {
+        drop.speed +=
+          (((goal - drop.openness) * (goal ? 230 : 320) - drop.speed * (goal ? 20 : 34)) * dt) / 2;
+        drop.openness += (drop.speed * dt) / 2;
+      }
+      if (Math.abs(goal - drop.openness) > 0.002 || Math.abs(drop.speed) > 0.02) goesOn = true;
+      else {
+        drop.openness = goal;
+        drop.speed = 0;
+      }
+    }
+    placeDrops();
+    if (goesOn) requestAnimationFrame(springFrame);
+    else isSpringing = false;
+  }
+  function startSpring() {
+    if (reducedMotion) {
+      for (const drop of drops) {
+        drop.openness = isOpen ? 1 : 0;
+        drop.speed = 0;
+      }
+      return placeDrops();
+    }
+    if (!isSpringing) {
+      isSpringing = true;
+      springTime = performance.now();
+      requestAnimationFrame(springFrame);
+    }
+  }
+  function open() {
+    openTimer = 0;
+    if (isOpen || isNear || isBlocked() || penGrip || figureDrag) return;
+    // it is still flying: again in a moment
+    if (
+      isAnimating &&
+      !isAtHome() &&
+      Math.hypot(figureGoal.x - figureAt.x, figureGoal.y - figureAt.y) > 6
+    ) {
+      openTimer = setTimeout(open, OPEN_MS);
+      return;
+    }
+    const angles = fanAngles();
+    isNear = true;
+    crossAngle = null;
+    if (!angles) {
+      findCross();
+      updateHover();
+      return report();
+    }
+    isOpen = areButtonsOpen = true; // even where the drops have no space it can be sent away
+    const now = performance.now();
+    drops.forEach((drop, index) => {
+      drop.angle = angles[index];
+      drop.delayUntil = reducedMotion ? 0 : now + [70, 35, 0][index];
+    });
+    figure.classList.add('bedient');
+    moveBubbleAway();
+    updateDrops();
+    startSpring();
+    placePlate();
+    findCross();
+    updateHover();
+    report();
+  }
+  function close() {
+    clearTimeout(openTimer);
+    clearTimeout(closeTimer);
+    openTimer = closeTimer = 0;
+    if (!isOpen && !isNear) return;
+    isOpen = isNear = areButtonsOpen = false;
+    findCross();
+    for (const drop of drops) drop.delayUntil = 0;
+    figure.classList.remove('bedient');
+    caption.classList.remove('da');
+    if (hasMovedBubble && canMoveBubble() && !isInside(rectOf(bubble), 14)) placeBeside(bubble);
+    hasMovedBubble = false;
+    updateDrops();
+    startSpring();
+    catchUp();
+    updateRest();
+    findBoard();
+    findCross();
+    report(); // if there is a board below, it is meant again now
+  }
+  let beingPlaced = null;
+  const basePlaceBeside = placeBeside;
+  placeBeside = (element, instantly) => {
+    beingPlaced = element;
+    basePlaceBeside(element, instantly);
+    beingPlaced = null;
+    if (isOpen) {
+      showCaption();
+      placePlate();
+    }
+  };
+  function catchUp() {
+    // Without a spot it meant: to its place. If it was fetched in the meantime, that is no longer
+    // the one at the edge.
+    if (isOpen || isNear || has(inputPlate, 'da') || figureDrag) return;
+    const spot = pendingMove;
+    pendingMove = null;
+    if (spot && spot.length) flyTo(...spot);
+    else if (spot && (restMode || isAway())) flyTo();
+    else if (flight) flight.goHome();
+    else if (spot) goHome(true);
+  }
+  function showCaption() {
+    // What the button below the mouse does. The word stands next to its drop, where it meets no
+    // other one and not the card.
+    const drop = isOpen && drops.find(drop => has(drop.element, 'drauf')),
+      text = drop
+        ? drop === micDrop
+          ? [listening.satz, labels.klick].filter(Boolean).join('. ')
+          : labels[drop.action] || ''
+        : '';
+    caption.classList.toggle('da', !!text);
+    if (!text) return;
+    if (caption.textContent !== text) caption.textContent = text;
+    const width = caption.offsetWidth,
+      height = caption.offsetHeight,
+      [x, y] = dropTarget(drop),
+      distance = DROP_RADIUS * figureScale + 10,
+      cardArea = cardBox(),
+      bubbleArea = bubbleBox(),
+      isLeft = Math.cos(drop.angle) < 0,
+      isSideways = Math.abs(Math.cos(drop.angle)) > 0.5,
+      left = [x - distance - width, y - height / 2],
+      right = [x + distance, y - height / 2],
+      above = [x - width / 2, y - distance - height],
+      below = [x - width / 2, y + distance];
+    const vertical = Math.sin(drop.angle) < 0 ? [above, below] : [below, above],
+      sides = isLeft ? [left, right] : [right, left],
+      blocking = [
+        ...drops.map(other => {
+          const [dropX, dropY] = dropTarget(other),
+            radius = DROP_RADIUS * figureScale;
+          return {
+            left: dropX - radius,
+            right: dropX + radius,
+            top: dropY - radius,
+            bottom: dropY + radius,
+          };
+        }),
+        {
+          left: anchor()[0] - 44 * figureScale,
+          right: anchor()[0] + 44 * figureScale,
+          top: anchor()[1] - 36 * figureScale,
+          bottom: anchor()[1] + 40 * figureScale,
+        },
+        ...ownCrossBox(),
+        ...(cardArea ? [cardArea, cardArea, cardArea] : []),
+        ...(bubbleArea ? [bubbleArea] : []),
+        ...(pointedBox() ? [pointedBox()] : []),
+      ];
+    let best = null,
+      lowest = Infinity;
+    for (const [spotX, spotY] of isSideways ? [...sides, ...vertical] : [...vertical, ...sides]) {
+      const spot = [
+          clamp(spotX, 8, innerWidth - width - 8),
+          clamp(spotY, 8, innerHeight - height - 8),
+        ],
+        cost = overlapArea(spot[0], spot[1], width, height, blocking);
+      if (cost < lowest - 1) {
+        lowest = cost;
+        best = spot;
+      }
+    }
+    // no space left: the sign on the drop says it as well
+    if (lowest > 4) return caption.classList.remove('da');
+    caption.style.transform = `translate(${Math.round(best[0])}px,${Math.round(best[1])}px)`;
+  }
 
-// -- An der Figur --------------------------------------------------------------------------------------------------------------------
-function folgeFigur() { const [x, y] = anker(); box.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; if (!federt && (offen || markiert())) stelleTropfen(); if (gemeint && gemeint.figur && hat(kreuz, 'da')) stelleKreuz(); if (gezogen && gezogen.weit && gezogen.platte) stellePlatte(sanft.x + gezogen.platte[0], sanft.y + gezogen.platte[1]); }
-// Wartet eine Karte, liegt nichts davon auf ihrem Text: Den will er gerade lesen oder ändern. lage sagt, wohin sie noch gleitet
-const amZiel = (e, um) => { if (!hat(e, 'da')) return null; const p = lage.get(e); return { left: p.zx - um, right: p.zx + p.b + um, top: p.zy - um, bottom: p.zy + p.h + um }; }, amKarte = () => amZiel(karte, 8), amSatz = () => amZiel(blase, 0);
-// Solange die Maus an ihm ist, ihn hält oder die Eingabe neben ihm offen steht, bleibt er dort: Sonst flöge ihm der Knopf davon. Wohin er wollte, holt er danach nach. Zeichnet er, geht das vor
-const fliegeAlt = fliege; fliege = (x, y) => { if ((amPlatz() ? gezogen : offen || nahe || gezogen || hat(platte, 'da')) && !griff) { spaeter = x === undefined ? [] : [x, y]; return; } fliegeAlt(x, y); };
-const setzeBisher = setze; setze = () => { setzeBisher(); if ((offen || nahe) && griff && !amPlatz()) zu(); folgeFigur(); };
-// Führt Morph die Maus selbst an ihm vorbei, öffnet sich nichts (tippe, zug und zeiger sagen, wohin er sie stellte)
-const seineMaus = () => !!morphMaus && Math.hypot(maus.x - morphMaus[0], maus.y - morphMaus[1]) <= 6;
-{ const vor = { ...tu }; for (const [n, x, y] of [['tippe', 'x', 'y'], ['zug', 'x2', 'y2'], ['zeiger', 'x', 'y']]) if (vor[n]) tu[n] = d => { if (Number.isFinite(d[x]) && Number.isFinite(d[y])) morphMaus = seite(d[x], d[y]); vor[n](d); }; }
+  // At the figure.
+  function followFigure() {
+    const [x, y] = anchor();
+    box.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+    if (!isSpringing && (isOpen || isMarked())) placeDrops();
+    if (crossTarget && crossTarget.isFigure && has(cross, 'da')) placeCross();
+    if (figureDrag && figureDrag.hasMoved && figureDrag.plateOffset)
+      movePlateTo(figureAt.x + figureDrag.plateOffset[0], figureAt.y + figureDrag.plateOffset[1]);
+  }
+  // If a card is waiting, nothing of this lies on its text: that is what the user wants to read or
+  // change. placements says where it is still gliding to.
+  const boxAtTarget = (element, margin) => {
+      if (!has(element, 'da')) return null;
+      const placement = placements.get(element);
+      return {
+        left: placement.targetX - margin,
+        right: placement.targetX + placement.width + margin,
+        top: placement.targetY - margin,
+        bottom: placement.targetY + placement.height + margin,
+      };
+    },
+    cardBox = () => boxAtTarget(card, 8),
+    bubbleBox = () => boxAtTarget(bubble, 0);
+  // While the mouse is on the figure, holds it, or the input next to it is open, it stays there:
+  // otherwise the button would fly away. Where it wanted to go it does afterwards. If it is
+  // drawing, that comes first.
+  const baseFlyTo = flyTo;
+  flyTo = (x, y) => {
+    if (
+      (isAtHome() ? figureDrag : isOpen || isNear || figureDrag || has(inputPlate, 'da')) &&
+      !penGrip
+    ) {
+      pendingMove = x === undefined ? [] : [x, y];
+      return;
+    }
+    baseFlyTo(x, y);
+  };
+  const baseApplyPosition = applyPosition;
+  applyPosition = () => {
+    baseApplyPosition();
+    if ((isOpen || isNear) && penGrip && !isAtHome()) close();
+    followFigure();
+  };
+  // If the figure itself moves the mouse past itself, nothing opens (tippe, zug and zeiger say
+  // where it put the mouse).
+  const isOwnPointer = () =>
+    !!ownPointer && Math.hypot(pointer.x - ownPointer[0], pointer.y - ownPointer[1]) <= 6;
+  {
+    const base = { ...handlers };
+    for (const [name, x, y] of [
+      ['tippe', 'x', 'y'],
+      ['zug', 'x2', 'y2'],
+      ['zeiger', 'x', 'y'],
+    ])
+      if (base[name])
+        handlers[name] = message => {
+          if (Number.isFinite(message[x]) && Number.isFinite(message[y]))
+            ownPointer = toPage(message[x], message[y]);
+          base[name](message);
+        };
+  }
 
-// -- Die Eingabe neben ihm: Auf der Fläche .schreibfeld liegt das echte Feld (bedienung.baue_eingabe) ----------------------------------------
-function stellePlatte(x, y) { platte.style.left = Math.round(klemme(x, 12, innerWidth - platte.offsetWidth - 12)) + 'px'; platte.style.top = Math.round(klemme(y, 12, innerHeight - platte.offsetHeight - 12)) + 'px'; }
-function legePlatte() {  // zur Mitte des Bildschirms hin neben ihn, sonst auf die andere Seite, über oder unter ihn. Nicht auf die Karte; braucht sie den ganzen Platz, nie auf ihre Knöpfe
-  if (hat(platte, 'da') && !platte.dataset.neu) return; delete platte.dataset.neu;
-  const [ax, ay] = anker(), g = mass, b = platte.offsetWidth, h = platte.offsetHeight, k = amKarte(), y0 = ay + 6 * g - h / 2, L = [ax - 70 * g - b, y0], R = [ax + 70 * g, y0], m = klemme(ax - b / 2, 12, innerWidth - b - 12), er = { left: ax - 46 * g, right: ax + 46 * g, top: ay - 38 * g, bottom: ay + 40 * g };
-  const orte = [...ax > innerWidth / 2 ? [L, R] : [R, L], [m, ay - 62 * g - h], [m, ay + 66 * g], ...k ? [[m, k.bottom], [m, k.top - h], [k.right, y0], [k.left - b, y0], [m, 12]] : []], p = lage.get(karte), tasten = k ? [...entscheide.children].map(rechteck).map(r => ({ left: r.left + p.zx - p.x - 8, right: r.right + p.zx - p.x + 8, top: r.top + p.zy - p.y - 8, bottom: r.bottom + p.zy - p.y + 8 })) : [], flach = b * h, weich = [chipsBox, uhrBox].filter(e => hat(e, 'da')).map(rechteck).concat(amSatz() || [], zettelkarten().map(rechteck));
-  let ort = null, wenig = Infinity; for (const [l, o] of orte) { const p = [klemme(l, 12, innerWidth - b - 12), klemme(o, 12, innerHeight - h - 12)], w = 1000 * ueberdeckt(...p, b, h, tasten) + 100 * ueberdeckt(...p, b, h, k ? [k] : []) + 10 * ueberdeckt(...p, b, h, [er]) + ueberdeckt(...p, b, h, weich); if (w < wenig - flach / 50) { wenig = w; ort = p; } }
-  stellePlatte(...ort);
-}
+  // The input next to it: the real field lies on the area .schreibfeld (bedienung.baue_eingabe).
+  function movePlateTo(x, y) {
+    inputPlate.style.left =
+      Math.round(clamp(x, 12, innerWidth - inputPlate.offsetWidth - 12)) + 'px';
+    inputPlate.style.top =
+      Math.round(clamp(y, 12, innerHeight - inputPlate.offsetHeight - 12)) + 'px';
+  }
+  function placePlate() {
+    // Next to the figure towards the middle of the screen, otherwise on the other side, above or
+    // below it. Not on the card; if the card needs all the space, never on its buttons.
+    if (has(inputPlate, 'da') && !inputPlate.dataset.neu) return;
+    delete inputPlate.dataset.neu;
+    const [anchorX, anchorY] = anchor(),
+      scale = figureScale,
+      width = inputPlate.offsetWidth,
+      height = inputPlate.offsetHeight,
+      cardArea = cardBox(),
+      top = anchorY + 6 * scale - height / 2,
+      left = [anchorX - 70 * scale - width, top],
+      right = [anchorX + 70 * scale, top],
+      middle = clamp(anchorX - width / 2, 12, innerWidth - width - 12),
+      figureBox = {
+        left: anchorX - 46 * scale,
+        right: anchorX + 46 * scale,
+        top: anchorY - 38 * scale,
+        bottom: anchorY + 40 * scale,
+      };
+    const spots = [
+        ...(anchorX > innerWidth / 2 ? [left, right] : [right, left]),
+        [middle, anchorY - 62 * scale - height],
+        [middle, anchorY + 66 * scale],
+        ...(cardArea
+          ? [
+              [middle, cardArea.bottom],
+              [middle, cardArea.top - height],
+              [cardArea.right, top],
+              [cardArea.left - width, top],
+              [middle, 12],
+            ]
+          : []),
+      ],
+      placement = placements.get(card),
+      buttons = cardArea
+        ? [...decisions.children].map(rectOf).map(box => ({
+            left: box.left + placement.targetX - placement.x - 8,
+            right: box.right + placement.targetX - placement.x + 8,
+            top: box.top + placement.targetY - placement.y - 8,
+            bottom: box.bottom + placement.targetY - placement.y + 8,
+          }))
+        : [],
+      area = width * height,
+      avoided = [chipsBox, stopwatchBox]
+        .filter(element => has(element, 'da'))
+        .map(rectOf)
+        .concat(bubbleBox() || [], noteCards().map(rectOf));
+    let best = null,
+      lowest = Infinity;
+    for (const [spotX, spotY] of spots) {
+      const spot = [
+          clamp(spotX, 12, innerWidth - width - 12),
+          clamp(spotY, 12, innerHeight - height - 12),
+        ],
+        cost =
+          1000 * overlapArea(...spot, width, height, buttons) +
+          100 * overlapArea(...spot, width, height, cardArea ? [cardArea] : []) +
+          10 * overlapArea(...spot, width, height, [figureBox]) +
+          overlapArea(...spot, width, height, avoided);
+      if (cost < lowest - area / 50) {
+        lowest = cost;
+        best = spot;
+      }
+    }
+    movePlateTo(...best);
+  }
 
-// -- Wegziehen: Er steht im Weg, also schiebt man ihn weg. Dort ist danach sein Ruheplatz, auch nach einem Neustart (bedienung.py merkt ihn sich) --------------
-function zieheMit() {
-  const dx = maus.x - gezogen.mx, dy = maus.y - gezogen.my; if (!gezogen.weit && Math.hypot(dx, dy) < 7) return;
-  if (!gezogen.weit) { gezogen.weit = true; zu(); geholt();
-    if (hat(platte, 'da')) { const r = rechteck(platte); gezogen.platte = [r.left - sanft.x, r.top - sanft.y]; } }
-  if (gezogen.los) return; fliegeAlt(gezogen.x + dx, gezogen.y + dy, 0); hinueber('figur', KANTE_PX);
-}
-// Über die Kante zum Nachbarn: Die Bühne ist ein einziges Fenster und liegt auf einem Bildschirm. Ist die Maus drüben, holt das Hauptprogramm sie nach (schirme.py, hinueber), und dort liegt, was er hält,
-// sofort wieder unter der Maus, an derselben Stelle gepackt. Lässt er los, bevor sie da ist, kommt sie trotzdem, und erst dann ist er abgelegt
-const KANTE_PX = 12, KOMMT_MS = 900;  // so weit muss die Maus drüben sein (echte Pixel): Zittert sie auf der Kante, geht die Bühne nicht hin und her. So lange wartet er auf sie
-let gebeten = -1e9;
-function drueben(rand) { if (!roh || !(schirm.breite > 0)) return false; const [x, y] = roh, l = schirm.links, o = schirm.oben; return Math.max(l - x, o - y, x - l - schirm.breite + 1, y - o - schirm.hoehe + 1) > rand; }
-function hinueber(was, rand) { if (!drueben(rand)) return false; const jetzt = performance.now(); if (jetzt - gebeten > KOMMT_MS) { gebeten = jetzt; console.log('HINUEBER:' + JSON.stringify({ was, bei: roh })); } return true; }
-function kommtNoch(g, was, fertig) {  // losgelassen, und die Bühne ist noch unterwegs oder kommt gleich
-  if (g.los || !(zieht || hinueber(was, 0))) return false; g.los = roh || [0, 0]; g.uhr = setTimeout(fertig, zieht ? 3 * KOMMT_MS : KOMMT_MS); return true;
-}
-function mitgekommen() {  // die Bühne ist da: Was er hält, liegt unter der Maus, ohne herüberzufliegen
-  gebeten = -1e9; if (gezogen && gezogen.weit) {
-    const g = gezogen, [x, y] = g.los ? seite(...g.los) : [maus.x, maus.y]; g.x += x - g.mx; g.y += y - g.my; g.mx = x; g.my = y; fliegeAlt(g.x, g.y, 0); sanft = { x: ziel.x, y: ziel.y, vx: 0, vy: 0 }; setze(); if (flug) flug.mit();
-    for (const k of lage.keys()) if (hat(k, 'da')) legeDaneben(k, true); if (g.los) lassFigur();
+  // Dragging it away: it is in the way, so it is pushed aside. After that this is its resting
+  // place, even after a restart (controls.py remembers it).
+  function dragFigure() {
+    const dx = pointer.x - figureDrag.pointerX,
+      dy = pointer.y - figureDrag.pointerY;
+    if (!figureDrag.hasMoved && Math.hypot(dx, dy) < 7) return;
+    if (!figureDrag.hasMoved) {
+      figureDrag.hasMoved = true;
+      close();
+      broughtBack();
+      if (has(inputPlate, 'da')) {
+        const plate = rectOf(inputPlate);
+        figureDrag.plateOffset = [plate.left - figureAt.x, plate.top - figureAt.y];
+      }
+    }
+    if (figureDrag.releasedAt) return;
+    baseFlyTo(figureDrag.x + dx, figureDrag.y + dy, 0);
+    requestScreenChange('figur', EDGE_PX);
   }
-  if (zugGeht()) {  // eine Tafel: Sie gehört jetzt hierher, samt allem darauf, und bleibt so gross, wie sie war, wenn sie Platz hat. Dem Hauptprogramm sagt er es beim Loslassen
-    const { k, r } = zug, b = r.r - r.l, h = r.u - r.o; for (const e of [k, ...aufBrett(k)]) { e.dataset.schirm = schirmName(); e.classList.remove('fremd'); }
-    zug.mass = Math.min(1, (innerWidth - 24) / b, (innerHeight - 24) / h); zug.drueben = true; zielVomZug(); zug.ist = [...zug.soll]; stelleZug(zug.ist); schichte(); if (zug.los) lassTafel();
+  // Across the edge to the neighbour: the stage is a single window and lies on one screen. If the
+  // mouse is on the other side, the main program brings the stage there (screens.py, hinueber), and
+  // what is held lies below the mouse again at once, gripped at the same spot. If it is released
+  // before the stage is there, the stage still comes, and only then it is put down.
+  const EDGE_PX = 12,
+    // This far the mouse has to be on the other side (real pixels): if it trembles on the edge, the
+    // stage does not go back and forth. This long it waits for the stage.
+    ARRIVAL_MS = 900;
+  let lastRequest = -1e9;
+  function isBeyondEdge(margin) {
+    if (!rawPointer || !(currentScreen.breite > 0)) return false;
+    const [x, y] = rawPointer,
+      left = currentScreen.links,
+      top = currentScreen.oben;
+    return (
+      Math.max(
+        left - x,
+        top - y,
+        x - left - currentScreen.breite + 1,
+        y - top - currentScreen.hoehe + 1,
+      ) > margin
+    );
   }
-}
-const zugGeht = () => !!zug && zug.weit && !zug.ecke && !hat(zug.k, 'weg');  // verschiebt er gerade eine Tafel im Ganzen?
-function geholt() { clearTimeout(heimweg); if (abseits || ruht) { abseits = false; ruht = ''; figur.classList.remove('abseits', 'versteckt', 'kuppe'); klein(); } }  // aus der Ecke geholt ist er zurückgerufen (bedienung.py _platz)
-// Aus der Kante: Er hält die Kuppe und zieht. Löst er sich, hängt er an der Maus wie immer, wenn man ihn zieht. Ein Klick ohne Ziehen ruft ihn (bedienung.py _hervor)
-let haelt = null;
-function zupfe() {
-  if (!haelt) return; if (Math.hypot(maus.x - haelt.x, maus.y - haelt.y) >= 7) haelt.weit = true; if (ruht !== 'weg') { haelt.weit = true; return; }  // er wurde inzwischen gerufen
-  if (steckt) steckt.zieh(maus.x, maus.y); else if (haelt.weit) kanteLos();
-}
-kanteLos = () => { if (!haelt) return hervor(); if (guckt) [sanft.x, sanft.y] = guckt; guckt = null; sanft.vx = sanft.vy = 0; laesstNach(); geholt(); gezogen = { mx: maus.x, my: maus.y, x: sanft.x, y: sanft.y, weit: true }; const r = randMass(); ziel = { x: klemme(sanft.x, r, innerWidth - r), y: klemme(sanft.y, r, innerHeight - r) }; kanteNeu(); anstossen(); melden(); };
-function lassFigur() {
-  const g = gezogen; if (g.weit && kommtNoch(g, 'figur', () => { if (gezogen === g) lassFigur(); })) return; clearTimeout(g.uhr); gezogen = null; if (!g.weit) return auf(); spaeter = null; if (fort()) return fliege();  // noch beim Ziehen weggeschickt, oder ein Reflex begann: Die Ecke ist nie sein Platz
-  fliegeAlt(ziel.x, ziel.y); weggezogen(); if (flug) return void console.log('PLATZ:[0.5,1]');  // Aurora fliegt heim (aurora_buehne.js, stammplatz); das Hauptprogramm erfährt nur, auf welchem Bildschirm
-  seinPlatz = [ziel.x / innerWidth, ziel.y / innerHeight]; platzAuf = [schirm.links, schirm.oben]; console.log('PLATZ:' + JSON.stringify(seinPlatz));
-  if (g.platte) { sanft.x = ziel.x; sanft.y = ziel.y; sanft.vx = sanft.vy = 0; platte.dataset.neu = '1'; setze(); legePlatte(); }
-}
+  function requestScreenChange(what, margin) {
+    if (!isBeyondEdge(margin)) return false;
+    const now = performance.now();
+    if (now - lastRequest > ARRIVAL_MS) {
+      lastRequest = now;
+      console.log('HINUEBER:' + JSON.stringify({ was: what, bei: rawPointer }));
+    }
+    return true;
+  }
+  function isStillArriving(drag, what, onTimeout) {
+    // Released while the stage is still on its way or about to come.
+    if (drag.releasedAt || !(movingFrom || requestScreenChange(what, 0))) return false;
+    drag.releasedAt = rawPointer || [0, 0];
+    drag.timer = setTimeout(onTimeout, movingFrom ? 3 * ARRIVAL_MS : ARRIVAL_MS);
+    return true;
+  }
+  function onArrived() {
+    // The stage is there: what is held lies below the mouse without flying across.
+    lastRequest = -1e9;
+    if (figureDrag && figureDrag.hasMoved) {
+      const drag = figureDrag,
+        [x, y] = drag.releasedAt ? toPage(...drag.releasedAt) : [pointer.x, pointer.y];
+      drag.x += x - drag.pointerX;
+      drag.y += y - drag.pointerY;
+      drag.pointerX = x;
+      drag.pointerY = y;
+      baseFlyTo(drag.x, drag.y, 0);
+      figureAt = { x: figureGoal.x, y: figureGoal.y, vx: 0, vy: 0 };
+      applyPosition();
+      if (flight) flight.stayOnMouse();
+      for (const element of placements.keys()) if (has(element, 'da')) placeBeside(element, true);
+      if (drag.releasedAt) dropFigure();
+    }
+    if (isMovingBoard()) {
+      // A board: it belongs here now, with everything on it, and stays as large as it was if there
+      // is space. The main program is told when it is released.
+      const { board, box } = boardDrag,
+        width = box.right - box.left,
+        height = box.bottom - box.top;
+      for (const element of [board, ...elementsOn(board)]) {
+        element.dataset.schirm = screenKey();
+        element.classList.remove('fremd');
+      }
+      boardDrag.scale = Math.min(1, (innerWidth - 24) / width, (innerHeight - 24) / height);
+      boardDrag.isBeyond = true;
+      updateDragTarget();
+      boardDrag.current = [...boardDrag.target];
+      applyDrag(boardDrag.current);
+      layerBoards();
+      if (boardDrag.releasedAt) dropBoard();
+    }
+  }
+  // is it moving a board as a whole right now?
+  const isMovingBoard = () =>
+    !!boardDrag && boardDrag.hasMoved && !boardDrag.corner && !has(boardDrag.board, 'weg');
+  // Fetched out of the corner it counts as called back (controls.py _platz).
+  function broughtBack() {
+    clearTimeout(homeTimer);
+    if (isSentAway || restMode) {
+      isSentAway = false;
+      restMode = '';
+      figure.classList.remove('abseits', 'versteckt', 'kuppe');
+      updateSmall();
+    }
+  }
+  // Out of the edge: the user holds the dome and pulls. When the figure comes loose, it hangs on
+  // the mouse as always when it is dragged. A click without pulling calls it (controls.py _hervor).
+  let domeDrag = null;
+  function tugDome() {
+    if (!domeDrag) return;
+    if (Math.hypot(pointer.x - domeDrag.x, pointer.y - domeDrag.y) >= 7) domeDrag.hasMoved = true;
+    // It was called in the meantime.
+    if (restMode !== 'weg') {
+      domeDrag.hasMoved = true;
+      return;
+    }
+    if (hideout) hideout.drag(pointer.x, pointer.y);
+    else if (domeDrag.hasMoved) onEdgeFree();
+  }
+  onEdgeFree = () => {
+    if (!domeDrag) return comeOut();
+    if (peekAt) [figureAt.x, figureAt.y] = peekAt;
+    peekAt = null;
+    figureAt.vx = figureAt.vy = 0;
+    retractDome();
+    broughtBack();
+    figureDrag = {
+      pointerX: pointer.x,
+      pointerY: pointer.y,
+      x: figureAt.x,
+      y: figureAt.y,
+      hasMoved: true,
+    };
+    const margin = edgeMargin();
+    figureGoal = {
+      x: clamp(figureAt.x, margin, innerWidth - margin),
+      y: clamp(figureAt.y, margin, innerHeight - margin),
+    };
+    onEdgeChange();
+    startAnimation();
+    report();
+  };
+  function dropFigure() {
+    const drag = figureDrag;
+    if (
+      drag.hasMoved &&
+      isStillArriving(drag, 'figur', () => {
+        if (figureDrag === drag) dropFigure();
+      })
+    )
+      return;
+    clearTimeout(drag.timer);
+    figureDrag = null;
+    if (!drag.hasMoved) return open();
+    pendingMove = null;
+    // sent away while it was being dragged, or a reflex began: the corner is never its place
+    if (isAway()) return flyTo();
+    baseFlyTo(figureGoal.x, figureGoal.y);
+    onDraggedAway();
+    // Aurora flies home (aurora_buehne.js, homeSpot); the main program only learns on which screen
+    if (flight) return void console.log('PLATZ:[0.5,1]');
+    ownSpot = [figureGoal.x / innerWidth, figureGoal.y / innerHeight];
+    ownSpotScreen = [currentScreen.links, currentScreen.oben];
+    console.log('PLATZ:' + JSON.stringify(ownSpot));
+    if (drag.plateOffset) {
+      figureAt.x = figureGoal.x;
+      figureAt.y = figureGoal.y;
+      figureAt.vx = figureAt.vy = 0;
+      inputPlate.dataset.neu = '1';
+      applyPosition();
+      placePlate();
+    }
+  }
 
-// Eine neue Sprechblase legt sich nicht auf die offenen Tropfen und nicht auf die Eingabe. Der Karte weicht die Eingabe selbst aus: Sie geht vor
-const hinderBisher = hindernisse; hindernisse = () => hinderBisher().concat(hat(platte, 'da') && gelegt !== karte ? [platte.getBoundingClientRect()] : [], offen ? tropfen.map(q => { const [x, y] = zielVon(q), r = HALB * mass; return { left: x - r, right: x + r, top: y - r, bottom: y + r, width: 2 * r, height: 2 * r }; }) : [], amWegkreuz());
+  // A new bubble does not lie on the open drops and not on the input. The input avoids the card by
+  // itself: the card comes first.
+  const baseObstacles = obstacles;
+  obstacles = () =>
+    baseObstacles().concat(
+      has(inputPlate, 'da') && beingPlaced !== card ? [inputPlate.getBoundingClientRect()] : [],
+      isOpen
+        ? drops.map(drop => {
+            const [x, y] = dropTarget(drop),
+              radius = DROP_RADIUS * figureScale;
+            return {
+              left: x - radius,
+              right: x + radius,
+              top: y - radius,
+              bottom: y + radius,
+              width: 2 * radius,
+              height: 2 * radius,
+            };
+          })
+        : [],
+      ownCrossBox(),
+    );
 
-// -- Das Kreuz: eines, an dem, was unter der Maus steht -------------------------------------------------------------------------------
-const nrnAuf = brett => [...new Set(gezeichnete().filter(e => e.brett === brett && e.dataset.nr).map(e => e.dataset.nr))];
-function schliessbar() {  // das Oberste zuerst; aussen: Das Kreuz sitzt neben der Ecke statt darauf
-  const z = [], dazu = (r, tue, mehr) => { if (r.right - r.left > 1 && r.bottom - r.top > 1) z.push({ r, tue, ...mehr }); };
-  if (platte.classList.contains('da')) dazu(rechteck(platte), { was: 'tippen_zu' }, { innen: 'links' });
-  if (chipsBox.classList.contains('da')) dazu(rechteck(chipsBox), { was: 'chips' });
-  if (uhrBox.classList.contains('da')) dazu(rechteck(uhrBox), { was: 'stoppuhr' });
-  if (pilleDa()) dazu(pilleDa(), { was: 'pille' }, { innen: 'links' });  // nur sie geht, er schaut weiter zu: Das beendet der Knopf auf ihr
-  if (blase.classList.contains('da')) dazu(rechteck(blase), { was: 'blase' });
-  for (const m of marken.values()) {
-    if (m.fort || woanders(m)) continue; const q = kastenVon(m.form), r = { left: q.left - 16, right: q.right + 16, top: q.top - 16, bottom: q.bottom + 16 }; dazu(r, { was: 'marke', id: m.id }, { aussen: true });
-    if (m.lupe) dazu(m.lupe.r, { was: 'marke', id: m.id });
-    if (m.schild && m.schild.classList.contains('da') && drin(rechteck(m.schild), 4)) dazu(rechteck(m.schild), { was: 'marke', id: m.id });
+  // The cross: one, on whatever is below the mouse.
+  const numbersOn = board => [
+    ...new Set(
+      drawnElements()
+        .filter(element => element.board === board && element.dataset.nr)
+        .map(element => element.dataset.nr),
+    ),
+  ];
+  function closables() {
+    // The topmost first; isOutside: the cross sits next to the corner instead of on it.
+    const result = [],
+      add = (box, action, extra) => {
+        if (box.right - box.left > 1 && box.bottom - box.top > 1)
+          result.push({ box, tue: action, ...extra });
+      };
+    if (inputPlate.classList.contains('da'))
+      add(rectOf(inputPlate), { was: 'tippen_zu' }, { inside: 'links' });
+    if (chipsBox.classList.contains('da')) add(rectOf(chipsBox), { was: 'chips' });
+    if (stopwatchBox.classList.contains('da')) add(rectOf(stopwatchBox), { was: 'stoppuhr' });
+    // only the pill goes, it goes on watching: the button on the pill ends that
+    if (pillBox()) add(pillBox(), { was: 'pille' }, { inside: 'links' });
+    if (bubble.classList.contains('da')) add(rectOf(bubble), { was: 'blase' });
+    for (const mark of marks.values()) {
+      if (mark.isHidden || isElsewhere(mark)) continue;
+      const box = boxOf(mark.spec),
+        area = {
+          left: box.left - 16,
+          right: box.right + 16,
+          top: box.top - 16,
+          bottom: box.bottom + 16,
+        };
+      add(area, { was: 'marke', id: mark.id }, { isOutside: true });
+      if (mark.magnifier) add(mark.magnifier.box, { was: 'marke', id: mark.id });
+      if (mark.label && mark.label.classList.contains('da') && isInside(rectOf(mark.label), 4))
+        add(rectOf(mark.label), { was: 'marke', id: mark.id });
+    }
+    for (const noteCard of noteCards())
+      add(rectOf(noteCard), { was: 'zettel', name: noteCard.dataset.name }, { inside: true });
+    for (const board of listBoards().reverse())
+      if (!board.board.isGliding) {
+        const numbers = numbersOn(board.board);
+        if (numbers.length)
+          add(
+            { left: board.left, right: board.right, top: board.top, bottom: board.bottom },
+            { was: 'tafel', nrn: numbers },
+          );
+      }
+    for (const element of drawnElements())
+      if (
+        !element.board &&
+        element.dataset.nr &&
+        !element.classList.contains('fremd') &&
+        !element.classList.contains('zeiger')
+      )
+        add(rectOf(element), { was: 'tafel', nrn: [element.dataset.nr] }, { isOutside: true });
+    return result;
   }
-  for (const k of zettelkarten()) dazu(rechteck(k), { was: 'zettel', name: k.dataset.name }, { innen: true });
-  for (const b of bretter().reverse()) if (!b.k.gleitet) { const nrn = nrnAuf(b.k); if (nrn.length) dazu({ left: b.l, right: b.r, top: b.o, bottom: b.u }, { was: 'tafel', nrn }); }
-  for (const e of gezeichnete()) if (!e.brett && e.dataset.nr && !e.classList.contains('fremd') && !e.classList.contains('zeiger')) dazu(rechteck(e), { was: 'tafel', nrn: [e.dataset.nr] }, { aussen: true });
-  return z;
-}
-// Sein eigenes Kreuz: gleich neben seinem Körper, auf der Seite ohne Tropfen, wo es nichts anderes verdeckt. Einmal gewählt, bleibt es dort, damit es der Maus nicht davonspringt
-const WEG_R = 16, wegOrt = a => { const k = hat(figur, 'klein') && !amPlatz(), v = k ? KLEIN : mass, d = (KOERPER + (flug ? 8 : 0)) * v + WEG_R + 3, [x, y] = anker(); return [x + Math.cos(a) * d, y + (k ? 2 : 4 * mass) + Math.sin(a) * d]; };
-function wegStoert(a) {
-  const [x, y] = wegOrt(a), r = WEG_R + 2; let n = x < r || y < r || x > innerWidth - r || y > innerHeight - r ? 100 : 0; if (x > innerWidth - 170 && y < 52) n += 40;  // dort liegt das X des Fensters darunter
-  if (y > unten() - r) n += 95; if (aufDerStelle(x, y, r)) n += 90;  // bei Aurora: die Symbole in der Taskleiste, und die Stelle, auf die sie zeigt
-  if (offen) for (const q of tropfen) { const [px, py] = zielVon(q); if (Math.hypot(px - x, py - y) < HALB * mass + r + 2) n += 60; if (Math.cos(a - q.w) > .72) n += 30; }  // nicht auf einem Tropfen und nicht auf seinem Hals
-  for (const q of [amKarte(), gezeigt() ? amZiel(blase, 12) : amSatz(), hat(platte, 'da') && rechteck(platte), !hat(figur, 'bedient') && pilleDa()]) if (q && kreisIn(x, y, r, q)) n += 80; return n;
-}
-function wegWinkel() {
-  if (winkel === null || wegStoert(winkel)) { const s = anker()[0] > innerWidth / 2 ? 0 : 1, orte = [-45, -135, 45, 135, -90, 0, 180, 90, -20, -160, ...flug ? [20, 160, 65, 115, -65, -115] : []].map(g => (s ? 180 - g : g) * Math.PI / 180), wert = orte.map(wegStoert); winkel = orte[wert.indexOf(Math.min(...wert))]; } return winkel;
-}
-const amWegkreuz = () => { if (!nahe) return []; const [x, y] = wegOrt(wegWinkel()), r = WEG_R + 2; return [{ left: x - r, right: x + r, top: y - r, bottom: y + r, width: 2 * r, height: 2 * r }]; };
-function kreuzOrt(z) {  // oben rechts. Ganz oben rechts am Bildschirm liegt das X des Fensters darunter: Dort und am Zettel sitzt es an der anderen Ecke
-  if (z.figur) return wegOrt(wegWinkel()); const r = z.r, a = z.aussen ? 15 : -4, y = r.top - a, rechts = r.right + a, links = z.innen ? z.innen === 'links' || r.right > innerWidth / 2 : rechts > innerWidth - 170 && y < 52;
-  return [klemme(links ? r.left - a : rechts, 20, innerWidth - 20), klemme(y, 20, innerHeight - 20)];
-}
-// -- Die Tafel an der Maus: überall auf ihr ziehen verschiebt sie, an einer Ecke ziehen macht sie grösser oder kleiner. Gemeldet wird nie die ganze Tafel, nur ein Stück um die Maus: Bleibt
-// die Meldung aus, geht dort jeder Klick wieder durch, und das Kreuz schliesst sie auch, wenn das Hauptprogramm gerade nicht antwortet -----------------------------------------------
-const UM = [110, 42], INNEN = 30, AUSSEN = 10, STEHT_MS = 400, DRAUF_MS = 140, BLEIBT = 120;  // Stück um die Maus; so weit reicht eine Ecke; so lange muss die Tafel stehen und die Maus auf ihr sein; so viel bleibt auf dem Schirm
-let zug = null, unterMaus = null;  // was er gerade zieht; die Tafel unter der Maus, und an welcher Ecke er ist
-const verdeckt = () => [karte, blase, platte, chipsBox, uhrBox].some(e => e.classList.contains('da') && drin(rechteck(e), 4)) || zettelkarten().some(e => drin(rechteck(e)));
-function tafelSuchen() {
-  if (zug) return; const jetzt = performance.now(), alt = unterMaus, b = gesperrt() || offen || gezogen || verdeckt() ? null : bretter().findLast(b => !b.k.gleitet && drin({ left: b.l, right: b.r, top: b.o, bottom: b.u }, AUSSEN)), an = (v, a, z) => v < a + INNEN ? -1 : v > z - INNEN ? 1 : 0;
-  unterMaus = b ? { ...b, ecke: [an(maus.x, b.l, b.r), an(maus.y, b.o, b.u)], seit: alt && alt.k === b.k ? alt.seit : jetzt } : null;
-  if (unterMaus && (!unterMaus.ecke[0] || !unterMaus.ecke[1])) unterMaus.ecke = drin({ left: b.l, right: b.r, top: b.o, bottom: b.u }) ? null : undefined;  // neben dem Rand, aber an keiner Ecke: dort ist nichts zu ziehen
-  if (unterMaus && unterMaus.ecke === undefined) unterMaus = null;
-  griffe.classList.toggle('da', !!unterMaus); if (unterMaus) holeTeilung(unterMaus.k); if (unterMaus) { legeGriffe(b); const [x, y] = unterMaus.ecke || []; griffe.dataset.an = unterMaus.ecke ? (y < 0 ? 'n' : 's') + (x < 0 ? 'w' : 'o') : ''; }
-}
-function legeGriffe({ l, o, r, u }) { Object.assign(griffe.style, { left: l + 'px', top: o + 'px', width: r - l + 'px', height: u - o + 'px' }); }
-function griffFlaeche() {  // höchstens so gross wie ein Knopf, und immer dort, wo die Maus ist
-  const tue = { was: 'zieh' }; if (zug) return { tue, k: [maus.x - UM[0], maus.y - UM[1], maus.x + UM[0], maus.y + UM[1]], in: 0 }; if (!unterMaus) return null;
-  const { l, o, r, u, ecke, k, seit } = unterMaus, warte3 = Math.round(Math.max(seit + DRAUF_MS, (k.ab || 0) + STEHT_MS) - performance.now()), x = ecke && (ecke[0] < 0 ? l : r), y = ecke && (ecke[1] < 0 ? o : u);
-  const q = ecke ? [ecke[0] < 0 ? x - AUSSEN : x - INNEN, ecke[1] < 0 ? y - AUSSEN : y - INNEN, ecke[0] < 0 ? x + INNEN : x + AUSSEN, ecke[1] < 0 ? y + INNEN : y + AUSSEN] : [Math.max(maus.x - UM[0], l), Math.max(maus.y - UM[1], o), Math.min(maus.x + UM[0], r), Math.min(maus.y + UM[1], u)];
-  return q[2] > q[0] && q[3] > q[1] ? { tue, k: q, in: Math.max(0, warte3) } : null;
-}
-function fassAn() {
-  if (!unterMaus) return; const { k, l, o, r, u, ecke } = unterMaus; eilig++;  // was darauf gerade entsteht, steht sofort fertig da
-  zug = { k, ecke, r: { l, o, r, u }, mx: maus.x, my: maus.y, start: new Map(), ist: [1, l, o], soll: [1, l, o], weit: false, vor: 0 }; gemeint = null; kreuz.classList.remove('da'); nachVorn(k);
-}
-function zielVomZug() {
-  if (zug.setztAb) return; const { ecke, r: { l, o, r, u }, mx, my } = zug, dx = maus.x - mx, dy = maus.y - my, b = r - l, h = u - o; if (!zug.weit && Math.hypot(dx, dy) < 5) return;
-  if (!zug.weit && ecke) zug.teilt = !!teilungVon(zug.k); zug.weit = true; if (!ecke) {
-    const m = zug.mass || 1, [x, y] = zug.los ? seite(...zug.los) : [maus.x, maus.y]; zug.soll = [m, klemme(x - (mx - l) * m, BLEIBT - b * m, innerWidth - BLEIBT), klemme(y - (my - o) * m, 4, innerHeight - BLEIBT / 2)];
-    if (!zug.los) hinueber('tafel', KANTE_PX); return bewegt();
+  // Its own cross: right next to its body, on the side without drops, where it covers nothing else.
+  // Once chosen, it stays there so that it does not jump away from the mouse.
+  const CROSS_RADIUS = 16,
+    crossSpot = angle => {
+      const isSmall = has(figure, 'klein') && !isAtHome(),
+        scale = isSmall ? SMALL_SCALE : figureScale,
+        distance = (BODY_RADIUS + (flight ? 8 : 0)) * scale + CROSS_RADIUS + 3,
+        [x, y] = anchor();
+      return [
+        x + Math.cos(angle) * distance,
+        y + (isSmall ? 2 : 4 * figureScale) + Math.sin(angle) * distance,
+      ];
+    };
+  function crossCost(angle) {
+    const [x, y] = crossSpot(angle),
+      radius = CROSS_RADIUS + 2;
+    let cost =
+      x < radius || y < radius || x > innerWidth - radius || y > innerHeight - radius ? 100 : 0;
+    if (x > innerWidth - 170 && y < 52) cost += 40; // the X of the window below is there
+    if (y > floorY() - radius) cost += 95;
+    // with Aurora: the icons in the taskbar and the spot she is pointing at
+    if (isOnPointedSpot(x, y, radius)) cost += 90;
+    // Not on a drop and not on its neck.
+    if (isOpen)
+      for (const drop of drops) {
+        const [dropX, dropY] = dropTarget(drop);
+        if (Math.hypot(dropX - x, dropY - y) < DROP_RADIUS * figureScale + radius + 2) cost += 60;
+        if (Math.cos(angle - drop.angle) > 0.72) cost += 30;
+      }
+    for (const box of [
+      cardBox(),
+      pointedSpot() ? boxAtTarget(bubble, 12) : bubbleBox(),
+      has(inputPlate, 'da') && rectOf(inputPlate),
+      !has(figure, 'bedient') && pillBox(),
+    ])
+      if (box && circleHits(x, y, radius, box)) cost += 80;
+    return cost;
   }
-  if (zug.teilt || teilungVon(zug.k)) {  // jede Seite für sich: Was darauf steht, ordnet sich nach dem Platz
-    if (zug.soll.length < 4) { const [s, x, y] = zug.ist; zug.teilt = true; zug.ist = [x, y, x + b * s, y + h * s]; const t = zug.k.teilung; if (t) t.grenze = Math.min(1, eng(t, b / t.mass, h / t.mass) * .98); }
-    const [x, y] = ecke, p = [Math.max(b + x * dx, 200), Math.max(h + y * dy, 110)], da = [(x < 0 ? r : innerWidth - l) - 4, (y < 0 ? u : innerHeight - o) - 4], [w, q] = genugPlatz(zug.k.teilung, Math.min(p[0], da[0]), Math.min(p[1], da[1]), [b, h], da); zug.soll = [x < 0 ? r - w : l, y < 0 ? u - q : o, x < 0 ? r : l + w, y < 0 ? u : o + q]; return bewegt();
+  function bestCrossAngle() {
+    if (crossAngle === null || crossCost(crossAngle)) {
+      const isMirrored = anchor()[0] > innerWidth / 2 ? 0 : 1,
+        angles = [
+          -45,
+          -135,
+          45,
+          135,
+          -90,
+          0,
+          180,
+          90,
+          -20,
+          -160,
+          ...(flight ? [20, 160, 65, 115, -65, -115] : []),
+        ].map(degrees => ((isMirrored ? 180 - degrees : degrees) * Math.PI) / 180),
+        costs = angles.map(crossCost);
+      crossAngle = angles[costs.indexOf(Math.min(...costs))];
+    }
+    return crossAngle;
   }
-  const [ex, ey] = ecke, frei = [(ex < 0 ? r - 4 : innerWidth - 4 - l) / b, (ey < 0 ? u - 4 : innerHeight - 4 - o) / h];  // die Ecke gegenüber bleibt, wo sie ist, und die Tafel behält ihre Form
-  const s = klemme(1 + (ex * dx * b + ey * dy * h) / (b * b + h * h), Math.max(180 / b, 90 / h), Math.max(...[Math.min(...frei), 1])); zug.soll = [s, ex < 0 ? r - b * s : l, ey < 0 ? u - h * s : o]; bewegt();
-}
-function stelleZug(wo, fertig) {
-  if (zug.ecke) holeTeilung(zug.k); if (wo.length === 4) { legeGriffe({ l: wo[0], o: wo[1], r: wo[2], u: wo[3] }); const wach = stelleTeilung(zug.k, wo, fertig); if (bretter().length > 1) { Object.assign(zug.k.dataset, { l: wo[0], o: wo[1], r: wo[2], u: wo[3] }); schichte(); } return wach; }
-  const [s, x, y] = wo;
-  const { k, r: { l, o, r, u }, start } = zug, w = [s, x - s * l, y - s * o]; setzeBrett(k, x, y, x + (r - l) * s, y + (u - o) * s); legeGriffe({ l: x, o: y, r: x + (r - l) * s, u: y + (u - o) * s });
-  for (const e of aufBrett(k)) { if (!start.has(e)) start.set(e, e.lage || LAGE0); setzeLage(e, danach3(w, start.get(e))); }
-  if (bretter().length > 1) { Object.assign(k.dataset, { l: x, o: y, r: x + (r - l) * s, u: y + (u - o) * s }); schichte(); }  // schiebt er sie über eine andere, scheint deren Schrift nicht durch
-}
-function bewegt() { if (zug && !zug.laeuft) { zug.laeuft = true; zug.vor = performance.now(); requestAnimationFrame(zugTakt); } }
-function zugTakt(jetzt) {  // die Maus meldet sich alle paar Hundertstel, dazwischen gleitet sie hinterher
-  if (!zug) return; if (zug.k.classList.contains('weg')) return lassTafel(false); const n = ruhig ? 1 : 1 - Math.exp(-Math.max(jetzt - zug.vor, 1) / 28); zug.vor = jetzt; zug.ist = zug.ist.map((v, i) => v + (zug.soll[i] - v) * n);
-  const wach = stelleZug(zug.ist), rest = zug.ist.map((v, i) => Math.abs(v - zug.soll[i])); if (wach || (rest.length === 4 ? Math.max(...rest) : rest[1] + rest[2] + rest[0] * 1000) > .3) requestAnimationFrame(zugTakt); else { zug.laeuft = false; if (zug.setztAb) lassTafel(); }
-}
-function lassTafel(melde3 = true, eilt = false) {
-  if (!zug) return; const z = zug; clearTimeout(z.uhr);
-  if (melde3 && z.drueben && !z.setztAb && zugGeht()) {  // drüben zeichnet das Hauptprogramm sie neu: Dafür muss sie ganz auf dem Bildschirm liegen. Ragt sie hinaus, gleitet sie herein
-    const [s, x, y] = z.soll, w = [s, klemme(x, 8, innerWidth - 8 - (z.r.r - z.r.l) * s), klemme(y, 8, innerHeight - 8 - (z.r.u - z.r.o) * s)]; z.setztAb = true; z.soll = w; if (Math.hypot(w[1] - x, w[2] - y) > 1 && !ruhig && !eilt) return bewegt();
+  const ownCrossBox = () => {
+    if (!isNear) return [];
+    const [x, y] = crossSpot(bestCrossAngle()),
+      radius = CROSS_RADIUS + 2;
+    return [
+      {
+        left: x - radius,
+        right: x + radius,
+        top: y - radius,
+        bottom: y + radius,
+        width: 2 * radius,
+        height: 2 * radius,
+      },
+    ];
+  };
+  function crossPosition(closable) {
+    // At the top right. At the very top right of the screen is the X of the window below: there,
+    // and on the notes, the cross sits at the other corner.
+    if (closable.isFigure) return crossSpot(bestCrossAngle());
+    const box = closable.box,
+      offset = closable.isOutside ? 15 : -4,
+      y = box.top - offset,
+      right = box.right + offset,
+      isLeft = closable.inside
+        ? closable.inside === 'links' || box.right > innerWidth / 2
+        : right > innerWidth - 170 && y < 52;
+    return [
+      clamp(isLeft ? box.left - offset : right, 20, innerWidth - 20),
+      clamp(y, 20, innerHeight - 20),
+    ];
   }
-  eilig--; if (z.weit && !z.k.classList.contains('weg')) {
-    stelleZug(z.soll, true); const [s, x, y] = z.soll, frei = z.soll.length === 4, q = frei ? { l: z.soll[0], o: z.soll[1], r: z.soll[2], u: z.soll[3] } : { l: x, o: y, r: x + (z.r.r - z.r.l) * s, u: y + (z.r.u - z.r.o) * s }; ['l', 'o', 'r', 'u'].forEach(n => { z.k.dataset[n] = q[n]; }); z.k.ab = performance.now() - STEHT_MS;
-    const kopf = aufBrett(z.k).find(e => e.dataset.nr && e.classList.contains('kopf')) || aufBrett(z.k).find(e => e.dataset.nr); if (melde3 && kopf) console.log('TAFEL:' + JSON.stringify({ nr: kopf.dataset.nr, k: [q.l, q.o, q.r, q.u], dpr: devicePixelRatio, ...(z.drueben ? { drueben: true } : {}), ...(frei && z.k.teilung ? { plan: z.k.teilung.wahl } : {}) }));
-    zug = null; reihe(() => frei ? vollende(z.k).then(() => { z.k.teilung = null; z.k.gefragt = 0; holeTeilung(z.k); return angelangt(z.k); }) : angelangt(z.k));
+  // The board at the mouse: dragging anywhere on it moves it, dragging a corner makes it larger or
+  // smaller.
+  // Never is the whole board reported, only a piece around the mouse: if the report fails to
+  // arrive, every click goes through there again, and the cross closes the board even if the main
+  // program does not answer right now.
+  const AROUND = [110, 42],
+    CORNER_INSIDE = 30,
+    CORNER_OUTSIDE = 10,
+    STILL_MS = 400,
+    HOVER_MS = 140,
+    // Piece around the mouse; how far a corner reaches; how long the board has to stand and the
+    // mouse to be on it; how much stays on the screen.
+    KEEP_VISIBLE = 120;
+  let boardDrag = null,
+    // what is being dragged; the board below the mouse, and at which corner the mouse is
+    hoveredBoard = null;
+  const isCovered = () =>
+    [card, bubble, inputPlate, chipsBox, stopwatchBox].some(
+      element => element.classList.contains('da') && isInside(rectOf(element), 4),
+    ) || noteCards().some(element => isInside(rectOf(element)));
+  function findBoard() {
+    if (boardDrag) return;
+    const now = performance.now(),
+      before = hoveredBoard,
+      board =
+        isBlocked() || isOpen || figureDrag || isCovered()
+          ? null
+          : listBoards().findLast(
+              board =>
+                !board.board.isGliding &&
+                isInside(
+                  { left: board.left, right: board.right, top: board.top, bottom: board.bottom },
+                  CORNER_OUTSIDE,
+                ),
+            ),
+      cornerSide = (value, start, end) =>
+        value < start + CORNER_INSIDE ? -1 : value > end - CORNER_INSIDE ? 1 : 0;
+    hoveredBoard = board
+      ? {
+          ...board,
+          corner: [
+            cornerSide(pointer.x, board.left, board.right),
+            cornerSide(pointer.y, board.top, board.bottom),
+          ],
+          since: before && before.board === board.board ? before.since : now,
+        }
+      : null;
+    if (hoveredBoard && (!hoveredBoard.corner[0] || !hoveredBoard.corner[1]))
+      // next to the edge but at no corner: there is nothing to drag
+      hoveredBoard.corner = isInside({
+        left: board.left,
+        right: board.right,
+        top: board.top,
+        bottom: board.bottom,
+      })
+        ? null
+        : undefined;
+    if (hoveredBoard && hoveredBoard.corner === undefined) hoveredBoard = null;
+    handles.classList.toggle('da', !!hoveredBoard);
+    if (hoveredBoard) requestLayout(hoveredBoard.board);
+    if (hoveredBoard) {
+      placeHandles(board);
+      const [sideX, sideY] = hoveredBoard.corner || [];
+      handles.dataset.an = hoveredBoard.corner
+        ? (sideY < 0 ? 'n' : 's') + (sideX < 0 ? 'w' : 'o')
+        : '';
+    }
   }
-  zug = unterMaus = null; tafelSuchen(); melden();
-}
-bewegtTafel = () => { if (zug && zug.weit) zielVomZug(); }; lassLos = () => lassTafel(true, true); tafelBewegt = () => { tafelSuchen(); kreuzSuchen(); melden(); };
-function kreuzSuchen() {
-  const alt = gemeint, er = nahe && !gezogen && !zug && !griff && !gesperrt(), alle = er ? [{ figur: true, tue: { was: 'figur_weg' } }] : karte.classList.contains('da') && drin(rechteck(karte)) ? [] : schliessbar(), da = kreuz.classList.contains('da'), amAlten = da && drin(rechteck(kreuz), 14);
-  const gleich = z => alt && z.tue.was === alt.tue.was && (z.tue.id === alt.tue.id) && z.tue.name === alt.tue.name && (z.tue.was !== 'tafel' || z.tue.nrn.some(n => alt.tue.nrn.includes(n)));
-  const z = er ? alle[0] : (amAlten ? alle.find(gleich) : null) || alle.find(q => drin(q.r, 6));  // ist die Maus an ihm, ist er gemeint, was auch darunter liegt: Es gibt immer nur ein Kreuz
-  if (!z || offen && !er || gezogen || zug) { clearTimeout(kreuzUhr); kreuzUhr = 0; gemeint = null; if (da) kreuz.classList.remove('da'); return; }
-  const wechselt = !gleich(z); gemeint = z;
-  if (wechselt) { kreuz.classList.remove('da'); clearTimeout(kreuzUhr); kreuzUhr = setTimeout(() => { if (gemeint) { stelleKreuz(); kreuz.classList.add('da'); melden(); } }, KREUZ_MS); }
-  else if (da) stelleKreuz();
-}
-function stelleKreuz() { const [x, y] = kreuzOrt(gemeint); kreuz.style.left = Math.round(x) + 'px'; kreuz.style.top = Math.round(y) + 'px'; setzeTue(kreuz, gemeint.tue); }
-function sageKreuz() {  // das Schildchen: was weggeht. Links vom Kreuz, am linken Rand rechts davon
-  const an = kreuz.classList.contains('da') && kreuz.classList.contains('drauf'), was = an && wasTut(kreuz), text = an ? namen['zu_' + was] || namen.zu_sonst || '' : ''; kreuzwort.classList.toggle('da', !!text); if (!text) return;
-  if (kreuzwort.textContent !== text) kreuzwort.textContent = text; const x = parseFloat(kreuz.style.left), y = parseFloat(kreuz.style.top), b = kreuzwort.offsetWidth, h = kreuzwort.offsetHeight, l = x - 24 - b;
-  kreuzwort.style.transform = `translate(${Math.round(l < 8 ? x + 24 : l)}px,${Math.round(klemme(y - h / 2, 4, innerHeight - h - 4))}px)`;
-}
-amKreuz = () => kreuz.classList.contains('da') && drin(rechteck(kreuz), 14);
+  function placeHandles({ left, top, right, bottom }) {
+    Object.assign(handles.style, {
+      left: left + 'px',
+      top: top + 'px',
+      width: right - left + 'px',
+      height: bottom - top + 'px',
+    });
+  }
+  function gripArea() {
+    // At most as large as a button, and always where the mouse is.
+    const action = { was: 'zieh' };
+    if (boardDrag)
+      return {
+        tue: action,
+        k: [
+          pointer.x - AROUND[0],
+          pointer.y - AROUND[1],
+          pointer.x + AROUND[0],
+          pointer.y + AROUND[1],
+        ],
+        in: 0,
+      };
+    if (!hoveredBoard) return null;
+    const { left, top, right, bottom, corner, board, since } = hoveredBoard,
+      waitMs = Math.round(
+        Math.max(since + HOVER_MS, (board.restingSince || 0) + STILL_MS) - performance.now(),
+      ),
+      x = corner && (corner[0] < 0 ? left : right),
+      y = corner && (corner[1] < 0 ? top : bottom);
+    const area = corner
+      ? [
+          corner[0] < 0 ? x - CORNER_OUTSIDE : x - CORNER_INSIDE,
+          corner[1] < 0 ? y - CORNER_OUTSIDE : y - CORNER_INSIDE,
+          corner[0] < 0 ? x + CORNER_INSIDE : x + CORNER_OUTSIDE,
+          corner[1] < 0 ? y + CORNER_INSIDE : y + CORNER_OUTSIDE,
+        ]
+      : [
+          Math.max(pointer.x - AROUND[0], left),
+          Math.max(pointer.y - AROUND[1], top),
+          Math.min(pointer.x + AROUND[0], right),
+          Math.min(pointer.y + AROUND[1], bottom),
+        ];
+    return area[2] > area[0] && area[3] > area[1]
+      ? { tue: action, k: area, in: Math.max(0, waitMs) }
+      : null;
+  }
+  function grabBoard() {
+    if (!hoveredBoard) return;
+    const { board, left, top, right, bottom, corner } = hoveredBoard;
+    rushCount++; // what is just being drawn on it is finished at once
+    boardDrag = {
+      board,
+      corner,
+      box: { left, top, right, bottom },
+      pointerX: pointer.x,
+      pointerY: pointer.y,
+      startPlacement: new Map(),
+      current: [1, left, top],
+      target: [1, left, top],
+      hasMoved: false,
+      lastFrame: 0,
+    };
+    crossTarget = null;
+    cross.classList.remove('da');
+    bringToFront(board);
+  }
+  function updateDragTarget() {
+    if (boardDrag.isSettling) return;
+    const {
+        corner,
+        box: { left, top, right, bottom },
+        pointerX,
+        pointerY,
+      } = boardDrag,
+      dx = pointer.x - pointerX,
+      dy = pointer.y - pointerY,
+      width = right - left,
+      height = bottom - top;
+    if (!boardDrag.hasMoved && Math.hypot(dx, dy) < 5) return;
+    if (!boardDrag.hasMoved && corner) boardDrag.isSplit = !!layoutOf(boardDrag.board);
+    boardDrag.hasMoved = true;
+    if (!corner) {
+      const scale = boardDrag.scale || 1,
+        [x, y] = boardDrag.releasedAt ? toPage(...boardDrag.releasedAt) : [pointer.x, pointer.y];
+      boardDrag.target = [
+        scale,
+        clamp(
+          x - (pointerX - left) * scale,
+          KEEP_VISIBLE - width * scale,
+          innerWidth - KEEP_VISIBLE,
+        ),
+        clamp(y - (pointerY - top) * scale, 4, innerHeight - KEEP_VISIBLE / 2),
+      ];
+      if (!boardDrag.releasedAt) requestScreenChange('tafel', EDGE_PX);
+      return keepMoving();
+    }
+    if (boardDrag.isSplit || layoutOf(boardDrag.board)) {
+      // Every side for itself: what is on it is arranged by the space.
+      if (boardDrag.target.length < 4) {
+        const [scale, x, y] = boardDrag.current;
+        boardDrag.isSplit = true;
+        boardDrag.current = [x, y, x + width * scale, y + height * scale];
+        const layout = boardDrag.board.layout;
+        if (layout)
+          layout.limit = Math.min(
+            1,
+            readability(layout, width / layout.mass, height / layout.mass) * 0.98,
+          );
+      }
+      const [cornerX, cornerY] = corner,
+        wished = [Math.max(width + cornerX * dx, 200), Math.max(height + cornerY * dy, 110)],
+        available = [
+          (cornerX < 0 ? right : innerWidth - left) - 4,
+          (cornerY < 0 ? bottom : innerHeight - top) - 4,
+        ],
+        [newWidth, newHeight] = readableSize(
+          boardDrag.board.layout,
+          Math.min(wished[0], available[0]),
+          Math.min(wished[1], available[1]),
+          [width, height],
+          available,
+        );
+      boardDrag.target = [
+        cornerX < 0 ? right - newWidth : left,
+        cornerY < 0 ? bottom - newHeight : top,
+        cornerX < 0 ? right : left + newWidth,
+        cornerY < 0 ? bottom : top + newHeight,
+      ];
+      return keepMoving();
+    }
+    const [cornerX, cornerY] = corner,
+      limits = [
+        (cornerX < 0 ? right - 4 : innerWidth - 4 - left) / width,
+        (cornerY < 0 ? bottom - 4 : innerHeight - 4 - top) / height,
+      ]; // the opposite corner stays where it is, and the board keeps its shape
+    const scale = clamp(
+      1 + (cornerX * dx * width + cornerY * dy * height) / (width * width + height * height),
+      Math.max(180 / width, 90 / height),
+      Math.max(...[Math.min(...limits), 1]),
+    );
+    boardDrag.target = [
+      scale,
+      cornerX < 0 ? right - width * scale : left,
+      cornerY < 0 ? bottom - height * scale : top,
+    ];
+    keepMoving();
+  }
+  function applyDrag(placement, isFinal) {
+    if (boardDrag.corner) requestLayout(boardDrag.board);
+    if (placement.length === 4) {
+      placeHandles({
+        left: placement[0],
+        top: placement[1],
+        right: placement[2],
+        bottom: placement[3],
+      });
+      const isLively = applyLayout(boardDrag.board, placement, isFinal);
+      if (listBoards().length > 1) {
+        Object.assign(boardDrag.board.dataset, {
+          l: placement[0],
+          o: placement[1],
+          r: placement[2],
+          u: placement[3],
+        });
+        layerBoards();
+      }
+      return isLively;
+    }
+    const [scale, x, y] = placement;
+    const {
+        board,
+        box: { left, top, right, bottom },
+        startPlacement,
+      } = boardDrag,
+      move = [scale, x - scale * left, y - scale * top];
+    setBoardBox(board, x, y, x + (right - left) * scale, y + (bottom - top) * scale);
+    placeHandles({
+      left: x,
+      top: y,
+      right: x + (right - left) * scale,
+      bottom: y + (bottom - top) * scale,
+    });
+    for (const element of elementsOn(board)) {
+      if (!startPlacement.has(element))
+        startPlacement.set(element, element.placement || ORIGINAL_PLACEMENT);
+      setPlacement(element, compose(move, startPlacement.get(element)));
+    }
+    // If it is pushed over another one, the writing of that one does not shine through.
+    if (listBoards().length > 1) {
+      Object.assign(board.dataset, {
+        l: x,
+        o: y,
+        r: x + (right - left) * scale,
+        u: y + (bottom - top) * scale,
+      });
+      layerBoards();
+    }
+  }
+  function keepMoving() {
+    if (boardDrag && !boardDrag.isRunning) {
+      boardDrag.isRunning = true;
+      boardDrag.lastFrame = performance.now();
+      requestAnimationFrame(dragFrame);
+    }
+  }
+  function dragFrame(now) {
+    // The mouse reports every few hundredths of a second, in between the board glides after it.
+    if (!boardDrag) return;
+    if (boardDrag.board.classList.contains('weg')) return dropBoard(false);
+    const share = reducedMotion ? 1 : 1 - Math.exp(-Math.max(now - boardDrag.lastFrame, 1) / 28);
+    boardDrag.lastFrame = now;
+    boardDrag.current = boardDrag.current.map(
+      (value, index) => value + (boardDrag.target[index] - value) * share,
+    );
+    const isLively = applyDrag(boardDrag.current),
+      remaining = boardDrag.current.map((value, index) =>
+        Math.abs(value - boardDrag.target[index]),
+      );
+    if (
+      isLively ||
+      (remaining.length === 4
+        ? Math.max(...remaining)
+        : remaining[1] + remaining[2] + remaining[0] * 1000) > 0.3
+    )
+      requestAnimationFrame(dragFrame);
+    else {
+      boardDrag.isRunning = false;
+      if (boardDrag.isSettling) dropBoard();
+    }
+  }
+  function dropBoard(doesReport = true, isUrgent = false) {
+    if (!boardDrag) return;
+    const drag = boardDrag;
+    clearTimeout(drag.timer);
+    if (doesReport && drag.isBeyond && !drag.isSettling && isMovingBoard()) {
+      // On the other side the main program draws it anew: for that it has to lie on the screen
+      // completely. If it sticks out, it glides in.
+      const [scale, x, y] = drag.target,
+        target = [
+          scale,
+          clamp(x, 8, innerWidth - 8 - (drag.box.right - drag.box.left) * scale),
+          clamp(y, 8, innerHeight - 8 - (drag.box.bottom - drag.box.top) * scale),
+        ];
+      drag.isSettling = true;
+      drag.target = target;
+      if (Math.hypot(target[1] - x, target[2] - y) > 1 && !reducedMotion && !isUrgent)
+        return keepMoving();
+    }
+    rushCount--;
+    if (drag.hasMoved && !drag.board.classList.contains('weg')) {
+      applyDrag(drag.target, true);
+      const [scale, x, y] = drag.target,
+        isFree = drag.target.length === 4,
+        box = isFree
+          ? { l: drag.target[0], o: drag.target[1], r: drag.target[2], u: drag.target[3] }
+          : {
+              l: x,
+              o: y,
+              r: x + (drag.box.right - drag.box.left) * scale,
+              u: y + (drag.box.bottom - drag.box.top) * scale,
+            };
+      ['l', 'o', 'r', 'u'].forEach(side => {
+        drag.board.dataset[side] = box[side];
+      });
+      drag.board.restingSince = performance.now() - STILL_MS;
+      const header =
+        elementsOn(drag.board).find(
+          element => element.dataset.nr && element.classList.contains('kopf'),
+        ) || elementsOn(drag.board).find(element => element.dataset.nr);
+      if (doesReport && header)
+        console.log(
+          'TAFEL:' +
+            JSON.stringify({
+              nr: header.dataset.nr,
+              k: [box.l, box.o, box.r, box.u],
+              dpr: devicePixelRatio,
+              ...(drag.isBeyond ? { drueben: true } : {}),
+              ...(isFree && drag.board.layout ? { plan: drag.board.layout.choice } : {}),
+            }),
+        );
+      boardDrag = null;
+      enqueue(() =>
+        isFree
+          ? finishGlide(drag.board).then(() => {
+              drag.board.layout = null;
+              drag.board.askedAt = 0;
+              requestLayout(drag.board);
+              return finishBoardMove(drag.board);
+            })
+          : finishBoardMove(drag.board),
+      );
+    }
+    boardDrag = hoveredBoard = null;
+    findBoard();
+    report();
+  }
+  refreshBoardDrag = () => {
+    if (boardDrag && boardDrag.hasMoved) updateDragTarget();
+  };
+  releaseBoard = () => dropBoard(true, true);
+  onBoardSettled = () => {
+    findBoard();
+    findCross();
+    report();
+  };
+  function findCross() {
+    const before = crossTarget,
+      isFigure = isNear && !figureDrag && !boardDrag && !penGrip && !isBlocked(),
+      candidates = isFigure
+        ? [{ isFigure: true, tue: { was: 'figur_weg' } }]
+        : card.classList.contains('da') && isInside(rectOf(card))
+          ? []
+          : closables(),
+      isShown = cross.classList.contains('da'),
+      isAtOldCross = isShown && isInside(rectOf(cross), 14);
+    const isSame = other =>
+      before &&
+      other.tue.was === before.tue.was &&
+      other.tue.id === before.tue.id &&
+      other.tue.name === before.tue.name &&
+      (other.tue.was !== 'tafel' || other.tue.nrn.some(number => before.tue.nrn.includes(number)));
+    // if the mouse is on the figure, the figure is meant, whatever lies below: there is only ever
+    // one cross
+    const closable = isFigure
+      ? candidates[0]
+      : (isAtOldCross ? candidates.find(isSame) : null) ||
+        candidates.find(candidate => isInside(candidate.box, 6));
+    if (!closable || (isOpen && !isFigure) || figureDrag || boardDrag) {
+      clearTimeout(crossTimer);
+      crossTimer = 0;
+      crossTarget = null;
+      if (isShown) cross.classList.remove('da');
+      return;
+    }
+    const isNew = !isSame(closable);
+    crossTarget = closable;
+    if (isNew) {
+      cross.classList.remove('da');
+      clearTimeout(crossTimer);
+      crossTimer = setTimeout(() => {
+        if (crossTarget) {
+          placeCross();
+          cross.classList.add('da');
+          report();
+        }
+      }, CROSS_MS);
+    } else if (isShown) placeCross();
+  }
+  function placeCross() {
+    const [x, y] = crossPosition(crossTarget);
+    cross.style.left = Math.round(x) + 'px';
+    cross.style.top = Math.round(y) + 'px';
+    setAction(cross, crossTarget.tue);
+  }
+  function showCrossLabel() {
+    // The small label: what will go. Left of the cross, at the left edge right of it.
+    const isOn = cross.classList.contains('da') && cross.classList.contains('drauf'),
+      action = isOn && actionOf(cross),
+      text = isOn ? labels['zu_' + action] || labels.zu_sonst || '' : '';
+    crossLabel.classList.toggle('da', !!text);
+    if (!text) return;
+    if (crossLabel.textContent !== text) crossLabel.textContent = text;
+    const x = parseFloat(cross.style.left),
+      y = parseFloat(cross.style.top),
+      width = crossLabel.offsetWidth,
+      height = crossLabel.offsetHeight,
+      left = x - 24 - width;
+    crossLabel.style.transform = `translate(${Math.round(left < 8 ? x + 24 : left)}px,${Math.round(clamp(y - height / 2, 4, innerHeight - height - 4))}px)`;
+  }
+  isAtCross = () => cross.classList.contains('da') && isInside(rectOf(cross), 14);
 
-// -- Wo gerade Knöpfe stehen ----------------------------------------------------------------------------------------------------------
-const steht = new WeakMap(), sichtbar = e => hat(e, 'tropfen') || getComputedStyle(e).visibility === 'visible' && !e.closest('.weg');
-// Ein Tropfen zählt vom ersten Augenblick an dort, wo er hinkommt, und nur, solange die Tropfen offen sind: Die Marke am Körper ist kein Knopf
-const knopfOrt = e => { const q = tropfen.find(q => q.e === e); if (e === kuppe && haelt && haelt.weit) return { left: -60, right: -40, top: -60, bottom: -40, width: 20, height: 20 }; if (!q) return e.getBoundingClientRect(); const [x, y] = zielVon(q), r = HALB * mass + 3; return { left: x - r, right: x + r, top: y - r, bottom: y + r, width: offen ? 2 * r : 0, height: 2 * r }; };
-// Was man an einer Stelle zuoberst sieht, bekommt dort den Klick, nie etwas, das darunter liegt: in der Reihenfolge der Ebenen aus den .css
-const EBENE = { karte: 0, kartengrund: 1, kreuz: 2, reflexknopf: 3, reflex: 4, tropfen: 5, helfer: 6, pille: 7, figur: 8, satz: 9, tafel: 10, kante: 11 };
-const ebeneVon = e => entscheide.contains(e) ? EBENE.karte : e === kreuz || platte.contains(e) || e === fertigKnopf ? EBENE.kreuz : e.closest('.rx') ? EBENE.reflexknopf : e.closest('#schau') ? EBENE.pille : e === koerper ? EBENE.figur : e === kuppe ? EBENE.kante : EBENE.tropfen;
-// Was zudeckt, das Oberste zuerst: die Karte, das Ergebnis einer Sammelkarte (solange sie fragt, liegt die gewöhnliche gleich gross darunter), die Helfer, sein Satz
-const deckende = () => [[karte, EBENE.kartengrund], ...hat(karte, 'sammlung') ? [] : [...document.querySelectorAll('.sk-karte.sk-da,.sk-pille.sk-da')].map(e => [e, EBENE.kartengrund]), [chipsBox, EBENE.helfer], [blase, EBENE.satz]].filter(([e]) => hat(e, 'da') || hat(e, 'sk-da')).map(([e, z]) => ({ e, z, r: rechteck(e) }));
-// Karte, Satz und Helfer decken zu, was darunter liegt: Ein Klick darauf löst dort nichts aus, ohne dass man es sähe. Wie von der Tafel gehört ihm nur ein Stück um die Maus, und er bewirkt nichts.
-// Er gilt erst, wenn die Fläche einen Moment stand und die Maus auf ihr ist: Ging sie eben erst auf, meinte er noch das Fenster darunter
-// Kam die Maus zur Fläche oder die Fläche zur Maus? Satz und Helfer kommen ungefragt. Gehen sie dort auf, wo er gerade arbeitet, gehört ihm weiterhin das Fenster darunter, egal in welchem Takt er klickt, bis er
-// die Maus einmal von ihnen weggenommen hat. Wer danach auf sie fährt, sieht sie und meint sie. Die Karte wartet auf ihn und gilt auch dann, wenn sie unter der Maus aufging
-const stehtSeit = new Map(), kamZurMaus = new Set(), daraufWar = new Set(), WEG_PX = 24, NIE_MS = 9999; let grund = null, mausVor = maus;
-function siehNach() {  // bei jeder Bewegung der Maus, auch wenn es gerade keine Knöpfe gibt: Sonst wüsste niemand, wo sie war, als die Fläche aufging
-  const jetzt = performance.now(), alle = deckende(); for (const e of stehtSeit.keys()) if (!alle.some(d => d.e === e)) for (const m of [stehtSeit, kamZurMaus, daraufWar]) m.delete(e);
-  for (const { e, z, r } of alle) {
-    if (!stehtSeit.has(e)) stehtSeit.set(e, jetzt); if (!drin(r, WEG_PX)) kamZurMaus.delete(e); if (!drin(r)) { daraufWar.delete(e); continue; }
-    if (!daraufWar.has(e) && z > EBENE.kartengrund && drin(r, 0, mausVor)) kamZurMaus.add(e); daraufWar.add(e);  // sie liegt jetzt, wo die Maus schon vorher war
+  // Where buttons are right now.
+  const restingSince = new WeakMap(),
+    isVisible = element =>
+      has(element, 'tropfen') ||
+      (getComputedStyle(element).visibility === 'visible' && !element.closest('.weg'));
+  // A drop counts from the first moment where it is going to be, and only while the drops are open:
+  // the mark on the body is no button.
+  const buttonBox = element => {
+    const drop = drops.find(drop => drop.element === element);
+    if (element === dome && domeDrag && domeDrag.hasMoved)
+      return { left: -60, right: -40, top: -60, bottom: -40, width: 20, height: 20 };
+    if (!drop) return element.getBoundingClientRect();
+    const [x, y] = dropTarget(drop),
+      radius = DROP_RADIUS * figureScale + 3;
+    return {
+      left: x - radius,
+      right: x + radius,
+      top: y - radius,
+      bottom: y + radius,
+      width: isOpen ? 2 * radius : 0,
+      height: 2 * radius,
+    };
+  };
+  // What is seen on top at a spot gets the click there, never something that lies below it: in the
+  // order of the layers from the .css files.
+  const LAYERS = {
+    card: 0,
+    cardGround: 1,
+    cross: 2,
+    reflexButton: 3,
+    reflex: 4,
+    drops: 5,
+    helpers: 6,
+    pill: 7,
+    figure: 8,
+    bubble: 9,
+    board: 10,
+    edge: 11,
+  };
+  const layerOf = element =>
+    decisions.contains(element)
+      ? LAYERS.card
+      : element === cross || inputPlate.contains(element) || element === doneButton
+        ? LAYERS.cross
+        : element.closest('.rx')
+          ? LAYERS.reflexButton
+          : element.closest('#schau')
+            ? LAYERS.pill
+            : element === bodyButton
+              ? LAYERS.figure
+              : element === dome
+                ? LAYERS.edge
+                : LAYERS.drops;
+  // What covers, the topmost first: the card, the result of a collection card (while that asks, the
+  // ordinary one of the same size lies below it), the helpers, the sentence.
+  const coveringAreas = () =>
+    [
+      [card, LAYERS.cardGround],
+      ...(has(card, 'sammlung')
+        ? []
+        : [...document.querySelectorAll('.sk-karte.sk-da,.sk-pille.sk-da')].map(element => [
+            element,
+            LAYERS.cardGround,
+          ])),
+      [chipsBox, LAYERS.helpers],
+      [bubble, LAYERS.bubble],
+    ]
+      .filter(([element]) => has(element, 'da') || has(element, 'sk-da'))
+      .map(([element, layer]) => ({ element, layer, box: rectOf(element) }));
+  // Card, sentence and helpers cover what lies below: a click on them triggers nothing there
+  // without it being seen. As with the board, only a piece around the mouse belongs to them, and
+  // the click does nothing. It only counts once the area has stood for a moment and the mouse is on
+  // it: if it only just opened, the window below was still meant.
+  // Did the mouse come to the area or the area to the mouse? Sentence and helpers come unasked. If
+  // they open where the user is working, the window below still gets the clicks, whatever their
+  // rhythm, until the mouse has been taken off them once. Whoever moves onto them after that sees
+  // them and means them. The card waits for the user and also counts if it opened below the mouse.
+  const shownSince = new Map(),
+    cameToPointer = new Set(),
+    wasUnderPointer = new Set(),
+    LEFT_PX = 24,
+    NEVER_MS = 9999;
+  let currentCover = null,
+    lastPointer = pointer;
+  function trackCovers() {
+    // With every movement of the mouse, even if there are no buttons right now: otherwise nobody
+    // would know where it was when the area opened.
+    const now = performance.now(),
+      covers = coveringAreas();
+    for (const element of shownSince.keys())
+      if (!covers.some(cover => cover.element === element))
+        for (const memory of [shownSince, cameToPointer, wasUnderPointer]) memory.delete(element);
+    for (const { element, layer, box } of covers) {
+      if (!shownSince.has(element)) shownSince.set(element, now);
+      if (!isInside(box, LEFT_PX)) cameToPointer.delete(element);
+      if (!isInside(box)) {
+        wasUnderPointer.delete(element);
+        continue;
+      }
+      if (
+        !wasUnderPointer.has(element) &&
+        layer > LAYERS.cardGround &&
+        isInside(box, 0, lastPointer)
+      )
+        cameToPointer.add(element);
+      wasUnderPointer.add(element); // it lies where the mouse already was before
+    }
+    lastPointer = pointer;
+    return covers;
   }
-  mausVor = maus; return alle;
-}
-function deckel(alle, knoepfe) {
-  const jetzt = performance.now(), oben = alle.find(d => drin(d.r)); if (!oben || gezogen || haelt) { grund = null; return null; } if (!grund || grund.e !== oben.e) grund = { e: oben.e, um: jetzt }; const { e, z, r } = oben;
-  // Hindurch geht er nur ins Fenster: Liegt darunter noch etwas von Morph, träfe er unsichtbar, was hinter diesem liegt
-  const durch = kamZurMaus.has(e) && !alle.some(d => d !== oben && drin(d.r)) && !bretter().some(b => drin({ left: b.l, right: b.r, top: b.o, bottom: b.u })) && !knoepfe.some(f => f.z > z && drin({ left: f.k[0], top: f.k[1], right: f.k[2], bottom: f.k[3] }));
-  return { tue: { was: 'nichts' }, z, k: [Math.max(maus.x - UM[0], r.left), Math.max(maus.y - UM[1], r.top), Math.min(maus.x + UM[0], r.right), Math.min(maus.y + UM[1], r.bottom)], in: durch ? NIE_MS : Math.max(0, Math.round(Math.max(grund.um + DRAUF_MS, stehtSeit.get(e) + STEHT_MS) - jetzt)) };
-}
-liestEr = () => { const d = siehNach().find(d => d.e === blase); return !!d && drin(d.r) && !kamZurMaus.has(blase); };
-function flaechen() {
-  const zugedeckt = siehNach(); if (gesperrt()) return []; reflexWeicht(); if (zug && zug.weit && !karte.classList.contains('da')) return [griffFlaeche()]; if (offen) legePlatte(); const jetzt = performance.now(), karteDa = karte.classList.contains('da'), blind = document.body.classList.contains('ohnemaus'), aus = sammelFlaechen(blind).map(f => ({ ...f, z: EBENE.karte }));  // was auf einer Sammelkarte liegt, geht allem anderen vor
-  for (const e of document.querySelectorAll('[data-tue]')) {
-    if (e === koerper && (ruht === 'weg' || inBewegung())) { steht.delete(e); continue; }  // er ist in der Kante, geht eben hinein oder kommt heraus
-    const r = knopfOrt(e), aufKarte = entscheide.contains(e), immer = aufKarte || platte.contains(e) || !!gezogen && e === koerper || !!haelt && e === kuppe;  // zieht er schon, liegt die Kuppe draussen: Das Loslassen ist dann kein Klick mehr
-    if (!r.width || !sichtbar(e) && !(haelt && e === kuppe) || aufKarte && (!karteDa || flug && +getComputedStyle(karte).opacity < .98)) { steht.delete(e); continue; }  // Aurora öffnet sich eben erst zur Karte: Bis man die Knöpfe ganz sieht, gilt kein Klick darauf
-    if (!immer && Math.hypot(Math.max(r.left - maus.x, 0, maus.x - r.right), Math.max(r.top - maus.y, 0, maus.y - r.bottom)) > NAH_PX) continue;
-    let s = steht.get(e); if (!s || Math.hypot(s.x - r.left, s.y - r.top) > 2 || s.tue !== e.dataset.tue) steht.set(e, s = { x: r.left, y: r.top, tue: e.dataset.tue, seit: jetzt });
-    const tue = JSON.parse(e.dataset.tue); if (tue.was === 'tippen' || tue.was === 'tippen_ab') { const q = schreibfeld.getBoundingClientRect(); tue.kasten = [q.left, q.top, q.right, q.bottom]; }
-    aus.push({ tue, z: ebeneVon(e), k: [r.left, r.top, r.right, r.bottom], in: blind ? NIE_MS : Math.max(0, Math.round((REIF[tue.was] ?? REIF_SONST) - (jetzt - s.seit))), rund: !!e.dataset.rund });
-    if (blind) steht.delete(e);  // gemeldet, damit der Fang es wieder versucht, aber unsichtbar: Seine Zeit beginnt erst, wenn man ihn wieder sieht
+  function coverArea(covers, buttons) {
+    const now = performance.now(),
+      topCover = covers.find(cover => isInside(cover.box));
+    if (!topCover || figureDrag || domeDrag) {
+      currentCover = null;
+      return null;
+    }
+    if (!currentCover || currentCover.element !== topCover.element)
+      currentCover = { element: topCover.element, since: now };
+    const { element, layer, box } = topCover;
+    // It only goes through to the window: if something else of the figure lies below, the click
+    // would invisibly hit what is behind.
+    const isPassedThrough =
+      cameToPointer.has(element) &&
+      !covers.some(cover => cover !== topCover && isInside(cover.box)) &&
+      !listBoards().some(board =>
+        isInside({ left: board.left, right: board.right, top: board.top, bottom: board.bottom }),
+      ) &&
+      !buttons.some(
+        area =>
+          area.layer > layer &&
+          isInside({ left: area.k[0], top: area.k[1], right: area.k[2], bottom: area.k[3] }),
+      );
+    return {
+      tue: { was: 'nichts' },
+      layer,
+      k: [
+        Math.max(pointer.x - AROUND[0], box.left),
+        Math.max(pointer.y - AROUND[1], box.top),
+        Math.min(pointer.x + AROUND[0], box.right),
+        Math.min(pointer.y + AROUND[1], box.bottom),
+      ],
+      in: isPassedThrough
+        ? NEVER_MS
+        : Math.max(
+            0,
+            Math.round(
+              Math.max(currentCover.since + HOVER_MS, shownSince.get(element) + STILL_MS) - now,
+            ),
+          ),
+    };
   }
-  const dazu = (f, z) => { if (f) aus.push({ ...f, z }); }; dazu(griffFlaeche(), EBENE.tafel); dazu(reflexGriff(), EBENE.reflex); const d = deckel(zugedeckt, aus); if (d) aus.push(d); aus.sort((a, b) => a.z - b.z);
-  let summe = 0; return aus.filter(f => (summe += (f.k[2] - f.k[0]) * (f.k[3] - f.k[1])) <= ALLE).map(({ z, ...f }) => f);  // zusammen zu gross: Dann fehlt das Unterste, statt dass keiner mehr gilt
-}
-function melden() {  // bei jeder Bewegung und solange etwas da ist immer wieder: Bleibt die Meldung aus, gilt keiner der Knöpfe mehr
-  clearTimeout(neuUhr); const f = flaechen(), karteDa = karte.classList.contains('da'); if (f.length || gemeldet) console.log('FLAECHEN:' + JSON.stringify({ f, dpr: devicePixelRatio, immer: karteDa }));
-  gemeldet = f.length > 0; if (gemeldet || karteDa || platte.classList.contains('da')) neuUhr = setTimeout(melden, NEU_MS);  // eine Karte wartet vielleicht, ohne dass sich die Maus je bewegt
-}
-// Gleitet die Karte, stehen ihre Knöpfe nicht mehr, wo sie gemeldet sind: gleich neu, sonst gälte dort, wo eben noch "Ja" stand, weiterhin ein Ja
-{ const bisher = stelle; let bei = null; stelle = (k, p) => { bisher(k, p); if (k !== karte || !hat(karte, 'da') || bei && Math.hypot(p.x - bei[0], p.y - bei[1]) <= 2) return; bei = [p.x, p.y]; melden(); }; }
-function drauf() {
-  let anders = false; const oben = deckende().find(d => drin(d.r)); for (const e of document.querySelectorAll('[data-tue]')) {
-    const r = knopfOrt(e), nah = r.width && !gesperrt() && drin(r) && (!oben || ebeneVon(e) < oben.z), an = !!nah && (!e.dataset.rund || Math.hypot(maus.x - (r.left + r.right) / 2, maus.y - (r.top + r.bottom) / 2) <= r.width / 2) && sichtbar(e); if (an !== e.classList.contains('drauf')) { e.classList.toggle('drauf', an); anders = true; }
+  isUserReading = () => {
+    const cover = trackCovers().find(cover => cover.element === bubble);
+    return !!cover && isInside(cover.box) && !cameToPointer.has(bubble);
+  };
+  function clickAreas() {
+    const covers = trackCovers();
+    if (isBlocked()) return [];
+    moveReflexAside();
+    if (boardDrag && boardDrag.hasMoved && !card.classList.contains('da')) return [gripArea()];
+    if (isOpen) placePlate();
+    const now = performance.now(),
+      isCardShown = card.classList.contains('da'),
+      isBlind = document.body.classList.contains('ohnemaus'),
+      // what lies on a collection card comes before everything else
+      areas = collectionAreas(isBlind).map(area => ({ ...area, layer: LAYERS.card }));
+    for (const element of document.querySelectorAll('[data-tue]')) {
+      // It is in the edge, going in or coming out.
+      if (element === bodyButton && (restMode === 'weg' || isInTransit())) {
+        restingSince.delete(element);
+        continue;
+      }
+      const box = buttonBox(element),
+        isOnCard = decisions.contains(element),
+        isAlways =
+          isOnCard ||
+          inputPlate.contains(element) ||
+          (!!figureDrag && element === bodyButton) ||
+          // while it is being pulled, the dome lies outside: then releasing is no longer a click
+          (!!domeDrag && element === dome);
+      // Aurora is only just opening into the card: until the buttons are fully seen, no click on
+      // them counts.
+      if (
+        !box.width ||
+        (!isVisible(element) && !(domeDrag && element === dome)) ||
+        (isOnCard && (!isCardShown || (flight && +getComputedStyle(card).opacity < 0.98)))
+      ) {
+        restingSince.delete(element);
+        continue;
+      }
+      if (
+        !isAlways &&
+        Math.hypot(
+          Math.max(box.left - pointer.x, 0, pointer.x - box.right),
+          Math.max(box.top - pointer.y, 0, pointer.y - box.bottom),
+        ) > NEAR_PX
+      )
+        continue;
+      let rest = restingSince.get(element);
+      if (
+        !rest ||
+        Math.hypot(rest.x - box.left, rest.y - box.top) > 2 ||
+        rest.tue !== element.dataset.tue
+      )
+        restingSince.set(
+          element,
+          (rest = { x: box.left, y: box.top, tue: element.dataset.tue, since: now }),
+        );
+      const action = JSON.parse(element.dataset.tue);
+      if (action.was === 'tippen' || action.was === 'tippen_ab') {
+        const field = inputField.getBoundingClientRect();
+        action.kasten = [field.left, field.top, field.right, field.bottom];
+      }
+      areas.push({
+        tue: action,
+        layer: layerOf(element),
+        k: [box.left, box.top, box.right, box.bottom],
+        in: isBlind
+          ? NEVER_MS
+          : Math.max(
+              0,
+              Math.round((SETTLED_MS[action.was] ?? SETTLED_DEFAULT_MS) - (now - rest.since)),
+            ),
+        rund: !!element.dataset.rund,
+      });
+      // reported so that the hook tries it again, but invisible: its time only starts when it is
+      // seen again
+      if (isBlind) restingSince.delete(element);
+    }
+    const add = (area, layer) => {
+      if (area) areas.push({ ...area, layer });
+    };
+    add(gripArea(), LAYERS.board);
+    add(reflexGrip(), LAYERS.reflex);
+    const cover = coverArea(covers, areas);
+    if (cover) areas.push(cover);
+    areas.sort((first, second) => first.layer - second.layer);
+    let total = 0;
+    return (
+      areas
+        .filter(
+          area => (total += (area.k[2] - area.k[0]) * (area.k[3] - area.k[1])) <= MAX_TOTAL_AREA,
+        )
+        // too large together: then the lowest is missing instead of none counting any more
+        .map(({ layer, ...area }) => area)
+    );
   }
-  if (anders) sageSatz(); sageKreuz();
-}
-function blick() {
-  if (gesperrt()) { if (!(zieht && zugGeht())) lassTafel(true, true); zu(); gemeint = unterMaus = null; kreuz.classList.remove('da'); kreuzwort.classList.remove('da'); griffe.classList.remove('da'); return melden(); }
-  reflexMaus(); zupfe(); if (gezogen) zieheMit(); if (zug) { zielVomZug(); if (zug && zug.weit && !karte.classList.contains('da')) { if (kreuz.classList.contains('da')) kreuzSuchen(); return melden(); } }  // solange er zieht, zählt nur das: Nach jedem Knopf zu sehen kostete die Hälfte jedes Bildes
-  const [x, y] = mitte(), weg = Math.hypot(maus.x - x, maus.y - y) / mass, an = !griff && !gezogen && ruht !== 'weg' && !inBewegung() && performance.now() > sperreBis && (offen || nahe ? weg < RAUS + HALB + 22 : weg < (ruht ? 36 : HOF) && !aufDerStelle(maus.x, maus.y, 0) && !((hat(figur, 'daheim') || unterwegs()) && maus.y >= unten()) && !seineMaus());  // wer unter ihr zu einem Symbol in der Taskleiste will, meint nicht sie
-  if (an) { clearTimeout(wegUhr); wegUhr = 0; if (!offen && !nahe && !hinUhr && !platte.classList.contains('da')) hinUhr = setTimeout(auf, HIN_MS); }
-  else { clearTimeout(hinUhr); hinUhr = 0; if ((offen || nahe) && !wegUhr) wegUhr = setTimeout(zu, WEG_MS); }
-  tafelSuchen(); kreuzSuchen(); drauf(); melden();
-}
+  function report() {
+    // With every movement, and again and again as long as something is there: if the report fails
+    // to arrive, none of the buttons counts any more.
+    clearTimeout(reportTimer);
+    const areas = clickAreas(),
+      isCardShown = card.classList.contains('da');
+    if (areas.length || hasReported)
+      console.log(
+        'FLAECHEN:' + JSON.stringify({ f: areas, dpr: devicePixelRatio, immer: isCardShown }),
+      );
+    hasReported = areas.length > 0;
+    // a card may be waiting without the mouse ever moving
+    if (hasReported || isCardShown || inputPlate.classList.contains('da'))
+      reportTimer = setTimeout(report, REPORT_MS);
+  }
+  // While the card glides, its buttons are no longer where they were reported: report at once,
+  // otherwise a yes would still count where "yes" just was.
+  {
+    const base = placeText;
+    let reportedAt = null;
+    placeText = (element, placement) => {
+      base(element, placement);
+      if (
+        element !== card ||
+        !has(card, 'da') ||
+        (reportedAt && Math.hypot(placement.x - reportedAt[0], placement.y - reportedAt[1]) <= 2)
+      )
+        return;
+      reportedAt = [placement.x, placement.y];
+      report();
+    };
+  }
+  function updateHover() {
+    let hasChanged = false;
+    const topCover = coveringAreas().find(cover => isInside(cover.box));
+    for (const element of document.querySelectorAll('[data-tue]')) {
+      const box = buttonBox(element),
+        isNearby =
+          box.width &&
+          !isBlocked() &&
+          isInside(box) &&
+          (!topCover || layerOf(element) < topCover.layer),
+        isOver =
+          !!isNearby &&
+          (!element.dataset.rund ||
+            Math.hypot(
+              pointer.x - (box.left + box.right) / 2,
+              pointer.y - (box.top + box.bottom) / 2,
+            ) <=
+              box.width / 2) &&
+          isVisible(element);
+      if (isOver !== element.classList.contains('drauf')) {
+        element.classList.toggle('drauf', isOver);
+        hasChanged = true;
+      }
+    }
+    if (hasChanged) showCaption();
+    showCrossLabel();
+  }
+  function onPointer() {
+    if (isBlocked()) {
+      if (!(movingFrom && isMovingBoard())) dropBoard(true, true);
+      close();
+      crossTarget = hoveredBoard = null;
+      cross.classList.remove('da');
+      crossLabel.classList.remove('da');
+      handles.classList.remove('da');
+      return report();
+    }
+    onReflexPointer();
+    tugDome();
+    if (figureDrag) dragFigure();
+    // While it is being dragged, only that counts: looking at every button would cost half of every
+    // image.
+    if (boardDrag) {
+      updateDragTarget();
+      if (boardDrag && boardDrag.hasMoved && !card.classList.contains('da')) {
+        if (cross.classList.contains('da')) findCross();
+        return report();
+      }
+    }
+    const [x, y] = center(),
+      distance = Math.hypot(pointer.x - x, pointer.y - y) / figureScale,
+      isNearFigure =
+        !penGrip &&
+        !figureDrag &&
+        restMode !== 'weg' &&
+        !isInTransit() &&
+        performance.now() > blockedUntil &&
+        (isOpen || isNear
+          ? distance < DROP_DISTANCE + DROP_RADIUS + 22
+          : distance < (restMode ? 36 : HOVER_RADIUS) &&
+            !isOnPointedSpot(pointer.x, pointer.y, 0) &&
+            !((has(figure, 'daheim') || isTravelling()) && pointer.y >= floorY()) &&
+            !isOwnPointer()); // whoever wants an icon in the taskbar below her does not mean her
+    if (isNearFigure) {
+      clearTimeout(closeTimer);
+      closeTimer = 0;
+      if (!isOpen && !isNear && !openTimer && !inputPlate.classList.contains('da'))
+        openTimer = setTimeout(open, OPEN_MS);
+    } else {
+      clearTimeout(openTimer);
+      openTimer = 0;
+      if ((isOpen || isNear) && !closeTimer) closeTimer = setTimeout(close, CLOSE_MS);
+    }
+    findBoard();
+    findCross();
+    updateHover();
+    report();
+  }
 
-// -- Wie gross er ist und wie gross die Schrift auf Karte, Satz, Zettel und Hinweisen (die auf der Tafel gehört zur Zeichnung und bleibt) --------------
-// Beim Zeichnen und an der Tafel ist er immer gleich klein. Gemalt wird er in der Grösse, in der man ihn sieht: Gross gezogen wäre er unscharf
-function stelleGroesse(vorher) {  // vorher: wie gross er eben noch zu sehen war; von dort gleitet er in die neue
-  const k = figur.classList.contains('klein'), g = k ? 1 : mass; figur.style.setProperty('--g', g); koerper.style.width = koerper.style.height = Math.min(2 * KOERPER * mass, GROESSTER) + 'px'; koerper.style.top = tiefer() + 'px';
-  for (const [e, klein2] of [[blob, .6], ...typeof morph === 'object' && morph.isConnected ? [[morph, KLEIN]] : []]) {
-    if ((e.mass || 1) !== g) { e.mass = g; e.size = 120 * g; e.style.translate = g === 1 ? '' : `${-60 * (g - 1)}px ${-60 * (g - 1)}px`; if (e.geht) e.male(); }
-    const soll = k ? klein2 : 1; if (!ruhig && vorher && Math.abs(vorher / g - soll) > .01) e.animate([{ scale: vorher / g }, { scale: soll }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  // How large the figure is and how large the writing on card, sentence, notes and hints (that on
+  // the board belongs to the drawing and stays). While drawing and at the board it is always
+  // equally small. It is painted at the size in which it is seen: scaled up it would be blurred.
+  function applySize(scaleBefore) {
+    // scaleBefore: how large it was to be seen a moment ago; from there it glides to the new size.
+    const isSmall = figure.classList.contains('klein'),
+      scale = isSmall ? 1 : figureScale;
+    figure.style.setProperty('--g', scale);
+    bodyButton.style.width = bodyButton.style.height =
+      Math.min(2 * BODY_RADIUS * figureScale, MAX_BODY) + 'px';
+    bodyButton.style.top = dropOffset() + 'px';
+    for (const [element, smallScale] of [
+      [blob, 0.6],
+      ...(typeof figureBody === 'object' && figureBody.isConnected
+        ? [[figureBody, SMALL_SCALE]]
+        : []),
+    ]) {
+      if ((element.drawnScale || 1) !== scale) {
+        element.drawnScale = scale;
+        element.size = 120 * scale;
+        element.style.translate =
+          scale === 1 ? '' : `${-60 * (scale - 1)}px ${-60 * (scale - 1)}px`;
+        if (element.works) element.draw();
+      }
+      const goal = isSmall ? smallScale : 1;
+      if (!reducedMotion && scaleBefore && Math.abs(scaleBefore / scale - goal) > 0.01)
+        element.animate([{ scale: scaleBefore / scale }, { scale: goal }], {
+          duration: 320,
+          easing: 'cubic-bezier(.2,.8,.2,1)',
+        });
+    }
+    // it is drawing already: its tip depends on its size, so it is set anew
+    if (penGrip && (!flight || flight.isPointing)) activeBody.pointTo(...TIP_OFFSET);
   }
-  if (griff && (!flug || flug.spitz)) leib.zeige(...SPITZE);  // er zeichnet schon: Seine Spitze rechnet ab seiner Grösse, sie gilt also neu
-}
-const zuSehen = () => figur.classList.contains('klein') ? KLEIN : mass;
-const kleinBisher = klein; klein = () => { const war = zuSehen(); kleinBisher(); if (war === zuSehen()) return; if (mass !== 1) stelleGroesse(war); belege(); };
-stelleGroesse();
+  const visibleScale = () => (figure.classList.contains('klein') ? SMALL_SCALE : figureScale);
+  const baseUpdateSmall = updateSmall;
+  updateSmall = () => {
+    const before = visibleScale();
+    baseUpdateSmall();
+    if (before === visibleScale()) return;
+    if (figureScale !== 1) applySize(before);
+    updateDrops();
+  };
+  applySize();
 
-// -- Nachrichten ----------------------------------------------------------------------------------------------------------------------
-const alt = { ...tu }, danach = (name, f) => { const vor = tu[name]; tu[name] = d => { vor(d); f(d); }; };
-danach('maus', blick); for (const n of ['stand', 'persistent', 'arbeit', 'unterricht', 'zuschauen']) danach(n, belege);
-for (const n of ['schlaf', 'umkreisen', 'foto', 'umzug']) danach(n, () => { stelleTropfen(); kantenMaus(); blick(); });
-danach('schirm', () => { mitgekommen(); zu(); platte.dataset.neu = '1'; legePlatte(); blick(); });
-danach('karte_weg', () => { belege(); melden(); });
-// Hat er das Mikrofon hier ausgeschaltet, schläft er nicht: Er liegt nicht flach da, nur sein Licht ist aus
-let letzter = null; const zeigeZustand = d => { letzter = d; alt.zustand(hoert.stumm && d.zustand === 'stopped' ? { ...d, zustand: 'idle' } : d); belege(); }; tu.zustand = zeigeZustand; { const wo = tu.wo; tu.wo = d => { wo?.(d); zusatz = !!d.an; belege(); }; }
-if (typeof faerbe === 'function') { const bisher = faerbe; faerbe = () => { bisher(); if (taub() && zustand === 'idle') { morph.farbe = 'grau'; morph.wach(); } }; }  // Licht heisst: Er hört
-tu.karte = d => {
-  const k = d.knoepfe || {}, kurz = d.kurz || {}; zu(); entscheide.replaceChildren(...['ja', 'nein', 'nichtmehr'].filter(w => k[w]).map(w => {
-    const e = neu('knopf ' + w, null), t = document.createElement('span'); t.textContent = k[w]; e.append(t); if (kurz[w]) { const s = document.createElement('small'); s.textContent = kurz[w]; e.append(s); } setzeTue(e, { was: w, karte: d.karte }); return e;
-  }));
-  betont(kurzHinweis, d.hinweis_kurz, d.tasten); karte.classList.toggle('kurz', !!d.hinweis_kurz); alt.karte(d); belege(); if (platte.classList.contains('da')) { platte.dataset.neu = '1'; legePlatte(); } melden();
-};
-tu.chips = d => {  // weggeklickt bleibt die Liste weg, bis ein anderer Helfer dabei ist oder einer etwas braucht
-  const l = Array.isArray(d.chips) ? d.chips.filter(Boolean) : [], wer = l.map(c => c.name).join('|'); if (chipsZu && (wer !== chipsZu || l.some(c => ['wartet', 'fehler'].includes(c.zustand)))) chipsZu = '';
-  alt.chips(d); chipsBox.dataset.wer = wer; if (chipsZu) chipsBox.classList.remove('da');
-};
-tu.aufnahme = d => { alt.aufnahme(d); if (d.an) { fertigKnopf.textContent = namen.fertig || ''; $('aufnahme').append(fertigKnopf); } melden(); };
-tu.lauscht = d => {  // hört er zu? Und die Wörter an den Knöpfen
-  const war = !!hoert.stumm; hoert = d; namen = d.worte || {}; fertigKnopf.textContent = namen.fertig || ''; if (war !== !!d.stumm && letzter) zeigeZustand({ zustand: letzter.zustand }); if (typeof faerbe === 'function') faerbe(); belege();
-};
-tu.bedienung = d => {  // [buehne] figur und schrift: gilt sofort, auch für das, was schon dasteht
-  const war = zuSehen(); if (Number.isFinite(d.figur)) mass = klemme(d.figur, .8, 1.5); if (Number.isFinite(d.schrift)) { const s = klemme(d.schrift, 1, 1.3), w = document.documentElement; w.style.setProperty('--s', s); w.classList.toggle('grosseschrift', s !== 1); } immerKlein = !!d.klein; const wohnt = stamm; stamm = !!d.stamm;
-  zu(); stelleGroesse(war); platte.dataset.neu = '1'; legePlatte(); belege(); if (!griff) { if (flug && !fort()) flug.passe(); else fliege(ziel.x, ziel.y); } legeAlle(); zettelPlatz(); melden(); regung(); if (stamm !== wohnt && zustand === 'idle') heim(true);
-};
-tu.platz = d => {  // wohin er ihn beim letzten Mal zog, als Anteil des Bildschirms: Das gibt es auf jedem, auch wenn einer fehlt oder kleiner ist
-  const w = Array.isArray(d.wo) && d.wo.length === 2 && d.wo.every(v => Number.isFinite(v) && v >= 0 && v <= 1) ? d.wo : null, anders = w && !(seinPlatz && w.every((v, i) => Math.abs(v - seinPlatz[i]) < .001)); const weg = !w && !!seinPlatz && stamm; seinPlatz = w; platzAuf = w && Array.isArray(d.auf) ? d.auf : null; if ((anders || weg) && zustand === 'idle' && !gezogen) heim(true);  // was er eben selbst hierhin zog, bleibt liegen
-};
-const alsKasten = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
-tu.tippen = () => {  // gesagt statt geklickt: Das Feld geht auf, wo es auch nach dem Klick aufginge
-  legePlatte(); console.log('EINTIPPEN:' + JSON.stringify({ f: [{ tue: { was: 'tippen', kasten: alsKasten(schreibfeld) }, k: alsKasten(platteAb) }], dpr: devicePixelRatio }));
-};
-tu.eingabe = d => { platte.classList.toggle('da', !!d.an); if (d.an) zu(); nachholen(); melden(); };
-tu.finger = d => {
-  const was = d.tue && d.tue.was; if (d.bei) roh = d.bei; document.body.classList.toggle('ohnemaus', d.wie === 'blind' || d.wie !== 'sieht' && document.body.classList.contains('ohnemaus'));  // über einem Fenster mit mehr Rechten sieht der Fang nichts: dann keine Knöpfe
-  for (const e of document.querySelectorAll('.unten[data-tue]')) e.classList.remove('unten');
-  if (d.wie === 'unten') { for (const e of document.querySelectorAll('[data-tue]')) if (wasTut(e) === was && (e !== kreuz || kreuz.classList.contains('da'))) e.classList.add('unten'); if (was === 'zieh') fassAn(); if (was === 'reflexzug') reflexFinger(true); if (was === 'hervor' && kuppeDa) { haelt = { x: maus.x, y: maus.y, weit: false }; if (steckt) steckt.pack(maus.x, maus.y); } if (was === 'figur') { const [x, y] = anker(); gezogen = { mx: maus.x, my: maus.y, x, y, weit: false }; } return; }
-  if (d.wie === 'blind' || d.wie === 'sieht') return melden();
-  if (haelt && (d.wie === 'los' || d.wie === 'klick')) { haelt = null; if (steckt) steckt.los(); kantenMaus(); }
-  if (gezogen && (d.wie === 'los' || d.wie === 'klick')) lassFigur();
-  if (d.wie === 'los' || d.wie === 'klick') reflexFinger(false);
-  if (zug && (d.wie === 'los' || d.wie === 'klick')) { const z = zug; if (!(zugGeht() && kommtNoch(z, 'tafel', () => { if (zug === z) lassTafel(); }))) lassTafel(); } if (d.wie !== 'klick') return;
-  sammelKlick(d.tue || {});
-  if (was === 'tafel') nimm(d.tue.nrn || []);  // sofort, auch wenn das Hauptprogramm gerade nicht antwortet: Sonst fingen Tafel und Kreuz weiter Klicks ab
-  if (was === 'pille') pilleWeg();
-  if (was === 'figur_weg') { spaeter = null; sperreBis = performance.now() + 1500; zu(); }  // wohin, sagt gleich das Hauptprogramm. Bis dahin öffnet sich unter der stehenden Maus nichts wieder
-  if (was === 'chips') { chipsZu = chipsBox.dataset.wer || ''; chipsBox.classList.remove('da'); legeAlle(); }
-  if (!['figur', 'halt', 'mikro', 'zieh', 'reflexzug', 'nichts'].includes(was)) { gemeint = null; kreuz.classList.remove('da'); sageKreuz(); }
-  tafelSuchen(); melden();
-};
-vorrang = () => !haelt && (gesperrt() || !!gezogen || seineMaus() || verdeckt() || bretter().some(b => drin({ left: b.l, right: b.r, top: b.o, bottom: b.u }))); kanteNeu = () => { belege(); melden(); };
-anDerMaus = () => !!gezogen && !!gezogen.weit; passeGroesse = stelleGroesse;
-haeltIhn = () => !!gezogen || nahe || hat(platte, 'da');
-folgeFigur(); belege(); sammelMelden = melden;
+  // Messages.
+  const base = { ...handlers },
+    after = (name, handler) => {
+      const base = handlers[name];
+      handlers[name] = message => {
+        base(message);
+        handler(message);
+      };
+    };
+  after('maus', onPointer);
+  for (const name of ['stand', 'persistent', 'arbeit', 'unterricht', 'zuschauen'])
+    after(name, updateDrops);
+  for (const name of ['schlaf', 'umkreisen', 'foto', 'umzug'])
+    after(name, () => {
+      placeDrops();
+      checkEdgePointer();
+      onPointer();
+    });
+  after('schirm', () => {
+    onArrived();
+    close();
+    inputPlate.dataset.neu = '1';
+    placePlate();
+    onPointer();
+  });
+  after('karte_weg', () => {
+    updateDrops();
+    report();
+  });
+  // If the user switched the microphone off here, the figure is not asleep: it does not lie flat,
+  // only its light is off.
+  let lastStateMessage = null;
+  const showState = message => {
+    lastStateMessage = message;
+    base.zustand(
+      listening.stumm && message.zustand === 'stopped' ? { ...message, zustand: 'idle' } : message,
+    );
+    updateDrops();
+  };
+  handlers.zustand = showState;
+  {
+    const base = handlers.wo;
+    handlers.wo = message => {
+      base?.(message);
+      isAddonRunning = !!message.an;
+      updateDrops();
+    };
+  }
+  // Light means: it is listening.
+  if (typeof updateTint === 'function') {
+    const base = updateTint;
+    updateTint = () => {
+      base();
+      if (isDeaf() && figureState === 'idle') {
+        figureBody.tint = 'grau';
+        figureBody.wake();
+      }
+    };
+  }
+  handlers.karte = message => {
+    const buttonTexts = message.knoepfe || {},
+      shortcuts = message.kurz || {};
+    close();
+    decisions.replaceChildren(
+      ...['ja', 'nein', 'nichtmehr']
+        .filter(kind => buttonTexts[kind])
+        .map(kind => {
+          const button = create('knopf ' + kind, null),
+            label = document.createElement('span');
+          label.textContent = buttonTexts[kind];
+          button.append(label);
+          if (shortcuts[kind]) {
+            const shortcut = document.createElement('small');
+            shortcut.textContent = shortcuts[kind];
+            button.append(shortcut);
+          }
+          setAction(button, { was: kind, karte: message.karte });
+          return button;
+        }),
+    );
+    emphasize(shortHint, message.hinweis_kurz, message.tasten);
+    card.classList.toggle('kurz', !!message.hinweis_kurz);
+    base.karte(message);
+    updateDrops();
+    if (inputPlate.classList.contains('da')) {
+      inputPlate.dataset.neu = '1';
+      placePlate();
+    }
+    report();
+  };
+  handlers.chips = message => {
+    // Clicked away, the list stays away until another helper joins or one needs something.
+    const list = Array.isArray(message.chips) ? message.chips.filter(Boolean) : [],
+      names = list.map(helper => helper.name).join('|');
+    if (
+      closedChips &&
+      (names !== closedChips || list.some(helper => ['wartet', 'fehler'].includes(helper.zustand)))
+    )
+      closedChips = '';
+    base.chips(message);
+    chipsBox.dataset.wer = names;
+    if (closedChips) chipsBox.classList.remove('da');
+  };
+  handlers.aufnahme = message => {
+    base.aufnahme(message);
+    if (message.an) {
+      doneButton.textContent = labels.fertig || '';
+      $('aufnahme').append(doneButton);
+    }
+    report();
+  };
+  handlers.lauscht = message => {
+    // Is it listening? And the words on the buttons.
+    const wasMuted = !!listening.stumm;
+    listening = message;
+    labels = message.worte || {};
+    doneButton.textContent = labels.fertig || '';
+    if (wasMuted !== !!message.stumm && lastStateMessage)
+      showState({ zustand: lastStateMessage.zustand });
+    if (typeof updateTint === 'function') updateTint();
+    updateDrops();
+  };
+  handlers.bedienung = message => {
+    // [buehne] figur and schrift: counts at once, also for what is there already.
+    const before = visibleScale();
+    if (Number.isFinite(message.figur)) figureScale = clamp(message.figur, 0.8, 1.5);
+    if (Number.isFinite(message.schrift)) {
+      const fontScale = clamp(message.schrift, 1, 1.3),
+        root = document.documentElement;
+      root.style.setProperty('--s', fontScale);
+      root.classList.toggle('grosseschrift', fontScale !== 1);
+    }
+    alwaysSmall = !!message.klein;
+    const hadHomeSpot = hasHomeSpot;
+    hasHomeSpot = !!message.stamm;
+    close();
+    applySize(before);
+    if (typeof remeasure === 'function') remeasure();
+    inputPlate.dataset.neu = '1';
+    placePlate();
+    updateDrops();
+    if (!penGrip) {
+      if (flight && !isAway()) flight.refit();
+      else flyTo(figureGoal.x, figureGoal.y);
+    }
+    placeAll();
+    placeNotes();
+    report();
+    updateRest();
+    if (hasHomeSpot !== hadHomeSpot && figureState === 'idle') goHome(true);
+  };
+  handlers.platz = message => {
+    // Where the user dragged it last time, as a share of the screen: that exists on every one, even
+    // if one is missing or smaller.
+    const spot =
+        Array.isArray(message.wo) &&
+        message.wo.length === 2 &&
+        message.wo.every(value => Number.isFinite(value) && value >= 0 && value <= 1)
+          ? message.wo
+          : null,
+      isDifferent =
+        spot &&
+        !(ownSpot && spot.every((value, index) => Math.abs(value - ownSpot[index]) < 0.001));
+    const isCleared = !spot && !!ownSpot && hasHomeSpot;
+    ownSpot = spot;
+    ownSpotScreen = spot && Array.isArray(message.auf) ? message.auf : null;
+    // what the user just dragged here stays
+    if ((isDifferent || isCleared) && figureState === 'idle' && !figureDrag) goHome(true);
+  };
+  const toBox = element => {
+    const box = element.getBoundingClientRect();
+    return [box.left, box.top, box.right, box.bottom];
+  };
+  handlers.tippen = () => {
+    // Said instead of clicked: the field opens where it would open after the click.
+    placePlate();
+    console.log(
+      'EINTIPPEN:' +
+        JSON.stringify({
+          f: [{ tue: { was: 'tippen', kasten: toBox(inputField) }, k: toBox(sendButton) }],
+          dpr: devicePixelRatio,
+        }),
+    );
+  };
+  handlers.eingabe = message => {
+    inputPlate.classList.toggle('da', !!message.an);
+    if (message.an) close();
+    catchUp();
+    report();
+  };
+  handlers.finger = message => {
+    const action = message.tue && message.tue.was;
+    if (message.bei) rawPointer = message.bei;
+    // Above a window with higher rights the hook sees nothing: then no buttons.
+    document.body.classList.toggle(
+      'ohnemaus',
+      message.wie === 'blind' ||
+        (message.wie !== 'sieht' && document.body.classList.contains('ohnemaus')),
+    );
+    for (const element of document.querySelectorAll('.unten[data-tue]'))
+      element.classList.remove('unten');
+    if (message.wie === 'unten') {
+      for (const element of document.querySelectorAll('[data-tue]'))
+        if (actionOf(element) === action && (element !== cross || cross.classList.contains('da')))
+          element.classList.add('unten');
+      if (action === 'zieh') grabBoard();
+      if (action === 'reflexzug') onReflexFinger(true);
+      if (action === 'hervor' && isDomeOut) {
+        domeDrag = { x: pointer.x, y: pointer.y, hasMoved: false };
+        if (hideout) hideout.grab(pointer.x, pointer.y);
+      }
+      if (action === 'figur') {
+        const [x, y] = anchor();
+        figureDrag = { pointerX: pointer.x, pointerY: pointer.y, x, y, hasMoved: false };
+      }
+      return;
+    }
+    if (message.wie === 'blind' || message.wie === 'sieht') return report();
+    if (domeDrag && (message.wie === 'los' || message.wie === 'klick')) {
+      domeDrag = null;
+      if (hideout) hideout.release();
+      checkEdgePointer();
+    }
+    if (figureDrag && (message.wie === 'los' || message.wie === 'klick')) dropFigure();
+    if (message.wie === 'los' || message.wie === 'klick') onReflexFinger(false);
+    if (boardDrag && (message.wie === 'los' || message.wie === 'klick')) {
+      const drag = boardDrag;
+      if (
+        !(
+          isMovingBoard() &&
+          isStillArriving(drag, 'tafel', () => {
+            if (boardDrag === drag) dropBoard();
+          })
+        )
+      )
+        dropBoard();
+    }
+    if (message.wie !== 'klick') return;
+    collectionClick(message.tue || {});
+    // at once, even if the main program does not answer right now: otherwise board and cross would
+    // go on catching clicks
+    if (action === 'tafel') removeByNumber(message.tue.nrn || []);
+    if (action === 'pille') hidePill();
+    // Where to is said by the main program in a moment. Until then nothing opens again below the
+    // resting mouse.
+    if (action === 'figur_weg') {
+      pendingMove = null;
+      blockedUntil = performance.now() + 1500;
+      close();
+    }
+    if (action === 'chips') {
+      closedChips = chipsBox.dataset.wer || '';
+      chipsBox.classList.remove('da');
+      placeAll();
+    }
+    if (!['figur', 'halt', 'mikro', 'zieh', 'reflexzug', 'nichts'].includes(action)) {
+      crossTarget = null;
+      cross.classList.remove('da');
+      showCrossLabel();
+    }
+    findBoard();
+    report();
+  };
+  isPointerTaken = () =>
+    !domeDrag &&
+    (isBlocked() ||
+      !!figureDrag ||
+      isOwnPointer() ||
+      isCovered() ||
+      listBoards().some(board =>
+        isInside({ left: board.left, right: board.right, top: board.top, bottom: board.bottom }),
+      ));
+  onEdgeChange = () => {
+    updateDrops();
+    report();
+  };
+  isDragged = () => !!figureDrag && !!figureDrag.hasMoved;
+  refitSize = applySize;
+  isInUse = () => !!figureDrag || isNear || has(inputPlate, 'da');
+  followFigure();
+  updateDrops();
+  reportCollectionAreas = report;
 }

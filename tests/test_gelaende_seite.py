@@ -36,10 +36,10 @@ def auf(browser):  # noqa: F811
 
 def stell(t, b, h):
     """Die Tafel so gross, als wäre sie so entstanden."""
-    with t.w._tafel_sperre:
+    with t.w._board_lock:
         q = t.tafel()
         q["zuerst"] = b * h
-        t.w._setze_tafel(q, [q["x"], q["y"], q["x"] + b, q["y"] + h])
+        t.w._put_board(q, [q["x"], q["y"], q["x"] + b, q["y"] + h])
     t.fertig()
     t.warte(700)
 
@@ -76,7 +76,7 @@ def test_zwei_flaechen_haben_zwei_namen_die_man_lesen_kann(auf, form, namen, ohn
 def test_von_nahem_sieht_man_die_stelle_im_gelaende(auf, form, wer):
     t = auf(SATZ, form)
     ganz = t.pg.evaluate(BILD)
-    assert t.w.modell_aendern("zoom", wer)
+    assert t.w.change_model("zoom", wer)
     t.warte(1500)
     nah = t.pg.evaluate(BILD)
     flaeche = [p for p in nah if p[2] > 150]
@@ -86,7 +86,7 @@ def test_von_nahem_sieht_man_die_stelle_im_gelaende(auf, form, wer):
     s = t.sieh()
     assert s["raus"] == [] and s["ueber"] == [] and wer in t.pg.evaluate("[...document.querySelectorAll('#tafel > g:not(.weg) text')].filter(e => { for (let q = e; q; q = q.parentElement) if (getComputedStyle(q).opacity < .3) return false; return true; }).map(e => e.textContent)")
     assert not {"Preis", "Werbung"} & set(t.pg.evaluate("[...document.querySelectorAll('#tafel > g:not(.weg) .f-neben')].filter(e => getComputedStyle(e).opacity > .3).map(e => e.textContent)"))  # die Namen der Achsen stünden lose am Rand
-    assert t.w.modell_aendern("zoom", "")
+    assert t.w.change_model("zoom", "")
     t.warte(1500)
     assert sum(abs(a[k] - b[k]) for a, b in zip(t.pg.evaluate(BILD), ganz) for k in range(3)) / 3600 < 3
 
@@ -94,7 +94,7 @@ def test_von_nahem_sieht_man_die_stelle_im_gelaende(auf, form, wer):
 def test_gedreht_bleiben_die_faehnchen_ueber_ihren_stellen(auf):
     t = auf(SATZ, LERNEN)
     vorher = t.pg.evaluate("[...document.querySelectorAll('#tafel > g:not(.weg) .fahne')].map(e => e.getAttribute('d'))")
-    assert t.w.modell_aendern("von", "oben")
+    assert t.w.change_model("von", "oben")
     t.warte(1800)
     s = t.sieh()
     assert s["raus"] == [] and s["ueber"] == [] and t.pg.evaluate("[...document.querySelectorAll('#tafel > g:not(.weg) .fahne')].map(e => e.getAttribute('d'))") != vorher

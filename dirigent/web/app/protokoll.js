@@ -1,28 +1,154 @@
-// Das Protokoll: für Fachleute und für den Fall, dass etwas nicht geht. Neue Zeilen kommen unten dazu; wer hochgescrollt hat, bleibt, wo er ist. Unten lässt sich ein Befehl eintippen,
-// auch während er noch lädt. Kopiert wird in der App: Eine Seite von der Festplatte darf nicht an die Zwischenablage
+// The log, for experts and for troubleshooting. New lines are appended at the bottom without moving
+// anyone who has scrolled up. Commands can be typed at the bottom, even while it is still loading.
+// Copying is done by the app: a page loaded from disk has no access to the clipboard.
 (() => {
-const A = window.APP, { h, T, S, symbol, sende, knopf } = A, HOECHSTENS = 1000;
-A.ANSICHT.protokoll = {
-  titel: 'seite.protokoll', zurueck: 'einstellungen',
-  bau(w) {
-    const art = v => h('label', {}, h('input', { type: 'radio', name: 'pf', checked: v === 'alles', onchange: () => { this.nur = v === 'fehler'; this.neu('alles'); this.liste.scrollTop = this.liste.scrollHeight; } }), h('span', {}, T('protokoll.' + v)));
-    this.nur = false; this.sucht = ''; this.suche = h('input', { type: 'search', 'aria-label': T('suchen'), placeholder: T('suchen'), autocomplete: 'off', spellcheck: 'false', oninput: () => { this.sucht = this.suche.value.trim().toLowerCase(); this.neu('alles'); } });
-    this.feld = h('input', { type: 'text', 'aria-label': T('protokoll.eingabe'), placeholder: T('protokoll.eingabe'), autocomplete: 'off', spellcheck: 'false' });
-    this.liste = h('ol', { class: 'zeilen', tabindex: '0', 'aria-label': T('seite.protokoll') }); this.unten = h('button', { type: 'button', class: 'k schwebt', hidden: true, onclick: () => { this.liste.scrollTop = this.liste.scrollHeight; } }, T('protokoll.unten'));
-    this.liste.addEventListener('scroll', () => { this.unten.hidden = this.amEnde(); });
-    w.append(h('div', { class: 'voll' }, h('h1', { tabindex: '-1' }, T('seite.protokoll')), h('p', { class: 'matt' }, T('protokoll.s')), h('div', { class: 'leiste' }, h('div', { class: 'segment', role: 'radiogroup', 'aria-label': T('seite.protokoll') }, art('alles'), art('fehler')), h('label', { class: 'suche' }, symbol('lupe'), this.suche), h('span', { class: 'platz' }), knopf(T('protokoll.kopieren'), () => sende({ art: 'tu', was: 'kopieren', nur: this.nur ? 'fehler' : 'alles' })), knopf(T('protokoll.pruefen'), () => { sende({ art: 'tu', was: 'pruefen' }); A.melde(T('protokoll.pruefen.s')); }), knopf(T('protokoll.bericht'), () => sende({ art: 'tu', was: 'bericht' })), knopf(T('protokoll.ordner'), () => sende({ art: 'tu', was: 'protokoll_ordner' }))), h('div', { class: 'blatt' }, this.liste, this.unten),
-      h('form', { class: 'pille', onsubmit: e => { e.preventDefault(); if (A.auftrag(this.feld.value)) this.feld.value = ''; } }, this.feld, h('button', { class: 'rund voll', 'aria-label': T('start.los') }, symbol('pfeil')))));
-    this.neu('alles'); this.liste.scrollTop = this.liste.scrollHeight;
-  },
-  amEnde() { const l = this.liste; return l.scrollHeight - l.scrollTop - l.clientHeight < 40; },
-  zeile(z) { return h('li', { class: z.klasse || 'normal' }, h('time', {}, z.zeit || ''), h('span', {}, z.text)); },
-  neu(was, frisch) {
-    if (was !== 'alles' && was !== 'protokoll') return; const unten = this.amEnde(), passt = z => (!this.nur || z.klasse === 'fehler') && (!this.sucht || String(z.text).toLowerCase().includes(this.sucht));
-    if (was === 'protokoll' && frisch) { this.liste.querySelector('.leer')?.remove(); this.liste.append(...frisch.filter(passt).map(this.zeile)); while (this.liste.children.length > HOECHSTENS) this.liste.firstChild.remove(); }
-    else this.liste.replaceChildren(...S.protokoll.filter(passt).map(this.zeile));
-    if (!this.liste.children.length) this.liste.append(h('li', { class: 'leer' }, T(this.sucht ? 'protokoll.nichts' : this.nur ? 'protokoll.keine_fehler' : 'protokoll.leer')));
-    if (unten) this.liste.scrollTop = this.liste.scrollHeight;
-  },
-};
-A.PROTOKOLL_MAX = HOECHSTENS;
+  const app = window.APP,
+    { make, tr, state, symbol, send, makeButton } = app,
+    MAX_LINES = 1000;
+  app.views.protokoll = {
+    title: 'seite.protokoll',
+    backTo: 'einstellungen',
+    build(container) {
+      const filterChoice = value =>
+        make(
+          'label',
+          {},
+          make('input', {
+            type: 'radio',
+            name: 'pf',
+            checked: value === 'alles',
+            onchange: () => {
+              this.onlyErrors = value === 'fehler';
+              this.refresh('alles');
+              this.list.scrollTop = this.list.scrollHeight;
+            },
+          }),
+          make('span', {}, tr('protokoll.' + value)),
+        );
+      this.onlyErrors = false;
+      this.query = '';
+      this.search = make('input', {
+        type: 'search',
+        'aria-label': tr('suchen'),
+        placeholder: tr('suchen'),
+        autocomplete: 'off',
+        spellcheck: 'false',
+        oninput: () => {
+          this.query = this.search.value.trim().toLowerCase();
+          this.refresh('alles');
+        },
+      });
+      this.input = make('input', {
+        type: 'text',
+        'aria-label': tr('protokoll.eingabe'),
+        placeholder: tr('protokoll.eingabe'),
+        autocomplete: 'off',
+        spellcheck: 'false',
+      });
+      this.list = make('ol', {
+        class: 'zeilen',
+        tabindex: '0',
+        'aria-label': tr('seite.protokoll'),
+      });
+      this.jumpButton = make(
+        'button',
+        {
+          type: 'button',
+          class: 'k schwebt',
+          hidden: true,
+          onclick: () => {
+            this.list.scrollTop = this.list.scrollHeight;
+          },
+        },
+        tr('protokoll.unten'),
+      );
+      this.list.addEventListener('scroll', () => {
+        this.jumpButton.hidden = this.isAtEnd();
+      });
+      container.append(
+        make(
+          'div',
+          { class: 'voll' },
+          make('h1', { tabindex: '-1' }, tr('seite.protokoll')),
+          make('p', { class: 'matt' }, tr('protokoll.s')),
+          make(
+            'div',
+            { class: 'leiste' },
+            make(
+              'div',
+              { class: 'segment', role: 'radiogroup', 'aria-label': tr('seite.protokoll') },
+              filterChoice('alles'),
+              filterChoice('fehler'),
+            ),
+            make('label', { class: 'suche' }, symbol('lupe'), this.search),
+            make('span', { class: 'platz' }),
+            makeButton(tr('protokoll.kopieren'), () =>
+              send({ art: 'tu', was: 'kopieren', nur: this.onlyErrors ? 'fehler' : 'alles' }),
+            ),
+            makeButton(tr('protokoll.pruefen'), () => {
+              send({ art: 'tu', was: 'pruefen' });
+              app.notify(tr('protokoll.pruefen.s'));
+            }),
+            makeButton(tr('protokoll.bericht'), () => send({ art: 'tu', was: 'bericht' })),
+            makeButton(tr('protokoll.ordner'), () => send({ art: 'tu', was: 'protokoll_ordner' })),
+          ),
+          make('div', { class: 'blatt' }, this.list, this.jumpButton),
+          make(
+            'form',
+            {
+              class: 'pille',
+              onsubmit: event => {
+                event.preventDefault();
+                if (app.giveTask(this.input.value)) this.input.value = '';
+              },
+            },
+            this.input,
+            make('button', { class: 'rund voll', 'aria-label': tr('start.los') }, symbol('pfeil')),
+          ),
+        ),
+      );
+      this.refresh('alles');
+      this.list.scrollTop = this.list.scrollHeight;
+    },
+    isAtEnd() {
+      const list = this.list;
+      return list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    },
+    makeLine(line) {
+      return make(
+        'li',
+        { class: line.klasse || 'normal' },
+        make('time', {}, line.zeit || ''),
+        make('span', {}, line.text),
+      );
+    },
+    refresh(what, fresh) {
+      if (what !== 'alles' && what !== 'protokoll') return;
+      const wasAtEnd = this.isAtEnd(),
+        matches = line =>
+          (!this.onlyErrors || line.klasse === 'fehler') &&
+          (!this.query || String(line.text).toLowerCase().includes(this.query));
+      if (what === 'protokoll' && fresh) {
+        this.list.querySelector('.leer')?.remove();
+        this.list.append(...fresh.filter(matches).map(this.makeLine));
+        while (this.list.children.length > MAX_LINES) this.list.firstChild.remove();
+      } else this.list.replaceChildren(...state.log.filter(matches).map(this.makeLine));
+      if (!this.list.children.length)
+        this.list.append(
+          make(
+            'li',
+            { class: 'leer' },
+            tr(
+              this.query
+                ? 'protokoll.nichts'
+                : this.onlyErrors
+                  ? 'protokoll.keine_fehler'
+                  : 'protokoll.leer',
+            ),
+          ),
+        );
+      if (wasAtEnd) this.list.scrollTop = this.list.scrollHeight;
+    },
+  };
+  app.MAX_LOG_LINES = MAX_LINES;
 })();

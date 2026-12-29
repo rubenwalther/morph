@@ -1,6 +1,7 @@
 """Englisch: [ohr] sprache als Schalter, feste Befehle in beiden
 Sprachen, Texttabelle vollständig, Erkennung aus dem Schalter, Sprachregel in den Anweisungen, Videomodus stumm, und dass auf
 Englisch nichts Deutsches zu hören oder zu sehen ist."""
+import ast
 import queue
 import re
 import sys
@@ -13,14 +14,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import app, freigabe, hirn, konfig, lokal, mund, ohr, texte, weiche  # noqa: E402
-from dirigent.figur import Figur  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
-from dirigent.protokoll import Protokoll  # noqa: E402
-from dirigent.werkzeuge import Werkzeuge  # noqa: E402
+from dirigent import app, approval_card, api_brain, configuration, local_brain, voice, hearing, texts, understanding  # noqa: E402
+from dirigent.figure import Figure  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
+from dirigent.event_log import EventLog  # noqa: E402
+from dirigent.toolbox import Toolbox  # noqa: E402
+from program_parts import as_python, main_code, replace_in_main, tool_groups  # noqa: E402
 
 WECK = ["morph", "dirigent"]
-QUELLE = konfig.WURZEL  # das Repo; die Tests mit einstellungen.toml arbeiten auf einer Kopie
+QUELLE = configuration.ROOT  # das Repo; die Tests mit einstellungen.toml arbeiten auf einer Kopie
 ZIELE = {"chrome", "spotify", "paint", "vs code", "youtube", "notepad", "rechner"}
 # Woran man einen deutschen Satz erkennt (ein Wort reicht); "Dirigent" ist ein Name und zählt nicht
 DEUTSCH = re.compile(r"[äöüÄÖÜß]|\b(?:ich|Sie|Ihr|Ihre|der|die|das|und|nicht|ist|mit|für|auf|jetzt|wird|Fenster|Auftrag|Helfer|"
@@ -29,9 +31,9 @@ DEUTSCH = re.compile(r"[äöüÄÖÜß]|\b(?:ich|Sie|Ihr|Ihre|der|die|das|und|ni
 
 @pytest.fixture(autouse=True)
 def zurueck_auf_deutsch():
-    texte.setze("de")
+    texts.set_language("de")
     yield
-    texte.setze("de")
+    texts.set_language("de")
 
 
 def kennt(n):
@@ -42,37 +44,37 @@ def kennt(n):
 @pytest.mark.parametrize("vorgabe", ["de", "en"])  # privat Deutsch, öffentlich Englisch
 @pytest.mark.parametrize("wert,erwartet", [("de", "de"), ("Deutsch", "de"), ("German", "de"), ("en", "en"), ("en-US", "en"), ("English", "en"), ("", None), (None, None), ("fr", None), (3, None)])
 def test_sprache_aus_ohr_sprache(monkeypatch, wert, erwartet, vorgabe):
-    monkeypatch.setattr(konfig, "VORGABE_SPRACHE", vorgabe)
-    assert konfig.sprache({"ohr": {"sprache": wert}}) == (erwartet or vorgabe) and konfig.sprache({}) == konfig.sprache({"ohr": 3}) == vorgabe
+    monkeypatch.setattr(configuration, "DEFAULT_LANGUAGE", vorgabe)
+    assert configuration.language({"ohr": {"sprache": wert}}) == (erwartet or vorgabe) and configuration.language({}) == configuration.language({"ohr": 3}) == vorgabe
 
 
 def test_privat_deutsch_oeffentlich_englisch():
     import tomllib
-    pfad = konfig.WURZEL / "werkbank" / "oeffentlich" / "einstellungen.toml"
+    pfad = configuration.ROOT / "werkbank" / "oeffentlich" / "einstellungen.toml"
     if pfad.exists():  # im eigenen Repo: die eigenen Einstellungen bleiben deutsch, die öffentliche Vorlage ist englisch
-        assert konfig.sprache(konfig.lies()) == "de" == konfig.VORGABE_SPRACHE
+        assert configuration.language(configuration.read()) == "de" == configuration.DEFAULT_LANGUAGE
         vorlage = pfad.read_text(encoding="utf-8").replace("{{WECKWORT}}", "morph").replace("{{PRODUKT}}", "Morph")
     else:  # in der öffentlichen Fassung ist einstellungen.toml die Vorlage
-        vorlage = (konfig.WURZEL / "einstellungen.toml").read_text(encoding="utf-8")
-        assert konfig.VORGABE_SPRACHE == "en"
+        vorlage = (configuration.ROOT / "einstellungen.toml").read_text(encoding="utf-8")
+        assert configuration.DEFAULT_LANGUAGE == "en"
     werte = tomllib.loads(vorlage)
-    assert konfig.sprache(werte) == "en" and werte["buehne"]["video_stumm"] is True
-    assert pfad.exists() or 'sprache = "de"' in (konfig.WURZEL / "docs" / "voices-and-languages.md").read_text(encoding="utf-8")
+    assert configuration.language(werte) == "en" and werte["buehne"]["video_stumm"] is True
+    assert pfad.exists() or 'sprache = "de"' in (configuration.ROOT / "docs" / "voices-and-languages.md").read_text(encoding="utf-8")
 
 
 # -- Texttabelle -----------------------------------------------------------------------------------------------------------
 def test_jeder_schluessel_hat_deutsch_und_englisch_mit_denselben_platzhaltern():
-    assert len(texte.TEXTE) > 150
-    for schluessel, paar in texte.TEXTE.items():
+    assert len(texts.TEXTS) > 150
+    for schluessel, paar in texts.TEXTS.items():
         assert isinstance(paar, tuple) and len(paar) == 2, schluessel
         de, en = paar
         assert de.strip() and en.strip(), schluessel
-        assert texte.platzhalter(de) == texte.platzhalter(en), schluessel
+        assert texts.placeholders(de) == texts.placeholders(en), schluessel
 
 
 def test_englisch_ist_englisch():
     """Kein englischer Text der Tabelle klingt deutsch (Ausnahmen: Befehle und Namen in Anführungszeichen)."""
-    for schluessel, (de, en) in texte.TEXTE.items():
+    for schluessel, (de, en) in texts.TEXTS.items():
         ohne = re.sub(r"«[^»]*»|'[^']*'|\{\w+\}|einstellungen\.toml|lokal_modell|uv run morph \w+ \w+|Dirigent", "", en)
         assert not DEUTSCH.search(ohne), (schluessel, en)
 
@@ -80,45 +82,46 @@ def test_englisch_ist_englisch():
 def test_deutsche_texte_eindeutig_fuer_uebersetze():
     """uebersetze findet zu jedem deutschen Text genau einen englischen (die Tasten laufen nur über T)."""
     gesehen = {}
-    for schluessel, (de, _) in texte.TEXTE.items():
-        if schluessel.startswith(texte.NUR_T):
+    for schluessel, (de, _) in texts.TEXTS.items():
+        if schluessel.startswith(texts.ONLY_T):
             continue
         assert de not in gesehen, (schluessel, gesehen.get(de))
         gesehen[de] = schluessel
 
 
 def test_t_wirft_nie_und_folgt_dem_schalter():
-    assert texte.T("gibt.es.nicht") == "gibt.es.nicht"
-    assert texte.T("modell") == "Ab jetzt denke ich mit {name}."  # fehlender Platzhalter: die Vorlage
-    assert texte.T("modell", name="Opus") == "Ab jetzt denke ich mit Opus."
-    texte.setze("en")
-    assert texte.T("modell", name="Opus") == "From now on I think with Opus." and texte.sprache() == "en"
-    assert texte.T("modell", "de", name="Opus") == "Ab jetzt denke ich mit Opus."
-    texte.setze("irgendwas")
-    assert texte.sprache() == "de"
+    assert texts.T("gibt.es.nicht") == "gibt.es.nicht"
+    assert texts.T("modell") == "Ab jetzt denke ich mit {name}."  # fehlender Platzhalter: die Vorlage
+    assert texts.T("modell", name="Opus") == "Ab jetzt denke ich mit Opus."
+    texts.set_language("en")
+    assert texts.T("modell", name="Opus") == "From now on I think with Opus." and texts.current_language() == "en"
+    assert texts.T("modell", "de", name="Opus") == "Ab jetzt denke ich mit Opus."
+    texts.set_language("irgendwas")
+    assert texts.current_language() == "de"
 
 
 def test_uebersetze_deutsche_saetze_aus_anderen_modulen():
-    assert texte.uebersetze("Klick") == "Klick"  # auf Deutsch nichts
-    texte.setze("en")
-    assert texte.uebersetze("Klick") == "Click"
-    assert texte.uebersetze("Tastenkürzel ctrl+w im Terminal") == "Shortcut ctrl+w in the terminal"
-    assert texte.uebersetze("Ich habe nach 3 Runden aufgehört, weil die Kostengrenze je Tag erreicht ist: 5.10 von 5.00 Dollar.") == \
+    assert texts.translate("Klick") == "Klick"  # auf Deutsch nichts
+    texts.set_language("en")
+    assert texts.translate("Klick") == "Click"
+    assert texts.translate("Tastenkürzel ctrl+w im Terminal") == "Shortcut ctrl+w in the terminal"
+    assert texts.translate("Ich habe nach 3 Runden aufgehört, weil die Kostengrenze je Tag erreicht ist: 5.10 von 5.00 Dollar.") == \
         "I stopped after 3 rounds, because the cost limit per day is reached: 5.10 of 5.00 dollars."
-    assert texte.uebersetze("Claude Code brach ab, ohne fertig zu werden: ohne Meldung") == \
+    assert texts.translate("Claude Code brach ab, ohne fertig zu werden: ohne Meldung") == \
         "Claude Code stopped without finishing: no message"
-    assert texte.uebersetze("Etwas, das Claude gesagt hat.") == "Etwas, das Claude gesagt hat."  # unbekannt: unverändert
-    assert texte.tastenname("rshift") == "the right Shift key" and texte.tastenname("rshift", "de") == "die rechte Umschalttaste"
+    assert texts.translate("Etwas, das Claude gesagt hat.") == "Etwas, das Claude gesagt hat."  # unbekannt: unverändert
+    assert texts.key_name("rshift") == "the right Shift key" and texts.key_name("rshift", "de") == "die rechte Umschalttaste"
 
 
 def test_fehlersaetze_von_hirn_abo_lokal_haben_englisch():
-    """Die Sätze, mit denen ein Auftrag endet, stehen deutsch im Quelltext; jeder muss eine Vorlage in texte.py haben."""
-    quellen = "".join((konfig.WURZEL / "dirigent" / f).read_text(encoding="utf-8") for f in ("hirn.py", "abo.py", "lokal.py"))
-    saetze = re.findall(r'ende\("(?:fehler|grenze|abgelehnt)", "([^"{]+)"\)', quellen)
+    """Die Sätze, mit denen ein Auftrag endet, stehen deutsch im Quelltext; jeder muss eine Vorlage in texts.py haben."""
+    quellen = "".join((configuration.ROOT / "dirigent" / f).read_text(encoding="utf-8") for f in ("api_brain.py", "subscription_brain.py", "local_brain.py"))
+    saetze = [n.args[1].value for n in ast.walk(ast.parse(quellen)) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "finish"
+              and n.args[0].value in ("fehler", "grenze", "abgelehnt") and isinstance(n.args[1], ast.Constant)]
     assert len(saetze) >= 10
-    texte.setze("en")
+    texts.set_language("en")
     for satz in saetze:
-        assert texte.uebersetze(satz) != satz, satz
+        assert texts.translate(satz) != satz, satz
 
 
 # -- Feste Befehle in beiden Sprachen ----------------------------------------------------------------------------------------
@@ -130,7 +133,7 @@ ENGLISCH = [
     ("Use Opus", "modell", ("opus",)), ("Switch to Sonnet", "modell", ("sonnet",)), ("Use Haiku please", "modell", ("haiku",)),
     ("Switch to the API", "weg", ("api",)), ("Use my subscription", "weg", ("abo",)), ("Go local", "weg", ("lokal",)),
     ("Switch to the local model", "weg", ("lokal",)),
-    ("Use the second account", "konto", (konfig.ZWEITKONTO,)), ("Switch to my private account", "konto", ("privat",)),
+    ("Use the second account", "konto", (configuration.SECOND_ACCOUNT,)), ("Switch to my private account", "konto", ("privat",)),
     ("Think harder", "denken", ("high",)), ("Think faster", "denken", ("low",)),
     ("Fast mode on", "schnell", ("an",)), ("Turn off fast mode", "schnell", ("aus",)),
     ("Open Chrome", "oeffnen", ("chrome",)), ("Close Paint", "schliessen", ("paint",)),
@@ -155,7 +158,7 @@ ENGLISCH = [
 DEUTSCH_BLEIBT = [
     ("Stopp", "stopp", ()), ("Weiter", "weiter", ()), ("Schlaf", "schlaf", ()), ("Wisch weg", "wischen", ()), ("Lies vor", "vorlesen", ()),
     ("Was hat das gekostet?", "kosten", ()), ("Nimm Opus", "modell", ("opus",)), ("Schalte auf Abo", "weg", ("abo",)),
-    ("Nimm das Zweitkonto", "konto", (konfig.ZWEITKONTO,)), ("Denk gründlich", "denken", ("high",)),
+    ("Nimm das Zweitkonto", "konto", (configuration.SECOND_ACCOUNT,)), ("Denk gründlich", "denken", ("high",)),
     ("Öffne Spotify", "oeffnen", ("spotify",)), ("Schliesse Paint", "schliessen", ("paint",)),
     ("Chrome links und Spotify rechts", "anordnen", ("chrome", "spotify")), ("Ordne die Fenster nebeneinander", "ordnen", ("nebeneinander", "")),
     ("Hör immer zu", "ohr", ("immer",)), ("Stoppuhr an", "stoppuhr", ("an",)), ("Videomodus aus", "videomodus", ("aus",)),
@@ -168,14 +171,14 @@ DEUTSCH_BLEIBT = [
 @pytest.mark.parametrize("satz,art,teile", ENGLISCH + DEUTSCH_BLEIBT)
 @pytest.mark.parametrize("schalter", ["de", "en"])
 def test_feste_befehle_in_beiden_sprachen_unabhaengig_vom_schalter(satz, art, teile, schalter):
-    texte.setze(schalter)
-    b = weiche.verstehe(satz, kennt, WECK)
-    assert (b.art, b.teile) == (art, teile)
+    texts.set_language(schalter)
+    b = understanding.understand(satz, kennt, WECK)
+    assert (b.kind, b.parts) == (art, teile)
 
 
 def test_mehrere_einstellungen_auch_mit_and():
-    b = weiche.verstehe("Use the second account and Opus", kennt, WECK)
-    assert b.art == "mehrere" and [(t.art, t.teile) for t in b.teile] == [("konto", (konfig.ZWEITKONTO,)), ("modell", ("opus",))]
+    b = understanding.understand("Use the second account and Opus", kennt, WECK)
+    assert b.kind == "mehrere" and [(t.kind, t.parts) for t in b.parts] == [("konto", (configuration.SECOND_ACCOUNT,)), ("modell", ("opus",))]
 
 
 @pytest.mark.parametrize("satz", ["What is the capital of France?", "Write an email to Anna", "Open the door for me", "Close the deal",
@@ -184,7 +187,7 @@ def test_mehrere_einstellungen_auch_mit_and():
                                   "Arrange a meeting with Tom", "Continue the story about the dragon", "Switch off the lights",
                                   "Switch to Claude Code", "Go to Claude Code"])
 def test_freie_englische_saetze_gehen_an_claude(satz):
-    assert weiche.verstehe(satz, kennt, WECK).art == "frei"
+    assert understanding.understand(satz, kennt, WECK).kind == "frei"
 
 
 @pytest.mark.parametrize("satz,wort", [("send it", "ja"), ("Submit", "ja"), ("go ahead", "ja"), ("Send it!", "ja"),
@@ -195,29 +198,29 @@ def test_freie_englische_saetze_gehen_an_claude(satz):
                                        ("end", ""), ("unsend", ""), ("resend", ""), ("ahead", ""), ("summit", ""), ("send it to", ""),
                                        ("sent", ""), ("sand it", "")])
 def test_freigabe_auf_englisch(satz, wort):
-    assert weiche.freigabe_wort(satz) == wort
+    assert understanding.approval_word(satz) == wort
 
 
 def test_kein_notstopp_aus_stoppuhr_und_videomodus():
     for satz in ("stop watch on", "stop the stopwatch", "stop the video mode", "stop video mode", "Stoppuhr aus"):
-        assert not weiche.stopp_am_anfang(satz), satz
+        assert not understanding.stop_at_start(satz), satz
     for satz in ("stop", "Stop it now", "stop stop", "Stopp"):
-        assert weiche.stopp_am_anfang(satz), satz
+        assert understanding.stop_at_start(satz), satz
 
 
 def test_englische_halluzinationen_und_hallo():
     for satz in ("Thank you.", "you", "Thanks for watching!", "Subtitles by the Amara.org community"):
-        assert weiche.halluzination(satz), satz
-    assert not weiche.halluzination("Thank you, now open Chrome")
-    assert weiche.ohne_weckwort("Hi Morph, open Chrome", WECK) == "open Chrome"
-    assert weiche.ohne_weckwort("Hello Morph. What time is it?", WECK) == "What time is it?"
+        assert understanding.is_hallucination(satz), satz
+    assert not understanding.is_hallucination("Thank you, now open Chrome")
+    assert understanding.without_wake_word("Hi Morph, open Chrome", WECK) == "open Chrome"
+    assert understanding.without_wake_word("Hello Morph. What time is it?", WECK) == "What time is it?"
 
 
 def test_satz_klingt_fertig_auf_englisch():
-    assert ohr.klingt_fertig("Morph open the calculator", WECK)
-    assert not ohr.klingt_fertig("Morph open the calculator and", WECK)
-    assert not ohr.klingt_fertig("Morph write an email to", WECK)
-    assert not ohr.klingt_fertig("Morph put the window on the", WECK)
+    assert hearing.sounds_finished("Morph open the calculator", WECK)
+    assert not hearing.sounds_finished("Morph open the calculator and", WECK)
+    assert not hearing.sounds_finished("Morph write an email to", WECK)
+    assert not hearing.sounds_finished("Morph put the window on the", WECK)
 
 
 # -- Spracherkennung aus dem Schalter -----------------------------------------------------------------------------------------
@@ -235,145 +238,145 @@ def test_erkennung_nimmt_die_sprache_aus_dem_schalter(schalter, whisper):
     import numpy as np
     e = Erkenner()
     k = {"immer_zuhoeren": False, "mikrofon": "", "sprache": schalter, "weckwoerter": WECK}
-    o = ohr.Ohr(e, k, lambda: False)
+    o = hearing.Ear(e, k, lambda: False)
     ton = np.zeros(16000, np.float32)
-    o._ende_erkennen({"ton": ton, "mit_taste": True, "eigen": False, "satzende": 0.0, "nr": 1, "uebernehmen_n": None})
-    o._teil_erkennen({"ton": ton, "nr": 1, "n": 16000, "mit_taste": True, "eigen": False})
+    o._recognise_end({"ton": ton, "mit_taste": True, "eigen": False, "satzende": 0.0, "nr": 1, "uebernehmen_n": None})
+    o._recognise_part({"ton": ton, "nr": 1, "n": 16000, "mit_taste": True, "eigen": False})
     assert e.sprachen == [whisper, whisper]
     k["sprache"] = "de" if whisper == "en" else "en"  # umgeschaltet: der nächste Satz in der neuen Sprache
-    o._ende_erkennen({"ton": ton, "mit_taste": True, "eigen": False, "satzende": 0.0, "nr": 2, "uebernehmen_n": None})
+    o._recognise_end({"ton": ton, "mit_taste": True, "eigen": False, "satzende": 0.0, "nr": 2, "uebernehmen_n": None})
     assert e.sprachen[-1] == k["sprache"]
 
 
 def test_laden_und_pruefleiter_ohne_festes_de():
-    quelle = (konfig.WURZEL / "dirigent" / "ohr.py").read_text(encoding="utf-8")
-    assert 'language="de"' not in quelle and 'self.k["sprache"]' not in quelle
-    haupt = (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
-    assert haupt.count("lade_erkenner(") == 2 and haupt.count("konfigmodul.sprache(self.k))") == 1
-    assert 'verschriftlichen(m, ton[:, 0], "de"' not in haupt
+    quelle = (configuration.ROOT / "dirigent" / "hearing.py").read_text(encoding="utf-8")
+    assert 'language="de"' not in quelle and 'self.settings["sprache"]' not in quelle
+    haupt = main_code()
+    assert haupt.count("load_recogniser(") == 2 and haupt.count("language=configuration.language(self.config))") == 1
+    assert "transcribe(model, sound[:, 0], configuration.language(config)" in haupt and "sound[:, 0], 'de'" not in haupt
 
 
 # -- Sprachregel in den Anweisungen an Claude --------------------------------------------------------------------------------
 def test_sprachregel_api():
-    assert "Sprache des Nutzers" in hirn.SYSTEM and "auf Deutsch in der Sie-Form" in hirn.SYSTEM
-    assert "Deutsch, Sie-Form" not in hirn.SYSTEM  # keine feste Antwortsprache mehr
-    assert hirn.system_fuer("de") == hirn.SYSTEM
-    en = hirn.system_fuer("en")
-    assert en.startswith("Language: The user speaks English. Always answer in English") and en.endswith(hirn.SYSTEM)
-    assert hirn.sprachzeile("de") == ["Antwortsprache: Deutsch"] and "Englisch" in hirn.sprachzeile("en")[0]
+    assert "Sprache des Nutzers" in api_brain.SYSTEM and "auf Deutsch in der Sie-Form" in api_brain.SYSTEM
+    assert "Deutsch, Sie-Form" not in api_brain.SYSTEM  # keine feste Antwortsprache mehr
+    assert api_brain.system_prompt("de") == api_brain.SYSTEM
+    en = api_brain.system_prompt("en")
+    assert en.startswith("Language: The user speaks English. Always answer in English") and en.endswith(api_brain.SYSTEM)
+    assert api_brain.language_line("de") == ["Antwortsprache: Deutsch"] and "Englisch" in api_brain.language_line("en")[0]
 
 
 def test_erste_nachricht_nennt_die_antwortsprache():
-    h = object.__new__(hirn.Hirn)
-    h.verlauf = []
-    h.werkzeuge = N(erstes_bild=lambda: b"jpeg", fenster_text_erst=lambda: "Editor", zeichnungen_text=lambda: "")
-    texte_de = h._erste_bau("Öffne den Rechner")[-1]["text"]
-    texte.setze("en")
-    texte_en = h._erste_bau("Open the calculator")[-1]["text"]
+    h = object.__new__(api_brain.ApiBrain)
+    h.history = []
+    h.tools = N(first_image=lambda: b"jpeg", first_window_text=lambda: "Editor", drawings_text=lambda: "", **tool_groups())
+    texte_de = h._build_first_message("Öffne den Rechner")[-1]["text"]
+    texts.set_language("en")
+    texte_en = h._build_first_message("Open the calculator")[-1]["text"]
     assert "Antwortsprache: Deutsch\nAuftrag: Öffne den Rechner" in texte_de
     assert "Antwortsprache: Englisch (answer in English)\nAuftrag: Open the calculator" in texte_en
 
 
 def test_sprachregel_abo_und_lokal(tmp_path):
-    from dirigent import abo
-    a = object.__new__(abo.AboHirn)
-    a.systemdatei = tmp_path / "system.txt"
-    a.anweisung_schreiben()
-    de = a.systemdatei.read_text(encoding="utf-8")
-    texte.setze("en")
-    a.anweisung_schreiben()
-    en = a.systemdatei.read_text(encoding="utf-8")
-    voll = abo.volle_namen(hirn.SYSTEM + abo.ABO_ZUSATZ)  # auf dem Abo-Weg heissen die Werkzeuge so, wie man sie dort rufen muss
-    assert de == voll and en == hirn.ENGLISCH + voll and "`mcp__dirigent__einstellung`" in de and "`einstellung`" not in de
-    assert "Deutsch, Sie-Form" not in lokal.SYSTEM and "Sprache seines Auftrags" in lokal.SYSTEM
-    assert hirn.system_fuer("en", lokal.SYSTEM).startswith("Language: The user speaks English")
-    quelle = (konfig.WURZEL / "dirigent" / "lokal.py").read_text(encoding="utf-8")
-    assert '"content": system_fuer(grundsprache(), SYSTEM)' in quelle
+    from dirigent import subscription_brain
+    a = object.__new__(subscription_brain.SubscriptionBrain)
+    a.system_file = tmp_path / "system.txt"
+    a.write_instructions()
+    de = a.system_file.read_text(encoding="utf-8")
+    texts.set_language("en")
+    a.write_instructions()
+    en = a.system_file.read_text(encoding="utf-8")
+    voll = subscription_brain.full_names(api_brain.SYSTEM + subscription_brain.SUBSCRIPTION_ADDITION)  # auf dem Abo-Weg heissen die Werkzeuge so, wie man sie dort rufen muss
+    assert de == voll and en == api_brain.ENGLISH + voll and "`mcp__dirigent__einstellung`" in de and "`einstellung`" not in de
+    assert "Deutsch, Sie-Form" not in local_brain.SYSTEM and "Sprache seines Auftrags" in local_brain.SYSTEM
+    assert api_brain.system_prompt("en", local_brain.SYSTEM).startswith("Language: The user speaks English")
+    quelle = (configuration.ROOT / "dirigent" / "local_brain.py").read_text(encoding="utf-8")
+    assert '"content": system_prompt(base_language(), SYSTEM)' in quelle
 
 
 # -- Stimme -------------------------------------------------------------------------------------------------------------------
 def test_chirp_und_piper_nur_in_ihrer_sprache(tmp_path):
-    assert mund.stimme_fuer("de-DE-Chirp3-HD-Algenib", "en") == "en-US-Chirp3-HD-Algenib"
-    assert mund.stimme_fuer("en-US-Chirp3-HD-Algenib", "de") == "de-DE-Chirp3-HD-Algenib"
-    assert mund.stimme_fuer("en-GB-Chirp3-HD-Algenib", "en") == "en-GB-Chirp3-HD-Algenib"
-    assert mund.piper_passt("de_DE-thorsten-high", "de") and not mund.piper_passt("de_DE-thorsten-high", "en")
-    assert mund.piper_passt("en_US-lessac-medium", "en")
+    assert voice.chirp_voice_for("de-DE-Chirp3-HD-Algenib", "en") == "en-US-Chirp3-HD-Algenib"
+    assert voice.chirp_voice_for("en-US-Chirp3-HD-Algenib", "de") == "de-DE-Chirp3-HD-Algenib"
+    assert voice.chirp_voice_for("en-GB-Chirp3-HD-Algenib", "en") == "en-GB-Chirp3-HD-Algenib"
+    assert voice.piper_speaks("de_DE-thorsten-high", "de") and not voice.piper_speaks("de_DE-thorsten-high", "en")
+    assert voice.piper_speaks("en_US-lessac-medium", "en")
     thorsten = tmp_path / "de_DE-thorsten-high.onnx"
     thorsten.write_bytes(b"x")
     sprache = {"jetzt": "de"}
-    m = object.__new__(mund.Mund)
-    m.piper_modell, m.schluessel, m.sprache, m.stimme = thorsten, None, lambda: sprache["jetzt"], "de-DE-Chirp3-HD-Algenib"
-    assert m._piper_da() and m.welche() == "Piper de_DE-thorsten-high"
+    m = object.__new__(voice.Voice)
+    m.piper_model, m.google_key, m.language, m.chirp_voice = thorsten, None, lambda: sprache["jetzt"], "de-DE-Chirp3-HD-Algenib"
+    assert m._has_piper() and m.shown_name() == "Piper de_DE-thorsten-high"
     sprache["jetzt"] = "en"  # Thorsten liest nie Englisch: dann die Windows-Stimme
-    assert not m._piper_da() and m.welche().startswith("Windows")
-    m.schluessel = "x"
-    assert m.welche() == "Chirp en-US-Chirp3-HD-Algenib"
+    assert not m._has_piper() and m.shown_name().startswith("Windows")
+    m.google_key = "x"
+    assert m.shown_name() == "Chirp en-US-Chirp3-HD-Algenib"
 
 
 def test_sapi_sucht_eine_stimme_in_der_sprache():
-    assert "409" in mund.SAPI_SPRACHEN["en"][0] and "407" in mund.SAPI_SPRACHEN["de"][0]
-    quelle = (konfig.WURZEL / "dirigent" / "mund.py").read_text(encoding="utf-8")
-    assert "lcids, woerter = SAPI_SPRACHEN[sprache]" in quelle
+    assert "409" in voice.SAPI_LANGUAGES["en"][0] and "407" in voice.SAPI_LANGUAGES["de"][0]
+    quelle = (configuration.ROOT / "dirigent" / "voice.py").read_text(encoding="utf-8")
+    assert "lcids, words = SAPI_LANGUAGES[language]" in quelle
 
 
 def mund_attrappe(an=True):
-    m = object.__new__(mund.Mund)
-    m.an, m.stumm, m._post, m._werk, m._runde, m._toene = an, False, queue.Queue(), queue.Queue(), 0, {}
-    m._sperre, m.spricht = threading.Lock(), threading.Event()
+    m = object.__new__(voice.Voice)
+    m.is_on, m.muted, m._post, m._to_make, m._round, m._sounds = an, False, queue.Queue(), queue.Queue(), 0, {}
+    m._lock, m.speaking = threading.Lock(), threading.Event()
     return m
 
 
 def test_stumm_sagt_nichts_und_laesst_an_in_ruhe():
     m = mund_attrappe()
-    m.stumm = True
-    m.sage("Hallo")
-    assert m._post.empty() and m.an is True
-    m.stumm = False
-    m.sage("Hallo")
+    m.muted = True
+    m.say("Hallo")
+    assert m._post.empty() and m.is_on is True
+    m.muted = False
+    m.say("Hallo")
     assert m._post.get_nowait()[:5] == (0, "Hallo", "Hallo", None, "de")
 
 
 # -- Das Hauptprogramm auf Englisch: nichts Deutsches zu hören oder zu sehen ------------------------------------------------
 class Mund:
     def __init__(self):
-        self.gesagt, self.spricht, self.toent, self.stumm = [], threading.Event(), threading.Event(), False
-    def sage(self, t):
-        if not self.stumm:
-            self.gesagt.append(t)
-    def still(self): self.spricht.clear()
+        self.said, self.speaking, self.sounding, self.muted = [], threading.Event(), threading.Event(), False
+    def say(self, t):
+        if not self.muted:
+            self.said.append(t)
+    def silence(self): self.speaking.clear()
 
 
 def dirigent(tmp_path, monkeypatch):
-    from dirigent.__main__ import Dirigent
+    from dirigent.core.orchestrator import Dirigent
     tmp_path.mkdir(parents=True, exist_ok=True)
     for name in ("einstellungen.toml", "regeln.toml"):
         (tmp_path / name).write_text((QUELLE / name).read_text(encoding="utf-8"), encoding="utf-8")
-    monkeypatch.setattr(konfig, "WURZEL", tmp_path)
+    monkeypatch.setattr(configuration, "ROOT", tmp_path)
     monkeypatch.setitem(sys.modules, "anthropic", N(Anthropic=lambda **kw: N(**kw)))  # das Paket fehlt unter Linux
     d = object.__new__(Dirigent)
-    d.k = konfig.lies()
-    d.protokoll, d.weg, d.buehne, d.mund = Protokoll(None), "api", at.Buehne(), Mund()
-    d.wege = {"api": N(klient=None, verlauf=[])}
-    d.hirn = d.wege["api"]
-    d.freigabe, d.freigabe_post = N(offen=False), queue.Queue()
-    d.ohr, d.arbeit, d.stopp = N(zuhoeren=threading.Event()), None, threading.Event()
-    d.apps = N(finde=lambda n: None, oeffne=lambda n: (False, f"'{n}' nicht gefunden. Ähnlich: nichts. Sonst über das Startmenü."))
-    d.haende = N(finde_fenster=lambda n: None, lage_vorn=lambda: Lage("notepad.exe", "Editor"), markierung=lambda: "")
-    d.umkreise = N(hat=lambda: False)
-    d.figur = Figur(d.buehne.sende, auftrag=d.beschaeftigt, toent=d.mund.toent.is_set, karte=lambda: d.freigabe.offen)
-    d.werkzeuge = Werkzeuge(at.Haende(), at.Augen(), d.buehne, d.mund, at.Freigabe(), d.k.regeln, d.protokoll, d.stopp)
-    d.hand, d._eigenes_fenster_weg, d.schirm_melden = at.Haende(), lambda: None, lambda: None
-    d.sprechtaste = N(klemmt=False, seit=None)
-    d.kostenbuch = N(auftrag=0.12, tag=lambda: 0.5)
-    d.klient, d._leiter, d._stoppuhr = object(), None, None
-    d.vorhang = N(schalten=lambda an, **kw: True)
+    d.config = configuration.read()
+    d.log, d.way, d.stage, d.voice = EventLog(None), "api", at.Buehne(), Mund()
+    d.ways = {"api": N(client=None, history=[])}
+    d.brain = d.ways["api"]
+    d.approval_card, d.card_mail = N(open=False), queue.Queue()
+    d.ear, d.work, d.stop = N(listening=threading.Event()), None, threading.Event()
+    d.apps = N(find=lambda n: None, launch=lambda n: (False, f"'{n}' nicht gefunden. Ähnlich: nichts. Sonst über das Startmenü."))
+    d.hands = N(find_window=lambda n: None, front_target=lambda: Target("notepad.exe", "Editor"), selected_text=lambda: "")
+    d.circles = N(has_any=lambda: False)
+    d.figure = Figure(d.stage.send, task=d.is_busy, sounding=d.voice.sounding.is_set, card=lambda: d.approval_card.open)
+    d.tools = Toolbox(at.Haende(), at.Augen(), d.stage, d.voice, at.Freigabe(), d.config.rules, d.log, d.stop)
+    d.hand, d._own_window_away, d.report_screen = at.Haende(), lambda: None, lambda: None
+    d.talk_key = N(is_stuck=False, since=None)
+    d.cost_book = N(task_total=0.12, today_total=lambda: 0.5)
+    d.client, d._swarm_leader, d._stopwatch = object(), None, None
+    d.curtain = N(switch=lambda is_on, **kw: True)
     return d
 
 
 def gezeigt(d):
     """Alles, was Mund und Bühne bekommen haben: gesprochene Sätze und Texte in Blase, Karte und Stoppuhr."""
-    aus = list(d.mund.gesagt)
-    for p in d.buehne.post:
+    aus = list(d.voice.said)
+    for p in d.stage.post:
         aus += [str(p[f]) for f in ("text", "aktion", "hinweis", "titel", "median_text", "schild") if p.get(f)]
     return aus
 
@@ -389,13 +392,13 @@ BEFEHLE = ["What did that cost?", "Use Opus", "Think harder", "Think faster", "F
 @pytest.mark.parametrize("satz", BEFEHLE)
 def test_feste_befehle_antworten_englisch(satz, tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
-    texte.setze("en")
-    d.k["ohr"]["sprache"] = "en"
-    monkeypatch.setattr("dirigent.abo.finde_claude", lambda: "claude")
-    monkeypatch.setattr("dirigent.__main__.schluessel_holen", lambda name: "sk-test")
-    b = weiche.verstehe(satz, kennt, WECK)
-    assert b.art not in ("frei", "leer"), satz
-    d.fest(b)
+    texts.set_language("en")
+    d.config["ohr"]["sprache"] = "en"
+    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: "claude")
+    replace_in_main(monkeypatch, "read_key", lambda name: "sk-test")
+    b = understanding.understand(satz, kennt, WECK)
+    assert b.kind not in ("frei", "leer"), satz
+    d.run_fixed(b)
     alles = gezeigt(d)
     assert alles, satz
     for t in alles:
@@ -404,35 +407,35 @@ def test_feste_befehle_antworten_englisch(satz, tmp_path, monkeypatch):
 
 def test_deutsch_bleibt_deutsch(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
-    d.fest(weiche.verstehe("Nimm Opus", kennt, WECK))
-    d.fest(weiche.verstehe("Stoppuhr an", kennt, WECK))
-    assert d.mund.gesagt == ["Ab jetzt denke ich mit Opus 5.5.", "Stoppuhr an. Sie läuft vom Ende Ihres Satzes bis zu meiner ersten Aktion."]
-    uhr = [p for p in d.buehne.post if p.get("art") == "stoppuhr"][-1]
+    d.run_fixed(understanding.understand("Nimm Opus", kennt, WECK))
+    d.run_fixed(understanding.understand("Stoppuhr an", kennt, WECK))
+    assert d.voice.said == ["Ab jetzt denke ich mit Opus 5.5.", "Stoppuhr an. Sie läuft vom Ende Ihres Satzes bis zu meiner ersten Aktion."]
+    uhr = [p for p in d.stage.post if p.get("art") == "stoppuhr"][-1]
     assert uhr["titel"] == "Satzende bis erste Aktion"
 
 
 def test_sprache_per_stimme_umstellen_und_gemerkt(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
     verworfen = []
-    d.wege = {"abo": N(anweisung_schreiben=lambda: verworfen.append("anweisung"), verwerfen=lambda: verworfen.append("verwerfen"))}
-    d.fest(weiche.verstehe("Switch to English", kennt, WECK))
-    assert texte.sprache() == "en" and d.k["ohr"]["sprache"] == "en" and d.mund.gesagt[-1] == "From now on I speak English."
-    assert konfig.sprache(konfig.lies(tmp_path)) == "en" and verworfen == ["anweisung", "verwerfen"]
-    d.fest(weiche.verstehe("Auf Deutsch umstellen", kennt, WECK))
-    assert texte.sprache() == "de" and d.mund.gesagt[-1] == "Ab jetzt spreche ich Deutsch."
+    d.ways = {"abo": N(write_instructions=lambda: verworfen.append("anweisung"), discard=lambda: verworfen.append("verwerfen"))}
+    d.run_fixed(understanding.understand("Switch to English", kennt, WECK))
+    assert texts.current_language() == "en" and d.config["ohr"]["sprache"] == "en" and d.voice.said[-1] == "From now on I speak English."
+    assert configuration.language(configuration.read(tmp_path)) == "en" and verworfen == ["anweisung", "verwerfen"]
+    d.run_fixed(understanding.understand("Auf Deutsch umstellen", kennt, WECK))
+    assert texts.current_language() == "de" and d.voice.said[-1] == "Ab jetzt spreche ich Deutsch."
     assert 'sprache = "de"' in (tmp_path / "einstellungen.toml").read_text(encoding="utf-8")
 
 
 def test_ende_eines_auftrags_auf_englisch(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
-    texte.setze("en")
-    d._ende_zeigen("fehler", "Ich erreiche Claude nicht, ist das Internet da?")
-    d._ende_zeigen("grenze", "Ich habe nach 40 Runden aufgehört, weil ein Auftrag höchstens 40 Runden haben darf. Sagen Sie mir, "
+    texts.set_language("en")
+    d._show_end("fehler", "Ich erreiche Claude nicht, ist das Internet da?")
+    d._show_end("grenze", "Ich habe nach 40 Runden aufgehört, weil ein Auftrag höchstens 40 Runden haben darf. Sagen Sie mir, "
                              "wie es weitergehen soll.")
-    d._ende_zeigen("gestoppt", "", d._stopp_satz("Sie haben die Maus"))
-    d._ende_zeigen("fertig", "Erledigt.")
-    d._ende_zeigen("fertig", "Chrome ist offen.")  # was Claude sagt, bleibt, wie es ist
-    assert d.mund.gesagt == ["I can't reach Claude. Is the internet connection up?",
+    d._show_end("gestoppt", "", d._stop_sentence("Sie haben die Maus"))
+    d._show_end("fertig", "Erledigt.")
+    d._show_end("fertig", "Chrome ist offen.")  # was Claude sagt, bleibt, wie es ist
+    assert d.voice.said == ["I can't reach Claude. Is the internet connection up?",
                              "I stopped after 40 rounds, because a task may have at most 40 rounds. Tell me how to go on.",
                              "You have the mouse, I'm stopping.", "Done.", "Chrome ist offen."]
 
@@ -440,154 +443,154 @@ def test_ende_eines_auftrags_auf_englisch(tmp_path, monkeypatch):
 # -- Videomodus stumm -----------------------------------------------------------------------------------------------------------
 def test_videomodus_schaltet_die_stimme_aus_und_wieder_an(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
-    d.fest(weiche.verstehe("Videomodus an", kennt, WECK))
+    d.run_fixed(understanding.understand("Videomodus an", kennt, WECK))
     # Probelauf 21.12. 15:20 ("jetzt hör ich nichts mehr"): der Satz dazu ist noch zu hören, danach ist er stumm
-    assert d.mund.stumm is True and len(d.mund.gesagt) == 1 and "stumm" in d.mund.gesagt[0]
-    assert any("Aufnahmen wie OBS zeigen" in p.get("text", "") for p in d.buehne.post)  # und in der Sprechblase
-    d.mund.gesagt.clear()
-    d.fest(weiche.verstehe("Stoppuhr an", kennt, WECK))
-    assert d.mund.gesagt == []  # danach nicht mehr zu hören
-    d.fest(weiche.verstehe("Videomodus aus", kennt, WECK))
-    assert d.mund.stumm is False and d.mund.gesagt == [texte.T("video.aus")]
-    d.fest(weiche.verstehe("Video mode on", kennt, WECK))
-    d._videomodus_weg("keine Bestätigung")  # der Vorhang schaltet ab: die Stimme kommt zurück
-    assert d.mund.stumm is False and d.k["mund"]["an"] is True
+    assert d.voice.muted is True and len(d.voice.said) == 1 and "stumm" in d.voice.said[0]
+    assert any("Aufnahmen wie OBS zeigen" in p.get("text", "") for p in d.stage.post)  # und in der Sprechblase
+    d.voice.said.clear()
+    d.run_fixed(understanding.understand("Stoppuhr an", kennt, WECK))
+    assert d.voice.said == []  # danach nicht mehr zu hören
+    d.run_fixed(understanding.understand("Videomodus aus", kennt, WECK))
+    assert d.voice.muted is False and d.voice.said == [texts.T("video.aus")]
+    d.run_fixed(understanding.understand("Video mode on", kennt, WECK))
+    d._video_mode_off("keine Bestätigung")  # der Vorhang schaltet ab: die Stimme kommt zurück
+    assert d.voice.muted is False and d.config["mund"]["an"] is True
 
 
 def test_videomodus_mit_video_stumm_false_spricht(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
-    d.k.werte["buehne"]["video_stumm"] = False
-    d.fest(weiche.verstehe("Videomodus an", kennt, WECK))
-    assert d.mund.stumm is False and d.mund.gesagt[-1].startswith("Aufnahmen wie OBS zeigen")
-    assert konfig.video_stumm({}) is True and konfig.video_stumm({"buehne": {"video_stumm": "nein"}}) is True
+    d.config.values["buehne"]["video_stumm"] = False
+    d.run_fixed(understanding.understand("Videomodus an", kennt, WECK))
+    assert d.voice.muted is False and d.voice.said[-1].startswith("Aufnahmen wie OBS zeigen")
+    assert configuration.is_muted_in_video({}) is True and configuration.is_muted_in_video({"buehne": {"video_stumm": "nein"}}) is True
 
 
 def test_start_im_videomodus_ist_stumm():
-    quelle = (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
-    teil = quelle[quelle.index('get("videomodus") is True:  # die Bühne startet noch'):]
-    assert "self.mund.stumm = konfigmodul.video_stumm(k)" in teil[:400]
+    quelle = main_code()
+    teil = quelle[quelle.index("if (config.values.get('buehne') or {}).get('videomodus') is True:"):]
+    assert "self.voice.muted = configuration.is_muted_in_video(config)" in teil[:400]
 
 
 # -- Karte, App ---------------------------------------------------------------------------------------------------------------
 def test_karte_auf_englisch():
-    texte.setze("en")
+    texts.set_language("en")
     b, m = at.Buehne(), at.Mund()
-    f = freigabe.Freigabe(b, m, queue.Queue(), lambda: False, threading.Event(), 0, 0, Protokoll(None),
-                          tastenname=lambda: texte.tastenname("rshift"))
-    f.saetze.put(("no", False, 0.0))
-    f.warten_s = 1
-    aktion, inhalt = texte.karte("Klick", "", "Knopf 'Senden' (sendet)")  # so ruft werkzeuge._tor die Karte
+    f = approval_card.ApprovalCard(b, m, queue.Queue(), lambda: False, threading.Event(), 0, 0, EventLog(None),
+                          key_name=lambda: texts.key_name("rshift"))
+    f.sentences.put(("no", False, 0.0))
+    f.wait_s = 1
+    aktion, inhalt = texts.card_texts("Klick", "", "Knopf 'Senden' (sendet)")  # so ruft toolbox._gate die Karte
     assert (aktion, inhalt) == ("Click", "Button 'Senden' (sendet)")
-    assert f.frage(aktion, "chrome.exe · Bank", inhalt) is False
+    assert f.ask(aktion, "chrome.exe · Bank", inhalt) is False
     karte = [p for p in b.post if p.get("art") == "karte"][0]
     assert karte["aktion"] == "Shall I click here?" and karte["inhalt"] == "Button 'Senden' (sendet)"
     assert karte["hinweis"] == "Tap the right Shift key twice: send. Escape: discard."
-    assert m.gesagt[0] == "Draft ready: Click. Tap the right Shift key twice to send, Escape discards."
-    texte.setze("de")
-    f2 = freigabe.Freigabe(b, m, queue.Queue(), lambda: False, threading.Event(), 0, 0, Protokoll(None))
-    assert f2.tastenname == "die Sprechtaste"
+    assert m.said[0] == "Draft ready: Click. Tap the right Shift key twice to send, Escape discards."
+    texts.set_language("de")
+    f2 = approval_card.ApprovalCard(b, m, queue.Queue(), lambda: False, threading.Event(), 0, 0, EventLog(None))
+    assert f2.key_name == "die Sprechtaste"
 
 
 def test_app_stand_und_menue_auf_englisch():
     werte = {"gehirn": {"weg": "abo", "modell": "claude-opus-5-5", "konto": "privat"},
              "ohr": {"sprache": "en", "weckwoerter": ["morph"], "immer_zuhoeren": True}, "buehne": {"videomodus": True}}
-    assert app.stand_anzeige(werte, True) == "Running: Subscription, Opus 5.5, private account, listens for Morph, video mode on"
+    assert app.localized_status(werte, True) == "Running: Subscription, Opus 5.5, private account, listens for Morph, video mode on"
     werte["ohr"]["sprache"] = "de"
-    assert app.stand_anzeige(werte, True) == app.stand_text(werte, True)
-    for titel, befehle in app.UNTERMENUES:
-        assert not DEUTSCH.search(app.menue_text(titel, "en")), titel
+    assert app.localized_status(werte, True) == app.status_text(werte, True)
+    for titel, befehle in app.SUBMENUS:
+        assert not DEUTSCH.search(app.menu_text(titel, "en")), titel
         for text in befehle:
             if text != "zweites Konto":
-                assert not DEUTSCH.search(app.menue_text(text, "en")), text
+                assert not DEUTSCH.search(app.menu_text(text, "en")), text
     for text in ("Starten", "Anhalten (Notstopp)", "Ausschalten", "Eintippen …", "Protokoll zeigen", "Beenden", "Mit Windows starten"):
-        assert app.menue_text(text, "en") != text and app.menue_text(text, "de") == text
+        assert app.menu_text(text, "en") != text and app.menu_text(text, "de") == text
 
 
 # -- Schwarm: deutsch geschriebene Sätze kommen englisch an -------------------------------------------------------------------
 def test_schwarm_saetze_auf_englisch():
-    from dirigent import schwarm
-    texte.setze("en")
+    from dirigent import swarm
+    texts.set_language("en")
     for weg, modell, knapp in (("api", "claude-haiku-5-5", ""), ("api", "claude-opus-5-5", "Tag"), ("api", "", ""), ("abo", "", ""),
                                ("abo", "claude-haiku-5-5", ""), ("gemini", "", "")):
-        de = schwarm.kosten_satz(weg, 4, 0.15, modell, "claude-sonnet-5-5" if weg == "api" else "", knapp)
-        en = texte.uebersetze(de)
+        de = swarm.cost_sentence(weg, 4, 0.15, modell, "claude-sonnet-5-5" if weg == "api" else "", knapp)
+        en = texts.translate(de)
         assert en != de and not DEUTSCH.search(en.replace("Dirigent", "")), (weg, modell, knapp, en)
-    satz = texte.uebersetze(schwarm.kosten_satz("api", 4, 1.05, "claude-opus-5-5", "claude-sonnet-5-5", "Tag"))
+    satz = texts.translate(swarm.cost_sentence("api", 4, 1.05, "claude-opus-5-5", "claude-sonnet-5-5", "Tag"))
     assert "Your cost limit per day leaves each helper only 1.05 dollars" in satz
-    for e in (schwarm.HelferErgebnis(2, "Preis", "grenze", "x", runden=7, grund="deckel", deckel=0.15),
-              schwarm.HelferErgebnis(3, "Preis", "grenze", "x", runden=4, grund="kosten:Monat"),
-              schwarm.HelferErgebnis(1, "Preis", "grenze", "x", runden=20, grund="runden")):
-        assert not DEUTSCH.search(texte.uebersetze(schwarm.grenz_satz(e))), schwarm.grenz_satz(e)
-    assert texte.uebersetze(schwarm.grenz_satz(schwarm.HelferErgebnis(2, "", "grenze", "", runden=7, grund="deckel", deckel=0.15))) == \
+    for e in (swarm.HelperResult(2, "Preis", "grenze", "x", rounds=7, reason="deckel", budget=0.15),
+              swarm.HelperResult(3, "Preis", "grenze", "x", rounds=4, reason="kosten:Monat"),
+              swarm.HelperResult(1, "Preis", "grenze", "x", rounds=20, reason="runden")):
+        assert not DEUTSCH.search(texts.translate(swarm.limit_sentence(e))), swarm.limit_sentence(e)
+    assert texts.translate(swarm.limit_sentence(swarm.HelperResult(2, "", "grenze", "", rounds=7, reason="deckel", budget=0.15))) == \
         "Helper 2 used up its budget of 15 cents after 7 rounds."
-    assert texte.uebersetze(schwarm.AGY_SATZ).startswith("I can't use Antigravity")
+    assert texts.translate(swarm.AGY_SENTENCE).startswith("I can't use Antigravity")
     # Claudes englische Zusammenfassung mit einem deutschen Satz des Programms dahinter
-    assert texte.uebersetze("The cheapest is 199 dollars. Helfer 2 kam in 20 Runden nicht ans Ziel.") == \
+    assert texts.translate("The cheapest is 199 dollars. Helfer 2 kam in 20 Runden nicht ans Ziel.") == \
         "The cheapest is 199 dollars. Helper 2 didn't finish in 20 rounds."
 
 
 def test_chips_der_helfer_auf_englisch():
-    from dirigent.__main__ import ChipBuehne
+    from dirigent.core.browser_helpers import ChipStage
     b = at.Buehne()
-    c = ChipBuehne(b)
+    c = ChipStage(b)
     befehl = {"art": "chips", "chips": [{"name": "Helfer 1", "zustand": "arbeitet", "text": "liest die Seite"},
                                         {"name": "Helfer 2", "zustand": "wartet", "text": "wartet auf Ihre Freigabe"},
                                         {"name": "Helfer 3", "zustand": "arbeitet", "text": "öffnet digitec.ch"}]}
-    c.sende(befehl)
+    c.send(befehl)
     assert b.post[-1] == befehl  # auf Deutsch unverändert
-    texte.setze("en")
-    c.sende(befehl)
+    texts.set_language("en")
+    c.send(befehl)
     assert [(x["name"], x["text"]) for x in b.post[-1]["chips"]] == [("Helper 1", "reading the page"),
                                                                      ("Helper 2", "waiting for your approval"),
                                                                      ("Helper 3", "opening digitec.ch")]
-    c.sende({"art": "sage", "text": "Hallo"})
+    c.send({"art": "sage", "text": "Hallo"})
     assert b.post[-1] == {"art": "sage", "text": "Hallo"} and c.post is b.post  # alles andere geht durch
 
 
 def test_schwarm_anweisungen_ohne_feste_sprache():
-    from dirigent import schwarm
-    for name in ("HELFER_SYSTEM", "ZUSAMMEN_SYSTEM"):
-        text = getattr(schwarm, name)
+    from dirigent import swarm
+    for name in ("HELPER_SYSTEM", "SUMMARY_SYSTEM"):
+        text = getattr(swarm, name)
         assert "Deutsch, Sie-Form" not in text and "Englisch höflich und direkt" in text, name
-    assert "in der Sprache des Auftrags" in schwarm.LEITER_SYSTEM
+    assert "in der Sprache des Auftrags" in swarm.LEADER_SYSTEM
 
 
 def test_inhalt_der_karte_bleibt_wort_fuer_wort():
     """Was getippt wird (und was Claude als Entwurf zeigt), steht auf der Karte genau so, wie es getippt wird, auch wenn es
     wie ein Satz des Programms klingt."""
-    texte.setze("en")
+    texts.set_language("en")
     entwurf = "Hallo Anna. Erledigt. Der Laden ist geschlossen. startet morgen"
-    assert texte.karte("Tippen", entwurf, "Windows sagt nicht, in welches Feld der Text geht") == ("Typing", entwurf)
-    assert texte.karte("Tippen in «Suche» und Enter", "Erledigt.") == ("Typing into «Suche» and Enter", "Erledigt.")
+    assert texts.card_texts("Tippen", entwurf, "Windows sagt nicht, in welches Feld der Text geht") == ("Typing", entwurf)
+    assert texts.card_texts("Tippen in «Suche» und Enter", "Erledigt.") == ("Typing into «Suche» and Enter", "Erledigt.")
     b, m = at.Buehne(), at.Mund()
-    f = freigabe.Freigabe(b, m, queue.Queue(), lambda: False, threading.Event(), 0, 0, Protokoll(None))
-    f.saetze.put(("no", False, 0.0))
-    f.warten_s = 1
-    f.frage("Typing", "notepad.exe", entwurf)
-    f.countdown("Typing", "notepad.exe", entwurf, sekunden=1)
+    f = approval_card.ApprovalCard(b, m, queue.Queue(), lambda: False, threading.Event(), 0, 0, EventLog(None))
+    f.sentences.put(("no", False, 0.0))
+    f.wait_s = 1
+    f.ask("Typing", "notepad.exe", entwurf)
+    f.countdown("Typing", "notepad.exe", entwurf, seconds=1)
     assert [p["inhalt"] for p in b.post if p.get("art") == "karte"] == [entwurf, entwurf]
 
 
 def test_werkzeuge_uebersetzen_nur_aktion_und_grund():
-    quelle = (konfig.WURZEL / "dirigent" / "werkzeuge.py").read_text(encoding="utf-8")
-    assert "was_k, inhalt_k = self._kartentext(aktion, daten, lage, e, was, inhalt)" in quelle and quelle.count("return karte(") >= 6
-    assert 'T("aktion.bild_inhalt", b=b, h=h)' in quelle
-    haupt = (konfig.WURZEL / "dirigent" / "__main__.py").read_text(encoding="utf-8")
-    assert 'karte(aktion, "", inhalt) if not was.startswith("Tippen") else (karte(aktion, inhalt)[0], inhalt)' in haupt
+    quelle = "\n".join(p.read_text(encoding="utf-8") for p in (configuration.ROOT / "dirigent" / "tools").glob("*.py"))
+    one_line = " ".join(quelle.split())
+    assert "card_action, card_content = ( self._card_text(action, data, target, verdict, what, content)" in one_line and quelle.count("return card_texts(") >= 6
+    assert 'T("aktion.bild_inhalt", b=width, h=height)' in quelle
+    assert as_python('card_texts(action, "", content) if not what.startswith("Tippen") else (card_texts(action, content)[0], content)') in main_code()
 
 
 @pytest.mark.parametrize("satz", BEFEHLE)
 def test_englisch_ist_anders_als_deutsch(satz, tmp_path, monkeypatch):
     """Jeder Satz auf Englisch unterscheidet sich vom deutschen (fängt auch kurze Sätze, die DEUTSCH nicht kennt)."""
-    monkeypatch.setattr("dirigent.abo.finde_claude", lambda: "claude")
-    monkeypatch.setattr("dirigent.__main__.schluessel_holen", lambda name: "sk-test")
+    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: "claude")
+    replace_in_main(monkeypatch, "read_key", lambda name: "sk-test")
     aus = {}
     for sprache in ("de", "en"):
-        texte.setze(sprache)
+        texts.set_language(sprache)
         d = dirigent(tmp_path / sprache, monkeypatch)
-        d.fest(weiche.verstehe(satz, kennt, WECK))
+        d.run_fixed(understanding.understand(satz, kennt, WECK))
         aus[sprache] = gezeigt(d)
-    texte.setze("de")
+    texts.set_language("de")
     deutsch = set(aus["de"])
     for t in aus["en"]:
         if re.search(r"[A-Za-z]{3}", t):
@@ -597,13 +600,13 @@ def test_englisch_ist_anders_als_deutsch(satz, tmp_path, monkeypatch):
 def test_stumm_zeigt_reine_ansagen_in_der_blase(tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
     echt = mund_attrappe()
-    echt.bei_stumm = d._stumm_zeigen
-    d.mund = echt
-    texte.setze("en")
-    echt.stumm = True
-    d.blase("Stopped", rot=True)
-    echt.sage("Stopped.")  # stand schon in der Blase: bleibt rot, wie es war, nur lange genug zum Lesen
-    echt.sage("The microphone stopped sending sound. I'm restarting the recording.")  # sonst nur zu hören
-    assert [p for p in d.buehne.post if p.get("art") == "sage"][:2] == [{"art": "sage", "text": "Stopped", "rot": True}, {"art": "sage", "text": "Stopped", "lesen": True, "rot": True}]
-    saetze = list(dict.fromkeys(p["text"] for p in d.buehne.post if p.get("art") == "sage"))
+    echt.on_muted = d._show_when_mute
+    d.voice = echt
+    texts.set_language("en")
+    echt.muted = True
+    d.bubble("Stopped", red=True)
+    echt.say("Stopped.")  # stand schon in der Blase: bleibt rot, wie es war, nur lange genug zum Lesen
+    echt.say("The microphone stopped sending sound. I'm restarting the recording.")  # sonst nur zu hören
+    assert [p for p in d.stage.post if p.get("art") == "sage"][:2] == [{"art": "sage", "text": "Stopped", "rot": True}, {"art": "sage", "text": "Stopped", "lesen": True, "rot": True}]
+    saetze = list(dict.fromkeys(p["text"] for p in d.stage.post if p.get("art") == "sage"))
     assert saetze == ["Stopped", "The microphone stopped sending sound. I'm restarting the recording."] and echt._post.empty()

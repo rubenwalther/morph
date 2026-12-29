@@ -1,254 +1,980 @@
-// Marken: Kreis, Rahmen, Pfeil oder Unterstrich an einer Stelle auf dem Bildschirm. Zeigt Morph nacheinander auf mehrere Stellen, gleitet eine einzige
-// Marke und verwandelt sich unterwegs, statt dass jedes Mal eine neue aufspringt. Woran sie haftet und wann sie weg muss, entscheidet dirigent/haften.py;
-// hier wird nur gezeigt. Dazu die Wellen beim Klicken, die Spur beim Ziehen und die Figur je Modus.
-// Diese Datei steht nach buehne.js im selben Modul und benutzt von dort seite, weg, ziehe, nebenZeichnung, blob, figur, tu und ruhig.
-const marken = new Map(), PUNKTE = 144;  // Nummer -> Marke. Jede Form ist ein einziger Strich: Darum wird aus jeder jede, Punkt für Punkt
-const GLEITEN_S = .5, FOLGEN_S = .2;    // so träge ist die Feder: zur nächsten Stelle ruhig, dem Fenster nach straff
+// Marks: circle, frame, arrow or underline at a place on the screen. When Morph points at several
+// places in a row, a single mark glides along and changes its shape on the way instead of a new one
+// popping up. What it sticks to and when it has to go is decided by dirigent/sticky_marks.py; this
+// file only draws. Also here: ripples for clicks, the trace of a drag, and the figure in each mode.
+// Comes after buehne.js in the same module and uses its page coordinates, paths, obstacles and
+// figure.
+const marks = new Map(),
+  // number -> mark. Every shape is a single stroke, so each can turn into any other, point by point
+  POINTS = 144;
+const GLIDE_S = 0.5,
+  // period of the spring: calm on the way to the next place, tight when following a window
+  FOLLOW_S = 0.2;
 
-function abtasten(d, form) {
-  // Offene Formen laufen hin und auf sich selbst zurück. So ist jede eine Schleife, und ein Rahmen legt sich zum Strich zusammen, statt sich zu verknoten
-  const p = el('path', { d }), lang = p.getTotalLength(), aus = new Float64Array(2 * PUNKTE), rund = form === 'kreis' || form === 'rahmen';
-  for (let i = 0; i < PUNKTE; i++) { const u = i / (PUNKTE - 1), q = p.getPointAtLength(lang * (rund ? u : 1 - Math.abs(2 * u - 1))); aus[2 * i] = q.x; aus[2 * i + 1] = q.y; }
-  return aus;
-}
-function pfadVon(m) {
-  const f = m.form;
-  if (f.form !== 'haken') return weg(f, m.nr);
-  const [x, y] = seite(f.x, f.y); return `M${x - 13},${y + 1}Q${x - 8},${y + 5} ${x - 4},${y + 11}Q${x + 3},${y - 5} ${x + 16},${y - 13}`;
-}
-function linienzug(P) { let d = `M${P[0].toFixed(1)},${P[1].toFixed(1)}`; for (let i = 2; i < P.length; i += 2) d += `L${P[i].toFixed(1)},${P[i + 1].toFixed(1)}`; return d; }
-function male(m, d) { for (const p of m.g.children) p.setAttribute('d', d); }
-function kastenVon(f) {  // in Seitenpixeln
-  const [x, y] = seite(f.x, f.y), [x2, y2] = f.x2 === undefined ? [x, y] : seite(f.x2, f.y2), l = Math.min(x, x2), o = Math.min(y, y2), r = Math.max(x, x2), u = Math.max(y, y2);
-  return { left: l, top: o, right: r, bottom: u, width: Math.max(r - l, 1), height: Math.max(u - o, 1) };
-}
-
-// Eine Marke gehört zu ihrem Fenster. Liegt das auf dem Bildschirm, auf dem die Bühne gerade nicht ist, ist sie so lange nicht zu sehen, auch ihr Schild nicht:
-// Das wird sonst an den Rand geklemmt und zeigte hier auf nichts
-const woanders = m => { const q = kastenVon(m.form), x = (q.left + q.right) / 2, y = (q.top + q.bottom) / 2; return x < 0 || y < 0 || x > innerWidth || y > innerHeight; };
-function hierOderDort(m) { farbe(m); if (m.schild) m.schild.classList.toggle('fremd', woanders(m)); if (m.lupe) for (const e of [m.lupe.e, m.lupe.a]) if (e) e.classList.toggle('fremd', woanders(m)); }
-
-// Für die Platzsuche von Blase und Figur zählt, wo eine Marke hingeht, nicht wo sie gerade fliegt: Sonst läge der Satz am Ende auf dem Ziel
-const markenZiele = () => [...marken.values()].filter(m => !m.fort && !woanders(m)).flatMap(m => [kastenVon(m.form), lupeFeld(m), antwortFeld(m)].filter(Boolean)).map(q => ({ left: q.left - 16, top: q.top - 16, right: q.right + 16, bottom: q.bottom + 16, width: q.width + 32, height: q.height + 32 }));
-
-// -- Hinführen (dirigent/zeigen.py): Ein Strich auf einer vollen Seite genügt nie. Aus der Marke wächst ein Bild von eben, vergrössert, und legt sich darunter, darüber oder daneben, nie auf die Stelle
-// selbst; ein Pfeil führt vom Bild zu ihr, und auf dem Bild steht dieselbe Marke noch einmal. Ohne Bild (eine Überschrift, kein Platz) kommt der Pfeil allein, länger. Alles gehört zur Marke: Es wandert,
-// verschwindet und kommt wieder mit ihr. form.hin: wo der Text steht, in echten Pixeln. form.lupe: das Bild, der Ausschnitt x, y, x2, y2, mal, wie viel grösser es ist, ort, wohin es kommt, und striche.
-// antwort: ganz kurz, was dort steht. Das liegt als Schild am Rand des Bildes, damit man es auch liest, wenn der Satz schon weiter ist. Aurora macht aus dem Bild ein Glas (aurora_lupe.js)
-function lupeFeld(m) {  // in Seitenpixeln, auch schon bevor sie da ist: So fliegt die Figur nur einmal
-  const q = m.form.lupe; if (!q) return null;
-  const [l, o] = seite(q.ort[0], q.ort[1]), [r, u] = seite(q.ort[2], q.ort[3]), v = m.lupe ? m.lupe.von : m.form.von, p = devicePixelRatio, b = r - l, h = u - o;
-  const x = klemme(l + (m.form.x - v[0]) / p, 8, innerWidth - b - 8), y = klemme(o + (m.form.y - v[1]) / p, 8, innerHeight - h - 8);
-  return { left: x, top: y, right: x + b, bottom: y + h, width: b, height: h };
-}
-function antwortFeld(m) {  // das Schild: unter dem Bild, sonst darüber. Ist beides voll, sitzt es auf dem unteren Rand. Auch, bevor es da ist: So stellt sich die Figur gleich daneben
-  const text = m.form.lupe && m.form.lupe.antwort, a = m.lupe && m.lupe.a, r = m.lupe ? m.lupe.r : lupeFeld(m); if (!text || !r) return null; const b = a ? a.offsetWidth : Math.min(420, 36 + 7.8 * text.length), h = a ? a.offsetHeight : 36, x = klemme((r.left + r.right) / 2 - b / 2, 8, innerWidth - b - 8), k = m.pfeil || m.form.hin ? kastenVon(m.form) : r, frei = y => y >= 8 && y + h <= unten() - 6 && (y > k.bottom || y + h < k.top - 4), y = [r.bottom + 9, r.top - h - 9].find(frei) ?? r.bottom - h / 2;
-  return { left: x, top: y, right: x + b, bottom: y + h, width: b, height: h };
-}
-const aufSeite = (x, y) => [x * devicePixelRatio + schirm.links, y * devicePixelRatio + schirm.oben], pfadZu = (m, art, a, b) => weg({ form: art, x: a[0], y: a[1], x2: b[0], y2: b[1] }, m.nr);
-function hinKasten(m) { const h = m.form.hin, dx = m.form.x - m.pfeil.von[0], dy = m.form.y - m.pfeil.von[1]; return kastenVon({ x: h[0] + dx, y: h[1] + dy, x2: h[2] + dx, y2: h[3] + dy }); }
-function strichelAuf(g, warteMs) { if (!ruhig) for (const c of g.children) { const lang = c.getTotalLength(); c.animate([{ strokeDasharray: `${lang} ${lang}`, strokeDashoffset: lang }, { strokeDasharray: `${lang} ${lang}`, strokeDashoffset: 0 }], { duration: 300, delay: warteMs, fill: 'backwards', easing: 'cubic-bezier(.4,0,.3,1)' }); } }
-function setzePfade(g, d) { if (g.children.length !== 2 * d.length) { g.replaceChildren(); for (const c of ['k', 's']) for (const w of d) el('path', { class: c, d: w }, g); } else [...g.children].forEach((c, n) => c.setAttribute('d', d[n % d.length])); }
-function pfeilOrt(m) {  // zum Text auf der Seite, nie auf ihn: vom Rand des Bildes, sonst aus dem Freien darunter (ganz unten: darüber)
-  const P = m.pfeil, k = hinKasten(m), r = m.lupe && m.lupe.r, um = m.form.form === 'kreis' ? 16 : 9; let von, bis;
-  if (r) {
-    const unten = r.top >= k.bottom, quer = unten || r.bottom <= k.top, X = m.form.lupe && m.form.lupe.rund ? (r.left + r.right) / 2 : klemme((k.left + k.right) / 2, r.left + 26, r.right - 26), Y = klemme((k.top + k.bottom) / 2, r.top + 20, r.bottom - 20), rechts = r.left >= k.right;
-    von = quer ? [X, unten ? r.top : r.bottom] : [rechts ? r.left : r.right, Y]; bis = quer ? [klemme(X, k.left, k.right), unten ? k.bottom + um : k.top - 5 - (um > 9 ? 9 : 0)] : [rechts ? k.right + um : k.left - um, klemme(Y, k.top, k.bottom)];
-    P.rel = [von[0] - k.left, von[1] - k.top, bis[0] - k.left, bis[1] - k.top];
-  } else if (P.rel) { von = [k.left + P.rel[0], k.top + P.rel[1]]; bis = [k.left + P.rel[2], k.top + P.rel[3]]; }  // das Bild ist schon weg, der Pfeil bleibt, wo er war
-  else {
-    const X = (k.left + k.right) / 2, unten = k.bottom + 130 < innerHeight, rechts = X + 80 < innerWidth ? 1 : -1;
-    von = [X + 46 * rechts, unten ? k.bottom + 112 : k.top - 112]; bis = [X, unten ? k.bottom + um + 3 : k.top - um]; P.rel = [von[0] - k.left, von[1] - k.top, bis[0] - k.left, bis[1] - k.top];
+function samplePath(path, shape) {
+  // Open shapes run there and back on themselves. That makes every shape a loop, and a frame folds
+  // into a line instead of knotting up.
+  const element = addSvg('path', { d: path }),
+    length = element.getTotalLength(),
+    points = new Float64Array(2 * POINTS),
+    isClosed = shape === 'kreis' || shape === 'rahmen';
+  for (let i = 0; i < POINTS; i++) {
+    const share = i / (POINTS - 1),
+      point = element.getPointAtLength(length * (isClosed ? share : 1 - Math.abs(2 * share - 1)));
+    points[2 * i] = point.x;
+    points[2 * i + 1] = point.y;
   }
-  setzePfade(P.g, [pfadZu(m, 'pfeil', aufSeite(...von), aufSeite(...bis))]);
+  return points;
 }
-function pfeilAn(m, warteMs) { if (!m.form.hin || m.pfeil) return; m.pfeil = { g: el('g', {}, tafel), von: m.form.von, rel: null }; farbe(m); pfeilOrt(m); strichelAuf(m.pfeil.g, warteMs); }
-function fuehreHin(m) { if (m.lupe || m.pfeil) return; if (m.form.lupe && String(m.form.lupe.bild).startsWith('data:image/')) lupeAn(m); else { lupeWeg(m); pfeilAn(m, 0); } }
-function blattfarbe(bild) {  // die häufigste Farbe auf dem Ausschnitt: der Grund der Seite. Zum Rand hin läuft das Bild in sie aus, statt mitten in einem Buchstaben aufzuhören
-  try {
-    const c = document.createElement('canvas'), b = c.width = 96, h = c.height = 24, g = c.getContext('2d', { willReadFrequently: true }), wieOft = new Map(); g.imageSmoothingEnabled = false; g.drawImage(bild, 0, 0, b, h); const p = g.getImageData(0, 0, b, h).data;
-    for (let i = 0; i < p.length; i += 4) { const k = [p[i] >> 3, p[i + 1] >> 3, p[i + 2] >> 3].join(), q = wieOft.get(k) || [0, 0, 0, 0]; [1, p[i], p[i + 1], p[i + 2]].forEach((v, n) => { q[n] += v; }); wieOft.set(k, q); }
-    const [n, ...f] = [...wieOft.values()].reduce((a, q) => q[0] > a[0] ? q : a); return n > .3 * b * h ? `rgb(${f.map(v => Math.round(v / n)).join()})` : '';  // auf einem Foto gibt es keinen Grund: Dort bleibt der Rand hart
-  } catch { return ''; }
+function pathOf(mark) {
+  const spec = mark.spec;
+  if (spec.form !== 'haken') return shapePath(spec, mark.number);
+  const [x, y] = toPage(spec.x, spec.y);
+  return `M${x - 13},${y + 1}Q${x - 8},${y + 5} ${x - 4},${y + 11}Q${x + 3},${y - 5} ${x + 16},${y - 13}`;
 }
-function lupeAn(m) {  // m.alt: die Lupe von der letzten Stelle, die noch offen ist (wandle in aurora_lupe.js): Aus ihr wird diese. Bis dahin gehört sie der Marke, und wer deren Lupe wegnimmt, nimmt auch sie weg
-  const alt = m.alt; m.alt = null; const q = m.form.lupe, e = document.createElement('div'), bild = document.createElement('img'); e.className = 'lupe'; bild.alt = ''; bild.src = q.bild; e.append(bild); tafel.before(e);
-  m.lupe = { e, g: el('g', {}, tafel), a: null, von: m.form.von, r: null, steht: false };
-  if (typeof q.antwort === 'string' && q.antwort) { const a = m.lupe.a = document.createElement('div'); a.className = 'antwort'; a.textContent = q.antwort; e.after(a); } lupeOrt(m); farbe(m);
-  const da = () => {
-    if (alt) { alt.e.remove(); alt.g.remove(); } if (!m.lupe || m.lupe.e !== e) return; const grund = flug ? '' : blattfarbe(bild); if (grund) { e.style.backgroundColor = grund; e.classList.add('blatt'); } e.classList.add('da'); m.lupe.steht = true; lupeOrt(m); if (flug) glasAn(m, true, alt); if (blase.classList.contains('da')) legeDaneben(blase); if (!m.lupe) return; pfeilAn(m, alt ? 700 : 460); const a = m.lupe.a; if (a) setTimeout(() => a.classList.add('da'), ruhig ? 0 : alt ? 760 : 480); if (ruhig || alt && m.lupe.glas) return;
-    const [l, o] = seite(q.x, q.y), [r, u] = seite(q.x2, q.y2), k = m.lupe.r;  // sie wächst aus der Stelle heraus
-    e.animate([{ transform: `translate(${(l + r) / 2 - (k.left + k.right) / 2}px,${(o + u) / 2 - (k.top + k.bottom) / 2}px) scale(${1 / q.mal})`, opacity: .2 }, { opacity: 1, offset: .35 }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.3,.7,.2,1)' });
-    strichelAuf(m.lupe.g, 460);
+function polyline(points) {
+  let path = `M${points[0].toFixed(1)},${points[1].toFixed(1)}`;
+  for (let i = 2; i < points.length; i += 2)
+    path += `L${points[i].toFixed(1)},${points[i + 1].toFixed(1)}`;
+  return path;
+}
+function setPath(mark, path) {
+  for (const stroke of mark.strokes.children) stroke.setAttribute('d', path);
+}
+function boxOf(spec) {
+  // In page pixels.
+  const [x, y] = toPage(spec.x, spec.y),
+    [x2, y2] = spec.x2 === undefined ? [x, y] : toPage(spec.x2, spec.y2),
+    left = Math.min(x, x2),
+    top = Math.min(y, y2),
+    right = Math.max(x, x2),
+    bottom = Math.max(y, y2);
+  return {
+    left,
+    top,
+    right,
+    bottom,
+    width: Math.max(right - left, 1),
+    height: Math.max(bottom - top, 1),
   };
-  bild.decode().then(da, da);
 }
-function lupeOrt(m) {
-  const q = m.form.lupe, { e, g, von: v } = m.lupe, r = m.lupe.r = lupeFeld(m), p = devicePixelRatio, h = m.form.hin || [m.form.x, m.form.y, m.form.x2, m.form.y2], dx = m.form.x - v[0], dy = m.form.y - v[1], k = kastenVon({ x: h[0] + dx, y: h[1] + dy, x2: h[2] + dx, y2: h[3] + dy });
-  lupeRechteck(m); e.classList.toggle('fremd', woanders(m)); const f = antwortFeld(m); if (f) Object.assign(m.lupe.a.style, { left: f.left + 'px', top: f.top + 'px' });
-  if (Math.min(r.right, k.right) > Math.max(r.left, k.left) && Math.min(r.bottom, k.bottom) > Math.max(r.top, k.top)) { m.form.lupe = null; return lupeWeg(m); } glasNeu(m);  // das Fenster wanderte an den Rand, und sie läge auf der Stelle
-  const zu = (x, y) => aufSeite(r.left + (x - q.x) / p * q.mal, r.top + (y - q.y) / p * q.mal);
-  if (m.lupe.steht) setzePfade(g, (q.rund ? [] : q.striche || []).map(t => pfadZu(m, q.strichform || m.form.form, zu(t[0], t[1]), zu(t[2], t[3]))));
-}
-function hinOrt(m) { if (m.lupe) lupeOrt(m); if (m.pfeil) pfeilOrt(m); }
-function weich(teile, sofort) { for (const t of teile) { t.classList.remove('da'); t.classList.add('weg'); if (sofort) t.remove(); else setTimeout(() => t.remove(), 220); } }
-function lupeWeg(m, sofort) { const L = [m.lupe, m.alt]; m.lupe = m.alt = null; for (const q of L) if (q) weich([q.e, q.g, q.a].filter(Boolean), sofort); }
-function hinWeg(m, sofort) { lupeWeg(m, sofort); const q = m.pfeil; m.pfeil = null; if (q) weich([q.g], sofort); }
 
-// -- Bewegung: eine gedämpfte Feder je Punkt. Kommt mitten im Weg ein neues Ziel, läuft sie mit ihrem Schwung dorthin weiter -----------------
-const unterwegs = new Set(); let wanderZeit = 0, wandert = 0;
-function gleite(m, d, traege) {
-  m.pfad = d; m.Z = abtasten(d, m.form.form);
-  if (ruhig || m.fort) { unterwegs.delete(m); m.P = m.Z.slice(); m.V.fill(0); return male(m, d); }
-  let ax = 0, ay = 0, bx = 0, by = 0; const n = PUNKTE;
-  for (let i = 0; i < 2 * n; i += 2) { ax += m.P[i] / n; ay += m.P[i + 1] / n; bx += m.Z[i] / n; by += m.Z[i + 1] / n; }
-  const w = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / w, uy = (by - ay) / w; let R = 1;
-  for (let i = 0; i < 2 * n; i += 2) R = Math.max(R, Math.abs((m.P[i] - ax) * ux + (m.P[i + 1] - ay) * uy));
-  // Was vorn liegt, geht voraus, der Rest kommt nach: So streckt sie sich im Flug wie die Figur. Dem Fenster nach bleibt sie starr
-  const k0 = (2 * Math.PI / traege) ** 2, nach = traege === FOLGEN_S ? 0 : .3 * Math.min(w / 160, 1);
-  for (let i = 0; i < n; i++) m.K[i] = k0 * (1 + nach * ((m.P[2 * i] - ax) * ux + (m.P[2 * i + 1] - ay) * uy) / R);
-  unterwegs.add(m);
-  if (!wandert) { wanderZeit = performance.now(); wandert = requestAnimationFrame(wandere); }
+// A mark belongs to its window. While that is on the screen where the stage is not, the mark is
+// hidden, its label too: that would be clamped to the edge and point at nothing.
+const isElsewhere = mark => {
+  const box = boxOf(mark.spec),
+    x = (box.left + box.right) / 2,
+    y = (box.top + box.bottom) / 2;
+  return x < 0 || y < 0 || x > innerWidth || y > innerHeight;
+};
+function updatePresence(mark) {
+  updateMarkClass(mark);
+  if (mark.label) mark.label.classList.toggle('fremd', isElsewhere(mark));
+  if (mark.magnifier)
+    for (const element of [mark.magnifier.element, mark.magnifier.answer])
+      if (element) element.classList.toggle('fremd', isElsewhere(mark));
 }
-function wandere(jetzt) {
-  const h = Math.min(Math.max((jetzt - wanderZeit) / 1000, .001), .034) / 3; wanderZeit = jetzt;
-  for (const m of unterwegs) {
-    const { P, V, Z, K } = m; let rest = 0;
-    for (let i = 0; i < PUNKTE; i++) {
-      const k = K[i], c = 1.84 * Math.sqrt(k);  // Dämpfung 0.92: kommt an, ohne zu wippen
+
+// For the placement of bubble and figure, what counts is where a mark goes, not where it is flying
+// right now. Otherwise the bubble would end up on the target.
+const markObstacles = () =>
+  [...marks.values()]
+    .filter(mark => !mark.isHidden && !isElsewhere(mark))
+    .flatMap(mark => [boxOf(mark.spec), magnifierBox(mark), answerBox(mark)].filter(Boolean))
+    .map(box => ({
+      left: box.left - 16,
+      top: box.top - 16,
+      right: box.right + 16,
+      bottom: box.bottom + 16,
+      width: box.width + 32,
+      height: box.height + 32,
+    }));
+
+// Guiding (dirigent/pointing.py): a stroke on a crowded page is never enough. An enlarged picture of
+// the place grows out of the mark and settles below, above or beside it, never on the place itself.
+// An arrow leads from the picture to it, and the same mark is drawn on the picture once more.
+// Without a picture (a heading, no room) there is only a longer arrow. All of it belongs to the
+// mark and moves, disappears and returns with it.
+// form.hin: where the text is, in screen pixels. form.lupe: the picture, its section x, y, x2, y2,
+// mal (how much larger), ort (where it goes) and striche. antwort: in a few words, what is written
+// there; it is a label at the edge of the picture, so that it can still be read when the voice has
+// moved on. Aurora turns the picture into a glass (aurora_lupe.js).
+function magnifierBox(mark) {
+  // In page pixels, known before it is there, so that the figure flies only once.
+  const magnifier = mark.spec.lupe;
+  if (!magnifier) return null;
+  const [left, top] = toPage(magnifier.ort[0], magnifier.ort[1]),
+    [right, bottom] = toPage(magnifier.ort[2], magnifier.ort[3]),
+    origin = mark.magnifier ? mark.magnifier.origin : mark.spec.von,
+    ratio = devicePixelRatio,
+    width = right - left,
+    height = bottom - top;
+  const x = clamp(left + (mark.spec.x - origin[0]) / ratio, 8, innerWidth - width - 8),
+    y = clamp(top + (mark.spec.y - origin[1]) / ratio, 8, innerHeight - height - 8);
+  return { left: x, top: y, right: x + width, bottom: y + height, width, height };
+}
+function answerBox(mark) {
+  // The label: below the picture, otherwise above it. If both are full it sits on the lower edge.
+  // Known before it is there, so that the figure takes its place beside it right away.
+  const text = mark.spec.lupe && mark.spec.lupe.antwort,
+    answer = mark.magnifier && mark.magnifier.answer,
+    anchor = mark.magnifier ? mark.magnifier.box : magnifierBox(mark);
+  if (!text || !anchor) return null;
+  const width = answer ? answer.offsetWidth : Math.min(420, 36 + 7.8 * text.length),
+    height = answer ? answer.offsetHeight : 36,
+    x = clamp((anchor.left + anchor.right) / 2 - width / 2, 8, innerWidth - width - 8),
+    target = mark.arrow || mark.spec.hin ? boxOf(mark.spec) : anchor,
+    isFree = y =>
+      y >= 8 && y + height <= floorY() - 6 && (y > target.bottom || y + height < target.top - 4),
+    y = [anchor.bottom + 9, anchor.top - height - 9].find(isFree) ?? anchor.bottom - height / 2;
+  return { left: x, top: y, right: x + width, bottom: y + height, width, height };
+}
+const toScreen = (x, y) => [
+    x * devicePixelRatio + currentScreen.links,
+    y * devicePixelRatio + currentScreen.oben,
+  ],
+  pathBetween = (mark, shape, from, to) =>
+    shapePath({ form: shape, x: from[0], y: from[1], x2: to[0], y2: to[1] }, mark.number);
+function textBox(mark) {
+  const text = mark.spec.hin,
+    dx = mark.spec.x - mark.arrow.origin[0],
+    dy = mark.spec.y - mark.arrow.origin[1];
+  return boxOf({ x: text[0] + dx, y: text[1] + dy, x2: text[2] + dx, y2: text[3] + dy });
+}
+function drawIn(strokes, delay) {
+  if (!reducedMotion)
+    for (const stroke of strokes.children) {
+      const length = stroke.getTotalLength();
+      stroke.animate(
+        [
+          { strokeDasharray: `${length} ${length}`, strokeDashoffset: length },
+          { strokeDasharray: `${length} ${length}`, strokeDashoffset: 0 },
+        ],
+        { duration: 300, delay, fill: 'backwards', easing: 'cubic-bezier(.4,0,.3,1)' },
+      );
+    }
+}
+function setPaths(strokes, paths) {
+  if (strokes.children.length !== 2 * paths.length) {
+    strokes.replaceChildren();
+    for (const className of ['k', 's'])
+      for (const path of paths) addSvg('path', { class: className, d: path }, strokes);
+  } else
+    [...strokes.children].forEach((stroke, index) =>
+      stroke.setAttribute('d', paths[index % paths.length]),
+    );
+}
+function placeArrow(mark) {
+  // To the text on the page, never onto it: from the edge of the picture, otherwise from the free
+  // space below (near the bottom: above).
+  const arrow = mark.arrow,
+    target = textBox(mark),
+    box = mark.magnifier && mark.magnifier.box,
+    gap = mark.spec.form === 'kreis' ? 16 : 9;
+  let from, to;
+  if (box) {
+    const isBelow = box.top >= target.bottom,
+      isVertical = isBelow || box.bottom <= target.top,
+      anchorX =
+        mark.spec.lupe && mark.spec.lupe.rund
+          ? (box.left + box.right) / 2
+          : clamp((target.left + target.right) / 2, box.left + 26, box.right - 26),
+      anchorY = clamp((target.top + target.bottom) / 2, box.top + 20, box.bottom - 20),
+      isRight = box.left >= target.right;
+    from = isVertical
+      ? [anchorX, isBelow ? box.top : box.bottom]
+      : [isRight ? box.left : box.right, anchorY];
+    to = isVertical
+      ? [
+          clamp(anchorX, target.left, target.right),
+          isBelow ? target.bottom + gap : target.top - 5 - (gap > 9 ? 9 : 0),
+        ]
+      : [
+          isRight ? target.right + gap : target.left - gap,
+          clamp(anchorY, target.top, target.bottom),
+        ];
+    arrow.offset = [
+      from[0] - target.left,
+      from[1] - target.top,
+      to[0] - target.left,
+      to[1] - target.top,
+    ];
+    // The picture is gone already, the arrow stays where it was.
+  } else if (arrow.offset) {
+    from = [target.left + arrow.offset[0], target.top + arrow.offset[1]];
+    to = [target.left + arrow.offset[2], target.top + arrow.offset[3]];
+  } else {
+    const anchorX = (target.left + target.right) / 2,
+      isBelow = target.bottom + 130 < innerHeight,
+      direction = anchorX + 80 < innerWidth ? 1 : -1;
+    from = [anchorX + 46 * direction, isBelow ? target.bottom + 112 : target.top - 112];
+    to = [anchorX, isBelow ? target.bottom + gap + 3 : target.top - gap];
+    arrow.offset = [
+      from[0] - target.left,
+      from[1] - target.top,
+      to[0] - target.left,
+      to[1] - target.top,
+    ];
+  }
+  setPaths(arrow.strokes, [pathBetween(mark, 'pfeil', toScreen(...from), toScreen(...to))]);
+}
+function addArrow(mark, delay) {
+  if (!mark.spec.hin || mark.arrow) return;
+  mark.arrow = { strokes: addSvg('g', {}, drawings), origin: mark.spec.von, offset: null };
+  updateMarkClass(mark);
+  placeArrow(mark);
+  drawIn(mark.arrow.strokes, delay);
+}
+function addGuide(mark) {
+  if (mark.magnifier || mark.arrow) return;
+  if (mark.spec.lupe && String(mark.spec.lupe.bild).startsWith('data:image/')) addMagnifier(mark);
+  else {
+    removeMagnifier(mark);
+    addArrow(mark, 0);
+  }
+}
+function pageColor(image) {
+  // The most frequent colour of the section, which is the background of the page. The picture fades
+  // into it at the edge instead of ending in the middle of a letter.
+  try {
+    const canvas = document.createElement('canvas'),
+      width = (canvas.width = 96),
+      height = (canvas.height = 24),
+      ctx = canvas.getContext('2d', { willReadFrequently: true }),
+      counts = new Map();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image, 0, 0, width, height);
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const key = [pixels[i] >> 3, pixels[i + 1] >> 3, pixels[i + 2] >> 3].join(),
+        sums = counts.get(key) || [0, 0, 0, 0];
+      [1, pixels[i], pixels[i + 1], pixels[i + 2]].forEach((value, index) => {
+        sums[index] += value;
+      });
+      counts.set(key, sums);
+    }
+    const [count, ...channels] = [...counts.values()].reduce((best, sums) =>
+      sums[0] > best[0] ? sums : best,
+    );
+    // a photo has no background: its edge stays hard
+    return count > 0.3 * width * height
+      ? `rgb(${channels.map(value => Math.round(value / count)).join()})`
+      : '';
+  } catch {
+    return '';
+  }
+}
+function addMagnifier(mark) {
+  // mark.previousMagnifier: the one of the last place, still open (transitionFrom in
+  // aurora_lupe.js); this one grows out of it. Until then it belongs to the mark, and removing the
+  // mark's magnifier removes it too.
+  const previous = mark.previousMagnifier;
+  mark.previousMagnifier = null;
+  const source = mark.spec.lupe,
+    element = document.createElement('div'),
+    image = document.createElement('img');
+  element.className = 'lupe';
+  image.alt = '';
+  image.src = source.bild;
+  element.append(image);
+  drawings.before(element);
+  mark.magnifier = {
+    element,
+    strokes: addSvg('g', {}, drawings),
+    answer: null,
+    origin: mark.spec.von,
+    box: null,
+    isSettled: false,
+  };
+  if (typeof source.antwort === 'string' && source.antwort) {
+    const answer = (mark.magnifier.answer = document.createElement('div'));
+    answer.className = 'antwort';
+    answer.textContent = source.antwort;
+    element.after(answer);
+  }
+  placeMagnifier(mark);
+  updateMarkClass(mark);
+  const onReady = () => {
+    if (previous) {
+      previous.element.remove();
+      previous.strokes.remove();
+    }
+    if (!mark.magnifier || mark.magnifier.element !== element) return;
+    const background = flight ? '' : pageColor(image);
+    if (background) {
+      element.style.backgroundColor = background;
+      element.classList.add('blatt');
+    }
+    element.classList.add('da');
+    mark.magnifier.isSettled = true;
+    placeMagnifier(mark);
+    if (flight) addGlass(mark, true, previous);
+    if (bubble.classList.contains('da')) placeBeside(bubble);
+    if (!mark.magnifier) return;
+    addArrow(mark, previous ? 700 : 460);
+    const answer = mark.magnifier.answer;
+    if (answer)
+      setTimeout(() => answer.classList.add('da'), reducedMotion ? 0 : previous ? 760 : 480);
+    if (reducedMotion || (previous && mark.magnifier.glass)) return;
+    const [left, top] = toPage(source.x, source.y),
+      [right, bottom] = toPage(source.x2, source.y2),
+      box = mark.magnifier.box; // it grows out of the place
+    element.animate(
+      [
+        {
+          transform: `translate(${(left + right) / 2 - (box.left + box.right) / 2}px,${(top + bottom) / 2 - (box.top + box.bottom) / 2}px) scale(${1 / source.mal})`,
+          opacity: 0.2,
+        },
+        { opacity: 1, offset: 0.35 },
+        { transform: 'none' },
+      ],
+      { duration: 520, easing: 'cubic-bezier(.3,.7,.2,1)' },
+    );
+    drawIn(mark.magnifier.strokes, 460);
+  };
+  image.decode().then(onReady, onReady);
+}
+function placeMagnifier(mark) {
+  const source = mark.spec.lupe,
+    { element, strokes, origin } = mark.magnifier,
+    box = (mark.magnifier.box = magnifierBox(mark)),
+    ratio = devicePixelRatio,
+    text = mark.spec.hin || [mark.spec.x, mark.spec.y, mark.spec.x2, mark.spec.y2],
+    dx = mark.spec.x - origin[0],
+    dy = mark.spec.y - origin[1],
+    textBoxNow = boxOf({ x: text[0] + dx, y: text[1] + dy, x2: text[2] + dx, y2: text[3] + dy });
+  applyMagnifierBox(mark);
+  element.classList.toggle('fremd', isElsewhere(mark));
+  const answerAt = answerBox(mark);
+  if (answerAt)
+    Object.assign(mark.magnifier.answer.style, {
+      left: answerAt.left + 'px',
+      top: answerAt.top + 'px',
+    });
+  if (
+    Math.min(box.right, textBoxNow.right) > Math.max(box.left, textBoxNow.left) &&
+    Math.min(box.bottom, textBoxNow.bottom) > Math.max(box.top, textBoxNow.top)
+  ) {
+    mark.spec.lupe = null;
+    return removeMagnifier(mark);
+  }
+  redrawGlassIfRescaled(mark); // the window moved to the edge, and it would lie on the place
+  const toMagnified = (x, y) =>
+    toScreen(
+      box.left + ((x - source.x) / ratio) * source.mal,
+      box.top + ((y - source.y) / ratio) * source.mal,
+    );
+  if (mark.magnifier.isSettled)
+    setPaths(
+      strokes,
+      (source.rund ? [] : source.striche || []).map(stroke =>
+        pathBetween(
+          mark,
+          source.strichform || mark.spec.form,
+          toMagnified(stroke[0], stroke[1]),
+          toMagnified(stroke[2], stroke[3]),
+        ),
+      ),
+    );
+}
+function placeGuide(mark) {
+  if (mark.magnifier) placeMagnifier(mark);
+  if (mark.arrow) placeArrow(mark);
+}
+function fadeOut(elements, instantly) {
+  for (const element of elements) {
+    element.classList.remove('da');
+    element.classList.add('weg');
+    if (instantly) element.remove();
+    else setTimeout(() => element.remove(), 220);
+  }
+}
+function removeMagnifier(mark, instantly) {
+  const both = [mark.magnifier, mark.previousMagnifier];
+  mark.magnifier = mark.previousMagnifier = null;
+  for (const magnifier of both)
+    if (magnifier)
+      fadeOut([magnifier.element, magnifier.strokes, magnifier.answer].filter(Boolean), instantly);
+}
+function removeGuide(mark, instantly) {
+  removeMagnifier(mark, instantly);
+  const arrow = mark.arrow;
+  mark.arrow = null;
+  if (arrow) fadeOut([arrow.strokes], instantly);
+}
+
+// Movement: a damped spring per point. A new target on the way keeps the momentum.
+const gliding = new Set();
+let lastGlideFrame = 0,
+  glideFrame = 0;
+function glide(mark, path, period) {
+  mark.path = path;
+  mark.targets = samplePath(path, mark.spec.form);
+  if (reducedMotion || mark.isHidden) {
+    gliding.delete(mark);
+    mark.points = mark.targets.slice();
+    mark.velocities.fill(0);
+    return setPath(mark, path);
+  }
+  let fromX = 0,
+    fromY = 0,
+    toX = 0,
+    toY = 0;
+  const count = POINTS;
+  for (let i = 0; i < 2 * count; i += 2) {
+    fromX += mark.points[i] / count;
+    fromY += mark.points[i + 1] / count;
+    toX += mark.targets[i] / count;
+    toY += mark.targets[i + 1] / count;
+  }
+  const distance = Math.hypot(toX - fromX, toY - fromY) || 1,
+    dirX = (toX - fromX) / distance,
+    dirY = (toY - fromY) / distance;
+  let reach = 1;
+  for (let i = 0; i < 2 * count; i += 2)
+    reach = Math.max(
+      reach,
+      Math.abs((mark.points[i] - fromX) * dirX + (mark.points[i + 1] - fromY) * dirY),
+    );
+  // What lies in front goes ahead, the rest follows, so the mark stretches in flight like the
+  // figure. When following a window it stays rigid.
+  const stiffness = ((2 * Math.PI) / period) ** 2,
+    lag = period === FOLLOW_S ? 0 : 0.3 * Math.min(distance / 160, 1);
+  for (let i = 0; i < count; i++)
+    mark.stiffness[i] =
+      stiffness *
+      (1 +
+        (lag * ((mark.points[2 * i] - fromX) * dirX + (mark.points[2 * i + 1] - fromY) * dirY)) /
+          reach);
+  gliding.add(mark);
+  if (!glideFrame) {
+    lastGlideFrame = performance.now();
+    glideFrame = requestAnimationFrame(stepGlides);
+  }
+}
+function stepGlides(now) {
+  const step = Math.min(Math.max((now - lastGlideFrame) / 1000, 0.001), 0.034) / 3;
+  lastGlideFrame = now;
+  for (const mark of gliding) {
+    const { points, velocities, targets, stiffness } = mark;
+    let rest = 0;
+    for (let i = 0; i < POINTS; i++) {
+      const spring = stiffness[i],
+        damping = 1.84 * Math.sqrt(spring); // damping 0.92: arrives without bouncing
       for (let j = 2 * i; j < 2 * i + 2; j++) {
-        for (let s = 0; s < 3; s++) { V[j] += (k * (Z[j] - P[j]) - c * V[j]) * h; P[j] += V[j] * h; }
-        rest = Math.max(rest, Math.abs(Z[j] - P[j]), Math.abs(V[j]) / 14);
+        for (let round = 0; round < 3; round++) {
+          velocities[j] += (spring * (targets[j] - points[j]) - damping * velocities[j]) * step;
+          points[j] += velocities[j] * step;
+        }
+        rest = Math.max(rest, Math.abs(targets[j] - points[j]), Math.abs(velocities[j]) / 14);
       }
     }
-    if (rest < .5) { unterwegs.delete(m); P.set(Z); V.fill(0); male(m, m.pfad); } else male(m, linienzug(P));
+    if (rest < 0.5) {
+      gliding.delete(mark);
+      points.set(targets);
+      velocities.fill(0);
+      setPath(mark, mark.path);
+    } else setPath(mark, polyline(points));
   }
-  wandert = unterwegs.size ? requestAnimationFrame(wandere) : 0;  // steht alles, kostet es nichts
+  // costs nothing once everything is at rest
+  glideFrame = gliding.size ? requestAnimationFrame(stepGlides) : 0;
 }
 
-// -- Setzen, gleiten, verblassen -------------------------------------------------------------------------------------------------------------------
-function neueMarke(f, dauer) {
-  const m = { id: f.id, nr: (parseInt(String(f.id).slice(1), 10) || 0) % 997 + 1, g: el('g', {}, tafel), form: f, P: null, V: new Float64Array(2 * PUNKTE), K: new Float64Array(PUNKTE), Z: null, pfad: '', fort: false, leise: false, hand: 0, schild: null, lupe: null, alt: null, pfeil: null, uhr: 0 };
-  marken.set(m.id, m); farbe(m); frist(m, dauer); return m;
+// Setting, gliding, fading.
+function createMark(spec, duration) {
+  const mark = {
+    id: spec.id,
+    number: ((parseInt(String(spec.id).slice(1), 10) || 0) % 997) + 1,
+    strokes: addSvg('g', {}, drawings),
+    spec,
+    points: null,
+    velocities: new Float64Array(2 * POINTS),
+    stiffness: new Float64Array(POINTS),
+    targets: null,
+    path: '',
+    isHidden: false,
+    isFaded: false,
+    drawing: 0,
+    label: null,
+    magnifier: null,
+    previousMagnifier: null,
+    arrow: null,
+    timer: 0,
+  };
+  marks.set(mark.id, mark);
+  updateMarkClass(mark);
+  expireAfter(mark, duration);
+  return mark;
 }
-function farbe(m) { for (const g of [m.g, m.lupe && m.lupe.g, m.pfeil && m.pfeil.g]) if (g) g.setAttribute('class', `zeiger${m.form.farbe ? ' f-' + m.form.farbe : ''}${m.leise ? ' leise' : ''}${m.fort ? ' fort' : ''}${woanders(m) ? ' fremd' : ''}`); }
-function frist(m, dauer) { clearTimeout(m.uhr); m.uhr = setTimeout(() => loese(m), dauer || HALTEN_MS); }  // Sicherheitsnetz, falls das Hauptprogramm weg ist
-function loese(m, sofort) {  // weg damit: aus der Liste sofort, vom Bildschirm in gut einer Zehntelsekunde
-  clearTimeout(m.uhr); unterwegs.delete(m); m.hand++; if (marken.get(m.id) === m) marken.delete(m.id);
-  if (zeigtAuf === m.id) { zeigtAuf = ''; zeigeHin(); }
-  if (flug && flug.tat.marke === m) flug.tat.geh(); schildWeg(m, sofort); hinWeg(m, sofort); if (m.form.hin && darfHeim()) heim(); m.g.classList.add('weg'); if (sofort) m.g.remove(); else setTimeout(() => m.g.remove(), 200);
+function updateMarkClass(mark) {
+  for (const strokes of [
+    mark.strokes,
+    mark.magnifier && mark.magnifier.strokes,
+    mark.arrow && mark.arrow.strokes,
+  ])
+    if (strokes)
+      strokes.setAttribute(
+        'class',
+        `zeiger${mark.spec.farbe ? ' f-' + mark.spec.farbe : ''}${mark.isFaded ? ' leise' : ''}${mark.isHidden ? ' fort' : ''}${isElsewhere(mark) ? ' fremd' : ''}`,
+      );
 }
-function schildWeg(m, sofort) { clearTimeout(m.schildUhr); const s = m.schild; m.schild = null; if (!s) return; s.classList.remove('da'); if (sofort) s.remove(); else setTimeout(() => s.remove(), 220); }
-function schildSetzen(m, warteMs) {
-  schildWeg(m); if (!m.form.text) return;
-  const s = m.schild = document.createElement('div'); s.className = 'schild zeiger'; s.textContent = m.form.text; document.body.append(s); schildOrt(m);
-  m.schildUhr = setTimeout(() => { s.classList.add('da'); if (blase.classList.contains('da')) legeDaneben(blase); }, warteMs);  // erst wenn die Marke fast da ist
+// A safety net in case the main program is gone.
+function expireAfter(mark, duration) {
+  clearTimeout(mark.timer);
+  mark.timer = setTimeout(() => removeMark(mark), duration || FADE_MS);
 }
-function schildOrt(m) {
-  const s = m.schild, f = m.form; if (!s) return; s.classList.toggle('fremd', woanders(m));
-  const q = kastenVon(f), [x, y] = seite(f.x, f.y), pfeil = f.form === 'pfeil', oben = q.top - s.offsetHeight - 18, ty = pfeil ? y + (y <= q.top + 1 ? -40 : 12) : f.form === 'unterstrich' ? q.bottom + 14 : oben;  // beim Unterstrich darunter: darüber steht, worum es geht
-  s.style.left = klemme(pfeil ? x : q.left, 8, innerWidth - s.offsetWidth - 8) + 'px';
-  s.style.top = klemme(ty < 8 ? q.bottom + 18 : ty, 8, innerHeight - s.offsetHeight - 8) + 'px';
+function removeMark(mark, instantly) {
+  // Leaves the list at once and the screen in a good tenth of a second.
+  clearTimeout(mark.timer);
+  gliding.delete(mark);
+  mark.drawing++;
+  if (marks.get(mark.id) === mark) marks.delete(mark.id);
+  if (pointedMark === mark.id) {
+    pointedMark = '';
+    pointAtMark();
+  }
+  if (flight && flight.work.mark === mark) flight.work.goHome();
+  removeLabel(mark, instantly);
+  removeGuide(mark, instantly);
+  if (mark.spec.hin && mayGoHome()) goHome();
+  mark.strokes.classList.add('weg');
+  if (instantly) mark.strokes.remove();
+  else setTimeout(() => mark.strokes.remove(), 200);
 }
-const schildNach = m => { if (m.schild) schildOrt(m); else if (m.form.text && !m.leise) schildSetzen(m, 0); };  // auch wenn er beim Zeichnen unterbrochen wurde und das Schild noch fehlt
-const daneben2 = m => { if (woanders(m)) return zeigeHin(); const s = antwortFeld(m); if (s) for (const [k, d] of [['bottom', 14], ['height', 14]]) s[k] += d;  // ihre Spitze soll das Schild nicht berühren
-  const n = m.form.neben, q = kastenVon(n ? { x: n[0], y: n[1], x2: n[2], y2: n[3] } : m.form); nebenZeichnung(Object.assign([q, lupeFeld(m), s].filter(Boolean).map(r => ({ getBoundingClientRect: () => r })), { nur: true })); zeigeHin(m); };
-function tinteDazu(m) { for (const k of ['k', 's']) el('path', { class: k, d: m.pfad }, m.g); m.g.animate([{ opacity: 0 }, { opacity: 0, offset: .35 }, {}], { duration: 420, easing: 'ease-out' }); }
-const danach4 = (m, rahmt) => rahmt.then(ok => { if (ok) flug.tat.bald(.6, () => { if (marken.get(m.id) === m && !m.fort && !woanders(m)) flug.tat.daneben(m); else flug.tat.geh(); }); });  // einen Augenblick sieht man, was gemeint ist, dann stellt sie sich daneben
-async function vonHand(m) {  // die erste Marke zeichnet die Figur mit ihrem Stift, wie bisher
-  const hand = ++m.hand, still = () => hand !== m.hand; m.pfad = pfadVon(m); m.Z = abtasten(m.pfad, m.form.form); m.P = m.Z.slice();
-  const rahmt = flug && flug.tat.meint(m);  // Aurora wird selbst zum Rahmen um genau diese Stelle, statt sie zu zeichnen. Die Tinte kommt derweil von allein, denn auf sie wartet man nicht
-  if (rahmt) tinteDazu(m); else await ziehe(m.g, m.pfad, still);
-  stift();  // auch wenn er dabei unterbrochen wurde: Sonst bliebe die Figur mit ihrer Spitze dort hängen und flöge nirgends mehr hin
-  if (still()) return zeigeHin();
-  if (rahmt) danach4(m, rahmt); else daneben2(m); schildSetzen(m, 0); if (m.form.hin) setTimeout(() => { if (marken.get(m.id) === m) fuehreHin(m); }, ruhig ? 0 : 280);  // zuerst sieht man die Stelle auf der Seite, dann wächst das Grosse daraus
+function removeLabel(mark, instantly) {
+  clearTimeout(mark.labelTimer);
+  const label = mark.label;
+  mark.label = null;
+  if (!label) return;
+  label.classList.remove('da');
+  if (instantly) label.remove();
+  else setTimeout(() => label.remove(), 220);
 }
-function setze1(f, dauer) {
-  f.von = [f.x, f.y]; const von = f.aus && marken.get(f.aus);  // f.von: Dafür gelten form.hin und form.lupe.ort. Rollt das Fenster, bevor beides erscheint, zählt das mit
-  if (!von) return neueMarke(f, dauer);
-  let m = von, alt = null;
-  if (von.leise) { m = neueMarke(f, dauer); m.P = von.P.slice(); for (const k of ['k', 's']) el('path', { class: k, d: von.pfad }, m.g); }  // die alte bleibt als Spur stehen, aus ihr löst sich die neue
-  else { marken.delete(von.id); alt = f.lupe ? wandle(m) : null; if (alt) { if (m.lupe.a) weich([m.lupe.a]); m.lupe = null; } hinWeg(m); m.alt = alt; m.id = f.id; m.form = f; marken.set(m.id, m); m.hand++; m.fort = false; m.g.style.opacity = ''; for (const p of m.g.children) p.style.strokeDasharray = 'none'; farbe(m); frist(m, dauer); }
-  const rahmt = flug && flug.tat.meint(m); schildSetzen(m, ruhig ? 0 : 260); gleite(m, pfadVon(m), GLEITEN_S); if (rahmt) danach4(m, rahmt); else daneben2(m); stift();
-  setTimeout(() => { if (marken.get(m.id) === m && m.form === f) fuehreHin(m); }, ruhig || alt ? 0 : GLEITEN_S * 1000);
+function addLabel(mark, delay) {
+  removeLabel(mark);
+  if (!mark.spec.text) return;
+  const label = (mark.label = document.createElement('div'));
+  label.className = 'schild zeiger';
+  label.textContent = mark.spec.text;
+  document.body.append(label);
+  placeLabel(mark);
+  // only when the mark is nearly there
+  mark.labelTimer = setTimeout(() => {
+    label.classList.add('da');
+    if (bubble.classList.contains('da')) placeBeside(bubble);
+  }, delay);
+}
+function placeLabel(mark) {
+  const label = mark.label,
+    spec = mark.spec;
+  if (!label) return;
+  label.classList.toggle('fremd', isElsewhere(mark));
+  const box = boxOf(spec),
+    [x, y] = toPage(spec.x, spec.y),
+    isArrow = spec.form === 'pfeil',
+    above = box.top - label.offsetHeight - 18,
+    // below an underline: what it is about stands above it
+    labelTop = isArrow
+      ? y + (y <= box.top + 1 ? -40 : 12)
+      : spec.form === 'unterstrich'
+        ? box.bottom + 14
+        : above;
+  label.style.left = clamp(isArrow ? x : box.left, 8, innerWidth - label.offsetWidth - 8) + 'px';
+  label.style.top =
+    clamp(labelTop < 8 ? box.bottom + 18 : labelTop, 8, innerHeight - label.offsetHeight - 8) +
+    'px';
+}
+// Also adds the label that is still missing when drawing was interrupted.
+const refreshLabel = mark => {
+  if (mark.label) placeLabel(mark);
+  else if (mark.spec.text && !mark.isFaded) addLabel(mark, 0);
+};
+const stepBeside = mark => {
+  if (isElsewhere(mark)) return pointAtMark();
+  const answer = answerBox(mark);
+  if (answer)
+    for (const [side, extra] of [
+      ['bottom', 14],
+      ['height', 14],
+    ])
+      answer[side] += extra; // her tip must not touch the label
+  const near = mark.spec.neben,
+    box = boxOf(near ? { x: near[0], y: near[1], x2: near[2], y2: near[3] } : mark.spec);
+  moveBesideDrawing(
+    Object.assign(
+      [box, magnifierBox(mark), answer]
+        .filter(Boolean)
+        .map(box => ({ getBoundingClientRect: () => box })),
+      { isPointerOnly: true },
+    ),
+  );
+  pointAtMark(mark);
+};
+function fadeInInk(mark) {
+  for (const className of ['k', 's'])
+    addSvg('path', { class: className, d: mark.path }, mark.strokes);
+  mark.strokes.animate([{ opacity: 0 }, { opacity: 0, offset: 0.35 }, {}], {
+    duration: 420,
+    easing: 'ease-out',
+  });
+}
+// For a moment one sees what is meant, then she steps aside.
+const stepBesideAfterFraming = (mark, framing) =>
+  framing.then(framed => {
+    if (framed)
+      flight.work.soon(0.6, () => {
+        if (marks.get(mark.id) === mark && !mark.isHidden && !isElsewhere(mark))
+          flight.work.stepBesideMark(mark);
+        else flight.work.goHome();
+      });
+  });
+async function drawByHand(mark) {
+  // The figure draws the first mark with its pen.
+  const drawing = ++mark.drawing,
+    isStale = () => drawing !== mark.drawing;
+  mark.path = pathOf(mark);
+  mark.targets = samplePath(mark.path, mark.spec.form);
+  mark.points = mark.targets.slice();
+  // Aurora becomes the frame around the place instead of drawing it. The ink appears by itself
+  // meanwhile, because nobody waits for it.
+  const framing = flight && flight.work.frameMark(mark);
+  if (framing) fadeInInk(mark);
+  else await drawStroke(mark.strokes, mark.path, isStale);
+  movePen(); // also when interrupted: otherwise the figure would stay stuck there with its tip out
+  if (isStale()) return pointAtMark();
+  if (framing) stepBesideAfterFraming(mark, framing);
+  else stepBeside(mark);
+  addLabel(mark, 0);
+  if (mark.spec.hin)
+    setTimeout(
+      () => {
+        if (marks.get(mark.id) === mark) addGuide(mark);
+      },
+      reducedMotion ? 0 : 280,
+    ); // first one sees the place on the page, then the picture grows out of it
+}
+function setMark(spec, duration) {
+  spec.von = [spec.x, spec.y];
+  // spec.von: what form.hin and form.lupe.ort refer to. If the window scrolls before both appear,
+  // that is included.
+  const source = spec.aus && marks.get(spec.aus);
+  if (!source) return createMark(spec, duration);
+  let mark = source,
+    previous = null;
+  // The old one stays as a trace, and the new one detaches from it.
+  if (source.isFaded) {
+    mark = createMark(spec, duration);
+    mark.points = source.points.slice();
+    for (const className of ['k', 's'])
+      addSvg('path', { class: className, d: source.path }, mark.strokes);
+  } else {
+    marks.delete(source.id);
+    previous = spec.lupe ? transitionFrom(mark) : null;
+    if (previous) {
+      if (mark.magnifier.answer) fadeOut([mark.magnifier.answer]);
+      mark.magnifier = null;
+    }
+    removeGuide(mark);
+    mark.previousMagnifier = previous;
+    mark.id = spec.id;
+    mark.spec = spec;
+    marks.set(mark.id, mark);
+    mark.drawing++;
+    mark.isHidden = false;
+    mark.strokes.style.opacity = '';
+    for (const stroke of mark.strokes.children) stroke.style.strokeDasharray = 'none';
+    updateMarkClass(mark);
+    expireAfter(mark, duration);
+  }
+  const framing = flight && flight.work.frameMark(mark);
+  addLabel(mark, reducedMotion ? 0 : 260);
+  glide(mark, pathOf(mark), GLIDE_S);
+  if (framing) stepBesideAfterFraming(mark, framing);
+  else stepBeside(mark);
+  movePen();
+  setTimeout(
+    () => {
+      if (marks.get(mark.id) === mark && mark.spec === spec) addGuide(mark);
+    },
+    reducedMotion || previous ? 0 : GLIDE_S * 1000,
+  );
   return null;
 }
-async function setzeMarken(d) {
-  for (const id of d.weg || []) { const m = marken.get(id); if (m) loese(m); }
-  for (const id of d.leise || []) { const m = marken.get(id); if (m) { m.leise = true; farbe(m); schildWeg(m); hinWeg(m); } }
-  const neu = (d.setze || []).map(f => setze1(f, d.dauer_ms)).filter(Boolean);  // was gleitet, gleitet sofort; Neues zeichnet er der Reihe nach
-  for (const m of neu) if (marken.get(m.id) === m) await vonHand(m);
-  if (darfHeim()) heim();
-}
-function markenWeg(ids, sofort) {
-  for (const m of [...marken.values()]) if (!ids || ids.includes(m.id)) loese(m, sofort);
-  if (ids) return;
-  zeigtAuf = ''; zeigeHin(); for (const e of document.querySelectorAll('.welle, #tafel .zug')) e.remove();
-}
-function markenNeu() { for (const m of marken.values()) { hinOrt(m); if (!m.P || !m.g.children.length) continue; m.hand++; m.pfad = pfadVon(m); m.Z = abtasten(m.pfad, m.form.form); m.P = m.Z.slice(); m.V.fill(0); unterwegs.delete(m); male(m, m.pfad); schildNach(m); hierOderDort(m); } }  // die Bühne liegt auf einem anderen Bildschirm oder ist anders skaliert
-
-// -- Fingerzeig und Bestätigung im geführten Modus ----------------------------------------------------------------------------------------------------
-function zeigeHin(eben) {  // eben: die Marke, die sie gerade zeichnete. Aurora zeigt auch auf sie, bis sie heimfliegt
-  const m = zeigtAuf ? marken.get(zeigtAuf) : flug && eben; figur.classList.toggle('zeigt', !!zeigtAuf && !!m);
-  if (!m || m.fort || woanders(m)) return flug ? flug.auf(null) : leib.zeige();
-  const q = kastenVon(m.form); if (flug) return flug.auf([klemme(ziel.x, q.left, q.right), klemme(ziel.y, q.top, q.bottom)]); leib.zeige(klemme(ziel.x, q.left, q.right) - ziel.x, klemme(ziel.y, q.top, q.bottom) - ziel.y);
-}
-function puls(m) {  // einmal kurz atmen: "hier"
-  if (ruhig || !m) return;
-  m.g.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.07)', offset: .4 }, { transform: 'scale(1)' }], { duration: 620, easing: 'cubic-bezier(.4,0,.3,1)' });
-}
-function getroffen(m) {  // der Nutzer hat geklickt: Die Marke gibt nach und tritt zurück, bis die nächste Stelle feststeht
-  if (!m) return; m.leise = false; m.g.style.opacity = .4; setTimeout(() => { m.g.style.opacity = ''; }, 6000); schildWeg(m);
-  if (!ruhig) m.g.animate([{ transform: 'scale(1)' }, { transform: 'scale(.93)', offset: .35 }, { transform: 'scale(1)' }], { duration: 300, easing: 'cubic-bezier(.3,0,.3,1)' });
-}
-function haken(id) {  // geschafft: Aus der letzten Marke wird ein kleiner Haken, eine Sekunde, dann ist alles weg
-  zeigtAuf = ''; zeigeHin(); let m = marken.get(id);
-  const mitte = m ? kastenVon(m.form) : { left: ziel.x + 56, right: ziel.x + 56, top: ziel.y - 34, bottom: ziel.y - 34 }, p = devicePixelRatio;
-  const f = { form: 'haken', id: id || 'h0', x: klemme(mitte.right + 14, 20, innerWidth - 20) * p + schirm.links, y: klemme(mitte.top - 6, 20, innerHeight - 20) * p + schirm.oben };  // an der Ecke, nicht auf dem Wort
-  if (m) { m.hand++; m.g.style.opacity = ''; schildWeg(m); hinWeg(m); m.form = f; farbe(m); for (const s of m.g.children) s.style.strokeDasharray = 'none'; gleite(m, pfadVon(m), GLEITEN_S * .8); }
-  else { m = neueMarke(f, 1600); m.pfad = pfadVon(m); m.Z = abtasten(m.pfad, m.form.form); m.P = m.Z.slice(); ziehe(m.g, m.pfad, () => !marken.has(m.id), 240).then(() => { stift(); zeigeHin(); }); }
-  frist(m, 1500);
-}
-
-// -- Kleine Bewegungen, wenn Morph selbst handelt ---------------------------------------------------------------------------------------------------------
-function welle(x, y, verzug = 0) {
-  const [px, py] = seite(x, y); if (px < 0 || py < 0 || px > innerWidth || py > innerHeight) return;  // auf dem anderen Bildschirm
-  const w = document.createElement('i'); w.className = 'welle'; w.style.left = px + 'px'; w.style.top = py + 'px'; document.body.append(w);
-  if (ruhig) { w.style.scale = '.5'; setTimeout(() => w.remove(), 260); return; }
-  w.animate([{ transform: 'scale(.2)', opacity: 1 }, { opacity: .85, offset: .45 }, { transform: 'scale(1)', opacity: 0 }], { duration: 560, delay: verzug, easing: 'cubic-bezier(.16,.7,.3,1)', fill: 'both' }).onfinish = () => w.remove();
-}
-function zug(d) {
-  if (ruhig) return welle(d.x2, d.y2);
-  const [x, y] = seite(d.x, d.y), [x2, y2] = seite(d.x2, d.y2), lang = Math.hypot(x2 - x, y2 - y) || 1;
-  for (const k of ['zug rand', 'zug']) {
-    const p = el('path', { class: k, d: `M${x},${y}L${x2},${y2}`, 'stroke-dasharray': `${lang} ${lang + 20}` }, tafel);
-    p.animate([{ strokeDashoffset: lang + 10, opacity: 1 }, { strokeDashoffset: 0, opacity: 1, offset: .42 }, { strokeDashoffset: -lang - 10, opacity: 0 }], { duration: 620, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'both' }).onfinish = () => p.remove();
+async function setMarks(message) {
+  for (const id of message.weg || []) {
+    const mark = marks.get(id);
+    if (mark) removeMark(mark);
   }
-  welle(d.x2, d.y2, 250);
+  for (const id of message.leise || []) {
+    const mark = marks.get(id);
+    if (mark) {
+      mark.isFaded = true;
+      updateMarkClass(mark);
+      removeLabel(mark);
+      removeGuide(mark);
+    }
+  }
+  // what glides starts at once; new ones are drawn one after the other
+  const fresh = (message.setze || []).map(spec => setMark(spec, message.dauer_ms)).filter(Boolean);
+  for (const mark of fresh) if (marks.get(mark.id) === mark) await drawByHand(mark);
+  if (mayGoHome()) goHome();
+}
+function removeMarks(ids, instantly) {
+  for (const mark of [...marks.values()])
+    if (!ids || ids.includes(mark.id)) removeMark(mark, instantly);
+  if (ids) return;
+  pointedMark = '';
+  pointAtMark();
+  for (const element of document.querySelectorAll('.welle, #tafel .zug')) element.remove();
+}
+// The stage is on another screen or has another scaling.
+function rebuildMarks() {
+  for (const mark of marks.values()) {
+    placeGuide(mark);
+    if (!mark.points || !mark.strokes.children.length) continue;
+    mark.drawing++;
+    mark.path = pathOf(mark);
+    mark.targets = samplePath(mark.path, mark.spec.form);
+    mark.points = mark.targets.slice();
+    mark.velocities.fill(0);
+    gliding.delete(mark);
+    setPath(mark, mark.path);
+    refreshLabel(mark);
+    updatePresence(mark);
+  }
 }
 
-// -- Figur je Modus ---------------------------------------------------------------------------------------------------------------------------------------------
-const helferBox = $('helfer'); let fragt = '';
-function zeichen(z) {  // Licht im Glas: ein Fragezeichen, solange er auf ein Ja wartet, ein Mond, wenn das Kontingent leer ist
-  fragt = z; const an = fragt || (figur.classList.contains('ruht') ? 'mond' : '');
-  if (an) blob.setAttribute('zeichen', an); else blob.removeAttribute('zeichen');
+// Pointing and confirming in guided mode.
+function pointAtMark(justDrawn) {
+  // justDrawn: the mark she has just drawn. Aurora points at that too until she flies home.
+  const mark = pointedMark ? marks.get(pointedMark) : flight && justDrawn;
+  figure.classList.toggle('zeigt', !!pointedMark && !!mark);
+  if (!mark || mark.isHidden || isElsewhere(mark))
+    return flight ? flight.lookAt(null) : activeBody.pointTo();
+  const box = boxOf(mark.spec);
+  if (flight)
+    return flight.lookAt([
+      clamp(figureGoal.x, box.left, box.right),
+      clamp(figureGoal.y, box.top, box.bottom),
+    ]);
+  activeBody.pointTo(
+    clamp(figureGoal.x, box.left, box.right) - figureGoal.x,
+    clamp(figureGoal.y, box.top, box.bottom) - figureGoal.y,
+  );
 }
-function modus(d) {
-  figur.classList.toggle('ordner', !!d.ordner); figur.classList.toggle('ruht', !!d.ruht); zeichen(fragt);
-  const n = klemme(+d.schwarm || 0, 0, 4); figur.classList.toggle('schwarm', n > 0);
-  if (n > helferBox.children.length) helferBox.append(...Array.from({ length: n - helferBox.children.length }, () => document.createElement('i')));
-  [...helferBox.children].forEach((e, i) => { if (i < n) e.classList.remove('weg'); else e.classList.add('weg'); });
+function pulse(mark) {
+  // Breathes once: "here".
+  if (reducedMotion || !mark) return;
+  mark.strokes.animate(
+    [
+      { transform: 'scale(1)' },
+      { transform: 'scale(1.07)', offset: 0.4 },
+      { transform: 'scale(1)' },
+    ],
+    { duration: 620, easing: 'cubic-bezier(.4,0,.3,1)' },
+  );
+}
+function onHit(mark) {
+  // The user has clicked: the mark gives way and steps back until the next place is known.
+  if (!mark) return;
+  mark.isFaded = false;
+  mark.strokes.style.opacity = 0.4;
+  setTimeout(() => {
+    mark.strokes.style.opacity = '';
+  }, 6000);
+  removeLabel(mark);
+  if (!reducedMotion)
+    mark.strokes.animate(
+      [
+        { transform: 'scale(1)' },
+        { transform: 'scale(.93)', offset: 0.35 },
+        { transform: 'scale(1)' },
+      ],
+      { duration: 300, easing: 'cubic-bezier(.3,0,.3,1)' },
+    );
+}
+function showCheck(id) {
+  // Done: the last mark turns into a small check mark, and after a second everything is gone.
+  pointedMark = '';
+  pointAtMark();
+  let mark = marks.get(id);
+  const box = mark
+      ? boxOf(mark.spec)
+      : {
+          left: figureGoal.x + 56,
+          right: figureGoal.x + 56,
+          top: figureGoal.y - 34,
+          bottom: figureGoal.y - 34,
+        },
+    ratio = devicePixelRatio;
+  // At the corner, not on the word.
+  const spec = {
+    form: 'haken',
+    id: id || 'h0',
+    x: clamp(box.right + 14, 20, innerWidth - 20) * ratio + currentScreen.links,
+    y: clamp(box.top - 6, 20, innerHeight - 20) * ratio + currentScreen.oben,
+  };
+  if (mark) {
+    mark.drawing++;
+    mark.strokes.style.opacity = '';
+    removeLabel(mark);
+    removeGuide(mark);
+    mark.spec = spec;
+    updateMarkClass(mark);
+    for (const stroke of mark.strokes.children) stroke.style.strokeDasharray = 'none';
+    glide(mark, pathOf(mark), GLIDE_S * 0.8);
+  } else {
+    mark = createMark(spec, 1600);
+    mark.path = pathOf(mark);
+    mark.targets = samplePath(mark.path, mark.spec.form);
+    mark.points = mark.targets.slice();
+    drawStroke(mark.strokes, mark.path, () => !marks.has(mark.id), 240).then(() => {
+      movePen();
+      pointAtMark();
+    });
+  }
+  expireAfter(mark, 1500);
 }
 
-Object.assign(tu, {
-  marken: d => { setzeMarken(d).catch(e => console.warn('Marke', e)); },
-  marke_lage: d => { const m = marken.get(d.id); if (!m || !m.P) return; Object.assign(m.form, { x: d.x, y: d.y, x2: d.x2, y2: d.y2 }); if (m.lupe || m.pfeil) hinOrt(m); else if (m.form.hin) fuehreHin(m); m.hand++; for (const p of m.g.children) p.style.strokeDasharray = 'none'; gleite(m, pfadVon(m), FOLGEN_S); schildNach(m); hierOderDort(m); if (flug && flug.tat.an && flug.tat.marke === m) flug.tat.verrutscht(m); else if (!d.fluechtig) daneben2(m); },
-  marke_sicht: d => { const m = marken.get(d.id); if (!m) return; m.fort = !d.an; farbe(m); for (const e of [m.schild, m.lupe && m.lupe.e, m.lupe && m.lupe.a]) if (e) e.classList.toggle('fort', m.fort); if (zeigtAuf === m.id) zeigeHin(); },
-  marken_weg: d => markenWeg(d.ids, d.sofort),
-  lupe_weg: d => { const m = marken.get(d.id); if (!m) return; m.form.lupe = null; lupeWeg(m); if (zeigtAuf === m.id) { zeigtAuf = ''; zeigeHin(); } if (darfHeim()) heim(); },  // Marke und Pfeil auf der Seite bleiben noch, die Figur geht heim
-  fuehrung: d => { zeigtAuf = d.marke || ''; zeigeHin(); if (d.puls) puls(marken.get(zeigtAuf)); if (!zeigtAuf) { blase.classList.remove('da'); if (darfHeim()) heim(); } },  // zuerst kommt dies, dann der nächste Satz
-  getroffen: d => getroffen(marken.get(d.id)),
-  haken: d => haken(d.id),
-  tippe: d => { welle(d.x, d.y); if (d.wie === 'doppel') welle(d.x, d.y, 130); },
-  zug, modus,
+// Small movements when Morph acts itself.
+function ripple(x, y, delay = 0) {
+  const [pageX, pageY] = toPage(x, y);
+  if (pageX < 0 || pageY < 0 || pageX > innerWidth || pageY > innerHeight) return; // on the other screen
+  const ring = document.createElement('i');
+  ring.className = 'welle';
+  ring.style.left = pageX + 'px';
+  ring.style.top = pageY + 'px';
+  document.body.append(ring);
+  if (reducedMotion) {
+    ring.style.scale = '.5';
+    setTimeout(() => ring.remove(), 260);
+    return;
+  }
+  ring.animate(
+    [
+      { transform: 'scale(.2)', opacity: 1 },
+      { opacity: 0.85, offset: 0.45 },
+      { transform: 'scale(1)', opacity: 0 },
+    ],
+    { duration: 560, delay, easing: 'cubic-bezier(.16,.7,.3,1)', fill: 'both' },
+  ).onfinish = () => ring.remove();
+}
+function showDrag(message) {
+  if (reducedMotion) return ripple(message.x2, message.y2);
+  const [x, y] = toPage(message.x, message.y),
+    [x2, y2] = toPage(message.x2, message.y2),
+    length = Math.hypot(x2 - x, y2 - y) || 1;
+  for (const className of ['zug rand', 'zug']) {
+    const line = addSvg(
+      'path',
+      {
+        class: className,
+        d: `M${x},${y}L${x2},${y2}`,
+        'stroke-dasharray': `${length} ${length + 20}`,
+      },
+      drawings,
+    );
+    line.animate(
+      [
+        { strokeDashoffset: length + 10, opacity: 1 },
+        { strokeDashoffset: 0, opacity: 1, offset: 0.42 },
+        { strokeDashoffset: -length - 10, opacity: 0 },
+      ],
+      { duration: 620, easing: 'cubic-bezier(.4,0,.3,1)', fill: 'both' },
+    ).onfinish = () => line.remove();
+  }
+  ripple(message.x2, message.y2, 250);
+}
+
+// The figure in each mode.
+const helperDots = $('helfer');
+let askingSign = '';
+function setSign(sign) {
+  // A light in the glass: a question mark while it waits for a yes, a moon when the quota is used
+  // up.
+  askingSign = sign;
+  const shown = askingSign || (figure.classList.contains('ruht') ? 'mond' : '');
+  if (shown) blob.setAttribute('zeichen', shown);
+  else blob.removeAttribute('zeichen');
+}
+function setMode(message) {
+  figure.classList.toggle('ordner', !!message.ordner);
+  figure.classList.toggle('ruht', !!message.ruht);
+  setSign(askingSign);
+  const helpers = clamp(+message.schwarm || 0, 0, 4);
+  figure.classList.toggle('schwarm', helpers > 0);
+  if (helpers > helperDots.children.length)
+    helperDots.append(
+      ...Array.from({ length: helpers - helperDots.children.length }, () =>
+        document.createElement('i'),
+      ),
+    );
+  [...helperDots.children].forEach((dot, i) => {
+    if (i < helpers) dot.classList.remove('weg');
+    else dot.classList.add('weg');
+  });
+}
+
+Object.assign(handlers, {
+  marken: message => {
+    setMarks(message).catch(error => console.warn('Marke', error));
+  },
+  marke_lage: message => {
+    const mark = marks.get(message.id);
+    if (!mark || !mark.points) return;
+    Object.assign(mark.spec, { x: message.x, y: message.y, x2: message.x2, y2: message.y2 });
+    if (mark.magnifier || mark.arrow) placeGuide(mark);
+    else if (mark.spec.hin) addGuide(mark);
+    mark.drawing++;
+    for (const stroke of mark.strokes.children) stroke.style.strokeDasharray = 'none';
+    glide(mark, pathOf(mark), FOLLOW_S);
+    refreshLabel(mark);
+    updatePresence(mark);
+    if (flight && flight.work.isOn && flight.work.mark === mark) flight.work.markMoved(mark);
+    else if (!message.fluechtig) stepBeside(mark);
+  },
+  marke_sicht: message => {
+    const mark = marks.get(message.id);
+    if (!mark) return;
+    mark.isHidden = !message.an;
+    updateMarkClass(mark);
+    for (const element of [
+      mark.label,
+      mark.magnifier && mark.magnifier.element,
+      mark.magnifier && mark.magnifier.answer,
+    ])
+      if (element) element.classList.toggle('fort', mark.isHidden);
+    if (pointedMark === mark.id) pointAtMark();
+  },
+  marken_weg: message => removeMarks(message.ids, message.sofort),
+  // Mark and arrow stay on the page for now, the figure flies home.
+  lupe_weg: message => {
+    const mark = marks.get(message.id);
+    if (!mark) return;
+    mark.spec.lupe = null;
+    removeMagnifier(mark);
+    if (pointedMark === mark.id) {
+      pointedMark = '';
+      pointAtMark();
+    }
+    if (mayGoHome()) goHome();
+  },
+  // This comes first, then the next sentence.
+  fuehrung: message => {
+    pointedMark = message.marke || '';
+    pointAtMark();
+    if (message.puls) pulse(marks.get(pointedMark));
+    if (!pointedMark) {
+      bubble.classList.remove('da');
+      if (mayGoHome()) goHome();
+    }
+  },
+  getroffen: message => onHit(marks.get(message.id)),
+  haken: message => showCheck(message.id),
+  tippe: message => {
+    ripple(message.x, message.y);
+    if (message.wie === 'doppel') ripple(message.x, message.y, 130);
+  },
+  zug: showDrag,
+  modus: setMode,
 });

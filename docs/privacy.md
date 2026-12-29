@@ -46,6 +46,8 @@ These are in the data folder `%LOCALAPPDATA%\Dirigent`, as plain text and not en
 | `leiser.json` | only while it talks over a video: how loud the other programs were, so nothing stays quiet after a crash. Gone right after |
 | `addons.json` | which [add-ons](usage.md#add-ons) are on, their controls, and when each was last shown. What a moment was about, for example a folder, is only there as a code |
 | `arbeitsplatz.json` | the workspaces you asked it to remember: program, window title and position of each window. Blocked windows are left out. Say "Forget the workspace ..." to remove one |
+| `erstprobe.json` | which of the three steps at the first start are done, and whether you want to keep a slow speech model. Never what you said |
+| `schlank.json` | whether you knew Morph before version 1.0, so that an update switches nothing off |
 | `kennenlernen.json` | whether you have been through the first steps, and how far. No names |
 | `korrekturen.jsonl` | your corrections: what you said, what Morph did and answered, what you meant. This file is never sent. When it gets big, the older part moves to `korrekturen.alt`. |
 | `unterlagen.json` | the folders you allowed, with path and the name you use. "Forget the folder" removes one, and the text kept of it. |
@@ -85,14 +87,14 @@ Off by default. After "listen freely" ("Hör frei zu"), the PC sorts out what is
 
 ## While you speak
 
-Only on the Claude Code path, and on by default since version 0.9.0, also if you updated from an older version. While Morph introduces itself at the first start, nothing goes out this way before the step with your first task, which says so.
+Only on the Claude Code path, and on by default since version 0.9.0, also if you updated from an older version. In the [three steps at the first start](installation.md#first-start) nothing goes out at all, unless a task is already running. While Morph introduces itself after them, nothing goes out this way before the step with your first task, which says so.
 
 - **When:** as soon as you speak with the key held, after the wake word, or in answer to a question of its own. In the modes "always listen" and "listen freely", a sentence without the key and without the wake word does not start it.
 - **What goes to Anthropic before you have finished:** a screenshot, with blocked windows blacked out, and everything a task sends along: the names of the open windows, what you said and it answered in the last ten minutes, your visible notes, your habits, the names of your workflows and 3D models.
 - **Even if nothing comes of it:** the screenshot has already gone out when your sentence turns out to be a fixed command like "Open Spotify", or when you break off.
 - **Not your words:** they follow only when the sentence is complete and meant for Claude.
 
-To turn it off, use the switch "Think along while you speak" in the app window, under Settings, What it thinks with. It is also there at the first start, before your first task. A task then sends its first screenshot when your sentence is complete. In `einstellungen.toml` it is the line `vorausdenken` in the section `[gehirn]`: change that line, a second `[gehirn]` further down would break the file.
+To turn it off, use the switch "Think along while you speak" in the app window, under Settings, What it thinks with. It is also there at the first start, on the last page of the three steps, before your first task. A task then sends its first screenshot when your sentence is complete. In `einstellungen.toml` it is the line `vorausdenken` in the section `[gehirn]`: change that line instead of adding a second `[gehirn]` further down.
 
 ## When idle
 

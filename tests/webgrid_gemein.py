@@ -1,7 +1,7 @@
 """WebGrid unter Bedingungen, die so gemein sind wie Windows beim Nutzer (24.12.2026: Auf dem Xvfb traf jeder Klick, unter Windows stand am Schluss 0 von 0).
 
 Zwei Bildschirme (-1680,0 und 0,0, 3440x1440), ein Browser über den ganzen breiten, WebGrid als canvas in der Mitte, daneben Anzeigen, die mitzählen. Dazu, einzeln schaltbar:
-  hand   SetCursorPos und jedes Ereignis von SendInput brauchen 1 bis 15 ms, weil sie zuerst durch die eigenen Mausmelder gehen (bedienung.Fang, wirklich gerufen); GetLastInputInfo zählt schon davor;
+  hand   SetCursorPos und jedes Ereignis von SendInput brauchen 1 bis 15 ms, weil sie zuerst durch die eigenen Mausmelder gehen (controls.ClickCatcher, wirklich gerufen); GetLastInputInfo zählt schon davor;
          ein Faden sieht wie die Tastenschleife alle paar Tausendstel nach der Maus, und einer hält Python auf Trab. Bewegt und klickt der wirkliche windows.Hand
   foto   ein Bild dauert 30 bis 80 ms und zeigt, was in seiner Mitte dastand
   titel  der Titel der Seite ändert sich drei-, viermal in der Sekunde ("8.2 BPS - WebGrid")
@@ -23,8 +23,8 @@ import threading
 import time
 
 import webgrid as wg
-from dirigent import bedienung, windows as w
-from dirigent import reflexe as R
+from dirigent import controls, windows as w
+from dirigent import reflexes as R
 
 ALLES = ("hand", "foto", "titel", "flackern", "start", "traege", "grob", "daneben", "fragen", "zittern")
 LINKS, BREITE, HOEHE = -1680, 5120, 1440  # der ganze Schreibtisch
@@ -48,17 +48,17 @@ class User32:
     """Was windows.Hand von user32 braucht, auf dem X-Bildschirm. Der Zeiger steht sofort drüben, der Aufruf kommt erst zurück, wenn alle Mausmelder ihn gesehen haben."""
 
     def __init__(self, boden, gemein, wuerfel):
-        self.b, self.gemein, self.w, self.ort, self.tick, self.gerufen = boden, gemein, wuerfel, (-900, 700), 1000, 0
-        self.fang = bedienung.Fang(lambda *a: None)
-        self.fang.setze([bedienung.Flaeche({"was": "halt"}, (1500, 900, 1580, 940))], immer=True)  # das Schild mit "Stopp" liegt mitten über dem Raster
+        self.b, self.gemein, self.w, self.place, self.tick, self.gerufen = boden, gemein, wuerfel, (-900, 700), 1000, 0
+        self.fang = controls.ClickCatcher(lambda *a: None)
+        self.fang.set_areas([controls.Area({"was": "halt"}, (1500, 900, 1580, 940))], always=True)  # das Schild mit "Stopp" liegt mitten über dem Raster
 
     def _melder(self, nachricht, x, y):
         if "hand" in self.gemein:
-            self.fang.ereignis(nachricht, x, y, False)
+            self.fang.event(nachricht, x, y, False)
             time.sleep(self.w.uniform(0.001, 0.015))
 
     def _bewegt(self, x, y):
-        self.ort = (x, y)
+        self.place = (x, y)
         self.b.x.XLockDisplay(self.b.d)
         self.b.t.XTestFakeMotionEvent(self.b.d, -1, x - LINKS, y, 0)
         self.b.x.XFlush(self.b.d)
@@ -66,7 +66,7 @@ class User32:
         self._melder(0x0200, x, y)
 
     def GetCursorPos(self, p):
-        p._obj.x, p._obj.y = self.ort
+        p._obj.x, p._obj.y = self.place
         return 1
 
     def GetLastInputInfo(self, p):
@@ -90,7 +90,7 @@ class User32:
                 self._bewegt(m.dx * BREITE // 65536 + LINKS, m.dy * HOEHE // 65536)
             for flagge, unten, nachricht in ((2, 1, 0x0201), (4, 0, 0x0202)):
                 if m.dwFlags & flagge:
-                    self._melder(nachricht, *self.ort)
+                    self._melder(nachricht, *self.place)
                     self.b.x.XLockDisplay(self.b.d)
                     self.b.t.XTestFakeButtonEvent(self.b.d, 1, unten, 0)
                     self.b.x.XFlush(self.b.d)
@@ -99,15 +99,15 @@ class User32:
 
 
 class Boden(wg.XBoden):
-    """Wie reflexe.Boden unter Windows, mit der wirklichen Hand."""
+    """Wie reflexes.Ground unter Windows, mit der wirklichen Hand."""
 
     def __init__(self, gemein, uia_s=wg.UIA_S, saat=1):
         super().__init__(3440, 1440, uia_s)
-        self.gemein, self.w, self.gemeldet, self.beginn = gemein, random.Random(saat), [], self.uhr()
+        self.gemein, self.w, self.gemeldet, self.beginn = gemein, random.Random(saat), [], self.clock()
         w.user32 = User32(self, gemein, self.w)
-        w._eigene_eingabe = None
-        self.hand = w.Hand("rctrl", "pause", sprechtaste=lambda: False)
-        self.hand.melde = lambda **was: self.gemeldet.append(was)
+        w._own_input = None
+        self.hand = w.Hand("rctrl", "pause", talk_key=lambda: False)
+        self.hand.report = lambda **was: self.gemeldet.append(was)
         self.zu = threading.Event()
         if "hand" in gemein:
             for ziel in (self._tasten, self._traege):
@@ -117,12 +117,12 @@ class Boden(wg.XBoden):
 
     def _zittern(self):
         while not self.zu.wait(0.02):
-            (x, y), w.user32.tick = w.user32.ort, int(time.monotonic() * 1000)
-            w.user32.ort = x + self.w.randint(-2, 2), y + self.w.randint(-2, 2)
+            (x, y), w.user32.tick = w.user32.place, int(time.monotonic() * 1000)
+            w.user32.place = x + self.w.randint(-2, 2), y + self.w.randint(-2, 2)
 
     def _tasten(self):
         while not self.zu.wait(0.005):
-            self.hand.blick()
+            self.hand.look()
 
     def _traege(self):
         """Python tut nebenher auch anderes: Figur, Ohr, Protokoll."""
@@ -131,27 +131,27 @@ class Boden(wg.XBoden):
             while time.perf_counter() < bis:
                 pass
 
-    def fenster(self, hwnd): return R.Fenster(7, self.lage.prozess, self.titel(7), 0, 0, 3440, 1440)
-    def titel(self, hwnd): return f"{(self.uhr() - self.beginn) * 3.7:.0f}.{self.w.randrange(10)} BPS - WebGrid - Google Chrome" if "titel" in self.gemein else self.lage.titel
+    def window(self, hwnd): return R.Window(7, self.lage.process, self.title(7), 0, 0, 3440, 1440)
+    def title(self, hwnd): return f"{(self.clock() - self.beginn) * 3.7:.0f}.{self.w.randrange(10)} BPS - WebGrid - Google Chrome" if "titel" in self.gemein else self.lage.title
 
-    def lage_bei(self, x, y):
-        lage = super().lage_bei(x, y)
+    def target_at(self, x, y):
+        lage = super().target_at(x, y)
         if "fragen" in self.gemein:
             time.sleep(self.w.uniform(0.3, 0.9))
-        return R.Lage(lage.prozess, self.titel(7), "", "image")  # so nennt Chrome eine canvas
+        return R.Target(lage.process, self.title(7), "", "image")  # so nennt Chrome eine canvas
 
-    def foto(self, l, o, b, h):
+    def photo(self, left, top, width, height):
         dauert = self.w.uniform(0.03, 0.08) if "foto" in self.gemein else 0.0
         time.sleep(dauert / 2)
-        bild = super().foto(l - LINKS, o, b, h)
+        bild = super().photo(left - LINKS, top, width, height)
         time.sleep(dauert / 2)
         return bild
 
-    def klick(self, x, y, art="left_click"): self.hand.klick(x, y, art)
-    def klick_flink(self, x, y): self.hand.klick_flink(x, y)
-    def maus_merken(self): self.hand.maus_merken()
-    def maus_genommen(self): return self.hand.uebernommen()
-    def maus_frei(self): self.hand.loslassen()
+    def click(self, x, y, kind="left_click"): self.hand.click(x, y, kind)
+    def quick_click(self, x, y): self.hand.quick_click(x, y)
+    def remember_mouse(self): self.hand.remember_mouse()
+    def mouse_was_taken(self): return self.hand.taken_over()
+    def mouse_is_free(self): self.hand.release()
 
 
 class Schirm(wg.Schirm):
@@ -174,14 +174,14 @@ class Schirm(wg.Schirm):
         time.sleep(1.2)
         l, o, b, h = self.seite.evaluate("() => { const r = document.getElementById('g').getBoundingClientRect(); return [window.screenX + r.left, window.screenY + window.outerHeight - window.innerHeight + r.top, r.width, r.height]; }")
         l += LINKS
-        self.feld = R.Feld("feld", "stelle", l - 330, o - 25, b + 560, h + 60) if "grob" in gemein else R.Feld("feld", "stelle", l, o, b, h)
+        self.field = R.Field("feld", "stelle", l - 330, o - 25, b + 560, h + 60) if "grob" in gemein else R.Field("feld", "stelle", l, o, b, h)
 
 
 def lauf(schirm: Schirm, programm: str, sekunden: float, uia_s: float = wg.UIA_S, saat: int = 1):
-    from dirigent.reflexsprache import Programm
+    from dirigent.reflex_language import Program
     b = Boden(schirm.gemein, uia_s, saat)
     try:
-        bogen = R.Lauf(b, b.fenster(7), {"feld": schirm.feld}, Programm(programm, R.KANN), b.regeln, lambda: False, sekunden, lernt=False).laufe()
+        bogen = R.Run(b, b.window(7), {"feld": schirm.field}, Program(programm, R.ABILITIES), b.rules, lambda: False, sekunden, learns=False).execute()
     finally:
         b.zu.set()
     time.sleep(0.3)
@@ -195,10 +195,10 @@ def haupt(n=30, sekunden=10.0, was=()):
         for fall in faelle:
             s.lade(n, fall)
             bogen, st, b = lauf(s, wg.PROGRAMM, sekunden)
-            k = max(bogen.klicks, 1)
-            print(f"{'alles zusammen' if fall == ALLES else ' '.join(fall) or 'nichts davon'}: {st['richtig']} richtig, {st['falsch']} falsch, {st['leer']} daneben in {bogen.sekunden} s ({bogen.ende} {bogen.text}), {bogen.klicks / bogen.sekunden:.1f} Klicks/s, "
-                  f"{wg.bits(n, st['richtig'], st['falsch'], bogen.sekunden)} bits/s; je Klick ms: " + ", ".join(f"{x} {1000 * v / k:.0f}" for x, v in bogen.zeiten.items()) + f"; Bilder je Klick {bogen.bilder / k:.1f}; {b.fragen} Fragen"
-                  + (f"; Hand gemeldet: {b.gemeldet[:3]}" if b.gemeldet else "") + f"; danach benutzte ihn der Nutzer vor {b.hand.benutzt_vor():.0f} s", flush=True)
+            k = max(bogen.clicks, 1)
+            print(f"{'alles zusammen' if fall == ALLES else ' '.join(fall) or 'nichts davon'}: {st['richtig']} richtig, {st['falsch']} falsch, {st['leer']} daneben in {bogen.seconds} s ({bogen.ending} {bogen.text}), {bogen.clicks / bogen.seconds:.1f} Klicks/s, "
+                  f"{wg.bits(n, st['richtig'], st['falsch'], bogen.seconds)} bits/s; je Klick ms: " + ", ".join(f"{x} {1000 * v / k:.0f}" for x, v in bogen.times.items()) + f"; Bilder je Klick {bogen.images / k:.1f}; {b.fragen} Fragen"
+                  + (f"; Hand gemeldet: {b.gemeldet[:3]}" if b.gemeldet else "") + f"; danach benutzte ihn der Nutzer vor {b.hand.used_ago():.0f} s", flush=True)
     finally:
         s.zu()
 

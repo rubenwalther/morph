@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from buehne_im_browser import ImBrowser
-from dirigent import buehne
+from dirigent import stage
 from test_bedienung_seite import browser  # noqa: F401
 
 HIER = Path(__file__).parent
@@ -35,18 +35,18 @@ def tafel(nr, feld=SEITE, titel="Seite"):
 def seite(browser, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("DIRIGENT_DATEN", str(tmp_path))
     s = ImBrowser(browser, 1000, 700)
-    s.sende(art="unterricht", an=True)
+    s.send(art="unterricht", an=True)
     yield s
     assert not s.fehler
     s.pg.close()
 
 
 def blaettere(s, neu, ziel=SEITE):
-    s.sende(art="zeichne", formen=tafel(1), dauer_ms=60000, bleibt=True, lektion=True, sofort=True)
+    s.send(art="zeichne", formen=tafel(1), dauer_ms=60000, bleibt=True, lektion=True, sofort=True)
     s.warte(400)
     s.js(DECKT % json.dumps(ziel))
-    s.sende(art="wischen", nur="lektion")
-    s.sende(art="zeichne", formen=neu, dauer_ms=60000, bleibt=True, lektion=True)
+    s.send(art="wischen", nur="lektion")
+    s.send(art="zeichne", formen=neu, dauer_ms=60000, bleibt=True, lektion=True)
     s.warte(1100)
     return s.js("window.LOG")
 
@@ -67,7 +67,7 @@ def test_eine_andere_groesse_gleitet_von_der_alten_aus(seite):
 
 def test_eine_neue_tafel_anderswo_waechst_weiter_aus_der_figur(seite):
     seite.js("window.VON = []; new MutationObserver(l => { for (const m of l) for (const e of m.addedNodes) if (e.classList?.contains('brett')) VON.push(parseFloat(e.style.width)); }).observe(document.body, { childList: true })")
-    seite.sende(art="zeichne", formen=tafel(1), dauer_ms=60000, bleibt=True)
+    seite.send(art="zeichne", formen=tafel(1), dauer_ms=60000, bleibt=True)
     seite.warte(900)
     assert seite.js("VON[0]") < 200
 
@@ -104,12 +104,12 @@ def film(tmp_path, speicher_mb=0):
     paket = os.environ.get("PLAYWRIGHT_NODE")
     if not paket or not shutil.which("node") or not shutil.which("ffmpeg"):
         pytest.skip("Film braucht node, ffmpeg und PLAYWRIGHT_NODE")
-    from dirigent import bewegung
-    from dirigent.tafel import bereite
-    m = bereite({"form": "modell", "text": "Motor", "teile": [{"art": "zylinder", "punkte": [[-40, 0, 0], [40, 0, 0]], "r": 3, "text": "Welle", "lauf": "dreht"}, {"art": "zylinder", "punkte": [[-10, 0, 0], [10, 0, 0]], "r": 18, "text": "Trommel", "farbe": "rot"}]})
-    m |= {"nr": "m1", "x": 90, "y": 130, "x2": 670, "y2": 490, "m": [round(v, 3) for v in m.pop("mass")[:2]], "lauf": bewegung.lauf(m["teile"])}
+    from dirigent import motion
+    from dirigent.board import prepare_shape
+    m = prepare_shape({"form": "modell", "text": "Motor", "teile": [{"art": "zylinder", "punkte": [[-40, 0, 0], [40, 0, 0]], "r": 3, "text": "Welle", "lauf": "dreht"}, {"art": "zylinder", "punkte": [[-10, 0, 0], [10, 0, 0]], "r": 18, "text": "Trommel", "farbe": "rot"}]})
+    m |= {"nr": "m1", "x": 90, "y": 130, "x2": 670, "y2": 490, "m": [round(v, 3) for v in m.pop("mass")[:2]], "lauf": motion.run_order(m["teile"])}
     lektion = {"art": "zeichne", "dauer_ms": 600000, "bleibt": True, "lektion": True}
-    buch = {"html": buehne.seite(), "breite": 1000, "hoehe": 700, "vorher": [{"art": "schirm", "links": 0, "oben": 0, "breite": 1000, "hoehe": 700}, {"art": "unterricht", "an": True}, {**lektion, "sofort": True, "formen": [*tafel(1), m]}],
+    buch = {"html": stage.page(), "breite": 1000, "hoehe": 700, "vorher": [{"art": "schirm", "links": 0, "oben": 0, "breite": 1000, "hoehe": 700}, {"art": "unterricht", "an": True}, {**lektion, "sofort": True, "formen": [*tafel(1), m]}],
             "ablauf": [[[{"art": "raum", "drehe": True}], 20], [[{"art": "wischen", "nur": "lektion"}, {**lektion, "formen": tafel(2, titel="Zweite")}], 45]]}
     (tmp_path / "buch.json").write_text(json.dumps(buch), encoding="utf-8")
     e = subprocess.run(["node", str(HIER / "film_bilder.mjs"), str(tmp_path / "buch.json"), str(tmp_path), paket, *([f"--force-gpu-mem-available-mb={speicher_mb}"] if speicher_mb else [])], capture_output=True, text=True, timeout=240)
@@ -131,36 +131,36 @@ def test_im_film_faellt_auf_der_tafel_kein_rechteck_aus(tmp_path, speicher_mb):
 
 # -- Die Spur fürs nächste Mal ---------------------------------------------------------------------------------------------------------------
 def huetet(monkeypatch, frei=0.3):
-    from dirigent import speicher
+    from dirigent import memory_watch
     zeilen, gemessen = [], []
-    monkeypatch.setattr(speicher, "messe", lambda: gemessen.append(1) or speicher.Messung(vram_frei=frei, vram_ganz=8.0))
-    b = buehne.Buehne(False, type("P", (), {"schreibe": lambda s, art, **k: zeilen.append((art, k))})())
+    monkeypatch.setattr(memory_watch, "measure", lambda: gemessen.append(1) or memory_watch.Measured(vram_free=frei, vram_total=8.0))
+    b = stage.Stage(False, type("P", (), {"write": lambda s, art, **k: zeilen.append((art, k))})())
     return b, zeilen, gemessen
 
 
 def test_was_ausfaellt_steht_einmal_je_minute_im_protokoll_samt_speicher_der_grafikkarte(monkeypatch):
     b, zeilen, gemessen = huetet(monkeypatch)
     for a in (None, {}, {"ausfall": None}, {"ausfall": {"bilder": "x"}}, {"ausfall": {"bilder": 0, "ms": 0, "weg": 0}}):
-        b._ausgefallen(a)
+        b._dropped_out(a)
     assert not zeilen and not gemessen  # läuft alles, wird auch nicht gemessen
-    b._ausgefallen({"ausfall": {"bilder": 2, "ms": 180, "weg": 0}})
+    b._dropped_out({"ausfall": {"bilder": 2, "ms": 180, "weg": 0}})
     assert zeilen == [("buehne_bild", {"ausgefallen": 2, "laengstes_ms": 180, "grafik_weg": 0, "zuletzt": "", "vram_frei": 0.3, "vram": "knapp"})]
-    b._ausgefallen({"ausfall": {"bilder": 3, "ms": 400, "weg": 0}})
-    b._ausgefallen({"ausfall": {"bilder": 1, "ms": 120, "weg": 0}})
+    b._dropped_out({"ausfall": {"bilder": 3, "ms": 400, "weg": 0}})
+    b._dropped_out({"ausfall": {"bilder": 1, "ms": 120, "weg": 0}})
     assert len(zeilen) == 1
-    b._ausgefallen({"ausfall": {"bilder": 0, "ms": 0, "weg": 1}})  # eine verlorene Fläche sofort, mit allem, was sich sammelte
+    b._dropped_out({"ausfall": {"bilder": 0, "ms": 0, "weg": 1}})  # eine verlorene Fläche sofort, mit allem, was sich sammelte
     assert zeilen[1][1]["ausgefallen"] == 4 and zeilen[1][1]["laengstes_ms"] == 400 and zeilen[1][1]["grafik_weg"] == 1
 
 
 def test_die_seite_merkt_ein_haengendes_bild_und_eine_verlorene_flaeche_und_meldet_beides_genau_einmal(seite):
-    seite.sende(art="zeichne", formen=tafel(1), dauer_ms=60000, bleibt=True, sofort=True)
+    seite.send(art="zeichne", formen=tafel(1), dauer_ms=60000, bleibt=True, sofort=True)
     seite.warte(500)
-    json.loads(seite.js(buehne.PULS))
+    json.loads(seite.js(stage.PULSE))
     seite.js("requestAnimationFrame(() => { const t = performance.now(); while (performance.now() - t < 250); document.body.style.outline = '0' })")
     seite.warte(500)
-    a = json.loads(seite.js(buehne.PULS))["ausfall"]
+    a = json.loads(seite.js(stage.PULSE))["ausfall"]
     assert a["bilder"] >= 1 and a["ms"] >= 240 and a["weg"] == 0
     seite.js("document.querySelector('dirigent-morph')?.gl.getExtension('WEBGL_lose_context').loseContext()")
     seite.warte(300)
-    assert json.loads(seite.js(buehne.PULS))["ausfall"]["weg"] == 1
-    assert json.loads(seite.js(buehne.PULS))["ausfall"]["weg"] == 0
+    assert json.loads(seite.js(stage.PULSE))["ausfall"]["weg"] == 1
+    assert json.loads(seite.js(stage.PULSE))["ausfall"]["weg"] == 0

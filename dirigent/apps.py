@@ -1,4 +1,5 @@
-"""Verzeichnis der Programme aus dem Startmenü und der gespeicherten Seiten, für "öffne ..." ohne Klicks."""
+"""The programs from the start menu and the saved pages, for "open ..." without clicks."""
+
 from __future__ import annotations
 
 import difflib
@@ -8,90 +9,151 @@ import re
 import subprocess
 from pathlib import Path
 
-WEG = re.compile(r"\b(deinstallieren|uninstall|hilfe|help|readme|lizenz|license|website|dokumentation|documentation|release notes)\b", re.I)
-# Gleiche Programme mit deutschem und englischem Namen; gesucht wird zuerst genau, dann in der ganzen Gruppe.
-GRUPPEN = [{"rechner", "taschenrechner", "calculator"}, {"editor", "texteditor", "notepad", "notizblock"},
-           {"einstellungen", "settings"}, {"explorer", "datei explorer", "file explorer"},
-           {"vs code", "vscode", "code", "visual studio code"}, {"chrome", "google chrome"}, {"edge", "microsoft edge"},
-           {"terminal", "windows terminal"}, {"word", "microsoft word"}, {"excel", "microsoft excel"}, {"paint", "microsoft paint"},
-           {"aufgabenplanung", "task scheduler"}, {"task manager", "taskmanager", "task-manager"}, {"kamera", "camera"},
-           {"uhr", "clock", "alarm clock", "wecker"}, {"fotos", "photos"}, {"snipping tool", "snippingtool", "ausschneiden"}]
-# Wenn das Startmenü sie nicht nennt: Windows-Programme, die immer da sind.
-SYSTEM = {"calculator": "calc.exe", "notepad": "notepad.exe", "paint": "mspaint.exe", "settings": "ms-settings:",
-          "file explorer": "explorer.exe", "windows terminal": "wt.exe", "snipping tool": "snippingtool.exe"}
+SKIP = re.compile(
+    r"\b(deinstallieren|uninstall|hilfe|help|readme|lizenz|license|website|dokumentation|"
+    r"documentation|release notes)\b",
+    re.I,
+)
+# The same programs with a German and an English name; first searched exactly, then in the whole
+# group.
+GROUPS = [
+    {"rechner", "taschenrechner", "calculator"},
+    {"editor", "texteditor", "notepad", "notizblock"},
+    {"einstellungen", "settings"},
+    {"explorer", "datei explorer", "file explorer"},
+    {"vs code", "vscode", "code", "visual studio code"},
+    {"chrome", "google chrome"},
+    {"edge", "microsoft edge"},
+    {"terminal", "windows terminal"},
+    {"word", "microsoft word"},
+    {"excel", "microsoft excel"},
+    {"paint", "microsoft paint"},
+    {"aufgabenplanung", "task scheduler"},
+    {"task manager", "taskmanager", "task-manager"},
+    {"kamera", "camera"},
+    {"uhr", "clock", "alarm clock", "wecker"},
+    {"fotos", "photos"},
+    {"snipping tool", "snippingtool", "ausschneiden"},
+]
+# Windows programs that are always there, in case the start menu does not name them.
+SYSTEM = {
+    "calculator": "calc.exe",
+    "notepad": "notepad.exe",
+    "paint": "mspaint.exe",
+    "settings": "ms-settings:",
+    "file explorer": "explorer.exe",
+    "windows terminal": "wt.exe",
+    "snipping tool": "snippingtool.exe",
+}
 
 
-def schluessel(name: str) -> str:
+def normal_name(name: str) -> str:
     name = re.sub(r"[^\w ]+", " ", name.lower()).strip()
     return re.sub(r"\s+", " ", name)
 
 
-class Verzeichnis:
-    def __init__(self, seiten: dict[str, str], eintraege: dict[str, str] | None = None):
-        self.seiten = {schluessel(k): v for k, v in seiten.items()}
-        self.eintraege = eintraege if eintraege is not None else _startmenue()
+class AppDirectory:
+    def __init__(self, pages: dict[str, str], entries: dict[str, str] | None = None) -> None:
+        self.pages = {normal_name(key): value for key, value in pages.items()}
+        self.entries = entries if entries is not None else _start_menu()
 
-    def finde(self, name: str) -> tuple[str, str] | None:
-        """('app', Ziel) oder ('seite', URL) oder None. Nur eindeutige Treffer, sonst entscheidet Claude."""
-        k = schluessel(name)
-        namen = [k] + sorted(next((g for g in GRUPPEN if k in g), set()) - {k})
-        for n in namen:
-            if n in self.seiten:
-                return "seite", self.seiten[n]
-            if n in self.eintraege:
-                return "app", self.eintraege[n]
-        for n in namen:
-            if n in SYSTEM:
-                return "app", SYSTEM[n]
-        anfang = [n for n in self.eintraege if n.startswith(k + " ") or n.endswith(" " + k)]
-        if len(anfang) == 1:
-            return "app", self.eintraege[anfang[0]]
-        nah = difflib.get_close_matches(k, list(self.eintraege) + list(self.seiten), n=2, cutoff=0.88)
-        if len(nah) == 1:
-            return ("seite", self.seiten[nah[0]]) if nah[0] in self.seiten else ("app", self.eintraege[nah[0]])
+    def find(self, name: str) -> tuple[str, str] | None:
+        """('app', target) or ('seite', URL) or None. Only clear hits, otherwise Claude decides."""
+        key = normal_name(name)
+        candidates = [key] + sorted(
+            next((group for group in GROUPS if key in group), set()) - {key}
+        )
+        for candidate in candidates:
+            if candidate in self.pages:
+                return "seite", self.pages[candidate]
+            if candidate in self.entries:
+                return "app", self.entries[candidate]
+        for candidate in candidates:
+            if candidate in SYSTEM:
+                return "app", SYSTEM[candidate]
+        matches = [
+            candidate
+            for candidate in self.entries
+            if candidate.startswith(key + " ") or candidate.endswith(" " + key)
+        ]
+        if len(matches) == 1:
+            return "app", self.entries[matches[0]]
+        close = difflib.get_close_matches(
+            key, list(self.entries) + list(self.pages), n=2, cutoff=0.88
+        )
+        if len(close) == 1:
+            return (
+                ("seite", self.pages[close[0]])
+                if close[0] in self.pages
+                else ("app", self.entries[close[0]])
+            )
         return None
 
-    def installiert(self, name: str) -> str:
-        """Das Ziel des Programms, das genau so heisst (auch in der anderen Sprache), sonst "". Anders als `finde` rät es nie: Danach richtet sich der Pförtner."""
-        k = schluessel(name)
-        namen = [k] + sorted(next((g for g in GRUPPEN if k in g), set()) - {k})
-        return next((self.eintraege[n] for n in namen if n in self.eintraege), "") or next((SYSTEM[n] for n in namen if n in SYSTEM), "")
+    def installed_target(self, name: str) -> str:
+        """The target of the program with exactly this name (also in the other language), otherwise
+        "".
 
-    def aehnlich(self, name: str) -> list[str]:
-        return difflib.get_close_matches(schluessel(name), list(self.eintraege) + list(self.seiten), n=5, cutoff=0.5)
+        Unlike `find` it never guesses: the gatekeeper goes by it.
+        """
+        key = normal_name(name)
+        candidates = [key] + sorted(
+            next((group for group in GROUPS if key in group), set()) - {key}
+        )
+        return next(
+            (self.entries[candidate] for candidate in candidates if candidate in self.entries), ""
+        ) or next((SYSTEM[candidate] for candidate in candidates if candidate in SYSTEM), "")
 
-    def oeffne(self, name: str) -> tuple[bool, str]:
-        treffer = self.finde(name)
-        if treffer is None:
-            from .texte import T
-            return False, T("apps.nicht_gefunden", name=name, aehnlich=", ".join(self.aehnlich(name)) or T("apps.nichts"))
-        art, ziel = treffer
-        if art == "seite":
+    def similar(self, name: str) -> list[str]:
+        return difflib.get_close_matches(
+            normal_name(name), list(self.entries) + list(self.pages), n=5, cutoff=0.5
+        )
+
+    def launch(self, name: str) -> tuple[bool, str]:
+        hit = self.find(name)
+        if hit is None:
+            from .texts import T
+
+            return False, T(
+                "apps.nicht_gefunden",
+                name=name,
+                aehnlich=", ".join(self.similar(name)) or T("apps.nichts"),
+            )
+        kind, target = hit
+        if kind == "seite":
             import webbrowser
-            webbrowser.open(ziel)
-        elif ziel.startswith("shell:"):
-            subprocess.Popen(["explorer.exe", ziel])
+
+            webbrowser.open(target)
+        elif target.startswith("shell:"):
+            subprocess.Popen(["explorer.exe", target])
         else:
-            os.startfile(ziel)  # noqa: S606, nur Ziele aus dem eigenen Startmenü
-        from .texte import T, programmname
-        return True, T("apps.oeffnet", name=programmname(name))
+            os.startfile(target)  # noqa: S606, only targets from the user's own start menu
+        from .texts import T, program_name
+
+        return True, T("apps.oeffnet", name=program_name(name))
 
 
-def _startmenue() -> dict[str, str]:
-    aus: dict[str, str] = {}
-    for basis in (os.environ.get("PROGRAMDATA", ""), os.environ.get("APPDATA", "")):
-        ordner = Path(basis) / "Microsoft/Windows/Start Menu/Programs"
-        if basis and ordner.is_dir():
-            for lnk in ordner.rglob("*.lnk"):
-                if not WEG.search(lnk.stem):
-                    aus.setdefault(schluessel(lnk.stem), str(lnk))
-    try:  # Apps aus dem Store (Rechner, Einstellungen, Terminal ...)
-        befehl = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"
-        roh = subprocess.run(["powershell", "-NoProfile", "-Command", befehl], capture_output=True, timeout=15,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.decode("utf-8", "replace")
-        for a in json.loads(roh.strip().lstrip("\ufeff") or "[]"):
-            if a.get("Name") and a.get("AppID") and not WEG.search(a["Name"]):
-                aus.setdefault(schluessel(a["Name"]), "shell:AppsFolder\\" + a["AppID"])
+def _start_menu() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for base in (os.environ.get("PROGRAMDATA", ""), os.environ.get("APPDATA", "")):
+        folder = Path(base) / "Microsoft/Windows/Start Menu/Programs"
+        if base and folder.is_dir():
+            for lnk in folder.rglob("*.lnk"):
+                if not SKIP.search(lnk.stem):
+                    out.setdefault(normal_name(lnk.stem), str(lnk))
+    try:  # apps from the store (calculator, settings, terminal ...)
+        command = (
+            "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-StartApps |"
+            " ConvertTo-Json -Compress"
+        )
+        raw = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", command],
+            capture_output=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout.decode("utf-8", "replace")
+        for app in json.loads(raw.strip().lstrip("\ufeff") or "[]"):
+            if app.get("Name") and app.get("AppID") and not SKIP.search(app["Name"]):
+                out.setdefault(normal_name(app["Name"]), "shell:AppsFolder\\" + app["AppID"])
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    return aus
+    return out

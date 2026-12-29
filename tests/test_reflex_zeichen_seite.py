@@ -4,15 +4,15 @@ import json
 
 import pytest
 
-from dirigent import reflexzeichen
-from dirigent.reflexe import Reflexe
-from dirigent.texte import T
+from dirigent import reflex_signs
+from dirigent.reflexes import Reflexes
+from dirigent.texts import T
 from test_bedienung_seite import browser  # noqa: F401
 from test_uebergaenge_seite import B, DRUNTER, Gestellt, tafel_steht  # noqa: F401
 
 FELD = [250, 150, 750, 550]
-WORTE = Reflexe.worte({"einheit": "", "titel": "WebGrid"}, "laeuft", "stopp", "punkte", "zaehlt", "angehalten", "angehalten_s", "kann", "kann_s", "uebt", "versuch", "einheit", "alle", "sitzen", "durch", "schluss", "seit")
-UEBEN = WORTE | {"je_sekunde": T("reflex.je_sekunde"), "haende": T("reflex.haende_in"), "treffer": T("reflex.treffer_in")}  # legt reflexzeichen.py dazu
+WORTE = Reflexes.words({"einheit": "", "titel": "WebGrid"}, "laeuft", "stopp", "punkte", "zaehlt", "angehalten", "angehalten_s", "kann", "kann_s", "uebt", "versuch", "einheit", "alle", "sitzen", "durch", "schluss", "seit")
+UEBEN = WORTE | {"je_sekunde": T("reflex.je_sekunde"), "haende": T("reflex.haende_in"), "treffer": T("reflex.treffer_in")}  # legt reflex_signs.py dazu
 SIEHT = """p => { const c = document.getElementById('rx-faden'), g = c.getContext('2d'), q = c.width / innerWidth, zahl = (l, o, r, u) => { const b = Math.round((r - l) * q), h = Math.round((u - o) * q), d = g.getImageData(Math.round(l * q), Math.round(o * q), b, h).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 60) n++; return n; };
   const da = s => { const e = document.querySelector(s), r = e.getBoundingClientRect(), st = getComputedStyle(e); return st.visibility === 'visible' && +st.opacity > .5 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight ? [r.left, r.top, r.right, r.bottom] : null; };
   return { stern: zahl(p[0] - 26, p[1] - 26, p[0] + 26, p[1] + 26), alles: zahl(0, 0, innerWidth, innerHeight), pille: da('#rx-pille'), karte: da('#rx-uebt'), zahl: document.getElementById('rx-mass').textContent, satz: document.querySelector('#rx-uebt p').textContent,
@@ -29,10 +29,10 @@ def s(browser, monkeypatch, tmp_path, request):  # noqa: F811
     assert not fehler
 
 
-def reflex(s, was, **mehr): s.sende(art="reflex", was=was, **mehr)
+def reflex(s, was, **mehr): s.send(art="reflex", was=was, **mehr)
 def laeuft(s, spaet=0): reflex(s, "laeuft", titel="WebGrid", meidet=FELD, worte=WORTE, spaet=spaet)
 def ende(s, wie="zeit"): reflex(s, "ende", wie=wie, gut=True, worte=WORTE)
-def gemeldet(s): return [reflexzeichen.lies(z[len("ZEICHEN:"):]) for z in s.roh if z.startswith("ZEICHEN:")]
+def gemeldet(s): return [reflex_signs.read(z[len("ZEICHEN:"):]) for z in s.roh if z.startswith("ZEICHEN:")]
 
 
 def greife(s, n=10, weg=0):
@@ -49,13 +49,13 @@ def frei(a, b, um=1): return not a or not b or a[2] <= b[0] + um or b[2] <= a[0]
 
 LAGEN = {
     "steht da": lambda s: None,
-    "in der Kante": lambda s: s.sende(art="abseits", an=True, wie="weg", kanten=["rechts"]),
-    "in der linken Kante": lambda s: s.sende(art="abseits", an=True, wie="weg", kanten=["links"]),
-    "auf dem andern Bildschirm": lambda s: s.sende(art="leihe", an=True),
-    "klein": lambda s: s.sende(art="abseits", an=True, wie="klein"),
-    "von selbst klein": lambda s: (s.sende(art="bedienung", figur=1, schrift=1, klein=True), s.warte(6000)),
-    "Fokus": lambda s: (s.sende(art="wo", an=True, platz=False, klein=True), s.warte(9000)),
-    "an der Tafel": lambda s: (s.sende(art="unterricht", an=True), tafel_steht(s)),
+    "in der Kante": lambda s: s.send(art="abseits", an=True, wie="weg", kanten=["rechts"]),
+    "in der linken Kante": lambda s: s.send(art="abseits", an=True, wie="weg", kanten=["links"]),
+    "auf dem andern Bildschirm": lambda s: s.send(art="leihe", an=True),
+    "klein": lambda s: s.send(art="abseits", an=True, wie="klein"),
+    "von selbst klein": lambda s: (s.send(art="bedienung", figur=1, schrift=1, klein=True), s.warte(6000)),
+    "Fokus": lambda s: (s.send(art="wo", an=True, platz=False, klein=True), s.warte(9000)),
+    "an der Tafel": lambda s: (s.send(art="unterricht", an=True), tafel_steht(s)),
     "schaut zu": lambda s: s.schaut(),
     "Karte offen": lambda s: s.karte(),
 }
@@ -131,7 +131,7 @@ def test_zwei_kurz_nacheinander_und_ein_funkeln_dazwischen(s):
     s.warte(100)
     laeuft(s)
     greife(s, 3)
-    s.sende(art="sternchen")
+    s.send(art="sternchen")
     x, y = greife(s, 6)
     m = s.js(SIEHT, [x, y])
     assert m["stern"] > 150 and m["pille"]
@@ -156,14 +156,14 @@ def test_ist_etwas_nicht_zu_sehen_sagt_die_seite_was_und_warum(s):
     ende(s)
     s.warte(3000)
     assert gemeldet(s) == [{"was": "laeuft", "fehlt": ["Stern", "Striche"], "grund": "anderer Bildschirm"}]
-    s.sende(art="schlaf", an=True)
+    s.send(art="schlaf", an=True)
     laeuft(s)
     greife(s, 2)
     ende(s)
-    s.sende(art="schlaf", an=False)
+    s.send(art="schlaf", an=False)
     s.warte(2500)
     assert gemeldet(s)[1] == {"was": "laeuft", "fehlt": ["Pille", "Stern", "Striche"], "grund": "Bühne ausgeblendet"}
-    laeuft(s)  # im Videomodus kommt keine Hand: Das steht schon im Protokoll (reflexzeichen.py)
+    laeuft(s)  # im Videomodus kommt keine Hand: Das steht schon im Protokoll (reflex_signs.py)
     s.warte(500)
     ende(s)
     assert len(gemeldet(s)) == 2 and json.dumps(gemeldet(s))
@@ -173,16 +173,16 @@ def test_ist_etwas_nicht_zu_sehen_sagt_die_seite_was_und_warum(s):
 def test_steht_die_figur_drueben_kommt_sie_hier_nicht_hervor(s, wer):
     """Beim Nutzer gab es zwei Auroras: Die eine stand bei der Übungskarte, die andere kam, sobald man mit ihr sprach."""
     da = "getComputedStyle(document.getElementById('figur')).visibility === 'visible' && !document.getElementById('figur').classList.contains('versteckt')"
-    s.sende(art="skin", wer=wer)
+    s.send(art="skin", wer=wer)
     s.warte(1500)
-    s.sende(art="zustand", zustand="acting")
+    s.send(art="zustand", zustand="acting")
     reflex(s, "uebt", titel="WebGrid", nr=1, form="punkte", griffe=[], ziel=None, hoechstens=20, meidet=FELD, worte=UEBEN, davor=[])
     s.warte(300)
     reflex(s, "drueben", an=True)
     s.warte(1200)
     for z in ("listening", "thinking", "speaking", "acting", "idle"):
-        s.sende(art="zustand", zustand=z)
-        s.sende(art="sage", text="Ich schaue.")
+        s.send(art="zustand", zustand=z)
+        s.send(art="sage", text="Ich schaue.")
         s.warte(1200)
         assert not s.js(da) and not s.js("document.getElementById('blase').classList.contains('da')"), z
     reflex(s, "drueben", an=False)

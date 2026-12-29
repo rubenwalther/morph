@@ -1,15 +1,15 @@
-"""Ein Feld und eine Methode desselben Namens: Beim Zusammenführen am 24.12. hiess ein Zähler wie eine Methode aus vormerken.py, und "Mach da noch einen Generator dran" wäre abgestürzt."""
+"""Ein Feld und eine Methode desselben Namens: Beim Zusammenführen am 24.12. hiess ein Zähler wie eine Methode aus board_lifetime.py, und "Mach da noch einen Generator dran" wäre abgestürzt."""
 import ast
 from pathlib import Path
 
 import pytest
 
-from dirigent import werkzeuge
-from dirigent.__main__ import Dirigent
-from dirigent.freigabe import Freigabe
+from dirigent import toolbox
+from dirigent.core.orchestrator import Dirigent
+from dirigent.approval_card import ApprovalCard
 
 
-@pytest.mark.parametrize("klasse", [werkzeuge.Werkzeuge, Dirigent, Freigabe], ids=lambda k: k.__name__)
+@pytest.mark.parametrize("klasse", [toolbox.Toolbox, Dirigent, ApprovalCard], ids=lambda k: k.__name__)
 def test_kein_feld_verdeckt_eine_methode(klasse):
     methoden = {n for k in klasse.__mro__[:-1] for n, x in vars(k).items() if callable(x) and not isinstance(x, (staticmethod, type)) and not n.startswith("__")}
     doppelt = set()

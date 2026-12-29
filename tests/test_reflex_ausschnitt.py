@@ -5,9 +5,9 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexe as R
-from dirigent.pfoertner import Lage
-from dirigent.reflexsprache import Programm
+from dirigent import reflexes as R
+from dirigent.gatekeeper import Target
+from dirigent.reflex_language import Program
 
 
 class Tafel(sw.Welt):
@@ -20,21 +20,21 @@ class Tafel(sw.Welt):
         self.x, self.y, self.w, self.dran, self.richtig, self.falsch, self.fotos, self.aus = x, y, random.Random(saat), "a", 0, 0, [], False
         self.marke, self.gezeigt = (100, 100), [(-1e9, "a")]
 
-    def foto(self, l, o, b, h):
+    def photo(self, l, o, b, h):
         self.fotos.append((b, h))
-        self.schlafe(0.015 + 0.066 * b * h / 1e6)
-        return super().foto(l, o, b, h)
+        self.sleep(0.015 + 0.066 * b * h / 1e6)
+        return super().photo(l, o, b, h)
 
     def bild(self):
         b = np.full((700, 1000, 3), 240, np.uint8)
-        zu_sehen = next(z for ab, z in reversed(self.gezeigt) if ab <= self.uhr())
+        zu_sehen = next(z for ab, z in reversed(self.gezeigt) if ab <= self.clock())
         b[self.y:self.y + 160, self.x:self.x + 200] = self.FARBEN[zu_sehen]
         mx, my = self.marke
         b[my:my + 20, mx:mx + 20] = 20
         b[my + 6:my + 14, mx + 6:mx + 14] = (250, 200, 0)
         return b
 
-    def taste(self, kombi):
+    def key(self, kombi):
         if self.aus:
             return
         if kombi != self.dran:
@@ -42,15 +42,15 @@ class Tafel(sw.Welt):
             return
         self.richtig += 1
         self.dran = self.w.choice([k for k in "asd" if k != kombi])
-        self.gezeigt = [*self.gezeigt[-20:], (self.uhr() + 0.02, self.dran)]
+        self.gezeigt = [*self.gezeigt[-20:], (self.clock() + 0.02, self.dran)]
 
-    def klick_flink(self, x, y): self.klick(x, y, "flink")
-    def lage_bei(self, x, y): return Lage(self.prozess_, self.titel_, "", "document")
+    def quick_click(self, x, y): self.click(x, y, "flink")
+    def target_at(self, x, y): return Target(self.prozess_, self.titel_, "", "document")
 
 
 def lauf(w, programm, felder=None, sekunden=6.0):
-    einer = R.Lauf(w, w.fenster(7), felder or {}, Programm(programm, R.KANN, felder or {}), w.regeln, hoechstens_s=sekunden)
-    return einer.laufe(), einer
+    einer = R.Run(w, w.window(7), felder or {}, Program(programm, R.ABILITIES, felder or {}), w.rules, at_most_s=sekunden)
+    return einer.execute(), einer
 
 
 NACH_FARBE = """
@@ -69,8 +69,8 @@ while True:
 def test_ohne_felder_sieht_er_bald_nur_noch_dorthin_wo_sich_etwas_tut():
     w = Tafel()
     v, einer = lauf(w, NACH_FARBE)
-    l, o, r, u = einer._eng
-    assert v.ende == "zeit" and w.falsch == 0 and l <= 640 and o <= 420 and r >= 840 and u >= 580 and (r - l) * (u - o) < 0.2 * 700000
+    l, o, r, u = einer._narrowed
+    assert v.ending == "zeit" and w.falsch == 0 and l <= 640 and o <= 420 and r >= 840 and u >= 580 and (r - l) * (u - o) < 0.2 * 700000
     assert sum(b * h == 700000 for b, h in w.fotos) < 40 and w.richtig > 100  # mit dem ganzen Fenster je Bild wären es höchstens 80
 
 
@@ -87,7 +87,7 @@ def test_tut_sich_dort_nichts_mehr_sieht_er_wieder_das_ganze_fenster_an():
 
 def test_orte_neben_den_feldern_kommen_mit_aufs_selbe_bild():
     w = Tafel()
-    v, einer = lauf(w, NACH_FARBE.replace("    f = farbe(700, 480)", '    f = farbe(700, 480)\n    g = farbe("knopf")'), {"knopf": R.Feld("knopf", "stelle", 620, 380, 12, 12)})
+    v, einer = lauf(w, NACH_FARBE.replace("    f = farbe(700, 480)", '    f = farbe(700, 480)\n    g = farbe("knopf")'), {"knopf": R.Field("knopf", "stelle", 620, 380, 12, 12)})
     kleine = [f for f in w.fotos if f != (1000, 700)]
     assert w.falsch == 0 and len(w.fotos) - len(kleine) <= 3 and max(b * h for b, h in kleine) < 30000 and w.richtig > 120
 
@@ -95,10 +95,10 @@ def test_orte_neben_den_feldern_kommen_mit_aufs_selbe_bild():
 @pytest.mark.parametrize("springt", [False, True])
 def test_ein_bild_das_bleibt_sucht_er_zuerst_wo_es_war(springt):
     w = Tafel(x=300, y=300)
-    muster = R.packe(w.bild()[100:120, 100:120].copy())
+    muster = R.pack(w.bild()[100:120, 100:120].copy())
     orte = [(100 + 90 * i % 800, 80 + 130 * i % 500) for i in range(40)]
     if springt:
         w.beim = lambda jetzt: setattr(w, "marke", orte[int(jetzt * 50) % 40])
-    v, einer = lauf(w, 'n = 0\nwhile True:\n    p = finde("marke")\n    if p:\n        n = n + 1\n        punkte(n)\n    warte(0.02)', {"marke": R.Feld("marke", "bild", 100, 100, 20, 20, bild=muster)}, 4.0)
+    v, einer = lauf(w, 'n = 0\nwhile True:\n    p = finde("marke")\n    if p:\n        n = n + 1\n        punkte(n)\n    warte(0.02)', {"marke": R.Field("marke", "bild", 100, 100, 20, 20, image=muster)}, 4.0)
     ganze = sum(f == (1000, 700) for f in w.fotos)
-    assert v.punkte > 0.8 * (len(w.fotos) - ganze if not springt else ganze) and (ganze > 0.6 * len(w.fotos) if springt else ganze <= 3)
+    assert v.points > 0.8 * (len(w.fotos) - ganze if not springt else ganze) and (ganze > 0.6 * len(w.fotos) if springt else ganze <= 3)

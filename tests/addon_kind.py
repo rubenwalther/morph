@@ -1,4 +1,4 @@
-"""Kein Test: derselbe Kindprozess wie addons.haupt, aber mit einem echten Browser statt Qt (PySide6 fehlt unter Linux). Der Wirt, das Sieb und die Seite des Add-ons sind die echten. Für tests/test_addons_seite.py."""
+"""Kein Test: derselbe Kindprozess wie addons.main, aber mit einem echten Browser statt Qt (PySide6 fehlt unter Linux). Der Wirt, das Sieb und die Seite des Add-ons sind die echten. Für tests/test_addons_seite.py."""
 import json
 import os
 import queue
@@ -17,9 +17,9 @@ threading.Thread(target=lambda: [post.put(z) for z in sys.stdin] + [post.put(Non
 with sync_playwright() as pw:
     b = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
     pg = b.new_page(viewport={"width": 1000, "height": 700})
-    sieb = addons.Sieb()
+    sieb = addons.Sieve()
     pg.on("console", lambda n: (d := sieb(n.text)) and print(json.dumps(d), flush=True))
-    pg.set_content(addons.wirt())
+    pg.set_content(addons.host_page())
     seite, ende = "", time.monotonic() + 60
     while time.monotonic() < ende:
         try:
@@ -30,7 +30,7 @@ with sync_playwright() as pw:
         if z is None or (n := json.loads(z))["art"] == "halt":
             break
         if n["art"] == "start":
-            seite = addons.seite_von(n["html"])
+            seite = addons.page_of(n["html"])
         elif n["art"] == "schirme":
             pg.evaluate("n => window.vonMorph(n)", {"art": "schirm", "links": 0, "oben": 0})
             pg.evaluate("n => window.vonMorph(n)", {"art": "lade", "html": seite})

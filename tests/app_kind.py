@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import einrichten, leitung, stimmen  # noqa: E402
+from dirigent import installation, app_link, voices  # noqa: E402
 from test_alltag import bau  # noqa: E402,F401
 from test_kennenlernen import STIMMEN, Mund  # noqa: E402
 
@@ -24,31 +24,31 @@ def tmp_path():
 @pytest.mark.skipif("STRECKE" not in os.environ, reason="nur als Kindprozess")
 def test_kind(bau, monkeypatch, capsys):  # noqa: F811
     with capsys.disabled():
-        leitung.ganze_zeilen()  # wie haupt()
+        app_link.write_whole_lines()  # wie haupt()
         os.environ["DIRIGENT_DATEN"] = os.environ["STRECKE"]
         vorher = {n: (Path(os.environ["STRECKE"]) / n).read_bytes() for n in ("einstellungen.toml",)}
         d = bau()
         (Path(os.environ["STRECKE"]) / "einstellungen.toml").write_bytes(vorher["einstellungen.toml"])  # was vor diesem Start schon eingestellt war
-        from dirigent import konfig, texte
-        eigene = konfig.lies(konfig.WURZEL).werte
-        d.k.werte.update(eigene)
-        texte.setze(konfig.sprache(d.k))
-        monkeypatch.setattr(stimmen, "vorhanden", lambda mund, sp: list(STIMMEN))
-        monkeypatch.setattr(stimmen, "piper_geht", lambda: True)
-        monkeypatch.setattr(einrichten, "tresor_holen", lambda name: None)
-        monkeypatch.setattr(einrichten, "ollama_stand", lambda modell, url="": "fehlt")
-        d.mund = Mund()
-        d.mund.kennung = lambda: str(d.k["mund"].get("stimme_de") or STIMMEN[0].kennung)
-        d.freigabe.mund, d.vorwaermen, d.tippen = d.mund, lambda: None, False
-        d.w.gedrueckt = lambda n: False
-        d.augen = type("A", (at.Augen,), {"alle": lambda s: [(0, 120, 1920, 1080), (1920, 0, 2560, 1440)], "fester_schirm": lambda s: {"links": 0}.get(konfig.arbeitsschirm(d.k))})()
+        from dirigent import configuration, texts
+        eigene = configuration.read(configuration.ROOT).values
+        d.config.values.update(eigene)
+        texts.set_language(configuration.language(d.config))
+        monkeypatch.setattr(voices, "available", lambda mund, sp: list(STIMMEN))
+        monkeypatch.setattr(voices, "has_piper", lambda: True)
+        monkeypatch.setattr(installation, "read_key", lambda name: None)
+        monkeypatch.setattr(installation, "ollama_status", lambda modell, url="": "fehlt")
+        d.voice = Mund()
+        d.voice.identifier = lambda: str(d.config["mund"].get("stimme_de") or STIMMEN[0].identifier)
+        d.approval_card.voice, d.warm_up, d.typed_only = d.voice, lambda: None, False
+        d.windows.is_pressed = lambda n: False
+        d.eyes = type("A", (at.Augen,), {"alle": lambda s: [(0, 120, 1920, 1080), (1920, 0, 2560, 1440)], "fixed_screen": lambda s: {"links": 0}.get(configuration.work_screen(d.config))})()
         sagt = d.claude.stream
 
         def stream(messages, **kw):
             text = messages[0]["content"][-1]["text"].split("Auftrag: ")[-1]
-            d.werkzeuge.gerade.gedanke("Ich vergleiche die Preise")
+            d.tools.activity.thought("Ich vergleiche die Preise")
             bis = time.monotonic() + (30 if "lange" in text else 3.0)
-            while time.monotonic() < bis and not d.stopp.is_set():
+            while time.monotonic() < bis and not d.stop.is_set():
                 time.sleep(0.02)
             if "kaputt" in text:
                 raise RuntimeError("Kein Netz")
@@ -57,13 +57,13 @@ def test_kind(bau, monkeypatch, capsys):  # noqa: F811
 
         def schleife():
             while True:
-                d.figur.pruefe()
-                d.fuer_app.pruefe()
+                d.figure.check()
+                d.for_app.check()
                 time.sleep(0.02)
         threading.Thread(target=schleife, daemon=True).start()
         print("Bereit. Erkennung: Attrappe.", flush=True)
         if os.environ.get("PROBE"):  # was "Prüf dich" fragt
-            threading.Thread(target=lambda: print("PROBE", d.fuer_app.probe(25), flush=True), daemon=True).start()
-        d.konsole()
+            threading.Thread(target=lambda: print("PROBE", d.for_app.probe(25), flush=True), daemon=True).start()
+        d.read_console()
         time.sleep(5)
         os._exit(10)

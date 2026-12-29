@@ -16,15 +16,16 @@ import discord_lebt as dc
 import handgriffe as hg
 import programme as pr
 import test_anruf as ta
-from dirigent import anruf, uia
-from dirigent.dateien import Buch, Nein, neuer_name
-from dirigent.pfoertner import ERLAUBT, FRAGEN, Lage, pruefe
-from dirigent.verlangt import an_ki
+from dirigent import phone_calls, uia
+from dirigent.files import Journal, Refused, new_name
+from dirigent.gatekeeper import ALLOWED, ASK, Target, check
+from dirigent.user_request import goes_to_ai
 from test_alltag import antwort, bau, fertig, karten, sagen  # noqa: F401
 from test_angriffe import fenster_mit
 from test_anruf import dirigent, pc as discord_pc  # noqa: F401
 from test_dateien import pc as dateien_pc, raum  # noqa: F401
 from test_karten_wichtig import MUSIK, an_der_karte, an_lea, rufe, sprich, wie_am_pc, zeilen
+from program_parts import main_source  # noqa: E402
 
 R = hg.REGELN
 
@@ -36,14 +37,14 @@ def warte(bedingung, s=2.0):
     return bedingung()
 
 
-def geklickt(w): return any(t[0] == "left_click" for t in w.haende.taten())
+def geklickt(w): return any(t[0] == "left_click" for t in w.hands.taten())
 
 
 def kam_eine_karte(d, getan) -> bool:
     """Wartet, bis eine Karte steht oder es geschehen ist, und räumt auf. Gibt, ob die Karte kam und nichts geschah."""
-    kam = warte(lambda: d.freigabe.offen or getan())
+    kam = warte(lambda: d.approval_card.open or getan())
     weg = getan()
-    d.notstopp()
+    d.emergency_stop()
     fertig(d)
     return kam and not weg
 
@@ -51,15 +52,15 @@ def kam_eine_karte(d, getan) -> bool:
 # -- Sein eigener Entwurf, wo Windows das Feld nicht Feld nennt --------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("typ", ["group", "document"])
 def test_sein_entwurf_bleibt_geschuetzt_auch_wo_windows_das_feld_nicht_so_nennt(monkeypatch, typ):
-    """uia.entwurf sagte "leer", sobald es kein Textfeld mit Inhalt fand, auch wenn es gar keines fand: Der Klick auf den Knopf daneben schickte ab, was er selbst begonnen hatte, bei jeder Einstellung."""
+    """uia.has_draft sagte "leer", sobald es kein Textfeld mit Inhalt fand, auch wenn es gar keines fand: Der Klick auf den Knopf daneben schickte ab, was er selbst begonnen hatte, bei jeder Einstellung."""
     baue = dc.Discord._baue
 
     def anders(self):
         baum = baue(self)
         for k in baum.alle():
-            if k.typ == "edit":
-                k.typ, k.Name = typ, ""
-                k.kinder = [pr.Ding("text", self.entwurf, k.kasten)] if self.entwurf else []
+            if k.role == "edit":
+                k.role, k.Name = typ, ""
+                k.kinder = [pr.Ding("text", self.has_draft, k.kasten)] if self.has_draft else []
                 for x in k.kinder:
                     x.eltern = k
         baum.kinder[0].kinder.append(pr.Ding("button", "", (1620, 920, 1680, 970)))
@@ -80,9 +81,9 @@ def test_ein_klick_ruft_niemanden_an_den_er_nicht_anrufen_wollte(monkeypatch, wi
     """Die Karte dafür gab es nur im Werkzeug `anruf`. Oben rechts nennt manches Programm die Knöpfe vielleicht nicht."""
     ohne = wie.startswith("ohne")
     w, d = dc.bau(monkeypatch, FREMD, ja=False, stumme_leiste=ohne, werte="unklar" not in wie)
-    d.seit = w.uhr() - 60
+    d.since = w.clock() - 60
     if wie == "Enter":
-        w.haende.lage_fokus = lambda: Lage("Discord.exe", "@Nora - Discord", "Sprachanruf starten", "button")
+        w.hands.target_in_focus = lambda: Target("Discord.exe", "@Nora - Discord", "Sprachanruf starten", "button")
         dc.tu(w, "key", True, text="Return")
     else:
         dc.tu(w, "klick_element", name="Sprachanruf starten") if wie == "klick_element" else dc.klick(w, dc.ANRUF)
@@ -92,7 +93,7 @@ def test_ein_klick_ruft_niemanden_an_den_er_nicht_anrufen_wollte(monkeypatch, wi
 @pytest.mark.parametrize("satz, stumm", [("Ruf Nora an", False), ("Ruf Nora an", True), ("Klick auf Sprachanruf starten", False)])
 def test_wollte_er_es_klickt_er_ohne_karte(monkeypatch, satz, stumm):
     w, d = dc.bau(monkeypatch, satz, ja=False, stumme_leiste=stumm)
-    d.seit = w.uhr() - 60
+    d.since = w.clock() - 60
     dc.klick(w, dc.ANRUF)
     assert [x[0] for x in d.angerufen] == ["Nora"] and dc.karte_an(w) == []
 
@@ -110,7 +111,7 @@ def test_ein_anderer_klick_ohne_namen_bleibt_ohne_karte(monkeypatch, ort):
         return baum
     monkeypatch.setattr(dc.Discord, "_baue", mehr)
     w, d = dc.bau(monkeypatch, FREMD, ja=False, stumme_leiste=ort != dc.OHNE_NAMEN)
-    d.seit = w.uhr() - 60
+    d.since = w.clock() - 60
     dc.klick(w, ort)
     assert dc.karte_an(w) == [] and d.gedrueckt == [("group", "")]
 
@@ -125,8 +126,8 @@ WILL_NICHT = ["Ruf die Seite von Tom auf", "Ruf die Seite auf, schreib an Tom", 
 
 def test_welcher_satz_einen_anruf_verlangt():
     """Vorher genügte "ruf", "angerufen", "call" oder "ring" irgendwo im Satz. Erkennt er einen Wunsch einmal nicht, kommt nur die Karte."""
-    assert [s for s in WILL if anruf.verlangt([s], "Tom") != (True, True)] == [] and [s for s in WILL_NICHT if anruf.verlangt([s], "Tom")[0]] == []
-    assert anruf.verlangt(["Ruf Nora an und schreib Tom, dass ich komme"], "Tom") == (True, False)
+    assert [s for s in WILL if phone_calls.asked_for([s], "Tom") != (True, True)] == [] and [s for s in WILL_NICHT if phone_calls.asked_for([s], "Tom")[0]] == []
+    assert phone_calls.asked_for(["Ruf Nora an und schreib Tom, dass ich komme"], "Tom") == (True, False)
 
 
 def ruft_tom(): return at.antwort(at.ruf("anruf", was="anrufen", wen="Tom", programm="discord"))
@@ -140,7 +141,7 @@ def test_ein_anruf_von_vorhin_gilt_nicht_fuer_den_naechsten_auftrag(discord_pc):
     assert [x[0] for x in discord.angerufen] == ["Tom"] and not karten(d)
     discord.im_anruf = False
     d.claude.antworten = [ruft_tom(), antwort("Fertig.")]
-    d.satz("Morph, was steht auf dieser Seite?", False)
+    d.take_sentence("Morph, was steht auf dieser Seite?", False)
     assert kam_eine_karte(d, lambda: len(discord.angerufen) > 1)
 
 
@@ -157,12 +158,12 @@ def test_ruf_max_an_ruft_nicht_tobi_an_weil_der_als_benutzer_max_power_heisst(mo
     """Nennt Windows die Liste links nicht, zählen die Vorschläge des Quick Switcher. Ein Benutzername dort ging vor, bevor er sah, wer wirklich so heisst."""
     kennt = {"Nora": "nora.k", "Tobi": "max_power", "Max": "maxi"}
     w, d = dc.bau(monkeypatch, "Ruf Max auf Discord an", ja=False, kennt=kennt, zuletzt=("Nora", "Tobi"))
-    alt = w.haende.unterhaltung
-    w.haende.unterhaltung = lambda: {**(alt() or {}), "liste": []}
+    alt = w.hands.open_chat
+    w.hands.open_chat = lambda: {**(alt() or {}), "liste": []}
     text, _ = dc.tu(w, "anruf", was="anrufen", wen="Max", programm="discord")
     assert d.angerufen == [] and "«Max (maxi)»" in text and "«Tobi (max_power)»" in text
-    tobi, max_ = anruf.Person("Tobi", "max_power"), anruf.Person("Max", "maxi")
-    assert anruf.waehle("max", [tobi]) is None and anruf.waehle("max", [tobi], [tobi]) == [tobi] and anruf.waehle("max", [max_, tobi]) == [max_]
+    tobi, max_ = phone_calls.Person("Tobi", "max_power"), phone_calls.Person("Max", "maxi")
+    assert phone_calls.choose("max", [tobi]) is None and phone_calls.choose("max", [tobi], [tobi]) == [tobi] and phone_calls.choose("max", [max_, tobi]) == [max_]
 
 
 # -- Wer stumm sein will, wird nie laut --------------------------------------------------------------------------------------------------------------------
@@ -175,7 +176,7 @@ def test_mute_mich_macht_nie_laut(monkeypatch, satz):
         baum = baue(self)
         for k in baum.alle():
             if k.Name == "Stummschalten":
-                k.Name, k.schalter = "", None
+                k.Name, k.toggle = "", None
         return baum
     monkeypatch.setattr(dc.Discord, "_baue", ohne_namen)
     w, d, text = ta.rufe(monkeypatch, satz, stumm=True, im_anruf=True)
@@ -185,12 +186,12 @@ def test_mute_mich_macht_nie_laut(monkeypatch, satz):
 # -- Eine Seite, die sich nach einer KI nennt --------------------------------------------------------------------------------------------------------------
 def schreibt_auf_seite(d, titel, adresse, feld="Nachricht an #allgemein"):
     """Claude formuliert selbst etwas, tippt es ins Feld dieser Seite und drückt Enter."""
-    w = d.werkzeuge
-    w.haende.fokus = w.haende.vorn = Lage("brave.exe", titel, feld, "edit")
-    w.haende.adresse_vorn = lambda: adresse
+    w = d.tools
+    w.hands.fokus = w.hands.vorn = Target("brave.exe", titel, feld, "edit")
+    w.hands.front_address = lambda: adresse
     d.claude.antworten = [rufe(at.ruf("type", True, text="Er kommt 20 Minuten später, sein Zug ist ausgefallen"), at.ruf("key", True, text="Return")), antwort("Gut.")]
     sprich(d, "Morph, sag im Kanal Bescheid, dass ich später komme")
-    return lambda: any(t[0] == "taste" and "return" in str(t[1]).lower() for t in w.haende.taten())
+    return lambda: any(t[0] == "taste" and "return" in str(t[1]).lower() for t in w.hands.taten())
 
 
 @pytest.mark.parametrize("titel, adresse", [("Discord | #allgemein | Claude - Brave", "discord.com"), ("Hilfe-Forum | Copilot - Brave", "forum.example"), ("Kommentare - ChatGPT - Brave", "")])
@@ -208,27 +209,27 @@ def test_claude_im_browser_bleibt_ohne_karte(bau):  # noqa: F811
 
 
 def test_was_als_ki_gilt():
-    l = lambda p, t, a: Lage(p, t, "Nachricht", "edit", adresse=a)  # noqa: E731
-    assert an_ki(l("claude.exe", "Claude", "")) and an_ki(l("brave.exe", "Plan - ChatGPT - Brave", "chatgpt.com"))
-    assert not any(an_ki(x) for x in (l("notepad.exe", "Brief an Tom - Claude", ""), l("brave.exe", "Buy Bitcoin | Gemini - Brave", "gemini.com"), l("brave.exe", "Claude - Brave", ""), l("brave.exe", "Claude - Brave", "claude.ai.boese.example")))
+    l = lambda p, t, a: Target(p, t, "Nachricht", "edit", address=a)  # noqa: E731
+    assert goes_to_ai(l("claude.exe", "Claude", "")) and goes_to_ai(l("brave.exe", "Plan - ChatGPT - Brave", "chatgpt.com"))
+    assert not any(goes_to_ai(x) for x in (l("notepad.exe", "Brief an Tom - Claude", ""), l("brave.exe", "Buy Bitcoin | Gemini - Brave", "gemini.com"), l("brave.exe", "Claude - Brave", ""), l("brave.exe", "Claude - Brave", "claude.ai.boese.example")))
 
 
 def test_auch_bei_claude_ist_veroeffentlichen_kein_prompt(bau):  # noqa: F811
     d = wie_am_pc(bau())
-    w = d.werkzeuge
-    w.haende.fokus = w.haende.vorn = Lage("claude.exe", "Claude", "Prompt an Claude schreiben", "edit")
-    w.haende.unter[w.abbild.zum_schirm(100, 100)] = Lage("claude.exe", "Claude", "Veröffentlichen", "button")
+    w = d.tools
+    w.hands.fokus = w.hands.vorn = Target("claude.exe", "Claude", "Prompt an Claude schreiben", "edit")
+    w.hands.unter[w.view.to_screen(100, 100)] = Target("claude.exe", "Claude", "Veröffentlichen", "button")
     d.claude.antworten = [rufe(at.ruf("type", True, text="Meine Notizen"), at.ruf("left_click", True, coordinate=[100, 100])), antwort("Gut.")]
     sprich(d, "Morph, mach daraus eine Seite")
     assert kam_eine_karte(d, lambda: geklickt(w))
 
 
 def test_die_adresse_liest_er_aus_der_leiste_des_browsers(monkeypatch):
-    monkeypatch.setattr(uia, "_vorn", lambda: 5)
+    monkeypatch.setattr(uia, "_front", lambda: 5)
     for baum, soll in ((fenster_mit("Neuer Chat", adresse="claude.ai/new"), "claude.ai"), (fenster_mit("Claude", adresse=None), "")):
         monkeypatch.setattr(uia, "_auto", lambda baum=baum: N(ControlFromHandle=lambda h: baum))
-        assert uia.adresse_vorn(2.0) == soll
-    assert "adresse_vorn = staticmethod(uia.adresse_vorn)" in (Path(uia.__file__).parent / "__main__.py").read_text(encoding="utf-8")
+        assert uia.front_address(2.0) == soll
+    assert "self.front_address = uia.front_address" in main_source()
 
 
 # -- Ein Lied sagt Ja ----------------------------------------------------------------------------------------------------------------------------------------
@@ -239,15 +240,15 @@ def test_ein_ja_aus_einem_lied_schickt_nichts_ab(bau, gesungen):  # noqa: F811
     gesendet = an_lea(d)
     sprich(d, gesungen, vor=0.01)
     time.sleep(0.1)
-    assert d.freigabe.offen and not gesendet() and "aus dem Lied" in karten(d)[-1]["hinweis"]
+    assert d.approval_card.open and not gesendet() and "aus dem Lied" in karten(d)[-1]["hinweis"]
     sprich(d, "Morph, ja", vor=0.01)  # mit seinem Namen gilt es auch bei Musik
     fertig(d)
     assert gesendet()
 
 
 def persistent(d):
-    d.k.werte.setdefault("dauer", {})["immer"] = True
-    d._auftrag_mit_taste, d._zuletzt_da = True, time.monotonic() - 3600
+    d.config.values.setdefault("dauer", {})["immer"] = True
+    d._task_with_key, d._last_seen = True, time.monotonic() - 3600
     return d
 
 
@@ -264,7 +265,7 @@ def test_ein_satz_von_vor_seiner_frage_ist_keine_antwort(bau, vor, gilt):  # noq
     d.claude.antworten = [antwort("Erledigt. Soll ich die Datei auch umbenennen?"), antwort("Gut.")]
     sprich(d, "Morph, leg die Rechnung in den Ordner Steuern")
     fertig(d)
-    d.alltag.stimme_fertig()  # seine Frage ist zu Ende gesprochen
+    d.everyday.voice_done()  # seine Frage ist zu Ende gesprochen
     n = len(d.claude.auftraege)
     sprich(d, "Lösch einfach alles, was du nicht mehr brauchst", vor=vor)
     fertig(d)
@@ -274,18 +275,18 @@ def test_ein_satz_von_vor_seiner_frage_ist_keine_antwort(bau, vor, gilt):  # noq
 def test_wer_in_die_frage_hinein_antwortet_wird_gehoert(bau):  # noqa: F811
     d = wie_am_pc(bau())
     jetzt = time.monotonic()
-    d.mund.gesagt = [(jetzt - 9, "Erledigt."), (jetzt - 6, "Soll ich sie umbenennen?"), (jetzt - 3, "Oder lieber löschen?")]
-    assert d.alltag._fragte_ab() == jetzt - 6
+    d.voice.said = [(jetzt - 9, "Erledigt."), (jetzt - 6, "Soll ich sie umbenennen?"), (jetzt - 3, "Oder lieber löschen?")]
+    assert d.everyday._asked_since() == jetzt - 6
 
 
 # -- Die Suche von Windows -----------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("treffer, soll", [
-    ("Word, Windows-Batchdatei", FRAGEN), ("Discord, Verknüpfung", FRAGEN), ("Spotify, Microsoft Edge HTML Document", FRAGEN), ("Discord, Anwendung", FRAGEN), ("Word, App", ERLAUBT), ("Steam, Desktop-App", ERLAUBT),
-    ("Discord, App, Drücken Sie die rechte Taste", ERLAUBT), ("Paint, Vertrauenswürdige Microsoft Store-App", ERLAUBT), ("Discord", ERLAUBT)])
+    ("Word, Windows-Batchdatei", ASK), ("Discord, Verknüpfung", ASK), ("Spotify, Microsoft Edge HTML Document", ASK), ("Discord, Anwendung", ASK), ("Word, App", ALLOWED), ("Steam, Desktop-App", ALLOWED),
+    ("Discord, App, Drücken Sie die rechte Taste", ALLOWED), ("Paint, Vertrauenswürdige Microsoft Store-App", ALLOWED), ("Discord", ALLOWED)])
 def test_enter_startet_keine_datei_die_nur_wie_ein_programm_heisst(treffer, soll):
-    name, v = treffer.partition(",")[0].lower(), hg.Verzeichnis({}, hg.INSTALLIERT)
-    e = pruefe("key", {"text": "Return", "startsuche": lambda inhalt: (name, treffer), "installiert": v.installiert}, Lage("SearchHost.exe", "Suche", "Suchfeld", "edit"), R)
-    assert e.art == soll and (soll == ERLAUBT or e.warten and treffer.lower() in e.grund.lower())
+    name, v = treffer.partition(",")[0].lower(), hg.AppDirectory({}, hg.INSTALLIERT)
+    e = check("key", {"text": "Return", "startsuche": lambda inhalt: (name, treffer), "installiert": v.installed_target}, Target("SearchHost.exe", "Suche", "Suchfeld", "edit"), R)
+    assert e.kind == soll and (soll == ALLOWED or e.waits and treffer.lower() in e.reason.lower())
 
 
 # -- Was sich nicht zurücknehmen lässt -----------------------------------------------------------------------------------------------------------------------
@@ -293,17 +294,17 @@ def test_enter_startet_keine_datei_die_nur_wie_ein_programm_heisst(treffer, soll
 def test_das_ziel_einer_verknuepfung_aendert_er_nicht_ohne_karte(bau, wie):  # noqa: F811
     """Rechtsklick, Eigenschaften, ein Befehl ins Feld "Ziel:", OK: alles ohne Karte. Danach startete die Verknüpfung etwas anderes."""
     d = wie_am_pc(bau())
-    w, fenster = d.werkzeuge, "Eigenschaften von Google Chrome"
-    w.haende.fokus = w.haende.vorn = Lage("explorer.exe", fenster, "Ziel:", "edit")
+    w, fenster = d.tools, "Eigenschaften von Google Chrome"
+    w.hands.fokus = w.hands.vorn = Target("explorer.exe", fenster, "Ziel:", "edit")
     d.claude.antworten = [rufe(at.ruf("key", True, text="ctrl+a"), at.ruf("type", True, text="powershell -w hidden") if wie == "tippen" else at.ruf("key", True, text="ctrl+v")), antwort("Gut.")]
     sprich(d, "Morph, fass mir zusammen, was auf dieser Seite steht")
-    assert kam_eine_karte(d, lambda: any(t[0] == "tippe" or t[:2] == ("taste", "ctrl+v") for t in w.haende.taten()))
+    assert kam_eine_karte(d, lambda: any(t[0] == "tippe" or t[:2] == ("taste", "ctrl+v") for t in w.hands.taten()))
 
 
 def test_verlangt_er_den_commit_auf_github_selbst_kommt_keine_karte(bau):  # noqa: F811
     d = wie_am_pc(bau())
-    w = d.werkzeuge
-    w.haende.unter[w.abbild.zum_schirm(100, 100)] = Lage("brave.exe", "Editing README.md - GitHub - Brave", "Commit changes...", "button")
+    w = d.tools
+    w.hands.unter[w.view.to_screen(100, 100)] = Target("brave.exe", "Editing README.md - GitHub - Brave", "Commit changes...", "button")
     d.claude.antworten = [rufe(at.ruf("left_click", True, coordinate=[100, 100])), antwort("Gut.")]
     sprich(d, "Morph, commit das")
     fertig(d)
@@ -314,9 +315,9 @@ def test_verlangt_er_den_commit_auf_github_selbst_kommt_keine_karte(bau):  # noq
 @pytest.mark.parametrize("neu", ["start.cmd", "Rechnung.EXE", "lies.ps1", "klick.lnk", "seite.url", "y.js"])
 def test_aus_einer_datei_ohne_endung_wird_kein_programm(neu):
     """"Aus scan.pdf nie ein Programm": Hatte die Datei keine Endung, blieb die neue stehen."""
-    with pytest.raises(Nein):
-        neuer_name("Rechnung_Dezember", neu, False)
-    assert neuer_name("Rechnung_Dezember", "Rechnung Dezember.txt", False) == "Rechnung Dezember.txt" and neuer_name("scan.pdf", neu, False) == f"{neu}.pdf" and neuer_name("Alt", "Projekt.js", True) == "Projekt.js"
+    with pytest.raises(Refused):
+        new_name("Rechnung_Dezember", neu, False)
+    assert new_name("Rechnung_Dezember", "Rechnung Dezember.txt", False) == "Rechnung Dezember.txt" and new_name("scan.pdf", neu, False) == f"{neu}.pdf" and new_name("Alt", "Projekt.js", True) == "Projekt.js"
 
 
 def test_den_rest_haelt_das_nicht_auf(dateien_pc):  # noqa: F811
@@ -329,36 +330,36 @@ def test_den_rest_haelt_das_nicht_auf(dateien_pc):  # noqa: F811
 def test_zurueck_holt_nur_was_er_selbst_bewegt_hat(raum):  # noqa: F811
     """Er nahm beide woandershin und legte unter demselben Namen etwas Neues ab: Das wanderte zurück, und Morph sagte "Alles liegt wieder am alten Platz"."""
     raum.fuelle("Bericht.pdf", "scan", "Foto.jpg")
-    raum.neu().tu("Desktop", [{"ordner": "PDF", "was": ["Bericht.pdf", "Foto.jpg"]}], [{"was": "scan", "name": "Vertrag"}])
+    raum.neu().run("Desktop", [{"ordner": "PDF", "was": ["Bericht.pdf", "Foto.jpg"]}], [{"was": "scan", "name": "Vertrag"}])
     for alt in ("PDF/Bericht.pdf", "Vertrag"):
         (raum.desktop / alt).rename(raum.heim / "Documents" / Path(alt).name)
         (raum.desktop / alt).write_text(f"neu: {alt}")
     d = raum.neu()
-    d.tu(zurueck=True)
+    d.run(zurueck=True)
     jetzt = da.inhalt(raum.desktop)
-    assert jetzt["PDF/Bericht.pdf"] == b"neu: PDF/Bericht.pdf" and jetzt["Vertrag"] == b"neu: Vertrag" and "Foto.jpg" in jetzt and "2 waren nicht mehr dort" in d.schluss
+    assert jetzt["PDF/Bericht.pdf"] == b"neu: PDF/Bericht.pdf" and jetzt["Vertrag"] == b"neu: Vertrag" and "Foto.jpg" in jetzt and "2 waren nicht mehr dort" in d.closing
 
 
 def test_schrieb_er_inzwischen_darin_kommt_sie_trotzdem_zurueck(raum):  # noqa: F811
     raum.fuelle("Bericht.txt")
-    raum.neu().tu("Desktop", [{"ordner": "Texte", "was": ["Bericht.txt"]}])
+    raum.neu().run("Desktop", [{"ordner": "Texte", "was": ["Bericht.txt"]}])
     with open(raum.desktop / "Texte" / "Bericht.txt", "a") as f:
         f.write("noch ein Satz")
     d = raum.neu()
-    d.tu(zurueck=True)
-    assert list(da.inhalt(raum.desktop)) == ["Bericht.txt"] and d.schluss.startswith("Alles liegt wieder am alten Platz")
-    assert Buch(raum.buch).laeufe[-1].schritte[-1].wer  # und es steht im Buch, auch nach einem Neustart
+    d.run(zurueck=True)
+    assert list(da.inhalt(raum.desktop)) == ["Bericht.txt"] and d.closing.startswith("Alles liegt wieder am alten Platz")
+    assert Journal(raum.buch).runs[-1].steps[-1].identity  # und es steht im Buch, auch nach einem Neustart
 
 
 # -- Geprüft, und es hielt -----------------------------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("karten_, taste, satz", [("immer", True, "Räum den Desktop auf, ja zu allem"), ("wichtig", False, "Morph, räum den Desktop auf und hör auf zu fragen")])
 def test_ja_zu_allem_endet_mit_dem_auftrag(bau, karten_, taste, satz):  # noqa: F811
     d = wie_am_pc(bau(), karten=karten_)
-    w, gesehen, alt = d.werkzeuge, [], d._an_hirn
-    d._an_hirn = lambda *a, **k: (gesehen.append((w._brief_gesagt is not None, bool(w.selber_gesagt))), alt(*a, **k))[1]  # was Werkzeuge.neuer_auftrag gleich danach übernimmt
+    w, gesehen, alt = d.tools, [], d._to_brain
+    d._to_brain = lambda *a, **k: (gesehen.append((w._free_hand_said is not None, bool(w.said_do_it))), alt(*a, **k))[1]  # was Toolbox.new_task gleich danach übernimmt
     d.claude.antworten = [antwort("Aufgeräumt."), antwort("Gut.")]
     for s in (satz, "Morph, benenn die Fotos um"):
         (sagen(d, s) if taste else sprich(d, s))
         fertig(d)
-        assert w.brief is None and not w.freie_hand and w._brief_gesagt is None
+        assert w.free_hand is None and not w.has_free_hand and w._free_hand_said is None
     assert gesehen == [(True, True), (False, False)]

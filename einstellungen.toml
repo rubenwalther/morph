@@ -78,6 +78,7 @@ einstellungen_nur_mit_taste = true  # umstellen (Modell, Weg, Konto, Videomodus,
                                   # ausser "Hör immer zu", Umstellen auf die API, "Zahlwörter-Sperre aus" und "Alles beenden"
 
 [schwarm]                         # Browser-Helfer, die gleichzeitig arbeiten ("Schwarm: ...")
+# an = false                      # true: "Schwarm: ..." geht, und Claude schickt selbst Helfer los, wenn es sich lohnt; ausgeschaltet bietet er es nur an
 weg = "api"                       # "api" (Guthaben), "abo" (je Helfer ein Claude Code mit Ihrem Abo) oder "gemini"; "Schwarm übers Abo"
 max_helfer = 4                    # 1 bis 8; es starten nur so viele, wie Arbeitsspeicher frei ist
 modell = "claude-haiku-5-5"       # womit die Helfer denken: Haiku (Vorgabe, billig), "claude-sonnet-5-5" oder "claude-opus-5-5"; "Schwarm mit Opus"
@@ -103,21 +104,26 @@ wurzeln = []                      # eigene Orte, etwa ["D:/Uni", "~/Documents"]
 [verbinden]                       # Claude-Chats benutzen Morph (experimentell); einrichten mit: uv run morph verbinden
 # an = false                      # true: Chats auf diesem PC erreichen Morph über 127.0.0.1, mit Token und Karte; "Trenn dich vom Chat" beendet es
 
-[versuche]                        # Experimente, jedes einzeln abschaltbar; false: Davon wird nichts geladen. Auskommentiert (auch in den anderen Abschnitten) gilt, was
+[versuche]                        # Experimente, jedes einzeln schaltbar, auch in der App unter "Experimente"; false: Davon wird nichts geladen. Auskommentiert (auch in den anderen Abschnitten) gilt, was
                                   # diese Fassung ab Werk vorsieht, und die nächste darf es ändern. Was Sie in der App umschalten oder hier ohne das # hinschreiben, bleibt
-# austausch = true                # zusammen bauen: kleine Schritte vor den eigenen Augen, hineinreden ändert den letzten oder nimmt ihn zurück; false: das Werkzeug dafür gibt es nicht
+schlank = true                    # Experimente und was unter Windows kaum lief, sind zuerst aus. Fehlt diese Zeile (Datei aus 0.9.x), bleibt an, was dort an war
+# austausch = false               # zusammen bauen: kleine Schritte vor den eigenen Augen, hineinreden ändert den letzten oder nimmt ihn zurück; false: das Werkzeug dafür gibt es nicht
 # erklaeren = false               # true: beim gemeinsamen Bauen zu jedem Schritt ein kurzer Satz, was und warum; auch auf Zuruf ("erklär dabei, was du machst")
-# frueh = true                    # "Öffne Spotify und dann ..." beginnt schon, während Sie noch reden (nur Programme, Fenster, Seiten, blättern; nur mit Grafikkarte); false = erst nach dem Satz
-# vorschlagen = true              # bietet nach einem Auftrag an, was gerade passt ("Soll ich Bescheid geben, wenn er fertig ist?"), höchstens alle zwanzig Minuten; ein Nein gilt für immer
+# frueh = false                   # "Öffne Spotify und dann ..." beginnt schon, während Sie noch reden (nur Programme, Fenster, Seiten, blättern; nur mit Grafikkarte); false = erst nach dem Satz
+# vorschlagen = false             # bietet nach einem Auftrag an, was gerade passt ("Soll ich Bescheid geben, wenn er fertig ist?"), höchstens alle zwanzig Minuten; ein Nein gilt für immer
 # von_selbst = false              # true: "Öffne das Video" heisst auch abspielen und gross machen; nur, was sich gleich zurücknehmen lässt
 # datei_schreiben = true          # "Schreib das in eine TXT auf den Desktop": legt die Datei in einem Schritt an und öffnet sie; false: tippt sie in den Editor und speichert dort
 # zeigen = true                   # antwortet er aus einer Seite, einem PDF oder langen Text, gleitet er zur Stelle, markiert sie und zeigt sie vergrössert daneben; false: Er sagt es nur
 # zuschauen = true                # "Sag mir, wenn der Download fertig ist", "Schau mit": Er sieht daneben zu, während Sie etwas anderes tun
 # ohne_blinzeln = true            # Videomodus: Die Figur bleibt in Aufnahmen stehen, auch wenn er selbst ein Bild macht; false: Sie blinzelt dabei kurz weg
-# reflexe = true                  # übt sichtbar, was zu schnell oder immer gleich ist, bis es ohne Nachdenken geht (docs/usage.md); false: nichts davon wird geladen
+# reflexe = false                 # übt sichtbar, was zu schnell oder immer gleich ist, bis es ohne Nachdenken geht (docs/usage.md); false: nichts davon wird geladen
+# ablaeufe = false                # "Schau zu: Rechnung ablegen": Er lernt es einmal von Ihnen, danach genügt ein Satz
+# gespraech = false               # "Spiel den Interviewer": übt ein Vorstellungsgespräch, eine Prüfung oder ein Telefonat mit Ihnen
+# anrufe = false                  # "Ruf Alex auf Discord an": Discord, WhatsApp, Teams, Slack
+# chat = false                    # "Verbinde dich mit dem Chat": Er weiss, was Sie in einem Chat von Claude Code besprochen haben
 
 [addons]                          # Zusätze (experimentell): Fokus, Arbeitsplatz merken, seltene Momente; welche, steht in der App unter "Add-ons"
-# an = true                       # false: Keiner wird geladen, und Claude weiss nichts davon
+# an = false                      # false: Keiner wird geladen
 
 [pfoertner]
 zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... im Titel sperren; "Zahlwörter-Sperre aus" gibt sie frei
@@ -127,7 +133,7 @@ zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... 
 videomodus = false                # true: Bildschirmaufnahmen (OBS, Game Bar) zeigen die Figur; "Video mode on" / "Videomodus an"
 video_stumm = true                # im Videomodus keine Stimme, die Sprechblase zeigt den Text; false: er spricht auch im Video
 video_untertitel = true           # im Videomodus unten zeigen, was Sie gesagt haben (viele sehen Videos ohne Ton)
-# tafel_ordnet = true             # Tafeln nutzen den Platz: schmal untereinander, breit nebeneinander, gross mit Einzelheiten; false: Sie werden nur als Ganzes grösser oder kleiner
+# tafel_ordnet = false            # Tafeln nutzen den Platz: schmal untereinander, breit nebeneinander, gross mit Einzelheiten; false: Sie werden nur als Ganzes grösser oder kleiner
 aussehen = "dunkel"               # Tafel, Merkzettel und Karte: "dunkel", "hell" oder "klassisch" (die Tafel wie von Hand, sonst dunkel); "Mach die Tafel hell"
 schrift = 1.0                     # Schriftgrösse auf Karte, Sprechblase, Zettel und in der App: 1.0, 1.15 oder 1.3; "Grössere Schrift"
 figur = 1.0                       # Grösse der Figur samt ihren Knöpfen: 0.8, 1.0, 1.25 oder 1.5; "Mach dich grösser"
@@ -146,8 +152,8 @@ plopp = true                      # a very quiet plop when it comes home from a 
 klickpause_s = 0.0                # so viele Sekunden zeigt er auf die Stelle, bevor er klickt, 0 bis 3; "Sei etwas langsamer beim Klicken"
 
 [lernen]                          # Experimente, auskommentiert wie unter [versuche]: false schaltet eines ganz aus, dann lädt er es nicht einmal
-# nachlesen = true                # weiss er nicht weiter, liest er kurz im Internet nach (ein eigener Claude Code, der nur suchen und Seiten lesen kann)
-# papier = true                   # "Erklär mir dieses Paper": das ganze PDF, an der Tafel, mit den Abbildungen daraus
+# nachlesen = false               # weiss er nicht weiter, liest er kurz im Internet nach (ein eigener Claude Code, der nur suchen und Seiten lesen kann)
+# papier = false                  # "Erklär mir dieses Paper": das ganze PDF, an der Tafel, mit den Abbildungen daraus
 # umstellen = true                # er stellt sich um, wie Sie es ihm sagen, nimmt es zurück und führt eine Wunschliste
 
 [augen]                           # which screen it works on

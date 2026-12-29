@@ -38,8 +38,8 @@ def auf(browser):
 
 def felder(t):
     """Name -> Feld in Seitenpixeln, wie das Hauptprogramm glaubt."""
-    a = t.w.abbild
-    return {f.get("name") or f["form"]: tuple(v / t.dpr for v in (*a.zum_schirm(f["x"], f["y"]), *a.zum_schirm(f["x2"], f["y2"]))) for _, _, f in t.w.zeichnungen}
+    a = t.w.view
+    return {f.get("name") or f["form"]: tuple(v / t.dpr for v in (*a.to_screen(f["x"], f["y"]), *a.to_screen(f["x2"], f["y2"]))) for _, _, f in t.w.drawings}
 
 
 def sauber(t, klein=11.5):
@@ -59,7 +59,7 @@ def test_an_der_ecke_gezogen_ordnet_es_sich_und_beide_wissen_es(auf):
         s, f = sauber(t), felder(t)
         assert s["brett"][2] - s["brett"][0] == pytest.approx(b, abs=70) and [round(v) for v in s["brett"]] == pytest.approx([round(v) for v in f["tafel"]], abs=3)
         je = {nr: q for nr, *q in s["felder"]}
-        for _, _, q in t.w.zeichnungen:  # was gezeichnet ist, liegt in dem Feld, das das Hauptprogramm kennt
+        for _, _, q in t.w.drawings:  # was gezeichnet ist, liegt in dem Feld, das das Hauptprogramm kennt
             l, o, r, u = f[q.get("name") or q["form"]]
             x = je[q["nr"]]
             assert x[0] >= l - 6 and x[1] >= o - 6 and x[2] <= r + 6 and x[3] <= u + 6, (q["form"], x, (l, o, r, u))
@@ -82,11 +82,11 @@ def test_waehrend_er_zieht_steht_immer_alles_da(auf):
     voll = t.pg.evaluate(worte)
     x, y = t.fass()
     for i in range(24):
-        t.maus(x - 18 * i, y + 9 * i)
+        t.mouse(x - 18 * i, y + 9 * i)
         t.warte(16)
         s = t.sieh()
         assert t.pg.evaluate(worte) >= 0.9 * voll and s["raus"] == [], (i, s["raus"])
-    t.ort = (x - 18 * 23, y + 9 * 23)
+    t.place = (x - 18 * 23, y + 9 * 23)
     t.lass()
     sauber(t)
 
@@ -107,7 +107,7 @@ def test_einzelheiten_erst_auf_der_grossen(auf):
     t.auf(1300, 860)
     assert da() == 2
     sauber(t)
-    assert t.w.tafel_wunsch("kleiner") and t.w.tafel_wunsch("kleiner")
+    assert t.w.change_board("kleiner") and t.w.change_board("kleiner")
     t.fertig()
     t.warte(600)
     assert da() == 0
@@ -125,14 +125,14 @@ def test_stopp_und_wisch_weg_mittendrin(auf, wann):
         t.warte(700)
     x, y = t.fass()
     for i in range(6):
-        t.maus(x - 30 * i, y + 20 * i)
+        t.mouse(x - 30 * i, y + 20 * i)
         t.warte(16)
-    t.sende({"art": "anhalten"})  # "Stopp"
+    t.send({"art": "anhalten"})  # "Stopp"
     t.warte(30)
-    t.maus(x - 300, y + 150)
+    t.mouse(x - 300, y + 150)
     t.bis(f"({SIEHT}).n > 10")  # bis die Wörter gelandet sind
-    t.w.wische_alles()
-    t.maus(x - 320, y + 160)
+    t.w.wipe_everything()
+    t.mouse(x - 320, y + 160)
     t.warte(60)
     t.finger("los")
     t.warte(500)
@@ -146,10 +146,10 @@ def test_stopp_und_wisch_weg_mittendrin(auf, wann):
 def test_antwortet_das_hauptprogramm_nicht_wird_sie_als_ganzes_kleiner(auf):
     t = auf(NETZ, LISTE)
     t.fertig()
-    t.w.tafel_einteilung = lambda nr: None
+    t.w.send_arrangement = lambda nr: None
     vorher = t.sieh()["brett"]
     x, y = t.fass()
-    t.maus(x - 100, y - 60)
+    t.mouse(x - 100, y - 60)
     t.warte(200)
     s = t.sieh()
     assert (s["brett"][2] - s["brett"][0]) / (s["brett"][3] - s["brett"][1]) == pytest.approx((vorher[2] - vorher[0]) / (vorher[3] - vorher[1]), abs=0.02)
@@ -161,9 +161,9 @@ def test_die_ziehprobe_von_pruef_dich(auf):
     t = auf(NETZ, LISTE, GRAPH, ruhig=False)
     t.fertig()
     t.warte(400)
-    t.w.tafel_einteilung(t.tafel()["nr"])
+    t.w.send_arrangement(t.tafel()["nr"])
     vorher = t.sieh()["brett"]
-    t.sende({"art": "ziehprobe", "nr": 7, "ms": 1500})
+    t.send({"art": "ziehprobe", "nr": 7, "ms": 1500})
     ende = 200
     while not any(a.get("nr") == 7 for a in t.antworten) and ende:
         t.warte(50)
@@ -227,7 +227,7 @@ def test_ein_merksatz_hat_keinen_kasten_und_eine_hochzahl_ist_der_gedanke(auf):
 def test_klassisch_bleibt_ein_kasten_ein_kasten(auf):
     t = auf(LISTE)
     t.pg.evaluate("document.documentElement.dataset.tafel = 'klassisch'")
-    t.w.wische_alles()
+    t.w.wipe_everything()
     assert t.zeichne([TITEL, NETZ, KURVE]).startswith("OK")
     t.fertig()
     assert t.pg.evaluate("[document.querySelectorAll('#tafel .f-mint > rect.grund').length > 2, document.querySelectorAll('#tafel rect.haeuschen').length]") == [True, 0]

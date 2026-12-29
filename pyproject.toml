@@ -17,19 +17,18 @@ dependencies = [
   "PySide6>=6.8",
   "uiautomation>=2.0.29; sys_platform == 'win32'",
   "comtypes>=1.4; sys_platform == 'win32'",
-  "playwright>=1.49",  # Schwarm: Browser-Helfer; einmal am PC: uv run playwright install chromium
+  "playwright>=1.49",  # swarm: browser helpers; once per PC: uv run playwright install chromium
 ]
 
 [project.optional-dependencies]
-# Erkennung auf der Grafikkarte. Nicht jede Version hat Pakete für Windows (cublas 12.9.3.13 hatte keins),
-# darum getrennt: "uv sync --extra gpu". Ohne läuft die Erkennung auf dem Prozessor.
-# Lokale Stimme Piper: piper-tts ab 1.3 kommt aus dem Projekt piper1-gpl (GPL-3.0, Lizenz vor dem Weitergeben
-# prüfen), darum nicht in der Grundausstattung, nur auf Wunsch: "uv sync --extra piper".
+# The local voice Piper: piper-tts from 1.3 on comes from the project piper1-gpl (GPL-3.0, check the license
+# before passing it on), so it is only installed on request: "uv sync --extra piper".
 piper = ["piper-tts>=1.3"]
-# Schwarm mit Gemini ([schwarm] weg = "gemini"): "uv sync --extra gemini". Ungeprüft.
+# Swarm with Gemini ([schwarm] weg = "gemini"): "uv sync --extra gemini". Untested.
 gemini = ["google-genai>=1.0"]
+# Speech recognition on the graphics card: "uv sync --extra gpu". Without it, it runs on the processor.
 gpu = [
-  # Ältere Fassungen; die neueste (12.9.3.13) hatte kein Windows-Paket. Ungeprüft, ob diese eines haben.
+  # not the newest ones: cublas 12.9.3.13 had no package for Windows
   "nvidia-cublas-cu12==12.4.5.8; sys_platform == 'win32'",
   "nvidia-cudnn-cu12==9.1.0.70; sys_platform == 'win32'",
 ]
@@ -42,8 +41,8 @@ Issues = "https://github.com/rubenwalther/morph/issues"
 dev = ["pytest>=8"]
 
 [project.scripts]
-morph = "dirigent.__main__:haupt"
-dirigent = "dirigent.__main__:haupt"  # der frühere Name, geht weiter
+morph = "dirigent.__main__:main"
+dirigent = "dirigent.__main__:main"  # the former name still works
 
 [build-system]
 requires = ["hatchling"]
@@ -51,3 +50,289 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["dirigent"]
+
+# Checks, all from this folder: "ruff check", "ruff format --check" and "mypy". They cover the whole
+# program. The list below names the older tests and tools, which are still written in German: take a
+# file off it when you rework it, and never add a new one.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [
+    "tests/addon_attrappe.py",
+    "tests/addon_kind.py", "tests/app_kind.py", "tests/attrappen.py", "tests/aufgaben_browser.py",
+    "tests/aufgabenwelt.py", "tests/buehne_im_browser.py", "tests/conftest.py",
+    "tests/dateien_attrappe.py", "tests/discord_lebt.py", "tests/handgriffe.py",
+    "tests/maus_attrappe.py", "tests/programme.py", "tests/qt_attrappe.py", "tests/schranke.py",
+    "tests/schranke_kind/sitecustomize.py", "tests/schranke_spiel.py", "tests/spielwelt.py",
+    "tests/steuerspiele.py", "tests/steuerwelt.py", "tests/tafel_im_browser.py",
+    "tests/tafel_lagen.py", "tests/tastatur.py", "tests/test_abend_2312.py",
+    "tests/test_ablaeufe.py", "tests/test_abo.py", "tests/test_abo_tempo.py",
+    "tests/test_absturz.py", "tests/test_addons.py", "tests/test_addons_seite.py",
+    "tests/test_alltag.py", "tests/test_andere_seite.py", "tests/test_angriffe.py",
+    "tests/test_angriffe_91.py", "tests/test_angriffe_91d.py", "tests/test_angriffe_91g.py",
+    "tests/test_angriffe_nacht.py", "tests/test_angriffe_nacht2.py", "tests/test_anleitung.py",
+    "tests/test_anruf.py", "tests/test_app.py", "tests/test_app_anfang_ende.py",
+    "tests/test_app_seiten.py", "tests/test_app_strecke.py", "tests/test_appfenster.py",
+    "tests/test_arbeitsrahmen.py", "tests/test_aurora.py", "tests/test_aurora_arbeit_seite.py",
+    "tests/test_aurora_seite.py", "tests/test_aurora_stab_seite.py", "tests/test_ausgaenge.py",
+    "tests/test_ausschnitt.py", "tests/test_aussehen.py", "tests/test_austausch.py",
+    "tests/test_bedienung.py", "tests/test_bedienung_seite.py", "tests/test_beenden.py",
+    "tests/test_befehle.py", "tests/test_befunde_ac.py", "tests/test_befunde_b.py",
+    "tests/test_begriffe.py", "tests/test_bewegung.py", "tests/test_bild.py",
+    "tests/test_bildschirme.py", "tests/test_bruecke.py", "tests/test_buehne_lebt.py",
+    "tests/test_chat.py", "tests/test_countdown.py", "tests/test_darunter.py",
+    "tests/test_dateien.py", "tests/test_dauer.py", "tests/test_denkstufen.py",
+    "tests/test_denktempo.py", "tests/test_doku.py", "tests/test_dokument.py",
+    "tests/test_dunkle_quadrate.py", "tests/test_ein_weg.py", "tests/test_einrichten.py",
+    "tests/test_einstellungen.py", "tests/test_einteilung.py", "tests/test_einteilung_seite.py",
+    "tests/test_empfaenger.py", "tests/test_englisch.py", "tests/test_erlaubnis.py",
+    "tests/test_erster_start.py", "tests/test_erster_start_seite.py", "tests/test_erstprobe.py",
+    "tests/test_erstprobe_seite.py", "tests/test_fable.py", "tests/test_fensterfarbe.py",
+    "tests/test_fensterfarbe_seite.py", "tests/test_fertig_ohne_runde.py", "tests/test_figur.py",
+    "tests/test_figuren.py", "tests/test_flaechen_decken.py", "tests/test_folge.py",
+    "tests/test_formel.py", "tests/test_fortsetzen.py", "tests/test_frei_rechte.py",
+    "tests/test_frei_seite.py", "tests/test_freigabe.py", "tests/test_frueh_kette.py",
+    "tests/test_fuehrung.py", "tests/test_gegenpruefung.py", "tests/test_gelaende.py",
+    "tests/test_gelaende_seite.py", "tests/test_gemeint.py", "tests/test_gewohnheiten.py",
+    "tests/test_grafik.py", "tests/test_grafik_seite.py", "tests/test_groesse.py",
+    "tests/test_haerten.py", "tests/test_handgriffe.py", "tests/test_hierher.py",
+    "tests/test_hineinreden.py", "tests/test_hoerzustand.py", "tests/test_interview.py",
+    "tests/test_ja.py", "tests/test_ja_zaehlt.py", "tests/test_ja_zu_allem.py",
+    "tests/test_karte_schrift.py", "tests/test_karte_zuoberst.py", "tests/test_karten_liste.py",
+    "tests/test_karten_sitzen_seite.py", "tests/test_karten_wichtig.py",
+    "tests/test_keine_falsche_sperre.py", "tests/test_kennenlernen.py", "tests/test_kern.py",
+    "tests/test_knoepfe.py", "tests/test_konfig_privat.py", "tests/test_konsole.py",
+    "tests/test_kuppe_seite.py", "tests/test_lang.py", "tests/test_langsam_cpu.py",
+    "tests/test_laufen.py", "tests/test_lehrer.py", "tests/test_lernen_gespraech.py",
+    "tests/test_lernen_umstellen.py", "tests/test_lernkarte.py", "tests/test_lernkarte_seite.py",
+    "tests/test_lesen_ganz.py", "tests/test_lesestab.py", "tests/test_lokal.py",
+    "tests/test_machselber.py", "tests/test_marken.py", "tests/test_markierung.py",
+    "tests/test_maus_pause.py", "tests/test_maus_rennen.py", "tests/test_mikrofon.py",
+    "tests/test_mindestregeln.py", "tests/test_mitlesen.py", "tests/test_mitzeichnen.py",
+    "tests/test_modell.py", "tests/test_modell_grafik.py", "tests/test_modelle.py",
+    "tests/test_nachlesen.py", "tests/test_namen.py", "tests/test_neue_fassung.py",
+    "tests/test_nichts_im_weg.py", "tests/test_nochaus.py", "tests/test_nochmal.py",
+    "tests/test_nutzung.py", "tests/test_ohne_festen_satz.py", "tests/test_ohne_schluessel.py",
+    "tests/test_ohnemodi.py", "tests/test_ordnen.py", "tests/test_ordner.py",
+    "tests/test_ordner_zeigen.py", "tests/test_papier.py", "tests/test_papierkorb.py",
+    "tests/test_persistent.py", "tests/test_platz.py", "tests/test_probelauf.py",
+    "tests/test_pruefung_v7.py", "tests/test_rechnen.py", "tests/test_reflex_anleitung.py",
+    "tests/test_reflex_ausschnitt.py", "tests/test_reflex_bremse.py",
+    "tests/test_reflex_diagnose.py", "tests/test_reflex_drehen.py", "tests/test_reflex_erkunden.py",
+    "tests/test_reflex_knopf.py", "tests/test_reflex_lesen.py", "tests/test_reflex_mass.py",
+    "tests/test_reflex_partien.py", "tests/test_reflex_runden.py", "tests/test_reflex_sichtbar.py",
+    "tests/test_reflex_spur.py", "tests/test_reflex_steuern.py", "tests/test_reflex_ueben.py",
+    "tests/test_reflex_zeichen.py", "tests/test_reflex_zeichen_seite.py",
+    "tests/test_reflex_ziele.py", "tests/test_reflex_zufall.py", "tests/test_reflexalltag.py",
+    "tests/test_reflexe.py", "tests/test_reflexe_satz.py", "tests/test_reflexlage.py",
+    "tests/test_reflexsprache.py", "tests/test_rufwache.py", "tests/test_saetze.py",
+    "tests/test_sammelkarte.py", "tests/test_sammelkarte_seite.py", "tests/test_schauen_seite.py",
+    "tests/test_schaufeln.py", "tests/test_schirme.py", "tests/test_schnellstart.py",
+    "tests/test_schranke.py", "tests/test_schwarm.py", "tests/test_schwarm_deckel.py",
+    "tests/test_schwarm_liefert.py", "tests/test_schwarm_schnell.py", "tests/test_schwarm_wege.py",
+    "tests/test_selbsttest.py", "tests/test_sicherheit.py", "tests/test_sichtfehler_seite.py",
+    "tests/test_sofort.py", "tests/test_speicher.py", "tests/test_speicher_warum.py",
+    "tests/test_sprachwahl.py", "tests/test_springen.py", "tests/test_start_gruende.py",
+    "tests/test_steuerspiele_seite.py", "tests/test_still.py", "tests/test_stimme.py",
+    "tests/test_stimmen.py", "tests/test_stopp.py", "tests/test_taetig.py", "tests/test_tafel.py",
+    "tests/test_tafel_aendern.py", "tests/test_tafel_ort.py", "tests/test_tafelgroessen.py",
+    "tests/test_tafelwahl.py", "tests/test_tafelwahl_seite.py", "tests/test_tag.py",
+    "tests/test_tempo.py", "tests/test_tempo_92b.py", "tests/test_textaendern.py",
+    "tests/test_ton.py", "tests/test_tor.py", "tests/test_uebergaenge_seite.py",
+    "tests/test_ueberhoert.py", "tests/test_uhr_doppelt.py", "tests/test_uhrwerk.py",
+    "tests/test_umbruch.py", "tests/test_umschau.py", "tests/test_umstellen.py",
+    "tests/test_untertitel.py", "tests/test_verbinden.py", "tests/test_verhoert.py",
+    "tests/test_verknuepfung.py", "tests/test_videomodus.py", "tests/test_videorand.py",
+    "tests/test_von_selbst.py", "tests/test_von_v8.py", "tests/test_voraus.py",
+    "tests/test_vormerken.py", "tests/test_vorschlag.py", "tests/test_vorwaermen.py",
+    "tests/test_webgrid.py", "tests/test_weckwort_countdown.py", "tests/test_weggehen.py",
+    "tests/test_werkzeuge_namen.py", "tests/test_werkzeugtexte.py", "tests/test_wettlauf.py",
+    "tests/test_windows_eigenheiten.py", "tests/test_windows_fallen.py",
+    "tests/test_windows_findings.py", "tests/test_zahlwoerter.py", "tests/test_zeichnungen.py",
+    "tests/test_zeigen.py", "tests/test_zeigen_seite.py", "tests/test_zeiger.py",
+    "tests/test_zettel.py", "tests/test_zettel_griff.py", "tests/test_ziehen.py",
+    "tests/test_ziehen_seite.py", "tests/test_zufall.py", "tests/test_zuhoeren.py",
+    "tests/test_zuruf.py", "tests/test_zusammen.py", "tests/test_zuschauen.py",
+    "tests/test_zwischengedanken.py", "tests/videoseite.py", "tests/webgrid.py",
+    "tests/webgrid_gemein.py", "tests/zufall.py", "tests/zwei_schirme.py",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "BLE", "C90", "SIM"]
+ignore = ["SIM905"]  # "one two three".split() reads better than a list of a hundred short strings
+
+# Translated, but not yet taken apart: shorter functions are a step of their own, area by area
+# BLE001: a call into another program can fail in ways only Windows knows, and then nothing is known
+[tool.ruff.lint.per-file-ignores]
+"dirigent/windows.py" = ["BLE001"]
+"dirigent/uia.py" = ["BLE001", "C901"]
+"dirigent/app.py" = ["BLE001", "C901"]
+"dirigent/app_feed.py" = ["BLE001"]
+"dirigent/addons.py" = ["BLE001", "C901"]
+"dirigent/assembly.py" = ["B023", "C901"]
+"dirigent/board.py" = ["B023", "C901"]
+"dirigent/building_together.py" = ["BLE001"]
+"dirigent/sticky_notes.py" = ["C901"]
+"dirigent/board_arrangement.py" = ["B023", "C901"]
+"dirigent/board_placement.py" = ["C901"]
+"dirigent/board_spot.py" = ["BLE001"]
+"dirigent/curves.py" = ["B023"]
+"dirigent/formula.py" = ["B023", "C901"]
+"dirigent/pointing.py" = ["BLE001"]
+"dirigent/saved_models.py" = ["C901"]
+"dirigent/chat_bridge.py" = ["BLE001"]
+"dirigent/chat_connection.py" = ["BLE001"]
+"dirigent/open_document.py" = ["BLE001", "C901"]
+"dirigent/papers.py" = ["BLE001", "C901"]
+"dirigent/text_changes.py" = ["B023", "C901"]
+"dirigent/api_brain.py" = ["BLE001", "C901"]
+"dirigent/live_drawing.py" = ["B023", "BLE001", "C901"]
+"dirigent/local_brain.py" = ["BLE001", "C901"]
+"dirigent/subscription_brain.py" = ["BLE001", "C901"]
+"dirigent/tool_service.py" = ["BLE001", "C901"]
+"dirigent/documents.py" = ["BLE001", "C901"]
+"dirigent/everyday.py" = ["BLE001", "C901"]
+"dirigent/everyday_reflexes.py" = ["BLE001"]
+"dirigent/files.py" = ["BLE001", "C901"]
+"dirigent/git_folder.py" = ["C901"]
+"dirigent/safe_file_commands.py" = ["C901"]
+"dirigent/deeds.py" = ["BLE001"]
+"dirigent/guide.py" = ["C901"]
+"dirigent/learned_routines.py" = ["BLE001"]
+"dirigent/long_task.py" = ["C901"]
+"dirigent/once_more.py" = ["BLE001", "C901"]
+"dirigent/sequence.py" = ["BLE001", "C901"]
+"dirigent/head_start.py" = ["BLE001"]
+"dirigent/no_modes.py" = ["BLE001", "C901"]
+"dirigent/offers.py" = ["BLE001"]
+"dirigent/self_adjusting.py" = ["C901"]
+"dirigent/config_repair.py" = ["C901"]
+"dirigent/settings_catalog.py" = ["C901"]
+"dirigent/first_try.py" = ["BLE001", "C901"]
+"dirigent/introduction.py" = ["BLE001", "C901"]
+"dirigent/app_link.py" = ["BLE001"]
+"dirigent/app_window.py" = ["C901"]
+"dirigent/installation.py" = ["BLE001"]
+"dirigent/report.py" = ["C901"]
+"dirigent/texts.py" = ["C901"]
+"dirigent/hearing.py" = ["BLE001", "C901"]
+"dirigent/voice.py" = ["BLE001", "C901"]
+"dirigent/understanding.py" = ["C901"]
+"dirigent/quick_actions.py" = ["C901"]
+"dirigent/controls.py" = ["C901", "N812"]
+"dirigent/figure.py" = ["BLE001"]
+"dirigent/pointer_shape.py" = ["N812"]
+"dirigent/reading_bar.py" = ["C901"]
+"dirigent/recording_frame.py" = ["BLE001"]
+"dirigent/screens.py" = ["BLE001", "C901"]
+"dirigent/stage.py" = ["B023", "BLE001", "C901", "N812"]
+"dirigent/video_mode.py" = ["BLE001"]
+"dirigent/watching.py" = ["BLE001", "C901"]
+"dirigent/voices.py" = ["BLE001", "C901"]
+"dirigent/other_sounds.py" = ["BLE001", "N806"]
+"dirigent/audio_inputs.py" = ["BLE001"]
+"dirigent/free_talk.py" = ["BLE001", "C901"]
+"dirigent/sticky_marks.py" = ["BLE001", "C901"]
+"dirigent/underneath.py" = ["BLE001", "C901"]
+"dirigent/pages.py" = ["BLE001"]
+"dirigent/images.py" = ["C901"]
+"dirigent/self_test_window.py" = ["C901"]
+# COM asks for these names, and for all of them in one place
+"dirigent/recycle_bin.py" = ["BLE001", "C901", "N802", "N806"]
+"dirigent/uia_text.py" = ["BLE001"]
+"dirigent/uia_scroll.py" = ["BLE001"]
+"dirigent/eyes.py" = ["BLE001", "C901"]
+"dirigent/approval_card.py" = ["C901"]
+"dirigent/core/checks.py" = ["C901"]
+"dirigent/core/fixed_commands.py" = ["C901"]
+"dirigent/core/key_loop.py" = ["C901"]
+"dirigent/core/routines.py" = ["C901"]
+"dirigent/core/sentences.py" = ["C901"]
+"dirigent/core/task_run.py" = ["C901"]
+"dirigent/free_hand.py" = ["C901"]
+"dirigent/motion.py" = ["B023", "C901"]
+"dirigent/memory_watch.py" = ["BLE001", "N812"]
+"dirigent/phone_calls.py" = ["C901"]
+"dirigent/reading_along.py" = ["BLE001"]
+"dirigent/reflex_effect.py" = ["C901"]
+"dirigent/reflex_language.py" = ["B020", "BLE001", "C901"]
+"dirigent/reflex_outline.py" = ["BLE001"]
+"dirigent/reflex_reading.py" = ["B023", "C901"]
+"dirigent/reflex_steering.py" = ["C901"]
+"dirigent/reflex_tracks.py" = ["C901"]
+"dirigent/reflexes.py" = ["BLE001", "C901"]
+"dirigent/self_test.py" = ["BLE001", "C901", "N801", "N806", "N812", "N818"]
+"dirigent/stress_test.py" = ["BLE001"]
+"dirigent/swarm.py" = ["B023", "BLE001", "C901", "E501"]
+"dirigent/swarm_cli.py" = ["BLE001", "C901", "E501"]
+"dirigent/swarm_gemini.py" = ["C901"]
+"dirigent/terrain.py" = ["C901"]
+"dirigent/toolbox.py" = ["C901"]
+"dirigent/tools/approval.py" = ["C901"]
+"dirigent/tools/delegated_tools.py" = ["C901"]
+"dirigent/tools/drawing.py" = ["C901"]
+"dirigent/tools/lessons.py" = ["C901"]
+"dirigent/tools/mouse_keyboard.py" = ["C901"]
+"dirigent/tools/text_entry.py" = ["C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.mypy]
+files = ["dirigent"]
+python_version = "3.12"
+platform = "win32"  # Morph runs on Windows, also when it is checked on Linux
+disallow_untyped_defs = true
+warn_return_any = true
+no_implicit_optional = true
+
+# Toolbox is one class in many files: each part uses fields and methods of the others, which mypy
+# cannot see. tests/test_tool_parts.py checks that all of them exist. To be tightened in the next step,
+# when the fields are declared in one place.
+[[tool.mypy.overrides]]
+disable_error_code = ["attr-defined", "has-type", "assignment", "misc", "var-annotated"]
+warn_return_any = false
+module = [
+    "dirigent.board_changes", "dirigent.board_spot", "dirigent.screens",
+    "dirigent.core.after_update", "dirigent.core.appearance", "dirigent.core.being_addressed",
+    "dirigent.core.brain_connection", "dirigent.core.browser_helpers",
+    "dirigent.core.built_on_demand", "dirigent.core.card_rights", "dirigent.core.early_start",
+    "dirigent.core.feature_switches", "dirigent.core.fixed_commands", "dirigent.core.folders",
+    "dirigent.core.guided_talk", "dirigent.core.key_loop", "dirigent.core.listening_modes",
+    "dirigent.core.long_tasks", "dirigent.core.memory_messages", "dirigent.core.microphones",
+    "dirigent.core.orchestrator", "dirigent.core.quiet_mode", "dirigent.core.reflex_runs",
+    "dirigent.core.routines", "dirigent.core.sentences", "dirigent.core.settings_by_claude",
+    "dirigent.core.settings_changes", "dirigent.core.shutdown", "dirigent.core.speaking",
+    "dirigent.core.stage_presence", "dirigent.core.stopping", "dirigent.core.stopwatch",
+    "dirigent.core.surroundings", "dirigent.core.task_run", "dirigent.core.thinking_depth",
+    "dirigent.core.window_commands",
+    "dirigent.toolbox",
+    "dirigent.tools.approval", "dirigent.tools.approval_cards", "dirigent.tools.board_contents",
+    "dirigent.tools.board_layout", "dirigent.tools.board_models", "dirigent.tools.coaching",
+    "dirigent.tools.delegated_tools", "dirigent.tools.drawing", "dirigent.tools.drawing_ahead",
+    "dirigent.tools.drawing_updates", "dirigent.tools.image_export", "dirigent.tools.lessons",
+    "dirigent.tools.mouse_keyboard", "dirigent.tools.screen_elements",
+    "dirigent.tools.screen_images", "dirigent.tools.shared_mouse", "dirigent.tools.target_checks",
+    "dirigent.tools.task_context", "dirigent.tools.task_rights", "dirigent.tools.terminal_approval",
+    "dirigent.tools.text_entry", "dirigent.tools.window_layout", "dirigent.tools.window_marks",
+    "dirigent.tools.windows_and_pages",
+]
+
+# What Windows, COM and the speech recognition hand out has no types
+[[tool.mypy.overrides]]
+warn_return_any = false
+module = [
+    "dirigent.clipboard", "dirigent.eyes", "dirigent.free_talk", "dirigent.hearing", "dirigent.images", "dirigent.recycle_bin",
+    "dirigent.other_sounds", "dirigent.self_test_window", "dirigent.spoken_language",
+    "dirigent.sticky_marks", "dirigent.voice", "dirigent.voices", "dirigent.uia", "dirigent.uia_scroll", "dirigent.uia_text",
+    "dirigent.underneath", "dirigent.window_layouts", "dirigent.windows", "dirigent.stage", "dirigent.controls",
+]
+
+# Packages that are not installed where the checks run
+[[tool.mypy.overrides]]
+ignore_missing_imports = true
+module = [
+    "anthropic", "comtypes.*", "ctranslate2", "faster_whisper.*", "keyring", "mss", "numpy", "PIL.*", "piper",
+    "PySide6.*", "google.*", "playwright.*", "sounddevice", "uiautomation.*",
+]

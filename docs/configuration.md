@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-Most settings can be changed by voice or in the app window. Everything else is in `einstellungen.toml` in the program folder. Restart Morph after editing it.
+Most settings can be changed by voice or in the app window. Everything else is in `einstellungen.toml` in the program folder. Restart Morph after editing it. If a line is wrong, it uses the default for that line, never anything less strict, and [says which line it is](installation.md#if-it-does-not-start).
 
 ## Names
 
@@ -26,9 +26,22 @@ API keys are in none of these files. They are in the Windows Credential Manager.
 - By voice, for example "Use Opus" or "Video mode on" ([all commands](usage.md)). Morph writes the new value into `einstellungen.toml` itself.
 - With the mouse: in the app window, under Settings ([the app](usage.md#tray-app)). Every change there applies at once, or it says why not.
 - In the file: a few technical settings are only here. The section names and comments are German, the tables below explain every key.
-- Experiments are commented out in the file (`# reflexe = true`). Such a line shows the default of the version you installed; what counts is the default of the version you are running, and a later one may change it. What you switch in the app, or write there without the `#`, is your choice and stays through every update.
+- Experiments are commented out in the file (`# reflexe = false`). Such a line shows the default of the version you installed; what counts is the default of the version you are running, and a later one may change it. What you switch in the app, or write there without the `#`, is your choice and stays through every update.
 - The program cannot change `regeln.toml`. You can, for example to add your bank. What ships as blocked stays blocked, even if your file is older or you delete it there. Only the lists that allow something (`freie_seiten`, `enter_harmlos`, `stumme_programme`) apply exactly as they are in your file.
 - Updating with the install line never overwrites either file.
+
+## On at the start, off at first
+
+A new installation starts with what runs reliably every day. Everything else is there and one step away: ask for it in your own words, and Morph says that it is still switched off, offers to turn it on, and then does what you asked for. Or turn it on in the app under Settings, Experiments: each one says what it does, how much it has been tried, what it needs, and has an example. What allows it more than before needs a click or the push-to-talk key for that yes, never just its name. Only persistent mode also starts by name, and only with [cards only for important things](safety.md#cards-only-for-important-things).
+
+| On at the start | Off at first |
+|---|---|
+| working on your PC: programs, windows, clicking, typing, [cards](safety.md#when-it-asks-first) | [reflexes](usage.md#reflexes), [browser helpers](swarm.md), [workflows](usage.md#workflows), [thinking one step ahead](usage.md#it-thinks-one-step-ahead), [persistent mode](usage.md#persistent-mode) |
+| looking, answering, [showing the place](usage.md#showing-where-it-says-so), ["Show me how"](usage.md#show-me-how) | [listening freely](usage.md#listen-freely), [starting while you talk](usage.md#it-starts-while-you-talk), [practicing a conversation](usage.md#practice-a-conversation), [suggestions](usage.md#it-makes-suggestions) |
+| the [board](usage.md#board-and-3d-models), 3D models, [notes](usage.md#notes), [your documents](usage.md#your-documents) | [papers](usage.md#papers), [looking things up](usage.md#looking-things-up), [building together](usage.md#build-something-together), boards that rearrange by their space |
+| [files](usage.md#files-and-folders) with undo, [watching along](usage.md#watching-along), [long tasks](usage.md#long-tasks), habits, changing itself | [calling people](usage.md#programs-windows-screen), [Claude chats](usage.md#connect-to-a-claude-chat), [add-ons](usage.md#add-ons) |
+
+**If you updated from version 0.9**, nothing was switched off: your `einstellungen.toml` stays yours, and without the line `schlank = true` everything that was on stays on. To start lean anyway, start the new version once and then add that line under `[versuche]`. What you switched yourself always counts.
 
 ## `[gehirn]`: how it thinks
 
@@ -89,7 +102,7 @@ They apply to the API, not to Claude Code ([details](claude.md#costs)). The dail
 | `weckwoerter` | `["morph", "dirigent"]` | the wake words while `name` is empty, in lower case |
 | `woerter` | `""` | names the recognition should know, separated by commas |
 | `modell` | `"large-v3-turbo"` | speech model on an NVIDIA GPU |
-| `modell_cpu` | `"small"` | speech model without an NVIDIA GPU |
+| `modell_cpu` | `"small"` | speech model without an NVIDIA GPU. The [first start](installation.md#first-start) measures one sentence and may offer `"base"`, which is faster and mishears more |
 | `mitschreiben` | `true` | transcribes while you speak (NVIDIA GPU only) |
 | `zweisprachig` | `true` | recognizes whole sentences in the other language (NVIDIA GPU only); set `false` if German is taken for English or the other way round |
 | `mikrofon` | `""` | part of the microphone's name; empty follows the default microphone of Windows, also when you plug in another one while Morph runs |
@@ -129,6 +142,7 @@ Read [Safety](safety.md) before you change the last three.
 
 | Key | Default | Meaning |
 |---|---|---|
+| `an` | `false` | `true`: "Swarm: ..." works, and Claude sends helpers by itself when it pays off. `false`: it only offers to turn them on |
 | `weg` | `"api"` | `"api"`, `"abo"` (one Claude Code per helper) or `"gemini"` |
 | `max_helfer` | `4` | 1 to 8; only as many start as free memory allows |
 | `modell` | `"claude-haiku-5-5"` | the model the helpers think with |
@@ -179,30 +193,35 @@ Experimental and optional.
 |---|---|---|
 | `an` | `false` | `true`: Claude chats on this PC can reach Morph ([way 3](usage.md#connect-to-a-claude-chat)). `uv run morph connect` switches it on, `uv run morph connect off` switches it off. |
 
-While it is `false`, Morph does not open anything for other programs. Connecting to a chat by voice (ways 1 and 2) works without it.
+While it is `false`, Morph does not open anything for other programs. Connecting to a chat by voice (ways 1 and 2) has its own switch, `chat` under [`[versuche]`](#versuche-experiments).
 
 ## `[versuche]`: experiments
 
-Each one can be turned off by itself, here or under Experiments in the app window. Turned off, nothing of it is loaded. In the file these lines are [commented out](#changing-a-setting) until you switch one.
+Each one can be switched by itself, here or in the app window; what is [off at first](#on-at-the-start-off-at-first) is under Experiments there. Turned off, nothing of it is loaded, and Claude only knows its name, so that it can offer it. In the file these lines are [commented out](#changing-a-setting) until you switch one.
 
 | Key | Default | Meaning |
 |---|---|---|
+| `schlank` | `true` | experiments and what is hardly tried yet are [off at first](#on-at-the-start-off-at-first). Without this line (a file from version 0.9) they stay on as before |
 | `zuschauen` | `true` | "Tell me when the download is done", "Watch along" ([details](usage.md#watching-along)) |
 | `ohne_blinzeln` | `true` | in [video mode](video-mode.md) the figure stays in recordings while Morph takes its own screenshots; `false`: it hides for a moment each time |
-| `austausch` | `true` | [building together](usage.md#build-something-together): small steps, talking over it, taking back the last step. `false`: the tool for it does not exist, and Claude hears nothing about it |
+| `austausch` | `false` | [building together](usage.md#build-something-together): small steps, talking over it, taking back the last step. `false`: the tool for it does not exist |
 | `erklaeren` | `false` | while building together: one short sentence for each step, what and why; the next step waits until it is said |
-| `frueh` | `true` | [opens a program while you are still talking](usage.md#it-starts-while-you-talk); needs an NVIDIA GPU. `false`: only after the sentence |
-| `vorschlagen` | `true` | [makes suggestions](usage.md#it-makes-suggestions): after a task it offers something it can do that fits right now, at most every twenty minutes. `false`: the tool for it does not exist |
-| `von_selbst` | `false` | [thinks one step ahead](usage.md#it-thinks-one-step-ahead): "open the video" also plays it in full screen. `false`: Claude hears nothing about it |
+| `frueh` | `false` | [opens a program while you are still talking](usage.md#it-starts-while-you-talk); needs an NVIDIA GPU. `false`: only after the sentence |
+| `vorschlagen` | `false` | [makes suggestions](usage.md#it-makes-suggestions): after a task it offers something it can do that fits right now, at most every twenty minutes. `false`: the tool for it does not exist |
+| `von_selbst` | `false` | [thinks one step ahead](usage.md#it-thinks-one-step-ahead): "open the video" also plays it in full screen |
 | `datei_schreiben` | `true` | [writes a text file in one step](usage.md#writing-a-file) and opens it. `false`: it types into Notepad and goes through the save dialog, as before |
 | `zeigen` | `true` | [shows where it says so](usage.md#showing-where-it-says-so): glides to the place it is talking about, marks it and shows it enlarged beside it. `false`: it only says the answer, and Claude hears nothing about it |
-| `reflexe` | `true` | [Reflexes](usage.md#reflexes): practices what is too fast or always the same until it works without thinking. `false`: nothing of it is loaded. |
+| `reflexe` | `false` | [Reflexes](usage.md#reflexes): practices what is too fast or always the same until it works without thinking. `false`: nothing of it is loaded. |
+| `ablaeufe` | `false` | [workflows](usage.md#workflows): "Watch me: file an invoice", and from then on one sentence is enough |
+| `gespraech` | `false` | [practicing a conversation](usage.md#practice-a-conversation): "Play the interviewer" |
+| `anrufe` | `false` | calling someone in Discord, WhatsApp, Teams or Slack: "Call Alex on Discord" |
+| `chat` | `false` | [connecting to a Claude chat](usage.md#connect-to-a-claude-chat) by voice: "Connect to the chat" |
 
 ## `[addons]`: extras
 
 | Key | Default | Meaning |
 |---|---|---|
-| `an` | `true` | Experimental. The [add-ons](usage.md#add-ons): Focus, remembering your workspace, and a few rare animations. `false`: none of them is loaded and Claude does not know about them. Which ones are on, and their controls, is not in this file but in the app under Settings, Add-ons (`addons.json` in the data folder). |
+| `an` | `false` | Experimental. The [add-ons](usage.md#add-ons): Focus, remembering your workspace, and a few rare animations. `false`: none of them is loaded. Which ones are on, and their controls, is not in this file but in the app under Settings, Add-ons (`addons.json` in the data folder). |
 
 ## `[pfoertner]`: gatekeeper
 
@@ -225,7 +244,7 @@ Each one can be turned off by itself, here or under Experiments in the app windo
 | `stammplatz` | `false` | `true`: the figure lives at the bottom center above the taskbar and returns there after pointing, clicking and drawing; drag it away, and that is its new home |
 | `zeiger` | `true` | While Morph moves the mouse, a thin skin of its liquid lies around the pointer; it is gone as soon as you take over. `false`: never |
 | `rahmen` | `true` | a thin frame around the window it is working in |
-| `tafel_ordnet` | `true` | what is on a board arranges itself by the space it has: narrow stacks it, wide puts it side by side, large adds details. `false`: a board only grows and shrinks as a whole |
+| `tafel_ordnet` | `false` | what is on a board arranges itself by the space it has: narrow stacks it, wide puts it side by side, large adds details. `false`: a board only grows and shrinks as a whole |
 
 More: [Video mode](video-mode.md).
 
@@ -245,12 +264,12 @@ More: [Video mode](video-mode.md).
 
 ## `[lernen]`: experiments
 
-`false` switches one off completely: it is not loaded, and Claude does not know about it.
+`false` switches one off completely: it is not loaded.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `nachlesen` | `true` | [looks things up](usage.md#looking-things-up) on the web when it gets stuck |
-| `papier` | `true` | [reads and explains papers](usage.md#papers) |
+| `nachlesen` | `false` | [looks things up](usage.md#looking-things-up) on the web when it gets stuck |
+| `papier` | `false` | [reads and explains papers](usage.md#papers) |
 | `umstellen` | `true` | [changes itself](usage.md#changing-itself) the way you tell it to, takes it back, and keeps a wish list |
 
 ## `[augen]`: which screen

@@ -10,9 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import dateien_attrappe as da  # noqa: E402
-from dirigent import dateien, tempo, werkzeuge  # noqa: E402
-from dirigent.dateien import Buch, Dateien, Nein  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
+from dirigent import files, effort  # noqa: E402
+from dirigent.tools import errors, tool_list, validation  # noqa: E402
+from dirigent.files import Journal, Files, Refused  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
 
 from test_abo_tempo import antwortet, beginne, bilder, buendel, ruft, zu_ende  # noqa: E402
 from test_alltag import bau, karten, sagen  # noqa: E402,F401
@@ -26,13 +27,13 @@ LISTE = "Die grössten Städte\n\n1. Zürich\n2. Genf\n"
 @pytest.fixture
 def d(tmp_path):
     """Nur die Dateien, ohne das übrige Programm."""
-    x = Dateien(None, da.Nachgebaut(tmp_path / "heim"), Buch(tmp_path / "buch.jsonl"))
-    x.desktop, x.korb = tmp_path / "heim" / "Desktop", x.platte.korb
+    x = Files(None, da.Nachgebaut(tmp_path / "heim"), Journal(tmp_path / "buch.jsonl"))
+    x.desktop, x.korb = tmp_path / "heim" / "Desktop", x.disk.korb
     return x
 
 
 def schreib(d, name="Städte", text=LISTE, ort="Desktop"):
-    return d.tu(ort, schreiben={"name": name, "text": text})
+    return d.run(ort, schreiben={"name": name, "text": text})
 
 
 def im_korb(d): return [p.read_bytes() for p in d.korb.glob("$R*")] if d.korb.is_dir() else []
@@ -43,40 +44,40 @@ def test_schreib_das_in_eine_txt_ein_aufruf_ohne_karte_ohne_editor(pc):  # noqa:
     """Am 24.12. um 16:31 waren es zehn Handgriffe durch den Editor und den Speichern-Dialog, 63 s."""
     d = pc()
     auf = []
-    d.werkzeuge.dateien.oeffner = lambda p: auf.append(os.path.basename(p)) or True
+    d.tools.files.opener = lambda p: auf.append(os.path.basename(p)) or True
     d.claude.antworten = [at.antwort(at.ruf("dateien", ort="Desktop", schreiben={"name": "Städte.txt", "text": LISTE}, fertig=True))]
     sagen(d, "Morph, schreib mir die grössten Städte in eine TXT auf den Desktop", taste=False)
     assert (d.desktop / "Städte.txt").read_bytes() == LISTE.replace("\n", "\r\n").encode() and auf == ["Städte.txt"]
-    assert not karten(d) and d.haende.taten() == [] and len(d.claude.auftraege) == 1  # keine zweite Runde, nur um "fertig" zu sagen
-    assert d.mund.gesagt == ["«Städte» liegt auf dem Desktop."]
-    z = next(z for z in d.protokoll.zeilen if z["ereignis"] == "dateien")
-    assert z["art"] == "schreiben" and "Städte" not in repr([z for z in d.protokoll.zeilen if z["ereignis"] in ("dateien", "aufruf")])
+    assert not karten(d) and d.hands.taten() == [] and len(d.claude.auftraege) == 1  # keine zweite Runde, nur um "fertig" zu sagen
+    assert d.voice.said == ["«Städte» liegt auf dem Desktop."]
+    z = next(z for z in d.log.lines if z["ereignis"] == "dateien")
+    assert z["art"] == "schreiben" and "Städte" not in repr([z for z in d.log.lines if z["ereignis"] in ("dateien", "aufruf")])
     sagen(d, "Morph, mach das rückgängig", taste=False)
-    assert not (d.desktop / "Städte.txt").exists() and len(d.claude.auftraege) == 1 and "Papierkorb" in d.mund.gesagt[-1]
+    assert not (d.desktop / "Städte.txt").exists() and len(d.claude.auftraege) == 1 and "Papierkorb" in d.voice.said[-1]
     assert da.inhalt(d.desktop) == d.vorher
 
 
 def test_kommt_der_auftrag_nicht_von_ihm_fragt_eine_karte(pc):  # noqa: F811
     d = pc()
-    d.werkzeuge.dateien.von_ihm = lambda: False
-    d.werkzeuge.freigabe = at.Freigabe(False)
-    with pytest.raises(werkzeuge.FalscheEingabe):
-        d.werkzeuge._w_dateien("Desktop", schreiben={"name": "a", "text": "b"})
-    assert d.werkzeuge.freigabe.fragen + d.werkzeuge.freigabe.countdowns and not (d.desktop / "a.txt").exists()
+    d.tools.files.is_from_user = lambda: False
+    d.tools.approval_card = at.Freigabe(False)
+    with pytest.raises(errors.WrongInput):
+        d.tools._w_dateien("Desktop", schreiben={"name": "a", "text": "b"})
+    assert d.tools.approval_card.fragen + d.tools.approval_card.countdowns and not (d.desktop / "a.txt").exists()
 
 
 def test_nie_ueber_eine_fremde_datei(d):
     d.desktop.joinpath("Städte.txt").write_text("von ihm")
     assert "Städte (2).txt" in schreib(d) and d.desktop.joinpath("Städte.txt").read_text() == "von ihm"
-    assert "Städte (2)" in d.schluss and not im_korb(d)
+    assert "Städte (2)" in d.closing and not im_korb(d)
 
 
 def test_dieselbe_nochmals_ersetzt_die_eigene_und_zurueck_nimmt_alles_zurueck(d):
     schreib(d)
     schreib(d, text="kürzer")
     assert sorted(p.name for p in d.desktop.iterdir()) == ["Städte.txt"] and d.desktop.joinpath("Städte.txt").read_text() == "kürzer\n"
-    assert im_korb(d) == [LISTE.replace("\n", "\r\n").encode()] and d.schluss == "«Städte» liegt auf dem Desktop."
-    d.tu(zurueck=True)
+    assert im_korb(d) == [LISTE.replace("\n", "\r\n").encode()] and d.closing == "«Städte» liegt auf dem Desktop."
+    d.run(zurueck=True)
     assert list(d.desktop.iterdir()) == [] and len(im_korb(d)) == 2
 
 
@@ -86,13 +87,13 @@ def test_was_er_inzwischen_selbst_aenderte_bleibt_immer(d):
     p.write_text("seine eigenen Worte dazu")
     schreib(d, text="neu")
     assert p.read_text() == "seine eigenen Worte dazu" and (d.desktop / "Städte (2).txt").exists()
-    text = d.tu(zurueck=True)
+    text = d.run(zurueck=True)
     assert p.read_text() == "seine eigenen Worte dazu" and not (d.desktop / "Städte (2).txt").exists() and "Blieb liegen" in text
 
 
 def test_haelt_ein_programm_die_alte_fest_bekommt_die_neue_eine_zahl(d):
     schreib(d, "Zahlen.csv", "a;ä\n1;2")
-    d.platte.offen.add("Zahlen.csv")  # Excel
+    d.disk.open.add("Zahlen.csv")  # Excel
     schreib(d, "Zahlen.csv", "a;b\n3;4")
     assert (d.desktop / "Zahlen.csv").read_bytes() == b"\xef\xbb\xbf" + "a;ä\r\n1;2\r\n".encode() and (d.desktop / "Zahlen (2).csv").exists()
 
@@ -102,7 +103,7 @@ def test_haelt_ein_programm_die_alte_fest_bekommt_die_neue_eine_zahl(d):
                                        ("Desktop/..", "x"), ("Desktop/gibtsnicht", "x")])
 def test_wohin_und_wie_er_nie_schreibt(d, ort, name):
     vorher = da.inhalt(d.desktop.parent)
-    with pytest.raises(werkzeuge.FalscheEingabe):
+    with pytest.raises(errors.WrongInput):
         schreib(d, name, ort=ort)
     assert da.inhalt(d.desktop.parent) == vorher
 
@@ -110,15 +111,15 @@ def test_wohin_und_wie_er_nie_schreibt(d, ort, name):
 def test_nur_in_seine_sechs_ordner(d):
     for wo in ("AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup", "Morph", "Anderswo"):
         (heim := d.desktop.parent).joinpath(wo).mkdir(parents=True)
-        d.von_ihm = lambda: True
-        with pytest.raises(werkzeuge.FalscheEingabe):
+        d.from_the_user = lambda: True
+        with pytest.raises(errors.WrongInput):
             schreib(d, ort=str(heim / wo))
         assert not list((heim / wo).iterdir())
 
 
 @pytest.mark.parametrize("text", ["", "  \n", "Karte 4111 1111 1111 1111, gültig bis 12/28"])
 def test_leeres_und_kartennummern_nicht(d, text):
-    with pytest.raises(werkzeuge.FalscheEingabe):
+    with pytest.raises(errors.WrongInput):
         schreib(d, text=text)
     assert not list(d.desktop.iterdir())
 
@@ -132,60 +133,60 @@ def test_auf_geht_nur_was_nichts_tut(pc, name, text, auf):  # noqa: F811
     """Was Claude schreibt, kann eine fremde Seite angestiftet haben. Läuft darin etwas, öffnet es nur der gewohnte Weg mit seiner Karte."""
     d = pc()
     offen = []
-    d.werkzeuge.dateien.von_ihm, d.werkzeuge.dateien.oeffner = lambda: True, lambda p: offen.append(p) or True
-    antwort, _ = d.werkzeuge._w_dateien("Desktop", schreiben={"name": name, "text": text})
+    d.tools.files.is_from_user, d.tools.files.opener = lambda: True, lambda p: offen.append(p) or True
+    antwort, _ = d.tools._w_dateien("Desktop", schreiben={"name": name, "text": text})
     assert (d.desktop / name).exists() and bool(offen) is auf and ("Geöffnet hat das Programm sie nicht" in antwort) is not auf
 
 
 def test_bricht_es_ab_steht_keine_halbe_datei_da(d, monkeypatch):
-    echt = d.platte.schreibe
+    echt = d.disk.write
 
     def halb(pfad, inhalt):
         echt(pfad, inhalt[:5])
         raise OSError(28, "voll")
-    monkeypatch.setattr(d.platte, "schreibe", halb)
-    with pytest.raises(werkzeuge.FalscheEingabe):
+    monkeypatch.setattr(d.disk, "write", halb)
+    with pytest.raises(errors.WrongInput):
         schreib(d)
-    assert list(d.desktop.iterdir()) == [] and not d.buch.teile
+    assert list(d.desktop.iterdir()) == [] and not d.journal.partial_copies
 
 
 def test_ein_langer_auftrag_endet_nicht_mit_der_datei(pc):  # noqa: F811
     d = pc()
-    d.werkzeuge.dateien.von_ihm = lambda: True
-    d.werkzeuge.dauer = N(laeuft=True)
-    d.werkzeuge._w_dateien("Desktop", schreiben={"name": "a", "text": "b"})
-    assert d.werkzeuge.dateien.schluss == ""
+    d.tools.files.is_from_user = lambda: True
+    d.tools.features.long_task = N(is_running=True)
+    d.tools._w_dateien("Desktop", schreiben={"name": "a", "text": "b"})
+    assert d.tools.files.closing == ""
 
 
 def test_abgeschaltet_weiss_claude_nichts_davon():
-    stand = werkzeuge.LISTE_STAND[0]
+    stand = tool_list.LIST_VERSION[0]
     try:
-        dateien.schreiben_schalten(False)
-        assert "schreiben" not in werkzeuge.EIGENE_NAMEN["dateien"]["properties"] and "Textdatei" not in dateien.WERKZEUG["description"] and werkzeuge.LISTE_STAND[0] == stand + 1
-        with pytest.raises(werkzeuge.FalscheEingabe):
-            werkzeuge.pruefe_schema({"ort": "Desktop", "schreiben": {"name": "a", "text": "b"}}, werkzeuge.EIGENE_NAMEN["dateien"])
+        files.switch_writing(False)
+        assert "schreiben" not in tool_list.OWN_SCHEMAS["dateien"]["properties"] and "Textdatei" not in files.TOOL["description"] and tool_list.LIST_VERSION[0] == stand + 1
+        with pytest.raises(errors.WrongInput):
+            validation.check_schema({"ort": "Desktop", "schreiben": {"name": "a", "text": "b"}}, tool_list.OWN_SCHEMAS["dateien"])
     finally:
-        dateien.schreiben_schalten(True)
-    werkzeuge.pruefe_schema({"ort": "Desktop", "schreiben": {"name": "a", "text": "b"}}, werkzeuge.EIGENE_NAMEN["dateien"])
+        files.switch_writing(True)
+    validation.check_schema({"ort": "Desktop", "schreiben": {"name": "a", "text": "b"}}, tool_list.OWN_SCHEMAS["dateien"])
 
 
 def test_waehrend_er_einen_langen_text_schreibt_sagt_es_die_blase():
-    assert tempo.blase("schreibt:dateien", "low")[0] == "blase.denkt.schreibt" and tempo.blase("schreibt:left_click", "low")[0] != "blase.denkt.schreibt"
+    assert effort.bubble_text("schreibt:dateien", "low")[0] == "blase.denkt.schreibt" and effort.bubble_text("schreibt:left_click", "low")[0] != "blase.denkt.schreibt"
 
 
 # -- 2. Strich um Strich ----------------------------------------------------------------------------------------------------------------------
 STRICHE = [("left_click_drag", {"start_coordinate": [10 * i, 10], "coordinate": [10 * i, 90]}) for i in range(1, 6)]
 
 
-@pytest.mark.parametrize("lage, ruhen", [(Lage("mspaint.exe", "Unbenannt - Paint", "", "pane"), 1), (Lage("explorer.exe", "Downloads", "", "pane"), 5), (Lage("explorer.exe", "Downloads", "a.txt", "listitem"), 5),
-                                         (Lage("reaper.exe", "Mix", "Lautstärke", "slider"), 5)])
+@pytest.mark.parametrize("lage, ruhen", [(Target("mspaint.exe", "Unbenannt - Paint", "", "pane"), 1), (Target("explorer.exe", "Downloads", "", "pane"), 5), (Target("explorer.exe", "Downloads", "a.txt", "listitem"), 5),
+                                         (Target("reaper.exe", "Mix", "Lautstärke", "slider"), 5)])
 def test_nur_beim_zeichnen_wartet_er_nicht_nach_jedem_strich(abo_bau, lage, ruhen):  # noqa: F811
     """24.12., 13:32, Paint: 75 Striche, 34.9 s Warten auf Ruhe. Zieht er Dateien, rückt danach die Liste nach: Dort wartet er weiter."""
     def mitten(i, w):
-        w.haende.lage_bei = lambda x, y: lage
-        w.freigabe.antwort = True
+        w.hands.target_at = lambda x, y: lage
+        w.approval_card.antwort = True
     h, w, p, c, f, aus = buendel(abo_bau, *STRICHE, mitten=mitten)
-    assert sum(t[0] == "ziehe" for t in w.haende.taten()) == 5 and w.augen.ruhen == ruhen and bilder(c.ergebnisse[-1]) == 1
+    assert sum(t[0] == "ziehe" for t in w.hands.taten()) == 5 and w.eyes.ruhen == ruhen and bilder(c.ergebnisse[-1]) == 1
     zu_ende(c, f, aus)
     assert ereignisse(p, "tempo")[0]["anfragen"] == 1
 
@@ -194,16 +195,16 @@ def test_nur_beim_zeichnen_wartet_er_nicht_nach_jedem_strich(abo_bau, lage, ruhe
 class Uhr:
     def __init__(self): self.t = 100.0
     def __call__(self): return self.t
-    def schlafe(self, s): self.t += s
+    def sleep(self, s): self.t += s
 
 
 def wartend(folge):
     """folge: ab welcher Sekunde welche Fenster offen sind, das vorderste zuerst."""
     from test_tempo import bau as klein
     w, u = klein(), Uhr()
-    w.uhr, w.schlafe = u, u.schlafe
+    w.clock, w.sleep = u, u.sleep
     start = u.t
-    w.haende.fenster = lambda: [N(prozess=p, titel=t, hwnd=h, klein=False) for p, t, h in next(f for ab, f in reversed(folge) if u.t - start >= ab)]
+    w.hands.all_windows = lambda: [N(process=p, title=t, hwnd=h, minimized=False) for p, t, h in next(f for ab, f in reversed(folge) if u.t - start >= ab)]
     return w, lambda: u.t - start
 
 
@@ -245,10 +246,10 @@ def test_stopp_waehrend_sie_aufgeht_laesst_sich_trotzdem_zuruecknehmen(pc):  # n
     d = pc()
 
     def stopp(p):
-        raise werkzeuge.Gestoppt("Notstopp")
-    d.werkzeuge.dateien.von_ihm, d.werkzeuge.dateien.oeffner = lambda: True, stopp
-    with pytest.raises(werkzeuge.Gestoppt):
-        d.werkzeuge._w_dateien("Desktop", schreiben={"name": "a", "text": "b"})
+        raise errors.Stopped("Notstopp")
+    d.tools.files.is_from_user, d.tools.files.opener = lambda: True, stopp
+    with pytest.raises(errors.Stopped):
+        d.tools._w_dateien("Desktop", schreiben={"name": "a", "text": "b"})
     assert (d.desktop / "a.txt").exists()
     sagen(d, "Mach das rückgängig")
     assert not (d.desktop / "a.txt").exists()
@@ -261,10 +262,10 @@ SUCHE, ARTIKEL = "usb-c hub - Brave Search - Brave", "Zwölf Hubs im Test - Brav
 def klick_und_warte(abo_bau, nachher=ARTIKEL, bedingung="seite", fertig_=True, titel=None, nr=True, rufe=("left_click", "warte_bis")):
     h, w, p = abo_bau()
     c, f, aus = beginne(h, "Klick auf den ersten Treffer")
-    vorn = [N(prozess="brave.exe", titel=SUCHE, hwnd=1, klein=False)]
-    w.haende.fenster, w.haende.lage_vorn = lambda: vorn, lambda: Lage(vorn[0].prozess, vorn[0].titel)
-    klick = w.haende.klick
-    w.haende.klick = lambda *a: (klick(*a), vorn.__setitem__(slice(None), nachher if isinstance(nachher, list) else [N(prozess="brave.exe", titel=nachher, hwnd=1, klein=False)]))
+    vorn = [N(process="brave.exe", title=SUCHE, hwnd=1, minimized=False)]
+    w.hands.all_windows, w.hands.front_target = lambda: vorn, lambda: Target(vorn[0].process, vorn[0].title)
+    klick = w.hands.click
+    w.hands.click = lambda *a: (klick(*a), vorn.__setitem__(slice(None), nachher if isinstance(nachher, list) else [N(process="brave.exe", title=nachher, hwnd=1, minimized=False)]))
     ids = antwortet(c, *rufe)
     for name, ruf in zip(rufe, ids):
         ruft(c, ruf if nr else None, name, **({"bedingung": bedingung, "fertig": fertig_, **({"titel": titel} if titel else {})} if name == "warte_bis" else {"coordinate": [10, 10]}))
@@ -279,14 +280,14 @@ def test_ein_klick_auf_einen_link_endet_wenn_die_seite_da_ist(abo_bau):  # noqa:
 
 
 def test_ein_neues_fenster_vorn_genuegt_auch(abo_bau):  # noqa: F811
-    neu = [N(prozess="Teams.exe", titel="Einstellungen", hwnd=9, klein=False), N(prozess="brave.exe", titel=SUCHE, hwnd=1, klein=False)]
+    neu = [N(process="Teams.exe", title="Einstellungen", hwnd=9, minimized=False), N(process="brave.exe", title=SUCHE, hwnd=1, minimized=False)]
     f, aus, c, p = klick_und_warte(abo_bau, neu, "fenster", titel="Einstellungen")
     assert fertig(f, aus).text == "OK"
 
 
 @pytest.mark.parametrize("fall", [dict(nachher=SUCHE), dict(nachher="(3) " + SUCHE), dict(nachher="404 Not Found - Brave"), dict(nachher="Just a moment... - Brave"), dict(nachher="Neuer Tab - Brave"), dict(fertig_=False), dict(bedingung="ruhig"),
-                                  dict(nachher=[N(prozess="chrome.exe", titel="PostFinance - Google Chrome", hwnd=1, klein=False)]), dict(nr=False), dict(rufe=("warte_bis",)), dict(rufe=("left_click", "zeichne", "warte_bis")),
-                                  dict(nachher=[N(prozess="brave.exe", titel=SUCHE, hwnd=1, klein=False), N(prozess="Teams.exe", titel="Einstellungen", hwnd=9, klein=False)], bedingung="fenster", titel="Einstellungen")])
+                                  dict(nachher=[N(process="chrome.exe", title="PostFinance - Google Chrome", hwnd=1, minimized=False)]), dict(nr=False), dict(rufe=("warte_bis",)), dict(rufe=("left_click", "zeichne", "warte_bis")),
+                                  dict(nachher=[N(process="brave.exe", title=SUCHE, hwnd=1, minimized=False), N(process="Teams.exe", title="Einstellungen", hwnd=9, minimized=False)], bedingung="fenster", titel="Einstellungen")])
 def test_ohne_beweis_sieht_claude_wie_bisher_selbst_nach(abo_bau, fall):  # noqa: F811
     f, aus, c, p = klick_und_warte(abo_bau, **fall)
     assert f.is_alive() and not aus
@@ -296,31 +297,31 @@ def test_ohne_beweis_sieht_claude_wie_bisher_selbst_nach(abo_bau, fall):  # noqa
 
 def test_eine_karte_fragt_wenn_darin_etwas_laeuft_und_er_sie_sehen_will(pc):  # noqa: F811
     d, auf = pc(), []
-    w = d.werkzeuge
-    w.dateien.von_ihm, w.dateien.oeffner = lambda: True, lambda p: auf.append(p) or True
+    w = d.tools
+    w.files.is_from_user, w.files.opener = lambda: True, lambda p: auf.append(p) or True
     for satz, ja, karte, offen in (("Bau mir eine Stoppuhr als HTML", True, 0, 0), ("Bau mir eine Stoppuhr als HTML und öffne sie", False, 1, 0), ("Bau mir eine Stoppuhr als HTML und öffne sie", True, 1, 1)):
-        w.freigabe, w.dateien.satz = at.Freigabe(ja), satz
+        w.approval_card, w.files.sentence = at.Freigabe(ja), satz
         w._w_dateien("Desktop", schreiben={"name": "Uhr.html", "text": f"<script>{ja}{len(auf)}</script>"})
-        assert (len(w.freigabe.fragen + w.freigabe.countdowns), len(auf)) == (karte, offen), satz
+        assert (len(w.approval_card.fragen + w.approval_card.countdowns), len(auf)) == (karte, offen), satz
 
 
 def test_was_im_letzten_auftrag_aufging_beweist_in_diesem_nichts():
     """Die Antworten zählen je Auftrag von eins: Die erste von diesem darf nicht den Anfang der ersten von vorhin nehmen."""
     from test_tempo import bau as klein
     w, u = klein(), Uhr()
-    w.uhr, w.schlafe = u, u.schlafe
-    vorn = [N(prozess="brave.exe", titel=SUCHE, hwnd=1, klein=False)]
-    w.haende.fenster, w.haende.lage_vorn = lambda: vorn, lambda: Lage(vorn[0].prozess, vorn[0].titel)
+    w.clock, w.sleep = u, u.sleep
+    vorn = [N(process="brave.exe", title=SUCHE, hwnd=1, minimized=False)]
+    w.hands.all_windows, w.hands.front_target = lambda: vorn, lambda: Target(vorn[0].process, vorn[0].title)
     warte = at.ruf("warte_bis", bedingung="seite", fertig=True)
-    w.antwort_jetzt = 1
-    w.runde([at.ruf("left_click", True, coordinate=[10, 10])])
-    vorn[0].titel = ARTIKEL
-    w.runde([warte])
-    assert w.steht
-    w.neuer_auftrag()
-    w.antwort_jetzt = 1
-    w.runde([warte])
-    assert not w.steht
+    w.current_reply = 1
+    w.run_round([at.ruf("left_click", True, coordinate=[10, 10])])
+    vorn[0].title = ARTIKEL
+    w.run_round([warte])
+    assert w.succeeded
+    w.new_task()
+    w.current_reply = 1
+    w.run_round([warte])
+    assert not w.succeeded
 
 
 def test_raet_er_gleich_vier_titel_hintereinander_wartet_er_nur_einmal():
@@ -334,7 +335,7 @@ def test_raet_er_gleich_vier_titel_hintereinander_wartet_er_nur_einmal():
 def test_ordnete_er_im_selben_auftrag_auch_sagt_er_beides(d):
     (d.desktop / "a.png").write_text("x")
     schreib(d)
-    d.tu("Desktop", ordnen=[{"ordner": "Bilder", "was": ["*.png"]}])
-    assert d.schluss.startswith("«Städte» liegt auf dem Desktop. ") and "Bilder" in d.schluss
-    d.tu(zurueck=True)
+    d.run("Desktop", ordnen=[{"ordner": "Bilder", "was": ["*.png"]}])
+    assert d.closing.startswith("«Städte» liegt auf dem Desktop. ") and "Bilder" in d.closing
+    d.run(zurueck=True)
     assert [p.name for p in d.desktop.iterdir()] == ["a.png"]

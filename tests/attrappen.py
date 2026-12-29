@@ -4,97 +4,97 @@ from __future__ import annotations
 import threading
 from types import SimpleNamespace as N
 
-from dirigent.koordinaten import Abbild
-from dirigent.pfoertner import Lage
+from dirigent.coordinates import ScreenView
+from dirigent.gatekeeper import Target
 
 
 class Haende:
     def __init__(self):
-        self.tat, self.fokus, self.unter, self.vorn = [], Lage("notepad.exe", "Editor", "Text", "edit"), {}, Lage("notepad.exe", "Editor")
-        self.offen = [N(prozess="notepad.exe", titel="Unbenannt - Editor"), N(prozess="chrome.exe", titel="PostFinance - Google Chrome")]
-        self.maus, self.weg, self.el = (5, 5), False, []
+        self.tat, self.fokus, self.unter, self.vorn = [], Target("notepad.exe", "Editor", "Text", "edit"), {}, Target("notepad.exe", "Editor")
+        self.open = [N(process="notepad.exe", title="Unbenannt - Editor"), N(process="chrome.exe", title="PostFinance - Google Chrome")]
+        self.mouse, self.weg, self.el = (5, 5), False, []
 
-    def lage_bei(self, x, y):
-        w = self.unter.get((x, y), Lage("notepad.exe", "Editor", "Datei", "menuitem"))
+    def target_at(self, x, y):
+        w = self.unter.get((x, y), Target("notepad.exe", "Editor", "Datei", "menuitem"))
         return w.pop(0) if isinstance(w, list) and len(w) > 1 else w[0] if isinstance(w, list) else w
 
-    def lage_fokus(self): return self.fokus
-    def lage_vorn(self): return self.vorn
-    def vorn_merken(self): return "vorn"
-    def vorn_zurueck(self, h): self.tat.append(("bereit",))
-    def uebernommen(self): return self.weg
-    def loslassen(self):  # wie windows.Hand: eine Mausbewegung davor gilt nicht mehr als Übernahme
+    def target_in_focus(self): return self.fokus
+    def front_target(self): return self.vorn
+    def front_handle(self): return "vorn"
+    def bring_back(self, h): self.tat.append(("bereit",))
+    def taken_over(self): return self.weg
+    def release(self):  # wie windows.Hand: eine Mausbewegung davor gilt nicht mehr als Übernahme
         self.weg = False
         self.tat.append(("bereit",))
-    def bereit(self): self.tat.append(("bereit",))
+    def wait_until_key_is_up(self): self.tat.append(("bereit",))
     def blick(self): pass
-    def cursor(self): return self.maus
-    def bewege(self, x, y): self.tat.append(("bewege", x, y))
-    def klick(self, x, y, art, tasten): self.tat.append((art, x, y, tasten))
-    def ziehe(self, *a): self.tat.append(("ziehe", *a))
-    def rolle(self, *a): self.tat.append(("rolle", *a))
-    def tippe(self, text, halt):
+    def cursor(self): return self.mouse
+    def move(self, x, y): self.tat.append(("bewege", x, y))
+    def click(self, x, y, art, tasten): self.tat.append((art, x, y, tasten))
+    def drag(self, *a): self.tat.append(("ziehe", *a))
+    def scroll(self, *a): self.tat.append(("rolle", *a))
+    def type_text(self, text, halt):
         for i in range(0, max(len(text), 1), 40):
             halt()
         self.tat.append(("tippe", text))
-    def taste(self, kombi, mal): self.tat.append(("taste", kombi, mal))
-    def halte(self, kombi, s, halt=None): self.tat.append(("halte", kombi, s))
-    def fenster(self): return self.offen
-    def finde_fenster(self, t): return next((f for f in self.offen if t.lower() in (f.titel + f.prozess).lower()), None)
-    def platziere(self, f, platz): self.tat.append(("platz", f.titel, platz))
+    def key(self, kombi, mal): self.tat.append(("taste", kombi, mal))
+    def hold(self, kombi, s, halt=None): self.tat.append(("halte", kombi, s))
+    def all_windows(self): return self.open
+    def find_window(self, t): return next((f for f in self.open if t.lower() in (f.title + f.process).lower()), None)
+    def place_window(self, f, platz): self.tat.append(("platz", f.title, platz))
     monitore_liste = [{"bereich": (0, 0, 2560, 1440), "arbeit": (0, 0, 2560, 1392)}]
-    def monitore(self): return self.monitore_liste
-    def setze_rechteck(self, f, ziel):
-        self.tat.append(("rechteck", f.titel, tuple(ziel)))
+    def monitors(self): return self.monitore_liste
+    def set_rect(self, f, ziel):
+        self.tat.append(("rechteck", f.title, tuple(ziel)))
         return tuple(ziel)
-    def oeffne(self, name):
+    def launch(self, name):
         self.tat.append(("oeffne", name))
         if name != "gibtsnicht":
-            self.vorn = Lage(name.lower() + ".exe", name)
+            self.vorn = Target(name.lower() + ".exe", name)
         return (name != "gibtsnicht"), f"{name} offen"
-    def webseite(self, url): self.tat.append(("webseite", url))
-    def elemente(self): return self.el
-    def markierung(self): return "markierter Text"
-    def bild_rendern(self, svg, breite, hoehe):
+    def open_page(self, url): self.tat.append(("webseite", url))
+    def elements(self): return self.el
+    def selected_text(self): return "markierter Text"
+    def render_image(self, svg, breite, hoehe):
         self.tat.append(("rendern", len(svg), breite, hoehe))
         return b"DIB", (int(breite or 800), int(hoehe or 600))
-    def bild_ablegen(self, dib): self.tat.append(("ablage", dib))
+    def put_image_on_clipboard(self, dib): self.tat.append(("ablage", dib))
 
     def taten(self): return [t for t in self.tat if t[0] != "bereit"]
 
 
 class Augen:
     def __init__(self, schirme=((0, 0, 2560, 1440),)): self.schirme, self.bilder, self.nr, self.ruhen = schirme, 0, 0, 0
-    def anzahl(self): return len(self.schirme)
-    def bild(self, nr=None):
+    def count(self): return len(self.schirme)
+    def image(self, nr=None):
         self.nr = self.nr if nr is None else nr
         self.bilder += 1
-        return b"\xff\xd8bild", Abbild.von(*self.schirme[self.nr])
-    def ausschnitt(self, abbild, bereich): return b"\xff\xd8zoom"
-    def ruhe(self, hoechstens=0.6): self.ruhen += 1
+        return b"\xff\xd8bild", ScreenView.of(*self.schirme[self.nr])
+    def cutout(self, abbild, bereich): return b"\xff\xd8zoom"
+    def wait_until_still(self, hoechstens=0.6): self.ruhen += 1
 
 
 class Buehne:
     def __init__(self): self.post = []
-    def sende(self, d): self.post.append(d)
+    def send(self, d): self.post.append(d)
 
 
 class Mund:
-    def __init__(self): self.gesagt = []
-    def sage(self, t): self.gesagt.append(t)
+    def __init__(self): self.said = []
+    def say(self, t): self.said.append(t)
 
 
 class Freigabe:
     def __init__(self, antwort=False): self.antwort, self.fragen, self.countdowns, self.ansagen, self.beim_countdown = antwort, [], [], [], None
-    def frage(self, *a, leicht=False, stimme=False, unwichtig=False, sammlung=None):
+    def ask(self, *a, easy=False, voice_counts=False, unimportant=False, collection=None):
         self.fragen.append(a)
-        self.sammlung = sammlung
-        self.leicht, self.stimme, self.unwichtig = leicht, stimme, unwichtig
+        self.collection = collection
+        self.easy, self.voice_counts, self.unimportant = easy, voice_counts, unimportant
         return self.antwort
-    def countdown(self, aktion, ziel, inhalt, uebernommen=lambda: False, sekunden=None, leicht=False, ansage="", stimme=False, unwichtig=False):
+    def countdown(self, aktion, ziel, inhalt, taken_over=lambda: False, seconds=None, easy=False, announcement="", voice_counts=False, unimportant=False):
         self.countdowns.append((aktion, ziel, inhalt))
-        self.ansagen.append(ansage)
-        self.sekunden, self.leicht, self.stimme, self.unwichtig = sekunden, leicht, stimme, unwichtig
+        self.ansagen.append(announcement)
+        self.seconds, self.easy, self.voice_counts, self.unimportant = seconds, easy, voice_counts, unimportant
         if self.beim_countdown:  # z.B. Der Nutzer nimmt die Maus oder das Ziel wechselt
             self.beim_countdown()
         return self.antwort
@@ -158,5 +158,5 @@ def stoppknopf(): return threading.Event()
 
 
 def figur(buehne, **quellen):
-    from dirigent.figur import Figur
-    return Figur(buehne.sende, **quellen)
+    from dirigent.figure import Figure
+    return Figure(buehne.send, **quellen)

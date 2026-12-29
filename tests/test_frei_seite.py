@@ -16,13 +16,13 @@ PUNKT = """(() => { const e = document.getElementById('merkt'), s = getComputedS
 @pytest.mark.parametrize("ton, figur, ohne_grafik", [("dunkel", 1, False), ("hell", 1, True), ("dunkel", 1.5, False)])  # der flüssige Körper und der gezeichnete ohne Grafikkarte
 def test_der_punkt_sitzt_am_rand_der_figur_und_geht_von_selbst(browser, ton, figur, ohne_grafik):  # noqa: F811
     s = ImBrowser(browser, ton=ton, werte={"figur": figur}, ruhig=True, ohne_grafik=ohne_grafik)
-    s.sende(art="bedienung", figur=figur, schrift=1)
+    s.send(art="bedienung", figur=figur, schrift=1)
     s.warte(300)
     assert not s.js(PUNKT)["da"]
     vorher = s.js(PUNKT)
-    s.sende(art="merkt", wie="ring", s=4)
+    s.send(art="merkt", wie="ring", s=4)
     ring = s.js(PUNKT)
-    s.sende(art="merkt", wie="voll", s=1)
+    s.send(art="merkt", wie="voll", s=1)
     voll = s.js(PUNKT)
     assert ring["da"] and voll["da"] and (ring["wie"], voll["wie"]) == ("ring", "voll") and ring["grund"] != voll["grund"] and ring["ruhig"] and ring["fang"] == "none"
     assert (ring["fx"], ring["fy"]) == (vorher["fx"], vorher["fy"])  # an ihm bewegt sich deswegen nichts
@@ -31,22 +31,22 @@ def test_der_punkt_sitzt_am_rand_der_figur_und_geht_von_selbst(browser, ton, fig
     assert s.js("!document.querySelector('#blase.da,#karte.da')")  # kein Wort dazu
     s.warte(1300)
     assert not s.js(PUNKT)["da"]
-    s.sende(art="merkt", wie="ring", s=4)
-    s.sende(art="merkt", wie="")
+    s.send(art="merkt", wie="ring", s=4)
+    s.send(art="merkt", wie="")
     assert not s.js(PUNKT)["da"] and not s.fehler
 
 
 def test_unsinn_zeigt_nichts(browser):  # noqa: F811
     s = ImBrowser(browser, ruhig=True)
     for wie in ("rot", None, 3):
-        s.sende(art="merkt", wie=wie)
+        s.send(art="merkt", wie=wie)
         assert not s.js(PUNKT)["da"]
     assert not s.fehler
 
 
 def test_klein_an_der_tafel_sitzt_er_naeher_und_weggeschickt_ist_er_weg(browser):  # noqa: F811
     s = ImBrowser(browser, ruhig=True)
-    s.sende(art="merkt", wie="voll", s=10)
+    s.send(art="merkt", wie="voll", s=10)
     gross = s.js(PUNKT)
     s.js("document.getElementById('figur').classList.add('klein')")
     klein = s.js(PUNKT)

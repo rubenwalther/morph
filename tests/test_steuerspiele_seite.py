@@ -9,7 +9,7 @@ if shutil.which("Xvfb") is None:
 
 import steuerspiele as sp
 import steuerwelt as st
-from dirigent import reflexmuster as M
+from dirigent import reflex_patterns as M
 
 
 @pytest.fixture(scope="module")
@@ -25,7 +25,7 @@ def test_steuern_in_einer_zeile(schirm, name, mindestens):
         v, stand, einer = sp.lauf(schirm, name, st.JETZT[name], 14.0, mehr=(sp.STAND,))
         if stand["beste"] >= mindestens:
             break
-    assert stand["beste"] >= mindestens and v.gelesen and not einer.unten, (stand, v.text, v.gelernt_ueber)  # den Stand las er selbst
+    assert stand["beste"] >= mindestens and v.was_read and not einer.held_keys, (stand, v.text, v.learned_about)  # den Stand las er selbst
 
 
 def test_nach_dem_verlieren_drueckt_er_den_knopf_der_seite(schirm):
@@ -34,13 +34,13 @@ def test_nach_dem_verlieren_drueckt_er_den_knopf_der_seite(schirm):
         v, stand, einer = sp.lauf(schirm, "ausweichen", st.JETZT["ausweichen"], 20.0, mehr=(sp.STAND,))
     finally:
         schirm.seite.evaluate("() => clearInterval(window.dreist)")
-    assert len(stand["partien"]) >= 2 and len(v.partien) >= 3 and v.ende == "zeit", (stand, v.partien, v.text)
+    assert len(stand["partien"]) >= 2 and len(v.games) >= 3 and v.ending == "zeit", (stand, v.games, v.text)
 
 
 def test_treffen_abtippen_und_paare(schirm):
-    v, stand, _ = sp.lauf(schirm, "scheiben", M.TREFFEN, 8.0)
+    v, stand, _ = sp.lauf(schirm, "scheiben", M.HIT, 8.0)
     assert stand["punkte"] >= 25 and stand["daneben"] <= 0.3 * stand["punkte"], stand
-    v, stand, _ = sp.lauf(schirm, "woerter", M.TIPPEN, 8.0, mehr=(sp.WORT,))
-    assert stand["punkte"] >= 8 and stand["daneben"] <= 4 and v.punkte >= stand["punkte"] - 2, stand
-    v, stand, _ = sp.lauf(schirm, "paare", M.MERKEN, 60.0, mehr=(sp.KARTEN,))
+    v, stand, _ = sp.lauf(schirm, "woerter", M.TYPE, 8.0, mehr=(sp.WORT,))
+    assert stand["punkte"] >= 8 and stand["daneben"] <= 4 and v.points >= stand["punkte"] - 2, stand
+    v, stand, _ = sp.lauf(schirm, "paare", M.REMEMBER, 60.0, mehr=(sp.KARTEN,))
     assert stand["beste"] == 8 and stand["daneben"] <= 2 and stand["zuege"] <= 32, stand

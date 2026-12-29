@@ -32,7 +32,7 @@ FOTO = [{"form": "tafel", "text": "Fotosynthese auf einen Blick"}, {"form": "net
         {"form": "balken", "text": "Ausbeute", "einheit": "%", "werte": [{"name": "Weizen", "wert": 1.5}, {"name": "Zuckerrohr", "wert": 3.5, "farbe": "gelb"}]}, {"form": "kasten", "text": "Aus Licht wird Zucker"}]
 
 # Zu jedem Namen in einem Graphen: wie weit es von ihm zu jeder der drei Linien ist, und wie weit zum nächsten Namen darüber oder darunter, in Zeilenhöhen
-GRAPH = """namen => { const g = [...document.querySelectorAll('#tafel > g:not(.weg)')].find(e => e.form && e.form.form === 'graph'), kasten = t => { const r = t.getBoundingClientRect(), h = +t.getAttribute('font-size') * (g.lage ? g.lage[0] : 1); return { l: r.left, r: r.right, o: (r.top + r.bottom) / 2 - .5 * h, u: (r.top + r.bottom) / 2 + .5 * h, h }; };
+GRAPH = """namen => { const g = [...document.querySelectorAll('#tafel > g:not(.weg)')].find(e => e.form && e.form.form === 'graph'), kasten = t => { const r = t.getBoundingClientRect(), h = +t.getAttribute('font-size') * (g.placement ? g.placement[0] : 1); return { l: r.left, r: r.right, o: (r.top + r.bottom) / 2 - .5 * h, u: (r.top + r.bottom) / 2 + .5 * h, h }; };
   const zu = (k, x, y) => Math.hypot(Math.max(k.l - x, 0, x - k.r), Math.max(k.o - y, 0, y - k.u)), M = g.getScreenCTM(), linien = [...g.querySelectorAll('path.s')].filter(p => !p.matches('.achse,.lot,.muster')).map(p => { const n = p.getTotalLength(); return Array.from({ length: 200 }, (_, i) => p.getPointAtLength(n * i / 199).matrixTransform(M)); });
   const texte = [...g.querySelectorAll('text.fest')].map(t => [t.textContent, kasten(t)]); return namen.map(n => { const k = texte.find(t => t[0] === n)[1], muster = [...g.querySelectorAll('text.fest')].find(t => t.textContent === n).parentNode.querySelector('.muster'); return { muster: muster && getComputedStyle(muster).strokeDasharray, zu: linien.map(l => Math.min(...l.map(p => zu(k, p.x, p.y)))), drin: Math.max(...linien.map(l => l.filter(p => zu(k, p.x, p.y) < .5).length)), luft: Math.min(...texte.filter(t => t[0] !== n && t[1].l < k.r && k.l < t[1].r).map(t => Math.max(t[1].o - k.u, k.o - t[1].u) / k.h), 9) }; }); }"""
 # Was gerade übereinander zu lesen ist: zwei Wörter aus verschiedenen Zeichnungen (oder zwei einzeln fliegende), beide deutlich zu sehen
@@ -108,10 +108,10 @@ def test_kein_wort_liegt_auf_einer_pfeilspitze_oder_einem_fremden_weg(tafel):
 @pytest.fixture
 def gestellt(browser, monkeypatch, tmp_path):  # noqa: F811
     """Eine Tafel mit gestellter Uhr, Bild für Bild."""
-    from dirigent import buehne
+    from dirigent import stage
     monkeypatch.setenv("DIRIGENT_DATEN", str(tmp_path))
-    echt = buehne.seite
-    monkeypatch.setattr(buehne, "seite", lambda *a: echt(*a).replace('<script type="module">', f'<script>{UHR}</script><script type="module">', 1))
+    echt = stage.page
+    monkeypatch.setattr(stage, "page", lambda *a: echt(*a).replace('<script type="module">', f'<script>{UHR}</script><script type="module">', 1))
 
     class Gestellt(TafelImBrowser):
         def warte(self, ms):
@@ -138,12 +138,12 @@ def test_ordnet_sich_die_tafel_um_liest_man_nie_zwei_dinge_uebereinander(gestell
     t = gestellt
     t.zeichne(FOTO)
     t.fertig()
-    plan = lambda: t.pg.evaluate("document.querySelector('.brett').teilung && document.querySelector('.brett').teilung.jetzt")  # noqa: E731
+    plan = lambda: t.pg.evaluate("document.querySelector('.brett').layout && document.querySelector('.brett').layout.jetzt")  # noqa: E731
     t.fass()
-    x, y = t.ort
+    x, y = t.place
     plaene, doppelt = set(), []
     for i in range(1, 40):
-        t.maus(x - 10 * i, y + 7 * i)
+        t.mouse(x - 10 * i, y + 7 * i)
         t.warte(33)
         plaene.add(plan())
         doppelt.append(tuple(t.pg.evaluate(DOPPELT)))
@@ -188,7 +188,7 @@ def flaeche(a, b): return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min
 def test_mit_sehr_grosser_schrift_wird_die_lange_karte_breit_statt_schmal_und_gekappt(auf):  # noqa: F811
     """Vorher blieb sie 567 Pixel breit, mit drei Spalten zu drei Wörtern, und 684 Zeichen fehlten."""
     s = auf(breite=1366, hoehe=768)
-    s.sende(art="bedienung", figur=1, schrift=1.3)
+    s.send(art="bedienung", figur=1, schrift=1.3)
     s.karte(inhalt=LANG)
     s.steht()
     l, _, r, _ = s.kasten("#karte")
@@ -197,9 +197,9 @@ def test_mit_sehr_grosser_schrift_wird_die_lange_karte_breit_statt_schmal_und_ge
 
 def test_weder_figur_noch_helfer_liegen_auf_dem_merkzettel(auf):  # noqa: F811
     s = auf(breite=1366, hoehe=768, platz=None)
-    s.sende(art="bedienung", figur=1, schrift=1.3)
-    s.sende(art="zettel", an=True, zettel=ZETTEL)
-    s.sende(art="chips", chips=HELFER)
+    s.send(art="bedienung", figur=1, schrift=1.3)
+    s.send(art="zettel", an=True, zettel=ZETTEL)
+    s.send(art="chips", chips=HELFER)
     s.warte(700)
     s.steht()
     zettel, chips = s.kasten("#zettel"), s.js("[...document.querySelectorAll('.chip')].map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })")
@@ -207,7 +207,7 @@ def test_weder_figur_noch_helfer_liegen_auf_dem_merkzettel(auf):  # noqa: F811
     assert len({o for _, o in chips}) == 2 and {l for l, _ in chips[3:]} <= {l for l, _ in chips[:3]}  # in Spalten: Die zweite Reihe steht unter der ersten
     s.karte()
     s.steht()
-    x, y = s.figur()
+    x, y = s.figure()
     assert flaeche(s.kasten("#zettel"), [x - 40, y - 34, x + 40, y + 34]) == 0 and flaeche(s.kasten("#zettel"), s.kasten("#karte")) == 0
 
 
@@ -215,22 +215,22 @@ def test_weder_figur_noch_helfer_liegen_auf_dem_merkzettel(auf):  # noqa: F811
 def test_auch_die_karte_liegt_nicht_auf_dem_merkzettel(auf, breite, hoehe, schrift, punkte, helfer, lang):  # noqa: F811
     """Vorher zählte nur die Figur: Sass sie selbst nicht auf dem Zettel, blieb die Karte dort liegen und verdeckte drei von vier Punkten halb."""
     s = auf(breite=breite, hoehe=hoehe, platz=None)
-    s.sende(art="bedienung", figur=1, schrift=schrift)
-    s.sende(art="zettel", an=True, zettel=[{"name": "heute", "titel": "Heute", "art": "haken", "eintraege": [{"text": f"Punkt {i} auf der Liste"} for i in range(punkte)]}])
+    s.send(art="bedienung", figur=1, schrift=schrift)
+    s.send(art="zettel", an=True, zettel=[{"name": "heute", "titel": "Heute", "art": "haken", "eintraege": [{"text": f"Punkt {i} auf der Liste"} for i in range(punkte)]}])
     if helfer:
-        s.sende(art="chips", chips=[{"name": f"Helfer {i}", "zustand": "arbeitet", "text": "liest die Preise der Zugverbindungen nach Bern"} for i in range(helfer)])
+        s.send(art="chips", chips=[{"name": f"Helfer {i}", "zustand": "arbeitet", "text": "liest die Preise der Zugverbindungen nach Bern"} for i in range(helfer)])
     s.warte(700)
     s.karte(**({"inhalt": LANG} if lang else {}))
     s.steht()
     s.warte(400)
     deckt = lambda: float(s.js("getComputedStyle(document.getElementById('zettel')).opacity"))  # noqa: E731
-    (x, y), karte = s.figur(), s.kasten("#karte")
+    (x, y), karte = s.figure(), s.kasten("#karte")
     assert flaeche(karte, [x - 40, y - 34, x + 40, y + 34]) == 0
     if breite == 1366 and lang:  # zu breit für beides: Dann tritt der Zettel zurück, solange die Karte fragt
         assert deckt() < 0.2
     else:
         assert flaeche(s.kasten("#zettel"), karte) == 0 and flaeche(s.kasten("#chips"), karte) == 0 and deckt() == 1
-    s.sende(art="karte_weg")
+    s.send(art="karte_weg")
     s.warte(500)
     assert deckt() == 1
 
@@ -238,9 +238,9 @@ def test_auch_die_karte_liegt_nicht_auf_dem_merkzettel(auf, breite, hoehe, schri
 def test_sehr_grosse_schrift_gilt_auch_fuer_helfer_untertitel_und_uebungskarte(auf):  # noqa: F811
     s = auf()
     gross = lambda: s.js("['.chip span', '#prompt', '#rx-uebt header b', '#rx-uebt small', '#rx-pille b', '#stoppuhr', '#arbeitsschild'].map(q => parseFloat(getComputedStyle(document.querySelector(q)).fontSize))")  # noqa: E731
-    s.sende(art="chips", chips=HELFER)
+    s.send(art="chips", chips=HELFER)
     vorher = gross()
-    s.sende(art="bedienung", figur=1, schrift=1.3)
+    s.send(art="bedienung", figur=1, schrift=1.3)
     assert gross() == [pytest.approx(1.3 * v, abs=0.1) for v in vorher]
 
 

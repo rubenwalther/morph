@@ -1,234 +1,837 @@
-// Der flüssige Körper (morph.js) auf der Bühne: Zustände und Lichtzeichen wie immer, dazu Farbe und Bewegung, wenn sich etwas ändert.
-//   Persistent an   er zieht sich zur Linie, fliegt zweimal eine liegende Acht und sammelt sich wieder; danach zieht langsam Farbe durch ihn. Jede neue Runde: nochmals
-//   Ordner-Modus an, Kontingent leer, langer Auftrag geschafft   die Linie zeichnet eine Mappe, einen Mond, einen Haken und fliesst zurück
-//   Chat verbunden  er teilt sich, zwei Tropfen umkreisen sich und finden sich wieder      Helfer  so viele kleine Tropfen schnüren sich ab
-//   Denkt er gründlicher als sonst (stufe über 0), wird sein Licht dabei tiefblau, mehr nicht
-//   Überlegt er länger, schlägt er ab und zu einen Purzelbaum; in Ruhe, beim Klicken, Zeichnen und Erklären nie      Fable  goldenes Licht      Klick  er drückt kurz
-// Ohne WebGL bleibt alles beim gezeichneten Tropfen mit seinem Zubehör (dirigent-blob.js, marken.css).
-// Welche Figur er ist ([buehne] skin), wechselt tu.skin im laufenden Betrieb: morph ist immer der Körper, der gerade dasteht. Der andere wird erst gebaut, wenn man ihn will
-// Nimmt die Grafikkarte ihm seine Fläche weg (Treiber neu gestartet, PC aufgewacht), übernimmt der gezeichnete Tropfen, bis sie wieder eine hergibt: Dann steht er neu da, mit allem, was er gerade zeigt
-const KOERPERBAU = { morph: 'dirigent-morph', aurora: 'dirigent-aurora' }, gilt = {};  // gilt: was der Körper gerade zeigt, für den nächsten
-let skin = { wer: 'morph', bewegung: 'bogen', look: 'auto' }, morph = baue('morph');
-function baue(wer) { const e = document.createElement(KOERPERBAU[wer]); e.ruhig = ruhig; return e; }
-const gib = (was, wert) => { gilt[was] = wert; morph[was] = wert; };
-let aussehen = {}, vorhin = {}, freut = 0, runde = '';
-function faerbe() {
-  const stoff = flug ? morph.toene : ''; if (document.documentElement.dataset.stoff !== stoff) document.documentElement.dataset.stoff = stoff;  // aus welchem Stoff seine Knöpfe sind (bedienung.css)
-  const hat = k => figur.classList.contains(k);
-  morph.farbe = { confirm: 'gelb', error: 'rot', stopped: 'grau' }[zustand] || (hat('ruht') ? 'mond' : hat('persistent') ? 'violett' : aussehen.fable ? 'gold' : zustand === 'thinking' && +aussehen.stufe > 0 ? 'tief' : 'mint'); morph.licht = blob.getAttribute('zeichen') || '';
-  morph.fliesst = hat('persistent') && !hat('ruht') && !['confirm', 'error', 'stopped'].includes(zustand); morph.stufe = +aussehen.stufe || 0; morph.wach();
+// The liquid body (morph.js) on the stage: states and signs of light as always, plus colour and
+// movement when something changes.
+// Persistent on: it draws itself out into a line, flies a lying eight twice and gathers again;
+// after that a colour moves slowly through it. Every new round: once more. Folder mode on, quota
+// used up, a long task done, a chat connected: one gesture each.
+// Without a graphics card everything stays with the drawn drop (dirigent-blob.js), which also
+// remains in the page for its buttons and signs.
+const FIGURE_TAGS = { morph: 'dirigent-morph', aurora: 'dirigent-aurora' },
+  applied = {}; // applied: what the body shows right now, for the next one
+let skin = { who: 'morph', move: 'bogen', look: 'auto' },
+  figureBody = createFigure('morph');
+function createFigure(who) {
+  const element = document.createElement(FIGURE_TAGS[who]);
+  element.isCalm = reducedMotion;
+  return element;
 }
-function einmal(schluessel, an, geste) { const war = vorhin[schluessel]; vorhin[schluessel] = an; if (an && !war) morph.geste(geste); }  // nur beim Einschalten
+const apply = (name, value) => {
+  applied[name] = value;
+  figureBody[name] = value;
+};
+let look = {},
+  lastFlags = {},
+  gladSince = 0,
+  round = '';
+function updateTint() {
+  const material = flight ? figureBody.palette : '';
+  if (document.documentElement.dataset.stoff !== material)
+    document.documentElement.dataset.stoff = material; // what its buttons are made of (bedienung.css)
+  const has = name => figure.classList.contains(name);
+  figureBody.tint =
+    { confirm: 'gelb', error: 'rot', stopped: 'grau' }[figureState] ||
+    (has('ruht')
+      ? 'mond'
+      : has('persistent')
+        ? 'violett'
+        : look.fable
+          ? 'gold'
+          : figureState === 'thinking' && +look.stufe > 0
+            ? 'tief'
+            : 'mint');
+  figureBody.sign = blob.getAttribute('zeichen') || '';
+  figureBody.isFlowing =
+    has('persistent') && !has('ruht') && !['confirm', 'error', 'stopped'].includes(figureState);
+  figureBody.effort = +look.stufe || 0;
+  figureBody.wake();
+}
+// Only when it is switched on.
+function gestureOnce(key, isOn, gesture) {
+  const wasOn = lastFlags[key];
+  lastFlags[key] = isOn;
+  if (isOn && !wasOn) figureBody.gesture(gesture);
+}
 {
-  const alt = { ...tu }, dann = (name, f) => { tu[name] = d => { alt[name](d); f(d); faerbe(); }; };
-  const fluessig = { flow: (vx, vy) => morph.flow(griff ? 0 : vx, griff ? 0 : vy), set level(v) { morph.level = v; }, zeige: (x, y) => { const l = x === undefined ? 0 : Math.hypot(x, y), s = l > 1 ? Math.min(1, 68 / l) : 0; morph.zeige(l ? x * s : 0, l ? y * s : 0); } };
-  const buehne = {
-    gr: () => 120 * (figur.classList.contains('klein') ? KLEIN : mass), ort: () => [sanft.x, sanft.y], ziel: () => [ziel.x, ziel.y], weg: () => verschwunden(), geloest: () => { kanteLos(); if (flug && !inBewegung()) { if (anDerMaus()) flug.halte(sanft.x, sanft.y); else flug.vonKante(); } },
-    setze: (x, y) => { if (ruht === 'weg' && !inBewegung()) guckt = [x, y]; else { guckt = null; sanft.x = x; sanft.y = y; } setze(); }, kuppe: an => { figur.classList.toggle('kuppe', an); },
-    fertig: (vx, vy) => { sanft.vx = vx; sanft.vy = vy; klein(); if (flug) flug.vonKante(); anstossen(); }, neu: () => { figur.classList.toggle('inkante', inBewegung()); if (flug) flug.klassen(); kanteNeu(); },
+  const previous = { ...handlers },
+    after = (name, handler) => {
+      handlers[name] = message => {
+        previous[name](message);
+        handler(message);
+        updateTint();
+      };
+    };
+  const liquidBody = {
+    flow: (vx, vy) => figureBody.flow(penGrip ? 0 : vx, penGrip ? 0 : vy),
+    set level(value) {
+      figureBody.level = value;
+    },
+    pointTo: (x, y) => {
+      const length = x === undefined ? 0 : Math.hypot(x, y),
+        scale = length > 1 ? Math.min(1, 68 / length) : 0;
+      figureBody.pointTo(length ? x * scale : 0, length ? y * scale : 0);
+    },
   };
-  const stecke = () => {  // jeder Körper geht auf seine eigene Art in die Kante
-    if (skin.wer === 'morph') return new morph.constructor.Versteck(morph, buehne);
-    const kante = new AuroraKante(morph, buehne); morph.begleiter = { get zustand() { return kante.zustand; }, schritt: dt => kante.zustand !== 'da' ? kante.schritt(dt) : flug ? flug.schritt(dt) : false }; return kante;
+  const host = {
+    visibleSize: () => 120 * (figure.classList.contains('klein') ? SMALL_SCALE : figureScale),
+    place: () => [figureAt.x, figureAt.y],
+    goal: () => [figureGoal.x, figureGoal.y],
+    onHidden: () => onGone(),
+    onDetached: () => {
+      onEdgeFree();
+      if (flight && !isInTransit()) {
+        if (isDragged()) flight.hold(figureAt.x, figureAt.y);
+        else flight.leftEdge();
+      }
+    },
+    moveTo: (x, y) => {
+      if (restMode === 'weg' && !isInTransit()) peekAt = [x, y];
+      else {
+        peekAt = null;
+        figureAt.x = x;
+        figureAt.y = y;
+      }
+      applyPosition();
+    },
+    onWatch: isOn => {
+      figure.classList.toggle('kuppe', isOn);
+    },
+    onFree: (vx, vy) => {
+      figureAt.vx = vx;
+      figureAt.vy = vy;
+      updateSmall();
+      if (flight) flight.leftEdge();
+      startAnimation();
+    },
+    onChange: () => {
+      figure.classList.toggle('inkante', isInTransit());
+      if (flight) flight.updateClasses();
+      onEdgeChange();
+    },
   };
-  const VERSUCH_MS = 300, HOECHSTENS_MS = 300000, BEWAEHRT_MS = 60000, stelle = document.createComment('Körper'); let wunsch = 'morph', versuch = 0, seit = 0, uhr = 0, verwaist = false;  // seit: Seither steht dieser Körper da. verwaist: Er ging eben verloren, und der Tropfen wartet noch an seiner Stelle
-  const trage = neu => {
-    morph = neu; neu.size = 120; stelle.before(neu); figur.classList.add('fluessig'); leib = fluessig; steckt = stecke(); clearTimeout(uhr); seit = performance.now();
-    neu.addEventListener('weg', () => {
-      loslassen(); if (flug) { flug.ab(); flug = null; } neu.remove(); neu.frei(); figur.classList.remove('fluessig', 'inkante'); leib = blob; steckt = null; if (ruht === 'weg') verschwunden(); else ziel = { x: sanft.x, y: sanft.y };
-      verwaist = true; if (performance.now() - seit > BEWAEHRT_MS) versuch = 0; wieder();
+  const createHideout = () => {
+    // Every body goes into the edge in its own way.
+    if (skin.who === 'morph') return new figureBody.constructor.Hideout(figureBody, host);
+    const edge = new AuroraEdge(figureBody, host);
+    figureBody.companion = {
+      get state() {
+        return edge.state;
+      },
+      step: dt => (edge.state !== 'da' ? edge.step(dt) : flight ? flight.step(dt) : false),
+    };
+    return edge;
+  };
+  const RETRY_MS = 300,
+    MAX_RETRY_MS = 300000,
+    PROVEN_MS = 60000,
+    slot = document.createComment('Körper');
+  // since: how long this body has been there. isOrphaned: it was just lost, and the drop is still
+  // waiting in its place.
+  let wanted = 'morph',
+    attempt = 0,
+    since = 0,
+    retryTimer = 0,
+    isOrphaned = false;
+  const wear = body => {
+    figureBody = body;
+    body.size = 120;
+    slot.before(body);
+    figure.classList.add('fluessig');
+    activeBody = liquidBody;
+    hideout = createHideout();
+    clearTimeout(retryTimer);
+    since = performance.now();
+    body.addEventListener('weg', () => {
+      releasePen();
+      if (flight) {
+        flight.dispose();
+        flight = null;
+      }
+      body.remove();
+      body.dispose();
+      figure.classList.remove('fluessig', 'inkante');
+      activeBody = blob;
+      hideout = null;
+      if (restMode === 'weg') onGone();
+      else figureGoal = { x: figureAt.x, y: figureAt.y };
+      isOrphaned = true;
+      if (performance.now() - since > PROVEN_MS) attempt = 0;
+      retry();
     });
   };
-  const wieder = () => {  // jedes Mal doppelt so spät: Nimmt die Karte sie immer wieder weg, wird es kein Flackern. Gab es hier noch nie eine Fläche, hört es nach zehn Versuchen auf
-    if (versuch > 9 && !seit) return; clearTimeout(uhr); uhr = setTimeout(() => { if (zieheAn(wunsch)) return stil(); if (verwaist) { verwaist = false; if (!ruht) heim(true); } wieder(); }, Math.min(VERSUCH_MS * 2 ** versuch++, HOECHSTENS_MS));
+  const retry = () => {
+    // Twice as late every time: if the card keeps taking it away, it must not flicker. If there was
+    // never a surface here, it ends after ten attempts.
+    if (attempt > 9 && !since) return;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(
+      () => {
+        if (putOn(wanted)) return applyStyle();
+        if (isOrphaned) {
+          isOrphaned = false;
+          if (!restMode) goHome(true);
+        }
+        retry();
+      },
+      Math.min(RETRY_MS * 2 ** attempt++, MAX_RETRY_MS),
+    );
   };
-  const zieheAn = wer => {  // false: Die Karte gibt gerade keine Fläche her, es bleibt, wie es ist
-    const war = morph; if (war.geht && skin.wer === wer) return true; const neu = baue(wer); if (!neu.geht) return false; loslassen();
-    if (war.geht) { if (inBewegung()) steckt.ab(); if (flug) { flug.ab(); flug = null; } if (war.gross) war.gross = 1; war.zeige(); war.flow(0, 0); if (steckt.zustand !== 'da') { const g = guckt; steckt.ab(); guckt = g; } war.remove(); war.frei(); }  // seine Fläche geht gleich zurück: Es gibt immer nur eine für die Figur
-    skin.wer = wer; trage(neu); Object.assign(neu, gilt); neu.zustand = zustand; faerbe(); if (!ruhig) neu.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
-    clearTimeout(heimweg); if (wer === 'aurora') flug = new AuroraFlug(neu); passeGroesse(); if (ruht === 'weg') { waehleKante('weg'); verschwunden(); } else if (flug) flug.da(); else { ziel = { x: sanft.x, y: sanft.y }; heim(true); } neu.vorbereiten(); regung(); decke(); return true;
+  const putOn = who => {
+    // false: the card gives no surface right now, everything stays as it is.
+    const before = figureBody;
+    if (before.works && skin.who === who) return true;
+    const body = createFigure(who);
+    if (!body.works) return false;
+    releasePen();
+    // Its surface goes back at once: there is only ever one for the figure.
+    if (before.works) {
+      if (isInTransit()) hideout.detach();
+      if (flight) {
+        flight.dispose();
+        flight = null;
+      }
+      if (before.scale) before.scale = 1;
+      before.pointTo();
+      before.flow(0, 0);
+      if (hideout.state !== 'da') {
+        const peeksAt = peekAt;
+        hideout.detach();
+        peekAt = peeksAt;
+      }
+      before.remove();
+      before.dispose();
+    }
+    skin.who = who;
+    wear(body);
+    Object.assign(body, applied);
+    body.state = figureState;
+    updateTint();
+    if (!reducedMotion)
+      body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+    clearTimeout(homeTimer);
+    if (who === 'aurora') flight = new AuroraFlight(body);
+    refitSize();
+    if (restMode === 'weg') {
+      chooseEdge('weg');
+      onGone();
+    } else if (flight) flight.appearAtHome();
+    else {
+      figureGoal = { x: figureAt.x, y: figureAt.y };
+      goHome(true);
+    }
+    body.prepare();
+    updateRest();
+    updateCovered();
+    return true;
   };
-  const stil = () => { if (skin.wer === 'aurora') { morph.look = skin.look; if (flug && Object.hasOwn(BEWEGUNG_AURORA, skin.bewegung)) flug.h.art = skin.bewegung; } faerbe(); };
-  // {wer: 'morph' oder 'aurora', bewegung: bogen, tropfen oder strom, look: auto, perle oder aurora}: gilt sofort, eine neue Bewegung ab dem nächsten Flug
-  tu.skin = d => { skin = { wer: skin.wer, bewegung: d.bewegung || skin.bewegung, look: d.look || skin.look }; wunsch = Object.hasOwn(KOERPERBAU, d.wer) ? d.wer : 'morph'; if (!zieheAn(wunsch)) wieder(); stil(); };
-  dann('zustand', () => {
-    if (flug) flug.leib(); else if (morph.geht) morph.zustand = zustand; if (['listening', 'confirm', 'error', 'stopped'].includes(zustand)) freut = 0;  // es geht schon weiter
-    if (freut && zustand === 'idle') { const frisch = performance.now() - freut < 60000; freut = 0; if (frisch) morph.geste('haken'); }
+  const applyStyle = () => {
+    if (skin.who === 'aurora') {
+      figureBody.look = skin.look;
+      if (flight && Object.hasOwn(AURORA_MOVES, skin.move)) flight.home.style = skin.move;
+    }
+    updateTint();
+  };
+  // {wer: 'morph' or 'aurora', bewegung: bogen, tropfen or strom, look: auto, perle or aurora}:
+  // counts at once, a new move from the next flight on.
+  handlers.skin = message => {
+    skin = { who: skin.who, move: message.bewegung || skin.move, look: message.look || skin.look };
+    wanted = Object.hasOwn(FIGURE_TAGS, message.wer) ? message.wer : 'morph';
+    if (!putOn(wanted)) retry();
+    applyStyle();
+  };
+  after('zustand', () => {
+    if (flight) flight.updateState();
+    else if (figureBody.works) figureBody.state = figureState;
+    // it goes on already
+    if (['listening', 'confirm', 'error', 'stopped'].includes(figureState)) gladSince = 0;
+    if (gladSince && figureState === 'idle') {
+      const isRecent = performance.now() - gladSince < 60000;
+      gladSince = 0;
+      if (isRecent) figureBody.gesture('haken');
+    }
   });
-  dann('karte', () => { if (flug) flug.leib(); else if (morph.geht) morph.zustand = zustand; }); dann('karte_weg', () => {}); dann('schirm', () => { if (morph.geht) morph.masse(); }); dann('tippe', () => flug ? flug.druck() : morph.druck()); dann('zug', () => { if (flug) flug.druck(); });
-  dann('persistent', d => { const r = (String(d.text || '').match(/\d+/) || [''])[0]; if (d.an && vorhin.persistent && r && r !== runde && runde) morph.geste('unendlich'); runde = r; einmal('persistent', !!d.an, 'unendlich'); });
-  dann('chat', d => einmal('chat', !!d.an, 'zwei')); dann('modus', d => { gib('helfer', klemme(+d.schwarm || 0, 0, 4)); einmal('ruht', !!d.ruht, 'mond'); einmal('ordner', !!d.ordner, 'mappe'); });
-  tu.denkt = d => gib('ueberlegend', !!d.an);
-  tu.aussehen = d => { aussehen = d; gib('schlaeft', !!d.schlaeft); faerbe(); };
-  tu.geschafft = () => { if (zustand === 'idle') morph.geste('haken'); else freut = performance.now() || 1; };  // meist sagt er erst noch das Ergebnis: dann danach
-  figur.append(stelle); if (morph.geht) { trage(morph); faerbe(); morph.vorbereiten(); } else wieder();
+  after('karte', () => {
+    if (flight) flight.updateState();
+    else if (figureBody.works) figureBody.state = figureState;
+  });
+  after('karte_weg', () => {});
+  after('schirm', () => {
+    if (figureBody.works) figureBody.resize();
+  });
+  after('tippe', () => (flight ? flight.press() : figureBody.press()));
+  after('zug', () => {
+    if (flight) flight.press();
+  });
+  after('persistent', message => {
+    const number = (String(message.text || '').match(/\d+/) || [''])[0];
+    if (message.an && lastFlags.persistent && number && number !== round && round)
+      figureBody.gesture('unendlich');
+    round = number;
+    gestureOnce('persistent', !!message.an, 'unendlich');
+  });
+  after('chat', message => gestureOnce('chat', !!message.an, 'zwei'));
+  after('modus', message => {
+    apply('helperCount', clamp(+message.schwarm || 0, 0, 4));
+    gestureOnce('ruht', !!message.ruht, 'mond');
+    gestureOnce('ordner', !!message.ordner, 'mappe');
+  });
+  handlers.denkt = message => apply('isPondering', !!message.an);
+  handlers.aussehen = message => {
+    look = message;
+    apply('isAsleep', !!message.schlaeft);
+    updateTint();
+  };
+  // Usually the result is spoken first: then after that.
+  handlers.geschafft = () => {
+    if (figureState === 'idle') figureBody.gesture('haken');
+    else gladSince = performance.now() || 1;
+  };
+  figure.append(slot);
+  if (figureBody.works) {
+    wear(figureBody);
+    updateTint();
+    figureBody.prepare();
+  } else retry();
 }
 
-// == Aussehen (0.9.0) ========================================================================================================
-// Alles, was nur mit dem Aussehen zu tun hat, steht hier und legt sich um die Funktionen der Bühne, statt sie zu ändern: buehne.js bleibt, wie es ist.
+// Appearance (0.9.0). Everything that only concerns the look is here and wraps the functions of the
+// stage instead of changing them.
 
-// -- Dunkel, hell oder klassisch (die Tafel wie bis v8, alles andere wie in Dunkel) ---------------------------------------------
-// Die Farben der 3D-Modelle: Auf hellem Grund braucht es sattere, sonst wirkt es wie ein Negativ. Die Modelle halten diese Listen fest, darum werden sie an Ort geändert
-const TOENE3 = {
-  dunkel: { mint: [.373, .851, .776], gelb: [.961, .722, .239], rot: [1, .45, .44], blau: [.45, .66, 1], weiss: [.8, .8, .8] },
-  hell: { mint: [.1, .62, .54], gelb: [.95, .62, .1], rot: [.86, .27, .27], blau: [.18, .45, .88], weiss: [.83, .83, .83] },
-  klassisch: { mint: [.247, .89, .8], gelb: [1, .7, .23], rot: [1, .36, .42], blau: [.49, .74, 1], weiss: [.87, .9, .93] },
+// Dark, light or classic (the board as up to v8, everything else as in dark). The colours of the 3D
+// models: on a light background they have to be richer, otherwise it looks like a negative. The
+// models hold on to these lists, which is why they are changed in place.
+const MODEL_COLORS = {
+  dunkel: {
+    mint: [0.373, 0.851, 0.776],
+    gelb: [0.961, 0.722, 0.239],
+    rot: [1, 0.45, 0.44],
+    blau: [0.45, 0.66, 1],
+    weiss: [0.8, 0.8, 0.8],
+  },
+  hell: {
+    mint: [0.1, 0.62, 0.54],
+    gelb: [0.95, 0.62, 0.1],
+    rot: [0.86, 0.27, 0.27],
+    blau: [0.18, 0.45, 0.88],
+    weiss: [0.83, 0.83, 0.83],
+  },
+  klassisch: {
+    mint: [0.247, 0.89, 0.8],
+    gelb: [1, 0.7, 0.23],
+    rot: [1, 0.36, 0.42],
+    blau: [0.49, 0.74, 1],
+    weiss: [0.87, 0.9, 0.93],
+  },
 };
-function setzeTon(ton) {
-  const t = Object.hasOwn(TOENE3, ton) ? ton : 'dunkel'; document.documentElement.dataset.tafel = t; for (const [name, w] of Object.entries(TOENE3[t])) FARBE3[name].splice(0, 3, ...w);
-  gib('dunkel', t !== 'hell'); faerbe();  // Aurora ist im Dunkeln kräftiger, auch ihre Knöpfe. Morph bleibt sich gleich
-  if (t === 'klassisch') document.fonts?.load('30px "Morph Hand"');
-  unterlage(); for (const e of tafel.children) if (e.modell) e.modell.neu();
+function setBoardTheme(name) {
+  const theme = Object.hasOwn(MODEL_COLORS, name) ? name : 'dunkel';
+  document.documentElement.dataset.tafel = theme;
+  for (const [name, color] of Object.entries(MODEL_COLORS[theme]))
+    PART_COLORS[name].splice(0, 3, ...color);
+  apply('isDark', theme !== 'hell');
+  updateTint(); // Aurora is stronger in the dark, her buttons too; Morph stays the same
+  if (theme === 'klassisch') document.fonts?.load('30px "Morph Hand"');
+  checkBackground();
+  for (const e of drawings.children) if (e.model) e.model.redraw();
 }
 
-// -- Schrift an der Figur: was er gerade macht (stand), der Anlauf, der verbundene Chat ---------------------------------------
-const schriften = [$('stand'), $('anlauf'), $('chatzeichen')]; let standVorn = 0, raster = null;
-function ruecke() {  // sie bleibt auf dem Bildschirm, auch wenn die Figur am Rand sitzt
-  for (const e of schriften) if (e.halb) { const r = Math.round(klemme(sanft.x, e.halb + 8, innerWidth - e.halb - 8) - sanft.x); if (r !== e.ruck) { e.ruck = r; e.style.setProperty('--ruck', r + 'px'); } }
+// The writing beside the figure: what it is doing (stand), the routine, the connected chat.
+const labels = [$('stand'), $('anlauf'), $('chatzeichen')];
+let statusFront = 0,
+  brightnessGrid = null;
+function keepLabelsOnScreen() {
+  // Stays on the screen even if the figure sits at the edge.
+  for (const label of labels)
+    if (label.half) {
+      const shift = Math.round(
+        clamp(figureAt.x, label.half + 8, innerWidth - label.half - 8) - figureAt.x,
+      );
+      if (shift !== label.shift) {
+        label.shift = shift;
+        label.style.setProperty('--ruck', shift + 'px');
+      }
+    }
 }
-function beschriftung(e, breite) { e.halb = breite / 2; ruecke(); unterlage(); }
-function zeigeStand(text) {  // höchstens 40 Zeichen, zwei Zeilen übereinander blenden sanft ineinander; leer heisst: weg
-  const box = $('stand'), ganz = String(text || '').trim(), t = ganz.length > 40 ? ganz.slice(0, 39).trimEnd() + '…' : ganz, alt = box.children[standVorn], neu = box.children[1 - standVorn];
-  if (alt.classList.contains('da') ? alt.textContent === t : !t) return;
-  alt.classList.remove('da'); figur.classList.toggle('steht', !!t); if (!t) return;
-  neu.textContent = t; neu.classList.add('da'); standVorn = 1 - standVorn; beschriftung(box, neu.offsetWidth);
+function measureLabel(label, width) {
+  label.half = width / 2;
+  keepLabelsOnScreen();
+  checkBackground();
 }
-// Wie hell ist es unter dieser Schrift? Das Hauptprogramm kann ein grobes Raster schicken (nur Zahlen von 0 bis 255, kein Bild). Ist es überall hell genug
-// oder überall dunkel genug, bleibt die Schrift blass, sonst wird sie kräftig. Einen Rand hat sie nie (Farben in buehne.css)
-function unterlage() {
-  const w = [];
-  if (raster) for (const e of schriften) {
-    if (!e.halb || !(e.classList.contains('da') || e.querySelector('.da'))) continue;
-    const r = e.getBoundingClientRect(), x = sanft.x + (e.ruck || 0), { b, h, werte } = raster, i = v => klemme(Math.floor(v / innerWidth * b), 0, b - 1), j = v => klemme(Math.floor(v / innerHeight * h), 0, h - 1);
-    for (let m = j(r.top); m <= j(r.bottom); m++) for (let n = i(x - e.halb); n <= i(x + e.halb); n++) w.push(werte[m * b + n]);
+function showStatus(text) {
+  // At most 40 characters; two lines on top of each other fade softly into one another; empty means
+  // away.
+  const box = $('stand'),
+    full = String(text || '').trim(),
+    shown = full.length > 40 ? full.slice(0, 39).trimEnd() + '…' : full,
+    before = box.children[statusFront],
+    next = box.children[1 - statusFront];
+  if (before.classList.contains('da') ? before.textContent === shown : !shown) return;
+  before.classList.remove('da');
+  figure.classList.toggle('steht', !!shown);
+  if (!shown) return;
+  next.textContent = shown;
+  next.classList.add('da');
+  statusFront = 1 - statusFront;
+  measureLabel(box, next.offsetWidth);
+}
+// How light is it below this writing? The main program can send a rough grid (only numbers from 0
+// to 255, no image). If it is light enough everywhere or dark enough everywhere, the writing stays
+// pale, otherwise it becomes strong. It never has an outline (colours in buehne.css).
+function checkBackground() {
+  const values = [];
+  if (brightnessGrid)
+    for (const label of labels) {
+      if (!label.half || !(label.classList.contains('da') || label.querySelector('.da'))) continue;
+      const box = label.getBoundingClientRect(),
+        x = figureAt.x + (label.shift || 0),
+        { columns, rows, cells } = brightnessGrid,
+        columnAt = pixel => clamp(Math.floor((pixel / innerWidth) * columns), 0, columns - 1),
+        rowAt = pixel => clamp(Math.floor((pixel / innerHeight) * rows), 0, rows - 1);
+      for (let row = rowAt(box.top); row <= rowAt(box.bottom); row++)
+        for (let column = columnAt(x - label.half); column <= columnAt(x + label.half); column++)
+          values.push(cells[row * columns + column]);
+    }
+  if (!values.length) {
+    figure.classList.remove('ruhiger-grund');
+    delete figure.dataset.grund;
+    return;
   }
-  if (!w.length) { figur.classList.remove('ruhiger-grund'); delete figur.dataset.grund; return; }
-  figur.dataset.grund = w.reduce((s, v) => s + v, 0) / w.length > 127 ? 'hell' : 'dunkel'; figur.classList.toggle('ruhiger-grund', Math.min(...w) >= 238 || Math.max(...w) <= 57);  // ab da hat die blasse Schrift mindestens 4,5 zu 1
+  figure.dataset.grund =
+    values.reduce((sum, value) => sum + value, 0) / values.length > 127 ? 'hell' : 'dunkel';
+  // from there on the pale writing has at least 4.5 to 1
+  figure.classList.toggle('ruhiger-grund', Math.min(...values) >= 238 || Math.max(...values) <= 57);
 }
-function setzeRaster(d) {
-  const b = d.breite | 0, h = d.hoehe | 0, ok = b > 0 && h > 0 && b * h <= 4096 && Array.isArray(d.werte) && d.werte.length === b * h && d.werte.every(v => Number.isFinite(v));
-  raster = ok ? { b, h, werte: d.werte } : null; unterlage();
+function setBrightnessGrid(message) {
+  const columns = message.breite | 0,
+    rows = message.hoehe | 0,
+    isValid =
+      columns > 0 &&
+      rows > 0 &&
+      columns * rows <= 4096 &&
+      Array.isArray(message.werte) &&
+      message.werte.length === columns * rows &&
+      message.werte.every(value => Number.isFinite(value));
+  brightnessGrid = isValid ? { columns, rows, cells: message.werte } : null;
+  checkBackground();
 }
-const setzeAlt = setze; setze = () => { setzeAlt(); ruecke(); if (!laeuft) unterlage(); };
+const previousPlace = applyPosition;
+applyPosition = () => {
+  previousPlace();
+  keepLabelsOnScreen();
+  if (!isAnimating) checkBackground();
+};
 
-// -- Kurze Antwort: Das Fenster wächst mit den Wörtern ------------------------------------------------------------------------
-let blaseNeu = false, blaseVorher = null;  // steht ein neuer Text da? Und wie gross war das Fenster davor?
-const worteAlt = worte; worte = text => {
-  blaseVorher = blase.classList.contains('da') && !blase.classList.contains('unterschrift') ? { b: blase.offsetWidth, h: blase.offsetHeight } : null; blaseNeu = true; lesenAus(); worteAlt(text);
-  const w = [...blase.children], takt = Math.min(48, 950 / Math.max(w.length, 1)); w.forEach((e, i) => { e.style.animationDelay = Math.round(80 + i * takt) + 'ms'; });
+// A short answer: the bubble grows with the words.
+let isNewBubble = false,
+  bubbleBefore = null; // is there a new text, and how large was the bubble before?
+const previousWords = setWords;
+setWords = text => {
+  bubbleBefore =
+    bubble.classList.contains('da') && !bubble.classList.contains('unterschrift')
+      ? { width: bubble.offsetWidth, height: bubble.offsetHeight }
+      : null;
+  isNewBubble = true;
+  stopReading();
+  previousWords(text);
+  const words = [...bubble.children],
+    interval = Math.min(48, 950 / Math.max(words.length, 1));
+  words.forEach((word, i) => {
+    word.style.animationDelay = Math.round(80 + i * interval) + 'ms';
+  });
 };
-function passe() {  // so breit wie die längste Zeile: Sonst bliebe neben ausgeglichenen Zeilen viel leere Fläche
-  blase.querySelector('.grund')?.remove(); blase.classList.remove('waechst', 'spricht'); blase.style.width = ''; const w = [...blase.children]; if (!w.length) return;
-  const st = getComputedStyle(blase), l = Math.min(...w.map(e => e.offsetLeft)), r = Math.max(...w.map(e => e.offsetLeft + e.offsetWidth)); blase.style.width = Math.ceil(r - l + parseFloat(st.paddingLeft) + parseFloat(st.paddingRight) + 1) + 'px';
+function fitBubble() {
+  // As wide as the longest line: otherwise there would be much empty space beside balanced lines.
+  bubble.querySelector('.grund')?.remove();
+  bubble.classList.remove('waechst', 'spricht');
+  bubble.style.width = '';
+  const words = [...bubble.children];
+  if (!words.length) return;
+  const style = getComputedStyle(bubble),
+    left = Math.min(...words.map(word => word.offsetLeft)),
+    right = Math.max(...words.map(word => word.offsetLeft + word.offsetWidth));
+  bubble.style.width =
+    Math.ceil(right - left + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 1) +
+    'px';
 }
-const legeAlt = legeDaneben; legeDaneben = (k, sofort) => {
-  if (k !== blase) return legeAlt(k, sofort); const war = k.classList.contains('unterschrift'); if (blaseNeu) passe(); legeAlt(k, sofort);
-  const ist = k.classList.contains('unterschrift'); if (war !== ist) { passe(); legeAlt(k, sofort); }  // als Bildunterschrift bricht der Satz anders um
-  if (blaseNeu) { blaseNeu = false; if (ist) mitlesen(); else wachse(); }
-};
-// Der Weg wird einmal gerechnet (eine gedämpfte Feder), danach läuft er ohne Skript. Der Text selbst steht von Anfang an an seinem Platz. Sitzt die Figur rechts
-// davon, wächst nur die Höhe: Sonst rutschten die Wörter beim Lesen weg
-function wachse() {
-  const w = [...blase.children], g = document.createElement('div'), links = blase.classList.contains('links'), vorher = blaseVorher; g.className = 'grund'; blase.append(g); blase.classList.add('waechst'); if (ruhig || !w.length) return;
-  const st = getComputedStyle(blase), rechts = parseFloat(st.paddingRight), unten = parseFloat(st.paddingBottom), B = blase.offsetWidth, H = blase.offsetHeight, wo = w.map(e => ({ t: parseFloat(e.style.animationDelay) || 0, r: e.offsetLeft + e.offsetWidth, o: e.offsetTop, u: e.offsetTop + e.offsetHeight }));
-  const ende = wo.at(-1).t + 420, bilder = []; let b = 0, h = 0, vb = 0, vh = 0, k = 0, weit = 0;
-  for (let t = 0; t <= ende; t += 16) {  // das Fenster ist dem Wort immer ein Stück voraus
-    while (k + 1 < wo.length && wo[k + 1].t <= t + 150) k++; if (wo[k].o > wo[0].o) weit = B; else weit = Math.max(weit, wo[k].r + rechts);
-    const zb = links || vorher ? B : Math.min(B, weit), zh = Math.min(H, wo[k].u + unten); if (!t) { b = vorher ? vorher.b : zb; h = vorher ? vorher.h : zh; }
-    for (let q = 0; q < 4; q++) { vb += ((zb - b) * 260 - vb * 32) * .004; b += vb * .004; vh += ((zh - h) * 260 - vh * 32) * .004; h += vh * .004; }
-    bilder.push({ width: b.toFixed(1) + 'px', height: h.toFixed(1) + 'px' });
+const previousPlaceBeside = placeBeside;
+placeBeside = (element, instantly) => {
+  if (element !== bubble) return previousPlaceBeside(element, instantly);
+  const wasCaption = element.classList.contains('unterschrift');
+  if (isNewBubble) fitBubble();
+  previousPlaceBeside(element, instantly);
+  const isCaption = element.classList.contains('unterschrift');
+  // As a caption the sentence breaks differently.
+  if (wasCaption !== isCaption) {
+    fitBubble();
+    previousPlaceBeside(element, instantly);
   }
-  bilder.push({ width: B + 'px', height: H + 'px' }); Object.assign(g.style, { [links ? 'left' : 'right']: 'auto', bottom: 'auto', width: B + 'px', height: H + 'px' }); g.animate(bilder, { duration: ende, easing: 'linear' });
+  if (isNewBubble) {
+    isNewBubble = false;
+    if (isCaption) readAlong();
+    else growBubble();
+  }
+};
+// The path is calculated once (a damped spring) and then runs without a script. The text itself is
+// in its place from the start. If the figure sits to the right of it only the height grows:
+// otherwise the words would slip away while reading.
+function growBubble() {
+  const words = [...bubble.children],
+    background = document.createElement('div'),
+    growsRight = bubble.classList.contains('links'),
+    before = bubbleBefore;
+  background.className = 'grund';
+  bubble.append(background);
+  bubble.classList.add('waechst');
+  if (reducedMotion || !words.length) return;
+  const style = getComputedStyle(bubble),
+    paddingRight = parseFloat(style.paddingRight),
+    paddingBottom = parseFloat(style.paddingBottom),
+    fullWidth = bubble.offsetWidth,
+    fullHeight = bubble.offsetHeight,
+    places = words.map(word => ({
+      time: parseFloat(word.style.animationDelay) || 0,
+      right: word.offsetLeft + word.offsetWidth,
+      top: word.offsetTop,
+      bottom: word.offsetTop + word.offsetHeight,
+    }));
+  const duration = places.at(-1).time + 420,
+    frames = [];
+  let width = 0,
+    height = 0,
+    widthSpeed = 0,
+    heightSpeed = 0,
+    index = 0,
+    reach = 0;
+  for (let time = 0; time <= duration; time += 16) {
+    // The bubble is always a little ahead of the word.
+    while (index + 1 < places.length && places[index + 1].time <= time + 150) index++;
+    if (places[index].top > places[0].top) reach = fullWidth;
+    else reach = Math.max(reach, places[index].right + paddingRight);
+    const targetWidth = growsRight || before ? fullWidth : Math.min(fullWidth, reach),
+      targetHeight = Math.min(fullHeight, places[index].bottom + paddingBottom);
+    if (!time) {
+      width = before ? before.width : targetWidth;
+      height = before ? before.height : targetHeight;
+    }
+    for (let step = 0; step < 4; step++) {
+      widthSpeed += ((targetWidth - width) * 260 - widthSpeed * 32) * 0.004;
+      width += widthSpeed * 0.004;
+      heightSpeed += ((targetHeight - height) * 260 - heightSpeed * 32) * 0.004;
+      height += heightSpeed * 0.004;
+    }
+    frames.push({ width: width.toFixed(1) + 'px', height: height.toFixed(1) + 'px' });
+  }
+  frames.push({ width: fullWidth + 'px', height: fullHeight + 'px' });
+  Object.assign(background.style, {
+    [growsRight ? 'left' : 'right']: 'auto',
+    bottom: 'auto',
+    width: fullWidth + 'px',
+    height: fullHeight + 'px',
+  });
+  background.animate(frames, { duration, easing: 'linear' }).onfinish = () =>
+    // after that it lies exactly below the sentence again, whatever its size
+    background.removeAttribute('style');
 }
 
-// -- Satz unter der Tafel zum Mitlesen ----------------------------------------------------------------------------------------
-// Das Hauptprogramm meldet nur, wann ein Satz zu hören ist. Wann welches Wort dran ist, kommt aus seiner Länge. Wie lange der letzte Satz wirklich dauerte,
-// verrät das nächste Zeichen (ein neuer Satz oder das Ende des Sprechens): Danach richtet sich das Tempo
-let jeZeichen = 62, lesen = { ab: 0, lang: 0 }, leseUhren = [];
-function lesenAus() {
-  leseUhren.forEach(clearTimeout); leseUhren = []; if (lesen.ab && lesen.lang > 15) jeZeichen = klemme(.5 * jeZeichen + .5 * (performance.now() - lesen.ab) / lesen.lang, 40, 100); lesen = { ab: 0, lang: 0 };
+// The sentence below the board for reading along. The main program only reports when a sentence can
+// be heard. When each word is due follows from its length. How long the last sentence really took
+// is revealed by the next sign (a new sentence or the end of speaking), and the next one is timed
+// by that.
+let msPerChar = 62,
+  reading = { ab: 0, lang: 0 },
+  readTimers = [];
+function stopReading() {
+  readTimers.forEach(clearTimeout);
+  readTimers = [];
+  if (reading.startedAt && reading.length > 15)
+    msPerChar = clamp(
+      0.5 * msPerChar + (0.5 * (performance.now() - reading.startedAt)) / reading.length,
+      40,
+      100,
+    );
+  reading = { startedAt: 0, length: 0 };
 }
-const allesHell = () => { for (const e of blase.querySelectorAll('span')) e.classList.add('gesagt'); };
-function mitlesen() {
-  if (ruhig) return; blase.classList.add('spricht');
-  if (zustand === 'speaking') leseLos(); else leseUhren.push(setTimeout(allesHell, 500));  // stumm, oder die Stimme ist aus: gleich ganz lesbar
+const highlightAll = () => {
+  for (const word of bubble.querySelectorAll('span')) word.classList.add('gesagt');
+};
+function readAlong() {
+  if (reducedMotion) return;
+  bubble.classList.add('spricht');
+  if (figureState === 'speaking') startReadAlong();
+  // silent, or the voice is off: fully readable at once
+  else readTimers.push(setTimeout(highlightAll, 500));
 }
-function leseLos() {
-  leseUhren.forEach(clearTimeout); lesen = { ab: performance.now(), lang: blase.textContent.length }; let t = 0;
-  leseUhren = [...blase.querySelectorAll('span')].map(e => { const an = t; t += e.textContent.length * jeZeichen; return setTimeout(() => e.classList.add('gesagt'), an); });
+function startReadAlong() {
+  readTimers.forEach(clearTimeout);
+  reading = { startedAt: performance.now(), length: bubble.textContent.length };
+  let time = 0;
+  readTimers = [...bubble.querySelectorAll('span')].map(word => {
+    const start = time;
+    time += word.textContent.length * msPerChar;
+    return setTimeout(() => word.classList.add('gesagt'), start);
+  });
 }
-const zustandAlt = setzeZustand; setzeZustand = z => {
-  const sprach = zustand === 'speaking'; zustandAlt(z);
-  if (sprach && z !== 'speaking') { lesenAus(); allesHell(); } else if (z === 'speaking' && !lesen.ab && blase.classList.contains('spricht')) leseLos();
+const previousSetState = setState;
+setState = state => {
+  const wasSpeaking = figureState === 'speaking';
+  previousSetState(state);
+  if (wasSpeaking && state !== 'speaking') {
+    stopReading();
+    highlightAll();
+  } else if (state === 'speaking' && !reading.startedAt && bubble.classList.contains('spricht'))
+    startReadAlong();
 };
 
-// -- Karte zur Freigabe -------------------------------------------------------------------------------------------------------
-// Der Hinweis als kleine Tabelle: Aus «Escape: verwerfen.» wird links «Verwerfen», rechts «Escape». Was anders gebaut ist, bleibt ein ganzer Satz
-function alsTabelle(box) {
-  const saetze = [[]], spalte = (klasse, ...teile) => { const s = document.createElement('span'); s.className = klasse; s.append(...teile); return s; }; let erst = ' erst';
-  for (const n of [...box.childNodes]) if (n.nodeType === 3) n.data.split(/(?<=\.)\s+/).forEach((t, i) => { if (i) saetze.push([]); if (t) saetze.at(-1).push(document.createTextNode(t)); }); else saetze.at(-1).push(n);
-  box.replaceChildren(...saetze.filter(s => s.length).map(s => {
-    const ende = s.at(-1), m = ende.nodeType === 3 && /^(.*): ([^:]+?)\.$/s.exec(ende.data); if (!m) return spalte('', spalte('ganz', ...s));
-    ende.data = m[1]; const z = spalte('', spalte('was', m[2]), spalte('wie' + erst, ...s)); erst = ''; return z;
-  }));
+// The approval card. The hint as a small table: "Escape: verwerfen." becomes "Verwerfen" on the
+// left and "Escape" on the right. What is built differently stays a whole sentence.
+function asKeyTable(box) {
+  const sentences = [[]],
+    column = (className, ...parts) => {
+      const span = document.createElement('span');
+      span.className = className;
+      span.append(...parts);
+      return span;
+    };
+  let first = ' erst';
+  for (const node of [...box.childNodes])
+    if (node.nodeType === 3)
+      node.data.split(/(?<=\.)\s+/).forEach((text, i) => {
+        if (i) sentences.push([]);
+        if (text) sentences.at(-1).push(document.createTextNode(text));
+      });
+    else sentences.at(-1).push(node);
+  box.replaceChildren(
+    ...sentences
+      .filter(parts => parts.length)
+      .map(parts => {
+        const last = parts.at(-1),
+          match = last.nodeType === 3 && /^(.*): ([^:]+?)\.$/s.exec(last.data);
+        if (!match) return column('', column('ganz', ...parts));
+        last.data = match[1];
+        const row = column('', column('was', match[2]), column('wie' + first, ...parts));
+        first = '';
+        return row;
+      }),
+  );
 }
-// Ein langer Entwurf macht die Karte breiter und bekommt Spalten: Die Tasten unten müssen immer zu sehen sein. Reicht auch das nicht, steht da, wie viele Zeichen fehlen
-const KARTE_HOECHSTENS = 20000;  // mehr Zeichen passen auch in drei Spalten nicht, und noch längere auszumessen hielte die Bühne an
-function passeKarte(inhalt, wort) {
-  const text = String(inhalt), viel = text.length > KARTE_HOECHSTENS, stufen = ['breit', 'zwei', 'drei'], passt = () => karte.offsetHeight <= innerHeight - 32;
-  karte.classList.remove(...stufen, 'gekappt'); $('ki').textContent = text.slice(0, KARTE_HOECHSTENS);
-  if (viel) karte.classList.add('drei'); else for (const s of stufen) { if (passt()) return; karte.classList.remove(...stufen); karte.classList.add(s); }
-  if (!viel && passt()) return; let a = 0, z = Math.min(text.length, KARTE_HOECHSTENS); karte.classList.add('gekappt'); $('kr').textContent = '…';
-  while (a < z) { const m = Math.ceil((a + z) / 2); $('ki').textContent = text.slice(0, m) + '…'; if (passt()) a = m; else z = m - 1; }
-  $('ki').textContent = text.slice(0, a) + '…'; const n = String(text.length - a).replace(/\B(?=(\d{3})+$)/g, '’'); $('kr').textContent = wort ? String(wort).replace('{n}', n) : `… +${n}`;
-}
-
-// -- Helfer: ein Rahmen um das Fenster, in dem jeder arbeitet, wie bei Morph selbst ------------------------------------------------
-// fenster: links, oben, rechts, unten in echten Pixeln, freiwillig. Ohne bleibt es bei der Karte oben
-let helferListe = [], helferUhr = 0; const helferRahmen = new Map();
-function zeigeHelfer() {
-  const da = new Set();
-  for (const c of helferListe) {
-    const [l, o] = seite(c.fenster[0], c.fenster[1]), [r, u] = seite(c.fenster[2], c.fenster[3]), L = Math.max(l, 0), O = Math.max(o, 0), R = Math.min(r, innerWidth), U = Math.min(u, innerHeight), name = String(c.name || ''); let wer = name; while (da.has(wer)) wer += ' ';  // zwei gleiche Namen: trotzdem zwei Rahmen
-    if (R - L < 80 || U - O < 48) continue;  // auf dem anderen Bildschirm
-    let e = helferRahmen.get(wer); da.add(wer);
-    if (!e) { e = document.createElement('div'); const s = document.createElement('span'); s.append(document.createElement('b'), ''); e.append(s); helferRahmen.set(wer, e); document.body.append(e); }
-    e.className = 'helferrahmen ' + (CHIP_ZUSTAENDE.includes(c.zustand) ? c.zustand : 'arbeitet'); Object.assign(e.style, { left: L + 'px', top: O + 'px', width: R - L + 'px', height: U - O + 'px' });
-    e.firstChild.firstChild.textContent = name; e.firstChild.lastChild.data = String(c.text || '');
+// A long draft makes the card wider and gets columns: the keys at the bottom always have to be
+// visible. If that is not enough, it says how many characters are missing.
+// more characters do not fit into three columns anyway, and measuring even longer ones would halt
+// the stage
+const MAX_CARD_TEXT = 20000;
+function fitCard(content, label) {
+  const text = String(content),
+    isTooLong = text.length > MAX_CARD_TEXT,
+    steps = ['breit', 'zwei', 'drei'],
+    fits = () => card.offsetHeight <= innerHeight - 32;
+  card.classList.remove(...steps, 'gekappt');
+  $('ki').textContent = text.slice(0, MAX_CARD_TEXT);
+  if (isTooLong) card.classList.add('drei');
+  else
+    for (const step of steps) {
+      if (fits()) return;
+      card.classList.remove(...steps);
+      card.classList.add(step);
+    }
+  if (!isTooLong && fits()) return;
+  let low = 0,
+    high = Math.min(text.length, MAX_CARD_TEXT);
+  card.classList.add('gekappt');
+  $('kr').textContent = '…';
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    $('ki').textContent = text.slice(0, middle) + '…';
+    if (fits()) low = middle;
+    else high = middle - 1;
   }
-  for (const [name, e] of helferRahmen) if (!da.has(name)) { e.remove(); helferRahmen.delete(name); }
+  $('ki').textContent = text.slice(0, low) + '…';
+  const missing = String(text.length - low).replace(/\B(?=(\d{3})+$)/g, '’');
+  $('kr').textContent = label ? String(label).replace('{n}', missing) : `… +${missing}`;
 }
-const hinderAlt = hindernisse; hindernisse = () => hinderAlt().concat([...helferRahmen.values()].map(e => e.firstChild.getBoundingClientRect()));
 
-// -- Nachrichten: die bekannten mit dem neuen Aussehen, dazu drei neue ---------------------------------------------------------
+// Helpers: a frame around the window in which each of them works, as with Morph itself. fenster:
+// left, top, right, bottom in screen pixels, optional. Without it there is only the card at the
+// top.
+let helpers = [],
+  helperTimer = 0;
+const helperFrames = new Map();
+function showHelperFrames() {
+  const shown = new Set();
+  for (const helper of helpers) {
+    const [left, top] = toPage(helper.fenster[0], helper.fenster[1]),
+      [right, bottom] = toPage(helper.fenster[2], helper.fenster[3]),
+      visibleLeft = Math.max(left, 0),
+      visibleTop = Math.max(top, 0),
+      visibleRight = Math.min(right, innerWidth),
+      visibleBottom = Math.min(bottom, innerHeight),
+      name = String(helper.name || '');
+    let key = name;
+    while (shown.has(key)) key += ' '; // two equal names: two frames all the same
+    if (visibleRight - visibleLeft < 80 || visibleBottom - visibleTop < 48) continue; // on the other screen
+    let frame = helperFrames.get(key);
+    shown.add(key);
+    if (!frame) {
+      frame = document.createElement('div');
+      const label = document.createElement('span');
+      label.append(document.createElement('b'), '');
+      frame.append(label);
+      helperFrames.set(key, frame);
+      document.body.append(frame);
+    }
+    frame.className =
+      'helferrahmen ' + (CHIP_STATES.includes(helper.zustand) ? helper.zustand : 'arbeitet');
+    Object.assign(frame.style, {
+      left: visibleLeft + 'px',
+      top: visibleTop + 'px',
+      width: visibleRight - visibleLeft + 'px',
+      height: visibleBottom - visibleTop + 'px',
+    });
+    frame.firstChild.firstChild.textContent = name;
+    frame.firstChild.lastChild.data = String(helper.text || '');
+  }
+  for (const [name, frame] of helperFrames)
+    if (!shown.has(name)) {
+      frame.remove();
+      helperFrames.delete(name);
+    }
+}
+const previousObstacles = obstacles;
+obstacles = () =>
+  previousObstacles().concat(
+    [...helperFrames.values()].map(frame => frame.firstChild.getBoundingClientRect()),
+  );
+
+// Measuring again. What the page has measured and kept only counts for this font on this screen. If
+// the embedded font only arrives after the first sentence, or the user makes it larger while
+// something is shown, it measures again: otherwise lines would break in the wrong place or run over
+// the edge.
+let lastCard = null,
+  lastScreen = '';
+function remeasure(instantly) {
+  // instantly (true): the stage has moved, so nothing glides over from the old place.
+  if (bubble.classList.contains('da')) {
+    const isReading = bubble.classList.contains('spricht');
+    fitBubble();
+    bubble.classList.toggle('spricht', isReading);
+    placeBeside(bubble, instantly === true);
+  }
+  if (lastCard && card.classList.contains('da')) {
+    fitCard(lastCard.inhalt ?? '', lastCard.rest);
+    placeBeside(card, instantly === true);
+  }
+  fitPrompt();
+  placeNotes();
+  for (const label of labels)
+    if (label.half) measureLabel(label, (label.querySelector('.da') || label).offsetWidth);
+}
+document.fonts?.addEventListener('loadingdone', remeasure);
+
+// Messages: the known ones with the new look, plus three new ones.
 {
-  const alt = { ...tu }; let letzte = null;
-  tu.karte = d => {
-    const offen = karte.classList.contains('da'), rand = $('kl'), kurz = typeof d.inhalt === 'string' ? d.inhalt.slice(0, KARTE_HOECHSTENS) : d.inhalt; letzte = d; alt.karte({ ...d, inhalt: kurz }); alsTabelle($('kh')); passeKarte(d.inhalt ?? '', d.rest); legeDaneben(karte, !offen); if (flug) flug.heim(true);  // Aurora bleibt daheim. Hat die Karte weder über noch neben ihr Platz, rückt sie zur Seite
-    rand.getAnimations().forEach(a => a.cancel()); karte.classList.toggle('zaehlt', !!d.sekunden);
-    if (d.sekunden && !ruhig) rand.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: 100 }], { duration: d.sekunden * 1000, fill: 'forwards' });  // der gelbe Rand läuft ab wie eine Uhr
+  const previous = { ...handlers };
+  handlers.karte = message => {
+    const wasOpen = card.classList.contains('da'),
+      border = $('kl'),
+      shortened =
+        typeof message.inhalt === 'string'
+          ? message.inhalt.slice(0, MAX_CARD_TEXT)
+          : message.inhalt;
+    lastCard = message;
+    previous.karte({ ...message, inhalt: shortened });
+    asKeyTable($('kh'));
+    fitCard(message.inhalt ?? '', message.rest);
+    placeBeside(card, !wasOpen);
+    // Aurora stays at home. If the card has room neither above nor beside her, she moves aside
+    if (flight) flight.goHome(true);
+    border.getAnimations().forEach(animation => animation.cancel());
+    card.classList.toggle('zaehlt', !!message.sekunden);
+    // the yellow border runs down like a clock
+    if (message.sekunden && !reducedMotion)
+      border.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: 100 }], {
+        duration: message.sekunden * 1000,
+        fill: 'forwards',
+      });
   };
-  tu.chips = d => {
-    alt.chips(d); clearTimeout(helferUhr); const l = Array.isArray(d.chips) ? d.chips.slice(0, 8).filter(Boolean) : [];
-    helferListe = l.filter(c => Array.isArray(c.fenster) && c.fenster.length === 4 && c.fenster.every(Number.isFinite)); zeigeHelfer();
-    if (l.length && l.every(c => ['fertig', 'fehler', 'gestoppt'].includes(c.zustand))) helferUhr = setTimeout(() => { helferListe = []; zeigeHelfer(); }, 12000);  // so lange steht auch die Karte oben noch
+  handlers.chips = message => {
+    previous.chips(message);
+    clearTimeout(helperTimer);
+    const list = Array.isArray(message.chips) ? message.chips.slice(0, 8).filter(Boolean) : [];
+    helpers = list.filter(
+      chip =>
+        Array.isArray(chip.fenster) &&
+        chip.fenster.length === 4 &&
+        chip.fenster.every(Number.isFinite),
+    );
+    showHelperFrames();
+    // the card at the top stays that long as well
+    if (list.length && list.every(chip => ['fertig', 'fehler', 'gestoppt'].includes(chip.zustand)))
+      helperTimer = setTimeout(() => {
+        helpers = [];
+        showHelperFrames();
+      }, 12000);
   };
-  tu.schirm = d => { if (d.links !== schirm.links || d.oben !== schirm.oben) raster = null; alt.schirm(d); zeigeHelfer();
-    if (letzte && karte.classList.contains('da')) { passeKarte(letzte.inhalt ?? '', letzte.rest); legeDaneben(karte, true); if (flug) flug.heim(true); }  // der neue Bildschirm kann kleiner sein: Die Tasten müssen zu sehen bleiben
+  handlers.schirm = message => {
+    if (message.links !== currentScreen.links || message.oben !== currentScreen.oben)
+      brightnessGrid = null;
+    previous.schirm(message);
+    showHelperFrames();
+    const screen = [message.links, message.oben, innerWidth, innerHeight].join();
+    if (screen !== lastScreen) {
+      lastScreen = screen;
+      remeasure(true);
+    }
+    // The new screen can be smaller: the keys have to stay visible.
+    if (lastCard && card.classList.contains('da')) {
+      fitCard(lastCard.inhalt ?? '', lastCard.rest);
+      placeBeside(card, true);
+      if (flight) flight.goHome(true);
+    }
   };
-  for (const [n, e] of [['persistent', $('anlauf')], ['chat', $('chatzeichen')]]) tu[n] = d => { alt[n](d); beschriftung(e, e.offsetWidth); };
-  Object.assign(tu, { stand: d => zeigeStand(d.text), helligkeit: setzeRaster, tafel: d => setzeTon(d.ton) });
+  for (const [kind, label] of [
+    ['persistent', $('anlauf')],
+    ['chat', $('chatzeichen')],
+  ])
+    handlers[kind] = d => {
+      previous[kind](d);
+      measureLabel(label, label.offsetWidth);
+    };
+  Object.assign(handlers, {
+    stand: message => showStatus(message.text),
+    helligkeit: setBrightnessGrid,
+    tafel: message => setBoardTheme(message.ton),
+  });
 }
-for (const w of [400, 500, 600]) document.fonts?.load(`${w} 16px "Morph Sans"`);  // gleich zu Beginn: Der erste Text wird sonst noch mit der Ersatzschrift ausgemessen
-setzeTon(document.documentElement.dataset.tafel);
+// right at the start: otherwise the first text would still be measured with the fallback font
+for (const weight of [400, 500, 600]) document.fonts?.load(`${weight} 16px "Morph Sans"`);
+setBoardTheme(document.documentElement.dataset.tafel);
 
-// == Ein Add-on wird für eine Weile zu ihm (dirigent/addons.py, DECKT) ==========================================================
-// "unten" (Fokus): Dort, wo er steht, liegt unter der Bühne eine Finsternis, und ihr Lichtring ist die Uhr. Solange er ruht, tritt er dahinter zurück; ruft man ihn, redet er oder fragt er etwas, kommt er
-// davor. "oben" (schwarzes Loch): Es liegt über ihm und deckt genau die ruhende Figur, also ruht er darunter. s: so lange dauert der Übergang, ab: so viel später beginnt er
-let deckt = '';
-function decke() {
-  figur.classList.toggle('finster', deckt === 'unten' && ['idle', 'stopped'].includes(zustand));
-  const soll = deckt === 'oben' && ['listening', 'thinking', 'speaking'].includes(zustand) ? 'idle' : zustand; if (blob.state !== soll) blob.state = soll; if (flug) flug.leib(); else if (morph.isConnected && morph.zustand !== soll) morph.zustand = soll;
+// An add-on takes the figure's place for a while (dirigent/addons.py, DECKT).
+// "unten" (focus): where the figure stands there is an eclipse below the stage, and its ring of
+// light is the clock. While the figure rests it steps back behind it; called, speaking or asking,
+// it comes in front.
+// "oben" (black hole): it lies above and covers exactly the resting figure, so the figure rests
+// below it. s: how long the transition takes, ab: how much later it begins.
+let coveredBy = '';
+function updateCovered() {
+  figure.classList.toggle(
+    'finster',
+    coveredBy === 'unten' && ['idle', 'stopped'].includes(figureState),
+  );
+  const wanted =
+    coveredBy === 'oben' && ['listening', 'thinking', 'speaking'].includes(figureState)
+      ? 'idle'
+      : figureState;
+  if (blob.state !== wanted) blob.state = wanted;
+  if (flight) flight.updateState();
+  else if (figureBody.isConnected && figureBody.state !== wanted) figureBody.state = wanted;
 }
-for (const n of ['zustand', 'karte']) { const vor = tu[n]; tu[n] = d => { vor(d); decke(); }; }
-tu.deckt = d => { deckt = d.wie || ''; figur.style.setProperty('--deckt', `${d.s ?? .3}s linear ${d.ab ?? 0}s`); decke(); };
+for (const name of ['zustand', 'karte']) {
+  const previous = handlers[name];
+  handlers[name] = d => {
+    previous(d);
+    updateCovered();
+  };
+}
+handlers.deckt = message => {
+  coveredBy = message.wie || '';
+  figure.style.setProperty('--deckt', `${message.s ?? 0.3}s linear ${message.ab ?? 0}s`);
+  updateCovered();
+};

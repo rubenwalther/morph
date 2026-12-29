@@ -17,7 +17,7 @@ from types import SimpleNamespace as N
 
 from dirigent import uia
 
-NUMMER = {name: nr for nr, name in uia.ARTEN.items()}
+NUMMER = {name: nr for nr, name in uia.CONTROL_TYPES.items()}
 
 
 class ComFehler(Exception):
@@ -29,12 +29,12 @@ class Ding:
     kein_wert = False  # ein Feld, dessen Inhalt Windows nicht nennt
 
     def __init__(self, typ, name="", kasten=(0, 0, 0, 0), *kinder, hilfe="", beschreibung="", kennung="", klasse="", schalter=None, ausloesbar=None, an=True, sichtbar=True, kuerzel="", weg=False, wert="", gewaehlt=None, klappt=None, cursor=False):
-        self.typ, self.Name, self.kasten, self.kinder, self.eltern, self.weg, self.wert = typ, name, tuple(kasten), list(kinder), None, weg, wert
+        self.role, self.Name, self.kasten, self.kinder, self.eltern, self.weg, self.value = typ, name, tuple(kasten), list(kinder), None, weg, wert
         for k in self.kinder:
             k.eltern = self
-        self.gewaehlt, self.klappt, self.cursor = gewaehlt, klappt, cursor  # klappt: 0 zu, 1 auf, 3 da ist nichts zum Aufklappen; None: Das kennt dieses Element nicht. Trotzdem meldet Windows dann einen Wert
-        self.programm, self.schalter, self.an, self.sichtbar = None, schalter, an, sichtbar
-        self.hilfe, self.beschreibung, self.kennung, self.klasse, self.kuerzel = hilfe, beschreibung, kennung, klasse, kuerzel
+        self.selected, self.klappt, self.cursor = gewaehlt, klappt, cursor  # klappt: 0 zu, 1 auf, 3 da ist nichts zum Aufklappen; None: Das kennt dieses Element nicht. Trotzdem meldet Windows dann einen Wert
+        self.program, self.toggle, self.on_value, self.visible = None, schalter, an, sichtbar
+        self.help_text, self.beschreibung, self.kennung, self.klasse, self.shortcut = hilfe, beschreibung, kennung, klasse, kuerzel
         self.ausloesbar = typ in ("button", "splitbutton", "hyperlink", "menuitem") if ausloesbar is None else ausloesbar
 
     def alle(self):
@@ -46,9 +46,9 @@ class Ding:
         if self.weg:
             raise ComFehler("Element ist weg")
         l, o, r, u = self.kasten
-        return {30003: NUMMER.get(self.typ, 0), 30005: self.Name, 30001: N(left=l, top=o, right=r, bottom=u), 30010: self.an, 30022: not self.sichtbar, 30011: self.kennung, 30012: self.klasse, 30013: self.hilfe,
-                30006: self.kuerzel, 30007: "", 30024: self.programm.framework if self.programm else "", 30031: self.ausloesbar, 30041: self.schalter is not None, 30086: int(bool(self.schalter)),
-                30036: self.gewaehlt is not None, 30079: bool(self.gewaehlt), 30045: self.wert, 30043: self.typ in ("edit", "combobox") and not self.kein_wert, 30019: False, 30159: self.beschreibung, 30094: "",
+        return {30003: NUMMER.get(self.role, 0), 30005: self.Name, 30001: N(left=l, top=o, right=r, bottom=u), 30010: self.on_value, 30022: not self.visible, 30011: self.kennung, 30012: self.klasse, 30013: self.help_text,
+                30006: self.shortcut, 30007: "", 30024: self.program.framework if self.program else "", 30031: self.ausloesbar, 30041: self.toggle is not None, 30086: int(bool(self.toggle)),
+                30036: self.selected is not None, 30079: bool(self.selected), 30045: self.value, 30043: self.role in ("edit", "combobox") and not self.kein_wert, 30019: False, 30159: self.beschreibung, 30094: "",
                 30028: self.klappt is not None, 30070: self.klappt or 0, 30008: self.cursor}[nr]
 
     # -- IUIAutomationElement
@@ -56,9 +56,9 @@ class Ding:
     def FindAll(self, umfang, bedingung): return Funde([d for d in self.alle() if bedingung(d)])
     def FindFirst(self, umfang, bedingung): return next((d for d in self.alle() if bedingung(d)), None)
     def FindAllBuildCache(self, umfang, bedingung, vorrat):
-        self.programm.windows.gezaehlt["FindAllBuildCache"] = self.programm.windows.gezaehlt.get("FindAllBuildCache", 0) + 1
-        if self.programm.haengt:
-            self.programm.haengt.wait()
+        self.program.windows.gezaehlt["FindAllBuildCache"] = self.program.windows.gezaehlt.get("FindAllBuildCache", 0) + 1
+        if self.program.haengt:
+            self.program.haengt.wait()
         return Funde([Vorrat(d, vorrat) for d in self.alle() if bedingung(d)])
     def GetRuntimeId(self): return (42, id(self) % 10**6)
     CurrentName = property(lambda s: s.eigenschaft(30005))
@@ -69,16 +69,16 @@ class Ding:
     CurrentIsPassword = False
     # -- uiautomation.Control
     Element = property(lambda s: s)
-    ControlTypeName = property(lambda s: {"splitbutton": "SplitButton", "listitem": "ListItem", "treeitem": "TreeItem", "tabitem": "TabItem"}.get(s.typ, s.typ.capitalize()) + "Control")
+    ControlTypeName = property(lambda s: {"splitbutton": "SplitButton", "listitem": "ListItem", "treeitem": "TreeItem", "tabitem": "TabItem"}.get(s.role, s.role.capitalize()) + "Control")
     BoundingRectangle, IsOffscreen, IsEnabled = CurrentBoundingRectangle, CurrentIsOffscreen, CurrentIsEnabled
-    AutomationId, FrameworkId, ProcessId = property(lambda s: s.kennung), property(lambda s: s.programm.framework), property(lambda s: s.programm.pid)
+    AutomationId, FrameworkId, ProcessId = property(lambda s: s.kennung), property(lambda s: s.program.framework), property(lambda s: s.program.pid)
     ClassName = property(lambda s: s.klasse)
     def GetParentControl(self): return self.eltern
     def GetFirstChildControl(self): return self.kinder[0] if self.kinder else None
     def GetNextSiblingControl(self):
         g = self.eltern.kinder if self.eltern else [self]
         return next(iter(g[g.index(self) + 1:]), None)
-    def GetValuePattern(self): return N(Value=self.wert)
+    def GetValuePattern(self): return N(Value=self.value)
     def GetPattern(self, nr): return None
 
 
@@ -104,15 +104,15 @@ class Dienst:
     """IUIAutomation. Jeder Faden muss COM zuerst selbst gestartet haben (uia._auto), sonst geht nichts."""
     def __init__(self, windows): self.windows = windows
 
-    def _faden(self):
+    def _thread(self):
         if threading.get_ident() not in self.windows.faeden:
             raise ComFehler("CoInitialize wurde nicht aufgerufen")
 
     def CreatePropertyCondition(self, nr, wert):
-        self._faden()
+        self._thread()
         return lambda d: not d.weg and d.eigenschaft(nr) == wert
     def CreatePropertyConditionEx(self, nr, wert, wie):
-        self._faden()
+        self._thread()
         return lambda d: not d.weg and (wert.lower() in d.eigenschaft(nr).lower() if wie & 2 else wert.lower() == d.eigenschaft(nr).lower())
     def CreateOrCondition(self, a, b): return lambda d: a(d) or b(d)
     def CreateAndCondition(self, a, b): return lambda d: a(d) and b(d)
@@ -122,7 +122,7 @@ class Dienst:
         aus = N(nummern=[])
 
         def dazu(nr):
-            if nr == 30159 and self.windows.alt:
+            if nr == 30159 and self.windows.old:
                 raise ComFehler("Diese Eigenschaft gibt es hier nicht")
             aus.nummern.append(nr)
         aus.AddProperty = dazu
@@ -131,15 +131,15 @@ class Dienst:
 
 class Programm:
     def __init__(self, hwnd, prozess, titel, *kinder, kasten=(0, 0, 2000, 1400), framework="", klasse="", schlaeft=0.0, innen=None, desktop=False, nebenher=0.0):
-        self.hwnd, self.prozess, self.titel, self.framework, self.klasse, self.schlaeft, self.innen, self.desktop, self.pid = hwnd, prozess, titel, framework, klasse, schlaeft, innen, desktop, hwnd * 10
-        self.nebenher, self.zuletzt = nebenher, None  # so lange braucht die Seite, bis sie sagt, was an einer Stelle liegt; das Element, das sie zuletzt nannte, und ab wann es gilt
+        self.hwnd, self.process, self.title, self.framework, self.klasse, self.schlaeft, self.innen, self.desktop, self.pid = hwnd, prozess, titel, framework, klasse, schlaeft, innen, desktop, hwnd * 10
+        self.nebenher, self.last = nebenher, None  # so lange braucht die Seite, bis sie sagt, was an einer Stelle liegt; das Element, das sie zuletzt nannte, und ab wann es gilt
         self.ganz = Ding("window", titel, kasten, *kinder)
         self.huelle = Ding("window", titel, kasten, Ding("group", "", kasten))
         self.gefragt_seit, self.haengt, self.windows, self.fenster = None, None, None, kasten
         for d in (self.ganz, *self.ganz.alle(), self.huelle, *self.huelle.alle()):
-            d.programm = self
+            d.program = self
 
-    def wurzel(self):
+    def root(self):
         """Ein Programm aus Webteilen baut seinen Baum erst, wenn jemand fragt, und braucht dafür einen Moment."""
         if self.gefragt_seit is None:
             self.gefragt_seit = time.perf_counter()
@@ -151,53 +151,53 @@ class Programm:
 class Windows:
     """Alles, was uia.py von Windows braucht, mit einem Programm vorn."""
     def __init__(self, monkeypatch, vorn: Programm, alt=False):
-        self.vorn, self.alt, self.faeden, self.gezaehlt, self.menues = vorn, alt, set(), {}, []
+        self.vorn, self.old, self.faeden, self.gezaehlt, self.menues = vorn, alt, set(), {}, []
         self.programme = [p for p in (vorn, vorn.innen) if p]
         for p in self.programme:
             p.windows = self
-        self.schreibtisch = Ding("pane", "Desktop 1", (0, 0, 3440, 1440), klasse="#32769")
-        self.schreibtisch.programm = N(framework="", pid=1)
-        self.auto = N(ControlFromHandle=lambda h: self._bei(h).wurzel(), ControlFromPoint=self._punkt, WalkControl=self._walk, GetFocusedControl=lambda: None, Control=N(CreateControlFromElement=lambda e: getattr(e, "ding", e)))
+        self.desktop = Ding("pane", "Desktop 1", (0, 0, 3440, 1440), klasse="#32769")
+        self.desktop.program = N(framework="", pid=1)
+        self.auto = N(ControlFromHandle=lambda h: self._bei(h).root(), ControlFromPoint=self._point, WalkControl=self._walk, GetFocusedControl=lambda: None, Control=N(CreateControlFromElement=lambda e: getattr(e, "ding", e)))
         dienst = Dienst(self)
 
         def auto():
             self.faeden.add(threading.get_ident())
             return self.auto
         monkeypatch.setattr(uia, "_auto", auto)
-        monkeypatch.setattr(uia, "_dienst", lambda: dienst)
-        monkeypatch.setattr(uia, "_pid", lambda h: self._bei(h).pid)
-        monkeypatch.setattr(uia, "_klasse_von", lambda h: self._bei(h).klasse)
-        monkeypatch.setattr(uia, "_webfenster", lambda h: [self._bei(h).innen.hwnd] if self._bei(h).innen else [])
-        monkeypatch.setattr(uia, "_menues", lambda h: list(self.menues))
-        monkeypatch.setattr(uia, "_wach", {})
-        monkeypatch.setattr(uia, "_leer_hier", [])
-        monkeypatch.setattr(uia, "_laeuft", {})
-        monkeypatch.setattr(uia, "_duenn", set())
-        for name, tut in {"user32": N(GetForegroundWindow=lambda: self.vorn.hwnd, WindowFromPoint=lambda p: self.vorn.hwnd), "POINT": lambda x, y: N(x=x, y=y), "wurzel": lambda h: h,
-                          "titel_von": lambda h: self._bei(h).titel, "prozess_von": lambda h: self._bei(h).prozess, "prozess_von_pid": lambda pid: next(p.prozess for p in self.programme if p.pid == pid)}.items():
+        monkeypatch.setattr(uia, "_service", lambda: dienst)
+        monkeypatch.setattr(uia, "pid_of", lambda h: self._bei(h).pid)
+        monkeypatch.setattr(uia, "_class_of", lambda h: self._bei(h).klasse)
+        monkeypatch.setattr(uia, "_web_windows", lambda h: [self._bei(h).innen.hwnd] if self._bei(h).innen else [])
+        monkeypatch.setattr(uia, "_menus", lambda h: list(self.menues))
+        monkeypatch.setattr(uia, "_awake", {})
+        monkeypatch.setattr(uia, "_empty_here", [])
+        monkeypatch.setattr(uia, "_running", {})
+        monkeypatch.setattr(uia, "_thin", set())
+        for name, tut in {"user32": N(GetForegroundWindow=lambda: self.vorn.hwnd, WindowFromPoint=lambda p: self.vorn.hwnd), "POINT": lambda x, y: N(x=x, y=y), "root": lambda h: h,
+                          "title_of": lambda h: self._bei(h).title, "process_of": lambda h: self._bei(h).process, "process_of_pid": lambda pid: next(p.process for p in self.programme if p.pid == pid)}.items():
             monkeypatch.setattr(uia.w, name, tut, raising=False)
 
     def _bei(self, hwnd): return next(p for p in self.programme if p.hwnd == hwnd)
 
-    def _punkt(self, x, y):
+    def _point(self, x, y):
         self.gezaehlt["Punkt"] = self.gezaehlt.get("Punkt", 0) + 1
         if self.vorn.desktop:
-            return self.schreibtisch
-        genau, p = self.innerstes(self.vorn.wurzel(), x, y), self.vorn
+            return self.desktop
+        genau, p = self.innerstes(self.vorn.root(), x, y), self.vorn
         if not p.nebenher or genau.eltern is None:
             return genau
-        if p.zuletzt is not None and p.zuletzt[0] is genau and time.perf_counter() >= p.zuletzt[1]:
+        if p.last is not None and p.last[0] is genau and time.perf_counter() >= p.last[1]:
             return genau
-        if p.zuletzt is None or p.zuletzt[0] is not genau:
-            p.zuletzt = (genau, time.perf_counter() + p.nebenher)
+        if p.last is None or p.last[0] is not genau:
+            p.last = (genau, time.perf_counter() + p.nebenher)
         ungefaehr = Ding("group", "", p.fenster)
-        ungefaehr.programm, ungefaehr.eltern = p, p.ganz
+        ungefaehr.program, ungefaehr.eltern = p, p.ganz
         return ungefaehr
 
     def innerstes(self, d, x, y):
         for k in reversed(d.kinder):  # was später kommt, liegt oben
             l, o, r, u = k.kasten
-            if k.sichtbar and l <= x < r and o <= y < u:
+            if k.visible and l <= x < r and o <= y < u:
                 return self.innerstes(k, x, y)
         return d
 

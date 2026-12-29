@@ -1,401 +1,1832 @@
-// Morph als Flüssigkeit: derselbe Tropfen mit denselben Zuständen wie in dirigent-blob.js, aber sein Körper ist flüssig.
-// Er bleibt fast immer Tropfen. Er zeigt Veränderungen durch Bewegung: Er zieht sich zur Linie und fliegt eine Bahn (geste), dreht sich beim langen Denken, und im schnellen Flug wird er zum Strich.
-//   zustand  idle | listening | thinking | speaking | confirm | stopped | error     level  0..1 Lautstärke     stufe  0..5, wie gründlich er denkt
-//   geste(name)  zur Linie werden und eine Bahn fliegen (BAHN)     dreheDich()  ein Purzelbaum     farbe  Name aus FARBEN     fliesst  Farben ziehen langsam durch ihn (persistent)
-//   licht  ein Zeichen aus Licht im Glas: frage | mond | nichts     Ereignis «weg», wenn die Grafikkarte ausfällt     frei()  gibt seine Fläche zurück, danach ist er nur noch Hülle
-//   flow(vx, vy)  Flug in Pixeln je Sekunde     zeige(x, y)  eine Spitze dorthin (Pixel ab der Mitte)            helfer  0..4 kleine Tropfen, die sich abschnüren
-//   begleiter  geht vor jedem Bild einen Schritt mit (Versteck, ganz unten: wie er in der Bildschirmkante aufgeht)     stecke(an)  solange er dort steckt, ist er ruhig, und jeder neue Zustand wartet
-// So geht es: Jeder Umriss ist ein Bild aus Abstand und Wölbung. Zwischen zwei Bildern wird überblendet, das fliesst von selbst. Dazu schwingt der Körper wie
-// ein echter Tropfen (vier Eigenschwingungen), staucht und streckt sich. Gezeichnet auf der Grafikkarte (WebGL 2). Steht alles still, rechnet nichts.
-const RASTER = 200, FELD = 144, KANTE = -8, BREIT = 256, HOCH = 214, TAU = Math.PI * 2, BODEN = 93;
-const FARBEN = {  // Licht, helles Licht: eine Farbe, eine Aussage, wie bisher
-  mint: [[.247, .89, .8], [.81, 1, .97]], gelb: [[1, .72, .25], [1, .93, .75]], rot: [[1, .33, .35], [1, .82, .8]], grau: [[.36, .42, .5], [.82, .87, .93]],
-  violett: [[.62, .47, 1], [.93, .89, 1]], gold: [[.98, .74, .24], [1, .93, .72]], mond: [[.5, .62, .88], [.87, .91, 1]],
-  tief: [[.1, .6, .96], [.7, .92, 1]],  // er denkt gründlicher als sonst: dasselbe Licht, nur tiefer
+// Morph as a liquid: the same drop with the same states as in dirigent-blob.js, but with a liquid
+// body.
+// It nearly always stays a drop. Changes show as movement: it draws itself out into a line and
+// flies a path (gesture), turns during long thinking, and becomes a streak in fast flight.
+// state idle | listening | thinking | speaking | confirm | stopped | error; level 0..1 loudness;
+// effort 0..5, how thoroughly it thinks.
+// gesture(name): become a line and fly a path (GESTURES). spinOnce(): a somersault. tint: a name
+// from TINTS. isFlowing: colours move slowly through it (persistent).
+// sign: a sign of light in the glass, frage | mond | nothing. The event "weg" when the graphics
+// card fails. dispose() gives its surface back, after which it is only a shell.
+// flow(vx, vy): flight in pixels per second. pointTo(x, y): a tip in that direction.
+const GRID = 200,
+  FIELD = 144,
+  ORIGIN = -8,
+  CANVAS_WIDTH = 256,
+  CANVAS_HEIGHT = 214,
+  TAU = Math.PI * 2,
+  GROUND = 93;
+const TINTS = {
+  // Light and highlight: one colour, one meaning, as before.
+  mint: [
+    [0.247, 0.89, 0.8],
+    [0.81, 1, 0.97],
+  ],
+  gelb: [
+    [1, 0.72, 0.25],
+    [1, 0.93, 0.75],
+  ],
+  rot: [
+    [1, 0.33, 0.35],
+    [1, 0.82, 0.8],
+  ],
+  grau: [
+    [0.36, 0.42, 0.5],
+    [0.82, 0.87, 0.93],
+  ],
+  violett: [
+    [0.62, 0.47, 1],
+    [0.93, 0.89, 1],
+  ],
+  gold: [
+    [0.98, 0.74, 0.24],
+    [1, 0.93, 0.72],
+  ],
+  mond: [
+    [0.5, 0.62, 0.88],
+    [0.87, 0.91, 1],
+  ],
+  tief: [
+    [0.1, 0.6, 0.96],
+    [0.7, 0.92, 1],
+  ], // it thinks more thoroughly than usual: the same light, only deeper
 };
-const sanft1 = (a, b, x) => { const u = Math.min(Math.max((x - a) / (b - a), 0), 1); return u * u * (3 - 2 * u); }, misch = (a, b, u) => a + (b - a) * u;
-// Bahnen für die kurzen Gesten: Er zieht sich zur Linie und fliegt sie entlang. halt: dort bleibt die Linie kurz liegen (Anfang und Ende als Punktnummer)
-const acht = Array.from({ length: 97 }, (_, i) => { const w = i / 96 * 2 * TAU; return [64 + 60 * Math.sin(w), 62 - 29 * Math.sin(2 * w)]; });
-const bogen = Array.from({ length: 21 }, (_, i) => { const w = (-62 - i * 11.8) * Math.PI / 180; return [70 + 35 * Math.cos(w), 63 + 35 * Math.sin(w)]; });
-const BAHN = {
-  unendlich: { punkte: acht, lang: 215, s: 3, dick: u => .7 + 6.3 * u ** .7 },
-  haken: { punkte: [[64, 62], [50, 38, 16], [26, 42, 14], [31, 66, 6], [54, 90, 3], [101, 36, 6], [104, 20, 9], [84, 18, 14], [64, 62]], halt: [3, 5], s: 1.45, dick: u => 5.4 + 1.8 * Math.sin(Math.PI * u) },
-  mappe: { punkte: [[64, 64], [46, 95, 3], [23, 95, 5], [23, 36, 5], [47, 36, 5], [56, 46, 5], [105, 46, 5], [105, 95, 5], [46, 95, 3], [64, 64]], halt: [1, 8], s: 1.8, dick: () => 4.4 },
-  mond: { punkte: [[64, 62], [76, 40], ...bogen, [80, 80], [64, 62]], halt: [2, 22], s: 1.6, dick: u => 1.2 + 8.6 * Math.sin(Math.PI * u) ** .8 },
-  zwei: { s: 1.9 },  // er teilt sich, die zwei Tropfen drehen sich umeinander und finden sich wieder
+const smoothstep = (from, to, x) => {
+    const t = Math.min(Math.max((x - from) / (to - from), 0), 1);
+    return t * t * (3 - 2 * t);
+  },
+  mix = (from, to, t) => from + (to - from) * t;
+// Paths for the short gestures: it draws itself out into a line and flies along it. holds: where
+// the line rests for a moment (start and end as an index of the points).
+const lyingEight = Array.from({ length: 97 }, (_, i) => {
+  const angle = (i / 96) * 2 * TAU;
+  return [64 + 60 * Math.sin(angle), 62 - 29 * Math.sin(2 * angle)];
+});
+const crescentArc = Array.from({ length: 21 }, (_, i) => {
+  const angle = ((-62 - i * 11.8) * Math.PI) / 180;
+  return [70 + 35 * Math.cos(angle), 63 + 35 * Math.sin(angle)];
+});
+const GESTURES = {
+  unendlich: { points: lyingEight, length: 215, seconds: 3, thickness: t => 0.7 + 6.3 * t ** 0.7 },
+  haken: {
+    points: [
+      [64, 62],
+      [50, 38, 16],
+      [26, 42, 14],
+      [31, 66, 6],
+      [54, 90, 3],
+      [101, 36, 6],
+      [104, 20, 9],
+      [84, 18, 14],
+      [64, 62],
+    ],
+    holds: [3, 5],
+    seconds: 1.45,
+    thickness: t => 5.4 + 1.8 * Math.sin(Math.PI * t),
+  },
+  mappe: {
+    points: [
+      [64, 64],
+      [46, 95, 3],
+      [23, 95, 5],
+      [23, 36, 5],
+      [47, 36, 5],
+      [56, 46, 5],
+      [105, 46, 5],
+      [105, 95, 5],
+      [46, 95, 3],
+      [64, 64],
+    ],
+    holds: [1, 8],
+    seconds: 1.8,
+    thickness: () => 4.4,
+  },
+  mond: {
+    points: [[64, 62], [76, 40], ...crescentArc, [80, 80], [64, 62]],
+    holds: [2, 22],
+    seconds: 1.6,
+    thickness: t => 1.2 + 8.6 * Math.sin(Math.PI * t) ** 0.8,
+  },
+  zwei: { seconds: 1.9 }, // it splits, the two drops circle one another and find each other again
 };
-for (const b of Object.values(BAHN)) if (b.punkte) {  // Ecken abrunden (dritte Zahl: wie weit), danach in gleich langen Schritten
-  const P = b.punkte, dicht = [], nr = []; P.forEach((p, i) => {
-    const vor = P[i - 1], nach = P[i + 1]; if (!vor || !nach || !p[2]) { nr.push(dicht.length); dicht.push(p); return; }
-    const zu = q => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]), r = Math.min(p[2], l / 2) / l; return [p[0] + (q[0] - p[0]) * r, p[1] + (q[1] - p[1]) * r]; }, a = zu(vor), c = zu(nach);
-    for (let k = 0; k <= 8; k++) { const u = k / 8; if (k === 4) nr.push(dicht.length); dicht.push([0, 1].map(q => (1 - u) ** 2 * a[q] + 2 * u * (1 - u) * p[q] + u * u * c[q])); }
-  });
-  const s = [0]; for (let i = 1; i < dicht.length; i++) s.push(s[i - 1] + Math.hypot(dicht[i][0] - dicht[i - 1][0], dicht[i][1] - dicht[i - 1][1]));
-  b.ganz = s[s.length - 1]; b.bei = x => { x = Math.min(Math.max(x, 0), b.ganz); let l = 0, r = s.length - 1; while (r - l > 1) { const m = (l + r) >> 1; if (s[m] <= x) l = m; else r = m; } const u = (x - s[l]) / (s[r] - s[l] || 1); return [dicht[l][0] + (dicht[r][0] - dicht[l][0]) * u, dicht[l][1] + (dicht[r][1] - dicht[l][1]) * u]; };
-  if (b.halt) b.halt = b.halt.map(n => { const i = Math.floor(n); return misch(s[nr[i]], s[nr[Math.min(i + 1, nr.length - 1)]], n - i); });
-}
-const GLIEDER = 36;  // so viele Stützen hat die Linie
-// Die Lichtzeichen im Glas, wie im gezeichneten Tropfen
-const ZEICHEN = { frage: 'M57.6 62.2C57.6 57.9 60.4 55.6 64.1 55.6C67.9 55.6 70.6 58 70.6 61.3C70.6 66 64.2 66.2 64.2 71.4M64.2 77.2V77.3', mond: 'M68.4 50.2A10.4 10.4 0 1 0 76.2 62.6A8.6 8.6 0 0 1 68.4 50.2Z' };
-const UMRISS = (customElements.get('dirigent-blob') || {}).umriss || {};  // die bekannten Formen je Zustand
+for (const gesture of Object.values(GESTURES))
+  if (gesture.points) {
+    // Round the corners (third number: how far), then in steps of equal length.
+    const points = gesture.points,
+      dense = [],
+      indexOf = [];
+    points.forEach((point, i) => {
+      const before = points[i - 1],
+        after = points[i + 1];
+      if (!before || !after || !point[2]) {
+        indexOf.push(dense.length);
+        dense.push(point);
+        return;
+      }
+      const towards = other => {
+          const distance = Math.hypot(other[0] - point[0], other[1] - point[1]),
+            share = Math.min(point[2], distance / 2) / distance;
+          return [
+            point[0] + (other[0] - point[0]) * share,
+            point[1] + (other[1] - point[1]) * share,
+          ];
+        },
+        start = towards(before),
+        end = towards(after);
+      for (let step = 0; step <= 8; step++) {
+        const t = step / 8;
+        if (step === 4) indexOf.push(dense.length);
+        dense.push(
+          [0, 1].map(
+            axis => (1 - t) ** 2 * start[axis] + 2 * t * (1 - t) * point[axis] + t * t * end[axis],
+          ),
+        );
+      }
+    });
+    const lengths = [0];
+    for (let i = 1; i < dense.length; i++)
+      lengths.push(
+        lengths[i - 1] + Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]),
+      );
+    gesture.total = lengths[lengths.length - 1];
+    gesture.at = x => {
+      x = Math.min(Math.max(x, 0), gesture.total);
+      let low = 0,
+        high = lengths.length - 1;
+      while (high - low > 1) {
+        const middle = (low + high) >> 1;
+        if (lengths[middle] <= x) low = middle;
+        else high = middle;
+      }
+      const t = (x - lengths[low]) / (lengths[high] - lengths[low] || 1);
+      return [
+        dense[low][0] + (dense[high][0] - dense[low][0]) * t,
+        dense[low][1] + (dense[high][1] - dense[low][1]) * t,
+      ];
+    };
+    if (gesture.holds)
+      gesture.holds = gesture.holds.map(index => {
+        const i = Math.floor(index);
+        return mix(
+          lengths[indexOf[i]],
+          lengths[indexOf[Math.min(i + 1, indexOf.length - 1)]],
+          index - i,
+        );
+      });
+  }
+const ROPE_POINTS = 36; // the number of points that carry the line
+// The signs of light in the glass, as in the drawn drop.
+const SIGNS = {
+  frage:
+    'M57.6 62.2C57.6 57.9 60.4 55.6 64.1 55.6C67.9 55.6 70.6 58 70.6 61.3C70.6 66 64.2 66.2 64.2 71.4M64.2 77.2V77.3',
+  mond: 'M68.4 50.2A10.4 10.4 0 1 0 76.2 62.6A8.6 8.6 0 0 1 68.4 50.2Z',
+};
+// the known shapes per state
+const OUTLINES = (customElements.get('dirigent-blob') || {}).outlines || {};
 
-function abstand2(f, b, h) {  // quadrierter Abstand, zeilen- und spaltenweise (untere Hülle der Parabeln)
-  const n = Math.max(b, h), q = new Float64Array(n), v = new Int32Array(n), g = new Float64Array(n + 1);
-  const lauf = (von, schritt, m) => {
-    for (let i = 0; i < m; i++) q[i] = f[von + i * schritt];
-    let k = 0; v[0] = 0; g[0] = -1e20; g[1] = 1e20;
-    for (let i = 1; i < m; i++) {
-      let s; do { const j = v[k]; s = (q[i] - q[j] + i * i - j * j) / (i - j) / 2; } while (s <= g[k] && --k > -1);
-      k++; v[k] = i; g[k] = s; g[k + 1] = 1e20;
+function distanceTransform(field, width, height) {
+  // Squared distance, by rows and columns (lower envelope of the parabolas).
+  const size = Math.max(width, height),
+    line = new Float64Array(size),
+    vertices = new Int32Array(size),
+    borders = new Float64Array(size + 1);
+  const pass = (start, stride, count) => {
+    for (let i = 0; i < count; i++) line[i] = field[start + i * stride];
+    let top = 0;
+    vertices[0] = 0;
+    borders[0] = -1e20;
+    borders[1] = 1e20;
+    for (let i = 1; i < count; i++) {
+      let crossing;
+      do {
+        const j = vertices[top];
+        crossing = (line[i] - line[j] + i * i - j * j) / (i - j) / 2;
+      } while (crossing <= borders[top] && --top > -1);
+      top++;
+      vertices[top] = i;
+      borders[top] = crossing;
+      borders[top + 1] = 1e20;
     }
-    for (let i = 0, j = 0; i < m; i++) { while (g[j + 1] < i) j++; const d = i - v[j]; f[von + i * schritt] = q[v[j]] + d * d; }
+    for (let i = 0, j = 0; i < count; i++) {
+      while (borders[j + 1] < i) j++;
+      const distance = i - vertices[j];
+      field[start + i * stride] = line[vertices[j]] + distance * distance;
+    }
   };
-  for (let x = 0; x < b; x++) lauf(x, b, h);
-  for (let y = 0; y < h; y++) lauf(y * b, 1, b);
+  for (let x = 0; x < width; x++) pass(x, width, height);
+  for (let y = 0; y < height; y++) pass(y * width, 1, width);
 }
-const lager = new Map();
-function einpassen(k, j) {  // vom gemeinsamen Kasten j in den eigenen k: [Massstab x, y, Versatz x, y]
-  const sx = (k[2] - k[0]) / (j[2] - j[0]), sy = (k[3] - k[1]) / (j[3] - j[1]); return [sx, sy, k[0] - j[0] * sx, k[1] - j[1] * sy];
+const fieldCache = new Map();
+function fitInto(box, common) {
+  // From the common box into its own: [scale x, y, offset x, y].
+  const scaleX = (box[2] - box[0]) / (common[2] - common[0]),
+    scaleY = (box[3] - box[1]) / (common[3] - common[1]);
+  return [scaleX, scaleY, box[0] - common[0] * scaleX, box[1] - common[1] * scaleY];
 }
-function lesen(b, x, y, q) {  // ein Bild zwischen den Punkten lesen, wie die Grafikkarte
-  const R = RASTER; x = Math.min(Math.max(x * R - .5, 0), R - 1.001); y = Math.min(Math.max(y * R - .5, 0), R - 1.001); const i = x | 0, j = y | 0, u = x - i, v = y - j, k = (j * R + i) * 2 + q;
-  return (b[k] * (1 - u) + b[k + 2] * u) * (1 - v) + (b[k + 2 * R] * (1 - u) + b[k + 2 * R + 2] * u) * v;
+function sampleField(field, x, y, channel) {
+  // Reads an image between the points, like the graphics card.
+  const size = GRID;
+  x = Math.min(Math.max(x * size - 0.5, 0), size - 1.001);
+  y = Math.min(Math.max(y * size - 0.5, 0), size - 1.001);
+  const i = x | 0,
+    j = y | 0,
+    shareX = x - i,
+    shareY = y - j,
+    index = (j * size + i) * 2 + channel;
+  return (
+    (field[index] * (1 - shareX) + field[index + 2] * shareX) * (1 - shareY) +
+    (field[index + 2 * size] * (1 - shareX) + field[index + 2 * size + 2] * shareX) * shareY
+  );
 }
-function form(name) {  // { bild: je Punkt Abstand zum Rand und gewölbte Höhe, mitte: Schwerpunkt }
-  if (lager.has(name)) return lager.get(name);
-  const c = document.createElement('canvas'), R = RASTER, je = FELD / R, n = R * R; c.width = c.height = R;
-  const g = c.getContext('2d', { willReadFrequently: true }); g.scale(1 / je, 1 / je); g.translate(-KANTE, -KANTE); g.lineJoin = g.lineCap = 'round'; g.fillStyle = g.strokeStyle = '#fff';
-  { const u = UMRISS[name], p = new Path2D(); p.moveTo(u[0], u[1]); for (let i = 2; i < u.length; i += 6) p.bezierCurveTo(u[i], u[i + 1], u[i + 2], u[i + 3], u[(i + 4) % u.length], u[(i + 5) % u.length]); g.fill(p); }
-  const p = g.getImageData(0, 0, R, R).data, aus = new Float64Array(n), ein = new Float64Array(n), d = new Float32Array(n), bild = new Float32Array(n * 2); let u = new Float32Array(n), w = new Float32Array(n), mx = 0, my = 0, m = 0, l = R, re = 0, ob = R, un = 0;
-  for (let i = 0; i < n; i++) { const a = p[i * 4 + 3] / 255; aus[i] = a >= 1 ? 0 : a <= 0 ? 1e9 : Math.max(0, .5 - a) ** 2; ein[i] = a >= 1 ? 1e9 : a <= 0 ? 0 : Math.max(0, a - .5) ** 2; mx += a * (i % R); my += a * Math.floor(i / R); m += a; if (a > .5) { const x = i % R, y = (i / R) | 0; l = Math.min(l, x); re = Math.max(re, x + 1); ob = Math.min(ob, y); un = Math.max(un, y + 1); } }
-  abstand2(aus, R, R); abstand2(ein, R, R);
-  for (let i = 0; i < n; i++) { d[i] = (Math.sqrt(aus[i]) - Math.sqrt(ein[i])) * je; u[i] = d[i] < 0 ? d[i] * d[i] : 0; }
-  for (let k = 0; k < 130; k++) for (let y = 1; y < R - 1; y++) for (let x = 1 + ((y + k) & 1); x < R - 1; x += 2) { const i = y * R + x; if (d[i] < 0) u[i] += 1.9 * ((u[i - 1] + u[i + 1] + u[i - R] + u[i + R]) / 4 + je * je - u[i]); }  // gewölbt wie eine Seifenhaut
-  for (let i = 0; i < n; i++) u[i] = Math.sqrt(Math.max(0, u[i]));
-  for (const s of [1, R, 1, R]) { for (let i = s; i < n - s; i++) w[i] = (u[i - s] + 2 * u[i] + u[i + s]) / 4; [u, w] = [w, u]; }  // glätten, damit der Glanz nicht zackt
-  for (let i = 0; i < n; i++) { bild[i * 2] = d[i]; bild[i * 2 + 1] = u[i]; }
-  const f = { bild, mitte: [mx / m * je + KANTE, my / m * je + KANTE], kasten: [l / R, ob / R, re / R, un / R] }; lager.set(name, f); return f;
+function shapeField(name) {
+  // { field: distance to the rim and curved height per point, center: centre of mass }
+  if (fieldCache.has(name)) return fieldCache.get(name);
+  const canvas = document.createElement('canvas'),
+    size = GRID,
+    unitsPerCell = FIELD / size,
+    count = size * size;
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.scale(1 / unitsPerCell, 1 / unitsPerCell);
+  ctx.translate(-ORIGIN, -ORIGIN);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.fillStyle = ctx.strokeStyle = '#fff';
+  {
+    const outline = OUTLINES[name],
+      path = new Path2D();
+    path.moveTo(outline[0], outline[1]);
+    for (let i = 2; i < outline.length; i += 6)
+      path.bezierCurveTo(
+        outline[i],
+        outline[i + 1],
+        outline[i + 2],
+        outline[i + 3],
+        outline[(i + 4) % outline.length],
+        outline[(i + 5) % outline.length],
+      );
+    ctx.fill(path);
+  }
+  const pixels = ctx.getImageData(0, 0, size, size).data,
+    outside = new Float64Array(count),
+    inside = new Float64Array(count),
+    distance = new Float32Array(count),
+    field = new Float32Array(count * 2);
+  let height = new Float32Array(count),
+    smoothed = new Float32Array(count),
+    massX = 0,
+    massY = 0,
+    mass = 0,
+    left = size,
+    right = 0,
+    top = size,
+    bottom = 0;
+  for (let i = 0; i < count; i++) {
+    const alpha = pixels[i * 4 + 3] / 255;
+    outside[i] = alpha >= 1 ? 0 : alpha <= 0 ? 1e9 : Math.max(0, 0.5 - alpha) ** 2;
+    inside[i] = alpha >= 1 ? 1e9 : alpha <= 0 ? 0 : Math.max(0, alpha - 0.5) ** 2;
+    massX += alpha * (i % size);
+    massY += alpha * Math.floor(i / size);
+    mass += alpha;
+    if (alpha > 0.5) {
+      const x = i % size,
+        y = (i / size) | 0;
+      left = Math.min(left, x);
+      right = Math.max(right, x + 1);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y + 1);
+    }
+  }
+  distanceTransform(outside, size, size);
+  distanceTransform(inside, size, size);
+  for (let i = 0; i < count; i++) {
+    distance[i] = (Math.sqrt(outside[i]) - Math.sqrt(inside[i])) * unitsPerCell;
+    height[i] = distance[i] < 0 ? distance[i] * distance[i] : 0;
+  }
+  // Curved like a soap film.
+  for (let round = 0; round < 130; round++)
+    for (let y = 1; y < size - 1; y++)
+      for (let x = 1 + ((y + round) & 1); x < size - 1; x += 2) {
+        const i = y * size + x;
+        if (distance[i] < 0)
+          height[i] +=
+            1.9 *
+            ((height[i - 1] + height[i + 1] + height[i - size] + height[i + size]) / 4 +
+              unitsPerCell * unitsPerCell -
+              height[i]);
+      }
+  for (let i = 0; i < count; i++) height[i] = Math.sqrt(Math.max(0, height[i]));
+  // Smoothed, so that the highlight has no jags.
+  for (const stride of [1, size, 1, size]) {
+    for (let i = stride; i < count - stride; i++)
+      smoothed[i] = (height[i - stride] + 2 * height[i] + height[i + stride]) / 4;
+    [height, smoothed] = [smoothed, height];
+  }
+  for (let i = 0; i < count; i++) {
+    field[i * 2] = distance[i];
+    field[i * 2 + 1] = height[i];
+  }
+  const shape = {
+    field,
+    center: [(massX / mass) * unitsPerCell + ORIGIN, (massY / mass) * unitsPerCell + ORIGIN],
+    bounds: [left / size, top / size, right / size, bottom / size],
+  };
+  fieldCache.set(name, shape);
+  return shape;
 }
 
-const VS = `#version 300 es
+const VERTEX_SHADER = `#version 300 es
 void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0.,1.);}`;
-const FS = `#version 300 es
+const FRAGMENT_SHADER = `#version 300 es
 precision highp float;precision highp sampler2D;
-uniform vec2 uGroesse,uB,uMitte,uKern,uFadenY;uniform mat2 uA;uniform float uJe,uM,uDicke,uGr,uLaut,uZeit,uBoden,uLicht,uFlach,uBunt,uLauf,uBlitz,uFertig,uSeil,uZ;uniform vec2 W[4],uKick[3];uniform vec3 uFa,uH,uSpitze,uWph,uSchild;
-uniform vec4 uRing,uRingArt,uFaden,uKante,uKanteR;uniform float uKanteL;uniform vec3 H[6],S[${GLIEDER}];uniform vec4 uVonK,uNachK;uniform sampler2D uVon,uNach,uZeichen;out vec4 aus;
-float glatt(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
-float kasten(vec2 p,vec2 m,vec2 h,float w){return 1.-glatt(0.,w*1.8,length(max(abs(p-m)-h,0.)));}
-vec3 bunt(float x){return mix(mix(vec3(.3,.56,1.),vec3(.62,.4,1.),.5+.5*cos(x)),vec3(1.,.42,.76),pow(.5+.5*cos(x-2.4),2.));}
-// Beide Umrisse werden in denselben, mitwandernden Kasten gelegt: So wächst und schrumpft der Körper, statt dass einer verblasst
-vec2 lies(vec2 uv){return mix(texture(uVon,uv*uVonK.xy+uVonK.zw).rg,texture(uNach,uv*uNachK.xy+uNachK.zw).rg,uM);}
-void dazu(inout float d,inout vec2 g,float d2,vec2 g2,float k){float w=clamp(.5+.5*(d-d2)/k,0.,1.);d=mix(d,d2,w)-k*w*(1.-w);g=mix(g,g2,w);}
-vec2 rund(vec2 s,float b){float o=dot(s,s);return -s/max(sqrt(max(b*b-o,0.)),b*.35);}
-float reif(vec2 p,float s,float rx,float ry){vec2 r=vec2(rx,ry)*max(s,.02);float k=length(p/r),l=length(p/(r*r));return k*(k-1.)/max(l,1e-4);}                   // Abstand zu einer flachen Ellipse
-float welle(float x){float a=x-64.,y=uFaden.y*(.62*sin(x*.11636+uWph.x)+.3*sin(x*.1904+uWph.y)+.15*uFaden.w*sin(x*.31416+uWph.z));for(int i=0;i<3;i++){float u=(a-uKick[i].x)/6.5,v=(a+uKick[i].x)/6.5;y+=uKick[i].y*(exp(-u*u*.5)+exp(-v*v*.5));}return y;}
+uniform vec2 uSize,uB,uCenter,uCore,uThreadY;uniform mat2 uA;uniform float uPixel,uBlend,uThickness,uBodyShare,uLoudness,uTime,uGround,uLight,uFlatness,uRainbow,uRainbowPhase,uFlash,uDone,uRope,uSignShare;uniform vec2 W[4],uKick[3];uniform vec3 uTint,uHighlight,uTip,uWavePhase,uStopSign;
+uniform vec4 uRing,uRingShape,uThread,uEdge,uEdgeDirection;uniform float uEdgeGlow;uniform vec3 H[6],S[${ROPE_POINTS}];uniform vec4 uFromBounds,uToBounds;uniform sampler2D uFrom,uTo,uSign;out vec4 outColor;
+float ramp(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
+float softBox(vec2 p,vec2 m,vec2 h,float w){return 1.-ramp(0.,w*1.8,length(max(abs(p-m)-h,0.)));}
+vec3 rainbowAt(float x){return mix(mix(vec3(.3,.56,1.),vec3(.62,.4,1.),.5+.5*cos(x)),vec3(1.,.42,.76),pow(.5+.5*cos(x-2.4),2.));}
+// Both outlines are put into the same moving box: so the body grows and shrinks instead of one
+// fading out.
+vec2 readField(vec2 uv){return mix(texture(uFrom,uv*uFromBounds.xy+uFromBounds.zw).rg,texture(uTo,uv*uToBounds.xy+uToBounds.zw).rg,uBlend);}
+void addShape(inout float d,inout vec2 g,float d2,vec2 g2,float k){float w=clamp(.5+.5*(d-d2)/k,0.,1.);d=mix(d,d2,w)-k*w*(1.-w);g=mix(g,g2,w);}
+vec2 roundSlope(vec2 s,float b){float o=dot(s,s);return -s/max(sqrt(max(b*b-o,0.)),b*.35);}
+// distance to a flat ellipse
+float ringDistance(vec2 p,float s,float rx,float ry){vec2 r=vec2(rx,ry)*max(s,.02);float k=length(p/r),l=length(p/(r*r));return k*(k-1.)/max(l,1e-4);}
+float waveAt(float x){float a=x-64.,y=uThread.y*(.62*sin(x*.11636+uWavePhase.x)+.3*sin(x*.1904+uWavePhase.y)+.15*uThread.w*sin(x*.31416+uWavePhase.z));for(int i=0;i<3;i++){float u=(a-uKick[i].x)/6.5,v=(a+uKick[i].x)/6.5;y+=uKick[i].y*(exp(-u*u*.5)+exp(-v*v*.5));}return y;}
 void main(){
-  vec2 p=vec2(gl_FragCoord.x-uGroesse.x*.5,uGroesse.y*.5-gl_FragCoord.y)*uJe,q,b;float eng=1.,schraeg=0.,nah=1e3;bool drueben=false;
-  if(uKante.w>.5){  // vor der Bildschirmkante wird er schmal und dafür lang, gleich viel Fläche. uKante: Abstand Mitte zur Kante, welcher Teil gerade in der Kante steckt, Spalt, Länge des Halses. uKanteR: Richtung zur Kante, Mitte quer, seitlich gezogen
-    vec2 n=uKanteR.xy,t=vec2(-n.y,n.x);float r=uKante.x-dot(p,n),v=dot(p,t)-uKanteR.z;drueben=r<0.;r=max(r,0.);nah=r;v-=uKanteR.w*glatt(0.,max(uKante.w*1.15,18.),r);float S=.12*uKante.w,L=.88*uKante.w,z=uKante.z,rr=max(r-S,0.),u=clamp(rr/L,0.,1.);
-    eng=mix(z,1.,u*u*(3.-2.*u));float weg=z*(min(r,S)+min(rr,L))+(1.-z)*L*(u*u*u-.5*u*u*u*u)+max(rr-L,0.);schraeg=v*(1.-z)*6.*u*(1.-u)/(L*eng*eng);p=n*(uKante.y-weg)+t*(uKanteR.z+v/(eng*(1.+(1.-eng)*exp(-r/4.5))));}
+  vec2 p=vec2(gl_FragCoord.x-uSize.x*.5,uSize.y*.5-gl_FragCoord.y)*uPixel,q,b;float narrow=1.,slant=0.,nearEdge=1e3;bool isBeyond=false;
+// In front of the edge of the screen it gets narrow and longer in return, with the same area.
+// uEdge: distance from the middle to the edge, which part is in the edge right now, gap, length of
+// the neck. uEdgeDirection: direction to the edge, middle across, pulled sideways.
+  if(uEdge.w>.5){
+    vec2 n=uEdgeDirection.xy,t=vec2(-n.y,n.x);float r=uEdge.x-dot(p,n),v=dot(p,t)-uEdgeDirection.z;isBeyond=r<0.;r=max(r,0.);nearEdge=r;v-=uEdgeDirection.w*ramp(0.,max(uEdge.w*1.15,18.),r);float S=.12*uEdge.w,L=.88*uEdge.w,z=uEdge.z,rr=max(r-S,0.),u=clamp(rr/L,0.,1.);
+    narrow=mix(z,1.,u*u*(3.-2.*u));float travelled=z*(min(r,S)+min(rr,L))+(1.-z)*L*(u*u*u-.5*u*u*u*u)+max(rr-L,0.);slant=v*(1.-z)*6.*u*(1.-u)/(L*narrow*narrow);p=n*(uEdge.y-travelled)+t*(uEdgeDirection.z+v/(narrow*(1.+(1.-narrow)*exp(-r/4.5))));}
   q=uA*p+uB;b=p+64.;
   float d=1e3;vec2 g=vec2(0),dg=vec2(0);
-  if(uGr>.07){
-    vec2 v=q-uMitte;float r=length(v)+1e-3;vec2 e=v/r,z=e;float oben=mix(1.,.22+.78*glatt(-.75,.35,-e.y),uBoden),f=0.;            // unten steht er auf dem Boden, dort schwingt er kaum
+  if(uBodyShare>.07){
+// at the bottom it stands on the ground, where it hardly swings
+    vec2 v=q-uCenter;float r=length(v)+1e-3;vec2 e=v/r,z=e;float topShare=mix(1.,.22+.78*ramp(-.75,.35,-e.y),uGround),f=0.;
     for(int n=0;n<4;n++){z=vec2(z.x*e.x-z.y*e.y,z.x*e.y+z.y*e.x);f+=dot(W[n],z);}
-    f=1.+f*oben;vec2 q2=uMitte+v/f;float a=q.x-64.;
-    q2.y+=uLaut*3.*(sin(a*.095-uZeit*6.2)+.22*sin(a*.19-uZeit*9.1+1.))*glatt(46.,14.,abs(a))*glatt(.35,-.7,v.y/max(r,8.));         // seine Oberfläche wellt sich mit der Stimme
-    vec2 uv=(q2-(${KANTE.toFixed(1)}))/${FELD.toFixed(1)},k=clamp(uv,.004,.996);float c=lies(k).r;const float i=1./144.,ea=.0085,eb=.024;
-    d=(c+length(uv-k)*144.)*f*uGr;
-    g=vec2(lies(k+vec2(ea,0)).g-lies(k-vec2(ea,0)).g,lies(k+vec2(0,ea)).g-lies(k-vec2(0,ea)).g)*i/(2.*ea);g=(g*uA)*uDicke*uGr;
-    dg=vec2(lies(k+vec2(eb,0)).r-lies(k-vec2(eb,0)).r,lies(k+vec2(0,eb)).r-lies(k-vec2(0,eb)).r)*i/(2.*eb);dg=(dg*uA)*uGr;
-    if(uSpitze.z>.5){float l=clamp(dot(q-uMitte,uSpitze.xy)/uSpitze.z,0.,1.),w=mix(31.,1.,l);vec2 s=q-uMitte-uSpitze.xy*l*uSpitze.z;dazu(d,g,length(s)-w,rund(s,w),9.);}  // eine Spitze wächst aus ihm heraus
+    f=1.+f*topShare;vec2 q2=uCenter+v/f;float a=q.x-64.;
+// its surface ripples with the voice
+    q2.y+=uLoudness*3.*(sin(a*.095-uTime*6.2)+.22*sin(a*.19-uTime*9.1+1.))*ramp(46.,14.,abs(a))*ramp(.35,-.7,v.y/max(r,8.));
+    vec2 uv=(q2-(${ORIGIN.toFixed(1)}))/${FIELD.toFixed(1)},k=clamp(uv,.004,.996);float c=readField(k).r;const float i=1./144.,ea=.0085,eb=.024;
+    d=(c+length(uv-k)*144.)*f*uBodyShare;
+    g=vec2(readField(k+vec2(ea,0)).g-readField(k-vec2(ea,0)).g,readField(k+vec2(0,ea)).g-readField(k-vec2(0,ea)).g)*i/(2.*ea);g=(g*uA)*uThickness*uBodyShare;
+    dg=vec2(readField(k+vec2(eb,0)).r-readField(k-vec2(eb,0)).r,readField(k+vec2(0,eb)).r-readField(k-vec2(0,eb)).r)*i/(2.*eb);dg=(dg*uA)*uBodyShare;
+// a tip grows out of it
+    if(uTip.z>.5){float l=clamp(dot(q-uCenter,uTip.xy)/uTip.z,0.,1.),w=mix(31.,1.,l);vec2 s=q-uCenter-uTip.xy*l*uTip.z;addShape(d,g,length(s)-w,roundSlope(s,w),9.);}
   }
-  float koerper=d;
-  if(uSeil>.5){                                                                                                                  // als Linie unterwegs
+  float bodyDistance=d;
+// on its way as a line
+  if(uRope>.5){
     float dm=1e3,w=1.;vec2 s=vec2(0);
-    for(int n=0;n<${GLIEDER - 1};n++){vec2 pa=b-S[n].xy,ba=S[n+1].xy-S[n].xy;float l=clamp(dot(pa,ba)/max(dot(ba,ba),1e-4),0.,1.),r=mix(S[n].z,S[n+1].z,l);vec2 o=pa-ba*l;float x=length(o)-r;if(x<dm){dm=x;s=o;w=r;}}
-    dazu(d,g,dm,rund(s,w),mix(1.5,10.,clamp(uGr*2.,0.,1.)));if(dm<koerper)dg=s/max(length(s),1e-3);}
-  for(int n=0;n<6;n++)if(H[n].z>.3){vec2 s=b-H[n].xy;float o=length(s)-H[n].z;dazu(d,g,o,rund(s,H[n].z),6.5);if(o<koerper)dg=s/max(length(s),1e-3);}
-  float fein=length(vec2(dFdx(d),dFdy(d))),deckt=clamp(.5-d/clamp(fein,uJe*.3,uJe*4.),0.,1.);
-  if(uKante.w>.5){vec2 n=uKanteR.xy,t=vec2(-n.y,n.x);g=(n*(dot(g,n)*eng+dot(g,t)*schraeg)+t*(dot(g,t)/eng))*mix(eng,1.,.35);d*=mix(eng,1.,.25);if(drueben)deckt=0.;}
+    for(int n=0;n<${ROPE_POINTS - 1};n++){vec2 pa=b-S[n].xy,ba=S[n+1].xy-S[n].xy;float l=clamp(dot(pa,ba)/max(dot(ba,ba),1e-4),0.,1.),r=mix(S[n].z,S[n+1].z,l);vec2 o=pa-ba*l;float x=length(o)-r;if(x<dm){dm=x;s=o;w=r;}}
+    addShape(d,g,dm,roundSlope(s,w),mix(1.5,10.,clamp(uBodyShare*2.,0.,1.)));if(dm<bodyDistance)dg=s/max(length(s),1e-3);}
+  for(int n=0;n<6;n++)if(H[n].z>.3){vec2 s=b-H[n].xy;float o=length(s)-H[n].z;addShape(d,g,o,roundSlope(s,H[n].z),6.5);if(o<bodyDistance)dg=s/max(length(s),1e-3);}
+  float fineness=length(vec2(dFdx(d),dFdy(d))),coverage=clamp(.5-d/clamp(fineness,uPixel*.3,uPixel*4.),0.,1.);
+  if(uEdge.w>.5){vec2 n=uEdgeDirection.xy,t=vec2(-n.y,n.x);g=(n*(dot(g,n)*narrow+dot(g,t)*slant)+t*(dot(g,t)/narrow))*mix(narrow,1.,.35);d*=mix(narrow,1.,.25);if(isBeyond)coverage=0.;}
   vec3 n=normalize(vec3(-g.x,g.y,1.05));vec2 s=2.*n.z*n.xy;
-  vec3 A=mix(uFa,bunt(b.x*.045+sin(b.y*.05+uLauf*4.)*.8-uLauf*6.28318),uBunt);                                                     // persistent: Farbe zieht langsam durch ihn
-  vec3 t=mix(vec3(.018,.026,.035),vec3(.088,.112,.14),glatt(-.55,1.,s.y));                                                          // dunkles, flüssiges Glas
-  t+=A*.42*glatt(.1,-.95,s.y)*(.35+.65*glatt(1.,.1,abs(s.x)));                                                                      // Licht vom Boden spiegelt sich
-  float da=clamp(uGr*1.4-.3,0.,1.),drin=da*glatt(-.5,-4.,koerper);vec2 o=(q-uKern)*vec2(1.,uFlach);t+=A*uLicht*da*(.44*exp(-dot(o,o)/210.)+.2*exp(-dot(o,o)/900.)); // das Licht in ihm
-  t+=A*(1.-da)*(.13+.62*glatt(.35,-.85,n.y));                                                                                       // als Linie leuchtet er von unten durch
-  // Zeichen aus Licht im Glas: Ringe beim Hören und Sprechen, die Welle seiner Stimme, Fragezeichen und Mond
-  vec2 rq=q-uRingArt.xy;float r1=reif(rq,uRing.x,uRingArt.z,uRingArt.w),r2=reif(rq,uRing.z,uRingArt.z,uRingArt.w);
-  t+=mix(A,uH,.75)*drin*(uRing.y*(.85*glatt(1.25,.25,abs(r1))+.22*exp(-abs(r1)*.8))+uRing.w*(.85*glatt(1.25,.25,abs(r2))+.22*exp(-abs(r2)*.8)));
-  if(uFaden.z>.004){float y=welle(q.x),st=(welle(q.x+.5)-welle(q.x-.5)),x=abs(q.y-uFaden.x-y)/sqrt(1.+st*st),rd=glatt(-1.5,-9.,koerper)*uFaden.z*da;t+=(A*.55*exp(-x*x*.16)+mix(uH,vec3(1),.55)*glatt(1.35,.45,x))*rd;}
-  if(uZ>.004){vec2 z=texture(uZeichen,(q-40.)/48.).ra;t+=(A*.45*z.x+uH*z.y)*uZ*drin;}
-  t+=vec3(.93,.97,1.)*(.86*kasten(vec2(n.x*.94+n.y*.34,n.y*.94-n.x*.34),vec2(-.2,.68),vec2(.24,.045),.085)+.13*kasten(n.xy,vec2(.82,.1),vec2(.03,.3),.09));
-  float rand=pow(1.-n.z,2.6);t+=mix(A,uH,.35-.4*n.y)*rand*(.5-.25*n.y+.9*uFertig);t+=A*(uBlitz*.55+uFertig*.16);
-  t=mix(t,mix(uH,vec3(.86,.92,.97),.45),(.55+.35*uFertig)*glatt(-1.6*max(uJe,.8),-.1,d)*step(d,.8));
-  if(uKante.w>.5)t+=uFa*uKanteL*(exp(-nah/9.)+.35*glatt(uKante.z*3.4,uKante.z*1.25,eng));  // an der Kante leuchtet er stärker
-  float unten=glatt(-.35,1.,dg.y),sch=exp(-max(d,0.)/4.)*(.07+.3*unten)*(1.-deckt);
-  vec4 bild=vec4(A*exp(-max(d,0.)/6.)*.08*uLicht*(1.-deckt),sch*(1.-deckt));
-  if(uSchild.z>.004){                                                                                                              // das Stoppschild steigt hinter ihm auf
-    vec2 v=(b-vec2(64.,56.2+uSchild.x))/uSchild.y,w=abs(v);float o=max(max(w.x,w.y),(w.x+w.y)*.70711)-15.9,f=clamp(.5-(o+.6)/uJe,0.,1.),r=clamp(.5-(o-.6)/uJe,0.,1.);
-    vec3 c=mix(vec3(1.,.42,.48),vec3(.86,.2,.27),glatt(-15.,16.,v.y))+vec3(.16)*glatt(.0,-14.,v.y-v.x*.4);bild=mix(bild,vec4(mix(vec3(.02,.03,.05),c,f),1.),r*uSchild.z);}
-  if(uKante.w>.5)bild*=glatt(-37.,-20.,uKante.y);if(drueben)bild=vec4(0.);aus=vec4(t*deckt+bild.rgb*(1.-deckt),deckt+bild.a*(1.-deckt));
+// persistent: a colour moves slowly through it
+  vec3 A=mix(uTint,rainbowAt(b.x*.045+sin(b.y*.05+uRainbowPhase*4.)*.8-uRainbowPhase*6.28318),uRainbow);
+// dark, liquid glass
+  vec3 t=mix(vec3(.018,.026,.035),vec3(.088,.112,.14),ramp(-.55,1.,s.y));
+// light from the ground is reflected
+  t+=A*.42*ramp(.1,-.95,s.y)*(.35+.65*ramp(1.,.1,abs(s.x)));
+// the light inside it
+  float da=clamp(uBodyShare*1.4-.3,0.,1.),insideShare=da*ramp(-.5,-4.,bodyDistance);vec2 o=(q-uCore)*vec2(1.,uFlatness);t+=A*uLight*da*(.44*exp(-dot(o,o)/210.)+.2*exp(-dot(o,o)/900.));
+// as a line it shines through from below
+  t+=A*(1.-da)*(.13+.62*ramp(.35,-.85,n.y));
+// Signs of light in the glass: rings while listening and speaking, the wave of its voice, question
+// mark and moon.
+  vec2 rq=q-uRingShape.xy;float r1=ringDistance(rq,uRing.x,uRingShape.z,uRingShape.w),r2=ringDistance(rq,uRing.z,uRingShape.z,uRingShape.w);
+  t+=mix(A,uHighlight,.75)*insideShare*(uRing.y*(.85*ramp(1.25,.25,abs(r1))+.22*exp(-abs(r1)*.8))+uRing.w*(.85*ramp(1.25,.25,abs(r2))+.22*exp(-abs(r2)*.8)));
+  if(uThread.z>.004){float y=waveAt(q.x),st=(waveAt(q.x+.5)-waveAt(q.x-.5)),x=abs(q.y-uThread.x-y)/sqrt(1.+st*st),rd=ramp(-1.5,-9.,bodyDistance)*uThread.z*da;t+=(A*.55*exp(-x*x*.16)+mix(uHighlight,vec3(1),.55)*ramp(1.35,.45,x))*rd;}
+  if(uSignShare>.004){vec2 z=texture(uSign,(q-40.)/48.).ra;t+=(A*.45*z.x+uHighlight*z.y)*uSignShare*insideShare;}
+  t+=vec3(.93,.97,1.)*(.86*softBox(vec2(n.x*.94+n.y*.34,n.y*.94-n.x*.34),vec2(-.2,.68),vec2(.24,.045),.085)+.13*softBox(n.xy,vec2(.82,.1),vec2(.03,.3),.09));
+  float rim=pow(1.-n.z,2.6);t+=mix(A,uHighlight,.35-.4*n.y)*rim*(.5-.25*n.y+.9*uDone);t+=A*(uFlash*.55+uDone*.16);
+  t=mix(t,mix(uHighlight,vec3(.86,.92,.97),.45),(.55+.35*uDone)*ramp(-1.6*max(uPixel,.8),-.1,d)*step(d,.8));
+// it shines more strongly at the edge
+  if(uEdge.w>.5)t+=uTint*uEdgeGlow*(exp(-nearEdge/9.)+.35*ramp(uEdge.z*3.4,uEdge.z*1.25,narrow));
+  float bottomShare=ramp(-.35,1.,dg.y),shadow=exp(-max(d,0.)/4.)*(.07+.3*bottomShare)*(1.-coverage);
+  vec4 pixel=vec4(A*exp(-max(d,0.)/6.)*.08*uLight*(1.-coverage),shadow*(1.-coverage));
+// the stop sign rises behind it
+  if(uStopSign.z>.004){
+    vec2 v=(b-vec2(64.,56.2+uStopSign.x))/uStopSign.y,w=abs(v);float o=max(max(w.x,w.y),(w.x+w.y)*.70711)-15.9,f=clamp(.5-(o+.6)/uPixel,0.,1.),r=clamp(.5-(o-.6)/uPixel,0.,1.);
+    vec3 c=mix(vec3(1.,.42,.48),vec3(.86,.2,.27),ramp(-15.,16.,v.y))+vec3(.16)*ramp(.0,-14.,v.y-v.x*.4);pixel=mix(pixel,vec4(mix(vec3(.02,.03,.05),c,f),1.),r*uStopSign.z);}
+  if(uEdge.w>.5)pixel*=ramp(-37.,-20.,uEdge.y);if(isBeyond)pixel=vec4(0.);outColor=vec4(t*coverage+pixel.rgb*(1.-coverage),coverage+pixel.a*(1.-coverage));
 }`;
 
-class Feder {
-  constructor(x, z, dauer) { const w = TAU / dauer; this.x = this.t = x; this.v = 0; this.k = w * w; this.c = 2 * z * w; }
-  geh(h) { this.v += (this.k * (this.t - this.x) - this.c * this.v) * h; this.x += this.v * h; }
-  get still() { return Math.abs(this.t - this.x) < 4e-4 && Math.abs(this.v) < 4e-3; }
-  steh() { this.x = this.t; this.v = 0; }
+class Spring {
+  constructor(x, damping, duration) {
+    const frequency = TAU / duration;
+    this.x = this.target = x;
+    this.speed = 0;
+    this.stiffness = frequency * frequency;
+    this.damping = 2 * damping * frequency;
+  }
+  advance(dt) {
+    this.speed += (this.stiffness * (this.target - this.x) - this.damping * this.speed) * dt;
+    this.x += this.speed * dt;
+  }
+  get isResting() {
+    return Math.abs(this.target - this.x) < 4e-4 && Math.abs(this.speed) < 4e-3;
+  }
+  snap() {
+    this.x = this.target;
+    this.speed = 0;
+  }
 }
-const EIGEN = [1.9, 2.9, 3.9, 4.8].map((hz, i) => [(TAU * hz) ** 2, 2 * (.15 + .025 * i) * TAU * hz]);  // zwei- bis fünfzählige Schwingung: je feiner, desto schneller und kürzer
-const PLATZ = [[107, 84, 9], [20, 85, 8.5], [116, 60, 6.5], [11, 62, 6]];  // wohin sich die Helfer abschnüren
-const HOEHE = { idle: 61, listening: 32, thinking: 67, speaking: 52, confirm: 46, stopped: 17, error: 61 };
-const LICHT = { idle: [64, 84, .8, 1.55], listening: [64, 79, .9, 3], thinking: [64, 63, .9, 1.3], speaking: [64, 84, .8, 2.4], confirm: [64, 89, .95, 2.2], stopped: [64, 90, .12, 2], error: [64, 83, 1, 2] };
-// Ringe wie bisher: beim Hören ziehen sie sich zur Mitte zusammen, beim Sprechen laufen sie nach aussen. [Massstab, Deckkraft] je Umlauf u
-const HINEIN = u => [misch(1.04, .3, u ** 1.35), u < .25 ? .95 * sanft1(0, .25, u) : misch(.95, 0, sanft1(.25, 1, u))], HINAUS = u => [misch(.3, 1.02, 1 - (1 - u) ** 1.6), .9 * sanft1(0, .14, u) * (1 - sanft1(.45, 1, u))];
-const EIL = new Set(['listening', 'confirm', 'error', 'stopped']);  // dann wartet keine Geste mehr
+// Two- to five-fold vibration: the finer, the quicker and shorter.
+const MODES = [1.9, 2.9, 3.9, 4.8].map((frequency, i) => [
+  (TAU * frequency) ** 2,
+  2 * (0.15 + 0.025 * i) * TAU * frequency,
+]);
+const HELPER_AT = [
+  [107, 84, 9],
+  [20, 85, 8.5],
+  [116, 60, 6.5],
+  [11, 62, 6],
+]; // where the helpers pinch off
+const HEIGHT_OF = {
+  idle: 61,
+  listening: 32,
+  thinking: 67,
+  speaking: 52,
+  confirm: 46,
+  stopped: 17,
+  error: 61,
+};
+const LIGHT_OF = {
+  idle: [64, 84, 0.8, 1.55],
+  listening: [64, 79, 0.9, 3],
+  thinking: [64, 63, 0.9, 1.3],
+  speaking: [64, 84, 0.8, 2.4],
+  confirm: [64, 89, 0.95, 2.2],
+  stopped: [64, 90, 0.12, 2],
+  error: [64, 83, 1, 2],
+};
+// Rings as before: while listening they contract towards the middle, while speaking they run
+// outwards. [scale, opacity] per turn t.
+const RING_IN = t => [
+    mix(1.04, 0.3, t ** 1.35),
+    t < 0.25 ? 0.95 * smoothstep(0, 0.25, t) : mix(0.95, 0, smoothstep(0.25, 1, t)),
+  ],
+  RING_OUT = t => [
+    mix(0.3, 1.02, 1 - (1 - t) ** 1.6),
+    0.9 * smoothstep(0, 0.14, t) * (1 - smoothstep(0.45, 1, t)),
+  ];
+const URGENT = new Set(['listening', 'confirm', 'error', 'stopped']); // then no gesture waits any more
 
 class DirigentMorph extends HTMLElement {
   constructor() {
-    super(); const s = this.attachShadow({ mode: 'open' }), c = this.leinwand = document.createElement('canvas');
-    s.innerHTML = `<style>:host{display:block;pointer-events:none}canvas{position:absolute;left:50%;top:50%;translate:-50% -50%;transform-origin:50% 63%}
-      :host([atmet]) canvas{animation:atmen 4.8s ease-in-out infinite}@keyframes atmen{50%{transform:scale(.989,1.017)}}@media (prefers-reduced-motion:reduce){canvas{animation:none!important}}</style>`; s.append(c);
-    Object.assign(this, { zeit: 0, seit: 9, ueberlegt: -1, laut: 0, huelle: 0, traeg: 0, pegel: 0, stufe: 0, ruhig: false, zx: 0, zy: 0, laeuft: 0, vorige: 0, name: '', soll: 'idle', wellen: 0, denkt: 0, bunt: 0, lauf: 0, blitz: 0, fliesst: false, _helfer: 0, rolle: null, gedreht: 0, g: null, gr: 1, ringe: 0, ringArt: '', faden: 0, schild: 0, zeichen: '', gemalt: '', zd: 0, fertig: 9, begleiter: null, steckt: false, danach: '', kante: null, kanteR: null, kanteL: 0 });
-    this.a = [...FARBEN.mint[0]]; this.h = [...FARBEN.mint[1]]; this.az = FARBEN.mint; this.W = new Float32Array(8); this.WV = new Float32Array(8); this.wph = [0, 1.7, 4.1]; this.stoesse = []; this.S = new Float32Array(GLIEDER * 3);
-    this.f = { m: new Feder(1, .82, .46), hoch: new Feder(1, .34, .4), neig: new Feder(0, .3, .42), mx: new Feder(0, .42, .36), my: new Feder(0, .42, .36), lx: new Feder(64, .8, .5), ly: new Feder(84, .8, .5), hell: new Feder(.8, .9, .35), flach: new Feder(1.55, .9, .4), cx: new Feder(64, .9, .4), cy: new Feder(70, .9, .4), sx: new Feder(0, .62, .34), sy: new Feder(0, .62, .34), boden: new Feder(1, 1, .3), sy2: new Feder(6, .6, .38) };
-    this.H = PLATZ.map(() => new Feder(0, .55, .62));
-    if (!UMRISS.idle) return; this.name = 'idle'; this.von = this.nach = form('idle'); this.f.cx.x = this.f.cx.t = this.nach.mitte[0]; this.f.cy.x = this.f.cy.t = this.nach.mitte[1];
-    const gl = c.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' }); if (!gl) return;
-    try { this.richte(gl); } catch (e) { if (!gl.isContextLost()) console.warn('Figur ohne Grafikkarte: ' + e); this.gl = null; return; }  // die Fläche kann schon beim Bauen weg sein (die Grafikkarte startet eben neu): Dann geht es später nochmals (figuren.js)
-    globalThis.grafik?.da('figur', c, gl); c.addEventListener('webglcontextlost', () => { if (!this.gl) return; this.gl = null; this.dispatchEvent(new Event('weg')); });
-  }
-  richte(gl) {
-    const teil = (art, text) => { const x = gl.createShader(art); gl.shaderSource(x, text); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
-    const pr = gl.createProgram(); gl.attachShader(pr, teil(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, teil(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
-    gl.useProgram(pr); this.u = {}; for (const m of FS.matchAll(/uniform (?:\w+) ([^;]+);/g)) for (const k of m[1].split(',')) { const n = k.replace(/\[.*/, ''); this.u[n] = gl.getUniformLocation(pr, n); }
-    gl.bindVertexArray(gl.createVertexArray()); gl.uniform1i(this.u.uVon, 0); gl.uniform1i(this.u.uNach, 1); gl.uniform1i(this.u.uZeichen, 2);
-    for (const i of [0, 1, 2]) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); }
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    this.gl = gl; this.lade(0, this.von.bild); this.lade(1, this.nach.bild);
-  }
-  get geht() { return !!this.gl; }
-  frei() { const gl = this.gl; this.halt(); this.gl = null; document.removeEventListener('visibilitychange', this.sieht); if (gl && !gl.isContextLost()) { globalThis.grafik?.frei(this.leinwand); gl.getExtension('WEBGL_lose_context')?.loseContext(); } }  // er wird abgelegt: Seine Fläche auf der Grafikkarte geht gleich zurück, nicht erst, wenn der Browser aufräumt
-  lade(i, bild) { const gl = this.gl; if (!gl) return; gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, RASTER, RASTER, 0, gl.RG, gl.FLOAT, bild); }
-  maleZeichen(name) {  // rot: weicher Schein, Deckkraft: heller Faden. Beides aus demselben Pfad
-    const gl = this.gl; if (!gl || this.gemalt === name) return; this.gemalt = name; const n = 192, bild = new Uint8Array(n * n * 4), c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); c.width = c.height = n;
-    [[7, 0], [2.7, 3]].forEach(([b, kanal]) => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, n, n); g.setTransform(n / 48, 0, 0, n / 48, -40 * n / 48, -40 * n / 48); g.lineCap = g.lineJoin = 'round'; g.lineWidth = b; g.stroke(new Path2D(ZEICHEN[name])); const p = g.getImageData(0, 0, n, n).data; for (let i = 0; i < n * n; i++) bild[i * 4 + kanal] = p[i * 4 + 3]; });
-    gl.activeTexture(gl.TEXTURE2); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, bild);
-  }
-  set size(v) { this.gr0 = v; this.style.width = this.style.height = v + 'px'; this.masse(); }
-  masse() {
-    const c = this.leinwand, dpr = Math.min(devicePixelRatio || 1, 4), b = Math.round(BREIT * this.gr0 / 128 * dpr), h = Math.round(HOCH * this.gr0 / 128 * dpr);
-    if (c.width === b && c.height === h) return; c.width = b; c.height = h; c.style.width = b / dpr + 'px'; c.style.height = h / dpr + 'px'; this.je = 128 / this.gr0 / dpr; this.wach();
-  }
-  // -- Was er zeigt ----------------------------------------------------------------------------------------------------------------------------------
-  set ueberlegend(an) { this.ueberlegt = an ? (this.ueberlegt >= 0 ? this.ueberlegt : this.zeit) : -1; }  // vom Hauptprogramm (gerade.py)
-  get zustand() { return this.danach || this.soll; }
-  set zustand(z) {
-    if (this.steckt && HOEHE[z]) this.danach = z; if (!HOEHE[z] || z === this.soll || this.steckt) return; const alt = this.soll; this.soll = z; if (z === 'idle' && (alt === 'thinking' || alt === 'speaking') && !this.ruhig) this.fertig = 0;  // fertig: Der Rand leuchtet einmal auf, ein Ring läuft hinaus
-    if (z === 'stopped') { this.f.sy2.x = 8; this.f.sy2.v = 0; } this.werde(this.gestalt());
-  }
-  stecke(an) {  // in die Kante geht er immer in seiner ruhigen Form, sonst bliebe am Schluss ein Rest stehen. Was derweil kommt, gilt, sobald er wieder frei ist
-    if (an === this.steckt) return; const z = an ? this.soll : this.danach; if (an) { this.zustand = 'idle'; this.fertig = 9; for (const b of [this.g, this.rolle]) if (b) b.eile = Math.max(1, (b.s - b.t) / .36); }
-    this.steckt = an; this.danach = an ? z : ''; if (!an) this.zustand = z; this.H.forEach((h, i) => { h.t = !an && i < this._helfer ? 1 : 0; }); this.wach();
-  }
-  gestalt() { return this.spitz && ['speaking', 'thinking', 'listening'].includes(this.soll) ? 'idle' : this.soll; }  // mit einer Spitze bleibt er rund wie ein fallender Tropfen
-  geste(name) { if (BAHN[name] && !this.ruhig && !this.spitz && !this.steckt && !EIL.has(this.soll)) { this.g = { ...BAHN[name], name, t: 0 }; this.rolle = null; this.wach(); } }
-  dreheDich() { if (this.ruhig || this.g || this.rolle || this.spitz || this.steckt || this._helfer) return; this.rolle = { t: 0, s: 1.15, w: this.zeit % 2 < 1 ? 1 : -1 }; this.f.hoch.v -= 1.6; this.gedreht = this.zeit; this.wach(); }  // ein Purzelbaum: ducken, abheben, einmal herum, landen
-  werde(name) {
-    if (name === this.name) return; const m = Math.min(Math.max(this.f.m.x, 0), 1.1), neu = form(name);
-    if (Math.abs(m - 1) > .02) {  // mitten in der Verwandlung: von genau hier aus weiter
-      const j = this.kasten(), a = einpassen(this.von.kasten, j), b = einpassen(this.nach.kasten, j), x = new Float32Array(RASTER * RASTER * 2);
-      for (let i = 0; i < x.length; i++) { const px = (((i >> 1) % RASTER) + .5) / RASTER, py = (Math.floor((i >> 1) / RASTER) + .5) / RASTER, q = i & 1, va = lesen(this.von.bild, px * a[0] + a[2], py * a[1] + a[3], q); x[i] = va + (lesen(this.nach.bild, px * b[0] + b[2], py * b[1] + b[3], q) - va) * m; }
-      this.von = { bild: x, kasten: j };
-    } else this.von = this.nach;
-    this.nach = neu; this.lade(0, this.von.bild); this.lade(1, neu.bild); const v = this.f.m.v; this.f.m.x = 0; this.f.m.v = Math.max(0, Math.min(v, 3)); this.f.m.t = 1; if (this.ruhig) this.f.m.steh();
-    this.f.cx.t = neu.mitte[0]; this.f.cy.t = neu.mitte[1]; const hoeher = HOEHE[name] - HOEHE[this.name]; this.name = name; this.seit = 0;
-    if (!this.ruhig) {  // ein Tropfen antwortet auf jede Veränderung: holt kurz Schwung in die Gegenrichtung und schwingt nach
-      this.f.hoch.v -= Math.max(-2.2, Math.min(2.2, hoeher / 14 + .35)); this.stoss(.62, this.zeit * 2.4);
-      if (name === 'error') { this.f.neig.v += 4.6; this.blitz = .8; this.a = [...FARBEN.rot[0]]; this.h = [...FARBEN.rot[1]]; }
+    super();
+    const shadow = this.attachShadow({ mode: 'open' }),
+      canvas = (this.canvas = document.createElement('canvas'));
+    shadow.innerHTML = `<style>:host{display:block;pointer-events:none}canvas{position:absolute;left:50%;top:50%;translate:-50% -50%;transform-origin:50% 63%}
+      :host([atmet]) canvas{animation:atmen 4.8s ease-in-out infinite}@keyframes atmen{50%{transform:scale(.989,1.017)}}@media (prefers-reduced-motion:reduce){canvas{animation:none!important}}</style>`;
+    shadow.append(canvas);
+    Object.assign(this, {
+      time: 0,
+      inState: 9,
+      ponderingSince: -1,
+      loudness: 0,
+      envelope: 0,
+      slowLevel: 0,
+      targetLevel: 0,
+      effort: 0,
+      isCalm: false,
+      pullX: 0,
+      pullY: 0,
+      frame: 0,
+      lastFrame: 0,
+      shapeName: '',
+      target: 'idle',
+      ripples: 0,
+      thinkingShare: 0,
+      rainbow: 0,
+      rainbowPhase: 0,
+      flash: 0,
+      isFlowing: false,
+      _helperCount: 0,
+      tumble: null,
+      lastSpin: 0,
+      gestureRun: null,
+      bodyShare: 1,
+      ringShare: 0,
+      ringKind: '',
+      thread: 0,
+      stopSign: 0,
+      signName: '',
+      drawnSign: '',
+      signShare: 0,
+      sinceDone: 9,
+      companion: null,
+      isStowed: false,
+      stateAfter: '',
+      edgeShape: null,
+      edgeDirection: null,
+      edgeGlow: 0,
+    });
+    this.tintNow = [...TINTS.mint[0]];
+    this.lightNow = [...TINTS.mint[1]];
+    this.tintTarget = TINTS.mint;
+    this.wobble = new Float32Array(8);
+    this.wobbleSpeed = new Float32Array(8);
+    this.wavePhases = [0, 1.7, 4.1];
+    this.kicks = [];
+    this.ropePoints = new Float32Array(ROPE_POINTS * 3);
+    this.springs = {
+      blend: new Spring(1, 0.82, 0.46),
+      stretch: new Spring(1, 0.34, 0.4),
+      lean: new Spring(0, 0.3, 0.42),
+      pullX: new Spring(0, 0.42, 0.36),
+      pullY: new Spring(0, 0.42, 0.36),
+      lightX: new Spring(64, 0.8, 0.5),
+      lightY: new Spring(84, 0.8, 0.5),
+      brightness: new Spring(0.8, 0.9, 0.35),
+      flatness: new Spring(1.55, 0.9, 0.4),
+      centerX: new Spring(64, 0.9, 0.4),
+      centerY: new Spring(70, 0.9, 0.4),
+      tipX: new Spring(0, 0.62, 0.34),
+      tipY: new Spring(0, 0.62, 0.34),
+      ground: new Spring(1, 1, 0.3),
+      signY: new Spring(6, 0.6, 0.38),
+    };
+    this.helperSprings = HELPER_AT.map(() => new Spring(0, 0.55, 0.62));
+    if (!OUTLINES.idle) return;
+    this.shapeName = 'idle';
+    this.fromShape = this.toShape = shapeField('idle');
+    this.springs.centerX.x = this.springs.centerX.target = this.toShape.center[0];
+    this.springs.centerY.x = this.springs.centerY.target = this.toShape.center[1];
+    const gl = canvas.getContext('webgl2', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'low-power',
+    });
+    if (!gl) return;
+    // The surface can be gone while it is still being built (the graphics card is just restarting):
+    // then it works later (figuren.js).
+    try {
+      this.setUpGl(gl);
+    } catch (error) {
+      if (!gl.isContextLost()) console.warn('Figur ohne Grafikkarte: ' + error);
+      this.gl = null;
+      return;
     }
-    this.wach();
+    globalThis.grafik?.add('figur', canvas, gl);
+    canvas.addEventListener('webglcontextlost', () => {
+      if (!this.gl) return;
+      this.gl = null;
+      this.dispatchEvent(new Event('weg'));
+    });
   }
-  kasten() { const m = Math.min(Math.max(this.f.m.x, 0), 1.1); return this.von.kasten.map((x, i) => x + (this.nach.kasten[i] - x) * m); }
-  stoss(kraft, w = 0) { if (this.ruhig) return; for (let n = 0; n < 4; n++) { const s = kraft * [.5, .42, .3, .22][n]; this.WV[n * 2] += s * Math.cos(w * (n + 1) + n); this.WV[n * 2 + 1] += s * Math.sin(w * (n + 1) + n); } this.wach(); }
-  druck() { if (this.ruhig) return; this.f.hoch.v -= 1.7; this.stoss(.3, 1); }  // er drückt auf etwas (Klick)
-  set level(v) { v = Math.min(Math.max(+v || 0, 0), 1); if (v === this.pegel) return; this.pegel = v; if (this.soll === 'listening' || this.soll === 'speaking') this.wach(); }
-  set farbe(v) { const f = FARBEN[v] || FARBEN.mint; if (f !== this.az) { this.az = f; this.wach(); } }
-  set licht(v) { if (v !== this.zeichen) { this.zeichen = v; if (v) this.maleZeichen(v); this.wach(); } }  // ein Zeichen aus Licht im Glas: frage, mond oder nichts
-  set helfer(n) { if (n === this._helfer) return; this._helfer = n; this.H.forEach((h, i) => { h.t = i < n && !this.steckt ? 1 : 0; if (this.ruhig) h.steh(); }); this.stoss(.5, n); this.wach(); }
-  flow(vx, vy) { if (this.ruhig) return; const v = Math.hypot(vx, vy), m = v > 90 ? Math.tanh(v / (this.gr0 * 17)) / v : 0; if (this.zx === vx * m && this.zy === vy * m) return; this.zx = this.f.mx.t = vx * m; this.zy = this.f.my.t = vy * m; this.wach(); }
-  zeige(x = 0, y = 0) { const s = 128 / this.gr0; this.f.sx.t = x * s; this.f.sy.t = y * s; this.spitz = !!(x || y); if (this.spitz) this.rolle = this.g = null; this.werde(this.gestalt()); if (this.ruhig) { this.f.sx.steh(); this.f.sy.steh(); } this.wach(); }
-  // -- Bild für Bild ------------------------------------------------------------------------------------------------------------------------------------
-  vorbereiten() { const alle = Object.keys(HOEHE), los = () => { const n = alle.find(x => !lager.has(x)); if (n && this.gl) { form(n); setTimeout(los, 120); } }; setTimeout(los, 900); }  // eine nach der anderen, damit später keine Verwandlung ruckelt
-  wach() { if (!this.laeuft && this.gl && this.isConnected) { this.vorige = performance.now(); this.laeuft = requestAnimationFrame(t => this.bild(t)); } }
-  connectedCallback() { if (!this.sieht) document.addEventListener('visibilitychange', this.sieht = () => { if (!document.hidden) { this.halt(); this.wach(); } }); this.wach(); }
-  halt() { if (this.wartend) clearTimeout(this.laeuft); else cancelAnimationFrame(this.laeuft); this.laeuft = 0; this.wartend = false; }  // sonst liefen nach jedem Wiedersehen zwei Schleifen
-  bild(t) {
-    if (!this.gl) return void (this.laeuft = 0); const dt = Math.min(Math.max((t - this.vorige) / 1000, .001), .05); this.vorige = t;
-    const mit = this.begleiter && this.begleiter.schritt(dt); if (mit === 'weg') return void (this.laeuft = 0);  // er steckt in der Kante, und nichts ist zu sehen: Dann rechnet nichts
-    const allein = this.rechne(dt), weiter = mit ? 'ja' : allein; this.male(); this.laeuft = 0;  // erst jetzt: Ein wach() aus rechne() (Schwung nach einer Geste) finge sonst eine zweite Schleife an
-    this.toggleAttribute('atmet', !weiter && this.name !== 'stopped' && !this.ruhig && !this.kante); if (!weiter || document.hidden) return;
-    const naechstes = () => { this.wartend = false; this.laeuft = requestAnimationFrame(x => this.bild(x)); };
-    if (weiter === 'ruhig') { this.wartend = true; this.laeuft = setTimeout(naechstes, 24); } else naechstes();  // zieht nur noch Farbe durch ihn, reichen 25 Bilder je Sekunde
+  setUpGl(gl) {
+    const compile = (type, source) => {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+        throw new Error(gl.getShaderInfoLog(shader));
+      return shader;
+    };
+    const program = gl.createProgram();
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX_SHADER));
+    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+      throw new Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    this.uniforms = {};
+    for (const declaration of FRAGMENT_SHADER.matchAll(/uniform (?:\w+) ([^;]+);/g))
+      for (const entry of declaration[1].split(',')) {
+        const name = entry.replace(/\[.*/, '');
+        this.uniforms[name] = gl.getUniformLocation(program, name);
+      }
+    gl.bindVertexArray(gl.createVertexArray());
+    gl.uniform1i(this.uniforms.uFrom, 0);
+    gl.uniform1i(this.uniforms.uTo, 1);
+    gl.uniform1i(this.uniforms.uSign, 2);
+    for (const unit of [0, 1, 2]) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      for (const [parameter, value] of [
+        [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+        [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+        [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+        [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+      ])
+        gl.texParameteri(gl.TEXTURE_2D, parameter, value);
+    }
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    this.gl = gl;
+    this.uploadField(0, this.fromShape.field);
+    this.uploadField(1, this.toShape.field);
   }
-  rechne(dt) {
-    const f = this.f, r = this.ruhig, n = Math.max(1, Math.ceil(dt * 240)), h = dt / n, da = this.soll, hoert = da === 'listening', spricht = da === 'speaking', denkt = da === 'thinking' && !r, nah = (x, z, k) => x + (z - x) * (1 - Math.exp(-dt * k)); this.zeit += dt; this.seit += dt;
-    const t = this.zeit, pegel = hoert || spricht ? this.pegel : 0; this.laut = nah(this.laut, pegel, pegel > this.laut ? 28 : 10); this.huelle = nah(this.huelle, spricht ? pegel : 0, 20); this.wellen = nah(this.wellen, hoert && !r ? .06 + this.laut : spricht && !r ? .2 * this.laut : 0, 9); this.denkt = nah(this.denkt, denkt ? 1 : 0, 4);
-    // Die Welle seiner Stimme: Jede Silbe schickt einen Buckel nach beiden Seiten hinaus
-    const e = this.huelle, rauf = pegel - this.traeg; this.traeg = nah(this.traeg, pegel, 8.3); if (spricht && !r && rauf > .12 && !(this.stoesse[0] && t - this.stoesse[0][0] < .09)) this.stoesse = [[t, Math.min(1, Math.max(.35, rauf / .45))], ...this.stoesse].slice(0, 3);
-    [[1.1, 5.2], [-1.5, -6.8], [2, 9]].forEach(([a, b], i) => { this.wph[i] = (this.wph[i] + dt * (r ? .3 : 1) * (a + b * e)) % TAU; });
-    this.faden = nah(this.faden, spricht && this.gestalt() === 'speaking' && this.seit > .06 ? 1 : 0, spricht ? 9 : 22); this.schild = nah(this.schild, da === 'stopped' && !this.schlaeft && this.seit > .05 ? 1 : 0, da === 'stopped' ? 12 : 24); f.sy2.t = this.schild > .02 || da === 'stopped' ? 0 : 8;
-    const art = this.fertig < .9 ? 'fertig' : hoert ? 'hinein' : spricht ? 'hinaus' : ''; if (this.ringe < .02) this.ringArt = art; this.ringe = nah(this.ringe, art && art === this.ringArt ? 1 : 0, art === this.ringArt ? 11 : 26); this.fertig += dt;
-    this.zd = nah(this.zd, this.zeichen && this.seit > .16 ? 1 : 0, this.zeichen ? 7 : 20);
-    const [lx, ly, hell, flach] = LICHT[this.name], tief = 1 + .2 * this.stufe, takt = t / 3.2 % 1;
-    f.hoch.t = spricht && !r ? .95 + .16 * e : hoert && !r ? 1.05 - .1 * this.laut : 1; f.hell.t = hell * (hoert ? .6 + .7 * this.laut : spricht ? .55 + .75 * e : 1); f.flach.t = flach;
-    f.lx.t = lx + (denkt ? 13 * Math.sin(takt * TAU) : 0); f.ly.t = ly + (denkt ? -12 * Math.cos(takt * TAU) : 0); f.neig.t = denkt ? .075 * Math.sin(takt * TAU) : 0; f.boden.t = Math.hypot(this.zx, this.zy) > .05 || this.rolle ? 0 : 1;
-    for (let k = 0; k < n; k++) {
-      for (const q in f) f[q].geh(h); for (const q of this.H) q.geh(h);
-      for (let q = 0; q < 8; q++) {  // Eigenschwingungen; beim Denken werden sie langsam im Kreis getrieben, dann wabert er
-        const m = q >> 1, z = this.denkt * tief * [.034, .024, .012, 0][m], w = t * [.9, -1.25, 1.7, 0][m], [ke, ce] = EIGEN[m]; this.WV[q] += (ke * (z * (q & 1 ? Math.sin(w) : Math.cos(w)) - this.W[q]) - ce * this.WV[q]) * h; this.W[q] += this.WV[q] * h;
+  get works() {
+    return !!this.gl;
+  }
+  // It is put away: its surface on the graphics card goes back at once, not only when the browser
+  // tidies up.
+  dispose() {
+    const gl = this.gl;
+    this.halt();
+    this.gl = null;
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    if (gl && !gl.isContextLost()) {
+      globalThis.grafik?.remove(this.canvas);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  }
+  uploadField(unit, field) {
+    const gl = this.gl;
+    if (!gl) return;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, GRID, GRID, 0, gl.RG, gl.FLOAT, field);
+  }
+  drawSign(name) {
+    // Red: a soft glow, alpha: a bright thread. Both from the same path.
+    const gl = this.gl;
+    if (!gl || this.drawnSign === name) return;
+    this.drawnSign = name;
+    const size = 192,
+      pixels = new Uint8Array(size * size * 4),
+      canvas = document.createElement('canvas'),
+      ctx = canvas.getContext('2d', { willReadFrequently: true });
+    canvas.width = canvas.height = size;
+    [
+      [7, 0],
+      [2.7, 3],
+    ].forEach(([width, channel]) => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+      ctx.setTransform(size / 48, 0, 0, size / 48, (-40 * size) / 48, (-40 * size) / 48);
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.lineWidth = width;
+      ctx.stroke(new Path2D(SIGNS[name]));
+      const data = ctx.getImageData(0, 0, size, size).data;
+      for (let i = 0; i < size * size; i++) pixels[i * 4 + channel] = data[i * 4 + 3];
+    });
+    gl.activeTexture(gl.TEXTURE2);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  }
+  set size(pixels) {
+    this.pixelSize = pixels;
+    this.style.width = this.style.height = pixels + 'px';
+    this.resize();
+  }
+  resize() {
+    const canvas = this.canvas,
+      dpr = Math.min(devicePixelRatio || 1, 4),
+      width = Math.round(((CANVAS_WIDTH * this.pixelSize) / 128) * dpr),
+      height = Math.round(((CANVAS_HEIGHT * this.pixelSize) / 128) * dpr);
+    if (canvas.width === width && canvas.height === height) return;
+    canvas.width = width;
+    canvas.height = height;
+    canvas.style.width = width / dpr + 'px';
+    canvas.style.height = height / dpr + 'px';
+    this.unitsPerPixel = 128 / this.pixelSize / dpr;
+    this.wake();
+  }
+  // What it shows.
+  // From the main program (activity.py).
+  set isPondering(isOn) {
+    this.ponderingSince = isOn ? (this.ponderingSince >= 0 ? this.ponderingSince : this.time) : -1;
+  }
+  get state() {
+    return this.stateAfter || this.target;
+  }
+  set state(next) {
+    if (this.isStowed && HEIGHT_OF[next]) this.stateAfter = next;
+    if (!HEIGHT_OF[next] || next === this.target || this.isStowed) return;
+    const before = this.target;
+    this.target = next;
+    // done: the rim lights up once and a ring runs outwards
+    if (next === 'idle' && (before === 'thinking' || before === 'speaking') && !this.isCalm)
+      this.sinceDone = 0;
+    if (next === 'stopped') {
+      this.springs.signY.x = 8;
+      this.springs.signY.speed = 0;
+    }
+    this.become(this.shapeFor());
+  }
+  stow(isStowed) {
+    // It always goes into the edge in its calm shape, otherwise a remainder would stay at the end.
+    // What arrives meanwhile counts once it is free again.
+    if (isStowed === this.isStowed) return;
+    const kept = isStowed ? this.target : this.stateAfter;
+    if (isStowed) {
+      this.state = 'idle';
+      this.sinceDone = 9;
+      for (const run of [this.gestureRun, this.tumble])
+        if (run) run.hurry = Math.max(1, (run.seconds - run.time) / 0.36);
+    }
+    this.isStowed = isStowed;
+    this.stateAfter = isStowed ? kept : '';
+    if (!isStowed) this.state = kept;
+    this.helperSprings.forEach((spring, i) => {
+      spring.target = !isStowed && i < this._helperCount ? 1 : 0;
+    });
+    this.wake();
+  }
+  // With a tip it stays round like a falling drop.
+  shapeFor() {
+    return this.isPointing && ['speaking', 'thinking', 'listening'].includes(this.target)
+      ? 'idle'
+      : this.target;
+  }
+  gesture(name) {
+    if (
+      GESTURES[name] &&
+      !this.isCalm &&
+      !this.isPointing &&
+      !this.isStowed &&
+      !URGENT.has(this.target)
+    ) {
+      this.gestureRun = { ...GESTURES[name], name, time: 0 };
+      this.tumble = null;
+      this.wake();
+    }
+  }
+  // A somersault: crouch, take off, once around, land.
+  spinOnce() {
+    if (
+      this.isCalm ||
+      this.gestureRun ||
+      this.tumble ||
+      this.isPointing ||
+      this.isStowed ||
+      this._helperCount
+    )
+      return;
+    this.tumble = { time: 0, seconds: 1.15, direction: this.time % 2 < 1 ? 1 : -1 };
+    this.springs.stretch.speed -= 1.6;
+    this.lastSpin = this.time;
+    this.wake();
+  }
+  become(name) {
+    if (name === this.shapeName) return;
+    const blend = Math.min(Math.max(this.springs.blend.x, 0), 1.1),
+      next = shapeField(name);
+    if (Math.abs(blend - 1) > 0.02) {
+      // In the middle of a change: go on from exactly here.
+      const common = this.bounds(),
+        fromFit = fitInto(this.fromShape.bounds, common),
+        toFit = fitInto(this.toShape.bounds, common),
+        mixed = new Float32Array(GRID * GRID * 2);
+      for (let i = 0; i < mixed.length; i++) {
+        const gridX = (((i >> 1) % GRID) + 0.5) / GRID,
+          gridY = (Math.floor((i >> 1) / GRID) + 0.5) / GRID,
+          channel = i & 1,
+          value = sampleField(
+            this.fromShape.field,
+            gridX * fromFit[0] + fromFit[2],
+            gridY * fromFit[1] + fromFit[3],
+            channel,
+          );
+        mixed[i] =
+          value +
+          (sampleField(
+            this.toShape.field,
+            gridX * toFit[0] + toFit[2],
+            gridY * toFit[1] + toFit[3],
+            channel,
+          ) -
+            value) *
+            blend;
+      }
+      this.fromShape = { field: mixed, bounds: common };
+    } else this.fromShape = this.toShape;
+    this.toShape = next;
+    this.uploadField(0, this.fromShape.field);
+    this.uploadField(1, next.field);
+    const speed = this.springs.blend.speed;
+    this.springs.blend.x = 0;
+    this.springs.blend.speed = Math.max(0, Math.min(speed, 3));
+    this.springs.blend.target = 1;
+    if (this.isCalm) this.springs.blend.snap();
+    this.springs.centerX.target = next.center[0];
+    this.springs.centerY.target = next.center[1];
+    const rise = HEIGHT_OF[name] - HEIGHT_OF[this.shapeName];
+    this.shapeName = name;
+    this.inState = 0;
+    if (!this.isCalm) {
+      // A drop answers every change: it swings back briefly and then swings on.
+      this.springs.stretch.speed -= Math.max(-2.2, Math.min(2.2, rise / 14 + 0.35));
+      this.nudge(0.62, this.time * 2.4);
+      if (name === 'error') {
+        this.springs.lean.speed += 4.6;
+        this.flash = 0.8;
+        this.tintNow = [...TINTS.rot[0]];
+        this.lightNow = [...TINTS.rot[1]];
       }
     }
-    if (this.g) { this.g.t += dt * (this.g.eile || (EIL.has(da) ? 3 : 1)); if (this.g.t >= this.g.s) { this.g = null; this.f.hoch.v += 1.1; this.stoss(.7, t); } }
-    if (this.rolle) { this.rolle.t += dt * (this.rolle.eile || (EIL.has(da) ? 2.5 : 1)); if (this.rolle.t >= this.rolle.s) { this.rolle = null; this.f.hoch.v -= 2; this.stoss(.5, t); } } else if (denkt && this.ueberlegt >= 0 && t - this.ueberlegt > 5 && this.seit > 2 && t - this.gedreht > 7.5) this.dreheDich();  // nur, wenn er wirklich überlegt: nicht beim Klicken, Zeichnen oder zwischen zwei Sätzen
-    const zb = this.fliesst ? 1 : 0; this.bunt = nah(this.bunt, zb, 5); if (this.bunt > .003) this.lauf += dt * (r ? 0 : this.g ? .4 : da === 'thinking' ? .16 : .06); this.blitz *= Math.exp(-dt * 6);
-    let farbe = 0; for (let q = 0; q < 3; q++) { const a = this.az[0][q] - this.a[q], b = this.az[1][q] - this.h[q], s = 1 - Math.exp(-dt * 8); this.a[q] += a * s; this.h[q] += b * s; farbe += Math.abs(a) + Math.abs(b); }
-    let schwingt = 0; for (let q = 0; q < 8; q++) schwingt += Math.abs(this.W[q]) + Math.abs(this.WV[q]) * .05;
-    const ruht = this.seit > .5 && !this.g && !this.rolle && schwingt < .0015 && farbe < .01 && this.blitz < .01 && this.wellen < .002 && this.laut < .002 && this.fertig > 1 && this.ringe < .003 && this.faden < .003 && Math.abs(zb - this.bunt) < .01 && this.denkt < .003 && Math.abs(this.schild - (this.schild > .5 ? 1 : 0)) < .004 && Math.abs(this.zd - (this.zeichen ? 1 : 0)) < .01 && Object.values(f).every(x => x.still) && this.H.every(x => x.still);
-    if (!ruht || hoert || spricht || denkt) return 'ja'; for (const q in f) f[q].steh(); this.W.fill(0); this.WV.fill(0); return this.fliesst && !r ? 'ruhig' : '';
+    this.wake();
   }
-  linie() {  // die Geste in Zahlen: wie viel Tropfen noch da ist (gr) und wo die Linie liegt
-    const g = this.g; this.gr = 1; if (!g) return 0; const u = Math.min(g.t / g.s, 1); if (!g.punkte) { this.gr = Math.max(1 - sanft1(0, .16, u), sanft1(.84, 1, u)); return 0; }
-    let a, b; this.gr = Math.max(1 - sanft1(0, .17, u), sanft1(.83, 1, u));
-    if (g.halt) { const hin = sanft1(0, .36, u), fort = sanft1(.62, .97, u); b = misch(g.halt[1] * hin, g.ganz, fort); a = misch(g.halt[0] * sanft1(.08, .4, u), g.ganz, sanft1(.6, .98, u)); }
-    else { const x = Math.min(u / .9, 1); b = g.ganz * (x - Math.sin(TAU * x) / TAU * .55); a = Math.max(0, b - g.lang * sanft1(0, .25, u)); if (u > .82) a = misch(a, g.ganz, sanft1(.82, .98, u)); }
-    a = Math.min(a, b); const kurz = sanft1(0, 22, b - a);
-    for (let i = 0; i < GLIEDER; i++) { const w = i / (GLIEDER - 1), [x, y] = g.bei(a + (b - a) * w); this.S[i * 3] = x; this.S[i * 3 + 1] = y; this.S[i * 3 + 2] = misch(7, g.dick(w), kurz) * (.35 + .65 * sanft1(0, .12, u)) * (1 - .75 * sanft1(.9, 1, u)); }
+  bounds() {
+    const blend = Math.min(Math.max(this.springs.blend.x, 0), 1.1);
+    return this.fromShape.bounds.map((x, i) => x + (this.toShape.bounds[i] - x) * blend);
+  }
+  nudge(strength, angle = 0) {
+    if (this.isCalm) return;
+    for (let mode = 0; mode < 4; mode++) {
+      const amount = strength * [0.5, 0.42, 0.3, 0.22][mode];
+      this.wobbleSpeed[mode * 2] += amount * Math.cos(angle * (mode + 1) + mode);
+      this.wobbleSpeed[mode * 2 + 1] += amount * Math.sin(angle * (mode + 1) + mode);
+    }
+    this.wake();
+  }
+  // It presses something (a click).
+  press() {
+    if (this.isCalm) return;
+    this.springs.stretch.speed -= 1.7;
+    this.nudge(0.3, 1);
+  }
+  set level(value) {
+    value = Math.min(Math.max(+value || 0, 0), 1);
+    if (value === this.targetLevel) return;
+    this.targetLevel = value;
+    if (this.target === 'listening' || this.target === 'speaking') this.wake();
+  }
+  set tint(name) {
+    const tint = TINTS[name] || TINTS.mint;
+    if (tint !== this.tintTarget) {
+      this.tintTarget = tint;
+      this.wake();
+    }
+  }
+  // A sign of light in the glass: frage, mond or nothing.
+  set sign(name) {
+    if (name !== this.signName) {
+      this.signName = name;
+      if (name) this.drawSign(name);
+      this.wake();
+    }
+  }
+  set helperCount(count) {
+    if (count === this._helperCount) return;
+    this._helperCount = count;
+    this.helperSprings.forEach((spring, i) => {
+      spring.target = i < count && !this.isStowed ? 1 : 0;
+      if (this.isCalm) spring.snap();
+    });
+    this.nudge(0.5, count);
+    this.wake();
+  }
+  flow(vx, vy) {
+    if (this.isCalm) return;
+    const speed = Math.hypot(vx, vy),
+      scale = speed > 90 ? Math.tanh(speed / (this.pixelSize * 17)) / speed : 0;
+    if (this.pullX === vx * scale && this.pullY === vy * scale) return;
+    this.pullX = this.springs.pullX.target = vx * scale;
+    this.pullY = this.springs.pullY.target = vy * scale;
+    this.wake();
+  }
+  pointTo(x = 0, y = 0) {
+    const units = 128 / this.pixelSize;
+    this.springs.tipX.target = x * units;
+    this.springs.tipY.target = y * units;
+    this.isPointing = !!(x || y);
+    if (this.isPointing) this.tumble = this.gestureRun = null;
+    this.become(this.shapeFor());
+    if (this.isCalm) {
+      this.springs.tipX.snap();
+      this.springs.tipY.snap();
+    }
+    this.wake();
+  }
+  // Image by image.
+  // One after the other, so that no later change stutters.
+  prepare() {
+    const all = Object.keys(HEIGHT_OF),
+      prepareNext = () => {
+        const name = all.find(candidate => !fieldCache.has(candidate));
+        if (name && this.gl) {
+          shapeField(name);
+          setTimeout(prepareNext, 120);
+        }
+      };
+    setTimeout(prepareNext, 900);
+  }
+  wake() {
+    if (!this.frame && this.gl && this.isConnected) {
+      this.lastFrame = performance.now();
+      this.frame = requestAnimationFrame(now => this.onFrame(now));
+    }
+  }
+  connectedCallback() {
+    if (!this.onVisibility)
+      document.addEventListener(
+        'visibilitychange',
+        (this.onVisibility = () => {
+          if (!document.hidden) {
+            this.halt();
+            this.wake();
+          }
+        }),
+      );
+    this.wake();
+  }
+  // Otherwise two loops would run after every return.
+  halt() {
+    if (this.isThrottled) clearTimeout(this.frame);
+    else cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.isThrottled = false;
+  }
+  onFrame(now) {
+    if (!this.gl) return void (this.frame = 0);
+    const dt = Math.min(Math.max((now - this.lastFrame) / 1000, 0.001), 0.05);
+    this.lastFrame = now;
+    const companionMoves = this.companion && this.companion.step(dt);
+    // it is in the edge and nothing can be seen: then nothing is computed
+    if (companionMoves === 'weg') return void (this.frame = 0);
+    const ownMoves = this.step(dt),
+      goesOn = companionMoves ? 'ja' : ownMoves;
+    this.draw();
+    // only now: a wake() from step() (the swing after a gesture) would start a second loop
+    this.frame = 0;
+    this.toggleAttribute(
+      'atmet',
+      !goesOn && this.shapeName !== 'stopped' && !this.isCalm && !this.edgeShape,
+    );
+    if (!goesOn || document.hidden) return;
+    const next = () => {
+      this.isThrottled = false;
+      this.frame = requestAnimationFrame(time => this.onFrame(time));
+    };
+    // If only a colour still moves through it, 25 images a second are enough.
+    if (goesOn === 'ruhig') {
+      this.isThrottled = true;
+      this.frame = setTimeout(next, 24);
+    } else next();
+  }
+  step(dt) {
+    const springs = this.springs,
+      isCalm = this.isCalm,
+      steps = Math.max(1, Math.ceil(dt * 240)),
+      step = dt / steps,
+      state = this.target,
+      listens = state === 'listening',
+      speaks = state === 'speaking',
+      thinks = state === 'thinking' && !isCalm,
+      approach = (spring, target, rate) => spring + (target - spring) * (1 - Math.exp(-dt * rate));
+    this.time += dt;
+    this.inState += dt;
+    const time = this.time,
+      level = listens || speaks ? this.targetLevel : 0;
+    this.loudness = approach(this.loudness, level, level > this.loudness ? 28 : 10);
+    this.envelope = approach(this.envelope, speaks ? level : 0, 20);
+    this.ripples = approach(
+      this.ripples,
+      listens && !isCalm ? 0.06 + this.loudness : speaks && !isCalm ? 0.2 * this.loudness : 0,
+      9,
+    );
+    this.thinkingShare = approach(this.thinkingShare, thinks ? 1 : 0, 4);
+    // The wave of its voice: every syllable sends a bump out to both sides.
+    const envelope = this.envelope,
+      rise = level - this.slowLevel;
+    this.slowLevel = approach(this.slowLevel, level, 8.3);
+    if (speaks && !isCalm && rise > 0.12 && !(this.kicks[0] && time - this.kicks[0][0] < 0.09))
+      this.kicks = [[time, Math.min(1, Math.max(0.35, rise / 0.45))], ...this.kicks].slice(0, 3);
+    [
+      [1.1, 5.2],
+      [-1.5, -6.8],
+      [2, 9],
+    ].forEach(([base, gain], i) => {
+      this.wavePhases[i] =
+        (this.wavePhases[i] + dt * (isCalm ? 0.3 : 1) * (base + gain * envelope)) % TAU;
+    });
+    this.thread = approach(
+      this.thread,
+      speaks && this.shapeFor() === 'speaking' && this.inState > 0.06 ? 1 : 0,
+      speaks ? 9 : 22,
+    );
+    this.stopSign = approach(
+      this.stopSign,
+      state === 'stopped' && !this.isAsleep && this.inState > 0.05 ? 1 : 0,
+      state === 'stopped' ? 12 : 24,
+    );
+    springs.signY.target = this.stopSign > 0.02 || state === 'stopped' ? 0 : 8;
+    const ringKind = this.sinceDone < 0.9 ? 'fertig' : listens ? 'hinein' : speaks ? 'hinaus' : '';
+    if (this.ringShare < 0.02) this.ringKind = ringKind;
+    this.ringShare = approach(
+      this.ringShare,
+      ringKind && ringKind === this.ringKind ? 1 : 0,
+      ringKind === this.ringKind ? 11 : 26,
+    );
+    this.sinceDone += dt;
+    this.signShare = approach(
+      this.signShare,
+      this.signName && this.inState > 0.16 ? 1 : 0,
+      this.signName ? 7 : 20,
+    );
+    const [lightX, lightY, brightness, flatness] = LIGHT_OF[this.shapeName],
+      depth = 1 + 0.2 * this.effort,
+      phase = (time / 3.2) % 1;
+    springs.stretch.target =
+      speaks && !isCalm
+        ? 0.95 + 0.16 * envelope
+        : listens && !isCalm
+          ? 1.05 - 0.1 * this.loudness
+          : 1;
+    springs.brightness.target =
+      brightness * (listens ? 0.6 + 0.7 * this.loudness : speaks ? 0.55 + 0.75 * envelope : 1);
+    springs.flatness.target = flatness;
+    springs.lightX.target = lightX + (thinks ? 13 * Math.sin(phase * TAU) : 0);
+    springs.lightY.target = lightY + (thinks ? -12 * Math.cos(phase * TAU) : 0);
+    springs.lean.target = thinks ? 0.075 * Math.sin(phase * TAU) : 0;
+    springs.ground.target = Math.hypot(this.pullX, this.pullY) > 0.05 || this.tumble ? 0 : 1;
+    for (let round = 0; round < steps; round++) {
+      for (const name in springs) springs[name].advance(step);
+      for (const spring of this.helperSprings) spring.advance(step);
+      for (let index = 0; index < 8; index++) {
+        // Its own vibrations; while thinking they are slowly driven in a circle, and it wobbles.
+        const mode = index >> 1,
+          drive = this.thinkingShare * depth * [0.034, 0.024, 0.012, 0][mode],
+          angle = time * [0.9, -1.25, 1.7, 0][mode],
+          [modeStiffness, modeDamping] = MODES[mode];
+        this.wobbleSpeed[index] +=
+          (modeStiffness *
+            (drive * (index & 1 ? Math.sin(angle) : Math.cos(angle)) - this.wobble[index]) -
+            modeDamping * this.wobbleSpeed[index]) *
+          step;
+        this.wobble[index] += this.wobbleSpeed[index] * step;
+      }
+    }
+    if (this.gestureRun) {
+      this.gestureRun.time += dt * (this.gestureRun.hurry || (URGENT.has(state) ? 3 : 1));
+      if (this.gestureRun.time >= this.gestureRun.seconds) {
+        this.gestureRun = null;
+        this.springs.stretch.speed += 1.1;
+        this.nudge(0.7, time);
+      }
+    }
+    if (this.tumble) {
+      this.tumble.time += dt * (this.tumble.hurry || (URGENT.has(state) ? 2.5 : 1));
+      if (this.tumble.time >= this.tumble.seconds) {
+        this.tumble = null;
+        this.springs.stretch.speed -= 2;
+        this.nudge(0.5, time);
+      }
+    } else if (
+      thinks &&
+      this.ponderingSince >= 0 &&
+      time - this.ponderingSince > 5 &&
+      this.inState > 2 &&
+      time - this.lastSpin > 7.5
+    )
+      // only when it is really pondering: not while clicking, drawing or between two sentences
+      this.spinOnce();
+    const rainbowTarget = this.isFlowing ? 1 : 0;
+    this.rainbow = approach(this.rainbow, rainbowTarget, 5);
+    if (this.rainbow > 0.003)
+      this.rainbowPhase +=
+        dt * (isCalm ? 0 : this.gestureRun ? 0.4 : state === 'thinking' ? 0.16 : 0.06);
+    this.flash *= Math.exp(-dt * 6);
+    let tintDifference = 0;
+    for (let channel = 0; channel < 3; channel++) {
+      const toTint = this.tintTarget[0][channel] - this.tintNow[channel],
+        toLight = this.tintTarget[1][channel] - this.lightNow[channel],
+        share = 1 - Math.exp(-dt * 8);
+      this.tintNow[channel] += toTint * share;
+      this.lightNow[channel] += toLight * share;
+      tintDifference += Math.abs(toTint) + Math.abs(toLight);
+    }
+    let wobbling = 0;
+    for (let index = 0; index < 8; index++)
+      wobbling += Math.abs(this.wobble[index]) + Math.abs(this.wobbleSpeed[index]) * 0.05;
+    const rests =
+      this.inState > 0.5 &&
+      !this.gestureRun &&
+      !this.tumble &&
+      wobbling < 0.0015 &&
+      tintDifference < 0.01 &&
+      this.flash < 0.01 &&
+      this.ripples < 0.002 &&
+      this.loudness < 0.002 &&
+      this.sinceDone > 1 &&
+      this.ringShare < 0.003 &&
+      this.thread < 0.003 &&
+      Math.abs(rainbowTarget - this.rainbow) < 0.01 &&
+      this.thinkingShare < 0.003 &&
+      Math.abs(this.stopSign - (this.stopSign > 0.5 ? 1 : 0)) < 0.004 &&
+      Math.abs(this.signShare - (this.signName ? 1 : 0)) < 0.01 &&
+      Object.values(springs).every(spring => spring.isResting) &&
+      this.helperSprings.every(spring => spring.isResting);
+    if (!rests || listens || speaks || thinks) return 'ja';
+    for (const name in springs) springs[name].snap();
+    this.wobble.fill(0);
+    this.wobbleSpeed.fill(0);
+    return this.isFlowing && !isCalm ? 'ruhig' : '';
+  }
+  gestureStroke() {
+    // The gesture in numbers: how much of the drop is left (bodyShare) and where the line lies.
+    const gesture = this.gestureRun;
+    this.bodyShare = 1;
+    if (!gesture) return 0;
+    const t = Math.min(gesture.time / gesture.seconds, 1);
+    if (!gesture.points) {
+      this.bodyShare = Math.max(1 - smoothstep(0, 0.16, t), smoothstep(0.84, 1, t));
+      return 0;
+    }
+    let from, to;
+    this.bodyShare = Math.max(1 - smoothstep(0, 0.17, t), smoothstep(0.83, 1, t));
+    if (gesture.holds) {
+      const drawn = smoothstep(0, 0.36, t),
+        leaving = smoothstep(0.62, 0.97, t);
+      to = mix(gesture.holds[1] * drawn, gesture.total, leaving);
+      from = mix(
+        gesture.holds[0] * smoothstep(0.08, 0.4, t),
+        gesture.total,
+        smoothstep(0.6, 0.98, t),
+      );
+    } else {
+      const run = Math.min(t / 0.9, 1);
+      to = gesture.total * (run - (Math.sin(TAU * run) / TAU) * 0.55);
+      from = Math.max(0, to - gesture.length * smoothstep(0, 0.25, t));
+      if (t > 0.82) from = mix(from, gesture.total, smoothstep(0.82, 0.98, t));
+    }
+    from = Math.min(from, to);
+    const length = smoothstep(0, 22, to - from);
+    for (let i = 0; i < ROPE_POINTS; i++) {
+      const share = i / (ROPE_POINTS - 1),
+        [x, y] = gesture.at(from + (to - from) * share);
+      this.ropePoints[i * 3] = x;
+      this.ropePoints[i * 3 + 1] = y;
+      this.ropePoints[i * 3 + 2] =
+        mix(7, gesture.thickness(share), length) *
+        (0.35 + 0.65 * smoothstep(0, 0.12, t)) *
+        (1 - 0.75 * smoothstep(0.9, 1, t));
+    }
     return 1;
   }
-  male() {
-    const gl = this.gl, u = this.u, f = this.f, mx = f.mx.x, my = f.my.x, zug = Math.min(Math.hypot(mx, my), 1.15), c = zug > .001 ? mx / Math.hypot(mx, my) : 1, s = zug > .001 ? my / Math.hypot(mx, my) : 0, seil = this.linie();
-    const lang = 1 + 1.7 * zug ** 1.3, duenn = 1 / (1 + 2.1 * zug ** 1.3), a = 1 / lang, b = 1 / duenn, hoch = Math.max(.35, Math.min(1.7, f.hoch.x)), breit = 1 / Math.sqrt(hoch), mitte = [f.cx.x, f.cy.x], gr = Math.max(this.gr, .02);
-    // Der Weg eines Bildpunkts zurück zum ruhenden Umriss, Schritt für Schritt: Purzelbaum, Flug (zur Linie gezogen), Schrumpfen, Stauchen und Neigen über dem Boden
-    let M = [1, 0, 0, 1, 64, 64]; const dann = (q, x, y) => { M = [q[0] * M[0] + q[2] * M[1], q[1] * M[0] + q[3] * M[1], q[0] * M[2] + q[2] * M[3], q[1] * M[2] + q[3] * M[3], q[0] * (M[4] - x) + q[2] * (M[5] - y) + x, q[1] * (M[4] - x) + q[3] * (M[5] - y) + y]; };
-    if (this.rolle) { const x = Math.min(this.rolle.t / this.rolle.s, 1), w = this.rolle.w * TAU * sanft1(.14, .86, x), luft = 17 * Math.sin(Math.PI * sanft1(.08, .92, x)); M[5] += luft; dann([Math.cos(w), -Math.sin(w), Math.sin(w), Math.cos(w)], mitte[0], mitte[1]); }
-    if (zug > .001) dann([a * c * c + b * s * s, (a - b) * c * s, (a - b) * c * s, a * s * s + b * c * c], ...mitte);
-    if (gr < 1) dann([1 / gr, 0, 0, 1 / gr], 64, misch(mitte[1], 63, .7));
-    dann([1 / breit, 0, -f.neig.x / breit, 1 / hoch], 64, BODEN);
-    gl.viewport(0, 0, this.leinwand.width, this.leinwand.height); gl.uniform2f(u.uGroesse, this.leinwand.width, this.leinwand.height); gl.uniform1f(u.uJe, this.je); gl.uniformMatrix2fv(u.uA, false, M.slice(0, 4)); gl.uniform2f(u.uB, M[4], M[5]);
-    const j = this.kasten(); gl.uniform4f(u.uVonK, ...einpassen(this.von.kasten, j)); gl.uniform4f(u.uNachK, ...einpassen(this.nach.kasten, j)); gl.uniform2f(u.uMitte, ...mitte); gl.uniform1f(u.uM, f.m.x); gl.uniform4f(u.uKante, ...(this.kante || [0, 0, 1, 0])); gl.uniform4f(u.uKanteR, ...(this.kanteR || [1, 0, 2, 0])); gl.uniform1f(u.uKanteL, this.kanteL || 0); gl.uniform1f(u.uDicke, duenn * Math.min(1, hoch)); gl.uniform1f(u.uGr, this.gr); gl.uniform2fv(u.W, this.W); gl.uniform1f(u.uLaut, this.wellen); gl.uniform1f(u.uZeit, this.zeit % 1000); gl.uniform1f(u.uBoden, f.boden.x);
-    gl.uniform2f(u.uKern, f.lx.x, f.ly.x); gl.uniform1f(u.uLicht, f.hell.x); gl.uniform1f(u.uFlach, f.flach.x); gl.uniform1f(u.uBunt, this.bunt); gl.uniform1f(u.uLauf, this.lauf % 1000); gl.uniform1f(u.uBlitz, this.blitz); gl.uniform3fv(u.uFa, this.a); gl.uniform3fv(u.uH, this.h);
-    const du = this.fertig / .9, auf = du < 1 ? (du < .13 ? du / .13 : 1 - sanft1(.13, 1, du)) : 0; gl.uniform1f(u.uFertig, auf);
-    // Ringe
-    const t = this.zeit, r = this.ringe, L = this.laut, e = this.huelle; let R = [1, 0, 1, 0], ort = [64, 82, 40, 8.5];
-    if (this.ringArt === 'hinein') { const k = (.35 + .65 * L) * r, x = this.ruhig ? [.78, .75] : HINEIN(t / 1.4 % 1), y = this.ruhig ? [.44, .5] : HINEIN((t / 1.4 + .5) % 1); R = [x[0], x[1] * k, y[0], y[1] * k]; ort = [64, 78, 36, 7.2]; }
-    else if (this.ringArt === 'hinaus') { const k = (.25 + .75 * e) * r, m = .85 + .15 * e, x = this.ruhig ? [.5, .9] : HINAUS(t / 1.6 % 1), y = this.ruhig ? [.86, .45] : HINAUS((t / 1.6 + .5) % 1); R = [x[0] * m, x[1] * k, y[0] * m, y[1] * k]; }
-    else if (this.ringArt === 'fertig') R = [.3 + .75 * (1 - (1 - Math.min(du, 1)) ** 2), auf * r, 1, 0];
-    gl.uniform4f(u.uRing, ...R); gl.uniform4f(u.uRingArt, ...ort);
-    const oben = j[1] * FELD + KANTE, tief = j[3] * FELD + KANTE, wk = this.faden ** 1.5; gl.uniform4f(u.uFaden, oben + (tief - oben) * .4, wk * (1.2 + 6 * e ** 1.15) * (this.ruhig ? .45 : 1), this.faden, e); gl.uniform3f(u.uWph, ...this.wph);
-    gl.uniform2fv(u.uKick, [0, 1, 2].flatMap(i => { const q = this.stoesse[i], alt = q ? t - q[0] : 9; return alt < .55 ? [10 + 95 * alt, -4.2 * q[1] * (.25 + .75 * sanft1(0, .045, alt)) * (1 - alt / .55) ** 1.5 * wk] : [0, 0]; }));
-    gl.uniform1f(u.uZ, this.zd); gl.uniform3f(u.uSchild, f.sy2.x, misch(.8, 1, this.schild), this.schild);
-    const l = Math.hypot(f.sx.x, f.sy.x), dx = 64 + f.sx.x - mitte[0], dy = 64 + f.sy.x - mitte[1], ld = Math.hypot(dx, dy) || 1; gl.uniform3f(u.uSpitze, dx / ld, dy / ld, l > 1 ? ld * Math.min(1, l / 20) : 0);
-    const T = this.H.flatMap((x, i) => { const [px, py, pr] = PLATZ[i], w = Math.max(0, x.x); return [misch(64, px, w), misch(76, py, w), pr * Math.min(1, w * 1.6)]; });
-    if (this.g && !this.g.punkte) { const x = this.g.t / this.g.s, w = TAU * 1.25 * sanft1(.05, .95, x) + .3, ab = 25 * Math.sin(Math.PI * sanft1(.02, .98, x)) ** .8, q = 1 - this.gr; for (const k of [0, 1]) T.push(64 + Math.cos(w + k * Math.PI) * ab, 64 + Math.sin(w + k * Math.PI) * ab * .8, (k ? 17 : 20) * q ** .5); } else T.push(0, 0, 0, 0, 0, 0);
-    gl.uniform3fv(u.H, T); gl.uniform1f(u.uSeil, seil); if (seil) gl.uniform3fv(u.S, this.S);
+  draw() {
+    const gl = this.gl,
+      uniforms = this.uniforms,
+      springs = this.springs,
+      pullX = springs.pullX.x,
+      pullY = springs.pullY.x,
+      pull = Math.min(Math.hypot(pullX, pullY), 1.15),
+      cos = pull > 0.001 ? pullX / Math.hypot(pullX, pullY) : 1,
+      sin = pull > 0.001 ? pullY / Math.hypot(pullX, pullY) : 0,
+      hasRope = this.gestureStroke();
+    const stretch = 1 + 1.7 * pull ** 1.3,
+      thinness = 1 / (1 + 2.1 * pull ** 1.3),
+      alongScale = 1 / stretch,
+      acrossScale = 1 / thinness,
+      scaleY = Math.max(0.35, Math.min(1.7, springs.stretch.x)),
+      scaleX = 1 / Math.sqrt(scaleY),
+      center = [springs.centerX.x, springs.centerY.x],
+      share = Math.max(this.bodyShare, 0.02);
+    // The way of a pixel back to the resting outline, step by step: somersault, flight (drawn out
+    // into a line), shrinking, squashing and leaning above the ground.
+    let matrix = [1, 0, 0, 1, 64, 64];
+    const then = (step, progress, y) => {
+      matrix = [
+        step[0] * matrix[0] + step[2] * matrix[1],
+        step[1] * matrix[0] + step[3] * matrix[1],
+        step[0] * matrix[2] + step[2] * matrix[3],
+        step[1] * matrix[2] + step[3] * matrix[3],
+        step[0] * (matrix[4] - progress) + step[2] * (matrix[5] - y) + progress,
+        step[1] * (matrix[4] - progress) + step[3] * (matrix[5] - y) + y,
+      ];
+    };
+    if (this.tumble) {
+      const progress = Math.min(this.tumble.time / this.tumble.seconds, 1),
+        angle = this.tumble.direction * TAU * smoothstep(0.14, 0.86, progress),
+        jump = 17 * Math.sin(Math.PI * smoothstep(0.08, 0.92, progress));
+      matrix[5] += jump;
+      then(
+        [Math.cos(angle), -Math.sin(angle), Math.sin(angle), Math.cos(angle)],
+        center[0],
+        center[1],
+      );
+    }
+    if (pull > 0.001)
+      then(
+        [
+          alongScale * cos * cos + acrossScale * sin * sin,
+          (alongScale - acrossScale) * cos * sin,
+          (alongScale - acrossScale) * cos * sin,
+          alongScale * sin * sin + acrossScale * cos * cos,
+        ],
+        ...center,
+      );
+    if (share < 1) then([1 / share, 0, 0, 1 / share], 64, mix(center[1], 63, 0.7));
+    then([1 / scaleX, 0, -springs.lean.x / scaleX, 1 / scaleY], 64, GROUND);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.uniform2f(uniforms.uSize, this.canvas.width, this.canvas.height);
+    gl.uniform1f(uniforms.uPixel, this.unitsPerPixel);
+    gl.uniformMatrix2fv(uniforms.uA, false, matrix.slice(0, 4));
+    gl.uniform2f(uniforms.uB, matrix[4], matrix[5]);
+    const common = this.bounds();
+    gl.uniform4f(uniforms.uFromBounds, ...fitInto(this.fromShape.bounds, common));
+    gl.uniform4f(uniforms.uToBounds, ...fitInto(this.toShape.bounds, common));
+    gl.uniform2f(uniforms.uCenter, ...center);
+    gl.uniform1f(uniforms.uBlend, springs.blend.x);
+    gl.uniform4f(uniforms.uEdge, ...(this.edgeShape || [0, 0, 1, 0]));
+    gl.uniform4f(uniforms.uEdgeDirection, ...(this.edgeDirection || [1, 0, 2, 0]));
+    gl.uniform1f(uniforms.uEdgeGlow, this.edgeGlow || 0);
+    gl.uniform1f(uniforms.uThickness, thinness * Math.min(1, scaleY));
+    gl.uniform1f(uniforms.uBodyShare, this.bodyShare);
+    gl.uniform2fv(uniforms.W, this.wobble);
+    gl.uniform1f(uniforms.uLoudness, this.ripples);
+    gl.uniform1f(uniforms.uTime, this.time % 1000);
+    gl.uniform1f(uniforms.uGround, springs.ground.x);
+    gl.uniform2f(uniforms.uCore, springs.lightX.x, springs.lightY.x);
+    gl.uniform1f(uniforms.uLight, springs.brightness.x);
+    gl.uniform1f(uniforms.uFlatness, springs.flatness.x);
+    gl.uniform1f(uniforms.uRainbow, this.rainbow);
+    gl.uniform1f(uniforms.uRainbowPhase, this.rainbowPhase % 1000);
+    gl.uniform1f(uniforms.uFlash, this.flash);
+    gl.uniform3fv(uniforms.uTint, this.tintNow);
+    gl.uniform3fv(uniforms.uHighlight, this.lightNow);
+    const doneT = this.sinceDone / 0.9,
+      flash = doneT < 1 ? (doneT < 0.13 ? doneT / 0.13 : 1 - smoothstep(0.13, 1, doneT)) : 0;
+    gl.uniform1f(uniforms.uDone, flash);
+    // Rings.
+    const time = this.time,
+      ringShare = this.ringShare,
+      loudness = this.loudness,
+      envelope = this.envelope;
+    let rings = [1, 0, 1, 0],
+      ringAt = [64, 82, 40, 8.5];
+    if (this.ringKind === 'hinein') {
+      const strength = (0.35 + 0.65 * loudness) * ringShare,
+        outer = this.isCalm ? [0.78, 0.75] : RING_IN((time / 1.4) % 1),
+        inner = this.isCalm ? [0.44, 0.5] : RING_IN((time / 1.4 + 0.5) % 1);
+      rings = [outer[0], outer[1] * strength, inner[0], inner[1] * strength];
+      ringAt = [64, 78, 36, 7.2];
+    } else if (this.ringKind === 'hinaus') {
+      const strength = (0.25 + 0.75 * envelope) * ringShare,
+        reach = 0.85 + 0.15 * envelope,
+        outer = this.isCalm ? [0.5, 0.9] : RING_OUT((time / 1.6) % 1),
+        inner = this.isCalm ? [0.86, 0.45] : RING_OUT((time / 1.6 + 0.5) % 1);
+      rings = [outer[0] * reach, outer[1] * strength, inner[0] * reach, inner[1] * strength];
+    } else if (this.ringKind === 'fertig')
+      rings = [0.3 + 0.75 * (1 - (1 - Math.min(doneT, 1)) ** 2), flash * ringShare, 1, 0];
+    gl.uniform4f(uniforms.uRing, ...rings);
+    gl.uniform4f(uniforms.uRingShape, ...ringAt);
+    const top = common[1] * FIELD + ORIGIN,
+      bottom = common[3] * FIELD + ORIGIN,
+      waveShare = this.thread ** 1.5;
+    gl.uniform4f(
+      uniforms.uThread,
+      top + (bottom - top) * 0.4,
+      waveShare * (1.2 + 6 * envelope ** 1.15) * (this.isCalm ? 0.45 : 1),
+      this.thread,
+      envelope,
+    );
+    gl.uniform3f(uniforms.uWavePhase, ...this.wavePhases);
+    gl.uniform2fv(
+      uniforms.uKick,
+      [0, 1, 2].flatMap(i => {
+        const kick = this.kicks[i],
+          age = kick ? time - kick[0] : 9;
+        return age < 0.55
+          ? [
+              10 + 95 * age,
+              -4.2 *
+                kick[1] *
+                (0.25 + 0.75 * smoothstep(0, 0.045, age)) *
+                (1 - age / 0.55) ** 1.5 *
+                waveShare,
+            ]
+          : [0, 0];
+      }),
+    );
+    gl.uniform1f(uniforms.uSignShare, this.signShare);
+    gl.uniform3f(uniforms.uStopSign, springs.signY.x, mix(0.8, 1, this.stopSign), this.stopSign);
+    const tipLength = Math.hypot(springs.tipX.x, springs.tipY.x),
+      tipDx = 64 + springs.tipX.x - center[0],
+      tipDy = 64 + springs.tipY.x - center[1],
+      tipDistance = Math.hypot(tipDx, tipDy) || 1;
+    gl.uniform3f(
+      uniforms.uTip,
+      tipDx / tipDistance,
+      tipDy / tipDistance,
+      tipLength > 1 ? tipDistance * Math.min(1, tipLength / 20) : 0,
+    );
+    const helpers = this.helperSprings.flatMap((spring, i) => {
+      const [atX, atY, size] = HELPER_AT[i],
+        weight = Math.max(0, spring.x);
+      return [mix(64, atX, weight), mix(76, atY, weight), size * Math.min(1, weight * 1.6)];
+    });
+    if (this.gestureRun && !this.gestureRun.points) {
+      const progress = this.gestureRun.time / this.gestureRun.seconds,
+        angle = TAU * 1.25 * smoothstep(0.05, 0.95, progress) + 0.3,
+        orbit = 25 * Math.sin(Math.PI * smoothstep(0.02, 0.98, progress)) ** 0.8,
+        gone = 1 - this.bodyShare;
+      for (const side of [0, 1])
+        helpers.push(
+          64 + Math.cos(angle + side * Math.PI) * orbit,
+          64 + Math.sin(angle + side * Math.PI) * orbit * 0.8,
+          (side ? 17 : 20) * gone ** 0.5,
+        );
+    } else helpers.push(0, 0, 0, 0, 0, 0);
+    gl.uniform3fv(uniforms.H, helpers);
+    gl.uniform1f(uniforms.uRope, hasRope);
+    if (hasRope) gl.uniform3fv(uniforms.S, this.ropePoints);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }
 
-// == In der Bildschirmkante ==============================================================================================================================
-// Er geht in ihr auf wie ein Tropfen in einer Oberfläche und ist dann ganz weg. Steht die Maus dort, wo er steckt, wölbt er sich ein kleines Stück heraus (die Kuppe). Daran lässt er sich
-// herausziehen: Er dehnt sich, hängt noch an einem Hals und löst sich. Lässt man vorher los, schnellt er zurück. Gerufen quillt er sofort heraus, auch mitten im Verschwinden.
-//   zustand  da | flug | hinein | schluss | weg | zug | heraus     fuehrt  gerade bestimmt er, wo die Figur ist     frei  erst dann gilt wieder jeder Zustand (hört zu, denkt, spricht), gerufen nach rund 0.2 s
-//   weg(kante, x, y)  rechts, links, oben oder unten, an diesem Punkt der Kante     her(x, y)  heraus und dorthin     sitz(kante, x, y)  steckt schon dort, ohne Weg     ab()  sofort wieder wie sonst
-//   maus(x, y)  die Maus steht an seiner Kante, ohne Angabe: nicht mehr      pack(x, y), zieh(x, y), los()  mit der Maus
-// b, die Bühne: gr() wie gross er ist, setze(x, y) Ort der Figur, weg() ganz verschwunden, fertig(vx, vy) wieder draussen, mit diesem Schwung, geloest() hängt jetzt an der Maus, kuppe(an) ist sie zu sehen, ort() und ziel() der Figur, neu() ein anderer Zustand
-const klemm = (x, a = 0, b = 1) => Math.min(Math.max(x, a), b), federt = (t, dauer = .4, d = .6) => { if (t <= 0) return 0; const w = TAU / dauer / 1.6, wd = w * Math.sqrt(1 - d * d); return 1 - Math.exp(-d * w * t) * (Math.cos(wd * t) + d * w / wd * Math.sin(wd * t)); };
-const RICHTUNG = { rechts: [1, 0], links: [-1, 0], oben: [0, -1], unten: [0, 1] };
-const NAH = { rechts: [38, -38, 2, 30.5], links: [38, -38, -2, 30.5], oben: [31, -30, 0, 38], unten: [30, -31, 0, 38] };  // sein Körper in Einheiten zur Kante hin: vorne, hinten, Mitte quer, halbe Breite quer
-const ABSTAND = 56, HALS = 46, WEG = .56, KUPPE = 12, DAUERT = { hinein: .5, schluss: .1, heraus: .3 }, REST = .2;  // so weit vor der Kante hält er; Länge des Halses, und wie viel Weg er ausmacht; so weit wölbt er sich heraus. Einheiten und Sekunden
-class Versteck {
-  constructor(m, b) {
-    Object.assign(this, { m, b, zustand: 'da', kante: 'rechts', x: 0, y: 0, t: 0, q: 0, licht: 0, lv: 0, lockt: 1, zeiger: null, zug: 0, zugZiel: 0, zv: 0, seit: 0, seitZiel: 0, kipp: 0, rest: 9, vx: 0, vy: 0, sieht: false }); m.begleiter = this;
-    const c = this.tuch = document.createElement('canvas'); Object.assign(c.style, { position: 'fixed', width: '80px', height: '80px', margin: '-40px 0 0 -40px', zIndex: 3, pointerEvents: 'none', visibility: 'hidden' }); c.setAttribute('aria-hidden', 'true');  // nur für den letzten Rest des Fadens
+// In the edge of the screen: it dissolves in it like a drop in a surface and is then gone
+// completely. When the mouse is where it hides, it bulges out a little (the dome). By that it can
+// be pulled out: it stretches, hangs on a neck and comes loose. Released earlier, it snaps back.
+// Called, it wells out at once, even in the middle of disappearing.
+// state: da | flug | hinein | schluss | weg | zug | heraus. leads: right now it decides where the
+// figure is. isFree: only then does every state count again, about 0.2 s after being called.
+// hide(edge, x, y): rechts, links, oben or unten, at this point of the edge. comeBack(x, y): out
+// and to that place. settle(edge, x, y): it is there already, without the way. detach(): free at
+// once.
+const clamp = (x, min = 0, max = 1) => Math.min(Math.max(x, min), max),
+  springStep = (time, duration = 0.4, damping = 0.6) => {
+    if (time <= 0) return 0;
+    const frequency = TAU / duration / 1.6,
+      damped = frequency * Math.sqrt(1 - damping * damping);
+    return (
+      1 -
+      Math.exp(-damping * frequency * time) *
+        (Math.cos(damped * time) + ((damping * frequency) / damped) * Math.sin(damped * time))
+    );
+  };
+const DIRECTION = { rechts: [1, 0], links: [-1, 0], oben: [0, -1], unten: [0, 1] };
+// Its body in units towards the edge: front, back, middle across, half width across.
+const BODY_TOWARDS = {
+  rechts: [38, -38, 2, 30.5],
+  links: [38, -38, -2, 30.5],
+  oben: [31, -30, 0, 38],
+  unten: [30, -31, 0, 38],
+};
+// STOP_DISTANCE: how far before the edge it stops. NECK_LENGTH, NECK_SHARE: length of the neck and
+// how much of the way it makes up. DOME: how far it bulges out. Units and seconds.
+const STOP_DISTANCE = 56,
+  NECK_LENGTH = 46,
+  NECK_SHARE = 0.56,
+  DOME = 12,
+  SECONDS = { into: 0.5, closing: 0.1, out: 0.3 },
+  TEAR_SECONDS = 0.2;
+class MorphHideout {
+  constructor(figure, host) {
+    Object.assign(this, {
+      figure,
+      host,
+      state: 'da',
+      edge: 'rechts',
+      x: 0,
+      y: 0,
+      time: 0,
+      stuckShare: 0,
+      peek: 0,
+      peekSpeed: 0,
+      lure: 1,
+      pointer: null,
+      pull: 0,
+      pullTarget: 0,
+      pullSpeed: 0,
+      shift: 0,
+      shiftTarget: 0,
+      tilt: 0,
+      sinceTear: 9,
+      vx: 0,
+      vy: 0,
+      isWatching: false,
+    });
+    figure.companion = this;
+    const canvas = (this.threadCanvas = document.createElement('canvas'));
+    Object.assign(canvas.style, {
+      position: 'fixed',
+      width: '80px',
+      height: '80px',
+      margin: '-40px 0 0 -40px',
+      zIndex: 3,
+      pointerEvents: 'none',
+      visibility: 'hidden',
+    });
+    canvas.setAttribute('aria-hidden', 'true'); // only for the last remainder of the thread
   }
-  get u() { return this.b.gr() / 128; }
-  get fuehrt() { return ['flug', 'hinein', 'schluss', 'heraus'].includes(this.zustand); }
-  get frei() { return !this.m.steckt; }
-  get rand() { const [nx, ny] = RICHTUNG[this.kante]; return nx ? (nx > 0 ? innerWidth : 0) : ny > 0 ? innerHeight : 0; }
-  setze(x, y) { this.x = x; this.y = y; this.b.setze(x, y); }
-  geh(z) { this.zustand = z; this.t = 0; this.b.neu(); this.m.wach(); }
-  halt() { const [nx, ny] = RICHTUNG[this.kante], d = ABSTAND * this.u; return nx ? [this.rand - nx * d, this.am] : [this.am, this.rand - ny * d]; }  // dort hält er, bevor er hineingeht
-  ort(s, ein) { const [nx, ny] = RICHTUNG[this.kante]; return nx ? [this.rand - nx * ein, this.y + NAH[this.kante][2] * nx * this.u + s] : [this.x + s, this.rand - ny * ein]; }  // s Pixel an der Kante entlang ab seiner Stelle, ein Pixel in den Schirm hinein
-  mass(x, y) { const [nx, ny] = RICHTUNG[this.kante], o = this.ort(0, 0); return nx ? [(this.rand - x) * nx, y - o[1]] : [(this.rand - y) * ny, x - o[0]]; }  // Abstand zu seiner Kante, Ort entlang der Kante
-  // -- Was man ihm sagt --
-  weg(kante, x, y) {
-    if (!['da', 'heraus'].includes(this.zustand)) return; if (this.zustand === 'heraus' && this.q > .02 && this.kante === kante) { this.m.stecke(true); this.q0 = this.q; return this.geh('hinein'); }
-    const m = this.m, [nx] = RICHTUNG[kante], anders = m.zustand !== 'idle' || m.spitz || !!m.g || !!m.rolle || m._helfer > 0, [ax, ay] = this.b.ort(); this.kante = kante; this.am = nx ? y : x; m.stecke(true); m.kante = null;
-    this.x = ax; this.y = ay; this.von = [ax, ay]; this.nach = this.halt(); this.lang = klemm(.18 + Math.hypot(this.nach[0] - ax, this.nach[1] - ay) / 1700, anders ? .4 : .2, .52); this.q = this.q0 = 0; m.f.neig.v -= nx * 1.6; this.geh('flug');
+  get unit() {
+    return this.host.visibleSize() / 128;
   }
-  her(x, y) {
-    this.hin = [x, y]; if (this.zustand === 'da' || this.zustand === 'heraus') return; if (this.zustand === 'zug' && this.gepackt && this.R > 24) return void this.loese();  // er ist schon fast draussen: Dann hängt er eben an der Maus
-    if (this.zustand === 'flug') { this.m.flow(0, 0); this.m.stecke(false); this.m.stoss(.5, this.m.zeit); this.geh('da'); return this.b.fertig(this.vx, this.vy); }
-    const drin = ABSTAND - NAH[this.kante][1], vor = this.zustand === 'zug' ? this.R : this.vorn(); this.q0 = this.zustand === 'hinein' ? this.q : vor > .5 ? 1 - klemm(1 - (drin - vor) / (drin + 2)) ** .8 : 1;  // schaut schon seine Kuppe heraus, geht es von dort weiter
-    if (this.zustand !== 'hinein') [this.x, this.y] = this.halt(); this.ab0 = [this.x, this.y]; this.gezupft = this.gepackt = false; this.licht = this.lv = 0; this.zeiger = null; this.sehen(false); this.geh('heraus');
+  get leads() {
+    return ['flug', 'hinein', 'schluss', 'heraus'].includes(this.state);
   }
-  sitz(kante, x, y) { this.kante = kante; this.am = RICHTUNG[kante][0] ? y : x; this.m.stecke(true); this.m.kante = null; this.licht = this.lv = 0; this.zeiger = null; this.gepackt = false; this.rest = 9; this.male(); this.sehen(false); this.geh('weg'); this.setze(...this.halt()); }
-  ab() { if (this.zustand === 'da') return; this.m.kante = null; this.m.flow(0, 0); this.licht = this.lv = 0; this.zeiger = null; this.gepackt = false; this.rest = 9; this.male(); this.sehen(false); this.geh('da'); this.m.stecke(false); }
-  maus(x, y) { this.zeiger = x === undefined ? null : [x, y]; if (this.zustand === 'weg') this.m.wach(); }
-  sehen(an) { if (an !== this.sieht) this.b.kuppe(this.sieht = an); }
-  vorn() { return KUPPE * this.licht * this.lockt; }  // so weit schaut die Kuppe heraus
-  // -- Mit der Maus herausziehen: Zuerst wölbt er sich, dann hält ihn noch ein Hals, dann löst er sich --
-  pack(x, y) { if (this.zustand !== 'weg') return; [this.zugAb, this.seitAb] = this.mass(x, y); this.zug = this.zugZiel = this.zv = this.seit = this.seitZiel = 0; this.gepackt = true; this.R = this.vor = this.vorn(); this.geh('zug'); }
-  zieh(x, y) { if (this.zustand !== 'zug') return; const [d, s] = this.mass(x, y); this.zugZiel = Math.max(0, d - this.zugAb); this.seitZiel = s - this.seitAb; this.m.wach(); }
-  los() { if (this.zustand === 'zug') { this.gepackt = false; this.zugZiel = 0; this.m.wach(); } }
-  loese() {
-    const [nx, ny] = RICHTUNG[this.kante], [, hinten, quer] = NAH[this.kante], u = this.u, o = this.ort(this.kipp * u, (this.R + hinten) * u), m = this.m; this.gepackt = false; this.zug = 0; this.licht = this.lv = 0; this.zeiger = null; this.reisst();
-    this.q = 0; m.kante = null; this.sehen(false); this.setze(o[0] - (nx ? 0 : quer * u), o[1] - (nx ? quer * nx * u : 0)); this.geh('da'); m.stecke(false); m.stoss(.7, m.zeit); m.f.hoch.v += ny ? 1.6 : -1.3; m.f.neig.v += nx * 1.4; this.b.geloest(); return true;
+  get isFree() {
+    return !this.figure.isStowed;
   }
-  reisst() { this.rest = 0; this.restOrt = this.ort(0, 0); }
-  // -- Ein Bild weiter. 'weg': Es ist nichts zu sehen und nichts zu tun, true: Es geht weiter --
-  schritt(dt) {
-    if (this.zustand === 'da') { if (this.rest >= REST) return false; this.rest += dt; this.male(); return true; }
-    this.t += dt; this.rest += dt; const m = this.m, u = this.u, [nx, ny] = RICHTUNG[this.kante], [vorn, hinten, quer, halb] = NAH[this.kante], t = this.t, z = this.zustand, enge = 6.4 / u / (2 * halb); this.kipp = 0;
-    if (z === 'flug') {
-      const w = klemm(t / this.lang), s = w ** 1.7 * (1 - .15 * (1 - w)), ax = this.x, ay = this.y; this.setze(misch(this.von[0], this.nach[0], s), misch(this.von[1], this.nach[1], s)); this.vx = (this.x - ax) / dt; this.vy = (this.y - ay) / dt; m.flow(this.vx * .3, this.vy * .3);
-      if (w >= 1) { this.q0 = 0; this.geh('hinein'); m.flow(0, 0); }
-    } else if (z === 'hinein') { const w = klemm(t / (DAUERT.hinein * (1 - this.q0 * .8))); this.q = misch(this.q0, 1, .45 * w + .55 * w * w); if (w >= 1) this.geh('schluss'); }
-    else if (z === 'schluss') { if (t >= DAUERT.schluss) { m.kante = null; this.geh('weg'); this.b.weg(); } }
-    else if (z === 'heraus') {
-      const w = klemm(t / DAUERT.heraus), s = federt(t - .1, .36, .56), ax = this.x, ay = this.y, wohin = this.b.ziel(); this.q = this.q0 * (1 - w) ** 2.1; this.setze(misch(this.ab0[0], this.hin[0], s), misch(this.ab0[1], this.hin[1], s)); this.vx = (this.x - ax) / dt; this.vy = (this.y - ay) / dt;
-      if (this.q < .16 && !this.gezupft) { this.gezupft = true; m.stecke(false); m.stoss(.62, m.zeit); m.f.hoch.v += ny ? 1.5 : -1.2; m.f.neig.v += nx * 1.3; this.reisst(); }
-      if (w >= 1 && (t > .7 || Math.hypot(wohin[0] - this.hin[0], wohin[1] - this.hin[1]) > 2)) { m.kante = null; this.geh('da'); this.b.fertig(this.vx, this.vy); this.male(); return true; }  // will er schon weiter, dann ohne anzuhalten
+  get edgeAt() {
+    const [dirX, dirY] = DIRECTION[this.edge];
+    return dirX ? (dirX > 0 ? innerWidth : 0) : dirY > 0 ? innerHeight : 0;
+  }
+  moveTo(x, y) {
+    this.x = x;
+    this.y = y;
+    this.host.moveTo(x, y);
+  }
+  enter(state) {
+    this.state = state;
+    this.time = 0;
+    this.host.onChange();
+    this.figure.wake();
+  }
+  // There it stops before it goes in.
+  stopPoint() {
+    const [dirX, dirY] = DIRECTION[this.edge],
+      distance = STOP_DISTANCE * this.unit;
+    return dirX
+      ? [this.edgeAt - dirX * distance, this.position]
+      : [this.position, this.edgeAt - dirY * distance];
+  }
+  // This many pixels along the edge from its place, and inwards into the screen.
+  alongEdge(along, inwards) {
+    const [dirX, dirY] = DIRECTION[this.edge];
+    return dirX
+      ? [
+          this.edgeAt - dirX * inwards,
+          this.y + BODY_TOWARDS[this.edge][2] * dirX * this.unit + along,
+        ]
+      : [this.x + along, this.edgeAt - dirY * inwards];
+  }
+  // Distance to its edge, position along the edge.
+  toEdge(x, y) {
+    const [dirX, dirY] = DIRECTION[this.edge],
+      origin = this.alongEdge(0, 0);
+    return dirX
+      ? [(this.edgeAt - x) * dirX, y - origin[1]]
+      : [(this.edgeAt - y) * dirY, x - origin[0]];
+  }
+  // What it is told.
+  hide(edge, x, y) {
+    if (!['da', 'heraus'].includes(this.state)) return;
+    if (this.state === 'heraus' && this.stuckShare > 0.02 && this.edge === edge) {
+      this.figure.stow(true);
+      this.shareBefore = this.stuckShare;
+      return this.enter('hinein');
     }
-    // Wie viel von ihm schaut heraus. R: so weit reicht er in den Schirm, enge: Spalt, L: Länge des Halses, M: welcher Teil gerade in der Kante steckt
-    const weit = (nx ? (this.rand - this.x) * nx : (this.rand - this.y) * ny) / u, q = this.q; let L = 0, spalt = enge, M = weit, drin = ['hinein', 'schluss', 'heraus'].includes(this.zustand) && q > .002;
-    if (drin) { spalt = misch(.2, 1, sanft1(.16, .62, q)); L = HALS * sanft1(0, .24, q) * (1 - .55 * sanft1(.45, 1, q)); M = misch(weit - hinten, -2, 1 - (1 - q) ** 1.25) + hinten - WEG * (1 - spalt) * L; }
-    // Die Kuppe: nur wenn er weg ist und die Maus an seiner Kante steht. Je näher sie ist, desto weiter schaut er heraus
-    const an = this.zustand === 'zug' || this.zustand === 'weg' && this.zeiger ? 1 : 0, h = Math.min(dt, .03), lockt = this.zeiger ? 1 + .4 * sanft1(70, 8, Math.abs(this.mass(...this.zeiger)[1])) : this.lockt; this.lockt += (lockt - this.lockt) * (1 - Math.exp(-dt * 16));
-    this.lv += (210 * (an - this.licht) - 19 * this.lv) * h; this.licht = Math.max(0, this.licht + this.lv * h); if (!an && this.licht < .004) this.licht = this.lv = 0; let still = Math.abs(an - this.licht) < .004 && Math.abs(this.lv) < .02 && Math.abs(lockt - this.lockt) < .004;
-    if (this.zustand === 'zug') {
-      const n = Math.max(1, Math.ceil(dt / .008)); for (let i = 0; i < n; i++) { const k = dt / n; if (this.gepackt) { this.zug += (this.zugZiel - this.zug) * (1 - Math.exp(-k * 38)); this.zv = 0; } else { this.zv += (-900 * this.zug - 46 * this.zv) * k; this.zug += this.zv * k; } }
-      this.seit = misch(this.seit, this.gepackt ? this.seitZiel : 0, 1 - Math.exp(-dt * 26)); const d = this.zug / u, vor = misch(this.vor, KUPPE, sanft1(0, 12, d)), rein = vorn - hinten - vor, reicht = (vorn - hinten) * 1.18 / u, e = klemm(d / reicht);  // nach dieser Strecke löst er sich
-      this.R = vor + d + 12 * sanft1(12, 74, d); spalt = misch(1, enge, sanft1(.12, .8, e)); M = hinten + vor + rein * (1 - (1 - e) ** Math.max(1, reicht / rein)); L = spalt > .97 ? 1 : klemm((this.R + hinten - M) / (WEG * (1 - spalt)), 1, 130); drin = this.R > .4;
-      this.kipp = klemm(this.seit / u, -46, 46) * sanft1(10, 64, d); if (e >= 1 && this.gepackt) return this.loese(); still = this.gepackt && Math.abs(this.zugZiel - this.zug) < .1 && Math.abs(this.seitZiel - this.seit) < .1;
-      if (!this.gepackt && this.zug < .5) { this.zug = 0; this.geh('weg'); }
-    } else if (this.zustand === 'weg' && this.licht > .01) { drin = true; spalt = L = 1; M = hinten + this.vorn(); }
-    m.kante = drin ? [weit, M, spalt, Math.max(L, 1)] : null; m.kanteR = [nx, ny, quer, this.kipp * (nx || -ny)]; m.kanteL = .5 * sanft1(0, .3, ['zug', 'weg'].includes(this.zustand) ? 1 : q); this.male();
-    const weg = this.zustand === 'weg'; if (weg || this.zustand === 'zug') this.sehen(drin); return weg && !drin && !an ? 'weg' : !weg && this.zustand !== 'zug' || !still;
+    const figure = this.figure,
+      [dirX] = DIRECTION[edge],
+      wasBusy =
+        figure.state !== 'idle' ||
+        figure.isPointing ||
+        !!figure.gestureRun ||
+        !!figure.tumble ||
+        figure._helperCount > 0,
+      [fromX, fromY] = this.host.place();
+    this.edge = edge;
+    this.position = dirX ? y : x;
+    figure.stow(true);
+    figure.edgeShape = null;
+    this.x = fromX;
+    this.y = fromY;
+    this.from = [fromX, fromY];
+    this.to = this.stopPoint();
+    this.duration = clamp(
+      0.18 + Math.hypot(this.to[0] - fromX, this.to[1] - fromY) / 1700,
+      wasBusy ? 0.4 : 0.2,
+      0.52,
+    );
+    this.stuckShare = this.shareBefore = 0;
+    figure.springs.lean.speed -= dirX * 1.6;
+    this.enter('flug');
   }
-  male() {  // eine kleine Linse aus Licht an der Kante: das Letzte vom Faden, wenn er sich gelöst hat
-    const c = this.tuch, an = this.rest < REST && !!this.restOrt; if (!an) { if (c.style.visibility !== 'hidden') c.style.visibility = 'hidden'; return; }
-    const f = Math.min(devicePixelRatio || 1, 4), v = sanft1(0, 1, this.rest / REST), a = 13 * (1 - v), hoch = 5 * (1 - v), [nx, ny] = RICHTUNG[this.kante], [ox, oy] = this.restOrt, g = c.getContext('2d'); if (!c.isConnected) document.body.append(c); if (c.width !== Math.round(80 * f)) c.width = c.height = Math.round(80 * f);
-    c.style.left = ox + 'px'; c.style.top = oy + 'px'; c.style.visibility = ''; g.setTransform(f, 0, 0, f, 40 * f, 40 * f); g.clearRect(-40, -40, 80, 80); if (a < 1.5) return; g.globalAlpha = 1 - v ** 3;
-    const ort = (s, ein) => nx ? [-nx * ein, s] : [s, -ny * ein], linse = (h, l, farbe) => { g.beginPath(); for (let i = 0; i <= 40; i++) { const w = i / 20 - 1; g.lineTo(...ort(w * a * l, h * (1 - w * w) ** 1.5)); } g.lineTo(...ort(a * l, -4)); g.lineTo(...ort(-a * l, -4)); g.closePath(); g.fillStyle = farbe; g.fill(); };
-    g.save(); g.scale(nx ? 24 : a * 1.24, nx ? a * 1.24 : 24); const s = g.createRadialGradient(0, 0, 0, 0, 0, 1); for (const [o, k] of [[0, .34], [.45, .1], [1, 0]]) s.addColorStop(o, `rgba(95,217,198,${k})`); g.fillStyle = s; g.fillRect(-1, -1, 2, 2); g.restore();
-    linse(hoch + 1.5, 1.06, 'rgba(8,46,42,.5)'); linse(hoch, 1, '#5fd9c6'); linse(hoch * .42, .6, '#b4f5ea');
+  comeBack(x, y) {
+    this.goal = [x, y];
+    if (this.state === 'da' || this.state === 'heraus') return;
+    // it is nearly out already: then it simply hangs on the mouse
+    if (this.state === 'zug' && this.isHeld && this.reach > 24) return void this.tearOff();
+    if (this.state === 'flug') {
+      this.figure.flow(0, 0);
+      this.figure.stow(false);
+      this.figure.nudge(0.5, this.figure.time);
+      this.enter('da');
+      return this.host.onFree(this.vx, this.vy);
+    }
+    const inside = STOP_DISTANCE - BODY_TOWARDS[this.edge][1],
+      bulge = this.state === 'zug' ? this.reach : this.bulge();
+    // If its dome looks out already, it goes on from there.
+    this.shareBefore =
+      this.state === 'hinein'
+        ? this.stuckShare
+        : bulge > 0.5
+          ? 1 - clamp(1 - (inside - bulge) / (inside + 2)) ** 0.8
+          : 1;
+    if (this.state !== 'hinein') [this.x, this.y] = this.stopPoint();
+    this.startedFrom = [this.x, this.y];
+    this.hasTorn = this.isHeld = false;
+    this.peek = this.peekSpeed = 0;
+    this.pointer = null;
+    this.watch(false);
+    this.enter('heraus');
+  }
+  settle(edge, x, y) {
+    this.edge = edge;
+    this.position = DIRECTION[edge][0] ? y : x;
+    this.figure.stow(true);
+    this.figure.edgeShape = null;
+    this.peek = this.peekSpeed = 0;
+    this.pointer = null;
+    this.isHeld = false;
+    this.sinceTear = 9;
+    this.draw();
+    this.watch(false);
+    this.enter('weg');
+    this.moveTo(...this.stopPoint());
+  }
+  detach() {
+    if (this.state === 'da') return;
+    this.figure.edgeShape = null;
+    this.figure.flow(0, 0);
+    this.peek = this.peekSpeed = 0;
+    this.pointer = null;
+    this.isHeld = false;
+    this.sinceTear = 9;
+    this.draw();
+    this.watch(false);
+    this.enter('da');
+    this.figure.stow(false);
+  }
+  pointerAt(x, y) {
+    this.pointer = x === undefined ? null : [x, y];
+    if (this.state === 'weg') this.figure.wake();
+  }
+  watch(isOn) {
+    if (isOn !== this.isWatching) this.host.onWatch((this.isWatching = isOn));
+  }
+  // This far the dome looks out.
+  bulge() {
+    return DOME * this.peek * this.lure;
+  }
+  // Pulling it out with the mouse: first it bulges, then a neck still holds it, then it comes
+  // loose.
+  grab(x, y) {
+    if (this.state !== 'weg') return;
+    [this.pullOrigin, this.shiftOrigin] = this.toEdge(x, y);
+    this.pull = this.pullTarget = this.pullSpeed = this.shift = this.shiftTarget = 0;
+    this.isHeld = true;
+    this.reach = this.startBulge = this.bulge();
+    this.enter('zug');
+  }
+  drag(x, y) {
+    if (this.state !== 'zug') return;
+    const [distance, along] = this.toEdge(x, y);
+    this.pullTarget = Math.max(0, distance - this.pullOrigin);
+    this.shiftTarget = along - this.shiftOrigin;
+    this.figure.wake();
+  }
+  release() {
+    if (this.state === 'zug') {
+      this.isHeld = false;
+      this.pullTarget = 0;
+      this.figure.wake();
+    }
+  }
+  tearOff() {
+    const [dirX, dirY] = DIRECTION[this.edge],
+      [, back, middle] = BODY_TOWARDS[this.edge],
+      unit = this.unit,
+      place = this.alongEdge(this.tilt * unit, (this.reach + back) * unit),
+      figure = this.figure;
+    this.isHeld = false;
+    this.pull = 0;
+    this.peek = this.peekSpeed = 0;
+    this.pointer = null;
+    this.tear();
+    this.stuckShare = 0;
+    figure.edgeShape = null;
+    this.watch(false);
+    this.moveTo(
+      place[0] - (dirX ? 0 : middle * unit),
+      place[1] - (dirX ? middle * dirX * unit : 0),
+    );
+    this.enter('da');
+    figure.stow(false);
+    figure.nudge(0.7, figure.time);
+    figure.springs.stretch.speed += dirY ? 1.6 : -1.3;
+    figure.springs.lean.speed += dirX * 1.4;
+    this.host.onDetached();
+    return true;
+  }
+  tear() {
+    this.sinceTear = 0;
+    this.tearAt = this.alongEdge(0, 0);
+  }
+  // One image further. 'weg': nothing to see and nothing to do; true: it goes on.
+  step(dt) {
+    if (this.state === 'da') {
+      if (this.sinceTear >= TEAR_SECONDS) return false;
+      this.sinceTear += dt;
+      this.draw();
+      return true;
+    }
+    this.time += dt;
+    this.sinceTear += dt;
+    const figure = this.figure,
+      unit = this.unit,
+      [dirX, dirY] = DIRECTION[this.edge],
+      [front, back, middle, halfWidth] = BODY_TOWARDS[this.edge],
+      time = this.time,
+      state = this.state,
+      narrowest = 6.4 / unit / (2 * halfWidth);
+    this.tilt = 0;
+    if (state === 'flug') {
+      const progress = clamp(time / this.duration),
+        eased = progress ** 1.7 * (1 - 0.15 * (1 - progress)),
+        beforeX = this.x,
+        beforeY = this.y;
+      this.moveTo(mix(this.from[0], this.to[0], eased), mix(this.from[1], this.to[1], eased));
+      this.vx = (this.x - beforeX) / dt;
+      this.vy = (this.y - beforeY) / dt;
+      figure.flow(this.vx * 0.3, this.vy * 0.3);
+      if (progress >= 1) {
+        this.shareBefore = 0;
+        this.enter('hinein');
+        figure.flow(0, 0);
+      }
+    } else if (state === 'hinein') {
+      const progress = clamp(time / (SECONDS.into * (1 - this.shareBefore * 0.8)));
+      this.stuckShare = mix(this.shareBefore, 1, 0.45 * progress + 0.55 * progress * progress);
+      if (progress >= 1) this.enter('schluss');
+    } else if (state === 'schluss') {
+      if (time >= SECONDS.closing) {
+        figure.edgeShape = null;
+        this.enter('weg');
+        this.host.onHidden();
+      }
+    } else if (state === 'heraus') {
+      const progress = clamp(time / SECONDS.out),
+        eased = springStep(time - 0.1, 0.36, 0.56),
+        beforeX = this.x,
+        beforeY = this.y,
+        goal = this.host.goal();
+      this.stuckShare = this.shareBefore * (1 - progress) ** 2.1;
+      this.moveTo(
+        mix(this.startedFrom[0], this.goal[0], eased),
+        mix(this.startedFrom[1], this.goal[1], eased),
+      );
+      this.vx = (this.x - beforeX) / dt;
+      this.vy = (this.y - beforeY) / dt;
+      if (this.stuckShare < 0.16 && !this.hasTorn) {
+        this.hasTorn = true;
+        figure.stow(false);
+        figure.nudge(0.62, figure.time);
+        figure.springs.stretch.speed += dirY ? 1.5 : -1.2;
+        figure.springs.lean.speed += dirX * 1.3;
+        this.tear();
+      }
+      // If it already wants to go further, then without stopping.
+      if (
+        progress >= 1 &&
+        (time > 0.7 || Math.hypot(goal[0] - this.goal[0], goal[1] - this.goal[1]) > 2)
+      ) {
+        figure.edgeShape = null;
+        this.enter('da');
+        this.host.onFree(this.vx, this.vy);
+        this.draw();
+        return true;
+      }
+    }
+    // How much of it looks out. reach: how far it extends into the screen, gap, neckLength,
+    // partInEdge: which part is in the edge right now.
+    const distance = (dirX ? (this.edgeAt - this.x) * dirX : (this.edgeAt - this.y) * dirY) / unit,
+      stuckShare = this.stuckShare;
+    let neckLength = 0,
+      gap = narrowest,
+      partInEdge = distance,
+      isInEdge = ['hinein', 'schluss', 'heraus'].includes(this.state) && stuckShare > 0.002;
+    if (isInEdge) {
+      gap = mix(0.2, 1, smoothstep(0.16, 0.62, stuckShare));
+      neckLength =
+        NECK_LENGTH *
+        smoothstep(0, 0.24, stuckShare) *
+        (1 - 0.55 * smoothstep(0.45, 1, stuckShare));
+      partInEdge =
+        mix(distance - back, -2, 1 - (1 - stuckShare) ** 1.25) +
+        back -
+        NECK_SHARE * (1 - gap) * neckLength;
+    }
+    // The dome: only while it is gone and the mouse is at its edge. The closer the mouse, the
+    // further it looks out.
+    const isOpen = this.state === 'zug' || (this.state === 'weg' && this.pointer) ? 1 : 0,
+      step = Math.min(dt, 0.03),
+      lure = this.pointer
+        ? 1 + 0.4 * smoothstep(70, 8, Math.abs(this.toEdge(...this.pointer)[1]))
+        : this.lure;
+    this.lure += (lure - this.lure) * (1 - Math.exp(-dt * 16));
+    this.peekSpeed += (210 * (isOpen - this.peek) - 19 * this.peekSpeed) * step;
+    this.peek = Math.max(0, this.peek + this.peekSpeed * step);
+    if (!isOpen && this.peek < 0.004) this.peek = this.peekSpeed = 0;
+    let isStill =
+      Math.abs(isOpen - this.peek) < 0.004 &&
+      Math.abs(this.peekSpeed) < 0.02 &&
+      Math.abs(lure - this.lure) < 0.004;
+    if (this.state === 'zug') {
+      const steps = Math.max(1, Math.ceil(dt / 0.008));
+      for (let i = 0; i < steps; i++) {
+        const step = dt / steps;
+        if (this.isHeld) {
+          this.pull += (this.pullTarget - this.pull) * (1 - Math.exp(-step * 38));
+          this.pullSpeed = 0;
+        } else {
+          this.pullSpeed += (-900 * this.pull - 46 * this.pullSpeed) * step;
+          this.pull += this.pullSpeed * step;
+        }
+      }
+      this.shift = mix(this.shift, this.isHeld ? this.shiftTarget : 0, 1 - Math.exp(-dt * 26));
+      const pulled = this.pull / unit,
+        bulge = mix(this.startBulge, DOME, smoothstep(0, 12, pulled)),
+        remaining = front - back - bulge,
+        reachNeeded = ((front - back) * 1.18) / unit,
+        share = clamp(pulled / reachNeeded); // after this distance it comes loose
+      this.reach = bulge + pulled + 12 * smoothstep(12, 74, pulled);
+      gap = mix(1, narrowest, smoothstep(0.12, 0.8, share));
+      partInEdge =
+        back + bulge + remaining * (1 - (1 - share) ** Math.max(1, reachNeeded / remaining));
+      neckLength =
+        gap > 0.97 ? 1 : clamp((this.reach + back - partInEdge) / (NECK_SHARE * (1 - gap)), 1, 130);
+      isInEdge = this.reach > 0.4;
+      this.tilt = clamp(this.shift / unit, -46, 46) * smoothstep(10, 64, pulled);
+      if (share >= 1 && this.isHeld) return this.tearOff();
+      isStill =
+        this.isHeld &&
+        Math.abs(this.pullTarget - this.pull) < 0.1 &&
+        Math.abs(this.shiftTarget - this.shift) < 0.1;
+      if (!this.isHeld && this.pull < 0.5) {
+        this.pull = 0;
+        this.enter('weg');
+      }
+    } else if (this.state === 'weg' && this.peek > 0.01) {
+      isInEdge = true;
+      gap = neckLength = 1;
+      partInEdge = back + this.bulge();
+    }
+    figure.edgeShape = isInEdge ? [distance, partInEdge, gap, Math.max(neckLength, 1)] : null;
+    figure.edgeDirection = [dirX, dirY, middle, this.tilt * (dirX || -dirY)];
+    figure.edgeGlow =
+      0.5 * smoothstep(0, 0.3, ['zug', 'weg'].includes(this.state) ? 1 : stuckShare);
+    this.draw();
+    const isGone = this.state === 'weg';
+    if (isGone || this.state === 'zug') this.watch(isInEdge);
+    return isGone && !isInEdge && !isOpen ? 'weg' : (!isGone && this.state !== 'zug') || !isStill;
+  }
+  draw() {
+    // A small lens of light at the edge: the last of the thread after it has come loose.
+    const canvas = this.threadCanvas,
+      isOn = this.sinceTear < TEAR_SECONDS && !!this.tearAt;
+    if (!isOn) {
+      if (canvas.style.visibility !== 'hidden') canvas.style.visibility = 'hidden';
+      return;
+    }
+    const ratio = Math.min(devicePixelRatio || 1, 4),
+      progress = smoothstep(0, 1, this.sinceTear / TEAR_SECONDS),
+      halfLength = 13 * (1 - progress),
+      height = 5 * (1 - progress),
+      [dirX, dirY] = DIRECTION[this.edge],
+      [atX, atY] = this.tearAt,
+      ctx = canvas.getContext('2d');
+    if (!canvas.isConnected) document.body.append(canvas);
+    if (canvas.width !== Math.round(80 * ratio))
+      canvas.width = canvas.height = Math.round(80 * ratio);
+    canvas.style.left = atX + 'px';
+    canvas.style.top = atY + 'px';
+    canvas.style.visibility = '';
+    ctx.setTransform(ratio, 0, 0, ratio, 40 * ratio, 40 * ratio);
+    ctx.clearRect(-40, -40, 80, 80);
+    if (halfLength < 1.5) return;
+    ctx.globalAlpha = 1 - progress ** 3;
+    const toCanvas = (along, inwards) =>
+        dirX ? [-dirX * inwards, along] : [along, -dirY * inwards],
+      lens = (height, length, color) => {
+        ctx.beginPath();
+        for (let i = 0; i <= 40; i++) {
+          const x = i / 20 - 1;
+          ctx.lineTo(...toCanvas(x * halfLength * length, height * (1 - x * x) ** 1.5));
+        }
+        ctx.lineTo(...toCanvas(halfLength * length, -4));
+        ctx.lineTo(...toCanvas(-halfLength * length, -4));
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      };
+    ctx.save();
+    ctx.scale(dirX ? 24 : halfLength * 1.24, dirX ? halfLength * 1.24 : 24);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    for (const [stop, alpha] of [
+      [0, 0.34],
+      [0.45, 0.1],
+      [1, 0],
+    ])
+      glow.addColorStop(stop, `rgba(95,217,198,${alpha})`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+    lens(height + 1.5, 1.06, 'rgba(8,46,42,.5)');
+    lens(height, 1, '#5fd9c6');
+    lens(height * 0.42, 0.6, '#b4f5ea');
   }
 }
-DirigentMorph.Versteck = Versteck;
+DirigentMorph.Hideout = MorphHideout;
 if (!customElements.get('dirigent-morph')) customElements.define('dirigent-morph', DirigentMorph);

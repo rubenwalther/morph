@@ -2,10 +2,10 @@
 import pytest
 
 import attrappen as at
-from dirigent.platz import ORTE, RAND, UNTEN, ordne
-from dirigent.tafel import INHALT, bereite
-from dirigent.weiche import nur_mit_taste, verstehe
-from dirigent.werkzeuge import rahmen
+from dirigent.board_placement import BOARD_PLACES, MARGIN, TASKBAR, place_shapes
+from dirigent.board import BOARD_FORMS, prepare_shape
+from dirigent.understanding import only_with_key, understand
+from dirigent.board_changes import frame_of
 from test_kern import bau
 
 MATRIX = {"form": "matrix", "zeilen": [["1", "2"], ["3", "4"]], "text": "A ="}
@@ -18,74 +18,74 @@ LISTE = {"form": "liste", "eintraege": ["eins", "zwei", "drei"]}
     ("Put the board at the bottom right", ("ort", "unten rechts")), ("Mach die Tafel kleiner", ("um", -1)), ("Make the board bigger", ("um", 1)),
     ("Tafel wo Platz ist", ("ort", ""))])
 def test_befehl(satz, teile):
-    b = verstehe(satz)
-    assert (b.art, b.teile) == ("tafel", teile) and nur_mit_taste(b) == ""
+    b = understand(satz)
+    assert (b.kind, b.parts) == ("tafel", teile) and only_with_key(b) == ""
 
 
 @pytest.mark.parametrize("satz", ["Schieb Chrome nach links", "Tafel unten rechts und erklär mir Matrizen", "Zeichnung von links nach rechts",
                                   "Zeichne eine Tafel mit links und rechts", "Tafel oben unten", "Tafel"])
 def test_kein_befehl(satz):
-    assert verstehe(satz).art != "tafel"
+    assert understand(satz).kind != "tafel"
 
 
-@pytest.mark.parametrize("wo", list(ORTE))
+@pytest.mark.parametrize("wo", list(BOARD_PLACES))
 @pytest.mark.parametrize("breite, hoehe", [(1456, 819), (1280, 800), (1568, 656)])
 def test_neue_tafel_steht_am_rand_der_ecke(wo, breite, hoehe):
-    formen = ordne([{"form": "tafel", "text": "T"}, bereite(MATRIX), bereite(LISTE)], breite, hoehe, wo=wo)
-    r, (a, c) = rahmen(formen), ORTE[wo]
-    assert r[0] >= RAND - 1 and r[1] >= RAND - 1 and r[2] <= breite - RAND + 1 and r[3] <= hoehe - UNTEN + 1
-    assert a == 0.5 or abs(r[0] - RAND if a == 0 else breite - RAND - r[2]) <= 2
-    assert c == 0.5 or abs(r[1] - RAND if c == 0 else hoehe - UNTEN - r[3]) <= 2
+    formen = place_shapes([{"form": "tafel", "text": "T"}, prepare_shape(MATRIX), prepare_shape(LISTE)], breite, hoehe, place=wo)
+    r, (a, c) = frame_of(formen), BOARD_PLACES[wo]
+    assert r[0] >= MARGIN - 1 and r[1] >= MARGIN - 1 and r[2] <= breite - MARGIN + 1 and r[3] <= hoehe - TASKBAR + 1
+    assert a == 0.5 or abs(r[0] - MARGIN if a == 0 else breite - MARGIN - r[2]) <= 2
+    assert c == 0.5 or abs(r[1] - MARGIN if c == 0 else hoehe - TASKBAR - r[3]) <= 2
 
 
 def test_zweite_tafel_verdeckt_die_erste_nicht():
-    erste = [dict(f, bleibt=True) for f in ordne([{"form": "tafel", "text": "T"}, bereite(MATRIX)], 1456, 819, wo="unten rechts")]
-    zweite = ordne([{"form": "tafel", "text": "U"}, bereite(LISTE)], 1456, 819, erste, wo="unten rechts")
-    a, b = rahmen(erste), rahmen(zweite)
+    erste = [dict(f, bleibt=True) for f in place_shapes([{"form": "tafel", "text": "T"}, prepare_shape(MATRIX)], 1456, 819, place="unten rechts")]
+    zweite = place_shapes([{"form": "tafel", "text": "U"}, prepare_shape(LISTE)], 1456, 819, erste, place="unten rechts")
+    a, b = frame_of(erste), frame_of(zweite)
     assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
 
 
 def test_was_auf_ein_fenster_zeigt_bleibt_dort():
     f = {"form": "kasten", "text": "Hier", "x": 100, "y": 100, "x2": 260, "y2": 150}
-    r = rahmen(ordne([bereite(f)], 1456, 819, wo="unten rechts"))
+    r = frame_of(place_shapes([prepare_shape(f)], 1456, 819, place="unten rechts"))
     assert r[0] < 200 and r[1] < 200
 
 
 def test_umziehen_nimmt_alles_mit_und_gilt_fuer_die_naechste():
     w = bau()
-    w.runde([at.ruf("zeichne", formen=[{"form": "tafel", "text": "T"}, MATRIX], bleiben=True)])
-    alt = {f["form"]: f for _, _, f in w.zeichnungen}
-    w.buehne.post.clear()
-    assert w.tafel_umziehen("unten rechts") is True
-    neu = {f["form"]: f for _, _, f in w.zeichnungen}
-    breite, hoehe = w.abbild.bild_breite, w.abbild.bild_hoehe
-    assert abs(neu["tafel"]["x2"] - (breite - RAND)) <= 2 and neu["tafel"]["y2"] <= hoehe - UNTEN
+    w.run_round([at.ruf("zeichne", formen=[{"form": "tafel", "text": "T"}, MATRIX], bleiben=True)])
+    alt = {f["form"]: f for _, _, f in w.drawings}
+    w.stage.post.clear()
+    assert w.move_board("unten rechts") is True
+    neu = {f["form"]: f for _, _, f in w.drawings}
+    breite, hoehe = w.view.image_width, w.view.image_height
+    assert abs(neu["tafel"]["x2"] - (breite - MARGIN)) <= 2 and neu["tafel"]["y2"] <= hoehe - TASKBAR
     lage = lambda q: (q["matrix"]["x"] - q["tafel"]["x"]) / (q["tafel"]["x2"] - q["tafel"]["x"])  # noqa: E731
     assert abs(lage(alt) - lage(neu)) < 0.02  # die Matrix sitzt gleich auf der Tafel
-    assert [p["art"] for p in w.buehne.post] == ["verlege"] and w.buehne.post[0]["eile"] is True  # nichts wird neu gezeichnet: Sie gleitet hin
-    p = w.buehne.post[0]
-    assert p["nr"] == neu["tafel"]["nr"] and set(p["je"]) == {neu["matrix"]["nr"]} and p["k"][2:] == list(w.abbild.zum_schirm(neu["tafel"]["x2"], neu["tafel"]["y2"]))
-    w.wische_alles()
-    w.runde([at.ruf("zeichne", formen=[{"form": "tafel", "text": "T"}, LISTE])])
-    assert abs(rahmen([z[2] for z in w.zeichnungen])[2] - (breite - RAND)) <= 2
+    assert [p["art"] for p in w.stage.post] == ["verlege"] and w.stage.post[0]["eile"] is True  # nichts wird neu gezeichnet: Sie gleitet hin
+    p = w.stage.post[0]
+    assert p["nr"] == neu["tafel"]["nr"] and set(p["je"]) == {neu["matrix"]["nr"]} and p["k"][2:] == list(w.view.to_screen(neu["tafel"]["x2"], neu["tafel"]["y2"]))
+    w.wipe_everything()
+    w.run_round([at.ruf("zeichne", formen=[{"form": "tafel", "text": "T"}, LISTE])])
+    assert abs(frame_of([z[2] for z in w.drawings])[2] - (breite - MARGIN)) <= 2
 
 
 def test_ohne_tafel_gilt_es_fuer_die_naechste():
     w = bau()
-    assert w.tafel_umziehen("links") is False and w.buehne.post == [] or w.buehne.post[-1]["art"] != "zeichne"
-    assert w.tafel_wo == "links"
-    w.tafel_umziehen("")
-    assert w.tafel_wo == "" and w.tafel_um == 0
+    assert w.move_board("links") is False and w.stage.post == [] or w.stage.post[-1]["art"] != "zeichne"
+    assert w.board_place == "links"
+    w.move_board("")
+    assert w.board_place == "" and w.board_step == 0
 
 
 def test_kleiner_und_groesser_bleiben_lesbar_und_auf_dem_schirm():
     w = bau()
-    w.runde([at.ruf("zeichne", formen=[{"form": "tafel", "text": "T"}, MATRIX, LISTE], bleiben=True)])
+    w.run_round([at.ruf("zeichne", formen=[{"form": "tafel", "text": "T"}, MATRIX, LISTE], bleiben=True)])
     for um in [-1] * 6 + [1] * 8:
-        w.tafel_umziehen(um=um)
-        r = rahmen([z[2] for z in w.zeichnungen])
-        assert r[0] >= 0 and r[1] >= 0 and r[2] <= w.abbild.bild_breite and r[3] <= w.abbild.bild_hoehe
-        assert all(f["y2"] - f["y"] > 20 for _, _, f in w.zeichnungen if f["form"] in INHALT)
+        w.move_board(by=um)
+        r = frame_of([z[2] for z in w.drawings])
+        assert r[0] >= 0 and r[1] >= 0 and r[2] <= w.view.image_width and r[3] <= w.view.image_height
+        assert all(f["y2"] - f["y"] > 20 for _, _, f in w.drawings if f["form"] in BOARD_FORMS)
 
 
 def test_umziehen_mitten_in_der_erklaerung(monkeypatch):
@@ -95,14 +95,14 @@ def test_umziehen_mitten_in_der_erklaerung(monkeypatch):
     def sprich(self, satz, mindestens):
         n.append(satz)
         if len(n) == 2:
-            self.tafel_umziehen("unten links")
-    monkeypatch.setattr(type(w), "_sprich_und_warte", sprich)
+            self.move_board("unten links")
+    monkeypatch.setattr(type(w), "_speak_and_wait", sprich)
     schritte = [{"satz": f"Satz {i}.", "formen": [dict(MATRIX, name=f"M{i}", text=f"M{i} =")]} for i in range(4)]
-    e = w.runde([at.ruf("erklaere", titel="T", schritte=schritte, frage="Klar?")])[0]
+    e = w.run_round([at.ruf("erklaere", titel="T", schritte=schritte, frage="Klar?")])[0]
     assert "is_error" not in e
-    lektion = [f for _, _, f in w.zeichnungen if f.get("lektion")]
+    lektion = [f for _, _, f in w.drawings if f.get("lektion")]
     tafel = next(f for f in lektion if f["form"] == "tafel")
-    assert abs(tafel["x"] - RAND) <= 2
+    assert abs(tafel["x"] - MARGIN) <= 2
     for f in lektion:
         assert tafel["x"] - 2 <= f["x"] and f["x2"] <= tafel["x2"] + 2 and tafel["y"] - 2 <= f["y"] and f["y2"] <= tafel["y2"] + 2, f
     assert sum(f["form"] == "matrix" for f in lektion) == 4
@@ -110,6 +110,6 @@ def test_umziehen_mitten_in_der_erklaerung(monkeypatch):
 
 def test_wunsch_im_auftrag():
     w = bau()
-    w.runde([at.ruf("zeichne", formen=[{"form": "tafel", "text": "T"}, MATRIX], wo="oben links")])
-    r = rahmen([z[2] for z in w.zeichnungen])
-    assert r[0] <= RAND + 2 and r[1] <= RAND + 2 and w.tafel_wo == ""  # gilt nur für diesen Auftrag
+    w.run_round([at.ruf("zeichne", formen=[{"form": "tafel", "text": "T"}, MATRIX], wo="oben links")])
+    r = frame_of([z[2] for z in w.drawings])
+    assert r[0] <= MARGIN + 2 and r[1] <= MARGIN + 2 and w.board_place == ""  # gilt nur für diesen Auftrag

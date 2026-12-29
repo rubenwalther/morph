@@ -8,57 +8,57 @@ from test_alltag import sagen
 from test_tor import at, bau
 
 import dirigent
-from dirigent import __version__, anleitung, hilfe, konfig, texte
-from dirigent.weiche import norm
-from dirigent.werkzeuge import EIGENE, NUR_DIRIGENT
+from dirigent import __version__, own_manual, help_topics, configuration, texts
+from dirigent.understanding import norm
+from dirigent.tools.tool_list import OWN_TOOLS, ONLY_MORPH
 
 
 def test_jeder_abschnitt_der_anleitung_steht_in_der_liste():
-    alle, text = anleitung.abschnitte(), next(w for w in EIGENE if w["name"] == "anleitung")["description"]
+    alle, text = own_manual.sections(), next(w for w in OWN_TOOLS if w["name"] == "anleitung")["description"]
     assert {"Persistent mode", "Workflows", "What the figure tells you", "Payment words", "Known limits", "What is new"} <= set(alle)
     assert all(k in text for k in alle) and len(text) < 3500
-    for seite in anleitung.SEITEN:
-        assert (anleitung.WO / seite).is_file(), seite
+    for seite in own_manual.PAGES:
+        assert (own_manual.LOCATION / seite).is_file(), seite
     assert not any("mermaid" in t or "<img" in t for t in alle.values())
 
 
 def test_platzhalter_in_befehlen_bleiben_stehen():
-    assert "--model <model>" in anleitung.lies(["Claude Code"])
+    assert "--model <model>" in own_manual.read(["Claude Code"])
 
 
 def test_er_liest_nach_und_nennt_was_es_gibt():
     w = bau()
-    gut = w.runde([at.ruf("anleitung", abschnitte=["Your documents", "Your documents", "gibt es nicht"])])[0]
+    gut = w.run_round([at.ruf("anleitung", abschnitte=["Your documents", "Your documents", "gibt es nicht"])])[0]
     assert not gut.get("is_error") and "Your documents" in str(gut)
-    schlecht = w.runde([at.ruf("anleitung", abschnitte=["../regeln.toml"])])[0]
+    schlecht = w.run_round([at.ruf("anleitung", abschnitte=["../regeln.toml"])])[0]
     assert schlecht["is_error"] and "Workflows" in str(schlecht)
 
 
 def test_nur_fuer_ihn_selbst_und_nur_die_eigenen_seiten():
-    assert "anleitung" in NUR_DIRIGENT and anleitung.lies(["einstellungen.toml", "docs/usage.md"]) == ""
+    assert "anleitung" in ONLY_MORPH and own_manual.read(["einstellungen.toml", "docs/usage.md"]) == ""
 
 
 @pytest.mark.parametrize("satz", ["Welche Version bist du?", "Was ist neu?", "Was gibt es Neues bei dir?", "Was hat sich bei dir geändert?", "Was ist bei dir alles neu?", "What changed with you?", "Which version are you?", "What's new?", "What is new with you?"])
 def test_fragen_nach_der_version(satz):
-    assert hilfe.frage(norm(satz)) == ("version", ())
+    assert help_topics.question_about_morph(norm(satz)) == ("version", ())
 
 
 @pytest.mark.parametrize("satz", ["Was ist neu in Python?", "Was gibt es Neues in der Welt?", "Welche Version hat Chrome?", "Was hat sich im Vertrag geändert?", "Was hat sich geändert?", "What changed?", "What's new in Paris?", "Was ist neu auf der Seite?"])
 def test_andere_neuigkeiten_gehen_an_claude(satz):
-    assert hilfe.frage(norm(satz)) is None
+    assert help_topics.question_about_morph(norm(satz)) is None
 
 
 # -- Seine Nummer -------------------------------------------------------------------------------------------------------------------------------------------------
 def stand(name: str) -> str:
     """Eine Datei, die im eigenen Repo als Vorlage in werkbank/oeffentlich/ liegt und in der öffentlichen Fassung am Ort selbst."""
-    return next(p for p in (konfig.WURZEL / "werkbank" / "oeffentlich" / name, konfig.WURZEL / name) if p.is_file()).read_text(encoding="utf-8")
+    return next(p for p in (configuration.ROOT / "werkbank" / "oeffentlich" / name, configuration.ROOT / name) if p.is_file()).read_text(encoding="utf-8")
 
 
 def test_dieselbe_nummer_steht_ueberall():
-    stellen = {"pyproject.toml": tomllib.loads((konfig.WURZEL / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"],
+    stellen = {"pyproject.toml": tomllib.loads((configuration.ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"],
                "uv.lock": next(p["version"] for p in tomllib.loads(stand("uv.lock"))["package"] if p["name"] == "dirigent"),
-               "docs/changelog.md": re.search(r"(?m)^## Version (\S+)$", stand("docs/changelog.md"))[1], "README.md": re.search(r"(?m)^## New in version (\S+)$", stand("README.md"))[1],
-               "Handbuch": re.search(r"(?m)^## Version (\S+)$", (anleitung.WO / "docs/changelog.md").read_text(encoding="utf-8"))[1]}
+               "docs/changelog.md": re.search(r"(?m)^## Version (\S+)$", stand("docs/changelog.md"))[1],
+               "Handbuch": re.search(r"(?m)^## Version (\S+)$", (own_manual.LOCATION / "docs/changelog.md").read_text(encoding="utf-8"))[1]}
     assert stellen == dict.fromkeys(stellen, __version__)
 
 
@@ -75,12 +75,12 @@ def test_er_nennt_seine_ganze_nummer_und_nie_neues_einer_anderen(dirigent_bauen,
     """In 1.0 hätte er "Ich bin Version 0" gesagt, und in jeder Fassung, was in der neunten neu war."""
     monkeypatch.setattr(dirigent, "__version__", nr)
     d = sagen(dirigent_bauen(), "Welche Version bist du?")
-    satz = d.mund.gesagt[-1]
+    satz = d.voice.said[-1]
     assert satz.startswith(f"Ich bin Version {nr}. ") and "{" not in satz and not d.claude.auftraege
-    fremd = [texte.T(k) for k in texte.TEXTE if k.startswith("version.neu.") and k not in ("version.neu.sonst", f"version.neu.{nr}")]
-    assert not any(t in satz for t in fremd) and (nr != __version__ or texte.T(f"version.neu.{nr}") in satz)
+    fremd = [texts.T(k) for k in texts.TEXTS if k.startswith("version.neu.") and k not in ("version.neu.sonst", f"version.neu.{nr}")]
+    assert not any(t in satz for t in fremd) and (nr != __version__ or texts.T(f"version.neu.{nr}") in satz)
 
 
 def test_zu_dieser_fassung_steht_da_was_neu_ist():
-    """Rot nach einer neuen Nummer? In texte.py einen Satz "version.neu.<Nummer>" schreiben, in einfachen Worten, und in texte_du.py, wo er anredet."""
-    assert f"version.neu.{__version__}" in texte.TEXTE
+    """Rot nach einer neuen Nummer? In texts.py einen Satz "version.neu.<Nummer>" schreiben, in einfachen Worten, und in texts_informal.py, wo er anredet."""
+    assert f"version.neu.{__version__}" in texts.TEXTS

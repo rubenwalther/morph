@@ -1,510 +1,3063 @@
-// Skin «Aurora»: Morph als weicher Körper aus Licht, eine Alternative zu dirigent-morph (morph.js) mit denselben Anschlüssen. Eine Datei, kein Netz, keine Bibliothek, WebGL 2.
-//   <dirigent-aurora>     look  auto (voreingestellt: Perle, im dunklen Modus Aurora) | perle | aurora      dunkel  wahr im dunklen Modus      size  Pixel (120)
-//   zustand  idle | listening | thinking | speaking | confirm | stopped | error      level 0..1      stufe 0..5      farbe  mint | gelb | rot | grau | violett | gold | mond | tief      licht  frage | mond | ''
-//   helfer 0..4      fliesst      ruhig      schlaeft      ueberlegend      flow(vx, vy)      zeige(x, y), zeige()      geste(haken | mappe | mond | unendlich | zwei)      stoss(kraft)      druck()
-//   rechne(dt), male(), wach(), halt(), masse(), vorbereiten()      geht      Ereignis «weg», wenn die Grafikkarte ausfällt      frei()  gibt ihre Fläche zurück, danach ist sie nur noch Hülle      ort  Versatz in Einheiten (nur fürs Verstecken)
-//   begleiter  geht vor jedem Bild einen Schritt mit (aurora_buehne.js: Flug, Stammplatz, Kante) und sagt, ob es weitergeht      stecke(an)  solange sie in der Kante steckt, ist sie ruhig, und jeder neue Zustand wartet
-//   AuroraVersteck  Verstecken in der Bildschirmkante, siehe unten
-// Jede Form sagt etwas: rund = da, wogend = hört zu, drei Tropfen = denkt, Band = spricht, offener Ring = wartet auf ein Ja, flache Linse = angehalten, zwei Hälften = Fehler.
-// Innen rechnet alles in Einheiten: 128 sind einmal size, die Mitte des Elements ist 0/0. Steht alles still, rechnet nichts.
+// Skin "Aurora": Morph as a soft body of light, an alternative to dirigent-morph (morph.js) with
+// the same members. One file, no network, no library, WebGL 2.
+// <dirigent-aurora>: look auto (default: pearl, in dark mode aurora) | perle | aurora; isDark; size
+// in pixels (120).
+// state idle | listening | thinking | speaking | confirm | stopped | error; level 0..1; effort
+// 0..5; tint mint | gelb | rot | grau | violett | gold | mond | tief; sign frage | mond | '';
+// helperCount 0..4; isFlowing; isCalm; isAsleep; isPondering.
+// flow(vx, vy); pointTo(x, y), pointTo(); gesture(haken | mappe | mond | unendlich | zwei);
+// nudge(strength); press(); step(dt), draw(), wake(), halt(), resize(), prepare(); works; the event
+// "weg" when the graphics card fails; dispose() gives its surface back, after which it is only a
+// shell; offset in units (only for hiding).
+// companion takes one step before every image (aurora_buehne.js: flight, home, edge) and says
+// whether to go on. stow(isStowed): while she is in the edge she is calm, and every new state
+// waits.
+// Every shape says something: round = here, swaying = listening, three drops = thinking, ribbon =
+// speaking, open ring = waiting for a yes, flat lens = stopped, two halves = an error.
+// Everything inside is in units: 128 are one size, the middle is (0, 0), y points down.
 (() => {
-const TAU = Math.PI * 2, BREIT = 256, HOCH = 214, GLIEDER = 30, RUND = 30.5;
-const klemm = (x, a = 0, b = 1) => Math.min(Math.max(x, a), b), misch = (a, b, u) => a + (b - a) * u, sanft = (a, b, x) => { const u = klemm((x - a) / (b - a)); return u * u * (3 - 2 * u); };
-const FARBEN = {  // je drei Farben, die ineinander ziehen. Jede Farbe sagt etwas aus, wie in morph.js
-  perle: { mint: [[.93, .985, 1], [.55, .8, 1], [.7, 1, .91]], gelb: [[1, .93, .72], [1, .68, .2], [1, 1, .93]], rot: [[1, .74, .72], [.97, .25, .33], [1, .93, .91]], grau: [[.83, .85, .87], [.58, .62, .67], [.93, .94, .95]], violett: [[.95, .91, 1], [.67, .5, 1], [.72, .9, 1]], gold: [[1, .95, .8], [.9, .64, .2], [1, 1, .93]], mond: [[.92, .94, 1], [.5, .58, .9], [.8, .87, 1]], tief: [[.82, .93, 1], [.16, .46, 1], [.55, .88, 1]] },
-  aurora: { mint: [[.27, .91, .78], [.12, .5, 1], [.82, 1, .95]], gelb: [[1, .8, .34], [1, .56, .12], [1, .96, .8]], rot: [[1, .47, .45], [.93, .16, .3], [1, .85, .8]], grau: [[.68, .71, .74], [.42, .46, .52], [.88, .9, .92]], violett: [[.66, .52, 1], [.36, .24, .95], [.9, .85, 1]], gold: [[1, .82, .4], [.82, .52, .1], [1, .96, .78]], mond: [[.6, .69, .98], [.3, .38, .8], [.88, .92, 1]], tief: [[.16, .62, 1], [.1, .26, .95], [.7, .92, 1]] } };
-const FEIN = { mint: [[.45, .76, 1], [.13, .48, .97], [.36, .82, .92]], gelb: [[1, .76, .28], [.95, .56, .05], [1, .86, .5]] };   // Linie, Rahmen und Textmarke sind dünn: Auf Weiss brauchen sie sattere Farben als die Perle
-const VS = `#version 300 es
+  const TAU = Math.PI * 2,
+    CANVAS_WIDTH = 256,
+    CANVAS_HEIGHT = 214,
+    ROPE_POINTS = 30,
+    RADIUS = 30.5;
+  const clamp = (x, min = 0, max = 1) => Math.min(Math.max(x, min), max),
+    mix = (from, to, t) => from + (to - from) * t,
+    smooth = (from, to, x) => {
+      const t = clamp((x - from) / (to - from));
+      return t * t * (3 - 2 * t);
+    };
+  const COLORS = {
+    // Three colours each that flow into one another. Every tint has a meaning, as in morph.js.
+    perle: {
+      mint: [
+        [0.93, 0.985, 1],
+        [0.55, 0.8, 1],
+        [0.7, 1, 0.91],
+      ],
+      gelb: [
+        [1, 0.93, 0.72],
+        [1, 0.68, 0.2],
+        [1, 1, 0.93],
+      ],
+      rot: [
+        [1, 0.74, 0.72],
+        [0.97, 0.25, 0.33],
+        [1, 0.93, 0.91],
+      ],
+      grau: [
+        [0.83, 0.85, 0.87],
+        [0.58, 0.62, 0.67],
+        [0.93, 0.94, 0.95],
+      ],
+      violett: [
+        [0.95, 0.91, 1],
+        [0.67, 0.5, 1],
+        [0.72, 0.9, 1],
+      ],
+      gold: [
+        [1, 0.95, 0.8],
+        [0.9, 0.64, 0.2],
+        [1, 1, 0.93],
+      ],
+      mond: [
+        [0.92, 0.94, 1],
+        [0.5, 0.58, 0.9],
+        [0.8, 0.87, 1],
+      ],
+      tief: [
+        [0.82, 0.93, 1],
+        [0.16, 0.46, 1],
+        [0.55, 0.88, 1],
+      ],
+    },
+    aurora: {
+      mint: [
+        [0.27, 0.91, 0.78],
+        [0.12, 0.5, 1],
+        [0.82, 1, 0.95],
+      ],
+      gelb: [
+        [1, 0.8, 0.34],
+        [1, 0.56, 0.12],
+        [1, 0.96, 0.8],
+      ],
+      rot: [
+        [1, 0.47, 0.45],
+        [0.93, 0.16, 0.3],
+        [1, 0.85, 0.8],
+      ],
+      grau: [
+        [0.68, 0.71, 0.74],
+        [0.42, 0.46, 0.52],
+        [0.88, 0.9, 0.92],
+      ],
+      violett: [
+        [0.66, 0.52, 1],
+        [0.36, 0.24, 0.95],
+        [0.9, 0.85, 1],
+      ],
+      gold: [
+        [1, 0.82, 0.4],
+        [0.82, 0.52, 0.1],
+        [1, 0.96, 0.78],
+      ],
+      mond: [
+        [0.6, 0.69, 0.98],
+        [0.3, 0.38, 0.8],
+        [0.88, 0.92, 1],
+      ],
+      tief: [
+        [0.16, 0.62, 1],
+        [0.1, 0.26, 0.95],
+        [0.7, 0.92, 1],
+      ],
+    },
+  };
+  // Line, frame and caret are thin: on white they need richer colours than the pearl.
+  const FINE_COLORS = {
+    mint: [
+      [0.45, 0.76, 1],
+      [0.13, 0.48, 0.97],
+      [0.36, 0.82, 0.92],
+    ],
+    gelb: [
+      [1, 0.76, 0.28],
+      [0.95, 0.56, 0.05],
+      [1, 0.86, 0.5],
+    ],
+  };
+  const VERTEX_SHADER = `#version 300 es
 in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
-const FS = `#version 300 es
-precision highp float;out vec4 aus;
-uniform vec2 uGroesse,uQuet,uRaum;uniform vec3 uFeg;uniform float uJe,uZeit;uniform vec4 uBox;uniform vec2 uOrt,uZug;uniform vec3 uSpitze,uWelle;uniform float uDenk,uEng,uTakt,uBand,uHohl,uMond,uDelle,uNeig;uniform float uSt[16];
-uniform vec3 uHelf[6];uniform vec4 uNest;uniform float uSeil;uniform vec3 uS[${GLIEDER}];uniform vec3 uC1,uC2,uC3;uniform float uBunt,uHellig,uMatt;uniform vec2 uWoge;uniform vec4 uRand,uRand2;uniform float uRandQ;
-float glatt(float a,float b,float x){float u=clamp((x-a)/(b-a),0.,1.);return u*u*(3.-2.*u);}
+  const FRAGMENT_SHADER = `#version 300 es
+precision highp float;out vec4 outColor;
+uniform vec2 uSize,uSquash,uSpace;uniform vec3 uSweep;uniform float uPixel,uTime;uniform vec4 uBox;uniform vec2 uOffset,uPull;uniform vec3 uTip,uWave;uniform float uThinking,uTightness,uPhase,uRibbon,uHollow,uMoon,uDent,uLean;uniform float uLevels[16];
+uniform vec3 uHelpers[6];uniform vec4 uHomeDrop;uniform float uRope;uniform vec3 uRopePoints[${ROPE_POINTS}];uniform vec3 uC1,uC2,uC3;uniform float uRainbow,uFlash,uMatte;uniform vec2 uRipple;uniform vec4 uRim,uRim2;uniform float uRimShift;
+float ramp(float a,float b,float x){float u=clamp((x-a)/(b-a),0.,1.);return u*u*(3.-2.*u);}
 float smin(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
 float box(vec2 p,vec2 b,float r){r=min(r,min(b.x,b.y));vec2 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
-float tropf(vec2 p,vec2 a,vec2 b,float ra,float rb){vec2 ba=b-a;float l2=max(dot(ba,ba),.01),rr=ra-rb,a2=l2-rr*rr;if(a2<=0.)return min(length(p-a)-ra,length(p-b)-rb);float il=1./l2;vec2 pa=p-a;float y=dot(pa,ba),z=y-l2;vec2 xx=pa*l2-ba*y;float x2=dot(xx,xx),y2=y*y*l2,z2=z*z*l2,k=sign(rr)*rr*rr*x2;
+float teardrop(vec2 p,vec2 a,vec2 b,float ra,float rb){vec2 ba=b-a;float l2=max(dot(ba,ba),.01),rr=ra-rb,a2=l2-rr*rr;if(a2<=0.)return min(length(p-a)-ra,length(p-b)-rb);float il=1./l2;vec2 pa=p-a;float y=dot(pa,ba),z=y-l2;vec2 xx=pa*l2-ba*y;float x2=dot(xx,xx),y2=y*y*l2,z2=z*z*l2,k=sign(rr)*rr*rr*x2;
   if(sign(z)*a2*z2>k)return sqrt(x2+z2)*il-rb;if(sign(y)*a2*y2<k)return sqrt(x2+y2)*il-ra;return(sqrt(x2*a2*il)+y*rr)*il-ra;}
-vec2 griff(){float l=length(uSpitze.xy);return l<.01?vec2(0.):uSpitze.xy*(1.-min(l,24.6)/l);}   // Mitte des Zeigers: dicht hinter der Spitze, höchstens 24.6 Einheiten
-float koerper(vec2 p){
-  vec2 q=p/uQuet;q.x+=uNeig*q.y;
-  if(uBand>.001){float e=min(abs(q.x/uBox.x),1.);q.y+=uBand*(2.+uSt[8]*.5)*sin(q.x*.082-uZeit*11.)*(1.-e*e);}
+// middle of the pointer: close behind the tip, at most 24.6 units
+vec2 pointerCenter(){float l=length(uTip.xy);return l<.01?vec2(0.):uTip.xy*(1.-min(l,24.6)/l);}
+float bodyShape(vec2 p){
+  vec2 q=p/uSquash;q.x+=uLean*q.y;
+  if(uRibbon>.001){float e=min(abs(q.x/uBox.x),1.);q.y+=uRibbon*(2.+uLevels[8]*.5)*sin(q.x*.082-uTime*11.)*(1.-e*e);}
   float d=box(q,uBox.xy,uBox.z);
-  if(uWelle.x>.001){float w=atan(q.y,q.x);d-=uWelle.x*((1.+4.4*uWelle.y)*sin(w*2.+uZeit*1.7)+(.7+2.4*uWelle.y)*sin(w*3.-uZeit*2.3+1.)+(.4+1.2*uWelle.y)*sin(w*4.+uZeit*3.1+2.));}      // er hört zu: Ihre Stimme schwingt in ihm
-  if(uWelle.z>.001){float w=atan(q.y,q.x);d-=uWelle.z*2.6*sin(w*2.-uZeit*17.);}   // ein Stoss läuft einmal durch ihn
-  if(uBand>.001){float x=clamp((q.x/uBox.x*.5+.5)*15.,0.,15.);int i=int(x+.5);float f=x-float(i),s=.5*(.5-f)*(.5-f)*uSt[max(i-1,0)]+(.75-f*f)*uSt[i]+.5*(.5+f)*(.5+f)*uSt[min(i+1,15)],e=min(abs(q.x/uBox.x),1.);d-=uBand*s*(1.-e*e*e);}
-  d=max(d,-(d+uHohl));
-  if(uMond>.001)d=max(d,-(length(q-vec2(mix(66.,13.,uMond),mix(-30.,-7.,uMond)))-uBox.x*.86));   // er wird zur Sichel: Pause
-  if(uDelle>.001){vec2 n=vec2(.5,.866),v=uDelle*(n*1.6+vec2(-n.y,n.x)*4.6);float g=2.7*uDelle,o=dot(q,n),k=6.*min(uDelle,1.)+.01;d=min(-smin(-box(q-v,uBox.xy,uBox.z),o-g,k),-smin(-box(q+v,uBox.xy,uBox.z),-o-g,k));}   // er ist entzwei: Es ging nicht
-  if(uDenk>.001){float e=1e3;for(int i=0;i<3;i++){float a=float(i)*2.0944+uTakt,r=(16.5+4.2*sin(uTakt*.62+float(i)*2.1))*(1.-.36*uEng);e=smin(e,length(q-r*vec2(cos(a),sin(a)))-(10.2+1.7*sin(uTakt*.79+float(i)*2.)),9.5);}d=mix(d,e,uDenk)-6.*uDenk*(1.-uDenk);}
-  if(uBox.w>.5)d=90.;   // er ist gerade ganz Linie
-  d*=min(uQuet.x,uQuet.y);
-  if(uSpitze.z>.001){float e=uSpitze.z,r=mix(min(uBox.x,uBox.y),10.9,e);vec2 b=griff()*e;d=mix(d,tropf(p,mix(b,uSpitze.xy,e),b,mix(r-.5,1.7,e),r),glatt(0.,.22,e));}   // sie gleitet zur Stelle und wird dabei zum Zeiger, die Spitze sitzt genau darauf
-  for(int i=0;i<6;i++)if(uHelf[i].z>.2)d=smin(d,length(p-uHelf[i].xy)-uHelf[i].z,7.);
-  if(uNest.z>.2)d=smin(d,length(p-uNest.xy)-uNest.z,max(uNest.w,.01));   // der Tropfen, der daheim bleibt
-  if(uSeil>.5){float e=1e3;for(int i=0;i<${GLIEDER}-1;i++){vec2 a=uS[i].xy,b=uS[i+1].xy-a,c=p-a;float h=clamp(dot(c,b)/max(dot(b,b),.001),0.,1.);e=min(e,length(c-b*h)-mix(uS[i].z,uS[i+1].z,h));}d=smin(d,e,6.);}
+// listening: the voice swings inside her
+  if(uWave.x>.001){float w=atan(q.y,q.x);d-=uWave.x*((1.+4.4*uWave.y)*sin(w*2.+uTime*1.7)+(.7+2.4*uWave.y)*sin(w*3.-uTime*2.3+1.)+(.4+1.2*uWave.y)*sin(w*4.+uTime*3.1+2.));}
+// a nudge runs through her once
+  if(uWave.z>.001){float w=atan(q.y,q.x);d-=uWave.z*2.6*sin(w*2.-uTime*17.);}
+  if(uRibbon>.001){float x=clamp((q.x/uBox.x*.5+.5)*15.,0.,15.);int i=int(x+.5);float f=x-float(i),s=.5*(.5-f)*(.5-f)*uLevels[max(i-1,0)]+(.75-f*f)*uLevels[i]+.5*(.5+f)*(.5+f)*uLevels[min(i+1,15)],e=min(abs(q.x/uBox.x),1.);d-=uRibbon*s*(1.-e*e*e);}
+  d=max(d,-(d+uHollow));
+// she turns into a crescent: a pause
+  if(uMoon>.001)d=max(d,-(length(q-vec2(mix(66.,13.,uMoon),mix(-30.,-7.,uMoon)))-uBox.x*.86));
+// she is in two: it did not work
+  if(uDent>.001){vec2 n=vec2(.5,.866),v=uDent*(n*1.6+vec2(-n.y,n.x)*4.6);float g=2.7*uDent,o=dot(q,n),k=6.*min(uDent,1.)+.01;d=min(-smin(-box(q-v,uBox.xy,uBox.z),o-g,k),-smin(-box(q+v,uBox.xy,uBox.z),-o-g,k));}
+  if(uThinking>.001){float e=1e3;for(int i=0;i<3;i++){float a=float(i)*2.0944+uPhase,r=(16.5+4.2*sin(uPhase*.62+float(i)*2.1))*(1.-.36*uTightness);e=smin(e,length(q-r*vec2(cos(a),sin(a)))-(10.2+1.7*sin(uPhase*.79+float(i)*2.)),9.5);}d=mix(d,e,uThinking)-6.*uThinking*(1.-uThinking);}
+// right now she is all line
+  if(uBox.w>.5)d=90.;
+  d*=min(uSquash.x,uSquash.y);
+// she glides to the place and turns into the pointer on the way; the tip sits exactly on it
+  if(uTip.z>.001){float e=uTip.z,r=mix(min(uBox.x,uBox.y),10.9,e);vec2 b=pointerCenter()*e;d=mix(d,teardrop(p,mix(b,uTip.xy,e),b,mix(r-.5,1.7,e),r),ramp(0.,.22,e));}
+  for(int i=0;i<6;i++)if(uHelpers[i].z>.2)d=smin(d,length(p-uHelpers[i].xy)-uHelpers[i].z,7.);
+// the drop that stays at home
+  if(uHomeDrop.z>.2)d=smin(d,length(p-uHomeDrop.xy)-uHomeDrop.z,max(uHomeDrop.w,.01));
+  if(uRope>.5){float e=1e3;for(int i=0;i<${ROPE_POINTS}-1;i++){vec2 a=uRopePoints[i].xy,b=uRopePoints[i+1].xy-a,c=p-a;float h=clamp(dot(c,b)/max(dot(b,b),.001),0.,1.);e=min(e,length(c-b*h)-mix(uRopePoints[i].z,uRopePoints[i+1].z,h));}d=smin(d,e,6.);}
   return d;}
-float leib;            // Abstand zu ihm selbst, ohne den Saum an der Kante: Nur er leuchtet und wirft Schatten
-float form(vec2 p){   // dasselbe, dazu die Bildschirmkante: Dort verschmilzt er wie ein Tropfen mit einer Oberfläche
-  if(uRand.w<.01)return leib=koerper(p-uOrt);vec2 n=uRand.xy,t=vec2(-n.y,n.x),c=n*uRand2.x+t*uRandQ;float e=uRand.z-dot(p,n),d=koerper(p-c);
-  if(uRand2.w>.01){vec2 a=n*(uRand.z+3.)+t*uRandQ*.25;d=smin(d,tropf(p,a,c,mix(3.,11.,uRand2.w),mix(1.,7.,uRand2.w)),9.);}
-  leib=d;float s=dot(p,t)-uRandQ*.25,l=max(uRand2.y,.01);d=smin(d,e+1.6+22.*glatt(l*.45,l*1.05,abs(s)),uRand.w);return max(d,-e);}
+// distance to herself, without the rim at the edge: only she glows and casts a shadow
+float selfDistance;
+// the same plus the edge of the screen, where she merges like a drop with a surface
+float shape(vec2 p){
+  if(uRim.w<.01)return selfDistance=bodyShape(p-uOffset);vec2 n=uRim.xy,t=vec2(-n.y,n.x),c=n*uRim2.x+t*uRimShift;float e=uRim.z-dot(p,n),d=bodyShape(p-c);
+  if(uRim2.w>.01){vec2 a=n*(uRim.z+3.)+t*uRimShift*.25;d=smin(d,teardrop(p,a,c,mix(3.,11.,uRim2.w),mix(1.,7.,uRim2.w)),9.);}
+  selfDistance=d;float s=dot(p,t)-uRimShift*.25,l=max(uRim2.y,.01);d=smin(d,e+1.6+22.*ramp(l*.45,l*1.05,abs(s)),uRim.w);return max(d,-e);}
 void main(){
-  vec2 p=vec2(gl_FragCoord.x-uGroesse.x*.5,uGroesse.y*.5-gl_FragCoord.y)*uJe;float d=form(p),px=uJe,rand=glatt(px*.75,-px*.75,d);
-  vec2 mitte=uRand.w<.01?uOrt:uRand.xy*uRand2.x+vec2(-uRand.y,uRand.x)*uRandQ,k;if(uSpitze.z>.001)mitte+=griff()*uSpitze.z;k=p-mitte;float gn=0.;if(uNest.z>.2){vec2 kn=p-uNest.xy;gn=glatt(-9.,9.,(length(k)-min(uBox.x,uBox.y))-(length(kn)-uNest.z))*glatt(2.,24.,length(uNest.xy-mitte)-min(uBox.x,uBox.y)-uNest.z);}   // gn: hier gehört das Licht zum Tropfen daheim
-  float g=mix(max(min(uBox.x,uBox.y)+uBand*16.,17.),13.,uSpitze.z);g=mix(g,54.,step(uHohl,30.));g=mix(g,86.,glatt(44.,90.,max(uBox.x,uBox.y)));vec2 q=k/g;if(gn>0.)q=mix(q,(p-uNest.xy)/max(uNest.z,17.),gn);float t=uZeit*.55;vec2 w=q+.42*vec2(sin(q.y*1.7+t*1.3+1.),cos(q.x*1.5-t));w+=.22*vec2(sin(w.y*2.6-t*1.7),sin(w.x*2.4+t*1.1));
+  vec2 p=vec2(gl_FragCoord.x-uSize.x*.5,uSize.y*.5-gl_FragCoord.y)*uPixel;float d=shape(p),px=uPixel,inside=ramp(px*.75,-px*.75,d);
+// homeShare: here the light belongs to the drop at home
+  vec2 center=uRim.w<.01?uOffset:uRim.xy*uRim2.x+vec2(-uRim.y,uRim.x)*uRimShift,k;if(uTip.z>.001)center+=pointerCenter()*uTip.z;k=p-center;float homeShare=0.;if(uHomeDrop.z>.2){vec2 fromHome=p-uHomeDrop.xy;homeShare=ramp(-9.,9.,(length(k)-min(uBox.x,uBox.y))-(length(fromHome)-uHomeDrop.z))*ramp(2.,24.,length(uHomeDrop.xy-center)-min(uBox.x,uBox.y)-uHomeDrop.z);}
+  float g=mix(max(min(uBox.x,uBox.y)+uRibbon*16.,17.),13.,uTip.z);g=mix(g,54.,step(uHollow,30.));g=mix(g,86.,ramp(44.,90.,max(uBox.x,uBox.y)));vec2 q=k/g;if(homeShare>0.)q=mix(q,(p-uHomeDrop.xy)/max(uHomeDrop.z,17.),homeShare);float t=uTime*.55;vec2 w=q+.42*vec2(sin(q.y*1.7+t*1.3+1.),cos(q.x*1.5-t));w+=.22*vec2(sin(w.y*2.6-t*1.7),sin(w.x*2.4+t*1.1));
   float a=.5+.5*sin(w.x*1.25+w.y*1.6+t*.8),b=.5+.5*sin(w.y*1.9-w.x*1.3-t*1.2+2.);vec3 c1=uC1,c2=uC2,c3=uC3;
-  if(uBunt>.003){vec3 z=.5+.5*cos(6.2832*(vec3(0.,.33,.67)+.35*w.x+.22*w.y+t*.22)),h=mix(vec3(dot(c1,vec3(.3333))),vec3(1.),.4);c1=mix(c1,mix(h,z,.42),uBunt*.75);c2=mix(c2,mix(c2,z.gbr,.62),uBunt);}   // dauernder Auftrag: Farben ziehen durch ihn
-  vec3 c=mix(c1,c2,glatt(.08,.95,a));c=mix(c,c3,b*b*.62);
-  float innen=max(-d,0.),oben=exp(-dot(q-vec2(-.34,-.44),q-vec2(-.34,-.44))*2.6)*(1.-uMatt);
-  // oben hell, nach unten und zum Rand hin satter: So hebt er sich auch von Weiss ab
-  c=mix(c,vec3(1.),oben*.4*(1.-.7*uSpitze.z));c=mix(c,c2*.94,uSpitze.z*.6*glatt(.55,1.7,length(q)));   // die Spitze ist satter, sonst verliert man sie auf Weiss
-  float saum=exp(-innen/2.6)*glatt(-.9,.9,q.y+.25);c=mix(c,c2*.86,saum*.5);c*=mix(vec3(1.),uC2/max(uC2.r,max(uC2.g,uC2.b)),.34*glatt(-.2,1.1,q.y));c+=exp(-innen/1.2)*glatt(.35,-.9,q.y)*.18*(1.-uMatt);c=mix(c,vec3(1.),uHellig*.36);
-  // aussen: ein Schein, den man nur auf Dunkel sieht, und ein weicher Schatten, den man nur auf Hell sieht
-  float aussen=max(max(leib,d),0.),schein=(1.-rand)*(.28*exp(-aussen/7.5)+.09*exp(-aussen/22.))*(1.+uHellig),sch=0.;
-  if(rand<.99&&d<34.){float ds=max(max(form(p-vec2(0.,4.6)),leib),0.);sch=(1.-rand)*(.2*exp(-ds/6.)+.03*exp(-ds/15.))*(uHohl<30.?.5:1.);}
-  vec3 rgb=c*rand;float al=rand;
-  // der Schweif im Flug: sein eigenes Licht, das kurz hinter ihm liegen bleibt
-  float zug=length(uZug);if(zug>1.){vec2 r=-uZug/zug;float x=dot(k,r),h=clamp(x/zug,0.,1.),y=abs(dot(k,vec2(-r.y,r.x))),b2=y/(uBox.y*1.12*pow(1.-h,1.15)+.8),s=min(pow(1.-h,1.3)*1.35,.86)*exp(-b2*b2*b2*1.7)*(1.-rand)*glatt(24.,60.,zug)*glatt(0.,uBox.x*.85,x);vec2 zm=abs(p)/uRaum;s*=glatt(1.,.9,max(zm.x,zm.y));rgb+=mix(uC1,uC2,.55)*s;al+=s;sch*=1.-s;schein*=1.-s;}
-  if(uFeg.z>.004){float x=dot(k,uFeg.xy),q1=abs(dot(k,vec2(-uFeg.y,uFeg.x))),l1=abs(uFeg.y)*uBox.x+abs(uFeg.x)*uBox.y,e1=glatt(l1+1.,l1-22.,q1);if(x>0.){float l=uFeg.z*e1*(.34*exp(-x/20.)+.13*exp(-x/62.))*(1.-rand);rgb+=mix(uC1,uC2,.4+.35*sin(dot(k,vec2(-uFeg.y,uFeg.x))*.019+uZeit*1.6))*l;al+=l;schein*=1.-min(l*2.,1.);}}   // hinter der Linie bleibt kurz Licht liegen: So weit hat sie gelesen
-  if(uWoge.y>.004){float o=abs(length(p-mix(mitte,uSpitze.xy,uSpitze.z))-(uWoge.x-25.*uSpitze.z))-.9,l=glatt(px,-px,o)*uWoge.y*(1.-rand);rgb+=mix(uC1,uC2,.45)*l;al+=l;}
-  float drin=uRand.w<.01?1.:glatt(-px,0.,uRand.z-dot(p,uRand.xy));vec2 m=abs(p)/uRaum;float weich=glatt(1.,.84,max(m.x,m.y));schein*=weich;sch*=weich;
-  rgb+=mix(uC1,uC2,.4)*schein*.8;al+=schein*.72;al+=sch*(1.-al);aus=vec4(min(rgb,vec3(1.)),clamp(al,0.,1.))*drin;}`;
-class Feder {
-  constructor(x, w = 20, d = .62) { this.x = this.t = x; this.v = 0; this.w = w; this.d = d; }
-  geh(h) { this.v += (this.w * this.w * (this.t - this.x) - 2 * this.d * this.w * this.v) * h; this.x += this.v * h; }
-  get still() { return Math.abs(this.t - this.x) < 2e-3 && Math.abs(this.v) < 2e-2; }
-  steh() { this.x = this.t; this.v = 0; }
-}
-const EIL = new Set(['listening', 'confirm', 'error', 'stopped']), PLATZ = [[43, 21, 9], [-44, 22, 8.5], [52, -5, 6.8], [-53, -3, 6.3]];
-const FORM = {   // halbe Breite, halbe Höhe, Eckradius, Dicke des Rings (80: voll), Höhe über der Mitte
-  idle: [RUND, RUND, RUND, 80, 0], listening: [RUND, RUND, RUND, 80, 0], thinking: [22, 22, 22, 80, 0], speaking: [46, 3.6, 3.6, 80, 0], confirm: [28, 28, 28, 8.5, 0], stopped: [33, 7, 7, 80, 18], error: [RUND, RUND, RUND, 80, 0] };
-// Bahnen der Gesten, dieselben wie in morph.js: Er zieht sich zur Linie und fliegt sie entlang. halt: dort bleibt die Linie kurz liegen (Nummern der Punkte)
-const BAHN = {
-  unendlich: { punkte: Array.from({ length: 97 }, (_, i) => { const w = i / 96 * 2 * TAU; return [60 * Math.sin(w), -2 - 29 * Math.sin(2 * w)]; }), lang: 215, s: 3, dick: u => .7 + 6.3 * u ** .7 },
-  haken: { punkte: [[0, -2], [-14, -26, 16], [-38, -22, 14], [-33, 2, 6], [-10, 26, 3], [37, -28, 6], [40, -44, 9], [20, -46, 14], [0, -2]], halt: [3, 5], s: 1.45, dick: u => 5.4 + 1.8 * Math.sin(Math.PI * u) },
-  mappe: { punkte: [[0, 0], [-18, 31, 3], [-41, 31, 5], [-41, -28, 5], [-17, -28, 5], [-8, -18, 5], [41, -18, 5], [41, 31, 5], [-18, 31, 3], [0, 0]], halt: [1, 8], s: 1.8, dick: () => 4.4 },
-  mond: { s: .9 }, zwei: { s: 1.9 } };
-for (const b of Object.values(BAHN)) if (b.punkte) {
-  const P = b.punkte, dicht = [], nr = []; P.forEach((p, i) => { const vor = P[i - 1], nach = P[i + 1]; if (!vor || !nach || !p[2]) { nr.push(dicht.length); dicht.push(p); return; }
-    const zu = q => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]), r = Math.min(p[2], l / 2) / l; return [p[0] + (q[0] - p[0]) * r, p[1] + (q[1] - p[1]) * r]; }, a = zu(vor), c = zu(nach); for (let k = 0; k <= 8; k++) { const u = k / 8; if (k === 4) nr.push(dicht.length); dicht.push([0, 1].map(q => (1 - u) ** 2 * a[q] + 2 * u * (1 - u) * p[q] + u * u * c[q])); } });
-  const s = [0]; for (let i = 1; i < dicht.length; i++) s.push(s[i - 1] + Math.hypot(dicht[i][0] - dicht[i - 1][0], dicht[i][1] - dicht[i - 1][1])); b.ganz = s[s.length - 1];
-  b.bei = x => { x = klemm(x, 0, b.ganz); let l = 0, r = s.length - 1; while (r - l > 1) { const m = (l + r) >> 1; if (s[m] <= x) l = m; else r = m; } const u = (x - s[l]) / (s[r] - s[l] || 1); return [misch(dicht[l][0], dicht[r][0], u), misch(dicht[l][1], dicht[r][1], u)]; }; if (b.halt) b.halt = b.halt.map(n => s[nr[n]]);
-}
-
-class DirigentAurora extends HTMLElement {
-  static get observedAttributes() { return ['look']; }
-  static get umriss() { const r = RUND, k = r * .5523; return [0, -r, k, -r, r, -k, r, 0, r, k, k, r, 0, r, -k, r, -r, k, -r, 0, -r, -k, -k, -r, 0, -r]; }   // sein Umriss in Ruhe für die Add-ons, in Einheiten um die Mitte: FIG.umriss(DirigentAurora.umriss)
-  attributeChangedCallback(n, alt, neu) { this.look = neu; }
-  constructor() {
-    super(); const s = this.attachShadow({ mode: 'open' }), c = this.leinwand = document.createElement('canvas');
-    s.innerHTML = `<style>:host{display:block;pointer-events:none}canvas{position:absolute;left:50%;top:50%;translate:-50% -50%;transform-origin:50% 63%}:host([atmet]) canvas{animation:atmen 4.8s ease-in-out infinite}@keyframes atmen{50%{transform:scale(1.022)}}@media (prefers-reduced-motion:reduce){canvas{animation:none!important}}</style>`; s.append(c);
-    Object.assign(this, { zeit: 3, seit: 9, ueberlegt: -1, laut: 0, pegel: 0, _stufe: 0, ruhig: false, _fliesst: false, _schlaeft: false, zx: 0, zy: 0, laeuft: 0, vorige: 0, wartend: false, soll: 'idle', name: 'idle', _look: 'auto', _dunkel: false, farbname: 'mint', zeichen: '', _helfer: 0, g: null, wirbel: 0, gedreht: -9, takt: 0, bunt: 0, fertig: 9, woge: 9, blitz: 0, fegx: 0, fegy: -1, gr: 1, spitz: false, S: new Float32Array(16), sh: 0, stark: 0, linie: new Float32Array(GLIEDER * 3), gr0: 120, je: 1, platz: [BREIT, HOCH], werk: null, ort: [0, 0], rand: null, randRuht: false, nest: null, gross: 1, begleiter: null, steckt: false, danach: '' });
-    const f = this.f = { b: new Feder(RUND), h: new Feder(RUND), r: new Feder(RUND), hohl: new Feder(80, 18, .8), y: new Feder(0, 20, .7), wel: new Feder(0, 13, .8), band: new Feder(0, 16, .85), denk: new Feder(0, 17, .85), mond: new Feder(0, 11, .85), feg: new Feder(0, 12, 1), delle: new Feder(0, 22, .5), spitze: new Feder(0, 24, .75), sx: new Feder(0, 24, .75), sy: new Feder(0, 24, .75), mx: new Feder(0, 22, .75), my: new Feder(0, 22, .75), hoch: new Feder(1, 19, .36), neig: new Feder(0, 21, .22) }; this.H = PLATZ.map(() => new Feder(0, 13, .6)); this.farben = FARBEN.perle.mint.map(x => [...x]);
-    const gl = c.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' }); if (!gl) return;
-    try { this.richte(gl); } catch (e) { if (!gl.isContextLost()) console.warn('Figur ohne Grafikkarte: ' + e); return; }   // wie in morph.js
-    this.gl = gl; globalThis.grafik?.da('figur', c, gl); c.addEventListener('webglcontextlost', () => { if (!this.gl) return; this.gl = null; this.dispatchEvent(new Event('weg')); });
-  }
-  richte(gl) {
-    const teil = (art, text) => { const x = gl.createShader(art); gl.shaderSource(x, text); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; }, pr = gl.createProgram();
-    gl.attachShader(pr, teil(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, teil(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr)); gl.useProgram(pr); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); const a = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    this.u = {}; for (let i = 0, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i < n; i++) { const k = gl.getActiveUniform(pr, i).name.replace('[0]', ''); this.u[k] = gl.getUniformLocation(pr, k); }
-  }
-  get geht() { return !!this.gl; }
-  frei() { const gl = this.gl; this.halt(); this.gl = null; document.removeEventListener('visibilitychange', this.sieht); if (gl && !gl.isContextLost()) { globalThis.grafik?.frei(this.leinwand); gl.getExtension('WEBGL_lose_context')?.loseContext(); } }
-  set size(v) { this.gr0 = v; this.style.width = this.style.height = v + 'px'; this.masse(); }
-  get size() { return this.gr0; }
-  masse() { const c = this.leinwand, dpr = Math.min(devicePixelRatio || 1, 4), [bu, hu] = this.platz, b = Math.round(bu * this.gr0 / 128 * dpr), h = Math.round(hu * this.gr0 / 128 * dpr); if (c.width === b && c.height === h) return; c.width = b; c.height = h; c.style.width = b / dpr + 'px'; c.style.height = h / dpr + 'px'; this.je = 128 / this.gr0 / dpr; this.wach(); }
-  // -- Was er zeigt --------------------------------------------------------------------------------------------------------------
-  get look() { return this._look; }
-  set look(v) { v = FARBEN[v] ? v : 'auto'; if (v !== this._look) { this._look = v; this.wach(); } }
-  set dunkel(an) { an = !!an; if (an !== this._dunkel) { this._dunkel = an; this.wach(); } }
-  get dunkel() { return this._dunkel; }
-  get toene() { return this._look === 'auto' ? this._dunkel ? 'aurora' : 'perle' : this._look; }
-  get zustand() { return this.danach || this.soll; }
-  set zustand(z) {
-    if (this.steckt && FORM[z]) this.danach = z; if (!FORM[z] || z === this.soll || this.steckt) return; const alt = this.soll; this.soll = z; this.seit = 0; if (z === 'idle' && (alt === 'thinking' || alt === 'speaking') && !this.ruhig) this.fertig = 0;   // fertig: Er leuchtet einmal auf, ein Ring läuft hinaus
-    this.werde(); if (!this.ruhig) { if (z === 'stopped') { this.stark = 0; this.f.hoch.v = 0; } else { this.f.hoch.v -= 1.5; this.stark = Math.min(1, this.stark + .45); } if (z === 'error') { this.f.neig.v += 7; this.blitz = .6; } } this.wach();
-  }
-  stecke(an) {  // in die Kante geht sie immer in ihrer ruhigen Form. Was derweil kommt, gilt, sobald sie wieder frei ist
-    if (an === this.steckt) return; const z = an ? this.soll : this.danach; if (an) { this.zustand = 'idle'; this.fertig = 9; this.g = null; }
-    this.steckt = an; this.danach = an ? z : ''; if (!an) this.zustand = z; this.H.forEach((h, i) => { h.t = !an && i < this._helfer ? 1 : 0; if (this.ruhig) h.steh(); }); this.wach();
-  }
-  werde() {
-    const s = this.spitz && ['speaking', 'thinking', 'listening'].includes(this.soll) ? 'idle' : this.soll, f = this.f, W = this.werk, [b, h, r, hohl, y] = W ? W.mass : FORM[s]; this.name = s; Object.assign(f.b, { t: b }); f.h.t = h; f.r.t = r; f.y.t = y; f.hohl.t = hohl;
-    if (hohl < 30 && f.hohl.x > 40) f.hohl.x = Math.min(f.b.x, f.h.x) + 4; if (hohl > 30) f.hohl.w = 34; else f.hohl.w = 17; for (const k of ['b', 'h', 'r']) { f[k].w = W ? W.w : s === 'stopped' ? 26 : 21; f[k].d = W ? W.d : s === 'stopped' ? .95 : .6; }
-    f.denk.t = !W && s === 'thinking' ? 1 : 0; f.wel.t = !W && s === 'listening' ? 1 : 0; f.band.t = !W && s === 'speaking' ? 1 : 0; f.delle.t = !W && s === 'error' ? 1 : 0; f.mond.t = this.zeichen === 'mond' && s === 'idle' && !this.spitz ? 1 : 0; if (this.ruhig) for (const k in f) f[k].steh();
-  }
-  // Bei der Arbeit wird sie zu dem, was sie tut:  linie  sie liest      marke  sie schreibt      rahmen  sie meint genau das      karte  sie fragt      '' wieder sie selbst
-  // b, h: ganze Breite und Höhe in Pixeln, r: Eckradius      zieht: in welche Richtung sich die Linie bewegt, runter | hinauf | rechts | links. Dahinter bleibt Licht liegen
-  form(name = '', { b = 0, h = 0, r = 12, zieht = 'runter' } = {}) {
-    const s = 128 / this.gr0, B = b * s / 2, H = h * s / 2, R = r * s; this.werk = !name ? null : { name, ...({
-      linie: { mass: B > H ? [B, 1.7, 1.7, 80, 0] : [1.7, H, 1.7, 80, 0], w: 19, d: .86 }, marke: { mass: [1.6, Math.max(H, 6), 1.6, 80, 0], w: 24, d: .8 },
-      rahmen: { mass: [B + 1.5, H + 1.5, Math.min(R + 1.5, H + 1.5), 2.9, 0], w: 19, d: .74 }, karte: { mass: [B + 1, H + 1, R + 1, 2.4, 0], w: 15, d: .84 } })[name] };
-    const [zx, zy] = { runter: [0, -1], hinauf: [0, 1], rechts: [-1, 0], links: [1, 0] }[zieht]; this.fegx = zx; this.fegy = zy; if (name) this.dehne(name === 'linie' ? [Math.max(2 * B + 90, zx ? 330 : 0), Math.max(2 * H + 90, zy ? 300 : 0)] : [2 * B + 96, 2 * H + 96]); this.werde(); this.wach();
-  }
-  dehne([b, h]) { this.platz = [Math.max(BREIT, Math.ceil(b / 32) * 32), Math.max(HOCH, Math.ceil(h / 32) * 32)]; this.masse(); this.male(); }
-  set feg(v) { this.f.feg.t = klemm(+v || 0); this.wach(); }
-  set level(v) { v = klemm(+v || 0); if (v === this.pegel) return; this.pegel = v; if (this.soll === 'listening' || this.soll === 'speaking') this.wach(); }
-  set stufe(v) { this._stufe = klemm(+v || 0, 0, 5); }
-  get stufe() { return this._stufe; }
-  set farbe(v) { v = FARBEN.perle[v] ? v : 'mint'; if (v !== this.farbname) { this.farbname = v; this.wach(); } }
-  get farbe() { return this.farbname; }
-  set licht(v) { v = v || ''; if (v !== this.zeichen) { this.zeichen = v; this.werde(); this.wach(); } }   // mond: Er wird zur Sichel. frage: Der offene Ring sagt es schon, er pulst dazu
-  get licht() { return this.zeichen; }
-  set helfer(n) { n = klemm(+n || 0, 0, 4); if (n === this._helfer) return; this._helfer = n; this.H.forEach((h, i) => { h.t = i < n && !this.steckt ? 1 : 0; if (this.ruhig) h.steh(); }); this.stoss(.5); }
-  get helfer() { return this._helfer; }
-  set fliesst(an) { an = !!an; if (an !== this._fliesst) { this._fliesst = an; this.wach(); } }
-  get fliesst() { return this._fliesst; }
-  set schlaeft(an) { an = !!an; if (an !== this._schlaeft) { this._schlaeft = an; this.wach(); } }
-  get schlaeft() { return this._schlaeft; }
-  set ueberlegend(an) { this.ueberlegt = an ? (this.ueberlegt >= 0 ? this.ueberlegt : this.zeit) : -1; }
-  flow(vx, vy) { if (this.ruhig) return; const v = Math.hypot(vx, vy), m = v > 90 ? Math.tanh(v / (this.gr0 * 17)) / v : 0; if (this.zx === vx * m && this.zy === vy * m) return; const an = !(vx * m || vy * m); if (an && Math.hypot(this.zx, this.zy) > .2) this.stoss(.5); this.zx = this.f.mx.t = vx * m; this.zy = this.f.my.t = vy * m; this.wach(); }
-  zeige(x = 0, y = 0) { const s = 128 / this.gr0, f = this.f, war = this.spitz; this.spitz = !!(x || y); if (this.spitz) { f.sx.t = x * s; f.sy.t = y * s; if (!war && f.spitze.x < .05) { f.sx.x = x * s; f.sy.x = y * s; f.sx.v = f.sy.v = 0; } this.g = null; } f.spitze.t = this.spitz ? 1 : 0; this.werde(); if (this.ruhig) { f.sx.steh(); f.sy.steh(); f.spitze.steh(); } this.wach(); }
-  geste(name) { if (!Object.hasOwn(BAHN, name) || this.ruhig || this.spitz || this.steckt || EIL.has(this.soll)) return; this.g = { ...BAHN[name], name, t: 0 }; this.wach(); }
-  dreheDich() { if (this.ruhig || this.g || this.spitz || this.steckt || this._helfer) return; this.wirbel = 1; this.gedreht = this.zeit; this.wach(); }   // er denkt länger: Die drei Tropfen holen einmal Schwung
-  stoss(kraft = .5) { if (this.ruhig) return; this.stark = Math.min(1.3, this.stark + kraft); this.f.hoch.v -= 1.2 * kraft; this.wach(); }
-  druck() { if (this.ruhig) return; this.f.hoch.v -= 3.4; this.woge = 0; this.wach(); }   // er drückt auf etwas (Klick)
-  // -- Bild für Bild, wie in morph.js ---------------------------------------------------------------------------------------------
-  vorbereiten() {}
-  wach() { if (!this.laeuft && this.gl && this.isConnected) { this.vorige = performance.now(); this.laeuft = requestAnimationFrame(t => this.bild(t)); } }
-  connectedCallback() { if (!this.sieht) document.addEventListener('visibilitychange', this.sieht = () => { if (!document.hidden) { this.halt(); this.wach(); } }); if (!this.leinwand.style.width) this.size = this.gr0; this.wach(); }
-  halt() { if (this.wartend) clearTimeout(this.laeuft); else cancelAnimationFrame(this.laeuft); this.laeuft = 0; this.wartend = false; }
-  bild(t) {
-    if (!this.gl) return void (this.laeuft = 0); const dt = klemm((t - this.vorige) / 1000, .001, .05); this.vorige = t; const mit = this.begleiter && this.begleiter.schritt(dt); if (mit === 'weg') return void (this.laeuft = 0); const allein = this.rechne(dt), weiter = mit ? 'ja' : allein; this.male(); this.laeuft = 0; this.toggleAttribute('atmet', !weiter && this.soll !== 'stopped' && !this.ruhig && !this.spitz && !this.rand && !this.werk); if (!weiter || document.hidden) return;
-    const naechstes = () => { this.wartend = false; this.laeuft = requestAnimationFrame(x => this.bild(x)); }; if (weiter === 'ruhig') { this.wartend = true; this.laeuft = setTimeout(naechstes, 33); } else naechstes();
-  }
-  rechne(dt) {   // gibt zurück: 'ja' weiter, 'ruhig' höchstens 30 Bilder je Sekunde reichen, '' alles steht
-    const f = this.f, r = this.ruhig, z = this.soll, hoert = z === 'listening', spricht = z === 'speaking', denkt = z === 'thinking', nah = (x, y, k) => x + (y - x) * (1 - Math.exp(-dt * k)); this.zeit += r ? 0 : dt; this.seit += dt; const pegel = hoert || spricht ? this.pegel : 0; this.laut = nah(this.laut, pegel, pegel > this.laut ? 30 : 11);
-    this.sh += dt * 30; while (this.sh >= 1) { this.sh--; const S = this.S; for (let i = 15; i > 0; i--) S[i] = S[i - 1]; S[0] = spricht ? (r ? .45 : this.laut) : 0; }
-    if (denkt && this.ueberlegt >= 0 && this.zeit - this.ueberlegt > 5 && this.seit > 2 && this.zeit - this.gedreht > 7.5) this.dreheDich();   // nur, wenn er wirklich überlegt
-    this.wirbel = Math.max(0, this.wirbel - dt / 1.1); if (denkt && !r) this.takt += dt * (3.6 + .75 * this._stufe + 13 * Math.sin(Math.PI * this.wirbel)); this.stark *= Math.exp(-dt * 6.5); this.blitz *= Math.exp(-dt * 5); this.fertig += dt; this.woge += dt; this.bunt = nah(this.bunt, this.fliesst ? 1 : 0, 5); f.hoch.t = 1; f.neig.t = 0;
-    const n = Math.max(1, Math.ceil(dt / .0045)), h = dt / n; for (let i = 0; i < n; i++) { for (const k in f) f[k].geh(h); for (const q of this.H) q.geh(h); } if (this.g) { this.g.t += dt * (EIL.has(z) ? 3 : 1); if (this.g.t >= this.g.s) { this.g = null; this.stoss(.6); } }
-    const ziel = this.werk && this.toene === 'perle' && FEIN[this.farbname] || FARBEN[this.toene][z === 'stopped' && !this.schlaeft ? 'rot' : this.farbname]; let anders = 0; const s = r ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * 11); this.farben.forEach((c, i) => c.forEach((x, k) => { const e = ziel[i][k] - x; c[k] += e * s; anders += Math.abs(e); }));
-    const ruht = this.seit > .4 && !this.g && (!this.rand || this.randRuht) && anders < .01 && this.stark < .004 && this.blitz < .01 && this.fertig > .9 && this.woge > .6 && this.laut < .003 && Math.abs((this.fliesst ? 1 : 0) - this.bunt) < .01 && Object.values(f).every(x => x.still) && this.H.every(x => x.still);
-    if (!this.werk && this.platz[0] + this.platz[1] > BREIT + HOCH && Math.max(f.b.x, f.h.x) < 50 && f.feg.x < .01) this.dehne([0, 0]);   // wieder klein: Die Leinwand schrumpft zurück
-    if (this.werk && !r && ruht) return 'ruhig'; if (!ruht || !this.werk && (hoert || spricht || denkt || z === 'confirm') && !r) return 'ja'; for (const k in f) f[k].steh(); return this.fliesst && !r ? 'ruhig' : '';
-  }
-  tropfen(ziel, r) {   // malt nur den kleinen Tropfen in eine fremde Leinwand: derselbe Shader, danach ein stehendes Bild
-    if (!this.gl) return; const f = this.f, merk = [this.nest, this.g, this.gr, this.rand, this.gross]; this.gross = 1; const gr = this.gr, alt = this.strich; this.strich = () => { this.gr = .001; return 0; }; const H = this.H.map(h => h.x), z = [f.spitze.x, f.denk.x, f.mx.x, f.my.x]; this.H.forEach(h => { h.x = 0; }); f.spitze.x = f.denk.x = f.mx.x = f.my.x = 0; this.g = this.rand = null; this.nest = { x: 0, y: 0, r, hals: 0 }; const fertig = this.fertig, woge = this.woge; this.fertig = this.woge = 9; this.male();
-    const c = this.leinwand, n = ziel.width, g = ziel.getContext('2d'); g.clearRect(0, 0, n, n); g.drawImage(c, (c.width - n) / 2, (c.height - n) / 2, n, n, 0, 0, n, n); const w = g.createRadialGradient(n / 2, n / 2, n * .22, n / 2, n / 2, n * .5); w.addColorStop(0, '#000'); w.addColorStop(1, '#0000'); g.globalCompositeOperation = 'destination-in'; g.fillStyle = w; g.fillRect(0, 0, n, n); g.globalCompositeOperation = 'source-over';
-    this.strich = alt; delete this.strich; this.gr = gr; [this.nest, this.g, this.gr, this.rand, this.gross] = merk; this.H.forEach((h, i) => { h.x = H[i]; }); [f.spitze.x, f.denk.x, f.mx.x, f.my.x] = z; this.fertig = fertig; this.woge = woge; this.male();
-  }
-  strich() {   // die Geste in Zahlen: wie viel vom Körper noch da ist und wo die Linie liegt
-    const g = this.g; this.gr = 1; if (!g || g.name === 'mond') return 0; const u = Math.min(g.t / g.s, 1); if (!g.punkte) { this.gr = Math.max(1 - sanft(0, .16, u), sanft(.84, 1, u)); return 0; } let a, b; this.gr = Math.max(1 - sanft(0, .17, u), sanft(.83, 1, u));
-    if (g.halt) { const hin = sanft(0, .36, u), fort = sanft(.62, .97, u); b = misch(g.halt[1] * hin, g.ganz, fort); a = misch(g.halt[0] * sanft(.08, .4, u), g.ganz, sanft(.6, .98, u)); } else { const x = Math.min(u / .9, 1); b = g.ganz * (x - Math.sin(TAU * x) / TAU * .55); a = Math.max(0, b - g.lang * sanft(0, .25, u)); if (u > .82) a = misch(a, g.ganz, sanft(.82, .98, u)); }
-    a = Math.min(a, b); const kurz = sanft(0, 22, b - a); for (let i = 0; i < GLIEDER; i++) { const w = i / (GLIEDER - 1), [x, y] = g.bei(a + (b - a) * w); this.linie[i * 3] = x; this.linie[i * 3 + 1] = y; this.linie[i * 3 + 2] = misch(7, g.dick(w), kurz) * (.35 + .65 * sanft(0, .12, u)) * (1 - .75 * sanft(.9, 1, u)); } return 1;
-  }
-  male() {
-    const gl = this.gl, u = this.u, f = this.f; if (!gl) return; const seil = this.strich(), gr = Math.max(this.gr * this.gross, .03), weit = klemm((Math.max(f.b.x, f.h.x) - 34) / 40), hoch = misch(klemm(f.hoch.x, .7, 1.3), 1, weit), breit = 1 / hoch, zug = Math.hypot(f.mx.x, f.my.x), schmal = 1 - .07 * Math.min(zug, 1), R = this.rand; gl.viewport(0, 0, this.leinwand.width, this.leinwand.height);
-    gl.uniform2f(u.uGroesse, this.leinwand.width, this.leinwand.height); gl.uniform1f(u.uJe, this.je); gl.uniform2f(u.uRaum, this.platz[0] / 2, this.platz[1] / 2); gl.uniform3f(u.uFeg, this.fegx, this.fegy, klemm(f.feg.x));  gl.uniform1f(u.uZeit, this.zeit % 1000); const puls = this.zeichen === 'frage' && this.soll === 'confirm' && !this.werk && !this.ruhig ? 1 + .035 * Math.sin(this.zeit * 3.6) : 1, m = gr * schmal * puls;
-    gl.uniform4f(u.uBox, Math.max(f.b.x * m, .6), Math.max(f.h.x * m, .6), Math.max(f.r.x * m, .6), gr < .06 ? 1 : 0); gl.uniform2f(u.uQuet, breit, hoch); gl.uniform1f(u.uHohl, Math.max(f.hohl.x, 2)); gl.uniform2f(u.uOrt, this.ort[0], this.ort[1] + f.y.x); const zf = this.werk ? 0 : klemm(1 - (Math.max(f.b.x, f.h.x) - 34) / 20); gl.uniform2f(u.uZug, f.mx.x * 128 * zf, f.my.x * 128 * zf); gl.uniform3f(u.uWelle, Math.max(0, f.wel.x) * klemm((f.b.x - 8) / 14), this.ruhig ? 0 : this.laut, this.ruhig ? 0 : this.stark * (1 - weit));
-    gl.uniform1f(u.uDenk, klemm(f.denk.x)); gl.uniform1f(u.uEng, klemm(this.H[0].x)); gl.uniform1f(u.uTakt, this.takt); gl.uniform1f(u.uBand, Math.max(0, f.band.x)); const S = this.S, G = new Float32Array(16); for (let i = 0; i < 16; i++) G[i] = (S[Math.max(i - 1, 0)] * .27 + S[i] * .46 + S[Math.min(i + 1, 15)] * .27) * 19; gl.uniform1fv(u.uSt, G); gl.uniform1f(u.uMond, klemm(f.mond.x, 0, 1.1)); gl.uniform1f(u.uDelle, Math.max(0, f.delle.x)); gl.uniform1f(u.uNeig, f.neig.x);
-    gl.uniform3f(u.uSpitze, f.sx.x, f.sy.x, klemm(f.spitze.x)); const T = this.H.flatMap((x, i) => { const [a, b, c] = PLATZ[i], w = Math.max(0, x.x) * this.gr; return [a * w, misch(8, b, w), c * Math.min(1, w * 1.6)]; }); if (this.g && this.g.name === 'zwei') { const x = this.g.t / this.g.s, w = TAU * 1.25 * sanft(.05, .95, x) + .3, ab = 25 * Math.sin(Math.PI * sanft(.02, .98, x)) ** .8, q = 1 - this.gr; for (const k of [0, 1]) T.push(Math.cos(w + k * Math.PI) * ab, Math.sin(w + k * Math.PI) * ab * .8, (k ? 16 : 19) * q ** .5); } else T.push(0, 0, 0, 0, 0, 0); gl.uniform3fv(u.uHelf, T);
-    gl.uniform1f(u.uSeil, seil); if (seil) gl.uniform3fv(u.uS, this.linie); gl.uniform3f(u.uC1, ...this.farben[0]); gl.uniform3f(u.uC2, ...this.farben[1]); gl.uniform3f(u.uC3, ...this.farben[2]); gl.uniform1f(u.uBunt, this.bunt); gl.uniform1f(u.uMatt, this.farbname === 'grau' && this.soll !== 'stopped' ? .6 : 0);
-    const du = this.fertig / .85, auf = du < 1 ? (du < .15 ? du / .15 : 1 - sanft(.15, 1, du)) : 0; gl.uniform1f(u.uHellig, auf * .8 + this.blitz * .5); const wk = this.woge / .42; if (wk < 1) gl.uniform2f(u.uWoge, RUND + 22 * (1 - (1 - wk) ** 2.4), .8 * (1 - wk) ** 1.2); else gl.uniform2f(u.uWoge, RUND + 30 * (1 - (1 - Math.min(du, 1)) ** 2.2), du < 1 ? .85 * (1 - du) ** 1.2 : 0);
-    const N = this.nest; if (N) gl.uniform4f(u.uNest, N.x, N.y, N.r, N.hals); else gl.uniform4f(u.uNest, 0, 0, 0, 0);
-    if (R) { gl.uniform4f(u.uRand, R.nx, R.ny, R.weit, R.k); gl.uniform4f(u.uRand2, R.mitte, R.linie, 0, R.hals); gl.uniform1f(u.uRandQ, R.quer); } else gl.uniform4f(u.uRand, 1, 0, 0, 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-}
-globalThis.DirigentAurora = DirigentAurora;
-if (!customElements.get('dirigent-aurora')) customElements.define('dirigent-aurora', DirigentAurora);
-
-// == Verstecken in der Bildschirmkante ==========================================================================================
-// Er verschmilzt mit der Kante, wie ein Tropfen mit einer Oberfläche, und ist nach rund einer Dreiviertelsekunde ganz weg. Kommt die Maus an seine Kante, geht er dort auf wie ein kleiner Mond.
-// Dieselben Aufrufe wie versteck.js, nur ohne zweite Leinwand: Er malt alles selbst.
-//   const v = new AuroraVersteck({ morph, breite, hoehe, gr, x, y, geloest })      v.weg(kante)  rechts | links | oben | unten, sonst die nächste      v.her()  sofort heraus, auch mitten im Verschwinden
-//   v.maus(x, y) oder v.maus(null)      v.fassbar(x, y)  nur dort Klicks nehmen      v.pack(x, y), v.zieh(x, y), v.los()      geloest()  sobald er sich löst und an der Maus hängt      v.schritt(dt) je Bild vor morph.rechne(dt)
-//   v.zustand  da | flug | hinein | schluss | weg | zug | heraus      v.frei  erst dann wieder einen anderen Zustand geben      v.figur  muss er gerade gezeichnet werden      v.ruhig  nur aus- und einblenden
-const RICHTUNG = { rechts: [1, 0], links: [-1, 0], oben: [0, -1], unten: [0, 1] }, NAH = RUND + 13, KUPPE = 13, LOESE = 88;
-const feder = (t, dauer = .4, d = .6) => { if (t <= 0) return 0; const w = TAU / dauer / 1.6, wd = w * Math.sqrt(1 - d * d); return 1 - Math.exp(-d * w * t) * (Math.cos(wd * t) + d * w / wd * Math.sin(wd * t)); };
-class AuroraVersteck {
-  constructor(o) { Object.assign(this, { gr: 120, zustand: 'da', kante: 'rechts', t: 0, licht: 0, lv: 0, zeiger: null, ruhig: false, tief: 0, zug: 0, zugZiel: 0, zv: 0, seit: 0, rest: 9, figur: true }, o); this.setze(this.x, this.y); }
-  get u() { return this.gr / 128; }
-  setze(x, y) { this.x = x; this.y = y; if (this.bewege) return this.bewege(x, y); this.morph.style.transform = `translate(${x - this.gr / 2}px,${y - this.gr / 2}px)`; }
-  geh(z) { this.zustand = z; this.t = 0; }
-  naechste() { const d = { rechts: this.breite - this.x, links: this.x, oben: this.y, unten: this.hoehe - this.y }; return Object.keys(d).reduce((a, b) => d[b] < d[a] ? b : a); }
-  mass(x, y) { const [nx, ny] = RICHTUNG[this.kante]; return nx ? [nx > 0 ? this.breite - x : x, (y - this.y) * nx] : [ny > 0 ? this.hoehe - y : y, (this.x - x) * ny]; }   // Abstand zur Kante, Ort entlang der Kante
-  get weit() { return this.mass(this.x, this.y)[0] / this.u; }
-  weg(kante) {
-    if (['flug', 'hinein', 'schluss', 'weg', 'zug'].includes(this.zustand)) return; const m = this.morph; if (this.zustand === 'heraus' && this.t < .12) return this.geh('hinein'); this.kante = RICHTUNG[kante] ? kante : this.naechste(); const [nx, ny] = RICHTUNG[this.kante], r = (RUND + 18) * this.u, h = NAH * this.u, zx = nx ? (nx > 0 ? this.breite - h : h) : klemm(this.x, r, this.breite - r), zy = ny ? (ny > 0 ? this.hoehe - h : h) : klemm(this.y, r, this.hoehe - r); const anders = m.zustand !== 'idle'; if (anders) { m.zustand = 'idle'; m.fertig = 9; }
-    if (this.ruhig) { m.style.transition = 'opacity .25s'; m.style.opacity = 0; this.nach = [zx, zy]; setTimeout(() => { if (this.zustand === 'weg') { this.setze(zx, zy); m.style.transition = ''; m.style.opacity = 1; } }, 260); return this.geh('weg'); }
-    this.von = [this.x, this.y]; this.nach = [zx, zy]; this.lang = klemm(.16 + Math.hypot(zx - this.x, zy - this.y) / 2100, anders ? .32 : .17, .42); this.geh('flug');
-  }
-  her() {
-    if (this.zustand === 'zug') { this.gerufen = true; return; } if (this.zustand === 'da' || this.zustand === 'heraus') return; if (this.zustand === 'flug') { this.geh('da'); this.morph.flow(0, 0); this.morph.stoss(.6); return; }
-    if (this.ruhig) { this.morph.style.opacity = 1; this.setze(...this.heim()); return this.geh('da'); } this.ab = this.tief; this.start = [this.x, this.y]; this.geh('heraus');
-  }
-  heim() { const [nx, ny] = RICHTUNG[this.kante], h = (RUND + 34) * this.u; return [nx ? (nx > 0 ? this.breite - h : h) : this.x, ny ? (ny > 0 ? this.hoehe - h : h) : this.y]; }
-  get frei() { return this.zustand === 'da' || this.zustand === 'heraus' && this.t > .2; }
-  maus(x, y) { this.zeiger = x === null || x === undefined ? null : [x, y]; }
-  fassbar(x, y) { if (this.zustand !== 'weg') return false; const [d, s] = this.mass(x, y); return d > -20 && d < 34 && Math.abs(s) < 58; }
-  pack(x, y) { if (!this.fassbar(x, y)) return false; const [d, s] = this.mass(x, y); this.zugAb = d; this.seitAb = s; this.zug = this.zugZiel = this.zv = this.seit = this.seitZiel = 0; this.gepackt = true; this.gerufen = false; this.vor = KUPPE * this.licht * this.lockt(); this.geh('zug'); return true; }
-  zieh(x, y) { if (this.zustand !== 'zug') return false; const [d, s] = this.mass(x, y); this.zugZiel = Math.max(0, d - this.zugAb); this.seitZiel = s - this.seitAb; this.maus(x, y); return true; }
-  los() { if (this.zustand !== 'zug') return; this.gepackt = false; this.zugZiel = 0; }
-  lockt() { const p = this.zeiger && this.mass(...this.zeiger); return 1 + (p ? .4 * sanft(70, 8, Math.abs(p[1])) : 0); }
-  schritt(dt) {
-    this.t += dt; this.rest += dt; const m = this.morph, u = this.u, [nx, ny] = RICHTUNG[this.kante], t = this.t, z = this.zustand; let k = 0, linie = 0, hals = 0, quer = 0, da = true;   // tief: so weit sitzt seine Mitte hinter dem Ort, an dem er die Kante berührt
-    if (z === 'flug') { const w = klemm(t / this.lang), s = w ** 1.6 * (1 - .12 * (1 - w)), ax = this.x, ay = this.y; this.setze(misch(this.von[0], this.nach[0], s), misch(this.von[1], this.nach[1], s)); if (dt > 0) m.flow((this.x - ax) / dt, (this.y - ay) / dt); if (w >= 1) { m.flow(0, 0); m.stark = 0; this.geh('hinein'); } this.tief = 0; }
-    const ganz = 2 * RUND + 13 + 5;   // dann ist auch sein hinterster Punkt hinter der Kante
-    if (this.zustand === 'hinein') { const w = klemm(this.t / .36); this.tief = Math.max(this.tief, ganz * (.35 * w + .65 * w * w)); k = 24 * sanft(0, .3, w) * sanft(1.02, .8, w); linie = misch(20, 46, w); if (w >= 1) this.geh('schluss'); }
-    else if (z === 'schluss') { const w = klemm(t / .16); this.tief = ganz + 45 * w; k = 5 * (1 - w); linie = 46 * (1 - w); if (w >= 1) this.geh('weg'); }
-    else if (z === 'heraus') { const w = feder(t, .3, .6), h = this.heim(); this.tief = this.ab * (1 - Math.min(1, w * 1.25)); k = 24 * sanft(.16, .02, t) * (this.ab > 1 ? 1 : 0); linie = 40; const s = feder(t - .05, .38, .55); if (nx) this.setze(misch(this.start[0], h[0], s), this.y); else this.setze(this.x, misch(this.start[1], h[1], s)); if (!this.gefedert && t > .13) { this.gefedert = true; m.stoss(.9); } if (t > .62) { this.gefedert = false; this.geh('da'); } }
-    const p = this.zeiger ? this.mass(...this.zeiger) : null, an = this.zustand === 'zug' || this.zustand === 'weg' && p && p[0] < 34 ? 1 : 0; this.lv += (210 * (an - this.licht) - 21 * this.lv) * Math.min(dt, .03); this.licht = Math.max(0, this.licht + this.lv * Math.min(dt, .03)); if (!an && this.licht < .004) this.licht = this.lv = 0; let raus = 0;
-    if (this.zustand === 'zug') {
-      const n = Math.max(1, Math.ceil(dt / .008)); for (let i = 0; i < n; i++) { const h = dt / n; if (this.gepackt) { this.zug += (this.zugZiel - this.zug) * (1 - Math.exp(-h * 38)); this.zv = 0; } else { this.zv += (-950 * this.zug - 48 * this.zv) * h; this.zug += this.zv * h; } } this.seit = misch(this.seit, this.gepackt ? this.seitZiel : 0, 1 - Math.exp(-dt * 26)); const e = klemm(this.zug / LOESE);
-      raus = misch(this.vor, KUPPE, sanft(0, 10, this.zug)) + Math.max(0, this.zug) / u * (1 + .1 * e); quer = klemm(this.seit / u, -42, 42) * sanft(8, 60, this.zug); k = misch(16, 20, e); linie = misch(34, 24, e); hals = sanft(34, 54, this.zug) * (1 - .55 * sanft(.7, 1, e));
-      if (e >= 1 && this.gepackt) { const q = this.weit - (raus - RUND), t2 = [-ny, nx]; this.gepackt = false; this.zug = 0; this.licht = this.lv = 0; this.setze(this.x + (nx * q + t2[0] * quer) * u, this.y + (ny * q + t2[1] * quer) * u); m.rand = null; this.tief = 0; this.geh('da'); m.stoss(1); if (this.geloest) this.geloest(); return true; }
-      if (!this.gepackt && this.zug < .5) { this.zug = 0; this.geh('weg'); if (this.gerufen) { this.gerufen = false; this.her(); return this.schritt(0); } }
+// a long task: colours move through her
+  if(uRainbow>.003){vec3 z=.5+.5*cos(6.2832*(vec3(0.,.33,.67)+.35*w.x+.22*w.y+t*.22)),h=mix(vec3(dot(c1,vec3(.3333))),vec3(1.),.4);c1=mix(c1,mix(h,z,.42),uRainbow*.75);c2=mix(c2,mix(c2,z.gbr,.62),uRainbow);}
+  vec3 c=mix(c1,c2,ramp(.08,.95,a));c=mix(c,c3,b*b*.62);
+  float innerDepth=max(-d,0.),topLight=exp(-dot(q-vec2(-.34,-.44),q-vec2(-.34,-.44))*2.6)*(1.-uMatte);
+// light at the top, richer towards the bottom and the rim, so that she stands out from white too
+// the tip is richer, otherwise one loses it on white
+  c=mix(c,vec3(1.),topLight*.4*(1.-.7*uTip.z));c=mix(c,c2*.94,uTip.z*.6*ramp(.55,1.7,length(q)));
+  float seam=exp(-innerDepth/2.6)*ramp(-.9,.9,q.y+.25);c=mix(c,c2*.86,seam*.5);c*=mix(vec3(1.),uC2/max(uC2.r,max(uC2.g,uC2.b)),.34*ramp(-.2,1.1,q.y));c+=exp(-innerDepth/1.2)*ramp(.35,-.9,q.y)*.18*(1.-uMatte);c=mix(c,vec3(1.),uFlash*.36);
+// outside: a glow that shows only on dark and a soft shadow that shows only on light
+  float outer=max(max(selfDistance,d),0.),glow=(1.-inside)*(.28*exp(-outer/7.5)+.09*exp(-outer/22.))*(1.+uFlash),shadow=0.;
+  if(inside<.99&&d<34.){float ds=max(max(shape(p-vec2(0.,4.6)),selfDistance),0.);shadow=(1.-inside)*(.2*exp(-ds/6.)+.03*exp(-ds/15.))*(uHollow<30.?.5:1.);}
+  vec3 rgb=c*inside;float al=inside;
+// the tail in flight: her own light that stays behind her for a moment
+  float pull=length(uPull);if(pull>1.){vec2 r=-uPull/pull;float x=dot(k,r),h=clamp(x/pull,0.,1.),y=abs(dot(k,vec2(-r.y,r.x))),b2=y/(uBox.y*1.12*pow(1.-h,1.15)+.8),s=min(pow(1.-h,1.3)*1.35,.86)*exp(-b2*b2*b2*1.7)*(1.-inside)*ramp(24.,60.,pull)*ramp(0.,uBox.x*.85,x);vec2 zm=abs(p)/uSpace;s*=ramp(1.,.9,max(zm.x,zm.y));rgb+=mix(uC1,uC2,.55)*s;al+=s;shadow*=1.-s;glow*=1.-s;}
+// light stays behind the line for a moment: she has read this far
+  if(uSweep.z>.004){float x=dot(k,uSweep.xy),q1=abs(dot(k,vec2(-uSweep.y,uSweep.x))),l1=abs(uSweep.y)*uBox.x+abs(uSweep.x)*uBox.y,e1=ramp(l1+1.,l1-22.,q1);if(x>0.){float l=uSweep.z*e1*(.34*exp(-x/20.)+.13*exp(-x/62.))*(1.-inside);rgb+=mix(uC1,uC2,.4+.35*sin(dot(k,vec2(-uSweep.y,uSweep.x))*.019+uTime*1.6))*l;al+=l;glow*=1.-min(l*2.,1.);}}
+  if(uRipple.y>.004){float o=abs(length(p-mix(center,uTip.xy,uTip.z))-(uRipple.x-25.*uTip.z))-.9,l=ramp(px,-px,o)*uRipple.y*(1.-inside);rgb+=mix(uC1,uC2,.45)*l;al+=l;}
+  float withinScreen=uRim.w<.01?1.:ramp(-px,0.,uRim.z-dot(p,uRim.xy));vec2 m=abs(p)/uSpace;float soft=ramp(1.,.84,max(m.x,m.y));glow*=soft;shadow*=soft;
+  rgb+=mix(uC1,uC2,.4)*glow*.8;al+=glow*.72;al+=shadow*(1.-al);outColor=vec4(min(rgb,vec3(1.)),clamp(al,0.,1.))*withinScreen;}`;
+  class Spring {
+    constructor(x, stiffness = 20, damping = 0.62) {
+      this.x = this.target = x;
+      this.speed = 0;
+      this.stiffness = stiffness;
+      this.damping = damping;
     }
-    if (this.zustand === 'weg') { this.tief = ganz; if (this.licht > .01) { raus = KUPPE * this.licht * this.lockt(); k = 16 * Math.min(1, this.licht * 2); linie = 34; } else da = this.ruhig && t < .26; }
-    if (['weg', 'zug'].includes(this.zustand)) m.rand = da && raus > 0 ? { nx, ny, weit: this.weit, k: Math.max(k, .5), mitte: this.weit + RUND - raus, linie, hals, quer } : null; else m.rand = ['hinein', 'schluss', 'heraus'].includes(this.zustand) && (k > .02 || this.tief > .5) ? { nx, ny, weit: this.weit, k: Math.max(k, .02), mitte: this.tief, linie: Math.max(linie, .5), hals: 0, quer: 0 } : null;
-    this.figur = da; m.style.visibility = da ? 'visible' : 'hidden'; if (da) m.wach(); return !(this.zustand === 'weg' && !an && this.licht === 0);
+    advance(dt) {
+      this.speed +=
+        (this.stiffness * this.stiffness * (this.target - this.x) -
+          2 * this.damping * this.stiffness * this.speed) *
+        dt;
+      this.x += this.speed * dt;
+    }
+    get isResting() {
+      return Math.abs(this.target - this.x) < 2e-3 && Math.abs(this.speed) < 2e-2;
+    }
+    snap() {
+      this.x = this.target;
+      this.speed = 0;
+    }
   }
-}
-globalThis.AuroraVersteck = AuroraVersteck;
+  const URGENT = new Set(['listening', 'confirm', 'error', 'stopped']),
+    HELPER_AT = [
+      [43, 21, 9],
+      [-44, 22, 8.5],
+      [52, -5, 6.8],
+      [-53, -3, 6.3],
+    ];
+  const SHAPES = {
+    // half width, half height, corner radius, thickness of the ring (80: full), lift above the
+    // middle
+    idle: [RADIUS, RADIUS, RADIUS, 80, 0],
+    listening: [RADIUS, RADIUS, RADIUS, 80, 0],
+    thinking: [22, 22, 22, 80, 0],
+    speaking: [46, 3.6, 3.6, 80, 0],
+    confirm: [28, 28, 28, 8.5, 0],
+    stopped: [33, 7, 7, 80, 18],
+    error: [RADIUS, RADIUS, RADIUS, 80, 0],
+  };
+  // Paths of the gestures, the same as in morph.js: she draws herself out into a line and flies
+  // along it. holds: where the line rests for a moment (indices of the points).
+  const GESTURES = {
+    unendlich: {
+      points: Array.from({ length: 97 }, (_, i) => {
+        const w = (i / 96) * 2 * TAU;
+        return [60 * Math.sin(w), -2 - 29 * Math.sin(2 * w)];
+      }),
+      length: 215,
+      seconds: 3,
+      thickness: t => 0.7 + 6.3 * t ** 0.7,
+    },
+    haken: {
+      points: [
+        [0, -2],
+        [-14, -26, 16],
+        [-38, -22, 14],
+        [-33, 2, 6],
+        [-10, 26, 3],
+        [37, -28, 6],
+        [40, -44, 9],
+        [20, -46, 14],
+        [0, -2],
+      ],
+      holds: [3, 5],
+      seconds: 1.45,
+      thickness: t => 5.4 + 1.8 * Math.sin(Math.PI * t),
+    },
+    mappe: {
+      points: [
+        [0, 0],
+        [-18, 31, 3],
+        [-41, 31, 5],
+        [-41, -28, 5],
+        [-17, -28, 5],
+        [-8, -18, 5],
+        [41, -18, 5],
+        [41, 31, 5],
+        [-18, 31, 3],
+        [0, 0],
+      ],
+      holds: [1, 8],
+      seconds: 1.8,
+      thickness: () => 4.4,
+    },
+    mond: { seconds: 0.9 },
+    zwei: { seconds: 1.9 },
+  };
+  for (const gesture of Object.values(GESTURES))
+    if (gesture.points) {
+      const points = gesture.points,
+        dense = [],
+        indexOf = [];
+      points.forEach((point, i) => {
+        const before = points[i - 1],
+          after = points[i + 1];
+        if (!before || !after || !point[2]) {
+          indexOf.push(dense.length);
+          dense.push(point);
+          return;
+        }
+        const towards = other => {
+            const distance = Math.hypot(other[0] - point[0], other[1] - point[1]),
+              share = Math.min(point[2], distance / 2) / distance;
+            return [
+              point[0] + (other[0] - point[0]) * share,
+              point[1] + (other[1] - point[1]) * share,
+            ];
+          },
+          start = towards(before),
+          end = towards(after);
+        for (let step = 0; step <= 8; step++) {
+          const t = step / 8;
+          if (step === 4) indexOf.push(dense.length);
+          dense.push(
+            [0, 1].map(
+              axis =>
+                (1 - t) ** 2 * start[axis] + 2 * t * (1 - t) * point[axis] + t * t * end[axis],
+            ),
+          );
+        }
+      });
+      const lengths = [0];
+      for (let i = 1; i < dense.length; i++)
+        lengths.push(
+          lengths[i - 1] + Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]),
+        );
+      gesture.total = lengths[lengths.length - 1];
+      gesture.at = x => {
+        x = clamp(x, 0, gesture.total);
+        let low = 0,
+          high = lengths.length - 1;
+        while (high - low > 1) {
+          const middle = (low + high) >> 1;
+          if (lengths[middle] <= x) low = middle;
+          else high = middle;
+        }
+        const t = (x - lengths[low]) / (lengths[high] - lengths[low] || 1);
+        return [mix(dense[low][0], dense[high][0], t), mix(dense[low][1], dense[high][1], t)];
+      };
+      if (gesture.holds) gesture.holds = gesture.holds.map(index => lengths[indexOf[index]]);
+    }
 
-// == Der Stammplatz =============================================================================================================
-// Unten in der Mitte, knapp über der Taskleiste, ist sie daheim. Dort ruht sie, hört zu, denkt und spricht. Nur zum Zeigen, Klicken und Erklären fliegt sie los.
-// Daheim bleibt ein kleiner Tropfen von ihr liegen: Man sieht immer, wohin sie zurückkommt, und bei der Heimkehr verschmelzen die beiden wieder.
-//   const h = new AuroraHeim({ morph, versteck, breite, hoehe, boden, gr, platz, neuerPlatz, bewege, ebene })
-//     boden  Oberkante der Taskleiste in Pixeln (ohne Taskleiste: hoehe)      platz  gemerkter Ort aus neuerPlatz, sonst null: unten in der Mitte      neuerPlatz(platz)  sie wohnt jetzt woanders, bitte merken
-//     bewege(x, y)  setzt die Figur an ihren Ort (Mitte), sonst tut es ein transform am Element      ebene  Element über den ganzen Bildschirm für den kleinen Tropfen, sonst neben der Figur
-//   h.hin(x, y)  fliegt dorthin (Mitte der Figur)      h.heim(nach = .5)  kehrt so viele Sekunden nach der Ankunft heim, ein neues hin() hebt es auf: Zwischen zwei Klicks fliegt sie nicht jedes Mal zurück      h.vollbild = true  verschwindet unten in der Kante, false: ist wieder da
-//   h.mass(breite, hoehe, boden)  Bildschirm geändert      h.pack(x, y), h.zieh(x, y), h.los()  der Platz wird verschoben      h.setze(x, y)  ohne Flug
-//   h.schritt(dt)  je Bild, vor morph.rechne(dt); gibt zurück, ob sich etwas bewegt      h.zustand  daheim | ab | flug | dort | rueck | weg | hand      h.x, h.y      h.ruhig  nur überblenden      h.art  welche Bewegung: bogen (voreingestellt) | tropfen | strom
-// Eine Bewegung ist { ab(f), rueck(f) }: Sie bekommt die Strecke und gibt { dauer, bild(t, dt, m) -> { x, y, nest, hals, gross, zug } } zurück. nest: Grösse des Tropfens daheim (1 üblich, 4.9 so gross wie sie), hals: wie stark er an ihr klebt, gross: ihre Grösse, zug: Schweif in Pixeln je Sekunde, sonst aus der Bewegung
-const BODEN = RUND + 11, BEWEGUNG = {};
-const kurve = (a, b, c, u) => (1 - u) ** 2 * a + 2 * u * (1 - u) * b + u * u * c;
-// «tropfen»: Sie holt kurz Luft, schnellt los und lässt einen Tropfen daheim, die Verbindung zieht sich lang und reisst. Heim gleitet sie von oben, sinkt auf den Tropfen, und beide werden wieder eins
-BEWEGUNG.tropfen = {
-  ab(f) {
-    const [x0, y0] = f.von, [x1, y1] = f.nach, an = f.neu ? .15 : 0, lang = klemm(.2 + f.weit / 2300, .26, .62), hoch = Math.min(f.weit * .16, 120), px = misch(x0, x1, .42), py = Math.max(Math.min(misch(y0, y1, .42) - hoch, Math.max(y0, y1)), Math.min(y0, y1, 32 * f.u)); let ab = false;
-    return { dauer: an + lang + .02, bild(t, dt, m) {
-      if (t < an) { const w = t / an; m.f.hoch.t = 1; m.f.hoch.v -= dt * 34 * (1 - w); return { x: x0, y: y0 + 5 * f.u * Math.sin(w * Math.PI / 2), nest: 0, hals: 1, zug: [0, 0] }; }
-      if (!ab) { ab = true; if (f.neu) { m.f.hoch.v += 5.5; m.stark = .5; } } const w = klemm((t - an) / lang), s = f.neu ? 1 - (1 - w) ** 2.7 * (1 + .9 * w) : 1 - (1 - w) ** 3 * (1 + 3 * w), z = f.neu ? 0 : (t - an) * (1 - w) ** 4, tief = f.neu ? 5 * f.u * (1 - sanft(0, .2, w)) : 0; return { x: klemm(kurve(x0, px, x1, s) + f.vx * z, Math.min(30 * f.u, x0, x1), Math.max(f.breite - 30 * f.u, x0, x1)), y: klemm(kurve(y0, py, y1, s) + tief + f.vy * z, Math.min(30 * f.u, y0, y1), Math.max(f.hoehe - 30 * f.u, y0, y1)), nest: f.neu ? sanft(0, .1, w) : 1, hals: f.neu ? 1 - sanft(.12, .4, w) : 0 }; } };
-  },
-  rueck(f) {
-    const [x0, y0] = f.von, [x1, y1] = f.nach, lang = klemm(.34 + f.weit / 1700, .42, .95), sink = .36, oben = Math.max(0, Math.min(70 * f.u, f.weit * .5, (y1 - 32 * f.u) / .55)), px = misch(x0, x1, .62), py = Math.max(Math.min(y0, y1 - oben) - Math.min(f.weit * .06, 40), Math.min(y0, 32 * f.u)); let auf = false;
-    return { dauer: lang + sink + .02, bild(t, dt, m) {
-      if (t < lang) { const w = t / lang, s = w * w * (3 - 2 * w), yz = y1 - oben * .55; return { x: kurve(x0, px, x1, s), y: kurve(y0, py, yz, s), nest: 1, hals: sanft(.86, 1, w) }; }
-      const w = klemm((t - lang) / sink), s = 1 - Math.exp(-6 * w) * Math.cos(w * 9.5); if (!auf && w > .16) { auf = true; m.f.hoch.v -= 4.4; m.woge = 0; } return { x: x1, y: misch(y1 - oben * .55, y1, w >= 1 ? 1 : s), nest: 1 - sanft(.1, .4, w), hals: 1, zug: [0, 0] }; } };
-  } };
-class AuroraHeim {
-  constructor(o) {
-    Object.assign(this, { gr: 120, zustand: 'daheim', platz: null, t: 0, ruhig: false, art: 'bogen', _voll: false, wart: -1, flug: null, nest: 0, hals: 0, griff: null, boden: o.hoehe }, o); this.licht = document.createElement('canvas'); this.licht.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;visibility:hidden'; if (this.ebene) this.ebene.append(this.licht); else this.morph.before(this.licht); if (this.versteck && this.bewege) this.versteck.bewege = this.bewege;
-    const [x, y] = this.ort(); this.setze(x, y);
+  class DirigentAurora extends HTMLElement {
+    static get observedAttributes() {
+      return ['look'];
+    }
+    // Her outline at rest for the add-ons, in units around the middle:
+    // FIG.umriss(DirigentAurora.outline).
+    static get outline() {
+      const radius = RADIUS,
+        handle = radius * 0.5523;
+      // prettier-ignore
+      return [
+        0, -radius,
+        handle, -radius, radius, -handle, radius, 0,
+        radius, handle, handle, radius, 0, radius,
+        -handle, radius, -radius, handle, -radius, 0,
+        -radius, -handle, -handle, -radius, 0, -radius,
+      ];
+    }
+    attributeChangedCallback(name, before, value) {
+      this.look = value;
+    }
+    constructor() {
+      super();
+      const shadow = this.attachShadow({ mode: 'open' }),
+        canvas = (this.canvas = document.createElement('canvas'));
+      shadow.innerHTML = `<style>:host{display:block;pointer-events:none}canvas{position:absolute;left:50%;top:50%;translate:-50% -50%;transform-origin:50% 63%}:host([atmet]) canvas{animation:atmen 4.8s ease-in-out infinite}@keyframes atmen{50%{transform:scale(1.022)}}@media (prefers-reduced-motion:reduce){canvas{animation:none!important}}</style>`;
+      shadow.append(canvas);
+      Object.assign(this, {
+        time: 3,
+        inState: 9,
+        ponderingSince: -1,
+        loudness: 0,
+        targetLevel: 0,
+        _effort: 0,
+        isCalm: false,
+        _isFlowing: false,
+        _isAsleep: false,
+        pullX: 0,
+        pullY: 0,
+        frame: 0,
+        lastFrame: 0,
+        isThrottled: false,
+        target: 'idle',
+        shapeName: 'idle',
+        _look: 'auto',
+        _isDark: false,
+        tintName: 'mint',
+        signName: '',
+        _helperCount: 0,
+        gestureRun: null,
+        spin: 0,
+        lastSpin: -9,
+        phase: 0,
+        rainbow: 0,
+        sinceDone: 9,
+        sinceRipple: 9,
+        flash: 0,
+        sweepX: 0,
+        sweepY: -1,
+        bodyShare: 1,
+        isPointing: false,
+        levels: new Float32Array(16),
+        levelClock: 0,
+        jolt: 0,
+        stroke: new Float32Array(ROPE_POINTS * 3),
+        pixelSize: 120,
+        unitsPerPixel: 1,
+        canvasUnits: [CANVAS_WIDTH, CANVAS_HEIGHT],
+        workForm: null,
+        offset: [0, 0],
+        rim: null,
+        isRimResting: false,
+        homeDrop: null,
+        scale: 1,
+        companion: null,
+        isStowed: false,
+        stateAfter: '',
+      });
+      const springs = (this.springs = {
+        width: new Spring(RADIUS),
+        height: new Spring(RADIUS),
+        radius: new Spring(RADIUS),
+        hollow: new Spring(80, 18, 0.8),
+        lift: new Spring(0, 20, 0.7),
+        wave: new Spring(0, 13, 0.8),
+        ribbon: new Spring(0, 16, 0.85),
+        thinking: new Spring(0, 17, 0.85),
+        moon: new Spring(0, 11, 0.85),
+        sweep: new Spring(0, 12, 1),
+        dent: new Spring(0, 22, 0.5),
+        tip: new Spring(0, 24, 0.75),
+        tipX: new Spring(0, 24, 0.75),
+        tipY: new Spring(0, 24, 0.75),
+        pullX: new Spring(0, 22, 0.75),
+        pullY: new Spring(0, 22, 0.75),
+        stretch: new Spring(1, 19, 0.36),
+        lean: new Spring(0, 21, 0.22),
+      });
+      this.helperSprings = HELPER_AT.map(() => new Spring(0, 13, 0.6));
+      this.colors = COLORS.perle.mint.map(x => [...x]);
+      const gl = canvas.getContext('webgl2', {
+        alpha: true,
+        premultipliedAlpha: true,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        powerPreference: 'low-power',
+      });
+      if (!gl) return;
+      // As in morph.js.
+      try {
+        this.setUpGl(gl);
+      } catch (error) {
+        if (!gl.isContextLost()) console.warn('Figur ohne Grafikkarte: ' + error);
+        return;
+      }
+      this.gl = gl;
+      globalThis.grafik?.add('figur', canvas, gl);
+      canvas.addEventListener('webglcontextlost', () => {
+        if (!this.gl) return;
+        this.gl = null;
+        this.dispatchEvent(new Event('weg'));
+      });
+    }
+    setUpGl(gl) {
+      const compile = (type, source) => {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+            throw new Error(gl.getShaderInfoLog(shader));
+          return shader;
+        },
+        program = gl.createProgram();
+      gl.attachShader(program, compile(gl.VERTEX_SHADER, VERTEX_SHADER));
+      gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(gl.getProgramInfoLog(program));
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const position = gl.getAttribLocation(program, 'a');
+      gl.enableVertexAttribArray(position);
+      gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+      this.uniforms = {};
+      for (let i = 0, count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i < count; i++) {
+        const name = gl.getActiveUniform(program, i).name.replace('[0]', '');
+        this.uniforms[name] = gl.getUniformLocation(program, name);
+      }
+    }
+    get works() {
+      return !!this.gl;
+    }
+    dispose() {
+      const gl = this.gl;
+      this.halt();
+      this.gl = null;
+      document.removeEventListener('visibilitychange', this.onVisibility);
+      if (gl && !gl.isContextLost()) {
+        globalThis.grafik?.remove(this.canvas);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+    }
+    set size(pixels) {
+      this.pixelSize = pixels;
+      this.style.width = this.style.height = pixels + 'px';
+      this.resize();
+    }
+    get size() {
+      return this.pixelSize;
+    }
+    resize() {
+      const canvas = this.canvas,
+        dpr = Math.min(devicePixelRatio || 1, 4),
+        [unitsWide, unitsHigh] = this.canvasUnits,
+        width = Math.round(((unitsWide * this.pixelSize) / 128) * dpr),
+        height = Math.round(((unitsHigh * this.pixelSize) / 128) * dpr);
+      if (canvas.width === width && canvas.height === height) return;
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.width = width / dpr + 'px';
+      canvas.style.height = height / dpr + 'px';
+      this.unitsPerPixel = 128 / this.pixelSize / dpr;
+      this.wake();
+    }
+    // What she shows.
+    get look() {
+      return this._look;
+    }
+    set look(value) {
+      value = COLORS[value] ? value : 'auto';
+      if (value !== this._look) {
+        this._look = value;
+        this.wake();
+      }
+    }
+    set isDark(isOn) {
+      isOn = !!isOn;
+      if (isOn !== this._isDark) {
+        this._isDark = isOn;
+        this.wake();
+      }
+    }
+    get isDark() {
+      return this._isDark;
+    }
+    get palette() {
+      return this._look === 'auto' ? (this._isDark ? 'aurora' : 'perle') : this._look;
+    }
+    get state() {
+      return this.stateAfter || this.target;
+    }
+    set state(next) {
+      if (this.isStowed && SHAPES[next]) this.stateAfter = next;
+      if (!SHAPES[next] || next === this.target || this.isStowed) return;
+      const before = this.target;
+      this.target = next;
+      this.inState = 0;
+      if (next === 'idle' && (before === 'thinking' || before === 'speaking') && !this.isCalm)
+        this.sinceDone = 0; // done: she lights up once and a ring runs outwards
+      this.become();
+      if (!this.isCalm) {
+        if (next === 'stopped') {
+          this.jolt = 0;
+          this.springs.stretch.speed = 0;
+        } else {
+          this.springs.stretch.speed -= 1.5;
+          this.jolt = Math.min(1, this.jolt + 0.45);
+        }
+        if (next === 'error') {
+          this.springs.lean.speed += 7;
+          this.flash = 0.6;
+        }
+      }
+      this.wake();
+    }
+    stow(isStowed) {
+      // She always goes into the edge in her calm shape. What arrives meanwhile counts once she is
+      // free again.
+      if (isStowed === this.isStowed) return;
+      const kept = isStowed ? this.target : this.stateAfter;
+      if (isStowed) {
+        this.state = 'idle';
+        this.sinceDone = 9;
+        this.gestureRun = null;
+      }
+      this.isStowed = isStowed;
+      this.stateAfter = isStowed ? kept : '';
+      if (!isStowed) this.state = kept;
+      this.helperSprings.forEach((spring, i) => {
+        spring.target = !isStowed && i < this._helperCount ? 1 : 0;
+        if (this.isCalm) spring.snap();
+      });
+      this.wake();
+    }
+    become() {
+      const shown =
+          this.isPointing && ['speaking', 'thinking', 'listening'].includes(this.target)
+            ? 'idle'
+            : this.target,
+        springs = this.springs,
+        work = this.workForm,
+        [width, height, radius, hollow, lift] = work ? work.shape : SHAPES[shown];
+      this.shapeName = shown;
+      Object.assign(springs.width, { target: width });
+      springs.height.target = height;
+      springs.radius.target = radius;
+      springs.lift.target = lift;
+      springs.hollow.target = hollow;
+      if (hollow < 30 && springs.hollow.x > 40)
+        springs.hollow.x = Math.min(springs.width.x, springs.height.x) + 4;
+      if (hollow > 30) springs.hollow.stiffness = 34;
+      else springs.hollow.stiffness = 17;
+      for (const name of ['width', 'height', 'radius']) {
+        springs[name].stiffness = work ? work.stiffness : shown === 'stopped' ? 26 : 21;
+        springs[name].damping = work ? work.damping : shown === 'stopped' ? 0.95 : 0.6;
+      }
+      springs.thinking.target = !work && shown === 'thinking' ? 1 : 0;
+      springs.wave.target = !work && shown === 'listening' ? 1 : 0;
+      springs.ribbon.target = !work && shown === 'speaking' ? 1 : 0;
+      springs.dent.target = !work && shown === 'error' ? 1 : 0;
+      springs.moon.target =
+        this.signName === 'mond' && shown === 'idle' && !this.isPointing ? 1 : 0;
+      if (this.isCalm) for (const name in springs) springs[name].snap();
+    }
+    // At work she becomes what she does: linie (reads), marke (writes), rahmen (means exactly
+    // this), karte (asks), '' (herself again).
+    // width, height: full size in pixels; radius of the corners; moving: which way the line moves,
+    // runter | hinauf | rechts | links. Light stays behind it.
+    workAs(name = '', { width = 0, height = 0, radius = 12, moving = 'runter' } = {}) {
+      const units = 128 / this.pixelSize,
+        halfWidth = (width * units) / 2,
+        halfHeight = (height * units) / 2,
+        corner = radius * units;
+      this.workForm = !name
+        ? null
+        : {
+            name,
+            ...{
+              linie: {
+                shape:
+                  halfWidth > halfHeight
+                    ? [halfWidth, 1.7, 1.7, 80, 0]
+                    : [1.7, halfHeight, 1.7, 80, 0],
+                stiffness: 19,
+                damping: 0.86,
+              },
+              marke: {
+                shape: [1.6, Math.max(halfHeight, 6), 1.6, 80, 0],
+                stiffness: 24,
+                damping: 0.8,
+              },
+              rahmen: {
+                shape: [
+                  halfWidth + 1.5,
+                  halfHeight + 1.5,
+                  Math.min(corner + 1.5, halfHeight + 1.5),
+                  2.9,
+                  0,
+                ],
+                stiffness: 19,
+                damping: 0.74,
+              },
+              karte: {
+                shape: [halfWidth + 1, halfHeight + 1, corner + 1, 2.4, 0],
+                stiffness: 15,
+                damping: 0.84,
+              },
+            }[name],
+          };
+      const [awayX, awayY] = { runter: [0, -1], hinauf: [0, 1], rechts: [-1, 0], links: [1, 0] }[
+        moving
+      ];
+      this.sweepX = awayX;
+      this.sweepY = awayY;
+      if (name)
+        this.growCanvas(
+          name === 'linie'
+            ? [
+                Math.max(2 * halfWidth + 90, awayX ? 330 : 0),
+                Math.max(2 * halfHeight + 90, awayY ? 300 : 0),
+              ]
+            : [2 * halfWidth + 96, 2 * halfHeight + 96],
+        );
+      this.become();
+      this.wake();
+    }
+    growCanvas([width, height]) {
+      this.canvasUnits = [
+        Math.max(CANVAS_WIDTH, Math.ceil(width / 32) * 32),
+        Math.max(CANVAS_HEIGHT, Math.ceil(height / 32) * 32),
+      ];
+      this.resize();
+      this.draw();
+    }
+    set sweep(value) {
+      this.springs.sweep.target = clamp(+value || 0);
+      this.wake();
+    }
+    set level(value) {
+      value = clamp(+value || 0);
+      if (value === this.targetLevel) return;
+      this.targetLevel = value;
+      if (this.target === 'listening' || this.target === 'speaking') this.wake();
+    }
+    set effort(value) {
+      this._effort = clamp(+value || 0, 0, 5);
+    }
+    get effort() {
+      return this._effort;
+    }
+    set tint(name) {
+      name = COLORS.perle[name] ? name : 'mint';
+      if (name !== this.tintName) {
+        this.tintName = name;
+        this.wake();
+      }
+    }
+    get tint() {
+      return this.tintName;
+    }
+    // mond: she turns into a crescent. frage: the open ring says it already, and it pulses as well.
+    set sign(name) {
+      name = name || '';
+      if (name !== this.signName) {
+        this.signName = name;
+        this.become();
+        this.wake();
+      }
+    }
+    get sign() {
+      return this.signName;
+    }
+    set helperCount(count) {
+      count = clamp(+count || 0, 0, 4);
+      if (count === this._helperCount) return;
+      this._helperCount = count;
+      this.helperSprings.forEach((spring, i) => {
+        spring.target = i < count && !this.isStowed ? 1 : 0;
+        if (this.isCalm) spring.snap();
+      });
+      this.nudge(0.5);
+    }
+    get helperCount() {
+      return this._helperCount;
+    }
+    set isFlowing(isOn) {
+      isOn = !!isOn;
+      if (isOn !== this._isFlowing) {
+        this._isFlowing = isOn;
+        this.wake();
+      }
+    }
+    get isFlowing() {
+      return this._isFlowing;
+    }
+    set isAsleep(isOn) {
+      isOn = !!isOn;
+      if (isOn !== this._isAsleep) {
+        this._isAsleep = isOn;
+        this.wake();
+      }
+    }
+    get isAsleep() {
+      return this._isAsleep;
+    }
+    set isPondering(isOn) {
+      this.ponderingSince = isOn
+        ? this.ponderingSince >= 0
+          ? this.ponderingSince
+          : this.time
+        : -1;
+    }
+    flow(vx, vy) {
+      if (this.isCalm) return;
+      const speed = Math.hypot(vx, vy),
+        scale = speed > 90 ? Math.tanh(speed / (this.pixelSize * 17)) / speed : 0;
+      if (this.pullX === vx * scale && this.pullY === vy * scale) return;
+      const arrives = !(vx * scale || vy * scale);
+      if (arrives && Math.hypot(this.pullX, this.pullY) > 0.2) this.nudge(0.5);
+      this.pullX = this.springs.pullX.target = vx * scale;
+      this.pullY = this.springs.pullY.target = vy * scale;
+      this.wake();
+    }
+    pointTo(x = 0, y = 0) {
+      const units = 128 / this.pixelSize,
+        springs = this.springs,
+        wasPointing = this.isPointing;
+      this.isPointing = !!(x || y);
+      if (this.isPointing) {
+        springs.tipX.target = x * units;
+        springs.tipY.target = y * units;
+        if (!wasPointing && springs.tip.x < 0.05) {
+          springs.tipX.x = x * units;
+          springs.tipY.x = y * units;
+          springs.tipX.speed = springs.tipY.speed = 0;
+        }
+        this.gestureRun = null;
+      }
+      springs.tip.target = this.isPointing ? 1 : 0;
+      this.become();
+      if (this.isCalm) {
+        springs.tipX.snap();
+        springs.tipY.snap();
+        springs.tip.snap();
+      }
+      this.wake();
+    }
+    gesture(name) {
+      if (
+        !Object.hasOwn(GESTURES, name) ||
+        this.isCalm ||
+        this.isPointing ||
+        this.isStowed ||
+        URGENT.has(this.target)
+      )
+        return;
+      this.gestureRun = { ...GESTURES[name], name, time: 0 };
+      this.wake();
+    }
+    // She has been thinking for a while: the three drops swing round once.
+    spinOnce() {
+      if (this.isCalm || this.gestureRun || this.isPointing || this.isStowed || this._helperCount)
+        return;
+      this.spin = 1;
+      this.lastSpin = this.time;
+      this.wake();
+    }
+    nudge(strength = 0.5) {
+      if (this.isCalm) return;
+      this.jolt = Math.min(1.3, this.jolt + strength);
+      this.springs.stretch.speed -= 1.2 * strength;
+      this.wake();
+    }
+    // She presses something (a click).
+    press() {
+      if (this.isCalm) return;
+      this.springs.stretch.speed -= 3.4;
+      this.sinceRipple = 0;
+      this.wake();
+    }
+    // Image by image, as in morph.js.
+    prepare() {}
+    wake() {
+      if (!this.frame && this.gl && this.isConnected) {
+        this.lastFrame = performance.now();
+        this.frame = requestAnimationFrame(now => this.onFrame(now));
+      }
+    }
+    connectedCallback() {
+      if (!this.onVisibility)
+        document.addEventListener(
+          'visibilitychange',
+          (this.onVisibility = () => {
+            if (!document.hidden) {
+              this.halt();
+              this.wake();
+            }
+          }),
+        );
+      if (!this.canvas.style.width) this.size = this.pixelSize;
+      this.wake();
+    }
+    halt() {
+      if (this.isThrottled) clearTimeout(this.frame);
+      else cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.isThrottled = false;
+    }
+    onFrame(now) {
+      if (!this.gl) return void (this.frame = 0);
+      const dt = clamp((now - this.lastFrame) / 1000, 0.001, 0.05);
+      this.lastFrame = now;
+      const companionMoves = this.companion && this.companion.step(dt);
+      if (companionMoves === 'weg') return void (this.frame = 0);
+      const ownMoves = this.step(dt),
+        goesOn = companionMoves ? 'ja' : ownMoves;
+      this.draw();
+      this.frame = 0;
+      this.toggleAttribute(
+        'atmet',
+        !goesOn &&
+          this.target !== 'stopped' &&
+          !this.isCalm &&
+          !this.isPointing &&
+          !this.rim &&
+          !this.workForm,
+      );
+      if (!goesOn || document.hidden) return;
+      const next = () => {
+        this.isThrottled = false;
+        this.frame = requestAnimationFrame(time => this.onFrame(time));
+      };
+      if (goesOn === 'ruhig') {
+        this.isThrottled = true;
+        this.frame = setTimeout(next, 33);
+      } else next();
+    }
+    step(dt) {
+      // Returns 'ja' to go on, 'ruhig' if 30 images a second are enough, '' if everything rests.
+      const springs = this.springs,
+        isCalm = this.isCalm,
+        state = this.target,
+        listens = state === 'listening',
+        speaks = state === 'speaking',
+        thinks = state === 'thinking',
+        approach = (channel, y, rate) => channel + (y - channel) * (1 - Math.exp(-dt * rate));
+      this.time += isCalm ? 0 : dt;
+      this.inState += dt;
+      const level = listens || speaks ? this.targetLevel : 0;
+      this.loudness = approach(this.loudness, level, level > this.loudness ? 30 : 11);
+      this.levelClock += dt * 30;
+      while (this.levelClock >= 1) {
+        this.levelClock--;
+        const levels = this.levels;
+        for (let i = 15; i > 0; i--) levels[i] = levels[i - 1];
+        levels[0] = speaks ? (isCalm ? 0.45 : this.loudness) : 0;
+      }
+      if (
+        thinks &&
+        this.ponderingSince >= 0 &&
+        this.time - this.ponderingSince > 5 &&
+        this.inState > 2 &&
+        this.time - this.lastSpin > 7.5
+      )
+        this.spinOnce(); // only when she is really pondering
+      this.spin = Math.max(0, this.spin - dt / 1.1);
+      if (thinks && !isCalm)
+        this.phase += dt * (3.6 + 0.75 * this._effort + 13 * Math.sin(Math.PI * this.spin));
+      this.jolt *= Math.exp(-dt * 6.5);
+      this.flash *= Math.exp(-dt * 5);
+      this.sinceDone += dt;
+      this.sinceRipple += dt;
+      this.rainbow = approach(this.rainbow, this.isFlowing ? 1 : 0, 5);
+      springs.stretch.target = 1;
+      springs.lean.target = 0;
+      const steps = Math.max(1, Math.ceil(dt / 0.0045)),
+        step = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        for (const name in springs) springs[name].advance(step);
+        for (const spring of this.helperSprings) spring.advance(step);
+      }
+      if (this.gestureRun) {
+        this.gestureRun.time += dt * (URGENT.has(state) ? 3 : 1);
+        if (this.gestureRun.time >= this.gestureRun.seconds) {
+          this.gestureRun = null;
+          this.nudge(0.6);
+        }
+      }
+      const wanted =
+        (this.workForm && this.palette === 'perle' && FINE_COLORS[this.tintName]) ||
+        COLORS[this.palette][state === 'stopped' && !this.isAsleep ? 'rot' : this.tintName];
+      let difference = 0;
+      const share = isCalm ? 1 - Math.exp(-dt * 7) : 1 - Math.exp(-dt * 11);
+      this.colors.forEach((color, i) =>
+        color.forEach((channel, index) => {
+          const error = wanted[i][index] - channel;
+          color[index] += error * share;
+          difference += Math.abs(error);
+        }),
+      );
+      const rests =
+        this.inState > 0.4 &&
+        !this.gestureRun &&
+        (!this.rim || this.isRimResting) &&
+        difference < 0.01 &&
+        this.jolt < 0.004 &&
+        this.flash < 0.01 &&
+        this.sinceDone > 0.9 &&
+        this.sinceRipple > 0.6 &&
+        this.loudness < 0.003 &&
+        Math.abs((this.isFlowing ? 1 : 0) - this.rainbow) < 0.01 &&
+        Object.values(springs).every(spring => spring.isResting) &&
+        this.helperSprings.every(spring => spring.isResting);
+      if (
+        !this.workForm &&
+        this.canvasUnits[0] + this.canvasUnits[1] > CANVAS_WIDTH + CANVAS_HEIGHT &&
+        Math.max(springs.width.x, springs.height.x) < 50 &&
+        springs.sweep.x < 0.01
+      )
+        this.growCanvas([0, 0]); // small again: the canvas shrinks back
+      if (this.workForm && !isCalm && rests) return 'ruhig';
+      if (
+        !rests ||
+        (!this.workForm && (listens || speaks || thinks || state === 'confirm') && !isCalm)
+      )
+        return 'ja';
+      for (const name in springs) springs[name].snap();
+      return this.isFlowing && !isCalm ? 'ruhig' : '';
+    }
+    drawDrop(surface, radius) {
+      // Draws only the small drop on another canvas: the same shader, and then a still image.
+      if (!this.gl) return;
+      const springs = this.springs,
+        kept = [this.homeDrop, this.gestureRun, this.bodyShare, this.rim, this.scale];
+      this.scale = 1;
+      const share = this.bodyShare,
+        stroke = this.gestureStroke;
+      this.gestureStroke = () => {
+        this.bodyShare = 0.001;
+        return 0;
+      };
+      const helpers = this.helperSprings.map(spring => spring.x),
+        values = [springs.tip.x, springs.thinking.x, springs.pullX.x, springs.pullY.x];
+      this.helperSprings.forEach(spring => {
+        spring.x = 0;
+      });
+      springs.tip.x = springs.thinking.x = springs.pullX.x = springs.pullY.x = 0;
+      this.gestureRun = this.rim = null;
+      this.homeDrop = { x: 0, y: 0, radius, neck: 0 };
+      const sinceDone = this.sinceDone,
+        sinceRipple = this.sinceRipple;
+      this.sinceDone = this.sinceRipple = 9;
+      this.draw();
+      const canvas = this.canvas,
+        size = surface.width,
+        ctx = surface.getContext('2d');
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(
+        canvas,
+        (canvas.width - size) / 2,
+        (canvas.height - size) / 2,
+        size,
+        size,
+        0,
+        0,
+        size,
+        size,
+      );
+      const mask = ctx.createRadialGradient(
+        size / 2,
+        size / 2,
+        size * 0.22,
+        size / 2,
+        size / 2,
+        size * 0.5,
+      );
+      mask.addColorStop(0, '#000');
+      mask.addColorStop(1, '#0000');
+      ctx.globalCompositeOperation = 'destination-in';
+      ctx.fillStyle = mask;
+      ctx.fillRect(0, 0, size, size);
+      ctx.globalCompositeOperation = 'source-over';
+      this.gestureStroke = stroke;
+      delete this.gestureStroke;
+      this.bodyShare = share;
+      [this.homeDrop, this.gestureRun, this.bodyShare, this.rim, this.scale] = kept;
+      this.helperSprings.forEach((spring, i) => {
+        spring.x = helpers[i];
+      });
+      [springs.tip.x, springs.thinking.x, springs.pullX.x, springs.pullY.x] = values;
+      this.sinceDone = sinceDone;
+      this.sinceRipple = sinceRipple;
+      this.draw();
+    }
+    gestureStroke() {
+      // The gesture in numbers: how much of the body is left and where the line lies.
+      const gesture = this.gestureRun;
+      this.bodyShare = 1;
+      if (!gesture || gesture.name === 'mond') return 0;
+      const t = Math.min(gesture.time / gesture.seconds, 1);
+      if (!gesture.points) {
+        this.bodyShare = Math.max(1 - smooth(0, 0.16, t), smooth(0.84, 1, t));
+        return 0;
+      }
+      let from, to;
+      this.bodyShare = Math.max(1 - smooth(0, 0.17, t), smooth(0.83, 1, t));
+      if (gesture.holds) {
+        const drawn = smooth(0, 0.36, t),
+          leaving = smooth(0.62, 0.97, t);
+        to = mix(gesture.holds[1] * drawn, gesture.total, leaving);
+        from = mix(gesture.holds[0] * smooth(0.08, 0.4, t), gesture.total, smooth(0.6, 0.98, t));
+      } else {
+        const run = Math.min(t / 0.9, 1);
+        to = gesture.total * (run - (Math.sin(TAU * run) / TAU) * 0.55);
+        from = Math.max(0, to - gesture.length * smooth(0, 0.25, t));
+        if (t > 0.82) from = mix(from, gesture.total, smooth(0.82, 0.98, t));
+      }
+      from = Math.min(from, to);
+      const length = smooth(0, 22, to - from);
+      for (let i = 0; i < ROPE_POINTS; i++) {
+        const share = i / (ROPE_POINTS - 1),
+          [x, y] = gesture.at(from + (to - from) * share);
+        this.stroke[i * 3] = x;
+        this.stroke[i * 3 + 1] = y;
+        this.stroke[i * 3 + 2] =
+          mix(7, gesture.thickness(share), length) *
+          (0.35 + 0.65 * smooth(0, 0.12, t)) *
+          (1 - 0.75 * smooth(0.9, 1, t));
+      }
+      return 1;
+    }
+    draw() {
+      const gl = this.gl,
+        uniforms = this.uniforms,
+        springs = this.springs;
+      if (!gl) return;
+      const hasRope = this.gestureStroke(),
+        share = Math.max(this.bodyShare * this.scale, 0.03),
+        wide = clamp((Math.max(springs.width.x, springs.height.x) - 34) / 40),
+        scaleY = mix(clamp(springs.stretch.x, 0.7, 1.3), 1, wide),
+        scaleX = 1 / scaleY,
+        pull = Math.hypot(springs.pullX.x, springs.pullY.x),
+        narrow = 1 - 0.07 * Math.min(pull, 1),
+        rim = this.rim;
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      gl.uniform2f(uniforms.uSize, this.canvas.width, this.canvas.height);
+      gl.uniform1f(uniforms.uPixel, this.unitsPerPixel);
+      gl.uniform2f(uniforms.uSpace, this.canvasUnits[0] / 2, this.canvasUnits[1] / 2);
+      gl.uniform3f(uniforms.uSweep, this.sweepX, this.sweepY, clamp(springs.sweep.x));
+      gl.uniform1f(uniforms.uTime, this.time % 1000);
+      const pulse =
+          this.signName === 'frage' && this.target === 'confirm' && !this.workForm && !this.isCalm
+            ? 1 + 0.035 * Math.sin(this.time * 3.6)
+            : 1,
+        scale = share * narrow * pulse;
+      gl.uniform4f(
+        uniforms.uBox,
+        Math.max(springs.width.x * scale, 0.6),
+        Math.max(springs.height.x * scale, 0.6),
+        Math.max(springs.radius.x * scale, 0.6),
+        share < 0.06 ? 1 : 0,
+      );
+      gl.uniform2f(uniforms.uSquash, scaleX, scaleY);
+      gl.uniform1f(uniforms.uHollow, Math.max(springs.hollow.x, 2));
+      gl.uniform2f(uniforms.uOffset, this.offset[0], this.offset[1] + springs.lift.x);
+      const trailFactor = this.workForm
+        ? 0
+        : clamp(1 - (Math.max(springs.width.x, springs.height.x) - 34) / 20);
+      gl.uniform2f(
+        uniforms.uPull,
+        springs.pullX.x * 128 * trailFactor,
+        springs.pullY.x * 128 * trailFactor,
+      );
+      gl.uniform3f(
+        uniforms.uWave,
+        Math.max(0, springs.wave.x) * clamp((springs.width.x - 8) / 14),
+        this.isCalm ? 0 : this.loudness,
+        this.isCalm ? 0 : this.jolt * (1 - wide),
+      );
+      gl.uniform1f(uniforms.uThinking, clamp(springs.thinking.x));
+      gl.uniform1f(uniforms.uTightness, clamp(this.helperSprings[0].x));
+      gl.uniform1f(uniforms.uPhase, this.phase);
+      gl.uniform1f(uniforms.uRibbon, Math.max(0, springs.ribbon.x));
+      const levels = this.levels,
+        smoothed = new Float32Array(16);
+      for (let i = 0; i < 16; i++)
+        smoothed[i] =
+          (levels[Math.max(i - 1, 0)] * 0.27 +
+            levels[i] * 0.46 +
+            levels[Math.min(i + 1, 15)] * 0.27) *
+          19;
+      gl.uniform1fv(uniforms.uLevels, smoothed);
+      gl.uniform1f(uniforms.uMoon, clamp(springs.moon.x, 0, 1.1));
+      gl.uniform1f(uniforms.uDent, Math.max(0, springs.dent.x));
+      gl.uniform1f(uniforms.uLean, springs.lean.x);
+      gl.uniform3f(uniforms.uTip, springs.tipX.x, springs.tipY.x, clamp(springs.tip.x));
+      const helpers = this.helperSprings.flatMap((spring, i) => {
+        const [atX, atY, size] = HELPER_AT[i],
+          weight = Math.max(0, spring.x) * this.bodyShare;
+        return [atX * weight, mix(8, atY, weight), size * Math.min(1, weight * 1.6)];
+      });
+      if (this.gestureRun && this.gestureRun.name === 'zwei') {
+        const t = this.gestureRun.time / this.gestureRun.seconds,
+          angle = TAU * 1.25 * smooth(0.05, 0.95, t) + 0.3,
+          orbit = 25 * Math.sin(Math.PI * smooth(0.02, 0.98, t)) ** 0.8,
+          gone = 1 - this.bodyShare;
+        for (const side of [0, 1])
+          helpers.push(
+            Math.cos(angle + side * Math.PI) * orbit,
+            Math.sin(angle + side * Math.PI) * orbit * 0.8,
+            (side ? 16 : 19) * gone ** 0.5,
+          );
+      } else helpers.push(0, 0, 0, 0, 0, 0);
+      gl.uniform3fv(uniforms.uHelpers, helpers);
+      gl.uniform1f(uniforms.uRope, hasRope);
+      if (hasRope) gl.uniform3fv(uniforms.uRopePoints, this.stroke);
+      gl.uniform3f(uniforms.uC1, ...this.colors[0]);
+      gl.uniform3f(uniforms.uC2, ...this.colors[1]);
+      gl.uniform3f(uniforms.uC3, ...this.colors[2]);
+      gl.uniform1f(uniforms.uRainbow, this.rainbow);
+      gl.uniform1f(
+        uniforms.uMatte,
+        this.tintName === 'grau' && this.target !== 'stopped' ? 0.6 : 0,
+      );
+      const doneT = this.sinceDone / 0.85,
+        flash = doneT < 1 ? (doneT < 0.15 ? doneT / 0.15 : 1 - smooth(0.15, 1, doneT)) : 0;
+      gl.uniform1f(uniforms.uFlash, flash * 0.8 + this.flash * 0.5);
+      const rippleT = this.sinceRipple / 0.42;
+      if (rippleT < 1)
+        gl.uniform2f(
+          uniforms.uRipple,
+          RADIUS + 22 * (1 - (1 - rippleT) ** 2.4),
+          0.8 * (1 - rippleT) ** 1.2,
+        );
+      else
+        gl.uniform2f(
+          uniforms.uRipple,
+          RADIUS + 30 * (1 - (1 - Math.min(doneT, 1)) ** 2.2),
+          doneT < 1 ? 0.85 * (1 - doneT) ** 1.2 : 0,
+        );
+      const drop = this.homeDrop;
+      if (drop) gl.uniform4f(uniforms.uHomeDrop, drop.x, drop.y, drop.radius, drop.neck);
+      else gl.uniform4f(uniforms.uHomeDrop, 0, 0, 0, 0);
+      if (rim) {
+        gl.uniform4f(uniforms.uRim, rim.dirX, rim.dirY, rim.distance, rim.blend);
+        gl.uniform4f(uniforms.uRim2, rim.center, rim.line, 0, rim.neck);
+        gl.uniform1f(uniforms.uRimShift, rim.shift);
+      } else gl.uniform4f(uniforms.uRim, 1, 0, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
   }
-  get u() { return this.gr / 128; }
-  ort() {   // wo daheim ist, in Pixeln. Gemerkt wird der Abstand zu den Rändern, damit es auf jedem Bildschirm stimmt
-    const r = BODEN * this.u, p = this.platz, b = this.boden; if (!p) return [this.breite / 2, b - r]; const x = p.x * this.breite, y = p.unten ? b - r : p.y * b; return [klemm(x, r, this.breite - r), klemm(y, r, b - r)];
+  globalThis.DirigentAurora = DirigentAurora;
+  if (!customElements.get('dirigent-aurora'))
+    customElements.define('dirigent-aurora', DirigentAurora);
+
+  // Hiding in the edge of the screen.
+  // She merges with the edge like a drop with a surface and is gone after about three quarters of a
+  // second. When the mouse reaches her edge, she rises there like a little moon. She draws
+  // everything herself.
+  // hide(edge): rechts | links | oben | unten, otherwise the nearest one. comeBack(): out at once,
+  // even in the middle of disappearing. pointerAt(x, y) or pointerAt(null). canGrab(x, y): only
+  // there may clicks be taken. grab(x, y), drag(x, y), release(). onDetached(): she comes loose and
+  // hangs on the mouse. step(dt) once per image, before the figure's own step.
+  // state: da | flug | hinein | schluss | weg | zug | heraus. isFree: only then set another state
+  // of the figure. isVisible: does she have to be drawn right now? isCalm: only fade out and in.
+  const DIRECTION = { rechts: [1, 0], links: [-1, 0], oben: [0, -1], unten: [0, 1] },
+    NEAR = RADIUS + 13,
+    DOME = 13,
+    RELEASE = 88;
+  const springStep = (time, duration = 0.4, damping = 0.6) => {
+    if (time <= 0) return 0;
+    const frequency = TAU / duration / 1.6,
+      damped = frequency * Math.sqrt(1 - damping * damping);
+    return (
+      1 -
+      Math.exp(-damping * frequency * time) *
+        (Math.cos(damped * time) + ((damping * frequency) / damped) * Math.sin(damped * time))
+    );
+  };
+  class AuroraHideout {
+    constructor(options) {
+      Object.assign(
+        this,
+        {
+          size: 120,
+          state: 'da',
+          edge: 'rechts',
+          time: 0,
+          peek: 0,
+          peekSpeed: 0,
+          pointer: null,
+          isCalm: false,
+          depth: 0,
+          pull: 0,
+          pullTarget: 0,
+          pullSpeed: 0,
+          shift: 0,
+          rest: 9,
+          isVisible: true,
+        },
+        options,
+      );
+      this.moveTo(this.x, this.y);
+    }
+    get unit() {
+      return this.size / 128;
+    }
+    moveTo(x, y) {
+      this.x = x;
+      this.y = y;
+      if (this.onMove) return this.onMove(x, y);
+      this.figure.style.transform = `translate(${x - this.size / 2}px,${y - this.size / 2}px)`;
+    }
+    enter(state) {
+      this.state = state;
+      this.time = 0;
+    }
+    nearestEdge() {
+      const distances = {
+        rechts: this.width - this.x,
+        links: this.x,
+        oben: this.y,
+        unten: this.height - this.y,
+      };
+      return Object.keys(distances).reduce((best, side) =>
+        distances[side] < distances[best] ? side : best,
+      );
+    }
+    // Distance from the edge, position along the edge.
+    toEdge(x, y) {
+      const [dirX, dirY] = DIRECTION[this.edge];
+      return dirX
+        ? [dirX > 0 ? this.width - x : x, (y - this.y) * dirX]
+        : [dirY > 0 ? this.height - y : y, (this.x - x) * dirY];
+    }
+    get distance() {
+      return this.toEdge(this.x, this.y)[0] / this.unit;
+    }
+    hide(edge) {
+      if (['flug', 'hinein', 'schluss', 'weg', 'zug'].includes(this.state)) return;
+      const figure = this.figure;
+      if (this.state === 'heraus' && this.time < 0.12) return this.enter('hinein');
+      this.edge = DIRECTION[edge] ? edge : this.nearestEdge();
+      const [dirX, dirY] = DIRECTION[this.edge],
+        margin = (RADIUS + 18) * this.unit,
+        gap = NEAR * this.unit,
+        toX = dirX
+          ? dirX > 0
+            ? this.width - gap
+            : gap
+          : clamp(this.x, margin, this.width - margin),
+        toY = dirY
+          ? dirY > 0
+            ? this.height - gap
+            : gap
+          : clamp(this.y, margin, this.height - margin);
+      const wasBusy = figure.state !== 'idle';
+      if (wasBusy) {
+        figure.state = 'idle';
+        figure.sinceDone = 9;
+      }
+      if (this.isCalm) {
+        figure.style.transition = 'opacity .25s';
+        figure.style.opacity = 0;
+        this.to = [toX, toY];
+        setTimeout(() => {
+          if (this.state === 'weg') {
+            this.moveTo(toX, toY);
+            figure.style.transition = '';
+            figure.style.opacity = 1;
+          }
+        }, 260);
+        return this.enter('weg');
+      }
+      this.from = [this.x, this.y];
+      this.to = [toX, toY];
+      this.duration = clamp(
+        0.16 + Math.hypot(toX - this.x, toY - this.y) / 2100,
+        wasBusy ? 0.32 : 0.17,
+        0.42,
+      );
+      this.enter('flug');
+    }
+    comeBack() {
+      if (this.state === 'zug') {
+        this.wasCalled = true;
+        return;
+      }
+      if (this.state === 'da' || this.state === 'heraus') return;
+      if (this.state === 'flug') {
+        this.enter('da');
+        this.figure.flow(0, 0);
+        this.figure.nudge(0.6);
+        return;
+      }
+      if (this.isCalm) {
+        this.figure.style.opacity = 1;
+        this.moveTo(...this.restingPlace());
+        return this.enter('da');
+      }
+      this.startDepth = this.depth;
+      this.start = [this.x, this.y];
+      this.enter('heraus');
+    }
+    restingPlace() {
+      const [dirX, dirY] = DIRECTION[this.edge],
+        gap = (RADIUS + 34) * this.unit;
+      return [
+        dirX ? (dirX > 0 ? this.width - gap : gap) : this.x,
+        dirY ? (dirY > 0 ? this.height - gap : gap) : this.y,
+      ];
+    }
+    get isFree() {
+      return this.state === 'da' || (this.state === 'heraus' && this.time > 0.2);
+    }
+    pointerAt(x, y) {
+      this.pointer = x === null || x === undefined ? null : [x, y];
+    }
+    canGrab(x, y) {
+      if (this.state !== 'weg') return false;
+      const [distance, along] = this.toEdge(x, y);
+      return distance > -20 && distance < 34 && Math.abs(along) < 58;
+    }
+    grab(x, y) {
+      if (!this.canGrab(x, y)) return false;
+      const [distance, along] = this.toEdge(x, y);
+      this.pullOrigin = distance;
+      this.shiftOrigin = along;
+      this.pull = this.pullTarget = this.pullSpeed = this.shift = this.shiftTarget = 0;
+      this.isHeld = true;
+      this.wasCalled = false;
+      this.startBulge = DOME * this.peek * this.lure();
+      this.enter('zug');
+      return true;
+    }
+    drag(x, y) {
+      if (this.state !== 'zug') return false;
+      const [distance, along] = this.toEdge(x, y);
+      this.pullTarget = Math.max(0, distance - this.pullOrigin);
+      this.shiftTarget = along - this.shiftOrigin;
+      this.pointerAt(x, y);
+      return true;
+    }
+    release() {
+      if (this.state !== 'zug') return;
+      this.isHeld = false;
+      this.pullTarget = 0;
+    }
+    lure() {
+      const pointer = this.pointer && this.toEdge(...this.pointer);
+      return 1 + (pointer ? 0.4 * smooth(70, 8, Math.abs(pointer[1])) : 0);
+    }
+    step(dt) {
+      this.time += dt;
+      this.rest += dt;
+      const figure = this.figure,
+        unit = this.unit,
+        [dirX, dirY] = DIRECTION[this.edge],
+        time = this.time,
+        state = this.state;
+      let blend = 0,
+        line = 0,
+        neck = 0,
+        shift = 0,
+        isVisible = true; // depth: how far her middle is behind the place where she touches the edge
+      if (state === 'flug') {
+        const progress = clamp(time / this.duration),
+          eased = progress ** 1.6 * (1 - 0.12 * (1 - progress)),
+          beforeX = this.x,
+          beforeY = this.y;
+        this.moveTo(mix(this.from[0], this.to[0], eased), mix(this.from[1], this.to[1], eased));
+        if (dt > 0) figure.flow((this.x - beforeX) / dt, (this.y - beforeY) / dt);
+        if (progress >= 1) {
+          figure.flow(0, 0);
+          figure.jolt = 0;
+          this.enter('hinein');
+        }
+        this.depth = 0;
+      }
+      const fullDepth = 2 * RADIUS + 13 + 5; // then even her furthest point is behind the edge
+      if (this.state === 'hinein') {
+        const progress = clamp(this.time / 0.36);
+        this.depth = Math.max(
+          this.depth,
+          fullDepth * (0.35 * progress + 0.65 * progress * progress),
+        );
+        blend = 24 * smooth(0, 0.3, progress) * smooth(1.02, 0.8, progress);
+        line = mix(20, 46, progress);
+        if (progress >= 1) this.enter('schluss');
+      } else if (state === 'schluss') {
+        const progress = clamp(time / 0.16);
+        this.depth = fullDepth + 45 * progress;
+        blend = 5 * (1 - progress);
+        line = 46 * (1 - progress);
+        if (progress >= 1) this.enter('weg');
+      } else if (state === 'heraus') {
+        const progress = springStep(time, 0.3, 0.6),
+          home = this.restingPlace();
+        this.depth = this.startDepth * (1 - Math.min(1, progress * 1.25));
+        blend = 24 * smooth(0.16, 0.02, time) * (this.startDepth > 1 ? 1 : 0);
+        line = 40;
+        const side = springStep(time - 0.05, 0.38, 0.55);
+        if (dirX) this.moveTo(mix(this.start[0], home[0], side), this.y);
+        else this.moveTo(this.x, mix(this.start[1], home[1], side));
+        if (!this.hasSprung && time > 0.13) {
+          this.hasSprung = true;
+          figure.nudge(0.9);
+        }
+        if (time > 0.62) {
+          this.hasSprung = false;
+          this.enter('da');
+        }
+      }
+      const pointer = this.pointer ? this.toEdge(...this.pointer) : null,
+        isOpen =
+          this.state === 'zug' || (this.state === 'weg' && pointer && pointer[0] < 34) ? 1 : 0;
+      this.peekSpeed += (210 * (isOpen - this.peek) - 21 * this.peekSpeed) * Math.min(dt, 0.03);
+      this.peek = Math.max(0, this.peek + this.peekSpeed * Math.min(dt, 0.03));
+      if (!isOpen && this.peek < 0.004) this.peek = this.peekSpeed = 0;
+      let bulge = 0;
+      if (this.state === 'zug') {
+        const steps = Math.max(1, Math.ceil(dt / 0.008));
+        for (let i = 0; i < steps; i++) {
+          const step = dt / steps;
+          if (this.isHeld) {
+            this.pull += (this.pullTarget - this.pull) * (1 - Math.exp(-step * 38));
+            this.pullSpeed = 0;
+          } else {
+            this.pullSpeed += (-950 * this.pull - 48 * this.pullSpeed) * step;
+            this.pull += this.pullSpeed * step;
+          }
+        }
+        this.shift = mix(this.shift, this.isHeld ? this.shiftTarget : 0, 1 - Math.exp(-dt * 26));
+        const share = clamp(this.pull / RELEASE);
+        bulge =
+          mix(this.startBulge, DOME, smooth(0, 10, this.pull)) +
+          (Math.max(0, this.pull) / unit) * (1 + 0.1 * share);
+        shift = clamp(this.shift / unit, -42, 42) * smooth(8, 60, this.pull);
+        blend = mix(16, 20, share);
+        line = mix(34, 24, share);
+        neck = smooth(34, 54, this.pull) * (1 - 0.55 * smooth(0.7, 1, share));
+        if (share >= 1 && this.isHeld) {
+          const offset = this.distance - (bulge - RADIUS),
+            tangent = [-dirY, dirX];
+          this.isHeld = false;
+          this.pull = 0;
+          this.peek = this.peekSpeed = 0;
+          this.moveTo(
+            this.x + (dirX * offset + tangent[0] * shift) * unit,
+            this.y + (dirY * offset + tangent[1] * shift) * unit,
+          );
+          figure.rim = null;
+          this.depth = 0;
+          this.enter('da');
+          figure.nudge(1);
+          if (this.onDetached) this.onDetached();
+          return true;
+        }
+        if (!this.isHeld && this.pull < 0.5) {
+          this.pull = 0;
+          this.enter('weg');
+          if (this.wasCalled) {
+            this.wasCalled = false;
+            this.comeBack();
+            return this.step(0);
+          }
+        }
+      }
+      if (this.state === 'weg') {
+        this.depth = fullDepth;
+        if (this.peek > 0.01) {
+          bulge = DOME * this.peek * this.lure();
+          blend = 16 * Math.min(1, this.peek * 2);
+          line = 34;
+        } else isVisible = this.isCalm && time < 0.26;
+      }
+      if (['weg', 'zug'].includes(this.state))
+        figure.rim =
+          isVisible && bulge > 0
+            ? {
+                dirX,
+                dirY,
+                distance: this.distance,
+                blend: Math.max(blend, 0.5),
+                center: this.distance + RADIUS - bulge,
+                line,
+                neck,
+                shift,
+              }
+            : null;
+      else
+        figure.rim =
+          ['hinein', 'schluss', 'heraus'].includes(this.state) && (blend > 0.02 || this.depth > 0.5)
+            ? {
+                dirX,
+                dirY,
+                distance: this.distance,
+                blend: Math.max(blend, 0.02),
+                center: this.depth,
+                line: Math.max(line, 0.5),
+                neck: 0,
+                shift: 0,
+              }
+            : null;
+      this.isVisible = isVisible;
+      figure.style.visibility = isVisible ? 'visible' : 'hidden';
+      if (isVisible) figure.wake();
+      return !(this.state === 'weg' && !isOpen && this.peek === 0);
+    }
   }
-  setze(x, y) { this.x = x; this.y = y; if (this.versteck) this.versteck.setze(x, y); else if (this.bewege) this.bewege(x, y); else this.morph.style.transform = `translate(${x - this.gr / 2}px,${y - this.gr / 2}px)`; }
-  geh(z) { this.zustand = z; this.t = 0; }
-  mass(breite, hoehe, boden = hoehe) { Object.assign(this, { breite, hoehe, boden }); if (this.versteck) Object.assign(this.versteck, { breite, hoehe, gr: this.gr }); if (this.zustand === 'daheim') this.setze(...this.ort()); this.male(); this.morph.wach(); }
-  hin(x, y) {
-    this.wart = -1; if (this.zustand === 'hand') return; const r = 32 * this.u; x = klemm(x, r, this.breite - r); y = klemm(y, r, this.hoehe - r); if (this.zustand === 'weg') { this.danach = [x, y]; if (this.versteck.zustand !== 'heraus') this.versteck.her(); return; }
-    if (Math.hypot(x - this.x, y - this.y) < 2) { if (this.zustand !== 'daheim') { this.flug = null; this.vx = this.vy = 0; this.morph.flow(0, 0); this.nest = 1; this.hals = 0; this.setze(x, y); this.geh('dort'); } return; } if (this.ruhig) { this.flug = this.blende(x, y, 1); return this.geh('flug'); }
-    const weit = Math.hypot(x - this.x, y - this.y), f = { von: [this.x, this.y], nach: [x, y], weit, heim: this.ort(), gr: this.gr, u: this.u, neu: ['daheim', 'rast'].includes(this.zustand), vx: this.vx || 0, vy: this.vy || 0, breite: this.breite, hoehe: this.hoehe, boden: this.boden, gross: this.morph.gross, nest: this.nest }; this.flug = BEWEGUNG[this.art].ab(f); this.geh(f.neu ? 'ab' : 'flug');
+  globalThis.AuroraHideout = AuroraHideout;
+
+  // Home: at the bottom in the middle, just above the taskbar. There she rests, listens, thinks and
+  // speaks. She only takes off to point, click and explain.
+  // A small drop of her stays at home, so one always sees where she will return, and on her return
+  // the two merge again.
+  // Options: figure, hideout, width, height, floor (upper edge of the taskbar in pixels, otherwise
+  // height), size, spot (what onNewSpot reported, null: bottom centre), onNewSpot(spot), onMove(x,
+  // y) places the figure (otherwise a transform on the element does), layer (an element over the
+  // whole screen for the small drop).
+  // flyTo(x, y) flies there (middle of the figure). goHome(delay = .5) returns that many seconds
+  // after the arrival; a new flyTo() cancels it, so she does not fly home between two clicks.
+  // isFullscreen = true hides her in the lower edge. resize(width, height, floor); grab, drag,
+  // release move her home; moveTo(x, y) without a flight; step(dt) once per image, before the
+  // figure's own step, returns whether something moves.
+  // state: daheim | ab | flug | dort | rueck | hand | rast | weg.
+  const FLOOR_GAP = RADIUS + 11,
+    MOVES = {};
+  const curve = (from, over, to, t) => (1 - t) ** 2 * from + 2 * t * (1 - t) * over + t * t * to;
+  // "tropfen": she takes a short breath, darts off and leaves a drop at home; the connection
+  // stretches and breaks. She glides home from above, sinks onto the drop, and the two become one
+  // again.
+  MOVES.tropfen = {
+    takeOff(flight) {
+      const [fromX, fromY] = flight.from,
+        [toX, toY] = flight.to,
+        crouch = flight.isFresh ? 0.15 : 0,
+        duration = clamp(0.2 + flight.distance / 2300, 0.26, 0.62),
+        rise = Math.min(flight.distance * 0.16, 120),
+        overX = mix(fromX, toX, 0.42),
+        overY = Math.max(
+          Math.min(mix(fromY, toY, 0.42) - rise, Math.max(fromY, toY)),
+          Math.min(fromY, toY, 32 * flight.unit),
+        );
+      let hasLeft = false;
+      return {
+        duration: crouch + duration + 0.02,
+        frame(time, dt, figure) {
+          if (time < crouch) {
+            const progress = time / crouch;
+            figure.springs.stretch.target = 1;
+            figure.springs.stretch.speed -= dt * 34 * (1 - progress);
+            return {
+              x: fromX,
+              y: fromY + 5 * flight.unit * Math.sin((progress * Math.PI) / 2),
+              homeDrop: 0,
+              neck: 1,
+              pull: [0, 0],
+            };
+          }
+          if (!hasLeft) {
+            hasLeft = true;
+            if (flight.isFresh) {
+              figure.springs.stretch.speed += 5.5;
+              figure.jolt = 0.5;
+            }
+          }
+          const progress = clamp((time - crouch) / duration),
+            eased = flight.isFresh
+              ? 1 - (1 - progress) ** 2.7 * (1 + 0.9 * progress)
+              : 1 - (1 - progress) ** 3 * (1 + 3 * progress),
+            momentum = flight.isFresh ? 0 : (time - crouch) * (1 - progress) ** 4,
+            dip = flight.isFresh ? 5 * flight.unit * (1 - smooth(0, 0.2, progress)) : 0;
+          return {
+            x: clamp(
+              curve(fromX, overX, toX, eased) + flight.vx * momentum,
+              Math.min(30 * flight.unit, fromX, toX),
+              Math.max(flight.width - 30 * flight.unit, fromX, toX),
+            ),
+            y: clamp(
+              curve(fromY, overY, toY, eased) + dip + flight.vy * momentum,
+              Math.min(30 * flight.unit, fromY, toY),
+              Math.max(flight.height - 30 * flight.unit, fromY, toY),
+            ),
+            homeDrop: flight.isFresh ? smooth(0, 0.1, progress) : 1,
+            neck: flight.isFresh ? 1 - smooth(0.12, 0.4, progress) : 0,
+          };
+        },
+      };
+    },
+    goHome(flight) {
+      const [fromX, fromY] = flight.from,
+        [toX, toY] = flight.to,
+        duration = clamp(0.34 + flight.distance / 1700, 0.42, 0.95),
+        sinking = 0.36,
+        above = Math.max(
+          0,
+          Math.min(70 * flight.unit, flight.distance * 0.5, (toY - 32 * flight.unit) / 0.55),
+        ),
+        overX = mix(fromX, toX, 0.62),
+        overY = Math.max(
+          Math.min(fromY, toY - above) - Math.min(flight.distance * 0.06, 40),
+          Math.min(fromY, 32 * flight.unit),
+        );
+      let hasTouched = false;
+      return {
+        duration: duration + sinking + 0.02,
+        frame(time, dt, figure) {
+          if (time < duration) {
+            const progress = time / duration,
+              eased = progress * progress * (3 - 2 * progress),
+              aboveHome = toY - above * 0.55;
+            return {
+              x: curve(fromX, overX, toX, eased),
+              y: curve(fromY, overY, aboveHome, eased),
+              homeDrop: 1,
+              neck: smooth(0.86, 1, progress),
+            };
+          }
+          const progress = clamp((time - duration) / sinking),
+            eased = 1 - Math.exp(-6 * progress) * Math.cos(progress * 9.5);
+          if (!hasTouched && progress > 0.16) {
+            hasTouched = true;
+            figure.springs.stretch.speed -= 4.4;
+            figure.sinceRipple = 0;
+          }
+          return {
+            x: toX,
+            y: mix(toY - above * 0.55, toY, progress >= 1 ? 1 : eased),
+            homeDrop: 1 - smooth(0.1, 0.4, progress),
+            neck: 1,
+            pull: [0, 0],
+          };
+        },
+      };
+    },
+  };
+  class AuroraHome {
+    constructor(options) {
+      Object.assign(
+        this,
+        {
+          size: 120,
+          state: 'daheim',
+          spot: null,
+          time: 0,
+          isCalm: false,
+          style: 'bogen',
+          _isFullscreen: false,
+          goHomeIn: -1,
+          flight: null,
+          homeDrop: 0,
+          neck: 0,
+          grip: null,
+          floor: options.height,
+        },
+        options,
+      );
+      this.dropCanvas = document.createElement('canvas');
+      this.dropCanvas.style.cssText =
+        'position:absolute;left:0;top:0;pointer-events:none;visibility:hidden';
+      if (this.layer) this.layer.append(this.dropCanvas);
+      else this.figure.before(this.dropCanvas);
+      if (this.hideout && this.onMove) this.hideout.onMove = this.onMove;
+      const [x, y] = this.homeAt();
+      this.moveTo(x, y);
+    }
+    get unit() {
+      return this.size / 128;
+    }
+    homeAt() {
+      // Where home is, in pixels. The distance to the edges is remembered, so that it is right on
+      // every screen.
+      const gap = FLOOR_GAP * this.unit,
+        spot = this.spot,
+        floor = this.floor;
+      if (!spot) return [this.width / 2, floor - gap];
+      const x = spot.x * this.width,
+        y = spot.isLow ? floor - gap : spot.y * floor;
+      return [clamp(x, gap, this.width - gap), clamp(y, gap, floor - gap)];
+    }
+    moveTo(x, y) {
+      this.x = x;
+      this.y = y;
+      if (this.hideout) this.hideout.moveTo(x, y);
+      else if (this.onMove) this.onMove(x, y);
+      else this.figure.style.transform = `translate(${x - this.size / 2}px,${y - this.size / 2}px)`;
+    }
+    enter(state) {
+      this.state = state;
+      this.time = 0;
+    }
+    resize(width, height, floor = height) {
+      Object.assign(this, { width, height, floor });
+      if (this.hideout) Object.assign(this.hideout, { width, height, size: this.size });
+      if (this.state === 'daheim') this.moveTo(...this.homeAt());
+      this.draw();
+      this.figure.wake();
+    }
+    flyTo(x, y) {
+      this.goHomeIn = -1;
+      if (this.state === 'hand') return;
+      const margin = 32 * this.unit;
+      x = clamp(x, margin, this.width - margin);
+      y = clamp(y, margin, this.height - margin);
+      if (this.state === 'weg') {
+        this.next = [x, y];
+        if (this.hideout.state !== 'heraus') this.hideout.comeBack();
+        return;
+      }
+      if (Math.hypot(x - this.x, y - this.y) < 2) {
+        if (this.state !== 'daheim') {
+          this.flight = null;
+          this.vx = this.vy = 0;
+          this.figure.flow(0, 0);
+          this.homeDrop = 1;
+          this.neck = 0;
+          this.moveTo(x, y);
+          this.enter('dort');
+        }
+        return;
+      }
+      if (this.isCalm) {
+        this.flight = this.crossfade(x, y, 1);
+        return this.enter('flug');
+      }
+      const distance = Math.hypot(x - this.x, y - this.y),
+        flight = {
+          from: [this.x, this.y],
+          to: [x, y],
+          distance,
+          home: this.homeAt(),
+          size: this.size,
+          unit: this.unit,
+          isFresh: ['daheim', 'rast'].includes(this.state),
+          vx: this.vx || 0,
+          vy: this.vy || 0,
+          width: this.width,
+          height: this.height,
+          floor: this.floor,
+          scale: this.figure.scale,
+          homeDrop: this.homeDrop,
+        };
+      this.flight = MOVES[this.style].takeOff(flight);
+      this.enter(flight.isFresh ? 'ab' : 'flug');
+    }
+    goHome(delay = 0.5) {
+      if (['ab', 'flug', 'dort'].includes(this.state)) this.goHomeIn = delay;
+    }
+    flyHome() {
+      this.goHomeIn = -1;
+      const home = this.homeAt();
+      if (this.isCalm) {
+        this.flight = this.crossfade(...home, 0);
+        return this.enter('rueck');
+      }
+      this.flight = MOVES[this.style].goHome({
+        from: [this.x, this.y],
+        to: home,
+        distance: Math.hypot(home[0] - this.x, home[1] - this.y),
+        home,
+        size: this.size,
+        unit: this.unit,
+        isFresh: false,
+        vx: this.vx || 0,
+        vy: this.vy || 0,
+        width: this.width,
+        height: this.height,
+        floor: this.floor,
+        scale: this.figure.scale,
+        homeDrop: this.homeDrop,
+      });
+      this.enter('rueck');
+    }
+    // Without movement: out here, in there.
+    crossfade(x, y, homeDrop) {
+      const { x: fromX, y: fromY } = this;
+      return {
+        duration: 0.32,
+        frame: (time, dt, figure) => {
+          figure.style.opacity = time < 0.16 ? 1 - time / 0.16 : Math.min(1, (time - 0.16) / 0.15);
+          const isThere = time >= 0.16;
+          return {
+            x: isThere ? x : fromX,
+            y: isThere ? y : fromY,
+            homeDrop,
+            neck: 0,
+            pull: [0, 0],
+          };
+        },
+      };
+    }
+    get isFullscreen() {
+      return this._isFullscreen;
+    }
+    set isFullscreen(isOn) {
+      isOn = !!isOn;
+      if (isOn === this._isFullscreen) return;
+      this._isFullscreen = isOn;
+      if (!isOn && this.state === 'weg') {
+        this.next = null;
+        this.hideout.pointerAt(null);
+        this.hideout.comeBack();
+      }
+    }
+    canGrab(x, y) {
+      return (
+        ['daheim', 'dort'].includes(this.state) &&
+        Math.hypot(x - this.x, y - this.y) < 33 * this.unit
+      );
+    }
+    grab(x, y) {
+      if (!this.canGrab(x, y)) return false;
+      this.grip = { dx: this.x - x, dy: this.y - y, x, y };
+      this.homeDrop = this.neck = 0;
+      this.goHomeIn = -1;
+      this.enter('hand');
+      this.figure.nudge(0.35);
+      return true;
+    }
+    drag(x, y) {
+      if (!this.grip) return false;
+      this.grip.x = x;
+      this.grip.y = y;
+      return true;
+    }
+    release() {
+      // This is her home now. Near the taskbar she snaps to the usual height, near the middle
+      // exactly to the middle.
+      if (!this.grip) return;
+      this.grip = null;
+      const gap = FLOOR_GAP * this.unit,
+        x = clamp(this.x, gap, this.width - gap),
+        y = clamp(this.y, gap, this.floor - gap),
+        isLow = this.floor - gap - y < 46,
+        isCentred = Math.abs(x - this.width / 2) < 26;
+      this.spot =
+        isLow && isCentred
+          ? null
+          : { x: isCentred ? 0.5 : x / this.width, y: y / this.floor, isLow };
+      this.figure.flow(0, 0);
+      this.restFrom = [this.x, this.y];
+      this.enter('rast');
+      if (this.onNewSpot) this.onNewSpot(this.spot);
+    }
+    step(dt) {
+      this.time += dt;
+      const figure = this.figure,
+        state = this.state,
+        beforeX = this.x,
+        beforeY = this.y,
+        hideout = this.hideout;
+      if (state === 'dort' && this.goHomeIn >= 0 && (this.goHomeIn -= dt) < 0) {
+        this.flyHome();
+        return this.step(0);
+      }
+      if (state === 'weg') {
+        hideout.step(dt);
+        [this.x, this.y] = [hideout.x, hideout.y];
+        if (hideout.state === 'da') {
+          this.homeDrop = this.neck = 0;
+          if (this.next) {
+            const next = this.next;
+            this.next = null;
+            this.enter('rast');
+            this.restFrom = [this.x, this.y];
+            this.flyTo(...next);
+          } else {
+            this.restFrom = [this.x, this.y];
+            this.enter('rast');
+          }
+        }
+        return true;
+      }
+      if (state === 'daheim') {
+        if (this._isFullscreen) {
+          if (hideout) {
+            hideout.moveTo(this.x, this.y);
+            hideout.hide('unten');
+            this.enter('weg');
+            return true;
+          }
+        }
+        return false;
+      }
+      if (this.flight && ['ab', 'flug', 'rueck'].includes(this.state)) {
+        const flight = this.flight,
+          frame = flight.frame(Math.min(this.time, flight.duration), dt, figure),
+          isReturning = this.state === 'rueck';
+        this.moveTo(frame.x, frame.y);
+        this.homeDrop += clamp(
+          (frame.homeDrop ?? this.homeDrop) - this.homeDrop,
+          -30 * dt,
+          30 * dt,
+        );
+        this.neck = frame.neck ?? this.neck;
+        figure.scale += clamp((frame.scale ?? 1) - figure.scale, -14 * dt, 14 * dt);
+        if (dt > 0) {
+          this.vx = (this.x - beforeX) / dt;
+          this.vy = (this.y - beforeY) / dt;
+        }
+        figure.flow(...(frame.pull || [this.vx, this.vy]));
+        if (this.time >= flight.duration) {
+          this.flight = null;
+          figure.scale = 1;
+          if (this.isCalm) figure.style.opacity = 1;
+          this.vx = this.vy = 0;
+          figure.flow(0, 0);
+          if (isReturning) {
+            this.homeDrop = this.neck = 0;
+            this.moveTo(...this.homeAt());
+            this.enter('daheim');
+          } else {
+            this.homeDrop = 1;
+            this.neck = 0;
+            this.enter('dort');
+          }
+        }
+      } else if (state === 'hand') {
+        const grip = this.grip,
+          margin = 24 * this.unit,
+          share = 1 - Math.exp(-dt * 28);
+        this.moveTo(
+          mix(this.x, clamp(grip.x + grip.dx, margin, this.width - margin), share),
+          mix(this.y, clamp(grip.y + grip.dy, margin, this.height - margin), share),
+        );
+        if (dt > 0) figure.flow((this.x - beforeX) / dt, (this.y - beforeY) / dt);
+      } else if (state === 'rast') {
+        const homeSpot = this.homeAt(),
+          progress = this.isCalm ? 1 : springStep(this.time, 0.34, 0.62),
+          [fromX, fromY] = this.restFrom;
+        this.moveTo(mix(fromX, homeSpot[0], progress), mix(fromY, homeSpot[1], progress));
+        if (this.isCalm || this.time > 0.6) {
+          this.moveTo(...homeSpot);
+          this.enter('daheim');
+        }
+      }
+      this.draw();
+      return true;
+    }
+    draw() {
+      // The drop at home: close to her she draws it herself, so that it can merge with her. Further
+      // away it is a still image and costs nothing.
+      const figure = this.figure,
+        [homeX, homeY] = this.homeAt(),
+        unit = this.unit,
+        radius = 6.2 * this.homeDrop,
+        x = (homeX - this.x) / unit,
+        y = (homeY + 0 - this.y) / unit,
+        isNear = Math.abs(x) < 104 && Math.abs(y) < 86,
+        canvas = this.dropCanvas;
+      figure.homeDrop = radius > 0.2 && isNear ? { x, y, radius, neck: 34 * this.neck } : null;
+      const isVisible = radius > 0.2 && !isNear;
+      if (!isVisible) {
+        canvas.style.visibility = 'hidden';
+        return;
+      }
+      const dpr = Math.min(devicePixelRatio || 1, 4),
+        size = 88 * unit,
+        pixels = Math.round(size * dpr),
+        key = [
+          pixels,
+          ...figure.colors.flat().map(value => Math.round(value * 24)),
+          radius.toFixed(1),
+        ].join();
+      if (this.dropKey !== key) {
+        this.dropKey = key;
+        canvas.width = canvas.height = pixels;
+        canvas.style.width = canvas.style.height = pixels / dpr + 'px';
+        figure.drawDrop(canvas, radius);
+      }
+      canvas.style.transform = `translate(${homeX - size / 2}px,${homeY - size / 2}px)`;
+      canvas.style.visibility = 'visible';
+    }
   }
-  heim(nach = .5) { if (['ab', 'flug', 'dort'].includes(this.zustand)) this.wart = nach; }
-  zurueck() { this.wart = -1; const h = this.ort(); if (this.ruhig) { this.flug = this.blende(...h, 0); return this.geh('rueck'); } this.flug = BEWEGUNG[this.art].rueck({ von: [this.x, this.y], nach: h, weit: Math.hypot(h[0] - this.x, h[1] - this.y), heim: h, gr: this.gr, u: this.u, neu: false, vx: this.vx || 0, vy: this.vy || 0, breite: this.breite, hoehe: this.hoehe, boden: this.boden, gross: this.morph.gross, nest: this.nest }); this.geh('rueck'); }
-  blende(x, y, nest) { const { x: a, y: b } = this; return { dauer: .32, bild: (t, dt, m) => { m.style.opacity = t < .16 ? 1 - t / .16 : Math.min(1, (t - .16) / .15); const dort = t >= .16; return { x: dort ? x : a, y: dort ? y : b, nest, hals: 0, zug: [0, 0] }; } }; }   // ohne Bewegung: hier aus, dort ein
-  get vollbild() { return this._voll; }
-  set vollbild(an) { an = !!an; if (an === this._voll) return; this._voll = an; if (!an && this.zustand === 'weg') { this.danach = null; this.versteck.maus(null); this.versteck.her(); } }
-  fassbar(x, y) { return ['daheim', 'dort'].includes(this.zustand) && Math.hypot(x - this.x, y - this.y) < 33 * this.u; }
-  pack(x, y) { if (!this.fassbar(x, y)) return false; this.griff = { dx: this.x - x, dy: this.y - y, x, y }; this.nest = this.hals = 0; this.wart = -1; this.geh('hand'); this.morph.stoss(.35); return true; }
-  zieh(x, y) { if (!this.griff) return false; this.griff.x = x; this.griff.y = y; return true; }
-  los() {   // hier wohnt sie jetzt. Nahe an der Taskleiste rastet sie auf derselben Höhe ein wie sonst, nahe der Mitte genau in der Mitte
-    if (!this.griff) return; this.griff = null; const r = BODEN * this.u, x = klemm(this.x, r, this.breite - r), y = klemm(this.y, r, this.boden - r), unten = this.boden - r - y < 46, mitte = Math.abs(x - this.breite / 2) < 26; this.platz = unten && mitte ? null : { x: mitte ? .5 : x / this.breite, y: y / this.boden, unten }; this.morph.flow(0, 0); this.rast = [this.x, this.y]; this.geh('rast'); if (this.neuerPlatz) this.neuerPlatz(this.platz);
+  Object.assign(globalThis, { AuroraHome, AURORA_MOVES: MOVES });
+  // Aurora at work: she becomes what she is doing. Every shape says it without words: a line of
+  // light reads, a frame means exactly this, a caret writes, a card asks.
+  // step(dt) once per image, after home.step(dt). All places in pixels: { x, y, width, height }
+  // from the top left.
+  // await read(box, { duration, until }): she flies there and moves over it as a line of light;
+  // until: where she stops (y in pixels). await frame(box): the line or the pearl closes around
+  // exactly this place. await carry(box, to, onMove): she takes it along in the frame; onMove(x, y)
+  // moves the thing itself. await write(x, y, height): a caret; caretAt(x, y) makes it follow the
+  // text. await ask(box, onOpen): at home the pearl unfolds into the card; onOpen(0..1) fades the
+  // content in. await answer(isYes, onOpen): and closed again. await letGo(): she lets go and flies
+  // home.
+  class AuroraWork {
+    constructor({ figure, home }) {
+      Object.assign(this, {
+        figure,
+        home,
+        queue: null,
+        number: 0,
+        activity: '',
+        caretX: 0,
+        caretY: 0,
+        caretTime: 9,
+      });
+    }
+    get unit() {
+      return this.home.size / 128;
+    }
+    // One step after the other. When something new comes, the old one ends and its promise becomes
+    // false.
+    run(steps) {
+      if (this.queue) this.queue.resolve(false);
+      return new Promise(resolve => {
+        this.queue = { steps, index: 0, time: -1, resolve };
+        this.figure.wake();
+      });
+    }
+    halt() {
+      if (this.queue) this.queue.resolve(false);
+      this.queue = null;
+    }
+    step(dt) {
+      const queue = this.queue;
+      if (this.activity === 'marke' && !queue) {
+        const home = this.home;
+        if (home.state === 'dort') {
+          const share = 1 - Math.exp(-dt * 34);
+          home.moveTo(
+            home.x + (this.caretX - home.x) * share,
+            home.y + (this.caretY - home.y) * share,
+          );
+        }
+      }
+      if (!queue) return false;
+      let isNew = queue.time < 0;
+      if (isNew) queue.time = 0;
+      else queue.time += dt;
+      const step = queue.steps[queue.index];
+      if (isNew && step.start) step.start();
+      const isDone = step.until ? step.until() : queue.time >= step.duration,
+        t = step.duration ? Math.min(1, queue.time / step.duration) : 1;
+      if (step.frame) step.frame(t, queue.time, dt);
+      if (isDone && this.queue === queue) {
+        if (step.end) step.end();
+        queue.index++;
+        queue.time = -1;
+        if (queue.index >= queue.steps.length) {
+          this.queue = null;
+          queue.resolve(true);
+        }
+      }
+      return true;
+    }
+    flyStep(x, y) {
+      const home = this.home;
+      return {
+        start: () => {
+          home.goHomeIn = -1;
+          home.flyTo(x, y);
+        },
+        until: () => home.state === 'dort',
+      };
+    }
+    read(
+      box,
+      { duration = clamp(box.height / 240, 0.7, 2.6), until = null, moving = 'runter' } = {},
+    ) {
+      const figure = this.figure,
+        home = this.home,
+        isAcross = moving === 'rechts',
+        x = isAcross ? box.x : box.x + box.width / 2,
+        y = isAcross ? box.y + box.height / 2 : box.y,
+        share =
+          until === null
+            ? 1
+            : clamp(isAcross ? (until - box.x) / box.width : (until - box.y) / box.height);
+      this.activity = 'linie';
+      return this.run([
+        {
+          ...this.flyStep(x, y),
+          end: () =>
+            figure.workAs(
+              'linie',
+              isAcross
+                ? { width: 0, height: box.height, moving }
+                : { width: box.width, height: 0, moving },
+            ),
+        },
+        {
+          duration: 0.24,
+          end: () => {
+            figure.sweep = 1;
+          },
+        },
+        {
+          duration: duration * share,
+          frame: t => {
+            const eased =
+              (share *
+                (t < 0.12
+                  ? (t * t) / 0.24
+                  : t > 0.88 && until !== null
+                    ? 0.94 - (1 - t) ** 2 / 0.24 - 0.06 + 0.12 - 0.06
+                    : t - 0.06)) /
+              (until !== null ? 0.88 : 0.94);
+            home.moveTo(
+              isAcross ? x + box.width * Math.min(eased, share) : x,
+              isAcross ? y : y + box.height * Math.min(eased, share),
+            );
+          },
+          end: () => {
+            figure.sweep = 0;
+          },
+        },
+      ]);
+    }
+    frame(box, { gap = 7, radius = 11 } = {}) {
+      const figure = this.figure,
+        home = this.home,
+        x = box.x + box.width / 2,
+        y = box.y + box.height / 2,
+        takeShape = () =>
+          figure.workAs('rahmen', {
+            width: box.width + 2 * gap,
+            height: box.height + 2 * gap,
+            radius,
+          }),
+        isClose = home.state === 'dort' && figure.workForm;
+      this.activity = 'rahmen';
+      let fromX, fromY;
+      return this.run(
+        isClose
+          ? [
+              {
+                duration: 0.34,
+                start: () => {
+                  fromX = home.x;
+                  fromY = home.y;
+                  figure.sweep = 0;
+                  takeShape();
+                },
+                frame: t => {
+                  const eased = 1 - (1 - t) ** 3;
+                  home.moveTo(fromX + (x - fromX) * eased, fromY + (y - fromY) * eased);
+                },
+              },
+              { duration: 0.2 },
+            ]
+          : [{ ...this.flyStep(x, y), end: takeShape }, { duration: 0.42 }],
+      );
+    }
+    carry(box, to, onMove) {
+      // She lifts it, carries it over in a calm arc and puts it down.
+      const home = this.home,
+        figure = this.figure,
+        fromX = box.x + box.width / 2,
+        fromY = box.y + box.height / 2,
+        toX = to.x,
+        toY = to.y,
+        distance = Math.hypot(toX - fromX, toY - fromY),
+        rise = Math.min(distance * 0.16, 70);
+      return this.run([
+        {
+          duration: clamp(0.35 + distance / 1300, 0.45, 1),
+          frame: t => {
+            const eased = t * t * (3 - 2 * t),
+              x = fromX + (toX - fromX) * eased,
+              y = fromY + (toY - fromY) * eased - rise * Math.sin(Math.PI * eased);
+            home.moveTo(x, y);
+            onMove(x - box.width / 2, y - box.height / 2, eased);
+          },
+        },
+        { duration: 0.12, start: () => figure.nudge(0.6) },
+      ]);
+    }
+    write(x, y, height = 18) {
+      const figure = this.figure;
+      this.caretX = x;
+      this.caretY = y;
+      this.activity = 'marke';
+      return this.run([
+        { ...this.flyStep(x, y), end: () => figure.workAs('marke', { height }) },
+        { duration: 0.22 },
+      ]);
+    }
+    caretAt(x, y) {
+      this.caretX = x;
+      this.caretY = y;
+      this.figure.wake();
+    }
+    ask(box, onOpen = () => {}) {
+      const home = this.home,
+        figure = this.figure,
+        x = box.x + box.width / 2,
+        y = box.y + box.height / 2;
+      let fromX, fromY;
+      this.activity = 'karte';
+      const unfold = {
+        duration: 0.5,
+        start: () => {
+          fromX = home.x;
+          fromY = home.y;
+          if (home.state === 'daheim') {
+            home.enter('dort');
+            home.homeDrop = 0;
+          }
+          home.goHomeIn = -1;
+          figure.workAs('karte', {
+            width: box.width,
+            height: box.height,
+            radius: box.radius ?? 16,
+          });
+        },
+        frame: t => {
+          const eased = 1 - (1 - t) ** 3.2;
+          home.homeDrop = Math.max(home.homeDrop, smooth(0.12, 0.5, t));
+          home.neck = 1 - smooth(0.1, 0.5, t);
+          home.moveTo(fromX + (x - fromX) * eased, fromY + (y - fromY) * eased);
+          onOpen(smooth(0.5, 1, t));
+        },
+        end: () => {
+          home.homeDrop = 1;
+          home.neck = 0;
+        },
+      };
+      return this.run([
+        {
+          duration: 0.26,
+          start: () => {
+            figure.tint = 'gelb';
+            figure.state = 'confirm';
+          },
+        },
+        unfold,
+      ]);
+    }
+    answer(isYes, onOpen = () => {}) {
+      const home = this.home,
+        figure = this.figure,
+        [x, y] = home.homeAt();
+      let fromX, fromY;
+      this.activity = '';
+      return this.run([
+        { duration: 0.13, frame: t => onOpen(1 - t) },
+        {
+          duration: 0.46,
+          start: () => {
+            fromX = home.x;
+            fromY = home.y;
+            figure.workAs('');
+            figure.tint = 'mint';
+            figure.state = 'idle';
+            figure.sinceDone = 9;
+          },
+          frame: t => {
+            const eased = t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+            home.homeDrop = 1 - smooth(0.55, 0.95, t);
+            home.neck = smooth(0.4, 0.8, t);
+            home.moveTo(fromX + (x - fromX) * eased, fromY + (y - fromY) * eased);
+          },
+          end: () => {
+            home.homeDrop = home.neck = 0;
+            home.moveTo(x, y);
+            home.enter('daheim');
+            home.draw();
+            if (isYes) figure.sinceDone = 0;
+            figure.nudge(0.7);
+          },
+        },
+        { duration: 0.3 },
+      ]);
+    }
+    letGo() {
+      const home = this.home,
+        figure = this.figure;
+      this.activity = '';
+      return this.run([
+        {
+          duration: 0.16,
+          start: () => {
+            figure.sweep = 0;
+            figure.workAs('');
+          },
+        },
+        {
+          start: () => {
+            if (home.state === 'dort') {
+              home.goHomeIn = 0;
+            }
+          },
+          until: () => home.state === 'daheim',
+        },
+      ]);
+    }
   }
-  schritt(dt) {
-    this.t += dt; const m = this.morph, z = this.zustand, ax = this.x, ay = this.y, v = this.versteck; if (z === 'dort' && this.wart >= 0 && (this.wart -= dt) < 0) { this.zurueck(); return this.schritt(0); }
-    if (z === 'weg') { v.schritt(dt); [this.x, this.y] = [v.x, v.y]; if (v.zustand === 'da') { this.nest = this.hals = 0; if (this.danach) { const d = this.danach; this.danach = null; this.geh('rast'); this.rast = [this.x, this.y]; this.hin(...d); } else { this.rast = [this.x, this.y]; this.geh('rast'); } } return true; }
-    if (z === 'daheim') { if (this._voll) { if (v) { v.setze(this.x, this.y); v.weg('unten'); this.geh('weg'); return true; } } return false; }
-    if (this.flug && ['ab', 'flug', 'rueck'].includes(this.zustand)) {
-      const f = this.flug, b = f.bild(Math.min(this.t, f.dauer), dt, m), rueck = this.zustand === 'rueck'; this.setze(b.x, b.y); this.nest += klemm((b.nest ?? this.nest) - this.nest, -30 * dt, 30 * dt); this.hals = b.hals ?? this.hals; m.gross += klemm((b.gross ?? 1) - m.gross, -14 * dt, 14 * dt); if (dt > 0) { this.vx = (this.x - ax) / dt; this.vy = (this.y - ay) / dt; } m.flow(...(b.zug || [this.vx, this.vy]));
-      if (this.t >= f.dauer) { this.flug = null; m.gross = 1; if (this.ruhig) m.style.opacity = 1; this.vx = this.vy = 0; m.flow(0, 0); if (rueck) { this.nest = this.hals = 0; this.setze(...this.ort()); this.geh('daheim'); } else { this.nest = 1; this.hals = 0; this.geh('dort'); } }
-    } else if (z === 'hand') { const g = this.griff, r = 24 * this.u, k = 1 - Math.exp(-dt * 28); this.setze(misch(this.x, klemm(g.x + g.dx, r, this.breite - r), k), misch(this.y, klemm(g.y + g.dy, r, this.hoehe - r), k)); if (dt > 0) m.flow((this.x - ax) / dt, (this.y - ay) / dt); }
-    else if (z === 'rast') { const h = this.ort(), w = this.ruhig ? 1 : feder(this.t, .34, .62), [a, b] = this.rast; this.setze(misch(a, h[0], w), misch(b, h[1], w)); if (this.ruhig || this.t > .6) { this.setze(...h); this.geh('daheim'); } }
-    this.male(); return true;
-  }
-  male() {   // der Tropfen daheim: In ihrer Nähe malt sie ihn selbst mit, dann kann er mit ihr verschmelzen. Weiter weg ist er ein stehendes Bild und kostet nichts
-    const m = this.morph, [hx, hy] = this.ort(), u = this.u, r = 6.2 * this.nest, x = (hx - this.x) / u, y = (hy + 0 - this.y) / u, nah = Math.abs(x) < 104 && Math.abs(y) < 86, c = this.licht; m.nest = r > .2 && nah ? { x, y, r, hals: 34 * this.hals } : null; const da = r > .2 && !nah; if (!da) { c.style.visibility = 'hidden'; return; }
-    const dpr = Math.min(devicePixelRatio || 1, 4), g = 88 * u, n = Math.round(g * dpr), kenn = [n, ...m.farben.flat().map(v => Math.round(v * 24)), r.toFixed(1)].join(); if (this.kenn !== kenn) { this.kenn = kenn; c.width = c.height = n; c.style.width = c.style.height = n / dpr + 'px'; m.tropfen(c, r); } c.style.transform = `translate(${hx - g / 2}px,${hy - g / 2}px)`; c.style.visibility = 'visible';
-  }
-}
-Object.assign(globalThis, { AuroraHeim, BEWEGUNG_AURORA: BEWEGUNG });
-// == Aurora bei der Arbeit ======================================================================================================
-// Sie wird zu dem, was sie gerade tut. Jede Form sagt es ohne Worte: Lichtlinie = liest, Rahmen = genau das hier, Textmarke = schreibt, Karte = fragt.
-//   const a = new AuroraArbeit({ morph, heim })      a.schritt(dt)  je Bild, nach heim.schritt(dt)      alle Orte in Pixeln: { x, y, w, h } links oben
-//   await a.liest(feld, { dauer, bis })   sie fliegt hin und fährt als Lichtlinie darüber. bis: dort hält sie an (y in Pixeln)
-//   await a.rahmt(feld)                   die Linie oder die Perle schliesst sich um genau diese Stelle
-//   await a.traegt(feld, nach, bewege)    sie nimmt es im Rahmen mit: bewege(x, y) schiebt das Ding selbst
-//   await a.schreibt(x, y, h)             Textmarke. a.marke(x, y) führt sie dem Text nach
-//   await a.fragt(feld, offen)            zu Hause öffnet sich die Perle zur Karte: offen(0..1) blendet den Inhalt ein      await a.antwort(ja, offen)  und wieder zu
-//   await a.los()                         sie lässt los und fliegt heim
-class AuroraArbeit {
-  constructor({ morph, heim }) { Object.assign(this, { morph, heim, schlange: null, nr: 0, was: '', mx: 0, my: 0, mt: 9 }); }
-  get u() { return this.heim.gr / 128; }
-  // Ein Schritt nach dem anderen. Kommt etwas Neues, hört das Alte auf und sein Versprechen wird false
-  tu(schritte) { if (this.schlange) this.schlange.fertig(false); return new Promise(fertig => { this.schlange = { schritte, i: 0, t: -1, fertig }; this.morph.wach(); }); }
-  halt() { if (this.schlange) this.schlange.fertig(false); this.schlange = null; }
-  schritt(dt) {
-    const s = this.schlange; if (this.was === 'marke' && !s) { const h = this.heim; if (h.zustand === 'dort') { const k = 1 - Math.exp(-dt * 34); h.setze(h.x + (this.mx - h.x) * k, h.y + (this.my - h.y) * k); } }
-    if (!s) return false; let neu = s.t < 0; if (neu) s.t = 0; else s.t += dt; const a = s.schritte[s.i]; if (neu && a.los) a.los(); const ende = a.bis ? a.bis() : s.t >= a.dauer, u = a.dauer ? Math.min(1, s.t / a.dauer) : 1; if (a.bild) a.bild(u, s.t, dt);
-    if (ende && this.schlange === s) { if (a.ende) a.ende(); s.i++; s.t = -1; if (s.i >= s.schritte.length) { this.schlange = null; s.fertig(true); } } return true;
-  }
-  flug(x, y) { const h = this.heim; return { los: () => { h.wart = -1; h.hin(x, y); }, bis: () => h.zustand === 'dort' }; }
-  liest(f, { dauer = klemm(f.h / 240, .7, 2.6), bis = null, zieht = 'runter' } = {}) {
-    const m = this.morph, h = this.heim, quer = zieht === 'rechts', x = quer ? f.x : f.x + f.w / 2, y = quer ? f.y + f.h / 2 : f.y, ziel = bis === null ? 1 : klemm(quer ? (bis - f.x) / f.w : (bis - f.y) / f.h); this.was = 'linie';
-    return this.tu([{ ...this.flug(x, y), ende: () => m.form('linie', quer ? { b: 0, h: f.h, zieht } : { b: f.w, h: 0, zieht }) }, { dauer: .24, ende: () => { m.feg = 1; } },
-      { dauer: dauer * ziel, bild: u => { const s = ziel * (u < .12 ? u * u / .24 : u > .88 && bis !== null ? .94 - (1 - u) ** 2 / .24 - .06 + .12 - .06 : u - .06) / (bis !== null ? .88 : .94); h.setze(quer ? x + f.w * Math.min(s, ziel) : x, quer ? y : y + f.h * Math.min(s, ziel)); }, ende: () => { m.feg = 0; } }]);
-  }
-  rahmt(f, { luft = 7, r = 11 } = {}) {
-    const m = this.morph, h = this.heim, x = f.x + f.w / 2, y = f.y + f.h / 2, form = () => m.form('rahmen', { b: f.w + 2 * luft, h: f.h + 2 * luft, r }), nah = h.zustand === 'dort' && m.werk; this.was = 'rahmen'; let ax, ay;
-    return this.tu(nah ? [{ dauer: .34, los: () => { ax = h.x; ay = h.y; m.feg = 0; form(); }, bild: u => { const s = 1 - (1 - u) ** 3; h.setze(ax + (x - ax) * s, ay + (y - ay) * s); } }, { dauer: .2 }] : [{ ...this.flug(x, y), ende: form }, { dauer: .42 }]);
-  }
-  traegt(f, nach, bewege) {   // sie hebt es an, trägt es in ruhigem Bogen hinüber und setzt es ab
-    const h = this.heim, m = this.morph, x0 = f.x + f.w / 2, y0 = f.y + f.h / 2, x1 = nach.x, y1 = nach.y, weit = Math.hypot(x1 - x0, y1 - y0), hoch = Math.min(weit * .16, 70);
-    return this.tu([{ dauer: klemm(.35 + weit / 1300, .45, 1), bild: u => { const s = u * u * (3 - 2 * u), x = x0 + (x1 - x0) * s, y = y0 + (y1 - y0) * s - hoch * Math.sin(Math.PI * s); h.setze(x, y); bewege(x - f.w / 2, y - f.h / 2, s); } }, { dauer: .12, los: () => m.stoss(.6) }]);
-  }
-  schreibt(x, y, hoch = 18) { const m = this.morph; this.mx = x; this.my = y; this.was = 'marke'; return this.tu([{ ...this.flug(x, y), ende: () => m.form('marke', { h: hoch }) }, { dauer: .22 }]); }
-  marke(x, y) { this.mx = x; this.my = y; this.morph.wach(); }
-  fragt(f, offen = () => {}) {
-    const h = this.heim, m = this.morph, x = f.x + f.w / 2, y = f.y + f.h / 2; let ax, ay; this.was = 'karte'; const auf = { dauer: .5, los: () => { ax = h.x; ay = h.y; if (h.zustand === 'daheim') { h.geh('dort'); h.nest = 0; } h.wart = -1; m.form('karte', { b: f.w, h: f.h, r: f.r ?? 16 }); }, bild: u => { const s = 1 - (1 - u) ** 3.2; h.nest = Math.max(h.nest, sanft(.12, .5, u)); h.hals = 1 - sanft(.1, .5, u); h.setze(ax + (x - ax) * s, ay + (y - ay) * s); offen(sanft(.5, 1, u)); }, ende: () => { h.nest = 1; h.hals = 0; } };
-    return this.tu([{ dauer: .26, los: () => { m.farbe = 'gelb'; m.zustand = 'confirm'; } }, auf]);
-  }
-  antwort(ja, offen = () => {}) {
-    const h = this.heim, m = this.morph, [x, y] = h.ort(); let ax, ay; this.was = '';
-    return this.tu([{ dauer: .13, bild: u => offen(1 - u) }, { dauer: .46, los: () => { ax = h.x; ay = h.y; m.form(''); m.farbe = 'mint'; m.zustand = 'idle'; m.fertig = 9; }, bild: u => { const s = u < .5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2; h.nest = 1 - sanft(.55, .95, u); h.hals = sanft(.4, .8, u); h.setze(ax + (x - ax) * s, ay + (y - ay) * s); }, ende: () => { h.nest = h.hals = 0; h.setze(x, y); h.geh('daheim'); h.male(); if (ja) m.fertig = 0; m.stoss(.7); } }, { dauer: .3 }]);
-  }
-  los() { const h = this.heim, m = this.morph; this.was = ''; return this.tu([{ dauer: .16, los: () => { m.feg = 0; m.form(''); } }, { los: () => { if (h.zustand === 'dort') { h.wart = 0; } }, bis: () => h.zustand === 'daheim' }]); }
-}
-globalThis.AuroraArbeit = AuroraArbeit;
+  globalThis.AuroraWork = AuroraWork;
 })();
 
-// == Zwei weitere Bewegungen für AuroraHeim ==
-// «bogen»: ein echter Sprung mit Gewicht. Sie duckt sich, federt ab, fliegt einen hohen, runden Bogen und taucht am Ziel weich ein wie ein Ball ins Wasser.
-// Heim geht es in einem ruhigeren Bogen: Sie fällt von oben auf ihren Tropfen, nimmt ihn auf und federt zweimal immer kleiner nach.
+// Two more moves for AuroraHome.
+// "bogen": a real jump with weight. She crouches, bounces off, flies a high round arc and dips
+// softly into the goal like a ball into water. The way home is a calmer arc: she falls onto her
+// drop from above, picks it up and bounces twice, smaller each time.
 (() => {
-const klemm = (x, a = 0, b = 1) => Math.min(Math.max(x, a), b), misch = (a, b, u) => a + (b - a) * u, sanft = (a, b, x) => { const u = klemm((x - a) / (b - a)); return u * u * (3 - 2 * u); };
-const anlauf = u => u * u * u * (1 - u / 2);   // Weg, während das Tempo weich von 0 auf 1 steigt
-const rollen = (w, a, b) => { w = klemm(w); const n = 1 - (a + b) / 2; return w > 1 - b ? 1 - b * anlauf((1 - w) / b) / n : (w < a ? a * anlauf(w / a) : w - a / 2) / n; };   // gleichmässig quer, auf dem Stück a weich anziehend, auf dem Stück b weich ausrollend
-const schub = (t, r) => t < r ? r * anlauf(t / r) : t - r / 2;   // die Zeit auf der Bahn: Der Absprung braucht r Sekunden bis zum vollen Tempo
-const nachgeben = (v, t, e) => t < e ? v * t * (1 - t / e) ** 3 : 0;   // mit Tempo v hinein, weich gebremst, nach e Sekunden genau zurück
-// Der Wurf: auf Pixel hoch, ab Pixel hinunter, in T Sekunden. Oben steht sie fast still, die Schwere ist auf beiden Seiten gleich, unten kommt sie höchstens mit Tempo ve an
-function wurf(auf, ab, T, ve) {
-  const q = d => Math.min(2, ve * d / ab); let tu = auf < .01 ? 0 : T; if (auf >= .01 && ab >= .01) { let a = 0, b = T; for (let i = 0; i < 30; i++) { tu = (a + b) / 2; const d = T - tu; if (auf / tu ** 2 > (3 - q(d)) * ab / d ** 2) a = tu; else b = tu; } }
-  const td = T - tu, k = ab < .01 ? 0 : q(td); return { hin: tu / T, ende: ab < .01 ? 0 : k * ab / td, y: t => { if (t < tu) return -auf * (1 - (1 - t / tu) ** 2); const s = td > 0 ? klemm((t - tu) / td) : 1; return -auf + ab * ((3 - k) * s * s + (k - 2) * s ** 3); } };
-}
-// Wo sie sein darf: nie aus dem Bild, unten nie tiefer als ein kleines Stück unter daheim. Liegt das Ziel selbst dort, gilt das Ziel
-function raum(f) {
-  const r = 22 * f.u, [x0, y0] = f.von, [x1, y1] = f.nach, b = f.breite ?? globalThis.innerWidth ?? 1e9, hoch = globalThis.innerHeight ?? 0, u = f.boden ? f.boden - 31 * f.u : hoch - f.heim[1] > 60 + 90 * f.u ? hoch - 48 - 31 * f.u : f.heim[1] + 9 * f.u;   // ohne f.boden: Wohnt sie unten, zählt ihr Platz, wohnt sie weiter oben, eine übliche Taskleiste von 48 Pixeln
-  return { l: Math.min(r, x0, x1), r: Math.max(b - r, x0, x1), o: Math.min(r, y0, y1), u: Math.max(u, y0, y1), unten: u };
-}
-// Kommt sie schon im Flug, läuft ihr altes Tempo weich in die neue Bahn aus. Wie lange das dauern darf, sagt für jede Richtung einzeln der Platz bis zum Rand
-function auslauf(f, bahn, R, lang) {
-  const achse = (k, v, von, bis) => { let e = Math.min(.3, lang); const passt = () => { for (let i = 1; i <= 40; i++) { const t = e * i / 40, w = bahn(t)[k] + nachgeben(v, t, e); if (w < von || w > bis) return false; } return true; }; for (let i = 0; i < 9 && !passt(); i++) e *= .72; return t => klemm(bahn(t)[k] + nachgeben(v, t, e), von, bis); };
-  const x = achse(0, f.vx, R.l, R.r), y = achse(1, f.vy, R.o, R.u); return t => [x(t), y(t)];
-}
-// Ihre Form folgt weich einem Ziel, bei jeder Bildrate stabil. hoch: Höhe zu Breite, neig: Neigung
-function forme(m, dt, hoch, neig, w = 38) {
-  const zu = (f, ruhe, ziel) => { const k0 = f.w * f.w, K = w * w - k0, D = 2 * w - 2 * f.d * f.w; f.v = (f.v + dt * K * (ziel + k0 / K * (ziel - ruhe) - f.x)) / (1 + dt * D + dt * dt * K); }; if (hoch !== null) zu(m.f.hoch, 1, hoch); zu(m.f.neig, 0, neig);
-}
-// Der Kern zeigt bei der Heimkehr zuerst ein Bild mit t = 0. Damit sie da nicht stockt, zählt bild() dieses Bild schon mit (plus)
-// Im Flug streckt sie sich ein wenig in Flugrichtung und dreht sich so mit der Bahn: s mal so lang, um dasselbe schmaler
-function strecke(vx, vy, s) { const v = Math.hypot(vx, vy); if (v < 1) return [1, 0]; const x = vx / v, y = vy / v, a = s * s, b = 1 / a; return [Math.sqrt(a * y * y + b * x * x), -(a - b) * x * y]; }
-const schweif = (vx, vy, k) => { const v = Math.hypot(vx, vy), z = v > 1 ? k * 820 * Math.tanh(v / 1300) / v : 0; return [vx * z, vy * z]; };   // ein kurzer, weicher Schein hinter ihr, nie eine Spitze
-const nahe = (f, x, y) => Math.hypot(x - f.heim[0], y - f.heim[1]) / f.u;
-function tropfen(m, f) { const n = m.nest; return n ? [n.r / 6.2, n.hals / 34] : [nahe(f, ...f.von) < 80 ? 0 : 1, 0]; }   // so gross ist der Tropfen daheim gerade
+  const clamp = (x, min = 0, max = 1) => Math.min(Math.max(x, min), max),
+    mix = (from, to, t) => from + (to - from) * t,
+    smooth = (from, to, x) => {
+      const t = clamp((x - from) / (to - from));
+      return t * t * (3 - 2 * t);
+    };
+  // The way covered while the speed rises softly from 0 to 1.
+  const easeIn = t => t * t * t * (1 - t / 2);
+  // Even across, softly gaining on the part inShare and softly rolling out on the part outShare.
+  const rollOut = (progress, inShare, outShare) => {
+    progress = clamp(progress);
+    const norm = 1 - (inShare + outShare) / 2;
+    return progress > 1 - outShare
+      ? 1 - (outShare * easeIn((1 - progress) / outShare)) / norm
+      : (progress < inShare ? inShare * easeIn(progress / inShare) : progress - inShare / 2) / norm;
+  };
+  // time on the path: the launch needs that many seconds to full speed
+  const launchTime = (time, launch) =>
+    time < launch ? launch * easeIn(time / launch) : time - launch / 2;
+  // in with this speed, softly braked, exactly back after that many seconds
+  const giveWay = (speed, time, duration) =>
+    time < duration ? speed * time * (1 - time / duration) ** 3 : 0;
+  // The throw: up pixels up, down pixels down, in duration seconds. At the top she almost stands
+  // still, gravity is the same on both sides, and she lands with at most maxLanding.
+  function throwArc(up, down, duration, maxLanding) {
+    const landingShare = time => Math.min(2, (maxLanding * time) / down);
+    let riseTime = up < 0.01 ? 0 : duration;
+    if (up >= 0.01 && down >= 0.01) {
+      let low = 0,
+        high = duration;
+      for (let i = 0; i < 30; i++) {
+        riseTime = (low + high) / 2;
+        const rest = duration - riseTime;
+        if (up / riseTime ** 2 > ((3 - landingShare(rest)) * down) / rest ** 2) low = riseTime;
+        else high = riseTime;
+      }
+    }
+    const fallTime = duration - riseTime,
+      landing = down < 0.01 ? 0 : landingShare(fallTime);
+    return {
+      riseShare: riseTime / duration,
+      landingSpeed: down < 0.01 ? 0 : (landing * down) / fallTime,
+      heightAt: time => {
+        if (time < riseTime) return -up * (1 - (1 - time / riseTime) ** 2);
+        const t = fallTime > 0 ? clamp((time - riseTime) / fallTime) : 1;
+        return -up + down * ((3 - landing) * t * t + (landing - 2) * t ** 3);
+      },
+    };
+  }
+  // Where she may be: never off the screen, and at the bottom never lower than a little below home.
+  // If the goal itself lies there, the goal counts.
+  function boundsFor(flight) {
+    const margin = 22 * flight.unit,
+      [fromX, fromY] = flight.from,
+      [toX, toY] = flight.to,
+      width = flight.width ?? globalThis.innerWidth ?? 1e9,
+      viewHeight = globalThis.innerHeight ?? 0,
+      lowest = flight.floor
+        ? flight.floor - 31 * flight.unit
+        : viewHeight - flight.home[1] > 60 + 90 * flight.unit
+          ? viewHeight - 48 - 31 * flight.unit
+          : // without flight.floor: if she lives at the bottom, her place counts; if higher up, a
+            // usual taskbar of 48 pixels
+            flight.home[1] + 9 * flight.unit;
+    return {
+      left: Math.min(margin, fromX, toX),
+      right: Math.max(width - margin, fromX, toX),
+      top: Math.min(margin, fromY, toY),
+      bottom: Math.max(lowest, fromY, toY),
+      lowest,
+    };
+  }
+  // If she is in flight already, her old speed runs out softly into the new path. How long that may
+  // take is decided per direction by the room to the edge.
+  function blendMomentum(flight, path, bounds, duration) {
+    const axis = (index, speed, min, max) => {
+      let blend = Math.min(0.3, duration);
+      const fits = () => {
+        for (let i = 1; i <= 40; i++) {
+          const time = (blend * i) / 40,
+            value = path(time)[index] + giveWay(speed, time, blend);
+          if (value < min || value > max) return false;
+        }
+        return true;
+      };
+      for (let i = 0; i < 9 && !fits(); i++) blend *= 0.72;
+      return time => clamp(path(time)[index] + giveWay(speed, time, blend), min, max);
+    };
+    const x = axis(0, flight.vx, bounds.left, bounds.right),
+      y = axis(1, flight.vy, bounds.top, bounds.bottom);
+    return time => [x(time), y(time)];
+  }
+  // Her shape softly follows a target, stable at any frame rate. scaleY: height to width; lean:
+  // slant.
+  function shapeTowards(figure, dt, scaleY, lean, stiffness = 38) {
+    const pull = (spring, rest, target) => {
+      const own = spring.stiffness * spring.stiffness,
+        added = stiffness * stiffness - own,
+        drag = 2 * stiffness - 2 * spring.damping * spring.stiffness;
+      spring.speed =
+        (spring.speed + dt * added * (target + (own / added) * (target - rest) - spring.x)) /
+        (1 + dt * drag + dt * dt * added);
+    };
+    if (scaleY !== null) pull(figure.springs.stretch, 1, scaleY);
+    pull(figure.springs.lean, 0, lean);
+  }
+  // On the way home the first image comes with t = 0. So that she does not stall there, frame()
+  // already counts it (skipped).
+  // In flight she stretches a little in the direction of flight and so turns with the path: factor
+  // times as long, narrower by the same amount.
+  function stretchAlong(speedX, speedY, factor) {
+    const speed = Math.hypot(speedX, speedY);
+    if (speed < 1) return [1, 0];
+    const dirX = speedX / speed,
+      dirY = speedY / speed,
+      along = factor * factor,
+      across = 1 / along;
+    return [Math.sqrt(along * dirY * dirY + across * dirX * dirX), -(along - across) * dirX * dirY];
+  }
+  // A short soft glow behind her, never a point.
+  const trail = (speedX, speedY, strength) => {
+    const speed = Math.hypot(speedX, speedY),
+      scale = speed > 1 ? (strength * 820 * Math.tanh(speed / 1300)) / speed : 0;
+    return [speedX * scale, speedY * scale];
+  };
+  const distanceFromHome = (flight, x, y) =>
+    Math.hypot(x - flight.home[0], y - flight.home[1]) / flight.unit;
+  // How large the drop at home is right now.
+  function homeDropState(figure, flight) {
+    const drop = figure.homeDrop;
+    return drop
+      ? [drop.radius / 6.2, drop.neck / 34]
+      : [distanceFromHome(flight, ...flight.from) < 80 ? 0 : 1, 0];
+  }
 
-BEWEGUNG_AURORA.bogen = {
-  ab(f) {
-    const u = f.u, [x0, y0] = f.von, [x1, y1] = f.nach, dx = x1 - x0, R = raum(f), ruht = Math.hypot(f.vx, f.vy) < 40, k = Math.sqrt(klemm((f.weit - 60) / 1100));
-    const duck = ruht ? misch(.075, .1, k) : 0, r = ruht ? .065 : .09, T = misch(.18, .4, k), aus = misch(.13, .19, k), dauer = duck + T + aus, bahnT = T - r / 2;
-    const top = Math.min(y0, y1), h = Math.min(klemm(20 * u + .23 * Math.abs(dx) - .05 * Math.abs(y1 - y0), 18 * u, 270) * (ruht ? 1 : .6), Math.max(0, top - 36 * u)), sink = klemm(R.unten - y1, 0, 7 * u), w = wurf(y0 - top + h, y1 - top + h, bahnT, sink / (.1055 * aus));
-    const tief = klemm(R.unten - y0, 0, 5.5 * u), quer = bahnT + aus * .12, an = .45 * w.hin * klemm(1.4 * (y0 - top + h) / (Math.abs(dx) + 1)), bahn = t => { const s = schub(t, r); return [x0 + dx * rollen(s / quer, an, misch(.66, .44, w.hin)), t < T ? y0 + w.y(s) : y1 + nachgeben(w.ende, t - T, aus)]; }, ort = ruht ? bahn : auslauf(f, bahn, R, T + aus);
-    let start = null, vor = [x0, y0], auf = false, plus = 0;
-    return { dauer, bild(t, dt, m) {
-      if (!start && t < dt / 2) plus = dt; t += plus; start ||= f.neu ? [0, 1] : tropfen(m, f); const ende = t >= dauer, s = t - duck; let x, y; if (ende) [x, y] = f.nach; else { [x, y] = s > 0 ? ort(s) : [x0, y0]; if (ruht) y += tief * (sanft(0, duck, t) - sanft(0, .07, s)); }
-      const vx = dt > 0 ? (x - vor[0]) / dt : 0, vy = dt > 0 ? (y - vor[1]) / dt : 0, v = Math.hypot(vx, vy); vor = [x, y];
-      if (s < 0) forme(m, dt, .81, 0, 42); else if (s < T) { const [a, b] = strecke(vx, vy, 1 + .1 * Math.tanh(v / 1100) + (ruht ? .06 * (1 - sanft(.04, .13, s)) : 0)); forme(m, dt, a, b); } else { if (!auf) { auf = true; m.f.hoch.v -= 3.4 * klemm(w.ende / 400, .35, 1); } forme(m, dt, null, 0); }
-      const d = nahe(f, x, y), los = 1 - sanft(.5, .92, t / dauer), z = 1 - sanft(T * .8, dauer - duck, s);
-      return { x, y, nest: f.neu ? sanft(0, duck, t) : misch(start[0], 1, sanft(0, .12, t)), hals: (f.neu ? 1 - sanft(48, 104, d) : start[1] * (1 - sanft(0, .12, t))) * los, zug: s > 0 ? schweif(vx, vy, z) : [0, 0] }; } };
-  },
-  rueck(f) {
-    const u = f.u, [x0, y0] = f.von, [x1, y1] = f.nach, dx = x1 - x0, R = raum(f), ruht = Math.hypot(f.vx, f.vy) < 40, k = Math.sqrt(klemm(f.weit / 1300)), r = ruht ? .12 : .1, T = misch(.46, .69, k), bahnT = T - r / 2;
-    const top = Math.max(Math.min(y0, y1 - Math.min(34 * u + .3 * f.weit, 58 * u)) - klemm(8 * u + .1 * Math.abs(dx), 8 * u, 110), Math.min(36 * u, y0, y1)), w = wurf(y0 - top, y1 - top, bahnT, 620 * u), bahn = t => { const s = schub(t, r); return [x0 + dx * rollen(s / bahnT / .94, 0, .6), y0 + w.y(s)]; }, ort = ruht ? bahn : auslauf(f, bahn, R, T);
-    // Nach dem Aufsetzen: einfedern, hüpfen, einfedern, kleiner hüpfen, ausklingen. Jede Phase beginnt mit dem Tempo, mit dem die letzte endet
-    const O = 50, D = .26, c = Math.PI / O, g = 2400 * u, P = []; let v = w.ende, t0 = T; for (let i = 0; i < 2; i++) { const a = v, b = a * Math.exp(-D * Math.PI); P.push({ von: t0, bis: t0 += c, y: s => a / O * Math.exp(-D * O * s) * Math.sin(O * s), druck: .22 * a / (620 * u) }, { von: t0, bis: t0 += 2 * b / g, y: s => -b * s + g / 2 * s * s }); v = b; }
-    P.push({ von: t0, bis: t0 += .13, y: s => nachgeben(v, s, .13) }); const dauer = t0;
-    let start = null, vor = [x0, y0], auf = false, plus = 0;
-    return { dauer, bild(t, dt, m) {
-      if (!start && t < dt / 2) plus = dt; t += plus; start ||= tropfen(m, f); let x, y, p = null; if (t >= dauer) [x, y] = f.nach; else if (t < T) [x, y] = ort(t); else { p = P.find(p => t < p.bis) || P[4]; x = x1; y = y1 + p.y(t - p.von); }
-      const vx = dt > 0 ? (x - vor[0]) / dt : 0, vy = dt > 0 ? (y - vor[1]) / dt : 0, tempo = Math.hypot(vx, vy); vor = [x, y];
-      if (t < T) { const [a, b] = strecke(vx, vy, 1 + .08 * Math.tanh(tempo / 900)); forme(m, dt, a - (ruht ? .07 * sanft(0, .05, t) * (1 - sanft(.05, .14, t)) : 0), b, 34); }
-      else { if (!auf && t >= P[1].von && m.f.hoch.x > .95) { auf = true; m.woge = 0; } forme(m, dt, p && p.druck ? 1 - p.druck * Math.sin(Math.PI * (t - p.von) / c) : null, 0, 75); }   // der Ring läuft hinaus, sobald sie wieder rund ist
-      const d = nahe(f, x, y), z = 1 - sanft(T * .8, T, t); return { x, y, nest: misch(start[0], 1, sanft(0, .12, t)) * (1 - sanft(T, T + .1, t)), hals: Math.max(start[1] * (1 - sanft(0, .12, t)), sanft(108, 62, d) * sanft(0, .2, t)), zug: t < T ? schweif(vx, vy, z) : [0, 0] }; } };
-  } };
+  AURORA_MOVES.bogen = {
+    takeOff(flight) {
+      const unit = flight.unit,
+        [fromX, fromY] = flight.from,
+        [toX, toY] = flight.to,
+        across = toX - fromX,
+        bounds = boundsFor(flight),
+        isResting = Math.hypot(flight.vx, flight.vy) < 40,
+        reach = Math.sqrt(clamp((flight.distance - 60) / 1100));
+      const crouch = isResting ? mix(0.075, 0.1, reach) : 0,
+        launch = isResting ? 0.065 : 0.09,
+        airtime = mix(0.18, 0.4, reach),
+        settle = mix(0.13, 0.19, reach),
+        duration = crouch + airtime + settle,
+        pathTime = airtime - launch / 2;
+      const top = Math.min(fromY, toY),
+        height = Math.min(
+          clamp(
+            20 * unit + 0.23 * Math.abs(across) - 0.05 * Math.abs(toY - fromY),
+            18 * unit,
+            270,
+          ) * (isResting ? 1 : 0.6),
+          Math.max(0, top - 36 * unit),
+        ),
+        overshoot = clamp(bounds.lowest - toY, 0, 7 * unit),
+        arc = throwArc(
+          fromY - top + height,
+          toY - top + height,
+          pathTime,
+          overshoot / (0.1055 * settle),
+        );
+      const dip = clamp(bounds.lowest - fromY, 0, 5.5 * unit),
+        crossTime = pathTime + settle * 0.12,
+        easeShare =
+          0.45 * arc.riseShare * clamp((1.4 * (fromY - top + height)) / (Math.abs(across) + 1)),
+        path = time => {
+          const launched = launchTime(time, launch);
+          return [
+            fromX +
+              across * rollOut(launched / crossTime, easeShare, mix(0.66, 0.44, arc.riseShare)),
+            time < airtime
+              ? fromY + arc.heightAt(launched)
+              : toY + giveWay(arc.landingSpeed, time - airtime, settle),
+          ];
+        },
+        placeAt = isResting ? path : blendMomentum(flight, path, bounds, airtime + settle);
+      let dropAtStart = null,
+        before = [fromX, fromY],
+        hasLanded = false,
+        skipped = 0;
+      return {
+        duration,
+        frame(time, dt, figure) {
+          if (!dropAtStart && time < dt / 2) skipped = dt;
+          time += skipped;
+          dropAtStart ||= flight.isFresh ? [0, 1] : homeDropState(figure, flight);
+          const isOver = time >= duration,
+            sinceLaunch = time - crouch;
+          let x, y;
+          if (isOver) [x, y] = flight.to;
+          else {
+            [x, y] = sinceLaunch > 0 ? placeAt(sinceLaunch) : [fromX, fromY];
+            if (isResting) y += dip * (smooth(0, crouch, time) - smooth(0, 0.07, sinceLaunch));
+          }
+          const speedX = dt > 0 ? (x - before[0]) / dt : 0,
+            speedY = dt > 0 ? (y - before[1]) / dt : 0,
+            speed = Math.hypot(speedX, speedY);
+          before = [x, y];
+          if (sinceLaunch < 0) shapeTowards(figure, dt, 0.81, 0, 42);
+          else if (sinceLaunch < airtime) {
+            const [scaleY, lean] = stretchAlong(
+              speedX,
+              speedY,
+              1 +
+                0.1 * Math.tanh(speed / 1100) +
+                (isResting ? 0.06 * (1 - smooth(0.04, 0.13, sinceLaunch)) : 0),
+            );
+            shapeTowards(figure, dt, scaleY, lean);
+          } else {
+            if (!hasLanded) {
+              hasLanded = true;
+              figure.springs.stretch.speed -= 3.4 * clamp(arc.landingSpeed / 400, 0.35, 1);
+            }
+            shapeTowards(figure, dt, null, 0);
+          }
+          const distance = distanceFromHome(flight, x, y),
+            release = 1 - smooth(0.5, 0.92, time / duration),
+            fade = 1 - smooth(airtime * 0.8, duration - crouch, sinceLaunch);
+          return {
+            x,
+            y,
+            homeDrop: flight.isFresh
+              ? smooth(0, crouch, time)
+              : mix(dropAtStart[0], 1, smooth(0, 0.12, time)),
+            neck:
+              (flight.isFresh
+                ? 1 - smooth(48, 104, distance)
+                : dropAtStart[1] * (1 - smooth(0, 0.12, time))) * release,
+            pull: sinceLaunch > 0 ? trail(speedX, speedY, fade) : [0, 0],
+          };
+        },
+      };
+    },
+    goHome(flight) {
+      const unit = flight.unit,
+        [fromX, fromY] = flight.from,
+        [toX, toY] = flight.to,
+        across = toX - fromX,
+        bounds = boundsFor(flight),
+        isResting = Math.hypot(flight.vx, flight.vy) < 40,
+        reach = Math.sqrt(clamp(flight.distance / 1300)),
+        launch = isResting ? 0.12 : 0.1,
+        airtime = mix(0.46, 0.69, reach),
+        pathTime = airtime - launch / 2;
+      const top = Math.max(
+          Math.min(fromY, toY - Math.min(34 * unit + 0.3 * flight.distance, 58 * unit)) -
+            clamp(8 * unit + 0.1 * Math.abs(across), 8 * unit, 110),
+          Math.min(36 * unit, fromY, toY),
+        ),
+        arc = throwArc(fromY - top, toY - top, pathTime, 620 * unit),
+        path = time => {
+          const launched = launchTime(time, launch);
+          return [
+            fromX + across * rollOut(launched / pathTime / 0.94, 0, 0.6),
+            fromY + arc.heightAt(launched),
+          ];
+        },
+        placeAt = isResting ? path : blendMomentum(flight, path, bounds, airtime);
+      // After touching down: compress, hop, compress, a smaller hop, fade out. Every phase begins
+      // with the speed at which the last one ends.
+      const frequency = 50,
+        damping = 0.26,
+        halfWave = Math.PI / frequency,
+        gravity = 2400 * unit,
+        phases = [];
+      let speed = arc.landingSpeed,
+        clock = airtime;
+      for (let i = 0; i < 2; i++) {
+        const landing = speed,
+          rebound = landing * Math.exp(-damping * Math.PI);
+        phases.push(
+          {
+            from: clock,
+            until: (clock += halfWave),
+            heightAt: time =>
+              (landing / frequency) *
+              Math.exp(-damping * frequency * time) *
+              Math.sin(frequency * time),
+            squeeze: (0.22 * landing) / (620 * unit),
+          },
+          {
+            from: clock,
+            until: (clock += (2 * rebound) / gravity),
+            heightAt: time => -rebound * time + (gravity / 2) * time * time,
+          },
+        );
+        speed = rebound;
+      }
+      phases.push({
+        from: clock,
+        until: (clock += 0.13),
+        heightAt: time => giveWay(speed, time, 0.13),
+      });
+      const duration = clock;
+      let dropAtStart = null,
+        before = [fromX, fromY],
+        hasLanded = false,
+        skipped = 0;
+      return {
+        duration,
+        frame(time, dt, figure) {
+          if (!dropAtStart && time < dt / 2) skipped = dt;
+          time += skipped;
+          dropAtStart ||= homeDropState(figure, flight);
+          let x,
+            y,
+            phase = null;
+          if (time >= duration) [x, y] = flight.to;
+          else if (time < airtime) [x, y] = placeAt(time);
+          else {
+            phase = phases.find(phase => time < phase.until) || phases[4];
+            x = toX;
+            y = toY + phase.heightAt(time - phase.from);
+          }
+          const speedX = dt > 0 ? (x - before[0]) / dt : 0,
+            speedY = dt > 0 ? (y - before[1]) / dt : 0,
+            speed = Math.hypot(speedX, speedY);
+          before = [x, y];
+          // The ring runs outwards as soon as she is round again.
+          if (time < airtime) {
+            const [scaleY, lean] = stretchAlong(speedX, speedY, 1 + 0.08 * Math.tanh(speed / 900));
+            shapeTowards(
+              figure,
+              dt,
+              scaleY -
+                (isResting ? 0.07 * smooth(0, 0.05, time) * (1 - smooth(0.05, 0.14, time)) : 0),
+              lean,
+              34,
+            );
+          } else {
+            if (!hasLanded && time >= phases[1].from && figure.springs.stretch.x > 0.95) {
+              hasLanded = true;
+              figure.sinceRipple = 0;
+            }
+            shapeTowards(
+              figure,
+              dt,
+              phase && phase.squeeze
+                ? 1 - phase.squeeze * Math.sin((Math.PI * (time - phase.from)) / halfWave)
+                : null,
+              0,
+              75,
+            );
+          }
+          const distance = distanceFromHome(flight, x, y),
+            fade = 1 - smooth(airtime * 0.8, airtime, time);
+          return {
+            x,
+            y,
+            homeDrop:
+              mix(dropAtStart[0], 1, smooth(0, 0.12, time)) *
+              (1 - smooth(airtime, airtime + 0.1, time)),
+            neck: Math.max(
+              dropAtStart[1] * (1 - smooth(0, 0.12, time)),
+              smooth(108, 62, distance) * smooth(0, 0.2, time),
+            ),
+            pull: time < airtime ? trail(speedX, speedY, fade) : [0, 0],
+          };
+        },
+      };
+    },
+  };
 })();
 
-// Bewegung «strom»: Sie giesst sich aus und wieder zusammen. Nach aurora.js laden, dann h.art = 'strom'.
-// Abflug: Ihr Licht tritt als Tropfen aus der Perle, die Perle daheim läuft dabei leer, bis nur ihr kleiner Tropfen bleibt. Unterwegs ist sie Kopf und Schweif, am Ziel fliesst der Schweif in sie zurück und sie ist wieder ganz.
-// Heimkehr: Sie wird schmal, strömt von oben in ihren Tropfen, er füllt sich zur Perle und federt einmal leise nach.
-// Die Menge bleibt erhalten: Perle daheim + Kopf + Schweif zielen immer auf 1 (Fläche, 1 ist die ganze Perle). Die Grössen folgen dem Ort und dem Schweif, leicht gedämpft. Darum springt nichts, auch nicht bei einem neuen Ziel. Bei schnellen Wechseln weicht die Summe für wenige Bilder ab.
-// Neues Ziel im Flug: Die alte Bahn läuft weiter und geht weich in die neue über. Beide liegen im Bild, also auch jede Mischung davon.
+// The move "strom": she pours herself out and together again. Set style = 'strom' on AuroraHome.
+// Leaving: her light comes out of the pearl as a drop, and the pearl at home runs empty until only
+// the small drop is left. On the way she is head and tail; at the goal the tail flows back into her
+// and she is whole again. Coming home: she gets narrow, flows into her drop from above, it fills up
+// to the pearl and bounces once, gently.
+// The amount is kept: pearl at home + head + tail always aim at 1 (area, 1 is the whole pearl). The
+// sizes follow the place and the tail, slightly damped, so nothing jumps, not even with a new goal.
+// During quick changes the sum is off for a few images.
+// A new goal in flight: the old path goes on and blends softly into the new one. Both lie on the
+// screen, and so does every mixture of them.
 (() => {
-const RUND = 30.5, REST = (6.2 / RUND) ** 2, klemm = (x, a = 0, b = 1) => Math.min(Math.max(x, a), b), misch = (a, b, u) => a + (b - a) * u, sanft = (a, b, x) => { const u = klemm((x - a) / (b - a)); return u * u * (3 - 2 * u); }, weich = u => { u = klemm(u); return u * u * u * (u * (6 * u - 15) + 10); };
-const MERK = new WeakMap();   // je Figur die letzte Bahn und wo sie zuletzt war
+  const RADIUS = 30.5,
+    DROP_SHARE = (6.2 / RADIUS) ** 2,
+    clamp = (x, min = 0, max = 1) => Math.min(Math.max(x, min), max),
+    mix = (from, to, t) => from + (to - from) * t,
+    smooth = (from, to, x) => {
+      const t = clamp((x - from) / (to - from));
+      return t * t * (3 - 2 * t);
+    },
+    smoother = t => {
+      t = clamp(t);
+      return t * t * t * (t * (6 * t - 15) + 10);
+    };
+  const LAST_FLIGHT = new WeakMap(); // per figure: the last path and where she was last
 
-// Bahn aus vier Punkten, nach Weglänge abgefahren: So stimmt das Tempo überall. Sie bleibt immer innerhalb der vier Punkte
-function bahn(P) {
-  const N = 40, ort = u => { const v = 1 - u, a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u; return [0, 1].map(k => a * P[0][k] + b * P[1][k] + c * P[2][k] + d * P[3][k]); }, L = [0]; let q = P[0]; for (let i = 1; i <= N; i++) { const p = ort(i / N); L.push(L[i - 1] + Math.hypot(p[0] - q[0], p[1] - q[1])); q = p; }
-  return s => { const z = klemm(s) * L[N]; let i = 1; while (i < N && L[i] < z) i++; const l = L[i] - L[i - 1]; return ort((i - 1 + (l > 1e-6 ? klemm((z - L[i - 1]) / l) : 1)) / N); };
-}
-// Fläche von Kreis 1 (Radius a) und Kreis 2 (Radius b) zusammen, Abstand d, in Perlen
-function beide(a, b, d) {
-  if (d >= a + b) return a * a + b * b; if (d <= Math.abs(a - b)) return Math.max(a, b) ** 2; const x = (d * d + a * a - b * b) / (2 * d), y = d - x, h = Math.sqrt(Math.max(a * a - x * x, 0));
-  return a * a + b * b - (a * a * Math.acos(klemm(x / a, -1)) + b * b * Math.acos(klemm(y / b, -1)) - d * h) / Math.PI;
-}
-const SCHWEIF = l => sanft(24, 60, l), breite = .01086, kern = .445;   // Fläche des Schweifs bei Kopf g und Länge l (Einheiten): SCHWEIF * (breite * g * l - kern * g * g)
-// d Abstand von daheim, l Länge des Schweifs, weit bis wo daheim alles ausgelaufen ist (Einheiten), voll: 0 Daheim spielt nicht mit, 1 ganz
-const leer = (d, weit) => sanft(.06, 1, d / weit);
-function kopf(d, l, weit, voll) {   // so gross ist der Kopf, damit er mit dem Schweif zusammen die ganze Perle ist. Nahe daheim ist er kleiner, der Rest liegt noch dort
-  const s = SCHWEIF(l), a = 1 - kern * s, b = breite * l * s, frei = Math.min((Math.sqrt(b * b + 4 * a) - b) / (2 * a), 1), innen = 1 - d / RUND, e = leer(d, weit), aus = Math.sqrt(misch(.34, frei * frei, e * e)), q = innen - aus;
-  return misch(frei, Math.min(1, q > .12 ? innen : q < -.12 ? aus : aus + (q + .12) ** 2 / .48), voll);   // in der Perle drin sieht man ihn nicht, dort ist er so gross, wie er hineinpasst
-}
-function daheim(d, l, weit, voll, g) {   // was dann noch daheim liegt: Alles zusammen gibt immer eine ganze Perle
-  if (voll < .001) return { n: REST, k: 0 }; const s = SCHWEIF(l), e = leer(d, weit), soll = 1 + REST * e - Math.max(0, s * (breite * g * l - kern * g * g)) * sanft(12, 48, d); let u = 0, o = 1; for (let i = 0; i < 16; i++) { const r = (u + o) / 2; if (beide(r, g, d / RUND) < soll) u = r; else o = r; }
-  return { n: misch(REST, Math.max(REST, misch(((u + o) / 2) ** 2, REST, sanft(.75, 1, e))), voll), k: voll * .62 * sanft(8, 24, d) * (1 - sanft(.55, .95, e)) };
-}
-function flug(f, heim) {
-  const [x0, y0] = f.von, [x1, y1] = f.nach, u = f.u, dx = x1 - x0, dy = y1 - y0, quer = Math.abs(dx), rand = 22 * u, oben = y => Math.max(y, Math.min(rand, y0, y1)), hebt = Math.min(quer * .2, 130), fern = (f.weit / 1800) ** .6;
-  const ort = bahn(heim ? [f.von, [x0 + dx * .4, oben(y0 + dy * .06 - hebt * .75)], [x1, oben(y1 - Math.max(0, dy) * .5 - hebt)], f.nach] : [f.von, [x0 + dx * .06, oben(y0 + Math.min(dy, 0) * .55 - hebt)], [x0 + dx * .62, oben(y1 - hebt * .45)], f.nach]);
-  const lang = heim ? Math.min(.42 + .34 * fern, .8) : Math.min(.31 + .33 * fern, .64), nah = Math.hypot(x0 - f.heim[0], y0 - f.heim[1]) / u, ziel = Math.hypot(x1 - f.heim[0], y1 - f.heim[1]) / u;
-  const lauf = w => { const q = w * w; return misch(q * (6 - 8 * w + 3 * q), q * w * (20 - 45 * w + 36 * q - 10 * q * w), heim ? 1 : Math.min(.35 + fern, 1)); };   // rasch los, weich an. Weite Wege beginnen ruhiger, damit man das Ausfliessen sieht
-  return { lang, nah, ziel, lage(t) { const w = klemm(t / lang), [x, y] = ort(lauf(w)); return { x, y, weit: this.weit, voll: this.voll, eng: heim ? .1 * sanft(0, .11, t) * (1 - sanft(.16, .34, t)) * sanft(20, 60, nah) : 0, ganz: Math.max(heim ? 0 : sanft(.8, 1, w), nah < 40 ? 0 : 1 - sanft(0, .12, t)), fahne: 1 - (heim ? 0 : sanft(.5, .84, w)) }; } };   // eng: vor der Heimkehr zieht sie sich kurz zusammen
-}
-function strom(f, heim) {
-  const F = flug(f, heim), nach = heim ? .24 : 0; let alt = null, von = 0, frisch = true, stiess = -1, vor = 0, gg = -1, nn = -1, alt0 = null, zx = 0, zy = 0; const ueber = Math.min(.26, F.lang * .7);
-  F.weit = klemm(.94 * (heim ? F.nah : F.ziel), 4, 112); F.voll = +heim;
-  const lage = t => { const n = F.lage(t); if (!alt || t >= ueber) { alt = null; return n; } const a = alt(von + t), b = weich(t / ueber), z = {}; for (const k in n) z[k] = misch(a[k], n[k], b); return z; };
-  return { dauer: F.lang + nach, bild(t, dt, m) {
-    if (frisch) {
-      frisch = false; if (!t) vor = dt;   // aus heim() mitten im Flug kommt das erste Bild mit t = 0: Ohne das stünde sie ein Bild lang still
-      const v = MERK.get(m), passt = !!v && Math.hypot(v.x - f.von[0], v.y - f.von[1]) < .5, tempo = Math.hypot(f.vx, f.vy); if (!heim) F.voll = +(F.nah < 3 || passt && F.nah < 112 && v.n > REST * 1.6);
-      alt0 = passt ? v : { gg: m.gross, n: REST }; if (passt) ({ zx, zy } = v); if (passt && v.t < v.lang) { alt = v.lage; von = v.t; } else if (tempo > 90) { const r = 22 * f.u; alt = t => { const s = .045 * (1 - Math.exp(-t / .045)); return { x: Math.max(f.von[0] + f.vx * s, r), y: klemm(f.von[1] + f.vy * s, r, Math.max(f.heim[1], f.von[1], f.nach[1])), weit: F.weit, voll: F.voll, eng: 0, ganz: 0, fahne: 1 }; }; }
+  // A path of four points, travelled by length, so that the speed is right everywhere. It always
+  // stays within the four points.
+  function pathThrough(points) {
+    const SAMPLES = 40,
+      at = t => {
+        const rest = 1 - t,
+          w0 = rest * rest * rest,
+          w1 = 3 * rest * rest * t,
+          w2 = 3 * rest * t * t,
+          w3 = t * t * t;
+        return [0, 1].map(
+          axis =>
+            w0 * points[0][axis] +
+            w1 * points[1][axis] +
+            w2 * points[2][axis] +
+            w3 * points[3][axis],
+        );
+      },
+      lengths = [0];
+    let before = points[0];
+    for (let i = 1; i <= SAMPLES; i++) {
+      const point = at(i / SAMPLES);
+      lengths.push(lengths[i - 1] + Math.hypot(point[0] - before[0], point[1] - before[1]));
+      before = point;
     }
-    t += vor; const l = Math.hypot(m.f.mx.x, m.f.my.x) * 128; const { x, y, weit, voll, eng, ganz, fahne } = lage(t), d = Math.hypot(x - f.heim[0], y - f.heim[1]) / f.u; const ziel = kopf(d, l, weit, voll); gg = gg < 0 ? (alt ? alt0.gg : ziel) : gg + (ziel - gg) * (1 - Math.exp(-dt * 45)); let g = misch(gg, 1, ganz), { n, k } = daheim(d, l, weit, voll, g); g *= 1 - eng; nn = nn < 0 ? (alt ? Math.sqrt(alt0.n) : Math.sqrt(n)) : nn + (Math.sqrt(n) - nn) * (1 - Math.exp(-dt * 60)); n = nn * nn; if (!heim) n = misch(n, REST, ganz * +(t > F.lang * .5));
-    if (heim && stiess < 0 && !alt && d < 1.6 && t > F.lang * .5) { stiess = t; m.f.hoch.v -= 1.6; }
-    if (heim && stiess >= 0) { const w = sanft(0, .07, t - stiess); g = misch(g, 1, w); n *= 1 - w; }
-    MERK.set(m, { x, y, t, n, gg, zx, zy, lang: F.lang + nach, lage }); const vx = dt > 0 && this.x !== undefined ? (x - this.x) / dt : f.vx, vy = dt > 0 && this.y !== undefined ? (y - this.y) / dt : f.vy; this.x = x; this.y = y;
-    const v = Math.hypot(vx, vy), s = 2.2 * sanft(heim ? 250 : 120, heim ? 1000 : 750, v) * misch(1, sanft(56, 160, d), heim ? 1 : 0) * fahne;   // langsam: gar kein Schweif, sonst wäre er nur ein Zacken
-    zx += (vx * s - zx) * (1 - Math.exp(-dt * 34)); zy += (vy * s - zy) * (1 - Math.exp(-dt * 34));
-    return { x, y, nest: Math.sqrt(n / REST), hals: k, gross: g, zug: [zx, zy] };
-  } };
-}
-BEWEGUNG_AURORA.strom = { ab: f => strom(f, false), rueck: f => strom(f, true) };
+    return share => {
+      const wanted = clamp(share) * lengths[SAMPLES];
+      let i = 1;
+      while (i < SAMPLES && lengths[i] < wanted) i++;
+      const segment = lengths[i] - lengths[i - 1];
+      return at(
+        (i - 1 + (segment > 1e-6 ? clamp((wanted - lengths[i - 1]) / segment) : 1)) / SAMPLES,
+      );
+    };
+  }
+  // The united area of circle 1 (radiusA) and circle 2 (radiusB) at this distance, in pearls.
+  function unionArea(radiusA, radiusB, distance) {
+    if (distance >= radiusA + radiusB) return radiusA * radiusA + radiusB * radiusB;
+    if (distance <= Math.abs(radiusA - radiusB)) return Math.max(radiusA, radiusB) ** 2;
+    const fromA = (distance * distance + radiusA * radiusA - radiusB * radiusB) / (2 * distance),
+      fromB = distance - fromA,
+      halfChord = Math.sqrt(Math.max(radiusA * radiusA - fromA * fromA, 0));
+    return (
+      radiusA * radiusA +
+      radiusB * radiusB -
+      (radiusA * radiusA * Math.acos(clamp(fromA / radiusA, -1)) +
+        radiusB * radiusB * Math.acos(clamp(fromB / radiusB, -1)) -
+        distance * halfChord) /
+        Math.PI
+    );
+  }
+  // Area of the tail for a head g and a length l (units): trailShare * (TRAIL_WIDTH * g * l -
+  // HEAD_OVERLAP * g * g).
+  const trailShare = length => smooth(24, 60, length),
+    TRAIL_WIDTH = 0.01086,
+    HEAD_OVERLAP = 0.445;
+  // distance from home, length of the tail, reach: where everything has run out of home (units),
+  // homeShare: 0 home does not take part, 1 fully.
+  const emptied = (distance, reach) => smooth(0.06, 1, distance / reach);
+  function headSize(distance, length, reach, homeShare) {
+    // The size of the head that makes the whole pearl together with the tail. Near home it is
+    // smaller, because the rest still lies there.
+    const trail = trailShare(length),
+      quadratic = 1 - HEAD_OVERLAP * trail,
+      linear = TRAIL_WIDTH * length * trail,
+      free = Math.min((Math.sqrt(linear * linear + 4 * quadratic) - linear) / (2 * quadratic), 1),
+      inside = 1 - distance / RADIUS,
+      progress = emptied(distance, reach),
+      outside = Math.sqrt(mix(0.34, free * free, progress * progress)),
+      gap = inside - outside;
+    // Inside the pearl one does not see it; there it is as large as fits.
+    return mix(
+      free,
+      Math.min(1, gap > 0.12 ? inside : gap < -0.12 ? outside : outside + (gap + 0.12) ** 2 / 0.48),
+      homeShare,
+    );
+  }
+  function remainsAtHome(distance, length, reach, homeShare, head) {
+    // What is still at home then: together it is always one whole pearl.
+    if (homeShare < 0.001) return { drop: DROP_SHARE, neck: 0 };
+    const trail = trailShare(length),
+      progress = emptied(distance, reach),
+      wanted =
+        1 +
+        DROP_SHARE * progress -
+        Math.max(0, trail * (TRAIL_WIDTH * head * length - HEAD_OVERLAP * head * head)) *
+          smooth(12, 48, distance);
+    let low = 0,
+      high = 1;
+    for (let i = 0; i < 16; i++) {
+      const middle = (low + high) / 2;
+      if (unionArea(middle, head, distance / RADIUS) < wanted) low = middle;
+      else high = middle;
+    }
+    return {
+      drop: mix(
+        DROP_SHARE,
+        Math.max(DROP_SHARE, mix(((low + high) / 2) ** 2, DROP_SHARE, smooth(0.75, 1, progress))),
+        homeShare,
+      ),
+      neck: homeShare * 0.62 * smooth(8, 24, distance) * (1 - smooth(0.55, 0.95, progress)),
+    };
+  }
+  function planFlight(flight, isReturning) {
+    const [fromX, fromY] = flight.from,
+      [toX, toY] = flight.to,
+      unit = flight.unit,
+      across = toX - fromX,
+      down = toY - fromY,
+      width = Math.abs(across),
+      margin = 22 * unit,
+      notAbove = y => Math.max(y, Math.min(margin, fromY, toY)),
+      lift = Math.min(width * 0.2, 130),
+      farness = (flight.distance / 1800) ** 0.6;
+    const placeAt = pathThrough(
+      isReturning
+        ? [
+            flight.from,
+            [fromX + across * 0.4, notAbove(fromY + down * 0.06 - lift * 0.75)],
+            [toX, notAbove(toY - Math.max(0, down) * 0.5 - lift)],
+            flight.to,
+          ]
+        : [
+            flight.from,
+            [fromX + across * 0.06, notAbove(fromY + Math.min(down, 0) * 0.55 - lift)],
+            [fromX + across * 0.62, notAbove(toY - lift * 0.45)],
+            flight.to,
+          ],
+    );
+    const duration = isReturning
+        ? Math.min(0.42 + 0.34 * farness, 0.8)
+        : Math.min(0.31 + 0.33 * farness, 0.64),
+      startsAt = Math.hypot(fromX - flight.home[0], fromY - flight.home[1]) / unit,
+      endsAt = Math.hypot(toX - flight.home[0], toY - flight.home[1]) / unit;
+    // Off quickly, in softly. Long ways begin more calmly, so that one sees her pour out.
+    const ease = progress => {
+      const squared = progress * progress;
+      return mix(
+        squared * (6 - 8 * progress + 3 * squared),
+        squared * progress * (20 - 45 * progress + 36 * squared - 10 * squared * progress),
+        isReturning ? 1 : Math.min(0.35 + farness, 1),
+      );
+    };
+    // tightness: before coming home she contracts briefly.
+    return {
+      duration,
+      startsAt,
+      endsAt,
+      stateAt(time) {
+        const progress = clamp(time / duration),
+          [x, y] = placeAt(ease(progress));
+        return {
+          x,
+          y,
+          reach: this.reach,
+          homeShare: this.homeShare,
+          tightness: isReturning
+            ? 0.1 *
+              smooth(0, 0.11, time) *
+              (1 - smooth(0.16, 0.34, time)) *
+              smooth(20, 60, startsAt)
+            : 0,
+          wholeness: Math.max(
+            isReturning ? 0 : smooth(0.8, 1, progress),
+            startsAt < 40 ? 0 : 1 - smooth(0, 0.12, time),
+          ),
+          trailFactor: 1 - (isReturning ? 0 : smooth(0.5, 0.84, progress)),
+        };
+      },
+    };
+  }
+  function streamMove(flight, isReturning) {
+    const plan = planFlight(flight, isReturning),
+      settle = isReturning ? 0.24 : 0;
+    let oldState = null,
+      oldTime = 0,
+      isFirst = true,
+      touchedAt = -1,
+      skipped = 0,
+      head = -1,
+      dropRadius = -1,
+      stateBefore = null,
+      pullX = 0,
+      pullY = 0;
+    const blendTime = Math.min(0.26, plan.duration * 0.7);
+    plan.reach = clamp(0.94 * (isReturning ? plan.startsAt : plan.endsAt), 4, 112);
+    plan.homeShare = +isReturning;
+    const stateAt = time => {
+      const now = plan.stateAt(time);
+      if (!oldState || time >= blendTime) {
+        oldState = null;
+        return now;
+      }
+      const old = oldState(oldTime + time),
+        share = smoother(time / blendTime),
+        mixed = {};
+      for (const name in now) mixed[name] = mix(old[name], now[name], share);
+      return mixed;
+    };
+    return {
+      duration: plan.duration + settle,
+      frame(time, dt, figure) {
+        if (isFirst) {
+          isFirst = false;
+          // coming from goHome() in mid-flight, the first image has t = 0: without this she would
+          // stand still for one image
+          if (!time) skipped = dt;
+          const memory = LAST_FLIGHT.get(figure),
+            isContinuing =
+              !!memory && Math.hypot(memory.x - flight.from[0], memory.y - flight.from[1]) < 0.5,
+            speed = Math.hypot(flight.vx, flight.vy);
+          if (!isReturning)
+            plan.homeShare = +(
+              plan.startsAt < 3 ||
+              (isContinuing && plan.startsAt < 112 && memory.drop > DROP_SHARE * 1.6)
+            );
+          stateBefore = isContinuing ? memory : { head: figure.scale, drop: DROP_SHARE };
+          if (isContinuing) ({ pullX, pullY } = memory);
+          if (isContinuing && memory.time < memory.duration) {
+            oldState = memory.stateAt;
+            oldTime = memory.time;
+          } else if (speed > 90) {
+            const margin = 22 * flight.unit;
+            oldState = time => {
+              const travelled = 0.045 * (1 - Math.exp(-time / 0.045));
+              return {
+                x: Math.max(flight.from[0] + flight.vx * travelled, margin),
+                y: clamp(
+                  flight.from[1] + flight.vy * travelled,
+                  margin,
+                  Math.max(flight.home[1], flight.from[1], flight.to[1]),
+                ),
+                reach: plan.reach,
+                homeShare: plan.homeShare,
+                tightness: 0,
+                wholeness: 0,
+                trailFactor: 1,
+              };
+            };
+          }
+        }
+        time += skipped;
+        const trailLength = Math.hypot(figure.springs.pullX.x, figure.springs.pullY.x) * 128;
+        const { x, y, reach, homeShare, tightness, wholeness, trailFactor } = stateAt(time),
+          distance = Math.hypot(x - flight.home[0], y - flight.home[1]) / flight.unit;
+        const wantedHead = headSize(distance, trailLength, reach, homeShare);
+        head =
+          head < 0
+            ? oldState
+              ? stateBefore.head
+              : wantedHead
+            : head + (wantedHead - head) * (1 - Math.exp(-dt * 45));
+        let scale = mix(head, 1, wholeness),
+          { drop, k: neck } = remainsAtHome(distance, trailLength, reach, homeShare, scale);
+        scale *= 1 - tightness;
+        dropRadius =
+          dropRadius < 0
+            ? oldState
+              ? Math.sqrt(stateBefore.drop)
+              : Math.sqrt(drop)
+            : dropRadius + (Math.sqrt(drop) - dropRadius) * (1 - Math.exp(-dt * 60));
+        drop = dropRadius * dropRadius;
+        if (!isReturning) drop = mix(drop, DROP_SHARE, wholeness * +(time > plan.duration * 0.5));
+        if (
+          isReturning &&
+          touchedAt < 0 &&
+          !oldState &&
+          distance < 1.6 &&
+          time > plan.duration * 0.5
+        ) {
+          touchedAt = time;
+          figure.springs.stretch.speed -= 1.6;
+        }
+        if (isReturning && touchedAt >= 0) {
+          const merge = smooth(0, 0.07, time - touchedAt);
+          scale = mix(scale, 1, merge);
+          drop *= 1 - merge;
+        }
+        LAST_FLIGHT.set(figure, {
+          x,
+          y,
+          time,
+          drop,
+          head,
+          pullX,
+          pullY,
+          duration: plan.duration + settle,
+          stateAt,
+        });
+        const speedX = dt > 0 && this.x !== undefined ? (x - this.x) / dt : flight.vx,
+          speedY = dt > 0 && this.y !== undefined ? (y - this.y) / dt : flight.vy;
+        this.x = x;
+        this.y = y;
+        const speed = Math.hypot(speedX, speedY),
+          trail =
+            2.2 *
+            smooth(isReturning ? 250 : 120, isReturning ? 1000 : 750, speed) *
+            mix(1, smooth(56, 160, distance), isReturning ? 1 : 0) *
+            trailFactor; // slow: no tail at all, it would only be a spike
+        pullX += (speedX * trail - pullX) * (1 - Math.exp(-dt * 34));
+        pullY += (speedY * trail - pullY) * (1 - Math.exp(-dt * 34));
+        return { x, y, homeDrop: Math.sqrt(drop / DROP_SHARE), neck, scale, pull: [pullX, pullY] };
+      },
+    };
+  }
+  AURORA_MOVES.strom = { takeOff: f => streamMove(f, false), goHome: f => streamMove(f, true) };
 })();

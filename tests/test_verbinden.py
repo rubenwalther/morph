@@ -1,4 +1,4 @@
-"""Verbinden, Wege 1 und 2 (dirigent/verbinden.py, abo.py): Sitzungen finden, wählen und abzweigen, der Bote. Mit erfundenen Sitzungsdateien und einem
+"""Verbinden, Wege 1 und 2 (dirigent/claude_sessions.py, subscription_brain.py): Sitzungen finden, wählen und abzweigen, der Bote. Mit erfundenen Sitzungsdateien und einem
 nachgebauten Claude Code; kein Konto, kein Netz."""
 import hashlib
 import json
@@ -12,13 +12,13 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import konfig
+from dirigent import configuration
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import abo, texte  # noqa: E402
-from dirigent import verbinden as v  # noqa: E402
+from dirigent import subscription_brain, texts  # noqa: E402
+from dirigent import claude_sessions as v  # noqa: E402
 from test_abo import K, bau  # noqa: E402
-from dirigent.protokoll import Protokoll  # noqa: E402
+from dirigent.event_log import EventLog  # noqa: E402
 
 A, B, C, D = (f"{i}0000000-0000-4000-8000-00000000000{i}" for i in "1234")
 
@@ -51,9 +51,9 @@ def abdruck(basis: Path) -> dict:
 # -- Sitzungen finden -----------------------------------------------------------------------------------------------------------
 def test_laufende_zuerst_programme_weg_dateien_unberuehrt(basis):
     vorher = abdruck(basis)
-    s = v.sitzungen(basis, {A: {"sessionId": A, "status": "busy", "name": "uni-3f", "cwd": "/home/uni"}})
-    assert [(x.id, x.titel, x.laeuft) for x in s] == [(A, "Physik Serie drei", True), (B, "Morph bauen", False)]
-    assert s[0].name == "uni-3f" and s[0].zustand == "busy" and s[1].ordner == "/home/morph"
+    s = v.sessions(basis, {A: {"sessionId": A, "status": "busy", "name": "uni-3f", "cwd": "/home/uni"}})
+    assert [(x.id, x.title, x.is_running) for x in s] == [(A, "Physik Serie drei", True), (B, "Morph bauen", False)]
+    assert s[0].name == "uni-3f" and s[0].state == "busy" and s[1].folder == "/home/morph"
     assert abdruck(basis) == vorher
 
 
@@ -64,16 +64,16 @@ def test_kaputte_fremde_und_verlinkte_dateien(basis, tmp_path):
     geheim.write_text(json.dumps({"customTitle": "GEHEIM"}))
     if sys.platform != "win32":
         os.symlink(geheim, basis / "projects" / "-home-uni" / "50000000-0000-4000-8000-000000000005.jsonl")
-    s = v.sitzungen(basis)
-    assert [x.id for x in s] == [D, B, A] and s[0].titel == D[:8]  # Inhalt unlesbar: trotzdem da und abzweigbar
-    assert "GEHEIM" not in str(s) and v.sitzungen(tmp_path / "nichts") == []
+    s = v.sessions(basis)
+    assert [x.id for x in s] == [D, B, A] and s[0].title == D[:8]  # Inhalt unlesbar: trotzdem da und abzweigbar
+    assert "GEHEIM" not in str(s) and v.sessions(tmp_path / "nichts") == []
 
 
 def test_grosse_datei_nur_die_ecken(basis):
     dick = json.dumps({"type": "assistant", "message": {"content": "x" * 5000}})
     lege_an(basis, D, [zeile("Anfang", "/home/gross"), *[dick] * 400, {"customTitle": "Am \u202eEnde"}])
-    s = v.sitzungen(basis)[0]
-    assert (s.titel, s.ordner) == ("Am Ende", "/home/gross")  # auch ohne unsichtbare Zeichen
+    s = v.sessions(basis)[0]
+    assert (s.title, s.folder) == ("Am Ende", "/home/gross")  # auch ohne unsichtbare Zeichen
 
 
 def lauf(aus, fehler=None):
@@ -85,15 +85,15 @@ def lauf(aus, fehler=None):
 
 
 def test_laufende_vertraegt_alles():
-    assert v.laufende(["claude"], lauf=lauf(json.dumps([{"sessionId": A, "name": "n"}, {"cwd": "/"}, 3]))) == {A: {"sessionId": A, "name": "n"}}
+    assert v.running_sessions(["claude"], run=lauf(json.dumps([{"sessionId": A, "name": "n"}, {"cwd": "/"}, 3]))) == {A: {"sessionId": A, "name": "n"}}
     for l in (lauf("unknown option"), lauf('{"a":1}'), lauf("", OSError()), lauf("", subprocess.TimeoutExpired("c", 1)), lauf(None)):
-        assert v.laufende(["claude"], lauf=l) == {}
+        assert v.running_sessions(["claude"], run=l) == {}
 
 
 def test_konfigordner_je_konto(monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/anderswo")
-    assert v.konfigordner(abo.umgebung("privat")) == Path.home() / ".claude"
-    assert v.konfigordner(abo.umgebung(konfig.ZWEITKONTO)) == Path.home() / f".claude-{konfig.ZWEITKONTO}"
+    assert v.config_folder(subscription_brain.environment("privat")) == Path.home() / ".claude"
+    assert v.config_folder(subscription_brain.environment(configuration.SECOND_ACCOUNT)) == Path.home() / f".claude-{configuration.SECOND_ACCOUNT}"
 
 
 # -- Welcher Chat? ----------------------------------------------------------------------------------------------------------------
@@ -101,61 +101,61 @@ def test_konfigordner_je_konto(monkeypatch):
     ("Physik", [A]), ("Fysik", [A]), ("zweiten", [B]), ("2", [B]), ("der erste", [A]), ("second", [B]), ("the second one", [B]), ("fünften", []), ("letzten", [A]), ("laufenden", [A]),
     ("", [A]), ("Kochrezepte", []), ("Physik Serie 3", [A]), ("Morph", [B])])
 def test_waehle(basis, satz, ids):
-    liste = v.sitzungen(basis, {A: {"sessionId": A, "name": "uni-3f"}})
-    assert [s.id for s in v.waehle(satz, liste)] == ids
+    liste = v.sessions(basis, {A: {"sessionId": A, "name": "uni-3f"}})
+    assert [s.id for s in v.choose(satz, liste)] == ids
 
 
 def test_ohne_namen_der_offene_sonst_der_einzige_von_heute_sonst_fragen(basis):
-    liste = v.sitzungen(basis)
-    assert [s.id for s in v.waehle("", liste)] == [B, A]  # beide von heute: fragen
-    liste[1].zuletzt -= 3 * 86400
-    assert [s.id for s in v.waehle("", liste)] == [B]
+    liste = v.sessions(basis)
+    assert [s.id for s in v.choose("", liste)] == [B, A]  # beide von heute: fragen
+    liste[1].last -= 3 * 86400
+    assert [s.id for s in v.choose("", liste)] == [B]
     for s in liste:
-        s.laeuft = True
-    assert len(v.waehle("", liste)) == 2
+        s.is_running = True
+    assert len(v.choose("", liste)) == 2
 
 
 def test_mehrdeutig_fragt_nach(basis):
     lege_an(basis, D, [zeile("z"), {"customTitle": "Physik Formelblatt"}], 10)
-    liste = v.sitzungen(basis)
-    assert {s.id for s in v.waehle("Physik", liste)} == {A, D}
-    offen = v.sitzungen(basis, {A: {"sessionId": A, "name": "uni-3f"}})
-    assert [s.id for s in v.waehle("Physik", offen)] == [A]  # passen zwei gleich gut, gilt die offene
-    text = v.ansage(liste)
+    liste = v.sessions(basis)
+    assert {s.id for s in v.choose("Physik", liste)} == {A, D}
+    offen = v.sessions(basis, {A: {"sessionId": A, "name": "uni-3f"}})
+    assert [s.id for s in v.choose("Physik", offen)] == [A]  # passen zwei gleich gut, gilt die offene
+    text = v.announcement(liste)
     assert text.startswith("1: Physik Formelblatt, vor 0 Minuten.") and "vor 2 Stunden" in text
-    texte.setze("en")
-    assert "is open" in v.ansage(offen) and "minutes ago" in v.ansage(offen)
+    texts.set_language("en")
+    assert "is open" in v.announcement(offen) and "minutes ago" in v.announcement(offen)
 
 
 @pytest.mark.parametrize("satz, id_", [("den zweiten", B), ("2", B), ("Nummer zwei bitte", B), ("Physik", A), ("den Physik Chat", A), ("nimm den ersten", A), ("the second one", B), ("den letzten", A),
                                        ("Wie spät ist es", None), ("Öffne Spotify", None), ("Physik ist schwer", None), ("den siebten", None), ("7", None), ("Morph bauen und dann die Mail schicken", None)])
 def test_antwort_auf_welcher_chat_ist_nie_ein_gewoehnlicher_satz(basis, satz, id_):
-    s = v.antwort_auf_frage(satz, v.sitzungen(basis, {A: {"sessionId": A, "name": "uni-3f"}}))
+    s = v.answer_to_question(satz, v.sessions(basis, {A: {"sessionId": A, "name": "uni-3f"}}))
     assert (s.id if s else None) == id_
 
 
 # -- Abzweigen ----------------------------------------------------------------------------------------------------------------------
 def test_zweig_nur_mit_schutz():
-    grund = abo.befehl(["claude"], "claude-sonnet-5-5", Path("s.txt"), Path("m.json"), "low")
-    s = v.Sitzung(A, None, "t")
-    b = v.zweig(grund, s)
+    grund = subscription_brain.command_line(["claude"], "claude-sonnet-5-5", Path("s.txt"), Path("m.json"), "low")
+    s = v.Session(A, None, "t")
+    b = v.branch_command(grund, s)
     assert b[:len(grund)] == grund and b[len(grund):] == ["--resume", A, "--fork-session", "--system-prompt-snapshot", "off"]
     for ohne in ("-p", "--no-session-persistence", "--strict-mcp-config", "--system-prompt-file"):
         with pytest.raises(ValueError):
-            v.zweig([x for x in grund if x != ohne], s)
+            v.branch_command([x for x in grund if x != ohne], s)
     mit_werkzeug = [*grund]
     mit_werkzeug[mit_werkzeug.index("--tools") + 1] = "Bash"
     for falsch in ([*grund, "--continue"], mit_werkzeug):
         with pytest.raises(ValueError):
-            v.zweig(falsch, s)
+            v.branch_command(falsch, s)
     with pytest.raises(ValueError):
-        v.zweig(grund, v.Sitzung("--dangerously-skip-permissions", None, "t"))
+        v.branch_command(grund, v.Session("--dangerously-skip-permissions", None, "t"))
 
 
 @pytest.mark.parametrize("version, hilfe, soll", [("2.1.354 (Claude Code)", "", True), ("2.1.257", "", True), ("2.1.256 (Claude Code)", "--fork-session", False), ("2.0.999", "", False),
                                                   ("komisch", "  --system-prompt-snapshot <on|off>", True), ("", "", False)])
 def test_kennt_schalter_im_zweifel_nein(version, hilfe, soll):
-    assert v.kennt_schalter(["claude"], lauf=lauf(lambda b: version if "--version" in b else hilfe)) is soll
+    assert v.knows_snapshot_option(["claude"], run=lauf(lambda b: version if "--version" in b else hilfe)) is soll
 
 
 ERSATZ = r'''
@@ -184,46 +184,46 @@ def hirn(tmp_path):
 
     def los(modus="ok"):
         (tmp_path / "claude.py.modus").write_text(modus)
-        h = abo.AboHirn(bau(), K, Protokoll(tmp_path / "p.jsonl"), tmp_path, claude=[sys.executable, str(skript)])
+        h = subscription_brain.SubscriptionBrain(bau(), K, EventLog(tmp_path / "p.jsonl"), tmp_path, claude=[sys.executable, str(skript)])
         offen.append(h)
         h.laeufe = lambda: [json.loads(z) for z in (tmp_path / "claude.py.args").read_text().splitlines()]
         h.prompt = lambda: (tmp_path / "claude.py.prompt").read_text(encoding="utf-8")
         return h
     yield los
     for h in offen:
-        h.ende()
+        h.close()
 
 
 def test_verbunden_zweigt_jeder_auftrag_frisch_ab_und_nie_wird_vorgewaermt(hirn):
     h = hirn()
-    assert h.vorwaermen() and h.vorgewaermt
-    h.verbinde(v.Sitzung(A, None, "Physik Serie drei"))
-    assert not h.vorgewaermt and h.vorwaermen() is False
+    assert h.warm_up() and h.is_warm
+    h.connect(v.Session(A, None, "Physik Serie drei"))
+    assert not h.is_warm and h.warm_up() is False
     for _ in range(2):
-        e = h.auftrag("Was haben wir entschieden?")
-        assert (e.art, e.text) == ("fertig", "Wir nehmen Weg B.") and not h.vorgewaermt
+        e = h.run_task("Was haben wir entschieden?")
+        assert (e.kind, e.text) == ("fertig", "Wir nehmen Weg B.") and not h.is_warm
     abzweigungen = [a for a in h.laeufe() if "--resume" in a]
     assert len(abzweigungen) == 2
     for a in abzweigungen:
         assert a[a.index("--resume") + 1] == A and "--fork-session" in a and a[a.index("--system-prompt-snapshot") + 1] == "off"
         assert "--no-session-persistence" in a and "--strict-mcp-config" in a and a[a.index("--tools") + 1] == "" and "--input-format" not in a
     assert "Physik Serie drei" in h.prompt() and "gelten für Sie nicht" in h.prompt() and h.prompt().index("Verbunden mit") < h.prompt().index("Auftrag: ")
-    h.verbinde(None)
-    h.auftrag("Und jetzt?")
+    h.connect(None)
+    h.run_task("Und jetzt?")
     assert "--resume" not in h.laeufe()[-1] and "Verbunden mit" not in h.prompt()
 
 
 @pytest.mark.parametrize("modus, wort", [("alt", "zu alt"), ("weg", "gibt es nicht mehr"), ("lang", "zu lang")])
 def test_geht_das_abzweigen_nicht_sagt_er_warum_und_versucht_es_nie_ohne_schalter(hirn, modus, wort):
     h = hirn(modus)
-    h.verbinde(v.Sitzung(A, None, "t"))
-    e = h.auftrag("x")
-    assert e.art == "fehler" and wort in e.text
+    h.connect(v.Session(A, None, "t"))
+    e = h.run_task("x")
+    assert e.kind == "fehler" and wort in e.text
     assert len(h.laeufe()) == 1 and "--system-prompt-snapshot" in h.laeufe()[0]
 
 
 def test_die_andere_fehlermeldung_bleibt():
-    assert v.zweig_fehler("error: unknown option '--effort'") == "" and v.zweig_fehler("Invalid API key") == ""
+    assert v.branch_error("error: unknown option '--effort'") == "" and v.branch_error("Invalid API key") == ""
 
 
 # -- Weg 2 --------------------------------------------------------------------------------------------------------------------------
@@ -248,8 +248,8 @@ sys.stdin.read()
 def bote(tmp_path, art, **mehr):
     skript = tmp_path / "bote.py"
     skript.write_text(FALSCHER_BOTE, encoding="utf-8")
-    s = v.Sitzung(A, None, "Physik", laeuft=True, name="uni-3f")
-    return v.sag_dem_chat([sys.executable, str(skript), art], s, 'Wie weit bist du? "Grösse"', "m", tmp_path / "o", **mehr)
+    s = v.Session(A, None, "Physik", is_running=True, name="uni-3f")
+    return v.tell_chat([sys.executable, str(skript), art], s, 'Wie weit bist du? "Grösse"', "m", tmp_path / "o", **mehr)
 
 
 @pytest.mark.parametrize("art, gesendet, antwort, fehler", [
@@ -257,30 +257,30 @@ def bote(tmp_path, art, **mehr):
     ("falsch", False, None, "etwas anderes"), ("abgelehnt", False, None, "nicht angenommen"), ("stumm", False, None, "ging nicht hinaus")])
 def test_bote(tmp_path, art, gesendet, antwort, fehler):
     gemeldet = []
-    st = bote(tmp_path, art, warte_s=2.0, bei_gesendet=lambda: gemeldet.append(1))
-    assert (st.gesendet, st.antwort) == (gesendet, antwort) and fehler in st.fehler and bool(st.fehler) == bool(fehler)
+    st = bote(tmp_path, art, wait_s=2.0, on_sent=lambda: gemeldet.append(1))
+    assert (st.is_sent, st.reply) == (gesendet, antwort) and fehler in st.error and bool(st.error) == bool(fehler)
     assert len(gemeldet) == gesendet
 
 
 def test_haengt_das_verschicken_kommt_bald_die_naechste_nachricht_dran(tmp_path, monkeypatch):
-    monkeypatch.setattr(v, "SENDEN_S", 0.5)
+    monkeypatch.setattr(v, "SEND_S", 0.5)
     skript = tmp_path / "haengt.py"
     skript.write_text("import sys; sys.stdin.read()")
     start = time.monotonic()
-    st = v.sag_dem_chat([sys.executable, str(skript)], v.Sitzung(A, None, "t", laeuft=True, name="n"), "x", "m", tmp_path, warte_s=60)
-    assert time.monotonic() - start < 8 and not st.gesendet and "dauerte zu lange" in st.fehler
+    st = v.tell_chat([sys.executable, str(skript)], v.Session(A, None, "t", is_running=True, name="n"), "x", "m", tmp_path, wait_s=60)
+    assert time.monotonic() - start < 8 and not st.is_sent and "dauerte zu lange" in st.error
 
 
 def test_stopp_beendet_das_warten_sofort(tmp_path):
     stopp = threading.Event()
     threading.Timer(0.8, stopp.set).start()
     start = time.monotonic()
-    st = bote(tmp_path, "still", warte_s=60.0, stopp=stopp)
-    assert time.monotonic() - start < 5 and st.antwort is None
+    st = bote(tmp_path, "still", wait_s=60.0, stop=stopp)
+    assert time.monotonic() - start < 5 and st.reply is None
 
 
 def test_bote_nur_wenn_der_chat_laeuft_und_ohne_werkzeuge(tmp_path):
-    assert "läuft gerade nicht" in v.sag_dem_chat(["gibtesnicht"], v.Sitzung(A, None, "t"), "x", "m", tmp_path).fehler
-    assert "ausgestiegen" in v.sag_dem_chat(["gibtesnicht"], v.Sitzung(A, None, "t", laeuft=True, name="n"), "x", "m", tmp_path).fehler
-    b = v.bote_befehl(["claude"], "m", Path("leer.json"), "morph-1")
+    assert "läuft gerade nicht" in v.tell_chat(["gibtesnicht"], v.Session(A, None, "t"), "x", "m", tmp_path).error
+    assert "ausgestiegen" in v.tell_chat(["gibtesnicht"], v.Session(A, None, "t", is_running=True, name="n"), "x", "m", tmp_path).error
+    b = v.messenger_command(["claude"], "m", Path("leer.json"), "morph-1")
     assert b[b.index("--tools") + 1] == "SendMessage,ListAgents" and "dontAsk" in b and "--no-session-persistence" in b

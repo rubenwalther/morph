@@ -13,8 +13,8 @@ import numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import aufgabenwelt as aw  # noqa: E402
 import spielwelt as sw  # noqa: E402
-from dirigent import reflexe as R  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
+from dirigent import reflexes as R  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
 
 FIGUR, ZIEL, FELS, WAND = (40, 110, 240), (250, 200, 30), (220, 50, 50), (60, 170, 80)
 
@@ -34,7 +34,7 @@ class Spiel(aw.Aufgabe):
         super().__init__(**wie)
 
     def beginne(self, jetzt):
-        self.tick, self.seit, self.punkte, self.aus = math.floor(jetzt / self.takt), jetzt, 0, False
+        self.tick, self.since, self.punkte, self.aus = math.floor(jetzt / self.takt), jetzt, 0, False
         self.neu()
 
     def neu(self): raise NotImplementedError
@@ -42,12 +42,12 @@ class Spiel(aw.Aufgabe):
 
     def verloren(self):
         self.aus, self.beste = True, max(self.beste, self.punkte)
-        self.partien.append((self.punkte, round(self.uhr() - self.seit, 2)))
+        self.partien.append((self.punkte, round(self.clock() - self.since, 2)))
 
     def weiter(self):
         if not self.gezeigt:
             return
-        while (self.tick + 1) * self.takt <= self.uhr():
+        while (self.tick + 1) * self.takt <= self.clock():
             self.tick += 1
             if not self.aus:
                 self.schritt(self.takt)
@@ -57,15 +57,15 @@ class Spiel(aw.Aufgabe):
         ab = jetzt if jetzt < 0 else (math.floor(jetzt / self.takt) + 2) * self.takt
         self.gezeigt = [*self.gezeigt[-30:], (ab, self.merke())]
 
-    def taste(self, kombi):
+    def key(self, kombi):
         if self.aus and kombi == self.NEU:
-            self.beginne(self.uhr())
+            self.beginne(self.clock())
         elif not self.aus:
             self.getippt.append(kombi)
 
-    def lage_bei(self, x, y): return Lage(self.prozess_, self.titel_, "", "document")  # unter Windows fragt ein eigener Faden, das Steuern wartet nicht darauf
+    def target_at(self, x, y): return Target(self.prozess_, self.titel_, "", "document")  # unter Windows fragt ein eigener Faden, das Steuern wartet nicht darauf
 
-    def hat(self, *namen): return any(n in self.unten for n in namen)
+    def hat(self, *namen): return any(n in self.held_keys for n in namen)
 
     def merke(self): return self.aus, self.punkte, self.dinge()
     def dinge(self): raise NotImplementedError
@@ -175,9 +175,9 @@ class Scheiben(Spiel):
     """Vier Scheiben ziehen umher und prallen ab. Ein Klick darauf zählt, einer daneben auch."""
     N, V, R_ = 4, (240, 480), 14
 
-    def neu(self): self.da = [self._eine() for _ in range(self.N)]
+    def neu(self): self.da = [self._one_at_a_time() for _ in range(self.N)]
 
-    def _eine(self):
+    def _one_at_a_time(self):
         w, v = self.w.uniform(0, 6.283), self.w.uniform(*self.V)
         return [self.w.uniform(60, self.B - 60), self.w.uniform(60, self.H - 60), v * math.cos(w), v * math.sin(w)]
 
@@ -192,7 +192,7 @@ class Scheiben(Spiel):
         i = next((i for i, s in enumerate(self.da) if math.hypot(x - s[0], y - s[1]) <= self.R_), None)
         if i is None:
             return self.daneben(jetzt)
-        self.richtig, self.punkte, self.da[i] = self.richtig + 1, self.punkte + 1, self._eine()
+        self.richtig, self.punkte, self.da[i] = self.richtig + 1, self.punkte + 1, self._one_at_a_time()
 
     def dinge(self): return tuple(("rund", s[0], s[1], 2 * self.R_, 2 * self.R_, ZIEL) for s in self.da)
 
@@ -263,27 +263,27 @@ JETZT = {
 
 def lauf(name: str, programm: str, sekunden=30.0, spiele=None, vorher=None, lernt=True, **wie):
     """Ein Lauf wie bei sofort, ohne die Sammlung. vorher(Lauf): was noch einzustellen ist."""
-    from dirigent.reflexsprache import Programm
+    from dirigent.reflex_language import Program
     welt = (spiele or SPIELE)[name](**wie)
-    r = R.Reflexe(None, lambda: welt)
-    felder = r.felder_von(welt.felder(), welt.fenster(7), sw.abbild(welt))
-    einer = R.Lauf(welt, welt.fenster(7), felder, Programm(programm, R.KANN, felder), welt.regeln, lambda: False, sekunden, lernt=lernt)
+    r = R.Reflexes(None, lambda: welt)
+    felder = r.fields_from(welt.felder(), welt.window(7), sw.abbild(welt))
+    einer = R.Run(welt, welt.window(7), felder, Program(programm, R.ABILITIES, felder), welt.rules, lambda: False, sekunden, learns=lernt)
 
     def frischt_auf(jetzt):
-        for f in einer._flaechen.values():
-            if jetzt - f["seit"] > R.FLAECHE_S / 4:
+        for f in einer._surfaces.values():
+            if jetzt - f["seit"] > R.SURFACE_S / 4:
                 f["seit"] = jetzt
     welt.beim = frischt_auf
     if vorher is not None:
         vorher(einer)
-    bogen = einer.laufe()
+    bogen = einer.execute()
     return bogen, welt.stand() | {"richtig": welt.richtig, "falsch": welt.falsch}, welt
 
 
 def zeile(name, bogen, st) -> str:
-    n = max(bogen.haende, 1)
+    n = max(bogen.hands, 1)
     return (f"{name:10} Summe {st['summe']:4} beste {st['beste']:3} in {st['partien']:2} Partien {str(st['je'][:12]):44}" + (f" daneben {st['falsch']}" if st["falsch"] else "")
-            + f" {bogen.sekunden:.0f} s {bogen.ende} {bogen.text[:90]}; {bogen.haende} Griffe, {bogen.bilder / max(bogen.sekunden, 0.1):.0f} Bilder/s; ms je Griff: " + ", ".join(f"{k} {1000 * v / n:.0f}" for k, v in bogen.zeiten.items() if v / n > 0.0005))
+            + f" {bogen.seconds:.0f} s {bogen.ending} {bogen.text[:90]}; {bogen.hands} Griffe, {bogen.images / max(bogen.seconds, 0.1):.0f} Bilder/s; ms je Griff: " + ", ".join(f"{k} {1000 * v / n:.0f}" for k, v in bogen.times.items() if v / n > 0.0005))
 
 
 def haupt(sekunden: float, namen, arten, saaten=(1, 2, 3), fotos=(0.028,), hz=60):

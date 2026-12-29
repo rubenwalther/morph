@@ -1,5 +1,5 @@
 """PySide6 fehlt unter Linux. Hier steht so viel davon, wie die App braucht: Fenster, Menü, Zeitgeber und Signale im Speicher, und statt Qt WebEngine ein echter Browser (Playwright),
-in dem die echte Seite läuft. So lässt sich app.haupt() ganz durchspielen. Was es hier nicht gibt, fällt auf: Kein Name wird stillschweigend geschluckt."""
+in dem die echte Seite läuft. So lässt sich app.main() ganz durchspielen. Was es hier nicht gibt, fällt auf: Kein Name wird stillschweigend geschluckt."""
 from __future__ import annotations
 
 import heapq
@@ -13,7 +13,7 @@ from types import SimpleNamespace as N
 
 class Schleife:
     """Die Ereignisschleife. laufe(bis): bis bis() wahr ist oder die Zeit um ist."""
-    def __init__(self): self.post, self.uhren, self.nr, self.faden, self.zu, self.browser, self.fenster, self.meldungen, self.tray, self.dialog = [], [], itertools.count(), threading.get_ident(), False, None, None, [], None, {}
+    def __init__(self): self.post, self.uhren, self.nr, self.thread, self.zu, self.browser, self.fenster, self.meldungen, self.tray, self.dialog = [], [], itertools.count(), threading.get_ident(), False, None, None, [], None, {}
     def lege(self, f): self.post.append(f)
     def in_ms(self, ms, f):
         u = [time.monotonic() + ms / 1000, next(self.nr), f, True]
@@ -41,14 +41,14 @@ class Schleife:
 def lade(monkeypatch, browser=None) -> Schleife:
     """Legt die Attrappe unter den Namen PySide6 und gibt die Schleife. browser: von Playwright; None: Die Seite lädt nie."""
     s = Schleife()
-    s.browser, s.maus = browser, (5, 5)
+    s.browser, s.mouse = browser, (5, 5)
 
     class Gebunden:
         def __init__(self): self.wer = []
         def connect(self, f): self.wer.append(f)
         def emit(self, *a):
             for f in list(self.wer):
-                (lambda f=f: f(*a))() if threading.get_ident() == s.faden else s.lege(lambda f=f: f(*a))
+                (lambda f=f: f(*a))() if threading.get_ident() == s.thread else s.lege(lambda f=f: f(*a))
 
     class Signal:
         def __init__(self, *a): self.name = ""
@@ -88,8 +88,8 @@ def lade(monkeypatch, browser=None) -> Schleife:
         def setColor(self, rolle, farbe): self.farben[rolle] = farbe
 
     class QWidget(QObject):
-        def __init__(self, eltern=None): self.masse_, self.ort, self.offen, self.titel, self.stand_ = (0, 0), (100, 100), False, "", 0  # stand_: 1 minimiert, 2 gross
-        def setWindowTitle(self, t): self.titel = t
+        def __init__(self, eltern=None): self.masse_, self.place, self.open, self.title, self.stand_ = (0, 0), (100, 100), False, "", 0  # stand_: 1 minimiert, 2 gross
+        def setWindowTitle(self, t): self.title = t
         def setWindowIcon(self, i): pass
         def setObjectName(self, n): self.name = n
         def setStyleSheet(self, t): assert t.startswith(f"#{self.name}{{")  # sonst erben es die Dialoge
@@ -101,19 +101,19 @@ def lade(monkeypatch, browser=None) -> Schleife:
         def setMinimumSize(self, b, h): self.mindestens = (b, h)
         def resize(self, b, h):
             b, h = self.masse_ = tuple(map(max, (b, h), getattr(self, "mindestens", (0, 0))))
-            if (kind := getattr(self, "bild", None)) is not None and kind.pg is not None:
+            if (kind := getattr(self, "web_view", None)) is not None and kind.pg is not None:
                 kind.pg.set_viewport_size({"width": b, "height": h})
         def width(self): return self.masse_[0]
         def height(self): return self.masse_[1]
-        def x(self): return self.ort[0]
-        def y(self): return self.ort[1]
-        def move(self, x, y): self.ort = (x, y)
-        def geometry(self): return N(x=lambda: self.ort[0] + 8, y=lambda: self.ort[1] + 31, width=self.width, height=self.height)  # innen, ohne Rand und Titelleiste
+        def x(self): return self.place[0]
+        def y(self): return self.place[1]
+        def move(self, x, y): self.place = (x, y)
+        def geometry(self): return N(x=lambda: self.place[0] + 8, y=lambda: self.place[1] + 31, width=self.width, height=self.height)  # innen, ohne Rand und Titelleiste
         def setGeometry(self, x, y, b, h):
-            self.ort = (x - 8, y - 31)
+            self.place = (x - 8, y - 31)
             self.resize(b, h)
-        def screen(self): return next((f for f in alle() if f.da(self.ort)), alle()[0])
-        def isVisible(self): return self.offen
+        def screen(self): return next((f for f in alle() if f.da(self.place)), alle()[0])
+        def isVisible(self): return self.open
         def isMaximized(self): return bool(self.stand_ & 2)
         def isMinimized(self): return bool(self.stand_ & 1)
         def windowState(self): return self.stand_
@@ -121,24 +121,24 @@ def lade(monkeypatch, browser=None) -> Schleife:
             war, self.stand_ = self.stand_, z
             if war != z:
                 self.changeEvent(N(type=lambda: QEvent.Type.WindowStateChange))
-        def show(self): self.offen = True
+        def show(self): self.open = True
         def showNormal(self):  # hebt beides auf, minimiert und gross
-            self.offen = True
+            self.open = True
             self.setWindowState(0)
-        def hide(self): self.offen = False
+        def hide(self): self.open = False
         def showMinimized(self):
-            self.offen = True
+            self.open = True
             self.setWindowState(self.stand_ | 1)
         def raise_(self): pass
         def activateWindow(self): self.vorn = True
-        def isActiveWindow(self): return self.offen and getattr(self, "vorn", False)
+        def isActiveWindow(self): return self.open and getattr(self, "vorn", False)
         def winId(self): return 7
         def close(self):
             """Wie Qt: angenommen, ausser closeEvent lehnt ab. True: Es ist zu."""
             ab = []
             self.closeEvent(N(ignore=lambda: ab.append(1), accept=ab.clear))
             if not ab:
-                self.offen = False
+                self.open = False
             return not ab
 
     class QWebEngineUrlRequestInterceptor(QObject):
@@ -153,9 +153,9 @@ def lade(monkeypatch, browser=None) -> Schleife:
     class QWebEnginePage(QObject):
         LifecycleState = N(Active=0, Frozen=1, Discarded=2)
         renderProcessTerminated = Signal()
-        def __init__(self, profil, eltern): self.profil, self.view, self.stand, self.regeln = profil, eltern, 0, {}
-        def setBackgroundColor(self, f): self.grund = f
-        def settings(self): return N(setAttribute=self.regeln.__setitem__)
+        def __init__(self, profil, eltern): self.profil, self.view, self.stand, self.rules = profil, eltern, 0, {}
+        def setBackgroundColor(self, f): self.reason = f
+        def settings(self): return N(setAttribute=self.rules.__setitem__)
         def setLifecycleState(self, w): self.stand = w
         def runJavaScript(self, js, welt=0, danach=None):
             wert = self.view.pg.evaluate(js if danach else js + ";0")
@@ -185,13 +185,13 @@ def lade(monkeypatch, browser=None) -> Schleife:
 
     class QAction(QObject):
         triggered = Signal()
-        def __init__(self, text, eltern=None): self.text, self.sichtbar, self.an, self.haken = text, True, True, False
+        def __init__(self, text, eltern=None): self.text, self.visible, self.an, self.haken = text, True, True, False
         def setText(self, t): self.text = t
         def setEnabled(self, an): self.an = an
         def setCheckable(self, an): pass
         def setChecked(self, an): self.haken = an
         def isChecked(self): return self.haken
-        def setVisible(self, an): self.sichtbar = an
+        def setVisible(self, an): self.visible = an
 
     class QMenu(QObject):
         aboutToShow = Signal()
@@ -206,8 +206,8 @@ def lade(monkeypatch, browser=None) -> Schleife:
         def setTitle(self, t): self.tat.text = t
         def winId(self): return 8
         def popup(self, ort): self.auf += 1
-        def sichtbar(self): return [a.text for a in self.eintraege if a.sichtbar]
-        def klick(self, text): next(a for a in self.eintraege if a.text == text and a.sichtbar).triggered.emit(False)
+        def visible(self): return [a.text for a in self.eintraege if a.visible]
+        def click(self, text): next(a for a in self.eintraege if a.text == text and a.visible).triggered.emit(False)
 
     class QSystemTrayIcon(QObject):
         activated, messageClicked = Signal(), Signal()
@@ -245,9 +245,9 @@ def lade(monkeypatch, browser=None) -> Schleife:
     class QMessageBox(QObject):
         Icon = N(Information=1)
         information = staticmethod(lambda eltern, titel, text: s.dialog.setdefault("hinweise", []).append(text))
-        def __init__(self, art, titel, text): self.titel = titel
+        def __init__(self, art, titel, text): self.title = titel
         def setDetailedText(self, t): s.dialog["details"] = t
-        def exec(self): s.dialog["offen"] = self.titel
+        def exec(self): s.dialog["offen"] = self.title
 
     class QInputDialog(QObject):
         getText = staticmethod(lambda *a: (s.dialog.get("text", ""), bool(s.dialog.get("text"))))
@@ -270,7 +270,7 @@ def lade(monkeypatch, browser=None) -> Schleife:
     schirme = N(screens=alle, primaryScreen=lambda: alle()[0], screenAt=lambda p: next((f for f in alle() if f.da(p)), None))
     lage = type("QVBoxLayout", (QObject,), {"setContentsMargins": lambda self, *a: None, "addWidget": lambda self, w: None})
     for name, inhalt in {"PySide6": {}, "PySide6.QtCore": {"QCoreApplication": N(instance=lambda: None), "QEvent": QEvent, "QObject": QObject, "Qt": qt, "QTimer": QTimer, "Signal": Signal, "QUrl": QUrl},
-                         "PySide6.QtGui": {"QAction": QAction, "QCursor": N(pos=lambda: s.maus), "QColor": str, "QGuiApplication": schirme, "QPalette": QPalette}, "PySide6.QtNetwork": {"QLocalServer": QLocalServer, "QLocalSocket": QLocalSocket},
+                         "PySide6.QtGui": {"QAction": QAction, "QCursor": N(pos=lambda: s.mouse), "QColor": str, "QGuiApplication": schirme, "QPalette": QPalette}, "PySide6.QtNetwork": {"QLocalServer": QLocalServer, "QLocalSocket": QLocalSocket},
                          "PySide6.QtWidgets": {"QApplication": QApplication, "QInputDialog": QInputDialog, "QLineEdit": N(EchoMode=N(Password=2)), "QMenu": QMenu, "QMessageBox": QMessageBox, "QSystemTrayIcon": QSystemTrayIcon,
                                                "QVBoxLayout": lage, "QWidget": QWidget},
                          "PySide6.QtWebEngineCore": {"QWebEnginePage": QWebEnginePage, "QWebEngineProfile": QWebEngineProfile, "QWebEngineSettings": QWebEngineSettings, "QWebEngineUrlRequestInterceptor": QWebEngineUrlRequestInterceptor},

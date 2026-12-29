@@ -1,26 +1,114 @@
-// Verbindet den Bereich "Add-ons" (addons.js, addons.css: aus dem Entwurf, unverändert) mit dem Fenster und dem Kern. Welche es gibt, sagt der Kern (addons.fuer_seite): Ein neuer Ordner in
-// dirigent/addons/ erscheint von selbst. Die Seite lädt nie Code eines Add-ons, nur sein Bild. "Ansehen" spielt es dort, wo es hingehört: auf dem Bildschirm; das Fenster macht solange Platz (app.py).
+// Connects the add-ons area (addons.js, addons.css) to the window and the core. The core reports
+// the available add-ons (addons.for_page), so a new folder in dirigent/addons/ shows up by
+// itself. The page never loads add-on code, only its picture. "Preview" runs it where it belongs,
+// on the screen, while the window moves out of the way (app.py).
 (() => {
-const A = window.APP, D = window.ADDONS, { h, T, S, sende, knopf, wert, setze } = A; S.addons = null; S.laeuft = '';
-const zwei = o => (o && (o[A.sprache()] || o.de)) || '', schick = (id, tat, regler = '', w = 0) => sende({ art: 'tu', was: 'addon', id, tat, regler, wert: w });
-D.melde = d => d.art === 'schalter' ? schick(d.id, d.an ? 'an' : 'aus') : d.art === 'regler' ? schick(d.id, 'regler', d.regler, d.wert) : schick(d.id, d.art === 'stopp' ? 'stopp' : 'ansehen');
-const alles = () => S.addons || [], fest = () => alles().map(a => ({ ...a, satz: a.geht ? a.satz : { de: T('add.ohne'), en: T('add.ohne') } }));
-const an = l => Object.fromEntries(l.map(a => [a.id, !!a.an])), fehler = l => Object.fromEntries(l.map(a => [a.id, !!a.kaputt])), werte = l => Object.fromEntries(l.map(a => [a.id, Object.fromEntries(a.regler.map(r => [r.id, r.wert]))]));
-const anders = (neu, alt) => Object.fromEntries(Object.entries(neu).filter(([k, w]) => JSON.stringify(w) !== JSON.stringify(alt?.[k])));  // nur was sich geändert hat: Jede Angabe gilt dort als Antwort auf einen Klick
-A.BAUSTEINE.addons = () => {
-  const e = h('div', { class: 'addons' }); let wie = '', alt = null;
-  const neu = () => {
-    const aus = wert('addons.an') === false, l = alles(), form = JSON.stringify([aus, A.sprache(), wert('anrede'), S.addons && fest().map(({ an, kaputt, regler, ...a }) => [a, regler.map(({ wert: _, ...r }) => r)])]);
-    if (aus) { if (form !== wie) e.replaceChildren(h('h1', { tabindex: '-1' }, T('r.addons')), h('p', { class: 'matt' }, T('r.addons.s')), h('div', { class: 'karte' }, h('div', { class: 'reihe' }, h('div', { class: 'was' }, h('b', {}, T('add.ganzaus')), h('small', {}, T('add.ganzaus.s'))), knopf(T('add.ein'), () => setze('addons.an', true))))); wie = form; alt = null; return; }
-    const jetzt = { an: an(l), werte: werte(l), fehler: fehler(l), laeuft: S.laeuft };
-    if (!alt) D.zeige(e, { liste: fest(), sprache: A.sprache(), ...jetzt });
-    else {
-      const w = Object.fromEntries(Object.entries(jetzt.werte).map(([id, x]) => [id, anders(x, alt.werte[id])]).filter(([, x]) => Object.keys(x).length));
-      D.stand({ ...(form !== wie ? { liste: fest(), sprache: A.sprache() } : {}), an: anders(jetzt.an, alt.an), werte: w, fehler: anders(jetzt.fehler, alt.fehler), ...(jetzt.laeuft !== alt.laeuft ? { laeuft: jetzt.laeuft } : {}) });
-    }
-    wie = form; alt = jetzt;
+  const app = window.APP,
+    addons = window.ADDONS,
+    { make, tr, state, send, makeButton, valueOf, change } = app;
+  state.addons = null;
+  state.runningAddon = '';
+  const inLanguage = wording => (wording && (wording[app.language()] || wording.de)) || '',
+    request = (id, action, slider = '', value = 0) =>
+      send({ art: 'tu', was: 'addon', id, tat: action, regler: slider, wert: value });
+  addons.report = message =>
+    message.art === 'schalter'
+      ? request(message.id, message.an ? 'an' : 'aus')
+      : message.art === 'regler'
+        ? request(message.id, 'regler', message.regler, message.wert)
+        : request(message.id, message.art === 'stopp' ? 'stopp' : 'ansehen');
+  const allAddons = () => state.addons || [],
+    shownAddons = () =>
+      allAddons().map(addon => ({
+        ...addon,
+        satz: addon.geht ? addon.satz : { de: tr('add.ohne'), en: tr('add.ohne') },
+      }));
+  const onById = list => Object.fromEntries(list.map(addon => [addon.id, !!addon.an])),
+    failedById = list => Object.fromEntries(list.map(addon => [addon.id, !!addon.kaputt])),
+    valuesById = list =>
+      Object.fromEntries(
+        list.map(addon => [
+          addon.id,
+          Object.fromEntries(addon.regler.map(slider => [slider.id, slider.wert])),
+        ]),
+      );
+  const changedEntries = (next, previous) =>
+    Object.fromEntries(
+      Object.entries(next).filter(
+        ([key, value]) => JSON.stringify(value) !== JSON.stringify(previous?.[key]),
+      ),
+    ); // only send changes: every entry counts as the answer to a click
+  app.controls.addons = () => {
+    const element = make('div', { class: 'addons' });
+    let builtFor = '',
+      shown = null;
+    const refresh = () => {
+      const isOff = valueOf('addons.an') === false,
+        list = allAddons(),
+        snapshot = JSON.stringify([
+          isOff,
+          app.language(),
+          valueOf('anrede'),
+          state.addons &&
+            shownAddons().map(({ an: on, kaputt: failed, regler: sliders, ...rest }) => [
+              rest,
+              sliders.map(({ wert: _, ...rest }) => rest),
+            ]),
+        ]);
+      if (isOff) {
+        if (snapshot !== builtFor)
+          element.replaceChildren(
+            make('h1', { tabindex: '-1' }, tr('r.addons')),
+            make('p', { class: 'matt' }, tr('r.addons.s')),
+            make(
+              'div',
+              { class: 'karte' },
+              make(
+                'div',
+                { class: 'reihe' },
+                make(
+                  'div',
+                  { class: 'was' },
+                  make('b', {}, tr('add.ganzaus')),
+                  make('small', {}, tr('add.ganzaus.s')),
+                ),
+                makeButton(tr('add.ein'), () => change('addons.an', true)),
+              ),
+            ),
+          );
+        builtFor = snapshot;
+        shown = null;
+        return;
+      }
+      const current = {
+        an: onById(list),
+        werte: valuesById(list),
+        fehler: failedById(list),
+        laeuft: state.runningAddon,
+      };
+      if (!shown)
+        addons.show(element, { liste: shownAddons(), sprache: app.language(), ...current });
+      else {
+        const changedValues = Object.fromEntries(
+          Object.entries(current.werte)
+            .map(([id, values]) => [id, changedEntries(values, shown.werte[id])])
+            .filter(([, values]) => Object.keys(values).length),
+        );
+        addons.update({
+          ...(snapshot !== builtFor ? { liste: shownAddons(), sprache: app.language() } : {}),
+          an: changedEntries(current.an, shown.an),
+          werte: changedValues,
+          fehler: changedEntries(current.fehler, shown.fehler),
+          ...(current.laeuft !== shown.laeuft ? { laeuft: current.laeuft } : {}),
+        });
+      }
+      builtFor = snapshot;
+      shown = current;
+    };
+    return { element, refresh };
   };
-  return { e, neu };
-};
-A.addonsSuche = () => alles().map(a => [zwei(a.name), zwei(a.satz)].join(' ')).join(' ');
+  app.addonSearchText = () =>
+    allAddons()
+      .map(a => [inLanguage(a.name), inLanguage(a.satz)].join(' '))
+      .join(' ');
 })();

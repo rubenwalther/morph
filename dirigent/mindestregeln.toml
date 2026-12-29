@@ -1,4 +1,4 @@
-# Die mitgelieferten Sperrlisten. Sie gelten immer, auch wenn die eigene regeln.toml älter ist oder etwas davon fehlt (konfig.mindestregeln).
+# Die mitgelieferten Sperrlisten. Sie gelten immer, auch wenn die eigene regeln.toml älter ist oder etwas davon fehlt (configuration.minimum_rules).
 # Dieselben Listen stehen in der mitgelieferten regeln.toml: immer beide zusammen ändern.
 
 gesperrte_prozesse = [

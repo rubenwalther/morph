@@ -7,16 +7,16 @@ import tracemalloc
 
 import pytest
 
-from dirigent import reflexsprache as rs
-from dirigent.reflexsprache import Fehler, Programm
+from dirigent import reflex_language as rs
+from dirigent.reflex_language import ProgramError, Program
 
 EIGENE = {"gib": ("wert",), "warte": ("sekunden?",), "raster": ("feld",), "klick": ("x", "y?")}
 
 
 def rechne(quelle, halt=lambda: None, **welt):
     """Lässt es laufen und gibt, was es mit gib(...) abgab."""
-    aus, p = [], Programm(quelle, EIGENE)
-    p.laufe({"gib": aus.append, "warte": lambda s=0: p.neues_bild(), "raster": lambda feld: [[0] * 10 for _ in range(20)], "klick": lambda *a: None} | welt, halt)
+    aus, p = [], Program(quelle, EIGENE)
+    p.execute({"gib": aus.append, "warte": lambda s=0: p.new_image(), "raster": lambda feld: [[0] * 10 for _ in range(20)], "klick": lambda *a: None} | welt, halt)
     return aus
 
 
@@ -143,7 +143,7 @@ def test_kein_ausbruch(name):
     if name in ("viele_buecher", "liste_waechst", "ueber_bilder"):
         tracemalloc.start()
     t = time.perf_counter()
-    with pytest.raises(Fehler) as f:
+    with pytest.raises(ProgramError) as f:
         rechne(AUSBRUECHE[name])
     dauer = time.perf_counter() - t
     if tracemalloc.is_tracing():
@@ -151,7 +151,7 @@ def test_kein_ausbruch(name):
         tracemalloc.stop()
         assert spitze < 200_000_000
     else:
-        assert dauer < rs.ZEIT_S + 1.0
+        assert dauer < rs.TIME_S + 1.0
     assert 5 < len(str(f.value)) < 900 and "object at" not in str(f.value)
 
 
@@ -171,33 +171,33 @@ def test_haelt_mitten_im_rechnen_an():
 
 
 def test_alle_fehler_auf_einmal_mit_zeile():
-    with pytest.raises(Fehler) as f:
-        Programm("import os\nx = 1\nprint(x)\ny = x.real\n", EIGENE)
-    assert [e.zeile for e in f.value.alle] == [1, 3, 4] and "notiz" in str(f.value)
-    with pytest.raises(Fehler) as f:
+    with pytest.raises(ProgramError) as f:
+        Program("import os\nx = 1\nprint(x)\ny = x.real\n", EIGENE)
+    assert [e.line for e in f.value.errors] == [1, 3, 4] and "notiz" in str(f.value)
+    with pytest.raises(ProgramError) as f:
         rechne("x = [1]\nfor i in range(3):\n    gib(x[i])")
-    assert f.value.zeile == 3 and "Stelle" in str(f.value)
+    assert f.value.line == 3 and "Stelle" in str(f.value)
 
 
 def test_eine_hand_bekommt_nie_mehr_als_ihre_angaben():
-    with pytest.raises(Fehler):
-        Programm("klick(1, 2, 3)", EIGENE)
-    with pytest.raises(Fehler):
-        Programm("klick(z=1)", EIGENE)
+    with pytest.raises(ProgramError):
+        Program("klick(1, 2, 3)", EIGENE)
+    with pytest.raises(ProgramError):
+        Program("klick(z=1)", EIGENE)
     gesehen = []
     rechne("klick(y=2, x=1)\nklick(5)", klick=lambda *a: gesehen.append(a))
     assert gesehen == [(1, 2), (5,)]
-    assert Programm("raster('feld')\nif 1:\n    raster('naechster')", EIGENE).texte == {"raster": ["feld", "naechster"]}
+    assert Program("raster('feld')\nif 1:\n    raster('naechster')", EIGENE).texts == {"raster": ["feld", "naechster"]}
 
 
 def test_felder_gelten_auch_ohne_anfuehrungszeichen():
     """So schrieb es das echte Opus 5.6: da(datei). Eine eigene Variable dieses Namens geht vor."""
     aus = []
-    Programm('gib(datei)\ndef f(datei):\n    return datei\ngib(f(3))', EIGENE, ["datei"]).laufe({"gib": aus.append})
-    Programm('datei = 5\ngib(datei)', EIGENE, ["datei"]).laufe({"gib": aus.append})
+    Program('gib(datei)\ndef f(datei):\n    return datei\ngib(f(3))', EIGENE, ["datei"]).execute({"gib": aus.append})
+    Program('datei = 5\ngib(datei)', EIGENE, ["datei"]).execute({"gib": aus.append})
     assert aus == ["datei", 3, 5]
-    with pytest.raises(Fehler):
-        Programm("gib(anders)", EIGENE, ["datei"])
+    with pytest.raises(ProgramError):
+        Program("gib(anders)", EIGENE, ["datei"])
 
 
 SPIELT = """
@@ -246,7 +246,7 @@ def test_schnell_genug_fuer_ein_blockspiel():
     class Genug(Exception):
         pass
     w, seit, zeiten = random.Random(5), [0.0], []
-    p = Programm(SPIELT, EIGENE | {"stein": ()})
+    p = Program(SPIELT, EIGENE | {"stein": ()})
 
     def stein():
         seit[0] = time.perf_counter()
@@ -256,9 +256,9 @@ def test_schnell_genug_fuer_ein_blockspiel():
         zeiten.append(time.perf_counter() - seit[0])
         if len(zeiten) >= 40:
             raise Genug
-        p.neues_bild()
+        p.new_image()
     with pytest.raises(Genug):
-        p.laufe({"raster": lambda feld: [[0] * 10 for _ in range(20)], "stein": stein, "warte": warte})
+        p.execute({"raster": lambda feld: [[0] * 10 for _ in range(20)], "stein": stein, "warte": warte})
     assert sorted(zeiten)[20] < 0.06
 
 
@@ -282,8 +282,8 @@ def test_blockspiel_gegen_python_selbst():
         with pytest.raises(Genug):
             lauf({"raster": lambda feld: [[0] * 10 for _ in range(20)], "stein": stein, "warte": warte})
         return sorted(zeiten)[12]
-    p, code = Programm(SPIELT, EIGENE | {"stein": ()}), compile(SPIELT, "spiel", "exec")
-    zeiten = [(spiele(p.laufe, p.neues_bild), spiele(lambda welt: exec(code, dict(welt)))) for _ in range(4)]  # Python selbst nur hier, im Test, mit dem Text oben
+    p, code = Program(SPIELT, EIGENE | {"stein": ()}), compile(SPIELT, "spiel", "exec")
+    zeiten = [(spiele(p.execute, p.new_image), spiele(lambda welt: exec(code, dict(welt)))) for _ in range(4)]  # Python selbst nur hier, im Test, mit dem Text oben
     assert min(a for a, _ in zeiten) / min(b for _, b in zeiten) < 40  # gemessen 14, auf einem ausgelasteten Rechner auch einmal 23
 
 
@@ -294,10 +294,10 @@ class Halt(Exception):
 
 def luecke(quelle, bis=0.4):
     """Lässt es laufen und verlangt nach bis Sekunden den Halt. Gibt (die längste Zeit zwischen zwei Blicken auf halt, die längste Zeit, in der ein zweiter Faden nicht drankam, die meisten Klicks zwischen zwei Blicken)."""
-    p, blick, klicks, fertig = Programm(quelle, EIGENE), [time.perf_counter(), 0.0], [0, 0], threading.Event()
+    p, blick, klicks, fertig = Program(quelle, EIGENE), [time.perf_counter(), 0.0], [0, 0], threading.Event()
     faden = [0.0]
 
-    def wache():  # wie der Faden in reflexe.py, der auf Stopp achtet: Rechnet Python an einem Stück, steht auch er
+    def wache():  # wie der Faden in reflexes.py, der auf Stopp achtet: Rechnet Python an einem Stück, steht auch er
         seit = time.perf_counter()
         while not fertig.wait(0.003):
             jetzt = time.perf_counter()
@@ -317,8 +317,8 @@ def luecke(quelle, bis=0.4):
     w.start()
     los = blick[0] = time.perf_counter()
     try:
-        p.laufe({"gib": lambda w: None, "warte": lambda s=0: p.neues_bild(), "raster": lambda feld: [[0] * 10 for _ in range(20)], "klick": klick}, halt)
-    except (Fehler, Halt):
+        p.execute({"gib": lambda w: None, "warte": lambda s=0: p.new_image(), "raster": lambda feld: [[0] * 10 for _ in range(20)], "klick": klick}, halt)
+    except (ProgramError, Halt):
         pass
     ende = time.perf_counter()
     fertig.set()
@@ -386,42 +386,42 @@ HORTET = {
 @pytest.mark.parametrize("name", HORTET)
 def test_haelt_nie_viel_speicher(name):
     """Wo auch immer es die Werte versteckt: in einer Funktion, mitten in einem Ausdruck, in dem, worüber eine Schleife läuft."""
-    vorher, spitze = rs.speicher_jetzt(), [0]
+    vorher, spitze = rs.memory_now(), [0]
     if vorher is None:
         pytest.skip("der Speicher lässt sich hier nicht lesen")
 
     def halt():
-        spitze[0] = max(spitze[0], rs.speicher_jetzt())
-        assert spitze[0] - vorher < rs.HAELT * 2
-    with pytest.raises(Fehler):
+        spitze[0] = max(spitze[0], rs.memory_now())
+        assert spitze[0] - vorher < rs.HOLDS * 2
+    with pytest.raises(ProgramError):
         rechne(HORTET[name], halt)
-    assert spitze[0] - vorher < rs.HAELT * 1.5
+    assert spitze[0] - vorher < rs.HOLDS * 1.5
 
 
 def test_ohne_messung_gilt_die_alte_rechnung(monkeypatch):
     """Sagt Windows nicht, wie viel Speicher es ist, zählen die Einträge: auch die in einer Funktion."""
-    monkeypatch.setattr(rs, "_leser", lambda: None)
-    assert rs.speicher_jetzt() is None
-    with pytest.raises(Fehler, match="hebt immer mehr auf"):
+    monkeypatch.setattr(rs, "_reader", lambda: None)
+    assert rs.memory_now() is None
+    with pytest.raises(ProgramError, match="hebt immer mehr auf"):
         rechne(HORTET["in_funktion"])
-    with pytest.raises(Fehler, match="zu viel Speicher in einem Bild"):
+    with pytest.raises(ProgramError, match="zu viel Speicher in einem Bild"):
         rechne(HORTET["in_einem_bild"])
 
     def kaputt():
         raise OSError("nein")
-    monkeypatch.setattr(rs, "_leser", kaputt)
-    assert rs.speicher_jetzt() is None and rechne("gib(1)") == [1]
+    monkeypatch.setattr(rs, "_reader", kaputt)
+    assert rs.memory_now() is None and rechne("gib(1)") == [1]
 
 
 def test_was_morph_selbst_laedt_zaehlt_nicht(monkeypatch):
     stand = [100_000_000]
-    monkeypatch.setattr(rs, "_leser", lambda: stand[0])
-    monkeypatch.setattr(rs, "MISST_S", 0.0)
+    monkeypatch.setattr(rs, "_reader", lambda: stand[0])
+    monkeypatch.setattr(rs, "MEASURES_S", 0.0)
 
     def laedt(*a):
         stand[0] += 900_000_000
     assert rechne("x = [0] * 1000\nklick(1)\nfor i in range(5000):\n    x[0] = i\ngib(len(x))", klick=laedt) == [1000]
-    with pytest.raises(Fehler, match="im Speicher"):  # hier hat das Programm selbst genug angelegt
+    with pytest.raises(ProgramError, match="im Speicher"):  # hier hat das Programm selbst genug angelegt
         rechne("x = []\nfor i in range(140):\n    x.append([0] * 19000)\nklick(1)\nfor i in range(5000):\n    y = i", klick=laedt)
 
 
@@ -440,11 +440,11 @@ def test_speicher_unter_windows_nachgespielt(monkeypatch):
     k.K32GetProcessMemoryInfo, k.GetCurrentProcess = info, ich
     monkeypatch.setattr(C, "WinDLL", lambda name, **was: k, raising=False)
     monkeypatch.setattr(rs.sys, "platform", "win32")
-    monkeypatch.setattr(rs, "_leser", None)
-    assert rs.speicher_jetzt() == 123_456_789
+    monkeypatch.setattr(rs, "_reader", None)
+    assert rs.memory_now() == 123_456_789
     assert gefragt == [(77, 80, 80)]  # so gross ist PROCESS_MEMORY_COUNTERS_EX mit 64 Bit
     antwort[0] = 0
-    assert rs.speicher_jetzt() is None
+    assert rs.memory_now() is None
 
 
 # -- die Grenze zu Sinnen und Händen ---------------------------------------------------------------------------------------------------------------
@@ -460,7 +460,7 @@ def test_jede_hand_hat_genug_luft():
     for n in range(0, 260, 4):
         try:
             rechne("def f(n):\n    if n == 0:\n        klick(1)\n        return 0\n    return f(n - 1)" + " + 1" * n + "\nf(4)", klick=klick)
-        except Fehler as e:
+        except ProgramError as e:
             zu_tief += 1
             assert "zu verschachtelt" in str(e)
     assert len(luft) > 20 and zu_tief > 10 and min(luft) > 250
@@ -473,32 +473,32 @@ def test_zu_einer_hand_geht_eine_kopie():
     eigene = [[0, 0], [0, 0]]
     assert rechne("x = raster('a')\nx[0][0] = 7\nx.append('fremd')\ngib(x)", raster=lambda feld: eigene) == [[[7, 0], [0, 0], "fremd"]]
     assert eigene == [[0, 0], [0, 0]]
-    with pytest.raises(Fehler, match="verschachtelt"):
+    with pytest.raises(ProgramError, match="verschachtelt"):
         rechne("x = [1]\nx.append(x)\nklick(x)")
 
 
 @pytest.mark.parametrize("fremd", [[float("nan")], [[1, float("inf")]], [open], {"a": (1, {2})}, [2 ** 60], ["a" * 3000], object(), {"a": b"x"}, [[[[[[[[1]]]]]]]]])
 def test_von_einem_sinn_kommt_nichts_fremdes(fremd):
     """Auch nicht im Innern einer Liste."""
-    with pytest.raises(Fehler):
+    with pytest.raises(ProgramError):
         rechne("x = raster('a')\nklick(1)", raster=lambda feld: fremd)
 
 
 def test_nach_dem_lauf_bleibt_nichts_liegen():
     for quelle in ("x = [1] * 9000\ndef f(a):\n    y = [a] * 9000\n    klick(y)\nf(1)", "def f(a):\n    y = [a] * 9000\n    return y[9999]\nf(1)"):
-        p = Programm(quelle, EIGENE)
+        p = Program(quelle, EIGENE)
         for _ in range(2):  # und ein zweites Mal läuft es gleich
             try:
-                p.laufe({"klick": lambda *a: None})
-            except Fehler as e:
+                p.execute({"klick": lambda *a: None})
+            except ProgramError as e:
                 assert "Stelle" in str(e)
-            assert not p.global_ and not p.welt and not p.zaehler.rahmen
+            assert not p.global_ and not p.world and not p.meter.frames
 
 
 def test_klammern_in_einem_text_zaehlen_nicht():
     assert rechne("a = 1\n" + 'gib(f"({a}) x")\n' * 20) == ["(1) x"] * 20
-    with pytest.raises(Fehler, match="verschachtelt"):
-        Programm("a = 1\nb = " + " + ".join(["f'){a}'"] * 190) + "\nx = " + "(" * 190 + "1" + ")" * 190, EIGENE)
+    with pytest.raises(ProgramError, match="verschachtelt"):
+        Program("a = 1\nb = " + " + ".join(["f'){a}'"] * 190) + "\nx = " + "(" * 190 + "1" + ")" * 190, EIGENE)
 
 
 def test_wenige_angaben_je_funktion():
@@ -506,15 +506,15 @@ def test_wenige_angaben_je_funktion():
     namen = [a + b for a in "bcdghjklmpqrtuvwxyz" for b in "bcdghjklmpqrtuvwxyz"]
     quelle = "def f(" + ",".join(n + "=1" for n in namen) + "):\n    pass\n" + "\n".join(";".join(["f()"] * 60) for _ in range(49))
     t = time.perf_counter()
-    with pytest.raises(Fehler, match="höchstens 12 Angaben"):
-        Programm(quelle, EIGENE)
+    with pytest.raises(ProgramError, match="höchstens 12 Angaben"):
+        Program(quelle, EIGENE)
     assert time.perf_counter() - t < 1.0
     assert rechne("def f(a, b, c, d, e, g, h, i, j, k, l, m=12):\n    return m\ngib(f(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11))") == [12]
 
 
 def test_was_er_nicht_ordnet_sagt_er():
     for quelle in ("gib(max(['a' * 300, 'b']))", "gib(sorted([(1, 'a' * 50), (2, 'b')]))", "gib([0] * 20 < [1] * 20)", "d = {('a' * 50, 1): 2}"):
-        with pytest.raises(Fehler, match="bis (40|200) Zeichen"):
+        with pytest.raises(ProgramError, match="bis (40|200) Zeichen"):
             rechne(quelle)
     assert rechne("a = [[1, 'x' * 300], [2] * 90]\ngib(a == [[1, 'x' * 300], [2] * 90])\ngib(a != a)\ngib([2] * 60 in a)\ngib(range(9000000000000) == range(9000000000000))\ngib(sorted([2.5, 1, True]))") == [True, False, False, True, [1, True, 2.5]]
 
@@ -525,7 +525,7 @@ def test_was_er_nicht_ordnet_sagt_er():
     ('print(", ".join(["a", "b"]), str([1, (2, 3)]))', [("a, b", "[1, (2, 3)]")]), ("from math import sqrt\nif x := sqrt(9):\n    print(x)", [3.0]), ("if 3 in {1, 2, 3}:\n    print(1)", [1])])
 def test_gewohnheiten_die_harmlos_sind_gehen_einfach(quelle, soll):
     aus = []
-    Programm(quelle, {"notiz": ("wert",), "warte": ("sekunden?",), "zeit": ()}).laufe({"notiz": aus.append, "warte": lambda s: aus.append(("warte", s)), "zeit": lambda: 1.0})
+    Program(quelle, {"notiz": ("wert",), "warte": ("sekunden?",), "zeit": ()}).execute({"notiz": aus.append, "warte": lambda s: aus.append(("warte", s)), "zeit": lambda: 1.0})
     assert aus == soll
 
 
@@ -533,6 +533,6 @@ def test_gewohnheiten_die_harmlos_sind_gehen_einfach(quelle, soll):
                                           ('", ".join(["a" * 900] * 9)', "zu lang|länger"), ("x = math.__class__", "gibt es"), ("x = time.tzname", "gibt es"), ("math.factorial(9)", "gibt es"), ("x = print.__self__", "gibt es")])
 def test_alles_andere_bleibt_draussen_und_die_meldung_hilft(quelle, sagt):
     import re
-    with pytest.raises(Fehler) as f:
-        Programm(quelle, {"notiz": ("wert",), "warte": ("sekunden?",)}).laufe({"notiz": lambda w: None, "warte": lambda s: None})
+    with pytest.raises(ProgramError) as f:
+        Program(quelle, {"notiz": ("wert",), "warte": ("sekunden?",)}).execute({"notiz": lambda w: None, "warte": lambda s: None})
     assert re.search(sagt, str(f.value)), str(f.value)

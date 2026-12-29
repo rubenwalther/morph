@@ -1,827 +1,2855 @@
-// Bühne: Figur, Sprechblase, Entwurfskarte und Zeichnungen über dem ganzen Bildschirm. Zeigt nur an, handelt nie.
-// Alle Befehle kommen in echten Pixeln; hier wird auf Seitenpixel umgerechnet. Text geht nur über textContent hinein.
-const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
-const figur = $('figur'), blob = figur.querySelector('dirigent-blob'), blase = $('blase'), karte = $('karte'), tafel = $('tafel');
-let leib = blob, griff = null;  // leib: wer die Bewegung bekommt. figuren.js setzt den flüssigen Körper ein, wenn die Grafikkarte mitmacht
-const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let schirm = { links: 0, oben: 0 }, sanft = { x: innerWidth - 110, y: innerHeight - 130, vx: 0, vy: 0 };
-// Wie gross er ist (Einstellung [buehne] figur, setzt bedienung.js). Beim Zeichnen und an der Tafel ist er immer gleich klein, dort zählt 1: Seine Spitze zeigt auf den Punkt genau
-let mass = 1; const figurMass = () => figur.classList.contains('klein') ? 1 : mass, randMass = () => 56 * Math.max(1, mass);  // randMass: so weit bleibt seine Mitte vom Rand des Bildschirms weg
-let umgeben = false;  // sind seine Knöpfe rund um ihn offen (bedienung.js)? Dann rücken Satz und Karte weiter weg
-let ziel = { x: sanft.x, y: sanft.y }, zustand = 'idle', laeuft = false, vorige = 0, maus = { x: -999, y: -999 }, roh = null;  // roh: die Maus in echten Pixeln, wie sie kam. Zieht die Bühne um, gilt daraus gleich die neue Stelle
-let arbeit = Promise.resolve(), kapitel = 0, heimweg = 0, blasenUhr = 0, schlaeft = false;
-// Aurora (aurora_buehne.js) fliegt selbst und hat einen Stammplatz über der Taskleiste. Ohne sie ist flug leer, und die Feder in takt() führt die Figur
-let flug = null, anDerMaus = () => false, passeGroesse = () => {};  // anDerMaus: Der Nutzer zieht sie gerade. passeGroesse: ein anderer Körper braucht dieselbe Grösse (beide bedienung.js)
-const leisten = new Map(), leiste = () => leisten.get(schirmName()) || {};  // je Bildschirm: wo die Taskleiste beginnt, und ob dort etwas alles füllt (buehne.py, sagt es nur ihr)
-const unten = () => { if (!flug) return innerHeight - leistenHoehe(); const y = Number.isFinite(leiste().unten) ? seite(0, leiste().unten)[1] : innerHeight; return y > innerHeight * .5 && y < innerHeight ? y : innerHeight; }, vollbild = () => !!flug && !!leiste().voll;
-const HALTEN_MS = 60000;  // Zeichnungen verblassen nach einer Minute, wenn der Dirigent nichts anderes sagt
-const uhren = new Map();  // Element -> seine Uhr; beim Wischen gelöscht, sonst hielte die Uhr die Zeichnung bis zu 24 Stunden im Speicher
-function verblassen(e, ms) { e.bis = performance.now() + (ms || HALTEN_MS); uhren.set(e, setTimeout(() => { uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); setTimeout(() => e.remove(), 300); }, ms || HALTEN_MS)); }
-// Flächen, die Blase und Figur nicht verdecken sollen: seine Zeichnungen, ihre Schilder und die Kreise des Nutzers
-function hindernisse() {
-  return [...tafel.querySelectorAll('g:not(.weg):not(.fremd):not(.zeiger)'), ...document.querySelectorAll('.brett:not(.weg):not(.fremd), .schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da, #zettel:not(.aus) .zettelkarte:not(.weg)')]
-    .map(e => e.getBoundingClientRect()).concat(markenZiele()).filter(r => r.width > 0 && r.height > 0);
+// The stage: figure, speech bubble, draft card and drawings above the whole screen. It only shows,
+// it never acts. All commands arrive in real pixels and are converted to page pixels here. Text
+// only goes in through textContent.
+const $ = id => document.getElementById(id),
+  NS = 'http://www.w3.org/2000/svg';
+const figure = $('figur'),
+  blob = figure.querySelector('dirigent-blob'),
+  bubble = $('blase'),
+  card = $('karte'),
+  drawings = $('tafel');
+let activeBody = blob,
+  // activeBody: who gets the movement. figuren.js puts in the liquid body if the graphics card
+  // plays along.
+  penGrip = null;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let currentScreen = { links: 0, oben: 0 },
+  figureAt = { x: innerWidth - 110, y: innerHeight - 130, vx: 0, vy: 0 };
+// How large the figure is (setting [buehne] figur, set by bedienung.js). While drawing and at the
+// board it is always equally small, there 1 counts: its tip points exactly at the spot.
+let figureScale = 1;
+const drawnScale = () => (figure.classList.contains('klein') ? 1 : figureScale),
+  // edgeMargin: how far its centre stays away from the edge of the screen
+  edgeMargin = () => 56 * Math.max(1, figureScale);
+// are its buttons open all around it (bedienung.js)? Then sentence and card move further away
+let areButtonsOpen = false;
+let figureGoal = { x: figureAt.x, y: figureAt.y },
+  figureState = 'idle',
+  isAnimating = false,
+  lastFrame = 0,
+  pointer = { x: -999, y: -999 },
+  // rawPointer: the pointer in real pixels as it arrived. If the stage moves, the new place follows
+  // from it at once
+  rawPointer = null;
+let drawingQueue = Promise.resolve(),
+  chapter = 0,
+  homeTimer = 0,
+  bubbleTimer = 0,
+  isAsleep = false;
+// Aurora (aurora_buehne.js) flies by herself and has a home above the taskbar. Without her flight
+// is empty and the spring in frame() guides the figure.
+let flight = null,
+  isDragged = () => false,
+  // isDragged: the user is dragging her right now. refitSize: another body needs the same size
+  // (both bedienung.js)
+  refitSize = () => {};
+const taskbars = new Map(),
+  // per screen: where the taskbar begins and whether something fills everything there (stage.py,
+  // only told to her)
+  taskbar = () => taskbars.get(screenKey()) || {};
+const floorY = () => {
+    if (!flight) return innerHeight - taskbarHeight();
+    const y = Number.isFinite(taskbar().unten) ? toPage(0, taskbar().unten)[1] : innerHeight;
+    return y > innerHeight * 0.5 && y < innerHeight ? y : innerHeight;
+  },
+  isFullscreen = () => !!flight && !!taskbar().voll;
+const FADE_MS = 60000; // drawings fade after a minute if the main program says nothing else
+// element -> its timer; cleared when wiping, otherwise the timer would keep the drawing in memory
+// for up to a day
+const fadeTimers = new Map();
+function fadeLater(element, ms) {
+  element.visibleUntil = performance.now() + (ms || FADE_MS);
+  fadeTimers.set(
+    element,
+    setTimeout(() => {
+      fadeTimers.delete(element);
+      element.classList.add('weg');
+      element.classList.remove('da');
+      setTimeout(() => element.remove(), 300);
+    }, ms || FADE_MS),
+  );
 }
-function ueberdeckt(l, o, b, h, hin) {
-  return hin.reduce((s, r) => s + Math.max(0, Math.min(l + b, r.right) - Math.max(l, r.left)) * Math.max(0, Math.min(o + h, r.bottom) - Math.max(o, r.top)), 0);
+// What bubble and figure should not cover: its drawings, their labels and the user's circles.
+function obstacles() {
+  return [
+    ...drawings.querySelectorAll('g:not(.weg):not(.fremd):not(.zeiger)'),
+    ...document.querySelectorAll(
+      '.brett:not(.weg):not(.fremd), .schild.da:not(.fremd), #chips.da .chip, #arbeit.an #arbeitsschild, #stoppuhr.da, #prompt.da, #zettel:not(.aus) .zettelkarte:not(.weg)',
+    ),
+  ]
+    .map(element => element.getBoundingClientRect())
+    .concat(markObstacles())
+    .filter(box => box.width > 0 && box.height > 0);
+}
+function overlapArea(left, top, width, height, obstacles) {
+  return obstacles.reduce(
+    (sum, box) =>
+      sum +
+      Math.max(0, Math.min(left + width, box.right) - Math.max(left, box.left)) *
+        Math.max(0, Math.min(top + height, box.bottom) - Math.max(top, box.top)),
+    0,
+  );
 }
 
-const seite = (x, y) => [(x - schirm.links) / devicePixelRatio, (y - schirm.oben) / devicePixelRatio];
-// Die Bühne liegt immer auf dem Bildschirm, auf dem er gerade arbeitet. Zeichnungen gehören zu ihrem Bildschirm: Wechselt die
-// Bühne, verschwinden sie, bis sie wieder dort liegt (sonst stünde eine Liste plötzlich auf dem anderen Bildschirm).
-// Umzug (buehne.py Umzug): "umzug" blendet alles aus und stellt fertig, was gerade entsteht, noch am alten Ort. Dann bewegt sich das Fenster, "passt"
-// meldet, wenn es Grösse und Skalierung des neuen Bildschirms hat, und "schirm" zeigt, was dorthin gehört.
-let zieht = null;  // solange sie umzieht: wie gross sie vorher war
-const bild2 = () => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 120); });  // erst wenn gemalt ist, was jetzt gilt
-function ziehUm(d) {
-  zieht = zieht || [innerWidth, innerHeight]; stift(); document.body.style.opacity = '0';
-  Promise.race([Promise.all([arbeit, bild2()]), warte(1200)]).then(() => melde({ art: 'umzug', nr: d.nr, ok: true }));
+const toPage = (x, y) => [
+  (x - currentScreen.links) / devicePixelRatio,
+  (y - currentScreen.oben) / devicePixelRatio,
+];
+// The stage always lies on the screen it is working on. Drawings belong to their screen: when the
+// stage changes, they disappear until it is back there (otherwise a list would suddenly stand on
+// the other screen). Moving (stage.py): "umzug" hides everything and finishes what is just being
+// drawn, still at the old place. Then the window moves, "passt" reports when it has the size and
+// scaling of the new screen, and "schirm" shows what belongs there.
+let movingFrom = null; // while it is moving: how large it was before
+// only once what counts now is painted
+const nextPaint = () =>
+  new Promise(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+    setTimeout(resolve, 120);
+  });
+function startMove(message) {
+  movingFrom = movingFrom || [innerWidth, innerHeight];
+  movePen();
+  document.body.style.opacity = '0';
+  Promise.race([Promise.all([drawingQueue, nextPaint()]), wait(1200)]).then(() =>
+    answer({ art: 'umzug', nr: message.nr, ok: true }),
+  );
 }
-function meldePassend(d) {
-  const passt = () => Math.abs(innerWidth * devicePixelRatio - d.breite) < 4 && Math.abs(innerHeight * devicePixelRatio - d.hoehe) < 6, bis = performance.now() + 700;
-  const sieh = () => { if (passt() || performance.now() > bis) melde({ art: 'passt', nr: d.nr, ok: passt() }); else setTimeout(sieh, 12); }; sieh();
-}
-function angekommen() {  // die Figur steht sofort an der Stelle, an der sie auf dem alten Bildschirm stand, statt herüberzufliegen
-  if (!zieht) return; const [b, h] = zieht; zieht = null; document.body.style.opacity = '';
-  const r = randMass(); sanft = { x: klemme(sanft.x / b * innerWidth, r, innerWidth - r), y: klemme(sanft.y / h * innerHeight, r, innerHeight - r), vx: 0, vy: 0 }; ziel = { x: sanft.x, y: sanft.y }; bahn = []; schweif.setAttribute('d', ''); setze();  // auch sein Schweif bleibt drüben
-  for (const k of lage.keys()) if (k.classList.contains('da')) legeDaneben(k, true);
-}
-const schirmName = () => `${schirm.links},${schirm.oben}`, mausHier = () => { if (roh) { const [x, y] = seite(...roh); maus = { x, y }; } };
-function nurHier() {
-  for (const e of [...tafel.children, ...document.querySelectorAll('.schild, .brett')])
-    if (e.dataset.schirm) e.classList.toggle('fremd', e.dataset.schirm !== schirmName());
-}
-const klemme = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b));
-const warte = ms => new Promise(r => setTimeout(r, ms));
-
-function takt(jetzt) {
-  const dt = Math.min((jetzt - vorige) / 1000 || .016, .034); vorige = jetzt;
-  if (flug) { /* sie bewegt sich in ihrem eigenen Takt */ }
-  else if (griff) {                        // er zeichnet: Seine Spitze bleibt auf der Tinte, nur der Weg zum nächsten Strich ist weich
-    const s = Math.exp(-dt * 38); griff.dx *= s; griff.dy *= s; sanft = { x: griff.x + griff.dx, y: griff.y + griff.dy, vx: 0, vy: 0 };
-  } else if (!inBewegung()) for (let i = 0; i < 2; i++) {     // gedämpfte Feder, kurzes Überschwingen. Geht er in die Kante oder kommt er heraus, führt ihn morph.js (Versteck)
-    const h = dt / 2;
-    sanft.vx += ((ziel.x - sanft.x) * 190 - sanft.vx * 22) * h; sanft.vy += ((ziel.y - sanft.y) * 190 - sanft.vy * 22) * h;
-    sanft.x += sanft.vx * h; sanft.y += sanft.vy * h;
-  }
-  laeuft = flug ? flug.fliegt || inBewegung() : griff ? Math.hypot(griff.dx, griff.dy) > .3 : !inBewegung() && (Math.hypot(ziel.x - sanft.x, ziel.y - sanft.y) > .3 || Math.hypot(sanft.vx, sanft.vy) > 3);
-  if (!flug && !laeuft && !griff && !inBewegung()) { sanft.x = ziel.x; sanft.y = ziel.y; sanft.vx = sanft.vy = 0; if (ruht === 'weg' && !istWeg()) verschwunden(); }
-  if (!flug && !inBewegung()) leib.flow(sanft.vx, sanft.vy);  // der Tropfen zieht sich im Flug in die Länge und schwappt beim Landen
-  const folgt = folge(dt);
-  setze(); zeichneSpur(jetzt);
-  laeuft = laeuft || folgt;
-  if (laeuft) requestAnimationFrame(takt);  // sonst steht alles still und kostet nichts
-}
-// Lichtspur im schnellen Flug: ein schmaler werdender Schweif aus den letzten 95 ms
-const spur = document.createElementNS(NS, 'svg'), schweif = document.createElementNS(NS, 'path'); spur.id = 'spur'; spur.setAttribute('aria-hidden', 'true'); document.body.append(spur);
-const verlauf = document.createElementNS(NS, 'linearGradient'); verlauf.id = 'sv'; verlauf.setAttribute('gradientUnits', 'userSpaceOnUse');
-for (const [o, d] of [[0, 0], [1, .2]]) { const s = document.createElementNS(NS, 'stop'); s.setAttribute('offset', o); s.setAttribute('stop-color', 'currentColor'); s.setAttribute('stop-opacity', d); verlauf.append(s); }
-schweif.setAttribute('fill', 'url(#sv)'); spur.append(verlauf, schweif);
-let bahn = [];
-function zeichneSpur(jetzt) {
-  if (Math.hypot(sanft.vx, sanft.vy) > 700) bahn.push([sanft.x, sanft.y + 6, jetzt]);
-  if (!bahn.length) return;
-  bahn = laeuft ? bahn.filter(p => jetzt - p[2] < 95) : [];
-  if (bahn.length < 3) return schweif.setAttribute('d', '');
-  spur.setAttribute('class', zustand === 'confirm' ? 'gelb' : zustand === 'error' ? 'rot' : '');
-  const hin = [], her = [], n = bahn.length;
-  for (let i = 0; i < n; i++) {
-    const a = bahn[Math.max(i - 1, 0)], b = bahn[Math.min(i + 1, n - 1)], w = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2, d = 15 * (i / (n - 1)) ** 1.3;
-    hin.push([bahn[i][0] + Math.cos(w) * d, bahn[i][1] + Math.sin(w) * d]); her.unshift([bahn[i][0] - Math.cos(w) * d, bahn[i][1] - Math.sin(w) * d]);
-  }
-  for (const [k, v] of [['x1', bahn[0][0]], ['y1', bahn[0][1]], ['x2', bahn[n - 1][0]], ['y2', bahn[n - 1][1]]]) verlauf.setAttribute(k, v.toFixed(1));
-  schweif.setAttribute('d', glattZu([...hin, ...her]));
-}
-function setze() {
-  const [x, y] = guckt || [sanft.x, sanft.y]; figur.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; if (woUhr || !laeuft) meldeWo();
-}
-// Add-ons (dirigent/addons.py) laufen in einem eigenen Fenster und wissen nichts von dieser Seite. Solange eines läuft, sagt sie, wo sein Körper ist, sonst nur, wo er zur Ruhe kam: So weiss Claude, was er verdeckt (schirme.figur_text). abstand: Um ihn herum geschieht gerade etwas, sein Satz rückt weg
-// Steckt er in der Kante, kommt ein Moment (abstand) dort hervor, ohne ihn. r ist die halbe Kante seines Kastens (120 Punkte), so steht es im Vertrag. neben: So viel Platz braucht ein Add-on neben ihm, auf der Seite mit mehr Platz; Blase und Karte weichen dorthin aus, wo nichts ist
-let woUhr = 0, woNach = 0, woZuletzt = '', woUm = 0, abstand = false, neben = null;
-const nebenKasten = () => { if (!neben) return []; const g = figurMass(), [b, h] = neben, l = ziel.x > innerWidth / 2 ? ziel.x - 36 * g - b : ziel.x + 36 * g, o = klemme(ziel.y - h / 2, 0, Math.max(0, innerHeight - h)); return [{ left: l, right: l + b, top: o, bottom: o + h, width: b, height: h }]; };
-function meldeWo() {
-  const g = figur.classList.contains('klein') ? .62 : mass, [x, y] = abstand && ruht === 'weg' ? [amRand(54), versteck.y] : [sanft.x, sanft.y], n = JSON.stringify({ x: +x.toFixed(1), y: +y.toFixed(1), r: +(60 * g).toFixed(1), dpr: devicePixelRatio }), hier = schirmName() + n, jetzt = performance.now();
-  if (hier === woZuletzt) return;  // dieselbe Stelle auf einem anderen Bildschirm ist ein anderer Ort
-  if (jetzt - woUm < 30) { if (!woUhr && !woNach) woNach = setTimeout(() => { woNach = 0; if (!laeuft) meldeWo(); }, 40); return; }  // eben erst gemeldet: gleich nochmals, sonst erführe niemand, wo sie zur Ruhe kam
-  woZuletzt = hier; woUm = jetzt; console.log('WO:' + n);
-}
-// Blase und Karte hängen wie an einem Gummiband an der Figur: Der Platz wird für das Ende des Flugs gesucht, dorthin gleiten sie.
-// Früher suchte jedes Bild neu, und die Blase sprang mitten im Flug auf die andere Seite.
-let unterricht = false, frischesBrett = null;  // die Tafel des laufenden Auftrags: Der Satz dazu steht darunter
-function setzeUnterricht(an) { unterricht = !!an; klein(); if (blase.classList.contains('da')) legeDaneben(blase); }
-let engDaneben = false;  // neben Tafel oder Lupe ist nirgends sonst Platz, ohne dass sie Text verdeckt: Dort macht sie sich klein
-let amSitz = false, schautZu = () => false, weggezogen = () => {};  // sitzt er beim Zuschauen am oberen Rand, wo kaum Platz ist? Schaut er überhaupt zu? Und der Nutzer hat ihn eben von dort weggezogen (schauen.js)
-function klein() { if (!inBewegung()) figur.classList.toggle('klein', ruht === 'klein' || ruht !== 'weg' && (unterricht && (!flug || flug.fort) || amSitz || engDaneben || spitze.classList.contains('an') || !!flug && flug.zeichnet)); }  // in der Kante ist er so gross wie sonst; solange er hineingeht oder herauskommt, bleibt er, wie er ist
-// -- Klein und unauffällig, oder ganz weg ---------------------------------------------------------------------------------------------
-// ruht: '' er steht da wie immer; 'klein' klein, blass und still am Rand; 'weg' in der Kante aufgegangen, nichts ist mehr zu sehen. Weggeschickt (abseits, dirigent/schirme.py) bleibt er es, bis man
-// ihn ruft, auch während er arbeitet. Von selbst klein wird er, wenn es so eingestellt ist (immerKlein) oder ein Add-on Ruhe will (leise, etwa Fokus). Hat er etwas zu sagen, kommt er dort hervor, sagt es und
-// geht wieder. Steht die Maus genau dort an der Kante, wo er steckt, wölbt er sich ein Stück heraus (die Kuppe). Ein Klick darauf ruft ihn, und mit der Maus lässt er sich herausziehen (bedienung.js). Die
-// Bewegung steht in morph.js (Versteck). Der gezeichnete Tropfen, und wer Bewegungen ausgeschaltet hat, bekommt ein schlichtes Aus- und Einblenden
-// versteck: die Stelle an der Kante, x und y in Seitenpixeln; links und amRand gelten auch, wenn er oben oder unten steckt
-let verliehen = false, davor = null;  // Die Bühne liegt bei einem Reflex auf diesem Bildschirm, er selbst ist woanders (dirigent/schirme.py, zeichen_bei): Er kommt nicht mit, nur die Zeichen. davor: wie er dort stand oder steckte
-let istDrueben = false;  // Die Figur steht bei der Übungskarte auf dem anderen Bildschirm (reflexe.js): Was er tut und sagt, zeigt sie dort. Hier kommt sie so lange nicht hervor, sonst gäbe es zwei
-let abseits = false, wieWeg = 'klein', kanten = {}, immerKlein = false, leise = false, leiseAb = 0, ruht = '', versteck = { kante: 'rechts', links: false, x: 0, y: 0 }, uebergehe = '', karteEgal = false, ruheUhr = 0, kuppeUhr = 0, kuppeDa = false, blende = null, blendeUhr = 0, blendetAus = false;  // karteEgal: Er ging weg, während sie dastand. Sie bleibt, wo sie ist, und holt ihn nicht wieder hervor
-let sitztDort = () => false, haeltIhn = () => false, liestEr = () => false, pilleWeg = () => {}, pilleDa = () => null;  // sitzt er beim Zuschauen auf einem Fenster (schauen.js)? Hält ihn der Nutzer, oder schreibt er neben ihm (bedienung.js)? Ist er mit der Maus auf seinen Satz gefahren (bedienung.js)? pilleDa: das Rechteck der Pille beim Zuschauen, solange sie zu sehen ist
-let steckt = null, guckt = null;  // steckt: der flüssige Körper in der Kante (figuren.js setzt ihn ein). guckt: dort ist die Figur gemalt, solange er weg ist; sanft liegt dann draussen
-let vorrang = () => false, kanteNeu = () => {}, kanteLos = () => {};  // alle bedienung.js. Liegt unter der Maus etwas, das vorgeht: Karte, Satz, Tafel, Zettel? Er geht hinein oder kommt heraus. Er hat sich gelöst und hängt an der Maus
-const inBewegung = () => blendetAus || !!steckt && steckt.fuehrt, schlicht = () => ruhig || !steckt || verliehen;  // schlicht: nur aus- und einblenden. Auch auf einem Bildschirm, in dessen Kante er gar nicht steckt
-const kuppe = document.createElement('div'); kuppe.id = 'kuppe'; kuppe.setAttribute('aria-hidden', 'true'); kuppe.dataset.tue = JSON.stringify({ was: 'hervor' }); document.body.append(kuppe);  // unsichtbar: nur die Stelle, die einen Klick nimmt
-const NAH_AN_KANTE = 3, FERN = 34, LAENGS = 62, WOELBT_MS = 90;  // Seitenpixel: Erst ganz an der Kante wölbt er sich, denn eine Bildlaufleiste liegt weiter innen; danach bleibt er so lange, wie sie in der Nähe ist. So lange muss sie dort sein: Vorbeigefahren geschieht nichts
-const TIEF = 24, HALB_BREIT = 38;  // so gross ist die Kuppe an der Kante bei Grösse 1, mit etwas Luft: Nur hier nimmt sie Klicks (fassbar). Weiter daneben gehört jeder dem Fenster darunter
-const fort = () => abseits || verliehen, sollRuhen = () => verliehen ? 'weg' : abseits ? wieWeg : vollbild() ? 'weg' : immerKlein || leise ? 'klein' : '';
-const lehrt = () => fort() && unterricht;  // an der Tafel steht sein Satz unter ihr: Dafür muss er nicht jedes Mal hervorkommen
-const bleibtWach = () => !istDrueben && (zustand !== uebergehe && ['listening', 'error', ...lehrt() ? [] : ['speaking'], ...karteEgal ? [] : ['confirm']].includes(zustand) || blase.classList.contains('da') && !(lehrt() && blase.classList.contains('unterschrift')) || karte.classList.contains('da') && !karteEgal || umgeben || haeltIhn() || !fort() && (zustand === 'thinking' && !vollbild() || unterricht && !vollbild() || !!griff || sitztDort() || !!flug && (flug.fort || flug.tat.an)));
-function regung() {  // nach jeder Änderung: Soll er hervorkommen, oder darf er wieder zurück?
-  clearTimeout(ruheUhr); const w = sollRuhen(); if (!w || bleibtWach()) { if (ruht) hervor(); return; }
-  if (ruht !== w) ruheUhr = setTimeout(() => zurueck(w), fort() ? 900 : vollbild() ? 350 : Math.max(2600, leise ? leiseAb - performance.now() : 0));
-}
-function waehleKante(w) {
-  if (w === 'weg' && !fort() && vollbild()) { const [x] = stammplatz(); versteck = { kante: 'unten', links: x < innerWidth / 2, x: klemme(x, 60, innerWidth - 60), y: innerHeight }; return stelleKuppe(); }  // ein Film füllt den Bildschirm: Sie geht dort hinunter, wo sie wohnt
-  // die nächste, an der die Maus anhält: Zwischen zwei Bildschirmen führe sie nur hindurch, und man fände ihn nie. Nach oben oder unten geht er nur, wenn links und rechts ein Bildschirm anschliesst
-  const frei = (kanten[schirmName()] || []).filter(k => w === 'weg' || RAENDER.has(k)), da = frei.length ? frei : [...RAENDER], weit = { links: sanft.x, rechts: innerWidth - sanft.x, oben: sanft.y, unten: innerHeight - sanft.y }, kante = da.reduce((a, b) => weit[b] < weit[a] ? b : a);
-  versteck = RAENDER.has(kante) ? { kante, links: kante === 'links', x: kante === 'links' ? 0 : innerWidth, y: klemme(sanft.y, 130, innerHeight - 150) } : { kante, links: sanft.x < innerWidth / 2, x: klemme(sanft.x, 170, innerWidth - 170), y: kante === 'oben' ? 0 : innerHeight };
-  stelleKuppe();
-}
-function stelleKuppe() {
-  const quer = RAENDER.has(versteck.kante), t = TIEF * Math.max(1, mass), h = Math.min(HALB_BREIT * Math.max(1, mass), 48), [l, o] = quer ? [versteck.links ? 0 : innerWidth - t, versteck.y - h] : [versteck.x - h, versteck.y ? innerHeight - t : 0]; Object.assign(kuppe.style, { left: l + 'px', top: o + 'px', width: (quer ? t : 2 * h) + 'px', height: (quer ? 2 * h : t) + 'px' });
-}
-const RAENDER = new Set(['links', 'rechts']), amRand = weit => RAENDER.has(versteck.kante) ? versteck.links ? weit : innerWidth - weit : versteck.x;
-const draussen = d => RAENDER.has(versteck.kante) ? [amRand(-d), versteck.y] : [versteck.x, versteck.y ? innerHeight + d : -d];
-const ecke = () => ruht === 'weg' ? draussen(90) : fort() ? [amRand(34), innerHeight - 78] : flug ? stammplatz() : leise ? [amRand(60), versteck.y] : heimOrt() || [amRand(34), versteck.y];  // -78: über der Taskleiste
-const vorn = () => flug && !fort() ? stammplatz() : [klemme(amRand(112 * Math.max(1, mass)), 112, innerWidth - 112), klemme(versteck.y, 130 * mass, innerHeight - 150 * mass)];  // dort schaut er heraus
-function zurueck(w) {
-  loslassen(); clearTimeout(heimweg); if (ruht === 'weg' && w === 'weg') { if (istWeg()) { waehleKante(w); verschwunden(); } return; }  // dort ist er schon, oder gleich
-  const war = ruht, v = vorn(); waehleKante(w); ruht = w; if (war === 'weg') auftauchen(v); figur.classList.toggle('abseits', w === 'klein' || war === 'klein'); if (w !== 'weg') klein(); else if (!deckt) verschwinde(); else if (flug) verschwunden(); fliege();
-}
-function hervor() {
-  const war = ruht, v = vorn(); ruht = ''; karteEgal = false; figur.classList.remove('abseits'); ziel = { x: v[0], y: v[1] };
-  if (war === 'weg') auftauchen(v); klein(); if (flug) { if (inBewegung()) return; if (war === 'weg') flug.da(); return flug.heim(true); } fliege(...v); if (zustand === 'idle' && !fort()) heim();
-}
-function verschwinde() {  // steht ein Add-on an seiner Stelle (deckt), gleitet er mit ihm hinaus: Die Bewegung sähe niemand
-  if (!schlicht()) return steckt.weg(versteck.kante, versteck.x, versteck.y);
-  blendetAus = true; blende = figur.animate([{ opacity: figur.classList.contains('abseits') ? .55 : 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out', fill: 'forwards' }); blendeUhr = setTimeout(verschwunden, 260);
-}
-const istWeg = () => figur.classList.contains('versteckt');
-function haltBlende() { blendetAus = false; clearTimeout(blendeUhr); if (blende) blende.cancel(); blende = null; }
-function verschwunden() {  // ab jetzt ist nichts mehr von ihm da. Seine Mitte liegt draussen, wie weit er auch hineinging
-  haltBlende(); const [x, y] = ecke(); sanft = { x, y, vx: 0, vy: 0 }; ziel = { x, y }; bahn = []; schweif.setAttribute('d', ''); laesstNach(); figur.classList.add('versteckt'); figur.classList.remove('abseits', 'kuppe');
-  if (steckt) steckt.sitz(versteck.kante, versteck.x, versteck.y); else guckt = null; klein(); setze(); kanteNeu();
-}
-function auftauchen(wohin) {  // wohin: von dort, wo er steckt; ohne: gleich wieder wie sonst
-  const war = istWeg(); haltBlende(); laesstNach(); figur.classList.remove('versteckt', 'kuppe'); guckt = null;
-  if (wohin && !schlicht() && !deckt) return steckt.her(...wohin); if (steckt) steckt.ab();
-  if (war && wohin && !deckt) { sanft = { x: wohin[0], y: wohin[1], vx: 0, vy: 0 }; setze(); if (!ruhig) blende = figur.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' }); } kanteNeu();
-}
-function wieDavor(v) {
-  versteck = v.versteck; stelleKuppe(); ruht = v.ruht; if (ruht === 'weg') return verschwunden();
-  auftauchen(); sanft = { x: v.x, y: v.y, vx: 0, vy: 0 }; ziel = { x: v.x, y: v.y }; figur.classList.toggle('abseits', ruht === 'klein'); klein(); setze(); if (flug) return flug.da(); if (zustand === 'idle') heim();
-}
-// -- Die Kuppe: nur dort, wo er steckt, und nur, solange die Maus dort ist --
-function laesstNach() { clearTimeout(kuppeUhr); kuppeUhr = 0; kuppeDa = false; kuppe.classList.remove('da'); }
-function anKante(x, y) { const k = versteck.kante; return RAENDER.has(k) ? [versteck.links ? x : innerWidth - 1 - x, y - versteck.y] : [k === 'oben' ? y : innerHeight - 1 - y, x - versteck.x]; }  // wie weit von seiner Kante, und wie weit an ihr entlang von seiner Stelle
-function kantenMaus() {
-  const [weit, laengs] = anKante(maus.x, maus.y), nah = ruht === 'weg' && istWeg() && !verliehen && !(vollbild() && !fort()) && !strich && weit > -2 && weit <= (kuppeDa ? FERN : NAH_AN_KANTE) && Math.abs(laengs) < LAENGS && !vorrang();
-  if (!nah) { if (kuppeDa || kuppeUhr) { laesstNach(); if (steckt) steckt.maus(); else if (guckt) { guckt = null; figur.classList.remove('kuppe'); setze(); } } return; }
-  if (kuppeDa) return steckt ? steckt.maus(maus.x, maus.y) : undefined; if (!kuppeUhr) kuppeUhr = setTimeout(woelbe, WOELBT_MS);
-}
-function woelbe() {
-  kuppeUhr = 0; if (ruht !== 'weg') return; kuppeDa = true; kuppe.classList.add('da'); if (steckt) steckt.maus(maus.x, maus.y);
-  else { guckt = draussen(20 * mass); figur.classList.add('kuppe'); setze(); if (!ruhig) figur.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' }); }  // der gezeichnete Tropfen schaut einfach ein Stück heraus
-  kanteNeu();
-}
-const lage = new Map([blase, karte].map(k => [k, { x: 0, y: 0, vx: 0, vy: 0, zx: 0, zy: 0, b: 0, h: 0, seite: -1 }]));
-function folge(dt) {
-  let unterwegs = false;
-  for (const [k, p] of lage) {
-    if (!k.classList.contains('da')) continue;
-    for (let i = 0; i < 2; i++) {
-      const h = dt / 2;
-      p.vx += ((p.zx - p.x) * 170 - p.vx * 24) * h; p.vy += ((p.zy - p.y) * 170 - p.vy * 24) * h;
-      p.x += p.vx * h; p.y += p.vy * h;
-    }
-    if (Math.hypot(p.zx - p.x, p.zy - p.y) > .3 || Math.hypot(p.vx, p.vy) > 3) unterwegs = true;
-    else { p.x = p.zx; p.y = p.zy; p.vx = p.vy = 0; }
-    if (!k.classList.contains('unterschrift')) stelle(k, p);
-  }
-  return unterwegs;
-}
-function stelle(k, p) {
-  k.style.left = p.x.toFixed(1) + 'px'; k.style.top = p.y.toFixed(1) + 'px';
-  // die Zunge (Blase und Karte) zeigt immer zu Morph: Standard rechts neben der Figur, sonst links, oben oder unten
-  const links = p.x + p.b <= sanft.x - 40, oben = !links && p.y + p.h <= sanft.y - 40, unten = !links && !oben && p.y >= sanft.y + 40;
-  k.classList.toggle('links', links); k.classList.toggle('oben', oben); k.classList.toggle('unten', unten);
-}
-function legeDaneben(k, sofort) {
-  let brett = k !== blase ? null : bretter().findLast(b => (unterricht && b.k.classList.contains('lektion')) || b.k === frischesBrett);
-  k.classList.toggle('unterschrift', !!brett);
-  if (brett && !unterricht && brett.u + 24 + k.offsetHeight > innerHeight && brett.o < 24 + k.offsetHeight) { brett = null; k.classList.remove('unterschrift'); }  // weder unten noch oben Platz: neben die Figur
-  k.classList.toggle('frage', !!brett && /\?["»”]?\s*$/.test(k.textContent));
-  if (brett) {  // unter die Tafel, sonst darüber; stehen zwei übereinander, unter oder über beide: Der Satz verdeckt keine. Sie fliegt nicht mit
-    const p = lage.get(k), b = p.b = k.offsetWidth, h = p.h = k.offsetHeight, x = klemme((brett.l + brett.r) / 2 - b / 2, 12, innerWidth - b - 12), alle = bretter(), rand = alle.map(q => ({ left: q.l, right: q.r, top: q.o, bottom: q.u })).concat(nebenan || flug ? [{ left: ziel.x - 40, right: ziel.x + 40, top: ziel.y - 36, bottom: ziel.y + 36 }] : []);
-    const orte = [brett.u + 14, brett.o - 14 - h, Math.max(...alle.map(q => q.u)) + 14, Math.min(...alle.map(q => q.o)) - 14 - h].map(y => klemme(y, 10, innerHeight - h - 10)), wert = orte.map(y => ueberdeckt(x, y, b, h, rand));
-    p.x = p.zx = x; p.y = p.zy = orte[wert.indexOf(Math.min(...wert))]; p.vx = p.vy = 0; p.seite = -1;
-    k.classList.remove('links', 'oben', 'unten'); k.style.left = p.x + 'px'; k.style.top = p.y + 'px'; return;
-  }
-  // Rechts, links, oben oder unten neben der Figur: die Stelle, die am wenigsten von den Zeichnungen verdeckt
-  const p = lage.get(k), b = p.b = k.offsetWidth, h = p.h = k.offsetHeight, hin = [...hindernisse(), ...nebenKasten()], g = figurMass(), ab = umgeben || abstand ? 118 * g + 14 : 68 * g, daheim = figur.classList.contains('daheim'), hoch = Math.max(umgeben || abstand ? (daheim ? 122 : 88) * g + 14 : 76 * g, neben ? neben[1] / 2 + 32 : 0);
-  const platz = (m, seite) => {
-    const fig = { left: m.x - 62 * g, right: m.x + 62 * g, top: m.y - 62 * g, bottom: m.y + 62 * g };
-    const alle = [...hin, fig, fig, fig];  // die Figur zählt dreifach: der Text darf nie unter ihr liegen
-    const seiten = [[m.x + ab, m.y - h / 2], [m.x - ab - b, m.y - h / 2], [m.x - b / 2, m.y - hoch - h], [m.x - b / 2, m.y + hoch]]
-      .map(([l, o]) => [klemme(l, 16, innerWidth - b - 16), klemme(o, 16, (daheim ? unten() : innerHeight) - h - 16)]);
-    const wert = seiten.map(([l, o]) => ueberdeckt(l, o, b, h, alle)), folge = daheim ? [2, 1, 0, 3] : m.x >= innerWidth / 2 ? [1, 0, 2, 3] : [0, 1, 2, 3];  // rechts lieber links
-    let i = folge[0]; for (const n of folge) if (wert[n] < wert[i] - 1) i = n;
-    if (seite >= 0 && wert[seite] < wert[i] + 1500) i = seite;  // auf der Seite bleiben, solange dort kaum etwas verdeckt wird
-    return [i, seiten[i]];
+function reportFit(message) {
+  const fits = () =>
+      Math.abs(innerWidth * devicePixelRatio - message.breite) < 4 &&
+      Math.abs(innerHeight * devicePixelRatio - message.hoehe) < 6,
+    until = performance.now() + 700;
+  const check = () => {
+    if (fits() || performance.now() > until) answer({ art: 'passt', nr: message.nr, ok: fits() });
+    else setTimeout(check, 12);
   };
-  if (sofort) { const [i, [x, y]] = platz(sanft, -1); p.seite = i; p.x = x; p.y = y; p.vx = p.vy = 0; }  // erscheint dort, wo die Figur gerade ist
-  const [i, [zx, zy]] = platz(ziel, p.seite);
-  if (!sofort && i + p.seite === 1 && !ruhig) p.vy += 1000;  // wechselt sie die Seite, taucht sie unter der Figur durch, statt den Text zu verdecken
-  p.seite = i; p.zx = zx; p.zy = zy;
-  if (ruhig) { p.x = zx; p.y = zy; p.vx = p.vy = 0; }
-  stelle(k, p); anstossen();
+  check();
 }
-function kartenOrt() {  // fragt er etwas, steht er rechts, etwas unter der Mitte. Läge er oder die Karte dort auf dem Merkzettel oder auf den Helfern: links neben dem Zettel, darunter, auf der anderen Seite oder in der Mitte
-  const m = Math.max(1, mass), x = innerWidth - 112 * m, y = innerHeight * .6, kasten = q => [...document.querySelectorAll(q)].map(e => e.getBoundingClientRect()), zettel = kasten('#zettel:not(.aus) .zettelkarte:not(.weg)'), alle = [...zettel, ...kasten('#chips.da .chip')], b = karte.offsetWidth, h = karte.offsetHeight;
-  const karteAuf = ([x, y], hin) => ueberdeckt(klemme(x > innerWidth / 2 ? x - 68 * m - b : x + 68 * m, 16, innerWidth - b - 16), klemme(y - h / 2, 16, innerHeight - h - 16), b, h, hin);
-  const wert = q => { const l = q[0] - 46 * m, o = q[1] - 40 * m, r = l + 92 * m, u = o + 84 * m; return 9 * ueberdeckt(l, o, r - l, u - o, alle) + karteAuf(q, [...alle, ...Array(9).fill({ left: l, top: o, right: r, bottom: u })]); };
-  const daneben = klemme(Math.min(...zettel.map(r => r.left)) - 60 * m, 112 * m, x), ort = [[x, y], [daneben, y], [x, innerHeight * .8], [112 * m, y], [innerWidth / 2 + b / 2 + 68 * m, y]].reduce((a, q) => wert(q) < wert(a) - 1 ? q : a);
-  zettelbrett.classList.toggle('unter', karteAuf(ort, zettel) >= 1);  // ist sie dafür zu breit, tritt der Zettel zurück, solange sie fragt
-  return ort;
+function arrive() {
+  // The figure stands at once where it stood on the old screen instead of flying over.
+  if (!movingFrom) return;
+  const [width, height] = movingFrom;
+  movingFrom = null;
+  document.body.style.opacity = '';
+  const margin = edgeMargin();
+  figureAt = {
+    x: clamp((figureAt.x / width) * innerWidth, margin, innerWidth - margin),
+    y: clamp((figureAt.y / height) * innerHeight, margin, innerHeight - margin),
+    vx: 0,
+    vy: 0,
+  };
+  figureGoal = { x: figureAt.x, y: figureAt.y };
+  trailPoints = [];
+  trail.setAttribute('d', '');
+  applyPosition(); // its trail stays behind as well
+  for (const element of placements.keys())
+    if (element.classList.contains('da')) placeBeside(element, true);
 }
-function legeAlle() { for (const k of lage.keys()) if (k.classList.contains('da') && !(k === karte && karteEgal)) legeDaneben(k); }
-function anstossen() { if (!laeuft && !ruhig) { laeuft = true; vorige = performance.now(); requestAnimationFrame(takt); } }
-function nebenZeichnung(elemente) {
-  // Nach dem Zeichnen: die Figur geht neben die Zeichnung, nicht darauf; steht sie auf einer Tafel, neben die ganze Tafel
-  const teile = elemente.map(e => e.getBoundingClientRect()).filter(q => q.width > 0);
-  const r = teile.map(q => bretter().map(b => ({ left: b.l, top: b.o, right: b.r, bottom: b.u })).find(b => b.left <= q.left + 8 && b.right >= q.right - 8 && b.top <= q.top + 8 && b.bottom >= q.bottom - 8) || q);
-  if (!r.length) return;
-  const l = Math.min(...r.map(q => q.left)), rr = Math.max(...r.map(q => q.right)), o = Math.min(...r.map(q => q.top)), u = Math.max(...r.map(q => q.bottom)), mx = (l + rr) / 2, my = (o + u) / 2, g = Math.max(1, figurMass()), a = 86 * g, h = 80 * g, e = 70 * g;
-  if (flug && !zeigtAuf && !(unterricht && zustand !== 'idle') && !elemente.nur) return flug.heim();  // fertig gezeichnet: Sie wohnt nicht neben der Tafel
-  if (hierSteht()) return nebenOhneText({ left: l, right: rr, top: o, bottom: u });
-  fliege(...freierPlatz([[rr + a, my], [l - a, my], [rr + a, u - 40], [l - a, u - 40], [mx, u + h], [mx, o - h], [innerWidth - e, innerHeight - 90 * g], [e, innerHeight - 90 * g], [innerWidth - e, h], [e, h]]));
+const screenKey = () => `${currentScreen.links},${currentScreen.oben}`,
+  updatePointer = () => {
+    if (rawPointer) {
+      const [x, y] = toPage(...rawPointer);
+      pointer = { x, y };
+    }
+  };
+function showOnlyHere() {
+  for (const element of [...drawings.children, ...document.querySelectorAll('.schild, .brett')])
+    if (element.dataset.schirm)
+      element.classList.toggle('fremd', element.dataset.schirm !== screenKey());
 }
-// Was unter der Bühne steht (dirigent/tafelwahl.py, dieselbe Karte, nach der die Tafel ihren Platz bekommt): je Feld 0 bis 9, vom leeren Grund bis zum Text im vorderen Fenster. Neben Tafel, Lupe und
-// Pfeil sucht sich die Figur danach die freie Seite. Kommt eine neue Karte, fliegt sie deswegen nicht: Erst wenn sie ohnehin wohin geht, sieht sie nach.
-let darunter = null, nebenan = null;  // nebenan: neben welchem Rechteck sie zuletzt wo stand
-const hierSteht = () => darunter && darunter.links === schirm.links && darunter.oben === schirm.oben;
-function textUnter(l, o, b, h) {  // so viel Text (in Seitenpixeln, gewichtet) läge unter diesem Feld
-  if (!hierSteht()) return 0;
-  const zb = darunter.feld[0] / devicePixelRatio, zh = darunter.feld[1] / devicePixelRatio, n = darunter.spalten, zeilen = darunter.voll.length / n; let s = 0;
-  for (let j = Math.max(Math.floor(o / zh), 0); j < Math.min(Math.ceil((o + h) / zh), zeilen); j++) for (let i = Math.max(Math.floor(l / zb), 0); i < Math.min(Math.ceil((l + b) / zb), n); i++)
-    s += +darunter.voll[j * n + i] / 9 * (Math.min(l + b, (i + 1) * zb) - Math.max(l, i * zb)) * (Math.min(o + h, (j + 1) * zh) - Math.max(o, j * zh));
-  return s;
-}
-function nebenOhneText(k) {  // aussen, darüber, darunter: die erste Stelle, an der sie weder eine Zeichnung noch Text verdeckt; gibt es keine, klein, und dort, wo am wenigsten steht
-  const hin = hindernisse(); if (blase.classList.contains('da') && blase.classList.contains('unterschrift')) hin.push(blase.getBoundingClientRect());
-  const mitte = (von, bis, m) => { const aus = [m]; for (let d = 40; m - d > von || m + d < bis; d += 40) aus.push(...[m + d, m - d].filter(q => q > von && q < bis)); return aus; };
-  const orte = (v, weiter) => { const a = 86 * v + weiter, h = 80 * v + weiter, y = mitte(k.top + 30, k.bottom - 30, (k.top + k.bottom) / 2), x = mitte(k.left + 30, k.right - 30, (k.left + k.right) / 2); return [...y.map(q => [k.right + a, q]), ...y.map(q => [k.left - a, q]), ...x.map(q => [q, k.top - h]), ...x.slice().reverse().map(q => [q, k.bottom + h])]; };
-  const preis = ([x, y], v) => { const m = [x - 46 * v, y - 40 * v, 92 * v, 84 * v]; return [ueberdeckt(...m, hin), textUnter(...m), m[2] * m[3]]; }, gut = p => p[0] < 1 && p[1] < .04 * p[2];
-  const selbe = nebenan && ['left', 'right', 'top', 'bottom'].every(s => Math.abs(nebenan.k[s] - k[s]) < 6);
-  if (selbe && preis(nebenan.ort, nebenan.v)[0] < 1) return dorthin(nebenan.ort, nebenan.v, k);  // sie steht schon daneben und verdeckt keine Zeichnung: Sie bleibt, was auch immer sich darunter ändert
-  const schon = unterricht || amSitz; let best = null, wenig = Infinity;
-  for (const [v, weiter] of [...schon ? [] : [[mass, 0]], [KLEIN, 0], [KLEIN, 40], [KLEIN, 80], [KLEIN, 120], [KLEIN, 160]]) {  // zuletzt ein Stück weiter weg, etwa in die Lücke zwischen zwei Fenstern
-    const r = v === KLEIN ? 34 : randMass(), alle = orte(v, weiter).map(([x, y]) => [klemme(x, r, innerWidth - r), klemme(y, r, innerHeight - r)]), frei = alle.find(q => gut(preis(q, v)));
-    if (frei) return dorthin(frei, v, k);
-    if (v === KLEIN && !weiter) for (const q of alle) { const p = preis(q, v), z = 6 * p[0] + p[1]; if (z < wenig - 1) { wenig = z; best = q; } }
+const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function frame(now) {
+  const dt = Math.min((now - lastFrame) / 1000 || 0.016, 0.034);
+  lastFrame = now;
+  if (flight) {
+    /* she moves at her own pace */
+  } else if (penGrip) {
+    // It is drawing: its tip stays on the ink, only the way to the next stroke is soft.
+    const decay = Math.exp(-dt * 38);
+    penGrip.dx *= decay;
+    penGrip.dy *= decay;
+    figureAt = { x: penGrip.x + penGrip.dx, y: penGrip.y + penGrip.dy, vx: 0, vy: 0 };
+  } else if (!isInTransit())
+    for (let i = 0; i < 2; i++) {
+      // A damped spring with a short overshoot. If the figure enters or leaves the edge, morph.js
+      // guides it (MorphHideout).
+      const step = dt / 2;
+      figureAt.vx += ((figureGoal.x - figureAt.x) * 190 - figureAt.vx * 22) * step;
+      figureAt.vy += ((figureGoal.y - figureAt.y) * 190 - figureAt.vy * 22) * step;
+      figureAt.x += figureAt.vx * step;
+      figureAt.y += figureAt.vy * step;
+    }
+  isAnimating = flight
+    ? flight.isFlying || isInTransit()
+    : penGrip
+      ? Math.hypot(penGrip.dx, penGrip.dy) > 0.3
+      : !isInTransit() &&
+        (Math.hypot(figureGoal.x - figureAt.x, figureGoal.y - figureAt.y) > 0.3 ||
+          Math.hypot(figureAt.vx, figureAt.vy) > 3);
+  if (!flight && !isAnimating && !penGrip && !isInTransit()) {
+    figureAt.x = figureGoal.x;
+    figureAt.y = figureGoal.y;
+    figureAt.vx = figureAt.vy = 0;
+    if (restMode === 'weg' && !isGone()) onGone();
   }
-  dorthin(best, KLEIN, k);
+  // the drop gets longer in flight and sloshes when landing
+  if (!flight && !isInTransit()) activeBody.flow(figureAt.vx, figureAt.vy);
+  const areTextsMoving = moveTexts(dt);
+  applyPosition();
+  drawTrail(now);
+  isAnimating = isAnimating || areTextsMoving;
+  if (isAnimating) requestAnimationFrame(frame); // otherwise everything stands still and costs nothing
 }
-function dorthin(ort, v, k) { nebenan = { k, ort, v }; if (engDaneben !== (v === KLEIN)) { engDaneben = v === KLEIN; klein(); } fliege(...ort); }
-function wiederGross() { nebenan = null; if (engDaneben) { engDaneben = false; klein(); } }
-function freierPlatz(plaetze, karte2) {  // karte2: auch nicht auf Text (nur, was eben noch galt). der erste Platz, an dem die Figur nichts verdeckt; sonst der, an dem sie am wenigsten verdeckt
-  const hin = hindernisse(), r = randMass(), g = figurMass(); let best = plaetze[0], wenig = Infinity;
-  for (const [x, y] of plaetze) {
-    const px = klemme(x, r, innerWidth - r), py = klemme(y, r, innerHeight - r), m = [px - 46 * g, py - 40 * g, 92 * g, 84 * g], z = ueberdeckt(...m, hin) * (karte2 ? 6 : 1) + (karte2 ? textUnter(...m) : 0);
-    if (z < wenig - 1) { wenig = z; best = [px, py]; }
+// Trail of light in fast flight: a narrowing tail of the last 95 ms.
+const trailSvg = document.createElementNS(NS, 'svg'),
+  trail = document.createElementNS(NS, 'path');
+trailSvg.id = 'spur';
+trailSvg.setAttribute('aria-hidden', 'true');
+document.body.append(trailSvg);
+const trailGradient = document.createElementNS(NS, 'linearGradient');
+trailGradient.id = 'sv';
+trailGradient.setAttribute('gradientUnits', 'userSpaceOnUse');
+for (const [offset, opacity] of [
+  [0, 0],
+  [1, 0.2],
+]) {
+  const stop = document.createElementNS(NS, 'stop');
+  stop.setAttribute('offset', offset);
+  stop.setAttribute('stop-color', 'currentColor');
+  stop.setAttribute('stop-opacity', opacity);
+  trailGradient.append(stop);
+}
+trail.setAttribute('fill', 'url(#sv)');
+trailSvg.append(trailGradient, trail);
+let trailPoints = [];
+function drawTrail(now) {
+  if (Math.hypot(figureAt.vx, figureAt.vy) > 700)
+    trailPoints.push([figureAt.x, figureAt.y + 6, now]);
+  if (!trailPoints.length) return;
+  trailPoints = isAnimating ? trailPoints.filter(point => now - point[2] < 95) : [];
+  if (trailPoints.length < 3) return trail.setAttribute('d', '');
+  trailSvg.setAttribute(
+    'class',
+    figureState === 'confirm' ? 'gelb' : figureState === 'error' ? 'rot' : '',
+  );
+  const outbound = [],
+    inbound = [],
+    count = trailPoints.length;
+  for (let i = 0; i < count; i++) {
+    const before = trailPoints[Math.max(i - 1, 0)],
+      after = trailPoints[Math.min(i + 1, count - 1)],
+      angle = Math.atan2(after[1] - before[1], after[0] - before[0]) + Math.PI / 2,
+      halfWidth = 15 * (i / (count - 1)) ** 1.3;
+    outbound.push([
+      trailPoints[i][0] + Math.cos(angle) * halfWidth,
+      trailPoints[i][1] + Math.sin(angle) * halfWidth,
+    ]);
+    inbound.unshift([
+      trailPoints[i][0] - Math.cos(angle) * halfWidth,
+      trailPoints[i][1] - Math.sin(angle) * halfWidth,
+    ]);
+  }
+  for (const [name, value] of [
+    ['x1', trailPoints[0][0]],
+    ['y1', trailPoints[0][1]],
+    ['x2', trailPoints[count - 1][0]],
+    ['y2', trailPoints[count - 1][1]],
+  ])
+    trailGradient.setAttribute(name, value.toFixed(1));
+  trail.setAttribute('d', smoothClosed([...outbound, ...inbound]));
+}
+function applyPosition() {
+  const [x, y] = peekAt || [figureAt.x, figureAt.y];
+  figure.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+  if (whereTimer || !isAnimating) reportWhere();
+}
+// Add-ons (dirigent/addons.py) run in a window of their own and know nothing of this page. While
+// one is running the page says where the figure's body is, otherwise only where it came to rest: so
+// Claude knows what it covers (schirme.figur_text). keepsDistance: something is happening around
+// it, its sentence moves away. If it is in the edge, a moment (abstand) comes out there without it.
+// r is half the edge of its box (120 points), as the contract says. besideSize: how much space an
+// add-on needs next to it, on the side with more space; bubble and card move to where nothing is.
+let whereTimer = 0,
+  whereRetry = 0,
+  lastWhere = '',
+  lastWhereAt = 0,
+  keepsDistance = false,
+  besideSize = null;
+const besideBox = () => {
+  if (!besideSize) return [];
+  const scale = drawnScale(),
+    [width, height] = besideSize,
+    left =
+      figureGoal.x > innerWidth / 2 ? figureGoal.x - 36 * scale - width : figureGoal.x + 36 * scale,
+    top = clamp(figureGoal.y - height / 2, 0, Math.max(0, innerHeight - height));
+  return [{ left, right: left + width, top, bottom: top + height, width, height }];
+};
+function reportWhere() {
+  const scale = figure.classList.contains('klein') ? 0.62 : figureScale,
+    [x, y] =
+      keepsDistance && restMode === 'weg' ? [fromEdge(54), hideSpot.y] : [figureAt.x, figureAt.y],
+    payload = JSON.stringify({
+      x: +x.toFixed(1),
+      y: +y.toFixed(1),
+      r: +(60 * scale).toFixed(1),
+      dpr: devicePixelRatio,
+    }),
+    here = screenKey() + payload,
+    now = performance.now();
+  if (here === lastWhere) return; // the same spot on another screen is another place
+  // only just reported: once more in a moment, otherwise nobody would learn where it came to rest
+  if (now - lastWhereAt < 30) {
+    if (!whereTimer && !whereRetry)
+      whereRetry = setTimeout(() => {
+        whereRetry = 0;
+        if (!isAnimating) reportWhere();
+      }, 40);
+    return;
+  }
+  lastWhere = here;
+  lastWhereAt = now;
+  console.log('WO:' + payload);
+}
+// Bubble and card hang on the figure as if on a rubber band: their place is chosen for the end of
+// the flight, and they glide there. Choosing anew for every image made the bubble jump to the other
+// side in mid-flight.
+let isTeaching = false,
+  freshBoard = null; // the board of the current task: the sentence about it stands below
+function setTeaching(isOn) {
+  isTeaching = !!isOn;
+  updateSmall();
+  if (bubble.classList.contains('da')) placeBeside(bubble);
+}
+// next to a board or a magnifier there is no other place without covering text: there it makes
+// itself small
+let isCramped = false;
+let isAtSeat = false,
+  isWatching = () => false,
+  // Does it sit at the upper edge while watching, where there is hardly any space? Is it watching
+  // at all? And the user has just dragged it away from there (schauen.js).
+  onDraggedAway = () => {};
+// in the edge it is as large as usual; while it goes in or comes out it stays as it is
+function updateSmall() {
+  if (!isInTransit())
+    figure.classList.toggle(
+      'klein',
+      restMode === 'klein' ||
+        (restMode !== 'weg' &&
+          ((isTeaching && (!flight || flight.isOut)) ||
+            isAtSeat ||
+            isCramped ||
+            penTip.classList.contains('an') ||
+            (!!flight && flight.isDrawing))),
+    );
+}
+// Small and unobtrusive, or gone completely.
+// restMode: '' it stands there as always; 'klein' small, pale and still at the edge; 'weg'
+// dissolved in the edge, nothing is to be seen. Sent away (isSentAway, dirigent/screens.py) it
+// stays so until it is called, even while it works. It becomes small by itself if that is the
+// setting (alwaysSmall) or an add-on wants calm (isQuiet, such as focus). If it has something to
+// say, it comes out there, says it and goes again.
+// If the mouse is exactly where it hides at the edge, it bulges out a little (the dome). A click on
+// it calls the figure, and it can be pulled out with the mouse (bedienung.js). The movement is in
+// morph.js (MorphHideout). The drawn drop, and everyone who has switched animations off, gets a
+// plain fade.
+// hideSpot: the place at the edge, x and y in page pixels; isLeft and fromEdge also count when it
+// is at the top or bottom.
+let isLent = false,
+  // During a reflex the stage is on this screen while the figure is somewhere else
+  // (dirigent/screens.py, zeichen_bei): it does not come along, only the signs do. beforeLending:
+  // how it stood or hid there
+  beforeLending = null;
+// The figure stands at the practice card on the other screen (reflexe.js): what it does and says it
+// shows there. So long it does not come out here, otherwise there would be two.
+let isOnOtherScreen = false;
+let isSentAway = false,
+  awayMode = 'klein',
+  stopEdges = {},
+  alwaysSmall = false,
+  isQuiet = false,
+  quietFrom = 0,
+  restMode = '',
+  hideSpot = { edge: 'rechts', isLeft: false, x: 0, y: 0 },
+  ignoredState = '',
+  ignoresCard = false,
+  restTimer = 0,
+  domeTimer = 0,
+  isDomeOut = false,
+  fade = null,
+  fadeTimer = 0,
+  // ignoresCard: it went away while the card was there. The card stays where it is and does not
+  // fetch the figure back
+  isFadingOut = false;
+let isSittingOnWindow = () => false,
+  isInUse = () => false,
+  isUserReading = () => false,
+  hidePill = () => {},
+  // Does it sit on a window while watching (schauen.js)? Does the user hold it or write next to it
+  // (bedienung.js)? Is the mouse on its sentence (bedienung.js)? pillBox: the box of the pill while
+  // watching, as long as it can be seen
+  pillBox = () => null;
+let hideout = null,
+  // hideout: the liquid body in the edge (put in by figuren.js). peekAt: where the figure is
+  // painted while it is gone; figureAt is outside then
+  peekAt = null;
+let isPointerTaken = () => false,
+  onEdgeChange = () => {},
+  // All from bedienung.js. Is there something below the mouse that takes precedence: card,
+  // sentence, board, note? It goes in or comes out. It has come loose and hangs on the mouse.
+  onEdgeFree = () => {};
+const isInTransit = () => isFadingOut || (!!hideout && hideout.leads),
+  // usesPlainFade: only fade in and out. Also on a screen in whose edge it does not hide at all
+  usesPlainFade = () => reducedMotion || !hideout || isLent;
+const dome = document.createElement('div');
+dome.id = 'kuppe';
+dome.setAttribute('aria-hidden', 'true');
+dome.dataset.tue = JSON.stringify({ was: 'hervor' });
+document.body.append(dome); // invisible: only the place that takes a click
+const EDGE_NEAR = 3,
+  EDGE_FAR = 34,
+  EDGE_ALONG = 62,
+  // Page pixels: it only bulges right at the edge, because a scroll bar is further inside; after
+  // that it stays as long as the mouse is near. The mouse has to be there this long: passing by
+  // does nothing.
+  BULGE_MS = 90;
+const DOME_DEPTH = 24,
+  // The dome at the edge is this large at size 1, with some room: only here does it take clicks
+  // (canGrab). Further away every click belongs to the window below.
+  DOME_HALF_WIDTH = 38;
+const isAway = () => isSentAway || isLent,
+  wantedRest = () =>
+    isLent
+      ? 'weg'
+      : isSentAway
+        ? awayMode
+        : isFullscreen()
+          ? 'weg'
+          : alwaysSmall || isQuiet
+            ? 'klein'
+            : '';
+// At the board its sentence stands below it: for that it need not come out every time.
+const teachesFromAway = () => isAway() && isTeaching;
+const mustStayOut = () =>
+  !isOnOtherScreen &&
+  ((figureState !== ignoredState &&
+    [
+      'listening',
+      'error',
+      ...(teachesFromAway() ? [] : ['speaking']),
+      ...(ignoresCard ? [] : ['confirm']),
+    ].includes(figureState)) ||
+    (bubble.classList.contains('da') &&
+      !(teachesFromAway() && bubble.classList.contains('unterschrift'))) ||
+    (card.classList.contains('da') && !ignoresCard) ||
+    areButtonsOpen ||
+    isInUse() ||
+    (!isAway() &&
+      ((figureState === 'thinking' && !isFullscreen()) ||
+        (isTeaching && !isFullscreen()) ||
+        !!penGrip ||
+        isSittingOnWindow() ||
+        (!!flight && (flight.isOut || flight.work.isOn)))));
+function updateRest() {
+  // After every change: should it come out, or may it go back?
+  clearTimeout(restTimer);
+  const wanted = wantedRest();
+  if (!wanted || mustStayOut()) {
+    if (restMode) comeOut();
+    return;
+  }
+  if (restMode !== wanted)
+    restTimer = setTimeout(
+      () => retreat(wanted),
+      isAway()
+        ? 900
+        : isFullscreen()
+          ? 350
+          : Math.max(2600, isQuiet ? quietFrom - performance.now() : 0),
+    );
+}
+function chooseEdge(mode) {
+  // a film fills the screen: she goes down where she lives
+  if (mode === 'weg' && !isAway() && isFullscreen()) {
+    const [x] = homeSpot();
+    hideSpot = {
+      edge: 'unten',
+      isLeft: x < innerWidth / 2,
+      x: clamp(x, 60, innerWidth - 60),
+      y: innerHeight,
+    };
+    return placeDome();
+  }
+  // The nearest edge at which the mouse stops: between two screens the mouse would only pass
+  // through and nobody would find the figure. It only goes up or down if a screen is next to it on
+  // the left and on the right.
+  const allowed = (stopEdges[screenKey()] || []).filter(side => mode === 'weg' || SIDES.has(side)),
+    candidates = allowed.length ? allowed : [...SIDES],
+    distance = {
+      links: figureAt.x,
+      rechts: innerWidth - figureAt.x,
+      oben: figureAt.y,
+      unten: innerHeight - figureAt.y,
+    },
+    edge = candidates.reduce((best, other) => (distance[other] < distance[best] ? other : best));
+  hideSpot = SIDES.has(edge)
+    ? {
+        edge,
+        isLeft: edge === 'links',
+        x: edge === 'links' ? 0 : innerWidth,
+        y: clamp(figureAt.y, 130, innerHeight - 150),
+      }
+    : {
+        edge,
+        isLeft: figureAt.x < innerWidth / 2,
+        x: clamp(figureAt.x, 170, innerWidth - 170),
+        y: edge === 'oben' ? 0 : innerHeight,
+      };
+  placeDome();
+}
+function placeDome() {
+  const isVertical = SIDES.has(hideSpot.edge),
+    depth = DOME_DEPTH * Math.max(1, figureScale),
+    half = Math.min(DOME_HALF_WIDTH * Math.max(1, figureScale), 48),
+    [left, top] = isVertical
+      ? [hideSpot.isLeft ? 0 : innerWidth - depth, hideSpot.y - half]
+      : [hideSpot.x - half, hideSpot.y ? innerHeight - depth : 0];
+  Object.assign(dome.style, {
+    left: left + 'px',
+    top: top + 'px',
+    width: (isVertical ? depth : 2 * half) + 'px',
+    height: (isVertical ? 2 * half : depth) + 'px',
+  });
+}
+const SIDES = new Set(['links', 'rechts']),
+  fromEdge = distance =>
+    SIDES.has(hideSpot.edge) ? (hideSpot.isLeft ? distance : innerWidth - distance) : hideSpot.x;
+const outside = distance =>
+  SIDES.has(hideSpot.edge)
+    ? [fromEdge(-distance), hideSpot.y]
+    : [hideSpot.x, hideSpot.y ? innerHeight + distance : -distance];
+const restSpot = () =>
+  restMode === 'weg'
+    ? outside(90)
+    : isAway()
+      ? [fromEdge(34), innerHeight - 78]
+      : flight
+        ? homeSpot()
+        : isQuiet
+          ? [fromEdge(60), hideSpot.y]
+          : preferredSpot() || [fromEdge(34), hideSpot.y]; // -78: above the taskbar
+const frontSpot = () =>
+  flight && !isAway()
+    ? homeSpot()
+    : [
+        clamp(fromEdge(112 * Math.max(1, figureScale)), 112, innerWidth - 112),
+        clamp(hideSpot.y, 130 * figureScale, innerHeight - 150 * figureScale),
+      ]; // there it looks out
+function retreat(mode) {
+  releasePen();
+  clearTimeout(homeTimer);
+  // it is there already, or will be in a moment
+  if (restMode === 'weg' && mode === 'weg') {
+    if (isGone()) {
+      chooseEdge(mode);
+      onGone();
+    }
+    return;
+  }
+  const before = restMode,
+    front = frontSpot();
+  chooseEdge(mode);
+  restMode = mode;
+  if (before === 'weg') appear(front);
+  figure.classList.toggle('abseits', mode === 'klein' || before === 'klein');
+  if (mode !== 'weg') updateSmall();
+  else if (!coveredBy) disappear();
+  else if (flight) onGone();
+  flyTo();
+}
+function comeOut() {
+  const before = restMode,
+    front = frontSpot();
+  restMode = '';
+  ignoresCard = false;
+  figure.classList.remove('abseits');
+  figureGoal = { x: front[0], y: front[1] };
+  if (before === 'weg') appear(front);
+  updateSmall();
+  if (flight) {
+    if (isInTransit()) return;
+    if (before === 'weg') flight.appearAtHome();
+    return flight.goHome(true);
+  }
+  flyTo(...front);
+  if (figureState === 'idle' && !isAway()) goHome();
+}
+function disappear() {
+  // If an add-on stands in its place (coveredBy), it glides out with it: nobody would see the
+  // movement.
+  if (!usesPlainFade()) return hideout.hide(hideSpot.edge, hideSpot.x, hideSpot.y);
+  isFadingOut = true;
+  fade = figure.animate(
+    [{ opacity: figure.classList.contains('abseits') ? 0.55 : 1 }, { opacity: 0 }],
+    { duration: 250, easing: 'ease-out', fill: 'forwards' },
+  );
+  fadeTimer = setTimeout(onGone, 260);
+}
+const isGone = () => figure.classList.contains('versteckt');
+function stopFade() {
+  isFadingOut = false;
+  clearTimeout(fadeTimer);
+  if (fade) fade.cancel();
+  fade = null;
+}
+function onGone() {
+  // From now on nothing of it is left. Its centre is outside, however far it went in.
+  stopFade();
+  const [x, y] = restSpot();
+  figureAt = { x, y, vx: 0, vy: 0 };
+  figureGoal = { x, y };
+  trailPoints = [];
+  trail.setAttribute('d', '');
+  retractDome();
+  figure.classList.add('versteckt');
+  figure.classList.remove('abseits', 'kuppe');
+  if (hideout) hideout.settle(hideSpot.edge, hideSpot.x, hideSpot.y);
+  else peekAt = null;
+  updateSmall();
+  applyPosition();
+  onEdgeChange();
+}
+function appear(goal) {
+  // goal: from where it hides; without: as usual at once.
+  const wasGone = isGone();
+  stopFade();
+  retractDome();
+  figure.classList.remove('versteckt', 'kuppe');
+  peekAt = null;
+  if (goal && !usesPlainFade() && !coveredBy) return hideout.comeBack(...goal);
+  if (hideout) hideout.detach();
+  if (wasGone && goal && !coveredBy) {
+    figureAt = { x: goal[0], y: goal[1], vx: 0, vy: 0 };
+    applyPosition();
+    if (!reducedMotion)
+      fade = figure.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: 200,
+        easing: 'ease-out',
+      });
+  }
+  onEdgeChange();
+}
+function restoreSpot(before) {
+  hideSpot = before.hideSpot;
+  placeDome();
+  restMode = before.restMode;
+  if (restMode === 'weg') return onGone();
+  appear();
+  figureAt = { x: before.x, y: before.y, vx: 0, vy: 0 };
+  figureGoal = { x: before.x, y: before.y };
+  figure.classList.toggle('abseits', restMode === 'klein');
+  updateSmall();
+  applyPosition();
+  if (flight) return flight.appearAtHome();
+  if (figureState === 'idle') goHome();
+}
+// The dome: only where it hides, and only while the mouse is there.
+function retractDome() {
+  clearTimeout(domeTimer);
+  domeTimer = 0;
+  isDomeOut = false;
+  dome.classList.remove('da');
+}
+// How far from its edge, and how far along the edge from its place.
+function relativeToEdge(x, y) {
+  const edge = hideSpot.edge;
+  return SIDES.has(edge)
+    ? [hideSpot.isLeft ? x : innerWidth - 1 - x, y - hideSpot.y]
+    : [edge === 'oben' ? y : innerHeight - 1 - y, x - hideSpot.x];
+}
+function checkEdgePointer() {
+  const [distance, along] = relativeToEdge(pointer.x, pointer.y),
+    isNear =
+      restMode === 'weg' &&
+      isGone() &&
+      !isLent &&
+      !(isFullscreen() && !isAway()) &&
+      !userStroke &&
+      distance > -2 &&
+      distance <= (isDomeOut ? EDGE_FAR : EDGE_NEAR) &&
+      Math.abs(along) < EDGE_ALONG &&
+      !isPointerTaken();
+  if (!isNear) {
+    if (isDomeOut || domeTimer) {
+      retractDome();
+      if (hideout) hideout.pointerAt();
+      else if (peekAt) {
+        peekAt = null;
+        figure.classList.remove('kuppe');
+        applyPosition();
+      }
+    }
+    return;
+  }
+  if (isDomeOut) return hideout ? hideout.pointerAt(pointer.x, pointer.y) : undefined;
+  if (!domeTimer) domeTimer = setTimeout(bulge, BULGE_MS);
+}
+function bulge() {
+  domeTimer = 0;
+  if (restMode !== 'weg') return;
+  isDomeOut = true;
+  dome.classList.add('da');
+  // the drawn drop simply looks out a little
+  if (hideout) hideout.pointerAt(pointer.x, pointer.y);
+  else {
+    peekAt = outside(20 * figureScale);
+    figure.classList.add('kuppe');
+    applyPosition();
+    if (!reducedMotion)
+      figure.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+  }
+  onEdgeChange();
+}
+const placements = new Map(
+  [bubble, card].map(k => [
+    k,
+    { x: 0, y: 0, vx: 0, vy: 0, targetX: 0, targetY: 0, width: 0, height: 0, side: -1 },
+  ]),
+);
+function moveTexts(dt) {
+  let isMoving = false;
+  for (const [element, placement] of placements) {
+    if (!element.classList.contains('da')) continue;
+    for (let i = 0; i < 2; i++) {
+      const step = dt / 2;
+      placement.vx += ((placement.targetX - placement.x) * 170 - placement.vx * 24) * step;
+      placement.vy += ((placement.targetY - placement.y) * 170 - placement.vy * 24) * step;
+      placement.x += placement.vx * step;
+      placement.y += placement.vy * step;
+    }
+    if (
+      Math.hypot(placement.targetX - placement.x, placement.targetY - placement.y) > 0.3 ||
+      Math.hypot(placement.vx, placement.vy) > 3
+    )
+      isMoving = true;
+    else {
+      placement.x = placement.targetX;
+      placement.y = placement.targetY;
+      placement.vx = placement.vy = 0;
+    }
+    if (!element.classList.contains('unterschrift')) placeText(element, placement);
+  }
+  return isMoving;
+}
+function placeText(element, placement) {
+  element.style.left = placement.x.toFixed(1) + 'px';
+  element.style.top = placement.y.toFixed(1) + 'px';
+  // The tongue (bubble and card) always points to the figure: right of it by default, otherwise
+  // left, above or below.
+  const isLeft = placement.x + placement.width <= figureAt.x - 40,
+    isAbove = !isLeft && placement.y + placement.height <= figureAt.y - 40,
+    isBelow = !isLeft && !isAbove && placement.y >= figureAt.y + 40;
+  element.classList.toggle('links', isLeft);
+  element.classList.toggle('oben', isAbove);
+  element.classList.toggle('unten', isBelow);
+}
+function placeBeside(element, instantly) {
+  let board =
+    element !== bubble
+      ? null
+      : listBoards().findLast(
+          candidate =>
+            (isTeaching && candidate.board.classList.contains('lektion')) ||
+            candidate.board === freshBoard,
+        );
+  element.classList.toggle('unterschrift', !!board);
+  // no space above or below: next to the figure
+  if (
+    board &&
+    !isTeaching &&
+    board.bottom + 24 + element.offsetHeight > innerHeight &&
+    board.top < 24 + element.offsetHeight
+  ) {
+    board = null;
+    element.classList.remove('unterschrift');
+  }
+  element.classList.toggle('frage', !!board && /\?["»”]?\s*$/.test(element.textContent));
+  if (board) {
+    // Below the board, otherwise above; if two stand on top of each other, below or above both: the
+    // sentence covers neither. It does not fly along.
+    const placement = placements.get(element),
+      width = (placement.width = element.offsetWidth),
+      height = (placement.height = element.offsetHeight),
+      x = clamp((board.left + board.right) / 2 - width / 2, 12, innerWidth - width - 12),
+      boards = listBoards(),
+      occupied = boards
+        .map(other => ({
+          left: other.left,
+          right: other.right,
+          top: other.top,
+          bottom: other.bottom,
+        }))
+        .concat(
+          lastBeside || flight
+            ? [
+                {
+                  left: figureGoal.x - 40,
+                  right: figureGoal.x + 40,
+                  top: figureGoal.y - 36,
+                  bottom: figureGoal.y + 36,
+                },
+              ]
+            : [],
+        );
+    const tops = [
+        board.bottom + 14,
+        board.top - 14 - height,
+        Math.max(...boards.map(other => other.bottom)) + 14,
+        Math.min(...boards.map(other => other.top)) - 14 - height,
+      ].map(y => clamp(y, 10, innerHeight - height - 10)),
+      costs = tops.map(y => overlapArea(x, y, width, height, occupied));
+    placement.x = placement.targetX = x;
+    placement.y = placement.targetY = tops[costs.indexOf(Math.min(...costs))];
+    placement.vx = placement.vy = 0;
+    placement.side = -1;
+    element.classList.remove('links', 'oben', 'unten');
+    element.style.left = placement.x + 'px';
+    element.style.top = placement.y + 'px';
+    return;
+  }
+  // Right, left, above or below the figure: the place that covers the drawings least.
+  const placement = placements.get(element),
+    width = (placement.width = element.offsetWidth),
+    height = (placement.height = element.offsetHeight),
+    blocking = [...obstacles(), ...besideBox()],
+    scale = drawnScale(),
+    sideGap = areButtonsOpen || keepsDistance ? 118 * scale + 14 : 68 * scale,
+    isAtHome = figure.classList.contains('daheim'),
+    verticalGap = Math.max(
+      areButtonsOpen || keepsDistance ? (isAtHome ? 122 : 88) * scale + 14 : 76 * scale,
+      besideSize ? besideSize[1] / 2 + 32 : 0,
+    );
+  const bestSpot = (center, keepSide) => {
+    const figureBox = {
+      left: center.x - 62 * scale,
+      right: center.x + 62 * scale,
+      top: center.y - 62 * scale,
+      bottom: center.y + 62 * scale,
+    };
+    // the figure counts three times: the text must never lie below it
+    const occupied = [...blocking, figureBox, figureBox, figureBox];
+    const spots = [
+      [center.x + sideGap, center.y - height / 2],
+      [center.x - sideGap - width, center.y - height / 2],
+      [center.x - width / 2, center.y - verticalGap - height],
+      [center.x - width / 2, center.y + verticalGap],
+    ].map(([left, top]) => [
+      clamp(left, 16, innerWidth - width - 16),
+      clamp(top, 16, (isAtHome ? floorY() : innerHeight) - height - 16),
+    ]);
+    const costs = spots.map(([left, top]) => overlapArea(left, top, width, height, occupied)),
+      // on the right rather left
+      order = isAtHome ? [2, 1, 0, 3] : center.x >= innerWidth / 2 ? [1, 0, 2, 3] : [0, 1, 2, 3];
+    let best = order[0];
+    for (const side of order) if (costs[side] < costs[best] - 1) best = side;
+    // stay on this side while hardly anything is covered there
+    if (keepSide >= 0 && costs[keepSide] < costs[best] + 1500) best = keepSide;
+    return [best, spots[best]];
+  };
+  // it appears where the figure is right now
+  if (instantly) {
+    const [side, [x, y]] = bestSpot(figureAt, -1);
+    placement.side = side;
+    placement.x = x;
+    placement.y = y;
+    placement.vx = placement.vy = 0;
+  }
+  const [side, [targetX, targetY]] = bestSpot(figureGoal, placement.side);
+  // if it changes sides, it dives below the figure instead of covering the text
+  if (!instantly && side + placement.side === 1 && !reducedMotion) placement.vy += 1000;
+  placement.side = side;
+  placement.targetX = targetX;
+  placement.targetY = targetY;
+  if (reducedMotion) {
+    placement.x = targetX;
+    placement.y = targetY;
+    placement.vx = placement.vy = 0;
+  }
+  placeText(element, placement);
+  startAnimation();
+}
+function cardSpot() {
+  // When it asks something, it stands on the right, a little below the middle. If it or the card
+  // would lie on the notes or the helpers there: left of the notes, below them, on the other side
+  // or in the middle.
+  const scale = Math.max(1, figureScale),
+    x = innerWidth - 112 * scale,
+    y = innerHeight * 0.6,
+    boxes = selector =>
+      [...document.querySelectorAll(selector)].map(element => element.getBoundingClientRect()),
+    notes = boxes('#zettel:not(.aus) .zettelkarte:not(.weg)'),
+    all = [...notes, ...boxes('#chips.da .chip')],
+    width = card.offsetWidth,
+    height = card.offsetHeight;
+  const cardCost = ([x, y], blocking) =>
+    overlapArea(
+      clamp(
+        x > innerWidth / 2 ? x - 68 * scale - width : x + 68 * scale,
+        16,
+        innerWidth - width - 16,
+      ),
+      clamp(y - height / 2, 16, innerHeight - height - 16),
+      width,
+      height,
+      blocking,
+    );
+  const cost = spot => {
+    const left = spot[0] - 46 * scale,
+      top = spot[1] - 40 * scale,
+      right = left + 92 * scale,
+      bottom = top + 84 * scale;
+    return (
+      9 * overlapArea(left, top, right - left, bottom - top, all) +
+      cardCost(spot, [...all, ...Array(9).fill({ left, top, right, bottom })])
+    );
+  };
+  const besideNotes = clamp(Math.min(...notes.map(box => box.left)) - 60 * scale, 112 * scale, x),
+    spot = [
+      [x, y],
+      [besideNotes, y],
+      [x, innerHeight * 0.8],
+      [112 * scale, y],
+      [innerWidth / 2 + width / 2 + 68 * scale, y],
+    ].reduce((best, candidate) => (cost(candidate) < cost(best) - 1 ? candidate : best));
+  // if the card is too wide for that, the notes step back while it asks
+  noteBoard.classList.toggle('unter', cardCost(spot, notes) >= 1);
+  return spot;
+}
+function placeAll() {
+  for (const element of placements.keys())
+    if (element.classList.contains('da') && !(element === card && ignoresCard))
+      placeBeside(element);
+}
+function startAnimation() {
+  if (!isAnimating && !reducedMotion) {
+    isAnimating = true;
+    lastFrame = performance.now();
+    requestAnimationFrame(frame);
+  }
+}
+function moveBesideDrawing(elements) {
+  // After drawing the figure goes next to the drawing, not onto it; if that is on a board, next to
+  // the whole board.
+  const parts = elements
+    .map(element => element.getBoundingClientRect())
+    .filter(box => box.width > 0);
+  const boxes = parts.map(
+    box =>
+      listBoards()
+        .map(board => ({
+          left: board.left,
+          top: board.top,
+          right: board.right,
+          bottom: board.bottom,
+        }))
+        .find(
+          board =>
+            board.left <= box.left + 8 &&
+            board.right >= box.right - 8 &&
+            board.top <= box.top + 8 &&
+            board.bottom >= box.bottom - 8,
+        ) || box,
+  );
+  if (!boxes.length) return;
+  const left = Math.min(...boxes.map(box => box.left)),
+    right = Math.max(...boxes.map(box => box.right)),
+    top = Math.min(...boxes.map(box => box.top)),
+    bottom = Math.max(...boxes.map(box => box.bottom)),
+    middleX = (left + right) / 2,
+    middleY = (top + bottom) / 2,
+    scale = Math.max(1, drawnScale()),
+    sideGap = 86 * scale,
+    verticalGap = 80 * scale,
+    margin = 70 * scale;
+  // finished drawing: she does not live next to the board
+  if (flight && !pointedMark && !(isTeaching && figureState !== 'idle') && !elements.isPointerOnly)
+    return flight.goHome();
+  if (hasContentMap()) return moveBesideWithoutText({ left, right, top, bottom });
+  flyTo(
+    ...findFreeSpot([
+      [right + sideGap, middleY],
+      [left - sideGap, middleY],
+      [right + sideGap, bottom - 40],
+      [left - sideGap, bottom - 40],
+      [middleX, bottom + verticalGap],
+      [middleX, top - verticalGap],
+      [innerWidth - margin, innerHeight - 90 * scale],
+      [margin, innerHeight - 90 * scale],
+      [innerWidth - margin, verticalGap],
+      [margin, verticalGap],
+    ]),
+  );
+}
+// What is below the stage (dirigent/board_spot.py, the same map that gives the board its place): 0
+// to 9 per cell, from empty ground to text in the front window. Next to a board, a magnifier or an
+// arrow the figure finds the free side with it. A new map alone does not make it fly: it only looks
+// when it goes somewhere anyway.
+let contentBelow = null,
+  lastBeside = null; // lastBeside: next to which box it stood last, and where
+const hasContentMap = () =>
+  contentBelow &&
+  contentBelow.links === currentScreen.links &&
+  contentBelow.oben === currentScreen.oben;
+function textBelow(left, top, width, height) {
+  // This much text (in page pixels, weighted) would lie below this box.
+  if (!hasContentMap()) return 0;
+  const cellWidth = contentBelow.feld[0] / devicePixelRatio,
+    cellHeight = contentBelow.feld[1] / devicePixelRatio,
+    columns = contentBelow.spalten,
+    rows = contentBelow.voll.length / columns;
+  let sum = 0;
+  for (
+    let row = Math.max(Math.floor(top / cellHeight), 0);
+    row < Math.min(Math.ceil((top + height) / cellHeight), rows);
+    row++
+  )
+    for (
+      let column = Math.max(Math.floor(left / cellWidth), 0);
+      column < Math.min(Math.ceil((left + width) / cellWidth), columns);
+      column++
+    )
+      sum +=
+        (+contentBelow.voll[row * columns + column] / 9) *
+        (Math.min(left + width, (column + 1) * cellWidth) - Math.max(left, column * cellWidth)) *
+        (Math.min(top + height, (row + 1) * cellHeight) - Math.max(top, row * cellHeight));
+  return sum;
+}
+function moveBesideWithoutText(box) {
+  // Outside, above, below: the first place where it covers neither a drawing nor text; if there is
+  // none, small and where the least is.
+  const blocking = obstacles();
+  if (bubble.classList.contains('da') && bubble.classList.contains('unterschrift'))
+    blocking.push(bubble.getBoundingClientRect());
+  const fromMiddle = (from, to, middle) => {
+    const result = [middle];
+    for (let offset = 40; middle - offset > from || middle + offset < to; offset += 40)
+      result.push(
+        ...[middle + offset, middle - offset].filter(value => value > from && value < to),
+      );
+    return result;
+  };
+  const spotsAround = (scale, extra) => {
+    const sideGap = 86 * scale + extra,
+      verticalGap = 80 * scale + extra,
+      rows = fromMiddle(box.top + 30, box.bottom - 30, (box.top + box.bottom) / 2),
+      columns = fromMiddle(box.left + 30, box.right - 30, (box.left + box.right) / 2);
+    return [
+      ...rows.map(at => [box.right + sideGap, at]),
+      ...rows.map(at => [box.left - sideGap, at]),
+      ...columns.map(at => [at, box.top - verticalGap]),
+      ...columns
+        .slice()
+        .reverse()
+        .map(at => [at, box.bottom + verticalGap]),
+    ];
+  };
+  const costAt = ([x, y], scale) => {
+      const area = [x - 46 * scale, y - 40 * scale, 92 * scale, 84 * scale];
+      return [overlapArea(...area, blocking), textBelow(...area), area[2] * area[3]];
+    },
+    isGood = cost => cost[0] < 1 && cost[1] < 0.04 * cost[2];
+  const isSame =
+    lastBeside &&
+    ['left', 'right', 'top', 'bottom'].every(
+      side => Math.abs(lastBeside.box[side] - box[side]) < 6,
+    );
+  // it is next to it already and covers no drawing: it stays, whatever changes below
+  if (isSame && costAt(lastBeside.spot, lastBeside.scale)[0] < 1)
+    return goBeside(lastBeside.spot, lastBeside.scale, box);
+  const isSmall = isTeaching || isAtSeat;
+  let best = null,
+    lowest = Infinity;
+  for (const [scale, extra] of [
+    ...(isSmall ? [] : [[figureScale, 0]]),
+    [SMALL_SCALE, 0],
+    [SMALL_SCALE, 40],
+    [SMALL_SCALE, 80],
+    [SMALL_SCALE, 120],
+    [SMALL_SCALE, 160],
+  ]) {
+    // finally a little further away, for example into the gap between two windows
+    const margin = scale === SMALL_SCALE ? 34 : edgeMargin(),
+      all = spotsAround(scale, extra).map(([x, y]) => [
+        clamp(x, margin, innerWidth - margin),
+        clamp(y, margin, innerHeight - margin),
+      ]),
+      free = all.find(spot => isGood(costAt(spot, scale)));
+    if (free) return goBeside(free, scale, box);
+    if (scale === SMALL_SCALE && !extra)
+      for (const spot of all) {
+        const cost = costAt(spot, scale),
+          total = 6 * cost[0] + cost[1];
+        if (total < lowest - 1) {
+          lowest = total;
+          best = spot;
+        }
+      }
+  }
+  goBeside(best, SMALL_SCALE, box);
+}
+function goBeside(spot, scale, box) {
+  lastBeside = { box, spot, scale };
+  if (isCramped !== (scale === SMALL_SCALE)) {
+    isCramped = scale === SMALL_SCALE;
+    updateSmall();
+  }
+  flyTo(...spot);
+}
+function endCramped() {
+  lastBeside = null;
+  if (isCramped) {
+    isCramped = false;
+    updateSmall();
+  }
+}
+function findFreeSpot(spots, avoidsText) {
+  // The first place where the figure covers nothing, otherwise the one where it covers least.
+  // avoidsText: not on text either (only what counted a moment ago).
+  const blocking = obstacles(),
+    margin = edgeMargin(),
+    scale = drawnScale();
+  let best = spots[0],
+    lowest = Infinity;
+  for (const [x, y] of spots) {
+    const clampedX = clamp(x, margin, innerWidth - margin),
+      clampedY = clamp(y, margin, innerHeight - margin),
+      area = [clampedX - 46 * scale, clampedY - 40 * scale, 92 * scale, 84 * scale],
+      cost =
+        overlapArea(...area, blocking) * (avoidsText ? 6 : 1) +
+        (avoidsText ? textBelow(...area) : 0);
+    if (cost < lowest - 1) {
+      lowest = cost;
+      best = [clampedX, clampedY];
+    }
   }
   return best;
 }
-let zuletztGelegt = 0, zeigtAuf = '';  // zeigtAuf: Nummer der Marke, auf die die Figur gerade mit ihrer Spitze zeigt (marken.js)
-function fliege(x, y, rand) {  // rand: so nah darf er diesmal an den Rand, an der Maus bis ganz an die Kante
-  if (ruht === 'weg' && !deckt) { [x, y] = ecke(); ziel = { x, y }; return legeAlle(); }  // wie er dorthin kommt, steht oben
-  if (flug && !anDerMaus() && (ruht || fort())) return flug.heim(true);
-  if (ruht) [x, y] = ecke(); else if (fort()) [x, y] = vorn();
-  const r = rand ?? (ruht === 'weg' ? -90 : ruht ? 30 : amSitz ? 24 : engDaneben ? 34 : randMass()), neu = { x: klemme(x, r, innerWidth - r), y: klemme(y, r, innerHeight - r) };
-  const dx = neu.x - sanft.x, dy = neu.y - sanft.y, weit = Math.hypot(dx, dy), sprung = Math.hypot(neu.x - ziel.x, neu.y - ziel.y);
-  if (flug) return anDerMaus() ? flug.halte(neu.x, neu.y) : flug.hin(x, y);  // wie nah sie an den Rand darf, weiss sie selbst: Ohne Taskleiste wohnt sie näher als er
-  ziel = neu;
-  if (ruhig) { sanft = { ...ziel, vx: 0, vy: 0 }; if (ruht === 'weg') verschwunden(); setze(); return legeAlle(); }
-  if (weit > 220 && sprung > 220) {  // weite Wege im leichten Bogen, nach oben gewölbt; beim Zeichnen folgt er dem Stift ohne Bogen
-    const s = (dx >= 0 ? 1 : -1) * 2.2; sanft.vx += dy * s; sanft.vy -= dx * s;
+let lastPlacedAt = 0,
+  // pointedMark: number of the mark the figure is pointing at with its tip (marken.js)
+  pointedMark = '';
+function flyTo(x, y, closest) {
+  // closest: how near to the edge it may go this time, at the mouse right up to it.
+  // how it gets there is above
+  if (restMode === 'weg' && !coveredBy) {
+    [x, y] = restSpot();
+    figureGoal = { x, y };
+    return placeAll();
   }
-  // Beim Zeichnen kommt jedes Bild ein neues Ziel: Der Platz der Blase muss dafür nicht jedes Mal neu gesucht werden
-  const jetzt = performance.now();
-  if (sprung > 40 || jetzt - zuletztGelegt > 120) { zuletztGelegt = jetzt; legeAlle(); }
-  anstossen();
-}
-// Neben das Ziel, nicht darauf: man muss sehen, worum es geht.
-const SPITZE = [-50, 44], KLEIN = .62;  // beim Zeichnen: so weit reicht seine Spitze ab der Mitte (Seitenpixel bei voller Grösse), und so klein ist er dabei (figuren.css)
-function fuehrt(x, y, nx, ny) {  // die Tinte fliesst bei x, y. Der alte Tropfen schwebt daneben (nx, ny), der flüssige hat die Spitze darauf
-  if (leib === blob || ruhig || fort() || inBewegung()) return fliege(nx, ny);
-  const zx = x - SPITZE[0] * KLEIN, zy = y - SPITZE[1] * KLEIN; if (flug) { griff = { x: zx, y: zy, dx: 0, dy: 0 }; ziel = { x: zx, y: zy }; return flug.fuehre(zx, zy); } if (!griff) leib.zeige(...SPITZE);
-  if (!griff || Math.hypot(zx - griff.x, zy - griff.y) > 28) griff = { dx: sanft.x - zx, dy: sanft.y - zy };
-  griff.x = zx; griff.y = zy; ziel = { x: zx, y: zy }; sanft.x = zx + griff.dx; sanft.y = zy + griff.dy; setze(); anstossen();
-}
-function loslassen() { if (griff) { griff = null; leib.zeige(); if (flug) flug.lass(); } }
-function daneben(x, y, sagt) { if (flug && !fort()) return flug.zeig(x, y, sagt); wiederGross(); fliege(x + (x > innerWidth - 170 ? -90 : 90), y + (y > innerHeight - 170 ? -72 : 72)); }
-// Ruheplatz: der Rand in der Nähe der letzten Arbeit, weg von der Maus. Hat der Nutzer sie selbst wohin gezogen (bedienung.js), dann dort.
-let seinPlatz = null, platzAuf = null, stamm = false;  // setzt bedienung.js. seinPlatz: als Anteil des Bildschirms; platzAuf: der, auf dem er ihn wählte (Ecke), null: jeder. stamm: ein fester Platz unten in der Mitte, über der Taskleiste, bis er ihn wegzieht
-const leistenHoehe = () => stamm ? schirm.leiste === undefined ? 48 : schirm.leiste / devicePixelRatio : 0;  // so hoch ist die Taskleiste: Wohnt er gleich darüber, bleiben auch seine Knöpfe über ihr
-const heimOrt = () => seinPlatz ? [seinPlatz[0] * innerWidth, seinPlatz[1] * innerHeight] : stamm ? [innerWidth / 2, innerHeight - leistenHoehe() - randMass()] : null;
-// Steht er hier, wo der Nutzer ihn haben will? Dann bleibt er, was auch immer unter ihm liegt. Auf einem anderen Bildschirm ist sein Platz nur der erste Versuch
-const gewaehlt = () => seinPlatz ? !platzAuf || platzAuf.join() === schirmName() : stamm;
-// Mit Stammplatz fliegt er nur los, um etwas zu zeigen, zu klicken oder zu zeichnen, und kehrt gleich danach heim, auch wenn er noch denkt oder spricht. Sonst erst, wenn er fertig ist
-const darfHeim = () => zustand === 'idle' || stamm && ['listening', 'thinking', 'speaking'].includes(zustand), zeigtHin = () => !!griff || spitze.classList.contains('an') || marken.size > 0, zeigtNoch = () => unterricht || zeigtHin();
-// Hier ruhte er zuletzt, nachdem er sah, wo Text steht (Bildschirm samt Grösse, Ort). Weiss er später nichts Neueres, ist das die beste Stelle: Eine beliebige am Rand läge vielleicht wieder darauf
-let ruheOrt = null; const hierSo = () => [schirmName(), innerWidth, innerHeight].join(), merkeRuhe = () => { ruheOrt = { wo: hierSo(), x: ziel.x, y: ziel.y }; };
-function heim(sofort) {
-  clearTimeout(heimweg); if (flug) return flug.heim(sofort);
-  heimweg = setTimeout(() => {
-    if (!darfHeim() || zeigtAuf) return;  // im geführten Modus bleibt sie neben ihrer Marke
-    if (zustand !== 'idle' && zeigtNoch()) return heim();
-    wiederGross(); if (fort() || ruht) return fliege();
-    const rand = 112 * Math.max(1, mass), plaetze = [];  // dort haben auch seine Knöpfe rundum Platz
-    const text = !gewaehlt() && performance.now() - (darunter ? darunter.seit : 0) < 60000;  // was dort eben noch stand, soll sie nicht verdecken: Dann kommen mehr Stellen am Rand in Frage
-    for (const fx of [rand, innerWidth - rand]) for (const fy of text ? [.3, .55, .8, .2, .4, .5, .6, .7, .12, .88] : [.3, .55, .8]) plaetze.push([fx, innerHeight * fy]);
-    const wert = ([x, y]) => { const weg = Math.hypot(x - sanft.x, y - sanft.y); return weg + (weg > 8 && Math.hypot(x - maus.x, y - maus.y) < 320 ? 5000 : 0); };  // liegt sie schon dort, bleibt sie auch neben der Maus: Dann will er etwas von ihr
-    const weiss = text && hierSteht(), ruhe = !gewaehlt() && ruheOrt && ruheOrt.wo === hierSo() ? [ruheOrt.x, ruheOrt.y] : null; if (ruhe) plaetze.push(ruhe);
-    plaetze.sort((a, b) => wert(a) - wert(b)); const daheim = ruhe && !weiss && wert(ruhe) < 5000 ? ruhe : heimOrt(); if (daheim) plaetze.unshift(daheim);
-    fliege(...freierPlatz(plaetze, text)); if (weiss) merkeRuhe();
-  }, sofort ? 0 : 3500);
-}
-function macheFrei() {  // Unter der ruhenden Figur liegt jetzt etwas anderes (tafelwahl.py, figur_frei): Verdeckt sie Text, geht sie an die nächste freie Stelle, zuerst am Rand. Wo der Nutzer sie hinstellte, bleibt sie
-  if (zustand !== 'idle' || laeuft || zieht || ruht || fort() || zeigtAuf || amSitz || zeigtHin() || haeltIhn() || gewaehlt() || !hierSteht()) return;
-  const g = figurMass(), rand = 112 * Math.max(1, mass), hin = hindernisse(), feld = (x, y) => [x - 46 * g, y - 40 * g, 92 * g, 84 * g], preis = (x, y) => (textUnter(...feld(x, y)) + 6 * ueberdeckt(...feld(x, y), hin)) / (92 * g * 84 * g), jetzt = preis(sanft.x, sanft.y); if (jetzt < .06) return merkeRuhe();
-  const nah = (a, b) => Math.hypot(a[0] - sanft.x, a[1] - sanft.y) - Math.hypot(b[0] - sanft.x, b[1] - sanft.y), geht = ([x, y]) => Math.hypot(x - maus.x, y - maus.y) > 200, am = [], innen = [];
-  for (let y = rand; y <= innerHeight - rand; y += 40) { for (const x of [rand, innerWidth - rand]) am.push([x, y]); for (let x = rand + 80; x < innerWidth - rand; x += 80) innen.push([x, y]); }
-  const alle = [...am.filter(geht).sort(nah), ...innen.filter(geht).sort(nah)], frei = alle.find(p => preis(...p) < .04) || am.filter(geht).reduce((a, b) => preis(...b) < preis(...a) - .02 ? b : a, [sanft.x, sanft.y]);
-  if (preis(...frei) < .7 * jetzt) fliege(...frei); merkeRuhe();
-}
-function stuecke(text, hoechstens = 120) {
-  // Lange Texte wie Untertitel: Satz für Satz, höchstens etwa 120 Zeichen je Stück (21.12.: eine riesige Blase wirkte schlecht)
-  const saetze = String(text).split(/(?<=[.!?]["»”)]*)\s+/), aus = [];  // der Punkt in "2.5 GB" oder "a.txt" beendet keinen Satz
-  for (const satz of saetze.map(x => x.trim()).filter(Boolean)) {
-    if (aus.length && (aus.at(-1) + ' ' + satz).length <= hoechstens) aus[aus.length - 1] += ' ' + satz; else aus.push(satz);
+  if (flight && !isDragged() && (restMode || isAway())) return flight.goHome(true);
+  if (restMode) [x, y] = restSpot();
+  else if (isAway()) [x, y] = frontSpot();
+  const margin =
+      closest ??
+      (restMode === 'weg' ? -90 : restMode ? 30 : isAtSeat ? 24 : isCramped ? 34 : edgeMargin()),
+    next = { x: clamp(x, margin, innerWidth - margin), y: clamp(y, margin, innerHeight - margin) };
+  const dx = next.x - figureAt.x,
+    dy = next.y - figureAt.y,
+    distance = Math.hypot(dx, dy),
+    jump = Math.hypot(next.x - figureGoal.x, next.y - figureGoal.y);
+  // she knows how near to the edge she may go: without a taskbar she lives closer to it
+  if (flight) return isDragged() ? flight.hold(next.x, next.y) : flight.flyTo(x, y);
+  figureGoal = next;
+  if (reducedMotion) {
+    figureAt = { ...figureGoal, vx: 0, vy: 0 };
+    if (restMode === 'weg') onGone();
+    applyPosition();
+    return placeAll();
   }
-  return aus;
+  if (distance > 220 && jump > 220) {
+    // Long ways in a light bow, arched upwards; while drawing it follows the pen without a bow.
+    const bow = (dx >= 0 ? 1 : -1) * 2.2;
+    figureAt.vx += dy * bow;
+    figureAt.vy -= dx * bow;
+  }
+  // While drawing, a new target arrives with every image: the bubble's place need not be found anew
+  // each time.
+  const now = performance.now();
+  if (jump > 40 || now - lastPlacedAt > 120) {
+    lastPlacedAt = now;
+    placeAll();
+  }
+  startAnimation();
 }
-function worte(text) {
-  const teile = String(text).match(/\S+\s*/g) || [], takt = Math.min(34, 620 / Math.max(teile.length, 1));
-  blase.replaceChildren(...teile.map((w, i) => { const s = document.createElement('span'); s.textContent = w; s.style.animationDelay = Math.round(i * takt) + 'ms'; return s; }));
+// Next to the target, not onto it: one has to see what it is about.
+const TIP_OFFSET = [-50, 44],
+  // while drawing: how far its tip reaches from the centre (page pixels at full size), and how
+  // small it is then (figuren.css)
+  SMALL_SCALE = 0.62;
+function guidePen(x, y, besideX, besideY) {
+  // The ink flows at x, y. The old drop floats next to it (besideX, besideY), the liquid one has
+  // its tip on it.
+  if (activeBody === blob || reducedMotion || isAway() || isInTransit())
+    return flyTo(besideX, besideY);
+  const centerX = x - TIP_OFFSET[0] * SMALL_SCALE,
+    centerY = y - TIP_OFFSET[1] * SMALL_SCALE;
+  if (flight) {
+    penGrip = { x: centerX, y: centerY, dx: 0, dy: 0 };
+    figureGoal = { x: centerX, y: centerY };
+    return flight.leadInk(centerX, centerY);
+  }
+  if (!penGrip) activeBody.pointTo(...TIP_OFFSET);
+  if (!penGrip || Math.hypot(centerX - penGrip.x, centerY - penGrip.y) > 28)
+    penGrip = { dx: figureAt.x - centerX, dy: figureAt.y - centerY };
+  penGrip.x = centerX;
+  penGrip.y = centerY;
+  figureGoal = { x: centerX, y: centerY };
+  figureAt.x = centerX + penGrip.dx;
+  figureAt.y = centerY + penGrip.dy;
+  applyPosition();
+  startAnimation();
 }
-// Was er nicht spricht, sondern nur schreibt, weil gerade ein Video läuft oder er still sein soll (dirigent/mund.py): grösser, und so lange, dass man es auch neben dem Video bemerkt und zu Ende
-// liest. Kommt der nächste Satz derselben Antwort dazu, wächst der Text weiter, statt neu zu beginnen. Steht eine Karte da, kommt er danach. Fährt man auf ihn, bleibt er stehen; geht er
-// dort auf, wo die Maus schon ist, geht er nach seiner Zeit wieder: Dann arbeitet der Nutzer darunter vielleicht weiter.
-let liest = null, wartetNoch = null;  // {teile, i, seit}: welches Stück gerade dasteht und seit wann
-const lesezeit = (t, erstes) => (erstes ? 2200 : 700) + Math.max(2300, t.length * 65);  // hinsehen, dann lesen
-function lies(text, rot) {
-  if (karte.classList.contains('da')) { wartetNoch = { text, rot }; return; }
-  clearTimeout(blasenUhr);
-  const teile = stuecke(text, 180), i = liest ? liest.i : 0, weiter = !!liest && i < teile.length && teile.slice(0, i).every((t, n) => t === liest.teile[n]) && teile[i].startsWith(liest.teile[i]);
-  liest = weiter ? { ...liest, teile } : { teile, i: 0, seit: performance.now() };
-  const zeige = () => {
-    const t = teile[liest.i], offen = blase.classList.contains('da'), davor = blase.textContent.trim(), schon = offen && davor && t.startsWith(davor) ? davor.split(/\s+/).length : 0;
-    if (!schon || t !== davor || !blase.classList.contains('lesen')) {
-      blase.classList.add('lesen'); worte(t);
-      [...blase.children].forEach((w, n) => { if (n < schon) w.style.animation = 'none'; else w.style.animationDelay = parseFloat(w.style.animationDelay) * (1 - schon / blase.children.length) + 'ms'; });  // was schon dastand, bleibt einfach stehen
+function releasePen() {
+  if (penGrip) {
+    penGrip = null;
+    activeBody.pointTo();
+    if (flight) flight.stopInk();
+  }
+}
+function goNextTo(x, y, isExplaining) {
+  if (flight && !isAway()) return flight.pointAt(x, y, isExplaining);
+  endCramped();
+  flyTo(x + (x > innerWidth - 170 ? -90 : 90), y + (y > innerHeight - 170 ? -72 : 72));
+}
+// Resting place: the edge near the last work, away from the mouse. If the user dragged the figure
+// somewhere (bedienung.js), then there.
+let ownSpot = null,
+  ownSpotScreen = null,
+  // Set by bedienung.js. ownSpot: as a share of the screen; ownSpotScreen: the one on which it was
+  // chosen (corner), null: any. hasHomeSpot: a fixed place at the bottom in the middle, above the
+  // taskbar, until the user drags it away
+  hasHomeSpot = false;
+const taskbarHeight = () =>
+  // this high is the taskbar: if the figure lives right above it, its buttons stay above it too
+  hasHomeSpot
+    ? currentScreen.leiste === undefined
+      ? 48
+      : currentScreen.leiste / devicePixelRatio
+    : 0;
+const preferredSpot = () =>
+  ownSpot
+    ? [ownSpot[0] * innerWidth, ownSpot[1] * innerHeight]
+    : hasHomeSpot
+      ? [innerWidth / 2, innerHeight - taskbarHeight() - edgeMargin()]
+      : null;
+// Is it where the user wants it? Then it stays, whatever lies below. On another screen its place is
+// only the first attempt.
+const isChosenSpot = () =>
+  ownSpot ? !ownSpotScreen || ownSpotScreen.join() === screenKey() : hasHomeSpot;
+// With a home spot it only leaves to show, click or draw something and returns right after, even
+// while it still thinks or speaks. Otherwise only when it is done.
+const mayGoHome = () =>
+    figureState === 'idle' ||
+    (hasHomeSpot && ['listening', 'thinking', 'speaking'].includes(figureState)),
+  isShowing = () => !!penGrip || penTip.classList.contains('an') || marks.size > 0,
+  isStillShowing = () => isTeaching || isShowing();
+// Here it rested last after seeing where text is (screen with size, place). If it learns nothing
+// newer, that is the best place: any other one at the edge might lie on text again.
+let lastRestSpot = null;
+const screenLayout = () => [screenKey(), innerWidth, innerHeight].join(),
+  rememberRestSpot = () => {
+    lastRestSpot = { layout: screenLayout(), x: figureGoal.x, y: figureGoal.y };
+  };
+function goHome(instantly) {
+  clearTimeout(homeTimer);
+  if (flight) return flight.goHome(instantly);
+  homeTimer = setTimeout(
+    () => {
+      if (!mayGoHome() || pointedMark) return; // in guided mode it stays next to its mark
+      if (figureState !== 'idle' && isStillShowing()) return goHome();
+      endCramped();
+      if (isAway() || restMode) return flyTo();
+      const margin = 112 * Math.max(1, figureScale),
+        spots = []; // there is room for its buttons all around as well
+      // it should not cover what was there a moment ago: then more places at the edge are
+      // considered
+      const avoidsText =
+        !isChosenSpot() && performance.now() - (contentBelow ? contentBelow.since : 0) < 60000;
+      for (const fx of [margin, innerWidth - margin])
+        for (const fy of avoidsText
+          ? [0.3, 0.55, 0.8, 0.2, 0.4, 0.5, 0.6, 0.7, 0.12, 0.88]
+          : [0.3, 0.55, 0.8])
+          spots.push([fx, innerHeight * fy]);
+      // if it is there already, it also stays next to the mouse: then the user wants something from
+      // it
+      const cost = ([x, y]) => {
+        const distance = Math.hypot(x - figureAt.x, y - figureAt.y);
+        return (
+          distance + (distance > 8 && Math.hypot(x - pointer.x, y - pointer.y) < 320 ? 5000 : 0)
+        );
+      };
+      const knowsText = avoidsText && hasContentMap(),
+        restSpotHere =
+          !isChosenSpot() && lastRestSpot && lastRestSpot.layout === screenLayout()
+            ? [lastRestSpot.x, lastRestSpot.y]
+            : null;
+      if (restSpotHere) spots.push(restSpotHere);
+      spots.sort((a, b) => cost(a) - cost(b));
+      const home =
+        restSpotHere && !knowsText && cost(restSpotHere) < 5000 ? restSpotHere : preferredSpot();
+      if (home) spots.unshift(home);
+      flyTo(...findFreeSpot(spots, avoidsText));
+      if (knowsText) rememberRestSpot();
+    },
+    instantly ? 0 : 3500,
+  );
+}
+function clearText() {
+  // Something else lies below the resting figure now (board_spot.py, figur_frei): if it covers text,
+  // it goes to the next free place, first at the edge. Where the user put it, it stays.
+  if (
+    figureState !== 'idle' ||
+    isAnimating ||
+    movingFrom ||
+    restMode ||
+    isAway() ||
+    pointedMark ||
+    isAtSeat ||
+    isShowing() ||
+    isInUse() ||
+    isChosenSpot() ||
+    !hasContentMap()
+  )
+    return;
+  const scale = drawnScale(),
+    margin = 112 * Math.max(1, figureScale),
+    blocking = obstacles(),
+    areaAt = (x, y) => [x - 46 * scale, y - 40 * scale, 92 * scale, 84 * scale],
+    costAt = (x, y) =>
+      (textBelow(...areaAt(x, y)) + 6 * overlapArea(...areaAt(x, y), blocking)) /
+      (92 * scale * 84 * scale),
+    costNow = costAt(figureAt.x, figureAt.y);
+  if (costNow < 0.06) return rememberRestSpot();
+  const byDistance = (a, b) =>
+      Math.hypot(a[0] - figureAt.x, a[1] - figureAt.y) -
+      Math.hypot(b[0] - figureAt.x, b[1] - figureAt.y),
+    isFarFromPointer = ([x, y]) => Math.hypot(x - pointer.x, y - pointer.y) > 200,
+    edgeSpots = [],
+    innerSpots = [];
+  for (let y = margin; y <= innerHeight - margin; y += 40) {
+    for (const x of [margin, innerWidth - margin]) edgeSpots.push([x, y]);
+    for (let x = margin + 80; x < innerWidth - margin; x += 80) innerSpots.push([x, y]);
+  }
+  const all = [
+      ...edgeSpots.filter(isFarFromPointer).sort(byDistance),
+      ...innerSpots.filter(isFarFromPointer).sort(byDistance),
+    ],
+    free =
+      all.find(spot => costAt(...spot) < 0.04) ||
+      edgeSpots
+        .filter(isFarFromPointer)
+        .reduce(
+          (best, other) => (costAt(...other) < costAt(...best) - 0.02 ? other : best),
+          [figureAt.x, figureAt.y],
+        );
+  if (costAt(...free) < 0.7 * costNow) flyTo(...free);
+  rememberRestSpot();
+}
+function splitText(text, maxLength = 120) {
+  // Long texts like subtitles: sentence by sentence, at most about 120 characters each. One huge
+  // bubble looks bad.
+  const sentences = String(text).split(/(?<=[.!?]["»”)]*)\s+/),
+    parts = []; // the full stop in "2.5 GB" or "a.txt" does not end a sentence
+  for (const sentence of sentences.map(part => part.trim()).filter(Boolean)) {
+    if (parts.length && (parts.at(-1) + ' ' + sentence).length <= maxLength)
+      parts[parts.length - 1] += ' ' + sentence;
+    else parts.push(sentence);
+  }
+  return parts;
+}
+function setWords(text) {
+  const words = String(text).match(/\S+\s*/g) || [],
+    interval = Math.min(34, 620 / Math.max(words.length, 1));
+  bubble.replaceChildren(
+    ...words.map((word, i) => {
+      const span = document.createElement('span');
+      span.textContent = word;
+      span.style.animationDelay = Math.round(i * interval) + 'ms';
+      return span;
+    }),
+  );
+}
+// What is written instead of spoken, because a video is running or it should be silent
+// (dirigent/voice.py): larger, and as long as it takes to notice it next to the video and to read
+// it. If the next sentence of the same answer arrives, the text goes on growing instead of starting
+// again. If there is a card, it comes after that.
+// With the mouse on it, it stays; if it appears where the mouse already is, it goes after its time:
+// then the user may be working below it.
+let readingText = null,
+  pendingText = null; // which part is shown right now, and since when
+// look at it, then read
+const readingTime = (text, isFirst) => (isFirst ? 2200 : 700) + Math.max(2300, text.length * 65);
+function showToRead(text, isRed) {
+  if (card.classList.contains('da')) {
+    pendingText = { text, isRed };
+    return;
+  }
+  clearTimeout(bubbleTimer);
+  const parts = splitText(text, 180),
+    index = readingText ? readingText.index : 0,
+    goesOn =
+      !!readingText &&
+      index < parts.length &&
+      parts.slice(0, index).every((part, position) => part === readingText.parts[position]) &&
+      parts[index].startsWith(readingText.parts[index]);
+  readingText = goesOn ? { ...readingText, parts } : { parts, index: 0, since: performance.now() };
+  const show = () => {
+    const part = parts[readingText.index],
+      wasOpen = bubble.classList.contains('da'),
+      before = bubble.textContent.trim(),
+      shownWords = wasOpen && before && part.startsWith(before) ? before.split(/\s+/).length : 0;
+    if (!shownWords || part !== before || !bubble.classList.contains('lesen')) {
+      bubble.classList.add('lesen');
+      setWords(part);
+      // what was there already simply stays
+      [...bubble.children].forEach((word, position) => {
+        if (position < shownWords) word.style.animation = 'none';
+        else
+          word.style.animationDelay =
+            parseFloat(word.style.animationDelay) * (1 - shownWords / bubble.children.length) +
+            'ms';
+      });
     }
-    blase.classList.toggle('rot', !!rot); blase.classList.add('da'); legeDaneben(blase, !offen);
-    const danach = () => { if (liestEr()) { blasenUhr = setTimeout(danach, 400); return; } if (liest.i + 1 < teile.length) { liest = { teile, i: liest.i + 1, seit: performance.now() }; zeige(); } else { liest = null; blase.classList.remove('da'); } };
-    blasenUhr = setTimeout(danach, Math.max(1800, lesezeit(t, !liest.i) - (performance.now() - liest.seit)));
+    bubble.classList.toggle('rot', !!isRed);
+    bubble.classList.add('da');
+    placeBeside(bubble, !wasOpen);
+    const next = () => {
+      if (isUserReading()) {
+        bubbleTimer = setTimeout(next, 400);
+        return;
+      }
+      if (readingText.index + 1 < parts.length) {
+        readingText = { parts, index: readingText.index + 1, since: performance.now() };
+        show();
+      } else {
+        readingText = null;
+        bubble.classList.remove('da');
+      }
+    };
+    bubbleTimer = setTimeout(
+      next,
+      Math.max(
+        1800,
+        readingTime(part, !readingText.index) - (performance.now() - readingText.since),
+      ),
+    );
   };
-  zeige();
+  show();
 }
-function sage(text, rot, haelt) {  // haelt: bleibt stehen, bis etwas Neues kommt (geführter Modus: Der Nutzer liest, während er sucht)
-  clearTimeout(blasenUhr); liest = null; if (text) { wartetNoch = null; blase.classList.remove('lesen'); }
-  const teile = text && String(text).length > 140 ? stuecke(text) : [text];
-  const zeige = i => {
-    const t = teile[i];
-    const offen = blase.classList.contains('da'), anders = blase.textContent !== (t || '');
-    if (anders || !offen) worte(t || ''); blase.classList.toggle('rot', !!rot); blase.classList.toggle('da', !!t && !karte.classList.contains('da'));
-    if (blase.classList.contains('da')) legeDaneben(blase, !offen);
-    if (!t) return;
-    const dauer = haelt && i + 1 === teile.length ? 900000 : unterricht && i + 1 === teile.length ? 60000 : teile.length > 1 ? Math.max(2400, t.length * 60) : Math.max(3500, t.length * 85);
-    const danach = () => { if (liestEr()) blasenUhr = setTimeout(danach, 400); else if (i + 1 < teile.length) zeige(i + 1); else blase.classList.remove('da'); };  // liegt die Maus darauf, liest er noch: Weder geht der Satz, noch kommt das nächste Stück
-    blasenUhr = setTimeout(danach, dauer);
+function say(text, isRed, stays) {
+  // stays: it remains until something new arrives (guided mode: the user reads while searching).
+  clearTimeout(bubbleTimer);
+  readingText = null;
+  if (text) {
+    pendingText = null;
+    bubble.classList.remove('lesen');
+  }
+  const parts = text && String(text).length > 140 ? splitText(text) : [text];
+  const show = i => {
+    const part = parts[i];
+    const wasOpen = bubble.classList.contains('da'),
+      isDifferent = bubble.textContent !== (part || '');
+    if (isDifferent || !wasOpen) setWords(part || '');
+    bubble.classList.toggle('rot', !!isRed);
+    bubble.classList.toggle('da', !!part && !card.classList.contains('da'));
+    if (bubble.classList.contains('da')) placeBeside(bubble, !wasOpen);
+    if (!part) return;
+    const duration =
+      stays && i + 1 === parts.length
+        ? 900000
+        : isTeaching && i + 1 === parts.length
+          ? 60000
+          : parts.length > 1
+            ? Math.max(2400, part.length * 60)
+            : Math.max(3500, part.length * 85);
+    // if the mouse is on it, the user is still reading: neither does the sentence go nor does the
+    // next part arrive
+    const next = () => {
+      if (isUserReading()) bubbleTimer = setTimeout(next, 400);
+      else if (i + 1 < parts.length) show(i + 1);
+      else bubble.classList.remove('da');
+    };
+    bubbleTimer = setTimeout(next, duration);
   };
-  zeige(0);
+  show(0);
 }
-function betont(box, text, worte) {
-  // Hinweis der Karte: Tastennamen hervorgehoben. Auch hier geht Text nur als Text hinein, nie als HTML
-  const w = (Array.isArray(worte) ? worte : []).map(String).filter(Boolean); let rest = String(text || '');
+function emphasize(box, text, words) {
+  // The hint on the card with highlighted key names. Here, too, text only goes in as text, never as
+  // HTML.
+  const keys = (Array.isArray(words) ? words : []).map(String).filter(Boolean);
+  let rest = String(text || '');
   box.replaceChildren();
   while (rest) {
-    const i = Math.min(...w.map(x => rest.indexOf(x)).filter(n => n >= 0));
-    if (!Number.isFinite(i)) { box.append(rest); break; }
-    const x = w.find(y => rest.startsWith(y, i)), b = document.createElement('b');
-    if (i) box.append(rest.slice(0, i));
-    b.textContent = x; box.append(b); rest = rest.slice(i + x.length);
+    const start = Math.min(...keys.map(key => rest.indexOf(key)).filter(index => index >= 0));
+    if (!Number.isFinite(start)) {
+      box.append(rest);
+      break;
+    }
+    const key = keys.find(word => rest.startsWith(word, start)),
+      bold = document.createElement('b');
+    if (start) box.append(rest.slice(0, start));
+    bold.textContent = key;
+    box.append(bold);
+    rest = rest.slice(start + key.length);
   }
 }
-function setzeZustand(z) {
-  zustand = z; uebergehe = ''; blob.state = z; if (z === 'listening') frischesBrett = null;
-  if (darfHeim()) heim(); else clearTimeout(heimweg); regung();
+function setState(state) {
+  figureState = state;
+  ignoredState = '';
+  blob.state = state;
+  if (state === 'listening') freshBoard = null;
+  if (mayGoHome()) goHome();
+  else clearTimeout(homeTimer);
+  updateRest();
 }
 
-// -- Zeichnen: Die Figur hält den Stift -------------------------------------------------------------------------------
-function huepfer(z) { let s = z; return () => (s = (s * 16807) % 2147483647) / 2147483647 - .5; }
-function weg(f, nr) {
-  const r = huepfer(nr * 7919 + 11), [x, y] = seite(f.x ?? 0, f.y ?? 0), [x2, y2] = seite(f.x2 ?? 0, f.y2 ?? 0);
-  const l = Math.min(x, x2), o = Math.min(y, y2), b = Math.abs(x2 - x), h = Math.abs(y2 - y);
-  if (f.form === 'kreis') {                // wie von Hand: gut eine Umdrehung, leicht verzogen
-    const cx = l + b / 2, cy = o + h / 2, rx = b / 2 + 12, ry = h / 2 + 10, p = [];
-    for (let i = 0; i <= 44; i++) { const w = -2.2 + i / 44 * 6.75, q = 1 + i / 44 * .05 + r() * .008; p.push([cx + Math.cos(w) * rx * q, cy + Math.sin(w) * ry * q]); }
-    return glatt(p);
+// Drawing: the figure holds the pen.
+function jitter(seed) {
+  let value = seed;
+  return () => (value = (value * 16807) % 2147483647) / 2147483647 - 0.5;
+}
+function shapePath(form, seed) {
+  const noise = jitter(seed * 7919 + 11),
+    [x, y] = toPage(form.x ?? 0, form.y ?? 0),
+    [x2, y2] = toPage(form.x2 ?? 0, form.y2 ?? 0);
+  const left = Math.min(x, x2),
+    top = Math.min(y, y2),
+    width = Math.abs(x2 - x),
+    height = Math.abs(y2 - y);
+  if (form.form === 'kreis') {
+    // As if by hand: a good full turn, slightly warped.
+    const centerX = left + width / 2,
+      centerY = top + height / 2,
+      radiusX = width / 2 + 12,
+      radiusY = height / 2 + 10,
+      points = [];
+    for (let i = 0; i <= 44; i++) {
+      const angle = -2.2 + (i / 44) * 6.75,
+        swell = 1 + (i / 44) * 0.05 + noise() * 0.008;
+      points.push([
+        centerX + Math.cos(angle) * radiusX * swell,
+        centerY + Math.sin(angle) * radiusY * swell,
+      ]);
+    }
+    return smoothOpen(points);
   }
-  if (f.form === 'rahmen') return `M${l - 6},${o - 5}L${l + b + 7},${o - 6}L${l + b + 6},${o + h + 7}L${l - 7},${o + h + 5}L${l - 6},${o - 8}`;
-  if (f.form === 'freihand') return glatt(f.punkte.map(p => seite(...p)));
-  const bx = (x + x2) / 2 - (y2 - y) * .08, by = (y + y2) / 2 + (x2 - x) * .08;
-  if (f.form === 'pfeil') {
-    const w = Math.atan2(y2 - by, x2 - bx), s = klemme(Math.hypot(x2 - x, y2 - y) * .22, 14, 26), e = d => `${x2 - Math.cos(w + d) * s},${y2 - Math.sin(w + d) * s}`;
-    return `M${x},${y}Q${bx},${by} ${x2},${y2}L${e(.5)}L${x2},${y2}L${e(-.5)}`;
+  if (form.form === 'rahmen')
+    return `M${left - 6},${top - 5}L${left + width + 7},${top - 6}L${left + width + 6},${top + height + 7}L${left - 7},${top + height + 5}L${left - 6},${top - 8}`;
+  if (form.form === 'freihand') return smoothOpen(form.punkte.map(point => toPage(...point)));
+  const bendX = (x + x2) / 2 - (y2 - y) * 0.08,
+    bendY = (y + y2) / 2 + (x2 - x) * 0.08;
+  if (form.form === 'pfeil') {
+    const angle = Math.atan2(y2 - bendY, x2 - bendX),
+      headSize = clamp(Math.hypot(x2 - x, y2 - y) * 0.22, 14, 26),
+      barb = turn =>
+        `${x2 - Math.cos(angle + turn) * headSize},${y2 - Math.sin(angle + turn) * headSize}`;
+    return `M${x},${y}Q${bendX},${bendY} ${x2},${y2}L${barb(0.5)}L${x2},${y2}L${barb(-0.5)}`;
   }
-  if (f.form === 'unterstrich') return glatt(Array.from({ length: 9 }, (_, i) => [x + (x2 - x) * i / 8, y + (y2 - y) * i / 8 + 4 + r() * 3]));
+  if (form.form === 'unterstrich')
+    return smoothOpen(
+      Array.from({ length: 9 }, (_, i) => [
+        x + ((x2 - x) * i) / 8,
+        y + ((y2 - y) * i) / 8 + 4 + noise() * 3,
+      ]),
+    );
   return `M${x},${y}L${x2},${y2}`;
 }
-function glattZu(p) {  // geschlossener, überall glatter Pfad: Anfang und Ende treffen sich ohne Knick und ohne Überlappung
-  const m = (a, b) => `${((a[0] + b[0]) / 2).toFixed(1)},${((a[1] + b[1]) / 2).toFixed(1)}`, n = p.length;
-  let d = `M${m(p[n - 1], p[0])}`;
-  for (let i = 0; i < n; i++) d += `Q${p[i][0].toFixed(1)},${p[i][1].toFixed(1)} ${m(p[i], p[(i + 1) % n])}`;
-  return d + 'Z';
+function smoothClosed(points) {
+  // A closed path that is smooth everywhere: start and end meet without a kink and without
+  // overlapping.
+  const middle = (a, b) => `${((a[0] + b[0]) / 2).toFixed(1)},${((a[1] + b[1]) / 2).toFixed(1)}`,
+    count = points.length;
+  let path = `M${middle(points[count - 1], points[0])}`;
+  for (let i = 0; i < count; i++)
+    path += `Q${points[i][0].toFixed(1)},${points[i][1].toFixed(1)} ${middle(points[i], points[(i + 1) % count])}`;
+  return path + 'Z';
 }
-function glatt(p) {
-  let d = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
-  for (let i = 1; i < p.length - 1; i++) d += `Q${p[i][0].toFixed(1)},${p[i][1].toFixed(1)} ${((p[i][0] + p[i + 1][0]) / 2).toFixed(1)},${((p[i][1] + p[i + 1][1]) / 2).toFixed(1)}`;
-  return d + `L${p.at(-1)[0].toFixed(1)},${p.at(-1)[1].toFixed(1)}`;
+function smoothOpen(points) {
+  let path = `M${points[0][0].toFixed(1)},${points[0][1].toFixed(1)}`;
+  for (let i = 1; i < points.length - 1; i++)
+    path += `Q${points[i][0].toFixed(1)},${points[i][1].toFixed(1)} ${((points[i][0] + points[i + 1][0]) / 2).toFixed(1)},${((points[i][1] + points[i + 1][1]) / 2).toFixed(1)}`;
+  return path + `L${points.at(-1)[0].toFixed(1)},${points.at(-1)[1].toFixed(1)}`;
 }
-// Jede Zeichnung hat eine Nummer (werkzeuge.py): So geht oder ändert sich eine einzelne, und der Rest bleibt stehen, auch was gerade erst entsteht
-const gestrichen = new Set(), gezeichnete = () => [...tafel.children, ...document.querySelectorAll('.schild')].filter(e => !e.classList.contains('weg')), vonNr = nrn => gezeichnete().filter(e => nrn.includes(e.dataset.nr));
-function raeume(alt) {
-  for (const e of alt) { clearTimeout(uhren.get(e)); uhren.delete(e); e.classList.add('weg'); e.classList.remove('da'); }
-  setTimeout(() => alt.forEach(e => e.remove()), 300); if (alt.some(e => e.classList.contains('brett'))) schichte();
-}
-function nimm(nrn) { for (const n of nrn) gestrichen.add(n); const alt = vonNr(nrn); raeume(alt); leereBretter(alt.map(e => e.brett)); }
-function leereBretter(liste) { const da = gezeichnete(); raeume([...new Set(liste)].filter(b => b && !b.classList.contains('weg') && !da.some(e => e.brett === b))); }  // ein Brett ohne Tinte darauf geht mit
-function halte(e, ms) {  // mindestens noch so lange; nie kürzer, und was gar nicht verblasst, bleibt so
-  if (!e || !uhren.has(e)) return; if (e.bis < performance.now() + ms) { clearTimeout(uhren.get(e)); verblassen(e, ms); } if (e.brett) halte(e.brett, ms);
-}
-function grundVon(f) {  // auf welchem Brett eine Zeichnung steht
-  const p = f.punkte && f.form === 'freihand' ? f.punkte : [[f.x, f.y], [f.x2 ?? f.x, f.y2 ?? f.y]], mitte = k => (Math.min(...p.map(q => q[k])) + Math.max(...p.map(q => q[k]))) / 2, [x, y] = seite(mitte(0), mitte(1)), b = bretter().findLast(b => b.l <= x && x <= b.r && b.o <= y && y <= b.u); return b && b.k; }
-// eilig: Eine Tafel wird bewegt, was gerade entsteht, steht sofort fertig da. lassLos, tafelBewegt (bedienung.js): Die Maus lässt sie los, und ihre Griffe kommen erst wieder, wenn sie steht
-let eilig = 0, lassLos = () => {}, tafelBewegt = () => {}, bewegtTafel = () => {};
-async function verlege(d) {  // Die Tafel d.nr kommt ins Feld d.k, jede Zeichnung nach ihrem Weg d.je (brett.py). Alles in echten Pixeln
-  const geht = vonNr(d.geht || []); for (const e of geht) e.classList.add('geht'); if (geht.length && !ruhig) await warte(130);  // was gleich ersetzt wird, ist zuerst fort: Sonst glitte das Übrige darüber
-  const seitlich = u => [u[0], (u[0] * schirm.links + u[1] - schirm.links) / devicePixelRatio, (u[0] * schirm.oben + u[2] - schirm.oben) / devicePixelRatio], kopf = d.nr ? vonNr([d.nr])[0] : null, da = vonNr(Object.keys({ ...d.je, ...d.neu }));
-  const k = kopf ? kopf.brett : da.find(e => e.brett)?.brett; if (!k || k.classList.contains('weg')) return;
-  const [l, o] = seite(d.k[0], d.k[1]), [r, u] = seite(d.k[2], d.k[3]), wege = new Map(da.filter(e => (d.je || {})[e.dataset.nr]).map(e => [e, seitlich(d.je[e.dataset.nr])])); if (kopf && d.titel) wege.set(kopf, seitlich(d.titel));
-  const frei = [...new Set(da.map(e => e.brett))].filter(b => b && b !== k && !b.classList.contains('weg'));  // einzelne Formen ohne gemeinsame Tafel: Jede hat ihr eigenes Brett
-  const teil = b => new Map([...wege].filter(([e]) => e.brett === b)), hat = b => { const w = [...teil(b).values()][0] || LAGE0, q = ['l', 'o', 'r', 'u'].map((n, i) => w[0] * +b.dataset[n] + w[1 + i % 2]); return { l: q[0], o: q[1], r: q[2], u: q[3] }; };
-  const neu = new Map(vonNr(Object.keys(d.neu || {})).map(e => [e, d.neu[e.dataset.nr]]));  // was sich dabei anders setzt (brett._neu_geordnet)
-  await Promise.all([tafelGleitet(k, frei.length ? hat(k) : { l, o, r, u }, teil(k), neu), ...frei.map(b => tafelGleitet(b, hat(b), teil(b)))]);
-}
-async function zeichne(formen, halten, bleibt, k, lektion, l0 = geleert, u0 = lektionGeleert, sofort = false) {  // l0, u0: Stand beim Auftrag, nicht erst wenn die Reihe daran ist
-  // k: das Kapitel beim Auftrag. Wischt ein neuer Auftrag vorher (kapitel++), bricht eine flüchtige Zeichnung ab; eine, die
-  // stehen bleiben soll, wird sofort fertig gezeichnet, ohne Figur.
-  // Ein neuer Auftrag macht Stehenbleibendes sofort fertig; "wisch weg" bricht es ab, sonst käme es nach dem Wischen zurück
-  const neu = [], wo = schirmName(), vorbei = () => l0 !== geleert || (lektion && u0 !== lektionGeleert), ueberholt = () => k !== kapitel || vorbei(), still = () => sofort || zieht || eilig || ueberholt(), aus = () => vorbei() || (!sofort && ueberholt() && !bleibt); clearTimeout(heimweg);
-  const markiere = e => { e.dataset.schirm = wo; e.classList.toggle('fremd', wo !== schirmName()); e.gruppe = neu; if (bleibt) e.classList.add('bleibt'); if (lektion) { e.classList.add('lektion'); if (e.classList.contains('brett')) punkteReihe(e); } };
-  if (aus()) return;
-  formen = formen.filter(f => !gestrichen.has(f.nr)); const vorgaenger = new Map(formen.filter(f => f.ersetzt).map(f => [f, vonNr([f.ersetzt])]).filter(([, l]) => l.length));
-  for (const [f, l] of vorgaenger) { const b = l.find(e => e.brett); if (b && TAFEL[f.form] && f.form !== 'tafel') await waechst(b.brett, feld(f), still); }  // braucht das Geänderte mehr Platz, wächst sein Brett mit, statt dass ein zweites kommt
-  for (const r of platten(formen.filter(f => f.form !== 'tafel' || !vorgaenger.has(f)))) {  // Matrizen und Formeln liegen auf einer matten Platte, sonst sind sie über einer Webseite nicht lesbar
-    const [k, fertig] = legeBrett(r, still); markiere(k); verblassen(k, halten); neu.push(k); if (!lektion) frischesBrett = k;
-    if (!ruhig && !still()) await warte(230); else await fertig;
+// Every drawing has a number (toolbox.py): so a single one can go or change while the rest stays,
+// even what is only just being drawn.
+const removedNumbers = new Set(),
+  drawnElements = () =>
+    [...drawings.children, ...document.querySelectorAll('.schild')].filter(
+      element => !element.classList.contains('weg'),
+    ),
+  byNumber = numbers => drawnElements().filter(element => numbers.includes(element.dataset.nr));
+function removeElements(elements) {
+  for (const element of elements) {
+    clearTimeout(fadeTimers.get(element));
+    fadeTimers.delete(element);
+    element.classList.add('weg');
+    element.classList.remove('da');
   }
-  for (const [nr, f] of formen.entries()) {
-    if (aus()) return;
-    if (gestrichen.has(f.nr)) continue;  // inzwischen einzeln weggenommen
-    // Geändertes wechselt weich an seiner Stelle, ohne dass alles nochmals geschrieben wird: Was gleich blieb, steht dabei still. Modell und Produkt haben ihren eigenen Aufbau
-    const alt = vorgaenger.get(f) || [], tausch = alt.length > 0 && f.form !== 'modell' && f.form !== 'matrixprodukt';
-    if (alt.length && !tausch) raeume(alt);
-    if (f.form !== 'text') {
-      const g = el('g', { class: f.farbe ? 'f-' + f.farbe : '' }), hier = () => tausch || still() || g.classList.contains('weg'), vor = alt.findLast(e => e.parentNode === tafel);
-      markiere(g); if (vor) vor.after(g); else tafel.append(g); verblassen(g, halten); neu.push(g); if (f.name) g.dataset.name = f.name; if (f.nr) g.dataset.nr = f.nr; if (f.form === 'tafel') g.classList.add('kopf');
-      if ((g.brett = grundVon(f))) { halte(g.brett, halten); if (!unterricht) frischesBrett = g.brett; }  // der Grund bleibt so lange wie das Letzte, was darauf kommt, und der Satz steht unter ihm
-      if (tausch) g.classList.add('kommt');
-      if (TAFEL[f.form]) await maleForm(g, f, hier);
-      else await ziehe(g, weg(f, nr + 1), hier, formen.some(q => TAFEL[q.form]) ? 260 : undefined);  // auf der Tafel zügig von Form zu Form
-      if (tausch && alt.some(e => e.form && e.form.form !== f.form && !e.classList.contains('geht')) && !ruhig && !still()) { raeume(alt.splice(0)); await warte(130); }  // etwas ganz anderes: Zuerst geht das Alte, sonst läse man beides übereinander
-      if (tausch) { g.getBoundingClientRect(); g.classList.remove('kommt'); }
+  setTimeout(() => elements.forEach(element => element.remove()), 300);
+  if (elements.some(element => element.classList.contains('brett'))) layerBoards();
+}
+function removeByNumber(numbers) {
+  for (const number of numbers) removedNumbers.add(number);
+  const elements = byNumber(numbers);
+  removeElements(elements);
+  removeEmptyBoards(elements.map(element => element.board));
+}
+// A board without ink on it goes too.
+function removeEmptyBoards(boards) {
+  const drawn = drawnElements();
+  removeElements(
+    [...new Set(boards)].filter(
+      board =>
+        board &&
+        !board.classList.contains('weg') &&
+        !drawn.some(element => element.board === board),
+    ),
+  );
+}
+function keepVisible(element, ms) {
+  // At least this much longer; never shorter, and what does not fade at all stays that way.
+  if (!element || !fadeTimers.has(element)) return;
+  if (element.visibleUntil < performance.now() + ms) {
+    clearTimeout(fadeTimers.get(element));
+    fadeLater(element, ms);
+  }
+  if (element.board) keepVisible(element.board, ms);
+}
+function boardUnder(form) {
+  // On which board a drawing stands.
+  const points =
+      form.punkte && form.form === 'freihand'
+        ? form.punkte
+        : [
+            [form.x, form.y],
+            [form.x2 ?? form.x, form.y2 ?? form.y],
+          ],
+    middle = axis =>
+      (Math.min(...points.map(point => point[axis])) +
+        Math.max(...points.map(point => point[axis]))) /
+      2,
+    [x, y] = toPage(middle(0), middle(1)),
+    board = listBoards().findLast(
+      board => board.left <= x && x <= board.right && board.top <= y && y <= board.bottom,
+    );
+  return board && board.board;
+}
+// rushCount: a board is being moved, so what is just being drawn is finished at once. releaseBoard,
+// onBoardSettled (bedienung.js): the mouse lets go of it, and its handles only return when it
+// stands.
+let rushCount = 0,
+  releaseBoard = () => {},
+  onBoardSettled = () => {},
+  refreshBoardDrag = () => {};
+async function moveBoard(message) {
+  // The board message.nr comes into the box message.k, every drawing by its own move message.je
+  // (board_changes.py). All in real pixels.
+  const leaving = byNumber(message.geht || []);
+  for (const element of leaving) element.classList.add('geht');
+  // what is about to be replaced goes first: otherwise the rest would glide over it
+  if (leaving.length && !reducedMotion) await wait(130);
+  const toPageMove = move => [
+      move[0],
+      (move[0] * currentScreen.links + move[1] - currentScreen.links) / devicePixelRatio,
+      (move[0] * currentScreen.oben + move[2] - currentScreen.oben) / devicePixelRatio,
+    ],
+    header = message.nr ? byNumber([message.nr])[0] : null,
+    present = byNumber(Object.keys({ ...message.je, ...message.neu }));
+  const board = header ? header.board : present.find(element => element.board)?.board;
+  if (!board || board.classList.contains('weg')) return;
+  const [left, top] = toPage(message.k[0], message.k[1]),
+    [right, bottom] = toPage(message.k[2], message.k[3]),
+    moves = new Map(
+      present
+        .filter(element => (message.je || {})[element.dataset.nr])
+        .map(element => [element, toPageMove(message.je[element.dataset.nr])]),
+    );
+  if (header && message.titel) moves.set(header, toPageMove(message.titel));
+  const loose = [...new Set(present.map(element => element.board))].filter(
+    other => other && other !== board && !other.classList.contains('weg'),
+  ); // single forms without a common board: each has its own
+  const movesOn = board => new Map([...moves].filter(([element]) => element.board === board)),
+    boxAfter = board => {
+      const move = [...movesOn(board).values()][0] || ORIGINAL_PLACEMENT,
+        edges = ['l', 'o', 'r', 'u'].map(
+          (name, i) => move[0] * +board.dataset[name] + move[1 + (i % 2)],
+        );
+      return { left: edges[0], top: edges[1], right: edges[2], bottom: edges[3] };
+    };
+  // what is arranged differently by this (brett._neu_geordnet)
+  const replaced = new Map(
+    byNumber(Object.keys(message.neu || {})).map(element => [
+      element,
+      message.neu[element.dataset.nr],
+    ]),
+  );
+  await Promise.all([
+    glideBoard(
+      board,
+      loose.length ? boxAfter(board) : { left, top, right, bottom },
+      movesOn(board),
+      replaced,
+    ),
+    ...loose.map(other => glideBoard(other, boxAfter(other), movesOn(other))),
+  ]);
+}
+async function drawForms(
+  forms,
+  keepMs,
+  stays,
+  startChapter,
+  isLesson,
+  wipesBefore = wipeCount,
+  lessonWipesBefore = lessonWipeCount,
+  instantly = false,
+) {
+  // wipesBefore, lessonWipesBefore: the state when the order came, not when the queue reaches it.
+  // startChapter: the chapter when the order came. If a new order wipes before (chapter++), a
+  // fleeting drawing stops; one that is meant to stay is finished at once, without the figure.
+  // "wisch weg" stops it, otherwise it would come back after wiping.
+  const created = [],
+    screen = screenKey(),
+    isWiped = () =>
+      wipesBefore !== wipeCount || (isLesson && lessonWipesBefore !== lessonWipeCount),
+    isOutdated = () => startChapter !== chapter || isWiped(),
+    isInstant = () => instantly || movingFrom || rushCount || isOutdated(),
+    isOver = () => isWiped() || (!instantly && isOutdated() && !stays);
+  clearTimeout(homeTimer);
+  const register = element => {
+    element.dataset.schirm = screen;
+    element.classList.toggle('fremd', screen !== screenKey());
+    element.siblings = created;
+    if (stays) element.classList.add('bleibt');
+    if (isLesson) {
+      element.classList.add('lektion');
+      if (element.classList.contains('brett')) showStepDots(element);
     }
-    if (tausch) { raeume(alt); if (!ruhig && !still()) await warte(260); }
-    if (aus()) return;
-    if (gestrichen.has(f.nr)) continue;
-    if (f.text && !TAFEL[f.form]) {
-      const s = document.createElement('div'); s.className = 'schild'; s.textContent = f.text; markiere(s); if (f.nr) s.dataset.nr = f.nr; s.brett = grundVon(f); document.body.append(s);
-      const [x, y] = seite(f.x, f.y), [x2, y2] = f.x2 === undefined ? [x, y] : seite(f.x2, f.y2);
-      const oben = Math.min(y, y2) - s.offsetHeight - 18, tx = f.form === 'pfeil' ? x : Math.min(x, x2), ty = f.form === 'pfeil' ? y + (y < y2 ? -40 : 12) : f.form === 'text' ? y : oben;
-      s.style.left = klemme(tx, 8, innerWidth - s.offsetWidth - 8) + 'px'; s.style.top = klemme(ty < 8 ? Math.max(y, y2) + 18 : ty, 8, innerHeight - s.offsetHeight - 8) + 'px';
-      s.classList.add('da'); verblassen(s, halten); neu.push(s);
-    }
+  };
+  if (isOver()) return;
+  forms = forms.filter(form => !removedNumbers.has(form.nr));
+  const predecessors = new Map(
+    forms
+      .filter(form => form.ersetzt)
+      .map(form => [form, byNumber([form.ersetzt])])
+      .filter(([, elements]) => elements.length),
+  );
+  // if the changed part needs more space, its board grows instead of a second one appearing
+  for (const [form, elements] of predecessors) {
+    const onBoard = elements.find(element => element.board);
+    if (onBoard && BOARD_FORMS[form.form] && form.form !== 'tafel')
+      await growBoard(onBoard.board, formBox(form), isInstant);
   }
-  stift(); schichte(); if (formen.some(f => gestrichen.has(f.nr))) leereBretter(neu.filter(e => e.classList.contains('brett')));
-  if (sofort && blase.classList.contains('da')) legeDaneben(blase, true);
-  if (sofort || !still()) nebenZeichnung(neu);
-  if (darfHeim()) heim();
-}
-let geleert = 0, lektionGeleert = 0;
-function wische(nur) {
-  if (!nur || nur === 'alle') geleert++; else if (nur === 'lektion') lektionGeleert++;
-  // nur: "alle" (alles ausser Umkreisungen des Nutzers, etwa wenn die Tafel umzieht), "dirigent" (seine flüchtigen Zeichnungen; was stehen bleiben soll, bleibt), "nutzer" (Umkreisungen des Nutzers) oder leer (alles)
-  if (nur !== 'nutzer') { kapitel++; arbeit = Promise.resolve(); stift(); }
-  if (!nur) markenWeg();  // Marken gehen sonst nur, wenn haften.py es sagt: Eine soll zur nächsten Stelle gleiten können
-  const alt = [...tafel.children, ...document.querySelectorAll('.schild, .brett')].filter(e => !e.classList.contains('zeiger')).filter(e =>
-    !nur || (nur === 'alle' && !e.classList.contains('nutzer')) || (nur === 'lektion' && e.classList.contains('lektion')) || (nur !== 'lektion' && nur !== 'alle' && ((nur === 'nutzer') === e.classList.contains('nutzer') && !(nur === 'dirigent' && e.classList.contains('bleibt')))));
-  raeume(alt);
-}
-
-// -- Umkreisen: Der Nutzer zeichnet mit der Maus, solange die Sprechtaste gehalten ist -------------------------------------
-// Die Fläche zeigt nur, dass es gilt. Die Maus liest das Hauptprogramm (windows.Mausweg); die Bühne selbst nimmt nie eine an.
-const flaeche = $('flaeche'), NUTZER_HALTEN_MS = 30000;
-let strich = null, strichPunkte = [];
-function zeichenmodus(an) {
-  flaeche.classList.toggle('an', !!an);
-  if (!an && strich) strichEnde();
-}
-function strichPfad(p) { return glatt(p.length > 1 ? p : [p[0], [p[0][0] + 0.5, p[0][1] + 0.5]]); }
-function strichMalen() { for (const p of strich.children) p.setAttribute('d', strichPfad(strichPunkte)); }
-function strichEnde() {
-  const g = strich, punkte = strichPunkte.slice(0, 2000).map(([x, y]) => [Math.round(x), Math.round(y)]);
-  strich = null; strichPunkte = [];
-  setTimeout(() => { g.classList.add('weg'); setTimeout(() => g.remove(), 300); }, NUTZER_HALTEN_MS);
-  console.log('UMKREIS:' + JSON.stringify({ punkte, dpr: devicePixelRatio }));  // buehne.py leitet das ans Hauptprogramm
-}
-// Seit 20.12. 23:58 liest das Hauptprogramm den Mausweg selbst (Maus-Hook) und schickt die Punkte in echten Pixeln.
-function nutzerStrich(d) {
-  if (!strich) {
-    strich = document.createElementNS(NS, 'g'); strich.setAttribute('class', 'nutzer');
-    for (const c of ['k', 'r']) { const p = document.createElementNS(NS, 'path'); p.setAttribute('class', c); strich.append(p); }
-    tafel.append(strich);
+  for (const area of boardAreas(
+    forms.filter(form => form.form !== 'tafel' || !predecessors.has(form)),
+  )) {
+    // Matrices and formulas lie on a matt plate, otherwise they cannot be read above a web page.
+    const [plate, done] = addBoard(area, isInstant);
+    register(plate);
+    fadeLater(plate, keepMs);
+    created.push(plate);
+    if (!isLesson) freshBoard = plate;
+    if (!reducedMotion && !isInstant()) await wait(230);
+    else await done;
   }
-  strichPunkte = (d.punkte || []).map(([x, y]) => seite(x, y));
-  if (strichPunkte.length) strichMalen();
-  if (d.fertig) {
-    const g = strich; strich = null; strichPunkte = [];
-    setTimeout(() => { g.classList.add('weg'); setTimeout(() => g.remove(), 300); }, NUTZER_HALTEN_MS);
-  }
-}
-
-// -- Rahmen um das Fenster, in dem er gerade handelt (echte Pixel; nur auf dem Bildschirm der Bühne) ---------------------
-const arbeitBox = $('arbeit');
-let arbeitRahmen = null;
-function setzeArbeit(d) {
-  arbeitRahmen = d && d.an ? d : null;
-  if (d && typeof d.schild === 'string' && d.schild) $('arbeitsschild').textContent = d.schild;  // in der Sprache des Dirigenten
-  zeigeArbeit();
-}
-function zeigeArbeit() {
-  const r = arbeitRahmen;
-  if (!r) { arbeitBox.classList.remove('an'); return; }
-  const [l, o] = seite(r.links, r.oben), [re, u] = seite(r.rechts, r.unten);
-  // nur den Teil auf diesem Bildschirm; liegt das Fenster ganz auf dem anderen, kein Rahmen
-  const L = Math.max(l, 0), O = Math.max(o, 0), R = Math.min(re, innerWidth), U = Math.min(u, innerHeight);
-  if (R - L < 24 || U - O < 24) { arbeitBox.classList.remove('an'); return; }
-  Object.assign(arbeitBox.style, { left: L + 'px', top: O + 'px', width: (R - L) + 'px', height: (U - O) + 'px' });
-  arbeitBox.classList.toggle('innen', O < 30);  // am oberen Rand: das Schild innen statt darüber
-  arbeitBox.classList.add('an');
-}
-
-// -- Status-Chips: je Helfer des Schwarms Name und was er gerade tut ---------------------------------------------------
-const chipsBox = $('chips'), CHIP_ZUSTAENDE = ['startet', 'arbeitet', 'wartet', 'fertig', 'fehler', 'gestoppt'];
-let chipsUhr = 0;
-function chips(liste) {
-  clearTimeout(chipsUhr);
-  liste = Array.isArray(liste) ? liste.slice(0, 8) : [];
-  chipsBox.replaceChildren(...liste.map(c => {
-    const d = document.createElement('div'), punkt = document.createElement('i'), n = document.createElement('b'), t = document.createElement('span');
-    d.className = 'chip ' + (CHIP_ZUSTAENDE.includes(c && c.zustand) ? c.zustand : 'arbeitet');
-    n.textContent = String((c && c.name) || ''); t.textContent = String((c && c.text) || '');
-    d.append(punkt, n, t); return d;
-  }));
-  chipsBox.style.setProperty('--spalten', liste.length <= 4 ? liste.length || 1 : Math.ceil(liste.length / 2)); chipsBox.classList.toggle('da', liste.length > 0);
-  // Sind alle fertig, angehalten oder gescheitert, verschwinden die Chips von selbst (auch wenn der Dirigent nichts mehr sagt)
-  if (liste.length && liste.every(c => ['fertig', 'fehler', 'gestoppt'].includes(c && c.zustand)))
-    chipsUhr = setTimeout(() => chipsBox.classList.remove('da'), 12000);
-  legeAlle();
-}
-
-// -- Stoppuhr für ein Video: vom Satzende bis zur ersten Aktion. Die angehaltene Zahl kommt vom Hauptprogramm (dieselbe wie
-// bis_aktion_s im Protokoll); hier läuft nur die Anzeige dazwischen.
-let promptUhr = 0;
-const uhrBox = $('stoppuhr'), uhrZahl = $('uz'), uhrListe = $('ul'), uhrMedian = $('um');
-let uhrStart = 0, uhrLauf = false;
-const sek = v => Number(v).toFixed(2) + ' s';
-const UHR_MAX_S = 120;  // Notbremse: kommt nie ein Halt, steht sie danach still (das Hauptprogramm setzt sie sonst selbst zurück)
-function uhrTakt() {
-  if (!uhrLauf) return;
-  const s = (performance.now() - uhrStart) / 1000;
-  if (s > UHR_MAX_S) { uhrLauf = false; uhrBox.classList.remove('laeuft'); uhrBox.classList.add('bereit'); uhrZahl.textContent = sek(0); return; }
-  uhrZahl.textContent = sek(s); requestAnimationFrame(uhrTakt);
-}
-function stoppuhr(d) {
-  if (!d.an) { uhrLauf = false; uhrBox.classList.remove('da'); return; }
-  const z = ['laeuft', 'halt', 'bereit'].includes(d.zustand) ? d.zustand : 'bereit';
-  uhrBox.classList.remove('laeuft', 'halt', 'bereit'); uhrBox.classList.add('da', z);
-  if (z === 'laeuft') {
-    uhrStart = performance.now() - Math.max(Number(d.seit_ms) || 0, 0);
-    if (!uhrLauf) { uhrLauf = true; requestAnimationFrame(uhrTakt); }
-  } else {
-    uhrLauf = false;
-    uhrZahl.textContent = z === 'halt' && Number.isFinite(Number(d.wert)) ? sek(d.wert) : sek(0);
-  }
-  const liste = Array.isArray(d.liste) ? d.liste.slice(-8) : [];
-  uhrListe.replaceChildren(...liste.map(x => {
-    const li = document.createElement('li'), t = document.createElement('span'), w = document.createElement('b');
-    t.textContent = String((x && x.text) || ''); w.textContent = sek((x && x.s) || 0);
-    if (x && x.fertig === false) li.className = 'nein';
-    li.append(t, w); return li;
-  }));
-  if (typeof d.titel === 'string' && d.titel) uhrBox.querySelector('.t').textContent = d.titel;  // Sprache: vom Hauptprogramm
-  uhrMedian.textContent = d.median == null ? '' : typeof d.median_text === 'string' ? d.median_text : `Median ${sek(d.median)} (${d.anzahl})`;  // Text in der Sprache: vom Hauptprogramm
-}
-
-// -- Ein Foto MIT Bühne (dirigent/videomodus.py mit_buehne, Werkzeug ausschnitt): nur was gezeichnet ist, ohne Figur, Blase und Karte ---------------------
-// nrn: genau diese Zeichnungen, auf deckendem Grund: Sonst schimmert der Bildschirm durch die Tafel. An der hellen Linie um den Grund erkennt das
-// Hauptprogramm (augen.py), dass er wirklich auf dem Foto ist; sie wird weggeschnitten. kasten: in echten Pixeln ab der Ecke der Bühne.
-const melde = d => console.log('ANTWORT:' + JSON.stringify(d)), FOTO_LUFT = 12, FOTO_LINIE = 3;
-let fotoGrund = [];  // der Grund ganz unten, die Linie ganz oben
-function foto(d) {
-  for (const e of fotoGrund) e.remove(); fotoGrund = [];
-  const an = !!d.an, nur = an && Array.isArray(d.nrn), aus = { art: 'foto', nr: d.nr, ok: true }, dpr = devicePixelRatio;
-  if (nur) {
-    const da = schlaeft ? [] : vonNr(d.nrn), alles = b => gezeichnete().every(e => e.brett !== b || d.nrn.includes(e.dataset.nr));  // steht sonst nichts auf dem Brett, kommt es ganz mit
-    const r = [...new Set(da.map(e => e.brett && alles(e.brett) ? e.brett : e))].map(e => e.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0);
-    if (!r.length) return melde({ ...aus, ok: false, grund: 'nichts da' });
-    const k = [Math.min(...r.map(q => q.left)) - FOTO_LUFT, Math.min(...r.map(q => q.top)) - FOTO_LUFT, Math.max(...r.map(q => q.right)) + FOTO_LUFT, Math.max(...r.map(q => q.bottom)) + FOTO_LUFT]
-      .map((v, i) => Math.round(klemme(v, 0, i % 2 ? innerHeight : innerWidth) * dpr));
-    if (k[2] - k[0] < 30 || k[3] - k[1] < 30) return melde({ ...aus, ok: false, grund: 'nichts da' });
-    fotoGrund = ['fotogrund', 'fotolinie'].map(name => {
-      const e = document.createElement('div'); e.className = name;
-      Object.assign(e.style, { left: k[0] / dpr + 'px', top: k[1] / dpr + 'px', width: (k[2] - k[0]) / dpr + 'px', height: (k[3] - k[1]) / dpr + 'px', borderWidth: FOTO_LINIE + 'px' }); return e;
-    });
-    document.body.prepend(fotoGrund[0]); document.body.append(fotoGrund[1]); aus.kasten = k; aus.rand = Math.ceil(FOTO_LINIE * dpr) + 2;
-  }
-  document.body.classList.toggle('foto', an); document.body.classList.toggle('nur', nur);
-  if (an) requestAnimationFrame(() => requestAnimationFrame(() => melde(aus)));  // erst wenn es gemalt ist
-}
-
-// Eine kaputte Form hält die nächsten nicht auf. Und wartet danach nichts mehr, ist der Stift weg: Brach das Zeichnen mittendrin ab, hing er sonst mit seiner Spitze dort, bis jemand wischte
-const reihe = f => {
-  const p = arbeit = arbeit.then(f).catch(e => console.warn('Zeichnung', e)).then(() => { if (arbeit !== p || !(griff || spitze.classList.contains('an'))) return; stift(); if (darfHeim()) heim(); });
-};
-let lagSo = '';  // Bildschirm und Grösse beim letzten "schirm"
-// Hört er frei zu (dirigent/gemeint.py), zeigt ein kleiner Punkt an ihm, dass er sich vielleicht (ring) oder sicher (voll) gemeint fühlt. Ein eigenes Element, unabhängig vom Aussehen der Figur, ohne Bewegung
-const merkpunkt = figur.appendChild(document.createElement('i')); merkpunkt.id = 'merkt'; merkpunkt.setAttribute('aria-hidden', 'true'); let merktUhr = 0;
-function merkt(d) { clearTimeout(merktUhr); merkpunkt.className = ['ring', 'voll'].includes(d.wie) ? d.wie : ''; if (merkpunkt.className) merktUhr = setTimeout(() => { merkpunkt.className = ''; }, klemme(+d.s || 4, 1, 10) * 1000); }
-const tu = {
-  umzug: ziehUm, passt: meldePassend, sichtbar: d => { bild2().then(() => melde({ art: 'sichtbar', nr: d.nr, ok: true })); },  // hier gemalt: Jetzt darf man das Fenster sehen (buehne.py verhuelle)
-  schirm: d => { const r = randMass(), wo = [d.links, d.oben, innerWidth, innerHeight].join(); if (inBewegung()) { if (!zieht && wo === lagSo) return; if (ruht !== 'weg') steckt.ab(); } lagSo = wo; schirm = d; nurHier(); angekommen(); mausHier(); markenNeu(); zeigeArbeit(); sanft.x = klemme(sanft.x, r, innerWidth - r); sanft.y = klemme(sanft.y, r, innerHeight - r); if (ruht) { waehleKante(ruht); const [x, y] = ecke(); Object.assign(sanft, { x, y, vx: 0, vy: 0 }); if (ruht === 'weg') verschwunden(); } if (flug) { if (ruht !== 'weg' && !anDerMaus()) flug.da(); return regung(); } fliege(sanft.x, sanft.y); if (zustand === 'idle') heim(true); },
-  leiste: d => { const war = unten(); leisten.set(`${d.links},${d.oben}`, d); if (!flug) return; if (unten() !== war && ruht !== 'weg') flug.heim(); regung(); },  // wo die Taskleiste beginnt, und ob vorn etwas den ganzen Bildschirm füllt
-  // Den Zustand bestimmt das Hauptprogramm (dirigent/figur.py) und schickt jede Änderung; hier wird nichts selbst zurückgesetzt.
-  zustand: d => { setzeZustand(d.zustand); if (d.wort !== undefined) sage(d.wort, d.zustand === 'error' || d.zustand === 'stopped'); },
-  pegel: d => { leib.level = d.wert; },
-  flieg: d => reihe(() => { daneben(...seite(d.x, d.y), !!d.text); if (d.text) sage(d.text); if (darfHeim()) heim(); }),
-  sage: d => d.lesen ? lies(String(d.text || ''), d.rot) : sage(d.text, d.rot, d.haelt),
-  zeichne: d => { const k = kapitel, l = geleert, u = lektionGeleert; reihe(() => zeichne(d.formen, d.dauer_ms, !!d.bleibt, k, !!d.lektion, l, u, !!d.sofort)); },
-  anhalten: () => { kapitel++; stift(); },  // Notstopp: was schon unterwegs ist, steht sofort fertig da
-  inhalt: d => { darunter = d.spalten > 0 && typeof d.voll === 'string' ? { ...d, seit: performance.now() } : null; if (d.frei) macheFrei(); },  // was unter der Bühne steht: Bewegt wird deswegen nichts, ausser er sah eigens dafür nach (frei)
-  unterricht: d => { schrittNr = { n: 0, von: 0 }; fokus(false); setzeUnterricht(d.an); },
-  schritt: d => { schrittNr = { n: +d.n || 0, von: Math.min(+d.von || 0, 12) }; reihe(() => { punkteReihe(); fokus(!!d.fokus); }); },
-  hebe: d => { const k = kapitel; reihe(() => hebe(d.ziele, k)); },
-  raum: d => reihe(async () => { const da = [...tafel.children].filter(e => e.modell && !e.classList.contains('weg')), g = da.findLast(e => !e.classList.contains('fremd')) || da.at(-1); if (!g) return; if (d.dauer_ms) for (const e of g.classList.contains('lektion') ? document.querySelectorAll('.lektion') : g.gruppe) if (uhren.has(e)) { clearTimeout(uhren.get(e)); verblassen(e, d.dauer_ms); }
-    if (d.drehe) await g.modell.drehe(d.tempo); else if (d.zoom) g.modell.zoom(d.zoom); else if (d.aendern) { await g.modell.aendere(d.aendern); if (d.hervor) g.modell.hebe(d.hervor); } }),  // das Modell auf der Tafel drehen, aufschneiden, zerlegen
-  wischen: d => d && Array.isArray(d.nrn) ? nimm(d.nrn) : wische(d && d.nur),  // nrn: nur diese, alles andere bleibt und wird fertig
-  verlege: d => { lassLos(); if (d.eile) eilig++; reihe(async () => { if (d.eile) eilig--; await verlege(d); }); },  // die stehende Tafel gleitet an einen anderen Ort oder in eine andere Grösse, samt allem darauf
-  ziehprobe: d => ziehprobe(d),
-  einteilung: d => { setzeTeilung(d); bewegtTafel(); },  // wie sich eine Tafel in jeder Grösse ordnet (einteilung.py): kommt, sobald die Maus auf ihr ist
-  halte: d => { for (const e of vonNr(Object.keys(d.zeiten || {}))) halte(e, d.zeiten[e.dataset.nr]); },  // an der Tafel wird weitergearbeitet: Sie verblasst als Ganzes
-  zettel: d => zeigeZettel(d),
-  persistent: d => { figur.classList.toggle('persistent', !!d.an); const a = $('anlauf'); a.textContent = d.text || ''; a.classList.toggle('da', !!d.an && !!d.text); },  // andere Farbe und kreisende Funken: Hier wird ohne Grenze gearbeitet
-  merkt: d => merkt(d),
-  chat: d => { const a = $('chatzeichen'); a.classList.toggle('da', !!d.an); if (d.an) a.textContent = d.text || ''; },  // verbunden mit einem Claude-Chat oder einer hört zu
-  aufnahme: d => { const a = $('aufnahme'); a.classList.toggle('da', !!d.an); if (d.an) a.textContent = d.text || ''; },  // solange der Nutzer etwas vormacht: gross und nicht zu übersehen
-  fertig: d => reihe(async () => { await Promise.all(arbeitet3); melde({ art: 'fertig', nr: d.nr, ok: true }); }),  // was bis hierher zu zeichnen war, steht, auch ein 3D-Modell ohne Grafikkarte in fein (modell.js)
-  foto: d => foto(d),
-  umkreisen: d => zeichenmodus(d.an),
-  nutzer_strich: nutzerStrich,
-  karte: d => {
-    karteEgal = false; $('ka').textContent = d.aktion; $('kz').textContent = d.ziel; $('ki').textContent = d.inhalt; $('ki').classList.toggle('fest', !!d.fest); betont($('kh'), d.hinweis, d.tasten);
-    const b = $('kb'); b.style.transition = 'none'; b.style.transform = 'scaleX(0)';
-    if (d.sekunden) { b.style.transform = 'scaleX(1)'; b.offsetWidth; b.style.transition = `transform ${d.sekunden}s linear`; b.style.transform = 'scaleX(0)'; }
-    const offen = karte.classList.contains('da'); blase.classList.remove('da'); karte.classList.add('da'); setzeZustand('confirm'); zeichen(d.sekunden ? '' : 'frage');  // beim Countdown braucht es kein Ja
-    if (flug) flug.heim(true); legeDaneben(karte, !offen); if (!flug) queueMicrotask(() => { if (karte.classList.contains('da') && !flug) fliege(...kartenOrt()); });  // erst wenn der Text eingepasst ist (figuren.js): Vorher ist sie so breit wie die letzte
-  },
-  karte_weg: () => { karte.classList.remove('da'); zettelbrett.classList.remove('unter'); zeichen(''); if (flug) flug.heim(); if (wartetNoch) { const w = wartetNoch; wartetNoch = null; lies(w.text, w.rot); } },  // den Zustand danach schickt das Hauptprogramm
-  maus: d => { roh = [d.x, d.y]; mausHier(); },  // kommt die Maus zur Figur, bleibt sie: Dann will er etwas von ihr (bedienung.js)
-  chips: d => chips(d.chips),
-  arbeit: setzeArbeit,
-  stoppuhr: stoppuhr,
-  prompt: d => {  // Untertitel im Video: was der Nutzer gesagt hat, unten in der Mitte; nur der Schlusspunkt fällt weg, ? und ! bleiben
-    clearTimeout(promptUhr); const t = String(d.text || '').trim(), box = $('prompt');
-    box.textContent = t ? `“${t.replace(/\.+$/, '')}”` : ''; box.classList.toggle('da', !!t); box.style.width = '';
-    if (t) { const r = document.createRange(); r.selectNodeContents(box); const z = [...r.getClientRects()]; if (z.length > 1) box.style.width = Math.ceil(Math.max(...z.map(q => q.right)) - Math.min(...z.map(q => q.left))) + 1 + 'px'; }  // bricht er um, ist der Kasten so breit wie seine längste Zeile
-    if (t) promptUhr = setTimeout(() => box.classList.remove('da'), Math.max(5000, t.length * 90));
-  },
-  // Modus "immer zuhören": schmaler Magenta-Rand, solange er zuhört; leiser, solange er selbst spricht (dann gilt nur "Stopp")
-  rand: d => { const r = $('rand'); r.classList.toggle('an', !!d.an); r.classList.toggle('leise', !!d.leise); },
-  abseits: d => {  // {an, wie: 'weg' oder 'klein', kanten: je Bildschirm ("links,oben"), wo die Maus anhält (weggehen.aussen)}: sofort, auch wenn er dem Satz dazu eben noch zuhört
-    abseits = !!d.an; if (!abseits) { if (ruht && !sollRuhen()) hervor(); regung(); return heim(true); }
-    wieWeg = d.wie === 'weg' ? 'weg' : 'klein'; kanten = Array.isArray(d.kanten) ? { [schirmName()]: d.kanten } : d.kanten || {}; uebergehe = zustand; karteEgal = karte.classList.contains('da'); clearTimeout(ruheUhr); blase.classList.remove('da'); zurueck(sollRuhen());
-  },
-  leihe: d => { leihtAus = !!d.an; stelleLeihe(); },
-  schlaf: d => { schlaeft = d.an; document.body.style.visibility = d.an ? 'hidden' : 'visible'; },
-};
-// Er ist nicht da, aber seine Zeichen kommen: Die Bühne liegt nur geliehen auf diesem Bildschirm, oder ein Reflex braucht ihn ganz (reflexe.js)
-let leihtAus = false, reflexVoll = false;
-function stelleLeihe() {  // ohne Weg: Die Bühne zieht in diesem Augenblick um. Kommt sie zurück, steht oder steckt er genau dort wie davor
-    const an = leihtAus || reflexVoll; if (verliehen === an) return; uebergehe = zustand; clearTimeout(ruheUhr); clearTimeout(heimweg); loslassen(); const hier = () => [schirmName(), innerWidth, innerHeight].join();
-    if (an) { davor = { hier: hier(), soll: sollRuhen(), ruht, versteck, x: ziel.x, y: ziel.y }; verliehen = true; ruht = 'weg'; waehleKante('weg'); blase.classList.remove('da'); return verschwunden(); }
-    const v = davor; verliehen = false; davor = null; if (v && v.hier === hier() && v.soll === sollRuhen()) { wieDavor(v); return regung(); }
-    const w = sollRuhen(); if (!w) { if (ruht) hervor(); return regung(); } blase.classList.remove('da'); zurueck(w);  // er wurde derweil gerufen, oder es ist ein anderer Bildschirm
-}
-let reflexGriff = () => null, reflexFinger = () => {}, reflexMaus = () => {}, reflexWeicht = () => {};  // Karte und Zeile eines Reflexes an der Maus (reflexe.js): wo man sie packt, was der Finger tut, wo die Maus ist; und sie machen der Karte zur Freigabe Platz
-// -- Merkzettel: bleiben stehen, bis der Nutzer sie nicht mehr will. Kommt immer als ganzer Stand; bewegt wird nur, was sich ändert ---
-const zettelbrett = document.createElement('div'); zettelbrett.id = 'zettel'; document.body.append(zettelbrett);
-function zeigeZettel(d) {
-  const alle = Array.isArray(d.zettel) ? d.zettel : [], da = () => [...zettelbrett.children].filter(k => !k.classList.contains('weg'));
-  zettelbrett.classList.toggle('aus', !d.an); zettelbrett.classList.toggle('voll', alle.reduce((n, z) => n + z.eintraege.length + 2, 0) > 22);
-  for (const k of da()) if (!alle.some(z => z.name === k.dataset.name)) { k.classList.add('weg'); setTimeout(() => k.remove(), 280); }
-  for (const z of alle) {
-    let k = da().find(e => e.dataset.name === z.name); const neuer = !k;
-    if (neuer) {
-      k = document.createElement('div'); k.className = 'zettelkarte'; k.dataset.name = z.name;
-      const kopf = document.createElement('div'), liste = document.createElement('ol'); kopf.className = 'kopf'; kopf.append(document.createElement('b'), document.createElement('span')); k.append(kopf, liste);
-      zettelbrett.append(k);
-    }
-    const [titel, zahl] = k.firstChild.children, liste = k.lastChild, fertig = z.eintraege.filter(e => e.ok).length, vorrat = new Map([...liste.children].map(e => [e.dataset.schluessel, e])), wieOft = new Map();
-    titel.textContent = z.titel; zahl.textContent = z.art === 'haken' && z.eintraege.length ? `${fertig}/${z.eintraege.length}` : ''; liste.className = z.art;
-    liste.replaceChildren(...z.eintraege.map((e, i) => {
-      const nr = (wieOft.get(e.text) || 0) + 1, schluessel = `${nr}:${e.text}`; wieOft.set(e.text, nr);
-      let p = vorrat.get(schluessel);
-      if (!p) {
-        p = document.createElement('li'); p.dataset.schluessel = schluessel; const punkt = document.createElement('i'), t = document.createElement('span'); t.textContent = e.text; p.append(punkt, t);
-        if (!ruhig) t.animate([{ clipPath: 'inset(-20% 100% -20% 0)' }, { clipPath: 'inset(-20% -5% -20% 0)' }], { duration: Math.min(220 + e.text.length * 9, 700), delay: neuer ? 160 + i * 70 : 0, fill: 'backwards', easing: 'cubic-bezier(.4,0,.3,1)' });
+  for (const [index, form] of forms.entries()) {
+    if (isOver()) return;
+    if (removedNumbers.has(form.nr)) continue; // removed singly in the meantime
+    // What changed is swapped softly in its place without writing everything again: what stayed the
+    // same does not move. Model and matrix product have their own way of building up.
+    const old = predecessors.get(form) || [],
+      isSwap = old.length > 0 && form.form !== 'modell' && form.form !== 'matrixprodukt';
+    if (old.length && !isSwap) removeElements(old);
+    if (form.form !== 'text') {
+      const group = addSvg('g', { class: form.farbe ? 'f-' + form.farbe : '' }),
+        isInstantHere = () => isSwap || isInstant() || group.classList.contains('weg'),
+        before = old.findLast(element => element.parentNode === drawings);
+      register(group);
+      if (before) before.after(group);
+      else drawings.append(group);
+      fadeLater(group, keepMs);
+      created.push(group);
+      if (form.name) group.dataset.name = form.name;
+      if (form.nr) group.dataset.nr = form.nr;
+      if (form.form === 'tafel') group.classList.add('kopf');
+      // the board stays as long as the last thing that comes onto it, and the sentence stands below
+      // it
+      if ((group.board = boardUnder(form))) {
+        keepVisible(group.board, keepMs);
+        if (!isTeaching) freshBoard = group.board;
       }
-      p.classList.toggle('ok', !!e.ok); p.classList.toggle('dran', !!e.dran); p.firstChild.textContent = z.art === 'zahlen' ? String(i + 1) : ''; return p;
+      if (isSwap) group.classList.add('kommt');
+      if (BOARD_FORMS[form.form]) await drawForm(group, form, isInstantHere);
+      // on the board swiftly from form to form
+      else
+        await drawStroke(
+          group,
+          shapePath(form, index + 1),
+          isInstantHere,
+          forms.some(other => BOARD_FORMS[other.form]) ? 260 : undefined,
+        );
+      // something entirely different: the old goes first, otherwise both would be read on top of
+      // each other
+      if (
+        isSwap &&
+        old.some(
+          element =>
+            element.form && element.form.form !== form.form && !element.classList.contains('geht'),
+        ) &&
+        !reducedMotion &&
+        !isInstant()
+      ) {
+        removeElements(old.splice(0));
+        await wait(130);
+      }
+      if (isSwap) {
+        group.getBoundingClientRect();
+        group.classList.remove('kommt');
+      }
+    }
+    if (isSwap) {
+      removeElements(old);
+      if (!reducedMotion && !isInstant()) await wait(260);
+    }
+    if (isOver()) return;
+    if (removedNumbers.has(form.nr)) continue;
+    if (form.text && !BOARD_FORMS[form.form]) {
+      const label = document.createElement('div');
+      label.className = 'schild';
+      label.textContent = form.text;
+      register(label);
+      if (form.nr) label.dataset.nr = form.nr;
+      label.board = boardUnder(form);
+      document.body.append(label);
+      const [x, y] = toPage(form.x, form.y),
+        [x2, y2] = form.x2 === undefined ? [x, y] : toPage(form.x2, form.y2);
+      const above = Math.min(y, y2) - label.offsetHeight - 18,
+        labelX = form.form === 'pfeil' ? x : Math.min(x, x2),
+        labelY = form.form === 'pfeil' ? y + (y < y2 ? -40 : 12) : form.form === 'text' ? y : above;
+      label.style.left = clamp(labelX, 8, innerWidth - label.offsetWidth - 8) + 'px';
+      label.style.top =
+        clamp(labelY < 8 ? Math.max(y, y2) + 18 : labelY, 8, innerHeight - label.offsetHeight - 8) +
+        'px';
+      label.classList.add('da');
+      fadeLater(label, keepMs);
+      created.push(label);
+    }
+  }
+  movePen();
+  layerBoards();
+  if (forms.some(form => removedNumbers.has(form.nr)))
+    removeEmptyBoards(created.filter(element => element.classList.contains('brett')));
+  if (instantly && bubble.classList.contains('da')) placeBeside(bubble, true);
+  if (instantly || !isInstant()) moveBesideDrawing(created);
+  if (mayGoHome()) goHome();
+}
+let wipeCount = 0,
+  lessonWipeCount = 0;
+function wipe(only) {
+  if (!only || only === 'alle') wipeCount++;
+  else if (only === 'lektion') lessonWipeCount++;
+  // only: "alle" (everything but the user's circles, for example when the board moves), "dirigent"
+  // (the fleeting drawings; what is meant to stay stays), "nutzer" (the user's circles) or empty
+  // (everything).
+  if (only !== 'nutzer') {
+    chapter++;
+    drawingQueue = Promise.resolve();
+    movePen();
+  }
+  // marks otherwise only go when sticky_marks.py says so: one should be able to glide to the next
+  // place
+  if (!only) removeMarks();
+  const elements = [...drawings.children, ...document.querySelectorAll('.schild, .brett')]
+    .filter(element => !element.classList.contains('zeiger'))
+    .filter(
+      element =>
+        !only ||
+        (only === 'alle' && !element.classList.contains('nutzer')) ||
+        (only === 'lektion' && element.classList.contains('lektion')) ||
+        (only !== 'lektion' &&
+          only !== 'alle' &&
+          (only === 'nutzer') === element.classList.contains('nutzer') &&
+          !(only === 'dirigent' && element.classList.contains('bleibt'))),
+    );
+  removeElements(elements);
+}
+
+// Circling: the user draws with the mouse while the talk key is held.
+// The area only shows that it counts. The mouse is read by the main program (windows.Mausweg); the
+// stage itself never takes a click.
+const drawArea = $('flaeche'),
+  USER_STROKE_MS = 30000;
+let userStroke = null,
+  userPoints = [];
+function setDrawMode(isOn) {
+  drawArea.classList.toggle('an', !!isOn);
+  if (!isOn && userStroke) endStroke();
+}
+function strokePath(points) {
+  return smoothOpen(
+    points.length > 1 ? points : [points[0], [points[0][0] + 0.5, points[0][1] + 0.5]],
+  );
+}
+function paintStroke() {
+  for (const path of userStroke.children) path.setAttribute('d', strokePath(userPoints));
+}
+function endStroke() {
+  const group = userStroke,
+    points = userPoints.slice(0, 2000).map(([x, y]) => [Math.round(x), Math.round(y)]);
+  userStroke = null;
+  userPoints = [];
+  setTimeout(() => {
+    group.classList.add('weg');
+    setTimeout(() => group.remove(), 300);
+  }, USER_STROKE_MS);
+  // stage.py passes this on to the main program
+  console.log('UMKREIS:' + JSON.stringify({ punkte: points, dpr: devicePixelRatio }));
+}
+// The main program reads the way of the mouse itself (mouse hook) and sends the points in real
+// pixels.
+function onUserStroke(message) {
+  if (!userStroke) {
+    userStroke = document.createElementNS(NS, 'g');
+    userStroke.setAttribute('class', 'nutzer');
+    for (const className of ['k', 'r']) {
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('class', className);
+      userStroke.append(path);
+    }
+    drawings.append(userStroke);
+  }
+  userPoints = (message.punkte || []).map(([x, y]) => toPage(x, y));
+  if (userPoints.length) paintStroke();
+  if (message.fertig) {
+    const group = userStroke;
+    userStroke = null;
+    userPoints = [];
+    setTimeout(() => {
+      group.classList.add('weg');
+      setTimeout(() => group.remove(), 300);
+    }, USER_STROKE_MS);
+  }
+}
+
+// A frame around the window it is acting in (real pixels; only on the screen of the stage).
+const workBox = $('arbeit');
+let workArea = null;
+function setWork(message) {
+  workArea = message && message.an ? message : null;
+  // in the user's language
+  if (message && typeof message.schild === 'string' && message.schild)
+    $('arbeitsschild').textContent = message.schild;
+  showWork();
+}
+function showWork() {
+  const area = workArea;
+  if (!area) {
+    workBox.classList.remove('an');
+    return;
+  }
+  const [left, top] = toPage(area.links, area.oben),
+    [right, bottom] = toPage(area.rechts, area.unten);
+  // Only the part on this screen; no frame if the window is entirely on the other one.
+  const visibleLeft = Math.max(left, 0),
+    visibleTop = Math.max(top, 0),
+    visibleRight = Math.min(right, innerWidth),
+    visibleBottom = Math.min(bottom, innerHeight);
+  if (visibleRight - visibleLeft < 24 || visibleBottom - visibleTop < 24) {
+    workBox.classList.remove('an');
+    return;
+  }
+  Object.assign(workBox.style, {
+    left: visibleLeft + 'px',
+    top: visibleTop + 'px',
+    width: visibleRight - visibleLeft + 'px',
+    height: visibleBottom - visibleTop + 'px',
+  });
+  // at the upper edge: the label inside instead of above
+  workBox.classList.toggle('innen', visibleTop < 30);
+  workBox.classList.add('an');
+}
+
+// Status chips: for every helper of the swarm the name and what it is doing.
+const chipsBox = $('chips'),
+  CHIP_STATES = ['startet', 'arbeitet', 'wartet', 'fertig', 'fehler', 'gestoppt'];
+let chipsTimer = 0;
+function fitPrompt() {
+  // If the subtitle wraps, the box is as wide as its longest line.
+  const box = $('prompt'),
+    range = document.createRange();
+  box.style.width = '';
+  if (!box.textContent) return;
+  range.selectNodeContents(box);
+  const lines = [...range.getClientRects()];
+  if (lines.length > 1)
+    box.style.width =
+      Math.ceil(
+        Math.max(...lines.map(line => line.right)) - Math.min(...lines.map(line => line.left)),
+      ) +
+      1 +
+      'px';
+}
+function showChips(list) {
+  clearTimeout(chipsTimer);
+  list = Array.isArray(list) ? list.slice(0, 8) : [];
+  chipsBox.replaceChildren(
+    ...list.map(helper => {
+      const chip = document.createElement('div'),
+        dot = document.createElement('i'),
+        name = document.createElement('b'),
+        text = document.createElement('span');
+      chip.className =
+        'chip ' + (CHIP_STATES.includes(helper && helper.zustand) ? helper.zustand : 'arbeitet');
+      name.textContent = String((helper && helper.name) || '');
+      text.textContent = String((helper && helper.text) || '');
+      chip.append(dot, name, text);
+      return chip;
+    }),
+  );
+  chipsBox.style.setProperty(
+    '--spalten',
+    list.length <= 4 ? list.length || 1 : Math.ceil(list.length / 2),
+  );
+  chipsBox.classList.toggle('da', list.length > 0);
+  // When all are done, stopped or failed, the chips disappear by themselves (even if the main
+  // program says nothing more).
+  if (
+    list.length &&
+    list.every(helper => ['fertig', 'fehler', 'gestoppt'].includes(helper && helper.zustand))
+  )
+    chipsTimer = setTimeout(() => chipsBox.classList.remove('da'), 12000);
+  placeAll();
+}
+
+// Stopwatch for a video: from the end of the sentence to the first action. The stopped number comes
+// from the main program (the same as bis_aktion_s in the log); only the display in between runs
+// here.
+let promptTimer = 0;
+const stopwatchBox = $('stoppuhr'),
+  stopwatchValue = $('uz'),
+  stopwatchList = $('ul'),
+  stopwatchMedian = $('um');
+let stopwatchStart = 0,
+  isStopwatchRunning = false;
+const formatSeconds = seconds => Number(seconds).toFixed(2) + ' s';
+// emergency brake: if no stop ever comes, it stands still after that (otherwise the main program
+// resets it)
+const MAX_STOPWATCH_S = 120;
+function stopwatchFrame() {
+  if (!isStopwatchRunning) return;
+  const seconds = (performance.now() - stopwatchStart) / 1000;
+  if (seconds > MAX_STOPWATCH_S) {
+    isStopwatchRunning = false;
+    stopwatchBox.classList.remove('laeuft');
+    stopwatchBox.classList.add('bereit');
+    stopwatchValue.textContent = formatSeconds(0);
+    return;
+  }
+  stopwatchValue.textContent = formatSeconds(seconds);
+  requestAnimationFrame(stopwatchFrame);
+}
+function setStopwatch(message) {
+  if (!message.an) {
+    isStopwatchRunning = false;
+    stopwatchBox.classList.remove('da');
+    return;
+  }
+  const state = ['laeuft', 'halt', 'bereit'].includes(message.zustand) ? message.zustand : 'bereit';
+  stopwatchBox.classList.remove('laeuft', 'halt', 'bereit');
+  stopwatchBox.classList.add('da', state);
+  if (state === 'laeuft') {
+    stopwatchStart = performance.now() - Math.max(Number(message.seit_ms) || 0, 0);
+    if (!isStopwatchRunning) {
+      isStopwatchRunning = true;
+      requestAnimationFrame(stopwatchFrame);
+    }
+  } else {
+    isStopwatchRunning = false;
+    stopwatchValue.textContent =
+      state === 'halt' && Number.isFinite(Number(message.wert))
+        ? formatSeconds(message.wert)
+        : formatSeconds(0);
+  }
+  const list = Array.isArray(message.liste) ? message.liste.slice(-8) : [];
+  stopwatchList.replaceChildren(
+    ...list.map(entry => {
+      const item = document.createElement('li'),
+        label = document.createElement('span'),
+        value = document.createElement('b');
+      label.textContent = String((entry && entry.text) || '');
+      value.textContent = formatSeconds((entry && entry.s) || 0);
+      if (entry && entry.fertig === false) item.className = 'nein';
+      item.append(label, value);
+      return item;
+    }),
+  );
+  // language: from the main program
+  if (typeof message.titel === 'string' && message.titel)
+    stopwatchBox.querySelector('.t').textContent = message.titel;
+  // The text in the user's language comes from the main program.
+  stopwatchMedian.textContent =
+    message.median == null
+      ? ''
+      : typeof message.median_text === 'string'
+        ? message.median_text
+        : `Median ${formatSeconds(message.median)} (${message.anzahl})`;
+}
+
+// A photo WITH the stage (dirigent/video_mode.py mit_buehne, tool ausschnitt): only what is drawn,
+// without figure, bubble and card.
+// nrn: exactly these drawings on an opaque ground, otherwise the screen shines through the board.
+// By the bright line around the ground the main program (eyes.py) sees that it really is in the
+// photo; it is cut off. kasten: in real pixels from the corner of the stage.
+const answer = message => console.log('ANTWORT:' + JSON.stringify(message)),
+  PHOTO_PADDING = 12,
+  PHOTO_LINE = 3;
+let photoBackdrop = []; // the ground at the very bottom, the line at the very top
+function takePhoto(message) {
+  for (const element of photoBackdrop) element.remove();
+  photoBackdrop = [];
+  const isOn = !!message.an,
+    onlyThese = isOn && Array.isArray(message.nrn),
+    result = { art: 'foto', nr: message.nr, ok: true },
+    dpr = devicePixelRatio;
+  if (onlyThese) {
+    const chosen = isAsleep ? [] : byNumber(message.nrn),
+      // if nothing else is on the board, it comes along as a whole
+      isWholeBoard = board =>
+        drawnElements().every(
+          element => element.board !== board || message.nrn.includes(element.dataset.nr),
+        );
+    const boxes = [
+      ...new Set(
+        chosen.map(element =>
+          element.board && isWholeBoard(element.board) ? element.board : element,
+        ),
+      ),
+    ]
+      .map(element => element.getBoundingClientRect())
+      .filter(box => box.width > 0 && box.height > 0);
+    if (!boxes.length) return answer({ ...result, ok: false, grund: 'nichts da' });
+    const crop = [
+      Math.min(...boxes.map(box => box.left)) - PHOTO_PADDING,
+      Math.min(...boxes.map(box => box.top)) - PHOTO_PADDING,
+      Math.max(...boxes.map(box => box.right)) + PHOTO_PADDING,
+      Math.max(...boxes.map(box => box.bottom)) + PHOTO_PADDING,
+    ].map((value, i) => Math.round(clamp(value, 0, i % 2 ? innerHeight : innerWidth) * dpr));
+    if (crop[2] - crop[0] < 30 || crop[3] - crop[1] < 30)
+      return answer({ ...result, ok: false, grund: 'nichts da' });
+    photoBackdrop = ['fotogrund', 'fotolinie'].map(name => {
+      const element = document.createElement('div');
+      element.className = name;
+      Object.assign(element.style, {
+        left: crop[0] / dpr + 'px',
+        top: crop[1] / dpr + 'px',
+        width: (crop[2] - crop[0]) / dpr + 'px',
+        height: (crop[3] - crop[1]) / dpr + 'px',
+        borderWidth: PHOTO_LINE + 'px',
+      });
+      return element;
+    });
+    document.body.prepend(photoBackdrop[0]);
+    document.body.append(photoBackdrop[1]);
+    result.kasten = crop;
+    result.rand = Math.ceil(PHOTO_LINE * dpr) + 2;
+  }
+  document.body.classList.toggle('foto', isOn);
+  document.body.classList.toggle('nur', onlyThese);
+  // only when it is painted
+  if (isOn) requestAnimationFrame(() => requestAnimationFrame(() => answer(result)));
+}
+
+// A broken form does not hold up the next ones. And if nothing is waiting after that, the pen is
+// gone: if drawing broke off in the middle, the figure would hang there with its tip until somebody
+// wiped.
+const enqueue = step => {
+  const queued = (drawingQueue = drawingQueue
+    .then(step)
+    .catch(error => console.warn('Zeichnung', error))
+    .then(() => {
+      if (drawingQueue !== queued || !(penGrip || penTip.classList.contains('an'))) return;
+      movePen();
+      if (mayGoHome()) goHome();
     }));
+};
+let lastScreenLayout = ''; // screen and size at the last "schirm"
+// If it listens freely (dirigent/free_talk.py), a small dot on it shows that it may be meant (ring)
+// or surely is (voll). An element of its own, independent of the look of the figure, without
+// movement.
+const attentionDot = figure.appendChild(document.createElement('i'));
+attentionDot.id = 'merkt';
+attentionDot.setAttribute('aria-hidden', 'true');
+let attentionTimer = 0;
+function showAttention(message) {
+  clearTimeout(attentionTimer);
+  attentionDot.className = ['ring', 'voll'].includes(message.wie) ? message.wie : '';
+  if (attentionDot.className)
+    attentionTimer = setTimeout(
+      () => {
+        attentionDot.className = '';
+      },
+      clamp(+message.s || 4, 1, 10) * 1000,
+    );
+}
+const handlers = {
+  umzug: startMove,
+  passt: reportFit,
+  // painted here: now the window may be seen (stage.py verhuelle)
+  sichtbar: message => {
+    nextPaint().then(() => answer({ art: 'sichtbar', nr: message.nr, ok: true }));
+  },
+  schirm: message => {
+    const margin = edgeMargin(),
+      layout = [message.links, message.oben, innerWidth, innerHeight].join();
+    if (isInTransit()) {
+      if (!movingFrom && layout === lastScreenLayout) return;
+      if (restMode !== 'weg') hideout.detach();
+    }
+    lastScreenLayout = layout;
+    currentScreen = message;
+    showOnlyHere();
+    arrive();
+    updatePointer();
+    rebuildMarks();
+    showWork();
+    figureAt.x = clamp(figureAt.x, margin, innerWidth - margin);
+    figureAt.y = clamp(figureAt.y, margin, innerHeight - margin);
+    if (restMode) {
+      chooseEdge(restMode);
+      const [x, y] = restSpot();
+      Object.assign(figureAt, { x, y, vx: 0, vy: 0 });
+      if (restMode === 'weg') onGone();
+    }
+    if (flight) {
+      if (restMode !== 'weg' && !isDragged()) flight.appearAtHome();
+      return updateRest();
+    }
+    flyTo(figureAt.x, figureAt.y);
+    if (figureState === 'idle') goHome(true);
+  },
+  // where the taskbar begins, and whether something fills the whole screen in front
+  leiste: message => {
+    const floorBefore = floorY();
+    taskbars.set(`${message.links},${message.oben}`, message);
+    if (!flight) return;
+    if (floorY() !== floorBefore && restMode !== 'weg') flight.goHome();
+    updateRest();
+  },
+  // The main program determines the state (dirigent/figure.py) and sends every change; nothing is
+  // reset here.
+  zustand: message => {
+    setState(message.zustand);
+    if (message.wort !== undefined)
+      say(message.wort, message.zustand === 'error' || message.zustand === 'stopped');
+  },
+  pegel: message => {
+    activeBody.level = message.wert;
+  },
+  flieg: message =>
+    enqueue(() => {
+      goNextTo(...toPage(message.x, message.y), !!message.text);
+      if (message.text) say(message.text);
+      if (mayGoHome()) goHome();
+    }),
+  sage: message =>
+    message.lesen
+      ? showToRead(String(message.text || ''), message.rot)
+      : say(message.text, message.rot, message.haelt),
+  zeichne: message => {
+    const chapterNow = chapter,
+      wipes = wipeCount,
+      lessonWipes = lessonWipeCount;
+    enqueue(() =>
+      drawForms(
+        message.formen,
+        message.dauer_ms,
+        !!message.bleibt,
+        chapterNow,
+        !!message.lektion,
+        wipes,
+        lessonWipes,
+        !!message.sofort,
+      ),
+    );
+  },
+  // emergency stop: what is already on its way is finished at once
+  anhalten: () => {
+    chapter++;
+    movePen();
+  },
+  // what is below the stage: nothing moves because of it, unless the look was made for exactly that
+  // (frei)
+  inhalt: message => {
+    contentBelow =
+      message.spalten > 0 && typeof message.voll === 'string'
+        ? { ...message, since: performance.now() }
+        : null;
+    if (message.frei) clearText();
+  },
+  unterricht: message => {
+    lessonStep = { number: 0, total: 0 };
+    setFocus(false);
+    setTeaching(message.an);
+  },
+  schritt: message => {
+    lessonStep = { number: +message.n || 0, total: Math.min(+message.von || 0, 12) };
+    enqueue(() => {
+      showStepDots();
+      setFocus(!!message.fokus);
+    });
+  },
+  hebe: message => {
+    const startChapter = chapter;
+    enqueue(() => pointOut(message.ziele, startChapter));
+  },
+  // turn the model on the board, cut it open, take it apart
+  raum: message =>
+    enqueue(async () => {
+      const models = [...drawings.children].filter(
+          element => element.model && !element.classList.contains('weg'),
+        ),
+        group = models.findLast(element => !element.classList.contains('fremd')) || models.at(-1);
+      if (!group) return;
+      if (message.dauer_ms)
+        for (const element of group.classList.contains('lektion')
+          ? document.querySelectorAll('.lektion')
+          : group.siblings)
+          if (fadeTimers.has(element)) {
+            clearTimeout(fadeTimers.get(element));
+            fadeLater(element, message.dauer_ms);
+          }
+      if (message.drehe) await group.model.turnAround(message.tempo);
+      else if (message.zoom) group.model.zoom(message.zoom);
+      else if (message.aendern) {
+        await group.model.change(message.aendern);
+        if (message.hervor) group.model.highlight(message.hervor);
+      }
+    }),
+  // nrn: only these, everything else stays and is finished
+  wischen: message =>
+    message && Array.isArray(message.nrn)
+      ? removeByNumber(message.nrn)
+      : wipe(message && message.nur),
+  // the standing board glides to another place or size, with everything on it
+  verlege: message => {
+    releaseBoard();
+    if (message.eile) rushCount++;
+    enqueue(async () => {
+      if (message.eile) rushCount--;
+      await moveBoard(message);
+    });
+  },
+  ziehprobe: message => dragTrial(message),
+  // how a board arranges itself in every size (board_arrangement.py): arrives as soon as the mouse is on
+  // it
+  einteilung: message => {
+    setLayout(message);
+    refreshBoardDrag();
+  },
+  // work goes on at the board: it fades as a whole
+  halte: message => {
+    for (const element of byNumber(Object.keys(message.zeiten || {})))
+      keepVisible(element, message.zeiten[element.dataset.nr]);
+  },
+  zettel: message => showNotes(message),
+  // another colour and circling sparks: work without a limit
+  persistent: message => {
+    figure.classList.toggle('persistent', !!message.an);
+    const label = $('anlauf');
+    label.textContent = message.text || '';
+    label.classList.toggle('da', !!message.an && !!message.text);
+  },
+  merkt: message => showAttention(message),
+  // connected to a Claude chat, or one is listening
+  chat: message => {
+    const sign = $('chatzeichen');
+    sign.classList.toggle('da', !!message.an);
+    if (message.an) sign.textContent = message.text || '';
+  },
+  // while the user is demonstrating something: large and impossible to overlook
+  aufnahme: message => {
+    const label = $('aufnahme');
+    label.classList.toggle('da', !!message.an);
+    if (message.an) label.textContent = message.text || '';
+  },
+  // everything to be drawn up to here is there, including a 3D model without a graphics card in
+  // fine quality (modell.js)
+  fertig: message =>
+    enqueue(async () => {
+      await Promise.all(pendingWork);
+      answer({ art: 'fertig', nr: message.nr, ok: true });
+    }),
+  foto: message => takePhoto(message),
+  umkreisen: message => setDrawMode(message.an),
+  nutzer_strich: onUserStroke,
+  karte: message => {
+    ignoresCard = false;
+    $('ka').textContent = message.aktion;
+    $('kz').textContent = message.ziel;
+    $('ki').textContent = message.inhalt;
+    $('ki').classList.toggle('fest', !!message.fest);
+    emphasize($('kh'), message.hinweis, message.tasten);
+    const countdown = $('kb');
+    countdown.style.transition = 'none';
+    countdown.style.transform = 'scaleX(0)';
+    if (message.sekunden) {
+      countdown.style.transform = 'scaleX(1)';
+      countdown.offsetWidth;
+      countdown.style.transition = `transform ${message.sekunden}s linear`;
+      countdown.style.transform = 'scaleX(0)';
+    }
+    const wasOpen = card.classList.contains('da');
+    bubble.classList.remove('da');
+    card.classList.add('da');
+    setState('confirm');
+    setSign(message.sekunden ? '' : 'frage'); // a countdown needs no yes
+    if (flight) flight.goHome(true);
+    placeBeside(card, !wasOpen);
+    // only when the text is fitted (figuren.js): before that it is as wide as the last one
+    if (!flight)
+      queueMicrotask(() => {
+        if (card.classList.contains('da') && !flight) flyTo(...cardSpot());
+      });
+  },
+  // the main program sends the state after that
+  karte_weg: () => {
+    card.classList.remove('da');
+    noteBoard.classList.remove('unter');
+    setSign('');
+    if (flight) flight.goHome();
+    if (pendingText) {
+      const pending = pendingText;
+      pendingText = null;
+      showToRead(pending.text, pending.isRed);
+    }
+  },
+  // if the mouse comes to the figure, it stays: then the user wants something from it
+  // (bedienung.js)
+  maus: message => {
+    rawPointer = [message.x, message.y];
+    updatePointer();
+  },
+  chips: message => showChips(message.chips),
+  arbeit: setWork,
+  stoppuhr: setStopwatch,
+  prompt: message => {
+    // Subtitle in the video: what the user said, at the bottom in the middle; only the final full
+    // stop is dropped, ? and ! stay.
+    clearTimeout(promptTimer);
+    const text = String(message.text || '').trim(),
+      box = $('prompt');
+    box.textContent = text ? `“${text.replace(/\.+$/, '')}”` : '';
+    box.classList.toggle('da', !!text);
+    fitPrompt();
+    if (text)
+      promptTimer = setTimeout(() => box.classList.remove('da'), Math.max(5000, text.length * 90));
+  },
+  // Mode "always listening": a narrow magenta border while it listens, fainter while it speaks
+  // itself (then only "Stopp" counts).
+  rand: message => {
+    const border = $('rand');
+    border.classList.toggle('an', !!message.an);
+    border.classList.toggle('leise', !!message.leise);
+  },
+  abseits: message => {
+    // {an, wie: 'weg' or 'klein', kanten: per screen ("left,top") where the mouse stops
+    // (weggehen.aussen)}: at once, even if it was still listening to the sentence about it.
+    isSentAway = !!message.an;
+    if (!isSentAway) {
+      if (restMode && !wantedRest()) comeOut();
+      updateRest();
+      return goHome(true);
+    }
+    awayMode = message.wie === 'weg' ? 'weg' : 'klein';
+    stopEdges = Array.isArray(message.kanten)
+      ? { [screenKey()]: message.kanten }
+      : message.kanten || {};
+    ignoredState = figureState;
+    ignoresCard = card.classList.contains('da');
+    clearTimeout(restTimer);
+    bubble.classList.remove('da');
+    retreat(wantedRest());
+  },
+  leihe: message => {
+    isLending = !!message.an;
+    updateLending();
+  },
+  schlaf: message => {
+    isAsleep = message.an;
+    document.body.style.visibility = message.an ? 'hidden' : 'visible';
+  },
+};
+// It is not there, but its signs come: the stage is only lent to this screen, or a reflex needs it
+// completely (reflexe.js).
+let isLending = false,
+  reflexTakesOver = false;
+function updateLending() {
+  // Without a way: the stage is moving in this very moment. When it comes back, the figure stands
+  // or hides exactly where it was before.
+  const isLentNow = isLending || reflexTakesOver;
+  if (isLent === isLentNow) return;
+  ignoredState = figureState;
+  clearTimeout(restTimer);
+  clearTimeout(homeTimer);
+  releasePen();
+  const layoutNow = () => [screenKey(), innerWidth, innerHeight].join();
+  if (isLentNow) {
+    beforeLending = {
+      layout: layoutNow(),
+      wanted: wantedRest(),
+      restMode,
+      hideSpot,
+      x: figureGoal.x,
+      y: figureGoal.y,
+    };
+    isLent = true;
+    restMode = 'weg';
+    chooseEdge('weg');
+    bubble.classList.remove('da');
+    return onGone();
   }
-  zettelFrisch = performance.now() + 2500; zettelbrett.classList.remove('durch'); zettelPlatz();
-  nichtAufZettel();
-}
-function nichtAufZettel() {  // sie sitzt nie auf dem Zettel
-  const g = figurMass(); if (!zettelbrett.classList.contains('aus') && zustand === 'idle' && ueberdeckt(sanft.x - 46 * g, sanft.y - 40 * g, 92 * g, 84 * g, [...zettelbrett.querySelectorAll('.zettelkarte:not(.weg)')].map(k => k.getBoundingClientRect())) > 0) heim(true);
-}
-// Passt nicht alles auf den Schirm: erst kleiner, dann Erledigtes einklappen (die Zahl oben zählt es weiter)
-function zettelEng() {
-  zettelbrett.classList.remove('eng', 'kurz', 'zu');
-  for (const stufe of ['eng', 'kurz', 'zu']) if (zettelbrett.scrollHeight > zettelbrett.clientHeight + 2) zettelbrett.classList.add(stufe);
-}
-// Er steht nie auf der Tafel: Kommt sie auf seine Seite, geht er auf die andere. Ist auch dort eine, endet er über ihr. Von selbst geht er nicht zurück, das wäre nur Unruhe
-function zettelPlatz() {
-  const leer = zettelbrett.classList.contains('aus') || !zettelbrett.children.length; zettelbrett.style.maxHeight = ''; const unterHelfer = chipsBox.classList.contains('da') && (innerWidth + chipsBox.offsetWidth) / 2 + 12 > innerWidth - 16 - zettelbrett.offsetWidth ? chipsBox.offsetHeight + 12 : 0;  // auf einem schmalen Bildschirm reicht die Karte der Helfer bis zu ihm: Dann hängt er darunter
-  zettelbrett.style.top = unterHelfer ? 16 + unterHelfer + 'px' : ''; if (unterHelfer) zettelbrett.style.maxHeight = innerHeight - 16 - unterHelfer - 64 + 'px';
-  if (leer) return zettelbrett.classList.remove('links');
-  zettelEng();
-  const b = zettelbrett.offsetWidth, h = zettelbrett.offsetHeight, tafeln = bretter().map(q => ({ left: q.l - 10, right: q.r + 10, top: q.o - 10, bottom: q.u + 10 }));
-  const kante = links => links ? 16 : innerWidth - 16 - b, wert = links => ueberdeckt(kante(links), 16, b, h, tafeln); let links = zettelbrett.classList.contains('links');
-  if (wert(!links) < wert(links) * .5) {
-    links = !links; zettelbrett.classList.toggle('links', links);
-    if (!ruhig) zettelbrett.animate([{ opacity: 0, transform: `translateX(${links ? -20 : 20}px)` }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  const before = beforeLending;
+  isLent = false;
+  beforeLending = null;
+  if (before && before.layout === layoutNow() && before.wanted === wantedRest()) {
+    restoreSpot(before);
+    return updateRest();
   }
-  const unten = Math.min(...tafeln.filter(q => q.left < kante(links) + b && q.right > kante(links)).map(q => q.top));
-  if (unten < 16 + unterHelfer + h && unten - unterHelfer >= 140) { zettelbrett.style.maxHeight = unten - 16 - unterHelfer + 'px'; zettelEng(); }
+  const wanted = wantedRest();
+  if (!wanted) {
+    if (restMode) comeOut();
+    return updateRest();
+  }
+  bubble.classList.remove('da');
+  retreat(wanted); // it was called in the meantime, or this is another screen
 }
-new MutationObserver(l => { if (l.some(m => [...m.addedNodes].some(e => e.className === 'brett'))) zettelPlatz(); }).observe(document.body, { childList: true });
-new MutationObserver(zettelPlatz).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-u'] });  // eine Tafel wächst
-new MutationObserver(() => { zettelPlatz(); setTimeout(nichtAufZettel, 300); }).observe(chipsBox, { childList: true, attributes: true, attributeFilter: ['class'] });
-// Geht die Maus unter ihn, seine oder Morphs, tritt er zurück: Was dort liegt, wird gerade gebraucht. Eben Geändertes bleibt kurz ganz zu sehen
-let zettelFrisch = 0, zettelUhr = 0, amKreuz = () => false;  // ist die Maus gerade an seinem Kreuz (bedienung.js)? Dann ist er gemeint, nicht was darunter liegt
-function zettelMaus() {
-  const q = zettelbrett.getBoundingClientRect(), drauf = maus.x > q.left - 8 && maus.x < q.right + 8 && maus.y > q.top - 8 && maus.y < q.bottom + 8;
-  clearTimeout(zettelUhr);
-  if (drauf && !strich && !amKreuz()) { if (performance.now() > zettelFrisch) zettelbrett.classList.add('durch'); }
-  else zettelUhr = setTimeout(() => zettelbrett.classList.remove('durch'), 350);
+let reflexGrip = () => null,
+  onReflexFinger = () => {},
+  onReflexPointer = () => {},
+  // Card and line of a reflex at the mouse (reflexe.js): where they are grabbed, what the finger
+  // does, where the mouse is; and they make room for the approval card
+  moveReflexAside = () => {};
+// Notes: they stay until the user no longer wants them. They always arrive as a whole; only what
+// changes is moved.
+const noteBoard = document.createElement('div');
+noteBoard.id = 'zettel';
+document.body.append(noteBoard);
+function showNotes(message) {
+  const notes = Array.isArray(message.zettel) ? message.zettel : [],
+    shownCards = () =>
+      [...noteBoard.children].filter(noteCard => !noteCard.classList.contains('weg'));
+  noteBoard.classList.toggle('aus', !message.an);
+  noteBoard.classList.toggle(
+    'voll',
+    notes.reduce((lines, note) => lines + note.eintraege.length + 2, 0) > 22,
+  );
+  for (const noteCard of shownCards())
+    if (!notes.some(note => note.name === noteCard.dataset.name)) {
+      noteCard.classList.add('weg');
+      setTimeout(() => {
+        noteCard.remove();
+        placeNotes();
+      }, 280);
+    }
+  for (const note of notes) {
+    let noteCard = shownCards().find(element => element.dataset.name === note.name);
+    const isNew = !noteCard;
+    if (isNew) {
+      noteCard = document.createElement('div');
+      noteCard.className = 'zettelkarte';
+      noteCard.dataset.name = note.name;
+      const header = document.createElement('div'),
+        list = document.createElement('ol');
+      header.className = 'kopf';
+      header.append(document.createElement('b'), document.createElement('span'));
+      noteCard.append(header, list);
+      noteBoard.append(noteCard);
+    }
+    const [title, count] = noteCard.firstChild.children,
+      list = noteCard.lastChild,
+      done = note.eintraege.filter(entry => entry.ok).length,
+      existing = new Map([...list.children].map(item => [item.dataset.schluessel, item])),
+      occurrences = new Map();
+    title.textContent = note.titel;
+    count.textContent =
+      note.art === 'haken' && note.eintraege.length ? `${done}/${note.eintraege.length}` : '';
+    list.className = note.art;
+    list.replaceChildren(
+      ...note.eintraege.map((entry, i) => {
+        const occurrence = (occurrences.get(entry.text) || 0) + 1,
+          key = `${occurrence}:${entry.text}`;
+        occurrences.set(entry.text, occurrence);
+        let item = existing.get(key);
+        if (!item) {
+          item = document.createElement('li');
+          item.dataset.schluessel = key;
+          const dot = document.createElement('i'),
+            label = document.createElement('span');
+          label.textContent = entry.text;
+          item.append(dot, label);
+          if (!reducedMotion)
+            label.animate(
+              [{ clipPath: 'inset(-20% 100% -20% 0)' }, { clipPath: 'inset(-20% -5% -20% 0)' }],
+              {
+                duration: Math.min(220 + entry.text.length * 9, 700),
+                delay: isNew ? 160 + i * 70 : 0,
+                fill: 'backwards',
+                easing: 'cubic-bezier(.4,0,.3,1)',
+              },
+            );
+        }
+        item.classList.toggle('ok', !!entry.ok);
+        item.classList.toggle('dran', !!entry.dran);
+        item.firstChild.textContent = note.art === 'zahlen' ? String(i + 1) : '';
+        return item;
+      }),
+    );
+  }
+  notesFreshUntil = performance.now() + 2500;
+  noteBoard.classList.remove('durch');
+  placeNotes();
+  leaveNotes();
 }
-{ const alt = tu.maus; tu.maus = d => { alt(d); zettelMaus(); kantenMaus(); }; }
-new MutationObserver(regung).observe(blase, { attributes: true, attributeFilter: ['class'] }); new MutationObserver(regung).observe(karte, { attributes: true, attributeFilter: ['class'] });
-tu.wo = d => { clearInterval(woUhr); woUhr = d.an ? setInterval(meldeWo, 200) : 0; woZuletzt = ''; if (d.an) meldeWo(); if (abstand !== !!d.platz || String(neben || '') !== String(d.neben || '')) { abstand = !!d.platz; neben = d.neben || null; legeAlle(); } const war = leise; leise = !!d.an && !!d.klein; if (leise && !war) leiseAb = performance.now() + 7500; if (war !== leise) regung(); };  // klein: Er soll dabei nicht im Blick sein. Zuerst liest man noch, wie lange es geht
-tu.zettel_wo = d => { const q = zettelbrett.getBoundingClientRect(); melde({ art: 'zettel_wo', nr: d.nr, ok: true, kasten: [q.left, q.top, q.right, q.bottom].map(v => Math.round(v * devicePixelRatio)) }); };  // dorthin zeichnet er dann nicht
-window.befehl = d => { const f = Object.hasOwn(tu, d.art) && tu[d.art]; if (f) f(d); else console.warn('unbekannt', d.art); };
-blob.size = 120; setze(); addEventListener('resize', () => { if (!zieht) tu.schirm(schirm); });
-// Spur für "Es sieht aus, als frässen dunkle Quadrate das Bild auf": Chromium meldet von selbst, wenn ein Bild zu lange dauerte, und die Grafikkarte, wenn sie eine Fläche verlor. Läuft
-// alles, geschieht hier nichts. buehne.py holt es alle drei Sekunden ab (PULS). Eine fehlende Kachel sieht die Seite nicht, nur diese zwei Vorboten
+function leaveNotes() {
+  // It never sits on the notes.
+  const scale = drawnScale();
+  if (
+    !noteBoard.classList.contains('aus') &&
+    figureState === 'idle' &&
+    overlapArea(
+      figureAt.x - 46 * scale,
+      figureAt.y - 40 * scale,
+      92 * scale,
+      84 * scale,
+      [...noteBoard.querySelectorAll('.zettelkarte:not(.weg)')].map(noteCard =>
+        noteCard.getBoundingClientRect(),
+      ),
+    ) > 0
+  )
+    goHome(true);
+}
+// If not everything fits on the screen: first smaller, then folding away what is done (the number
+// at the top goes on counting it), and if even that is not enough, the notes end with a whole entry
+// and say how many follow.
+function condenseNotes() {
+  // not scrollHeight: while a list glides in, that counts its place in this image and not where it
+  // will stand
+  const contentHeight = () => {
+    const last = noteBoard.lastElementChild,
+      moreLine = getComputedStyle(noteBoard, '::after');
+    return (
+      last.offsetTop +
+      last.offsetHeight +
+      (parseFloat(moreLine.height) + parseFloat(moreLine.paddingBottom) || 0)
+    );
+  };
+  const isTooTall = () => contentHeight() > noteBoard.clientHeight + 2;
+  noteBoard.classList.remove('eng', 'kurz', 'zu');
+  for (const entry of noteBoard.querySelectorAll('.spaeter')) entry.classList.remove('spaeter');
+  for (const level of ['eng', 'kurz', 'zu']) if (isTooTall()) noteBoard.classList.add(level);
+  if (!noteBoard.classList.contains('zu')) return;
+  const entries = [...noteBoard.querySelectorAll('.zettelkarte:not(.weg) li:not(.dran)')].filter(
+    entry => entry.offsetHeight,
+  );
+  let hidden = 0;
+  noteBoard.dataset.mehr = '…';
+  while (isTooTall() && entries.length) {
+    entries.pop().classList.add('spaeter');
+    noteBoard.dataset.mehr = `… +${++hidden}`;
+  }
+}
+// The notes never stand on the board: if it comes to their side, they go to the other one. If there
+// is one as well, they end above it. They do not go back by themselves, that would only be unrest.
+function placeNotes() {
+  const isEmpty = noteBoard.classList.contains('aus') || !noteBoard.children.length;
+  noteBoard.style.maxHeight = '';
+  const helperOffset =
+    chipsBox.classList.contains('da') &&
+    (innerWidth + chipsBox.offsetWidth) / 2 + 12 > innerWidth - 16 - noteBoard.offsetWidth
+      ? chipsBox.offsetHeight + 12
+      : // on a narrow screen the card of the helpers reaches as far as the notes: then they hang
+        // below it
+        0;
+  noteBoard.style.top = helperOffset ? 16 + helperOffset + 'px' : '';
+  if (helperOffset) noteBoard.style.maxHeight = innerHeight - 16 - helperOffset - 64 + 'px';
+  if (isEmpty) return noteBoard.classList.remove('links');
+  condenseNotes();
+  const width = noteBoard.offsetWidth,
+    height = noteBoard.offsetHeight,
+    boards = listBoards().map(board => ({
+      left: board.left - 10,
+      right: board.right + 10,
+      top: board.top - 10,
+      bottom: board.bottom + 10,
+    }));
+  const leftAt = onLeft => (onLeft ? 16 : innerWidth - 16 - width),
+    cost = onLeft => overlapArea(leftAt(onLeft), 16, width, height, boards);
+  let isLeft = noteBoard.classList.contains('links');
+  if (cost(!isLeft) < cost(isLeft) * 0.5) {
+    isLeft = !isLeft;
+    noteBoard.classList.toggle('links', isLeft);
+    if (!reducedMotion)
+      noteBoard.animate(
+        [
+          { opacity: 0, transform: `translateX(${isLeft ? -20 : 20}px)` },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' },
+      );
+  }
+  const limit = Math.min(
+    ...boards
+      .filter(board => board.left < leftAt(isLeft) + width && board.right > leftAt(isLeft))
+      .map(board => board.top),
+  );
+  if (limit < 16 + helperOffset + height && limit - helperOffset >= 140) {
+    noteBoard.style.maxHeight = limit - 16 - helperOffset + 'px';
+    condenseNotes();
+  }
+}
+new MutationObserver(records => {
+  if (records.some(record => [...record.addedNodes].some(node => node.className === 'brett')))
+    placeNotes();
+}).observe(document.body, { childList: true });
+// a board grows
+new MutationObserver(placeNotes).observe(document.body, {
+  subtree: true,
+  attributes: true,
+  attributeFilter: ['data-u'],
+});
+new MutationObserver(() => {
+  placeNotes();
+  setTimeout(leaveNotes, 300);
+}).observe(chipsBox, { childList: true, attributes: true, attributeFilter: ['class'] });
+// If the mouse goes below them, the user's or the figure's, the notes step back: what lies there is
+// needed right now. What has just changed can be seen fully for a moment.
+let notesFreshUntil = 0,
+  notesTimer = 0,
+  // is the mouse at their cross right now (bedienung.js)? Then they are meant, not what is below
+  isAtCross = () => false;
+function checkNotesPointer() {
+  const box = noteBoard.getBoundingClientRect(),
+    isOver =
+      pointer.x > box.left - 8 &&
+      pointer.x < box.right + 8 &&
+      pointer.y > box.top - 8 &&
+      pointer.y < box.bottom + 8;
+  clearTimeout(notesTimer);
+  if (isOver && !userStroke && !isAtCross()) {
+    if (performance.now() > notesFreshUntil) noteBoard.classList.add('durch');
+  } else notesTimer = setTimeout(() => noteBoard.classList.remove('durch'), 350);
+}
+{
+  const base = handlers.maus;
+  handlers.maus = message => {
+    base(message);
+    checkNotesPointer();
+    checkEdgePointer();
+  };
+}
+new MutationObserver(updateRest).observe(bubble, { attributes: true, attributeFilter: ['class'] });
+new MutationObserver(updateRest).observe(card, { attributes: true, attributeFilter: ['class'] });
+// klein: it should be out of sight during this. First one still reads how long it takes
+handlers.wo = message => {
+  clearInterval(whereTimer);
+  whereTimer = message.an ? setInterval(reportWhere, 200) : 0;
+  lastWhere = '';
+  if (message.an) reportWhere();
+  if (
+    keepsDistance !== !!message.platz ||
+    String(besideSize || '') !== String(message.neben || '')
+  ) {
+    keepsDistance = !!message.platz;
+    besideSize = message.neben || null;
+    placeAll();
+  }
+  const wasQuiet = isQuiet;
+  isQuiet = !!message.an && !!message.klein;
+  if (isQuiet && !wasQuiet) quietFrom = performance.now() + 7500;
+  if (wasQuiet !== isQuiet) updateRest();
+};
+// it does not draw there then
+handlers.zettel_wo = message => {
+  const box = noteBoard.getBoundingClientRect();
+  answer({
+    art: 'zettel_wo',
+    nr: message.nr,
+    ok: true,
+    kasten: [box.left, box.top, box.right, box.bottom].map(value =>
+      Math.round(value * devicePixelRatio),
+    ),
+  });
+};
+window.befehl = message => {
+  const handler = Object.hasOwn(handlers, message.art) && handlers[message.art];
+  if (handler) handler(message);
+  else console.warn('unbekannt', message.art);
+};
+blob.size = 120;
+applyPosition();
+addEventListener('resize', () => {
+  if (!movingFrom) handlers.schirm(currentScreen);
+});
+// A trace for "it looks as if dark squares were eating the picture": Chromium reports by itself
+// when an image took too long, and the graphics card when it lost a surface. If all is well,
+// nothing happens here. stage.py fetches it every three seconds (PULSE). The page cannot see a
+// missing tile, only these two harbingers.
 window.ausfall = { bilder: 0, ms: 0, weg: 0 };
-// Jede Fläche auf der Grafikkarte (figur, modell, lupe) meldet sich hier an und ab. Nimmt die Karte eine weg, steht im Protokoll welche, wie viele noch leben, und wann sie wieder da ist; dazu einmal der Name der Karte
+// Every surface on the graphics card (figure, model, magnifier) signs in and out here. If the card
+// takes one away, the log says which, how many are still alive and when it is back; and once the
+// name of the card.
 window.grafik = (() => {
-  const lebt = new Set(), fort = new Set(), sag = d => console.log('GRAFIK:' + JSON.stringify({ ...d, lebend: lebt.size })); let karte = '';
+  const alive = new Set(),
+    lost = new Set(),
+    log = details => console.log('GRAFIK:' + JSON.stringify({ ...details, lebend: alive.size }));
+  let cardName = '';
   return {
-    da(wer, c, gl) {
-      lebt.add(c); c.addEventListener('webglcontextlost', () => { if (!lebt.delete(c)) return; ausfall.weg++; fort.add(wer); sag({ was: 'kontext_weg', flaeche: wer }); }); const wieder = fort.delete(wer); if (wieder) sag({ was: 'kontext_da', flaeche: wer }); if (wer !== 'modell') TAFEL.karteDa(); if (karte && !wieder) return;
-      const e = gl.getExtension('WEBGL_debug_renderer_info'), k = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || ''); if (k && k !== karte) { karte = k; sag({ was: 'grafikkarte', karte: k }); }  // nach einem Neustart des Treibers kann eine andere zeichnen, zur Not der Prozessor
+    add(who, canvas, gl) {
+      alive.add(canvas);
+      canvas.addEventListener('webglcontextlost', () => {
+        if (!alive.delete(canvas)) return;
+        ausfall.weg++;
+        lost.add(who);
+        log({ was: 'kontext_weg', flaeche: who });
+      });
+      const wasLost = lost.delete(who);
+      if (wasLost) log({ was: 'kontext_da', flaeche: who });
+      if (who !== 'modell') BOARD_FORMS.onCardBack();
+      if (cardName && !wasLost) return;
+      const extension = gl.getExtension('WEBGL_debug_renderer_info'),
+        name = String(
+          gl.getParameter(extension ? extension.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '',
+        );
+      // after the driver restarts, another card may draw, at worst the processor
+      if (name && name !== cardName) {
+        cardName = name;
+        log({ was: 'grafikkarte', karte: name });
+      }
     },
-    frei(c) { lebt.delete(c); },  // gewollt: kein Verlust
+    // on purpose: no loss
+    remove(canvas) {
+      alive.delete(canvas);
+    },
   };
 })();
-try { new PerformanceObserver(l => { if (tafel.childElementCount) for (const e of l.getEntries()) if (e.duration >= 100) { ausfall.bilder++; ausfall.ms = Math.max(ausfall.ms, Math.round(e.duration)); } }).observe({ type: 'long-animation-frame' }); } catch { }
+try {
+  new PerformanceObserver(list => {
+    if (drawings.childElementCount)
+      for (const entry of list.getEntries())
+        if (entry.duration >= 100) {
+          ausfall.bilder++;
+          ausfall.ms = Math.max(ausfall.ms, Math.round(entry.duration));
+        }
+  }).observe({ type: 'long-animation-frame' });
+} catch {}
 window.bereit = true;

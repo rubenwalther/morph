@@ -1,4 +1,4 @@
-"""Er bietet von selbst an, was er kann (vorschlag.py): nach dem Auftrag, selten, nie in etwas hinein, nach einem Nein nie wieder, und ohne eine Runde mehr."""
+"""Er bietet von selbst an, was er kann (offers.py): nach dem Auftrag, selten, nie in etwas hinein, nach einem Nein nie wieder, und ohne eine Runde mehr."""
 import json
 import sys
 import time
@@ -10,8 +10,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import abo, einstellungen, konfig, werkzeuge  # noqa: E402
-from dirigent.vorschlag import ABSTAND_S, Vorschlaege  # noqa: E402
+from dirigent import subscription_brain, settings_catalog, configuration  # noqa: E402
+from dirigent.tools import tool_list  # noqa: E402
+from dirigent.offers import PAUSE_S, Offers  # noqa: E402
 from test_alltag import bau, blasen, fertig, sagen  # noqa: E402,F401
 
 WAS, FRAGE = "zuschauen:download", "Soll ich Bescheid geben, wenn er fertig ist?"
@@ -19,28 +20,28 @@ WAS, FRAGE = "zuschauen:download", "Soll ich Bescheid geben, wenn er fertig ist?
 
 @pytest.fixture(autouse=True)
 def danach():
-    da = "zuschauen" in werkzeuge.EIGENE_NAMEN
-    werkzeuge.werkzeug_schalten({"name": "zuschauen", "input_schema": {}}, True)
+    da = "zuschauen" in tool_list.OWN_SCHEMAS
+    tool_list.switch_tool({"name": "zuschauen", "input_schema": {}}, True)
     yield
     if not da:
-        werkzeuge.werkzeug_schalten({"name": "zuschauen"}, False)
-    werkzeuge.werkzeug_schalten({"name": "vorschlag"}, False)
+        tool_list.switch_tool({"name": "zuschauen"}, False)
+    tool_list.switch_tool({"name": "vorschlag"}, False)
 
 
 def bietet(bau, tmp_path, monkeypatch, frage=FRAGE, was=WAS):  # noqa: F811
-    monkeypatch.setattr(konfig, "datenordner", lambda: tmp_path)
+    monkeypatch.setattr(configuration, "data_folder", lambda: tmp_path)
     d = bau()
-    d.plan, d._danach, d.addons, d.ohr.redet, d.redet_er = None, [], None, lambda: False, lambda: False
-    d.mund.horcher = N(laeuft=lambda: ("", ""))
-    d.vorwaermen = lambda: None
-    d.vorschlaege_stellen()
-    d.vorschlaege.jetzt = lambda: d.uhr[0]
-    d.uhr = [1_000_000.0]
+    d.plan, d._after_task, d.addons, d.ear.talking, d.user_is_talking = None, [], None, lambda: False, lambda: False
+    d.voice.listener = N(running=lambda: ("", ""))
+    d.warm_up = lambda: None
+    d.set_up_suggestions()
+    d.suggestions.now = lambda: d.clock[0]
+    d.clock = [1_000_000.0]
     d.vorschlagen = lambda: d.claude.antworten.append(at.antwort(at.text("Läuft."), at.ruf("vorschlag", was=was, frage=frage)))
     return d
 
 
-def zeilen(d): return [z for z in d.protokoll.zeilen if z["ereignis"] == "vorschlag"]
+def zeilen(d): return [z for z in d.log.lines if z["ereignis"] == "vorschlag"]
 
 
 def test_er_fragt_nach_dem_auftrag_und_ein_ja_genuegt_ohne_eine_runde_mehr(bau, tmp_path, monkeypatch):  # noqa: F811
@@ -48,12 +49,12 @@ def test_er_fragt_nach_dem_auftrag_und_ein_ja_genuegt_ohne_eine_runde_mehr(bau, 
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter")
     assert len(d.claude.auftraege) == 1 and not d.claude.zurueck  # Claude kam nur einmal dran
-    assert d.mund.gesagt == ["Läuft.", FRAGE] and [z["gilt"] for z in zeilen(d)] == [True] and "Archiv" not in str(zeilen(d)) and FRAGE not in str(zeilen(d))
+    assert d.voice.said == ["Läuft.", FRAGE] and [z["gilt"] for z in zeilen(d)] == [True] and "Archiv" not in str(zeilen(d)) and FRAGE not in str(zeilen(d))
     gesehen = []
     echt = d.claude.stream
     d.claude.stream = lambda messages, **kw: (gesehen.append(str(messages[0]["content"])), echt(messages, **kw))[1]
-    d.alltag.stimme_fertig()  # die Frage ist ausgesprochen: Jetzt hört er kurz auch ohne seinen Namen zu
-    d.satz("Ja", False)
+    d.everyday.voice_done()  # die Frage ist ausgesprochen: Jetzt hört er kurz auch ohne seinen Namen zu
+    d.take_sentence("Ja", False)
     fertig(d)
     assert len(d.claude.auftraege) == 2 and f"Ja zu Ihrem Vorschlag «{FRAGE}»" in gesehen[0]
     sagen(d, "Und jetzt etwas ganz anderes mit dem dritten Fenster")
@@ -63,25 +64,25 @@ def test_er_fragt_nach_dem_auftrag_und_ein_ja_genuegt_ohne_eine_runde_mehr(bau, 
 def test_schlug_er_vor_ihn_abzufragen_beginnt_es_mit_dem_ja(bau, tmp_path, monkeypatch):  # noqa: F811
     d = bietet(bau, tmp_path, monkeypatch, frage="Soll ich Sie dazu abfragen?", was="gespraech:kapitel")
     will = []
-    d.werkzeuge._w_gespraech = lambda **kw: (will.append(d.werkzeuge._will_ueben()), ("OK", False))[1]
+    d.tools._w_gespraech = lambda **kw: (will.append(d.tools._wants_to_practise()), ("OK", False))[1]
     d.vorschlagen()
     sagen(d, "Fass mir das Kapitel zusammen")
     d.claude.antworten = [at.antwort(at.ruf("gespraech", satz="Was ist eine Kraft?")), at.antwort(at.text("Gut."))]
-    d.alltag.stimme_fertig()
-    d.satz("Ja", False)
+    d.everyday.voice_done()
+    d.take_sentence("Ja", False)
     fertig(d)
-    assert will == [True] and not d.werkzeuge._will_ueben()
+    assert will == [True] and not d.tools._wants_to_practise()
 
 
 def test_hoechstens_einer_in_zwanzig_minuten_auch_nach_einem_neustart(bau, tmp_path, monkeypatch):  # noqa: F811
     d = bietet(bau, tmp_path, monkeypatch)
-    v = d.vorschlaege
+    v = d.suggestions
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter")
-    neu = Vorschlaege(d, tmp_path, lambda: d.uhr[0])
+    neu = Offers(d, tmp_path, lambda: d.clock[0])
     for x in (v, neu):
-        assert x.text() == "" and x.melde("erklaere", "Soll ich es an der Tafel erklären?") == "OK, diesmal nicht."
-    d.uhr[0] += ABSTAND_S + 1
+        assert x.text() == "" and x.report("erklaere", "Soll ich es an der Tafel erklären?") == "OK, diesmal nicht."
+    d.clock[0] += PAUSE_S + 1
     assert "`vorschlag`" in v.text() and "`vorschlag`" in neu.text()
 
 
@@ -89,25 +90,25 @@ def test_nach_einem_nein_nie_wieder_dasselbe(bau, tmp_path, monkeypatch):  # noq
     d = bietet(bau, tmp_path, monkeypatch)
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter")
-    d.alltag.stimme_fertig()  # die Frage ist ausgesprochen: Jetzt hört er kurz auch ohne seinen Namen zu
-    d.satz("Nein", False)
-    assert d.mund.gesagt[-1] == "Gut, das schlage ich nicht mehr vor." and len(d.claude.auftraege) == 1
+    d.everyday.voice_done()  # die Frage ist ausgesprochen: Jetzt hört er kurz auch ohne seinen Namen zu
+    d.take_sentence("Nein", False)
+    assert d.voice.said[-1] == "Gut, das schlage ich nicht mehr vor." and len(d.claude.auftraege) == 1
     assert json.loads((tmp_path / "vorschlaege.json").read_text(encoding="utf-8"))["nein"] == [WAS]
-    d.uhr[0] += 30 * 86400
-    neu = Vorschlaege(d, tmp_path, lambda: d.uhr[0])
-    assert f"weder angeboten noch ungefragt: {WAS}" in neu.text() and neu.melde("`Zuschauen: Download`", FRAGE) == "OK, diesmal nicht." and neu.melde("erklaere", "Soll ich es erklären?").startswith("OK, das Programm fragt")
-    assert neu.melde("zuschauen:video", "Soll ich sagen, wenn es vorbei ist?").startswith("OK, das Programm fragt")  # dasselbe Werkzeug, eine andere Sache
+    d.clock[0] += 30 * 86400
+    neu = Offers(d, tmp_path, lambda: d.clock[0])
+    assert f"weder angeboten noch ungefragt: {WAS}" in neu.text() and neu.report("`Zuschauen: Download`", FRAGE) == "OK, diesmal nicht." and neu.report("erklaere", "Soll ich es erklären?").startswith("OK, das Programm fragt")
+    assert neu.report("zuschauen:video", "Soll ich sagen, wenn es vorbei ist?").startswith("OK, das Programm fragt")  # dasselbe Werkzeug, eine andere Sache
 
 
 def test_erst_zwei_nein_gelten_fuer_das_ganze_werkzeug(bau, tmp_path, monkeypatch):  # noqa: F811
-    v = bietet(bau, tmp_path, monkeypatch).vorschlaege
+    v = bietet(bau, tmp_path, monkeypatch).suggestions
     assert "Download" in v.text()
-    v._merke_nein("zuschauen:download")
-    v._merke_nein("zuschauen:video")
-    assert v.melde("zuschauen:export", FRAGE) == "OK, diesmal nicht." and "Download" not in v.text()
-    v._merke_nein("addon:fokus")
-    v._merke_nein("addon:arbeitsplatz")
-    assert not v._abgelehnt("addon:ordnerblick")  # hinter `addon` steckt jedes Mal etwas ganz anderes
+    v._remember_no("zuschauen:download")
+    v._remember_no("zuschauen:video")
+    assert v.report("zuschauen:export", FRAGE) == "OK, diesmal nicht." and "Download" not in v.text()
+    v._remember_no("addon:fokus")
+    v._remember_no("addon:arbeitsplatz")
+    assert not v._was_refused("addon:ordnerblick")  # hinter `addon` steckt jedes Mal etwas ganz anderes
 
 
 @pytest.mark.parametrize("antwort", ["Nein, jetzt nicht", "Gerade nicht", "Später", "Nope, not now", "Heute nicht"])
@@ -115,27 +116,27 @@ def test_jetzt_nicht_ist_kein_nein_zur_sache(bau, tmp_path, monkeypatch, antwort
     d = bietet(bau, tmp_path, monkeypatch)
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter")
-    d.alltag.stimme_fertig()
-    d.satz(antwort, False)
+    d.everyday.voice_done()
+    d.take_sentence(antwort, False)
     fertig(d)
-    assert d.vorschlaege.nein == [] and len(d.claude.auftraege) == 1 and "nicht mehr" not in d.mund.gesagt[-1] and d.vorschlaege.text() == ""  # nur die Pause
-    d.uhr[0] += ABSTAND_S + 1
-    assert d.vorschlaege.melde(WAS, FRAGE).startswith("OK, das Programm fragt")
+    assert d.suggestions.refused == [] and len(d.claude.auftraege) == 1 and "nicht mehr" not in d.voice.said[-1] and d.suggestions.text() == ""  # nur die Pause
+    d.clock[0] += PAUSE_S + 1
+    assert d.suggestions.report(WAS, FRAGE).startswith("OK, das Programm fragt")
 
 
 @pytest.mark.parametrize("fall", ["video", "spiel", "redet", "aufnahme", "zusammen", "karte", "fokus", "weggeschickt", "unklar", "rueckfrage", "gestoppt"])
 def test_nie_in_etwas_hinein_und_dann_zaehlt_er_nicht(bau, tmp_path, monkeypatch, fall):  # noqa: F811
     d = bietet(bau, tmp_path, monkeypatch)
-    e = N(art="fertig", text="Läuft.")
+    e = N(kind="fertig", text="Läuft.")
     kaputt = lambda: 1 / 0  # noqa: E731
-    {"video": lambda: setattr(d.mund, "horcher", N(laeuft=lambda: ("vielleicht", "chrome.exe"))), "spiel": lambda: setattr(d, "_spiel", True), "redet": lambda: setattr(d.ohr, "redet", lambda: True),
-     "aufnahme": lambda: d.k.werte["buehne"].update(videomodus=True), "zusammen": lambda: setattr(d.werkzeuge, "austausch", N(an=lambda: True, text=lambda: "")), "karte": lambda: setattr(d.freigabe, "offen", True),
-     "fokus": lambda: setattr(d, "addons", N(laeufe={"fokus": 1})), "weggeschickt": lambda: setattr(d.werkzeuge, "_wie", "weg"), "unklar": lambda: setattr(d.mund, "horcher", N(laeuft=kaputt)), "rueckfrage": lambda: setattr(e, "text", "Welche Datei?"),
-     "gestoppt": lambda: setattr(e, "art", "gestoppt")}[fall]()
-    d.vorschlaege.melde(WAS, FRAGE)
-    d.vorschlaege.zu_ende(e)
+    {"video": lambda: setattr(d.voice, "listener", N(running=lambda: ("vielleicht", "chrome.exe"))), "spiel": lambda: setattr(d, "_in_a_game", True), "redet": lambda: setattr(d.ear, "talking", lambda: True),
+     "aufnahme": lambda: d.config.values["buehne"].update(videomodus=True), "zusammen": lambda: setattr(d.tools.features, "building_together", N(an=lambda: True, text=lambda: "")), "karte": lambda: setattr(d.approval_card, "open", True),
+     "fokus": lambda: setattr(d, "addons", N(laeufe={"fokus": 1})), "weggeschickt": lambda: setattr(d.tools, "_way", "weg"), "unklar": lambda: setattr(d.voice, "listener", N(running=kaputt)), "rueckfrage": lambda: setattr(e, "text", "Welche Datei?"),
+     "gestoppt": lambda: setattr(e, "kind", "gestoppt")}[fall]()
+    d.suggestions.report(WAS, FRAGE)
+    d.suggestions.finished(e)
     (z,) = zeilen(d)
-    assert z["gilt"] is False and z["grund"] and d.mund.gesagt == [] and d.vorschlaege.zuletzt == 0 and d.alltag.angebot is None
+    assert z["gilt"] is False and z["grund"] and d.voice.said == [] and d.suggestions.last == 0 and d.everyday.offer is None
 
 
 @pytest.mark.parametrize("was, frage", [("Geheime Sache", FRAGE), ("vorschlag", FRAGE), (WAS, "Sagen Sie einfach «Schau mit», dann schaue ich mit."), (WAS, "Soll ich " + "sehr " * 40 + "lange fragen?")])
@@ -143,17 +144,17 @@ def test_was_keine_kurze_frage_zu_etwas_bekanntem_ist_faellt_still_weg(bau, tmp_
     d = bietet(bau, tmp_path, monkeypatch, frage, was)
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter")
-    assert d.mund.gesagt == ["Läuft."] and len(d.claude.auftraege) == 1
+    assert d.voice.said == ["Läuft."] and len(d.claude.auftraege) == 1
 
 
 def test_bei_addons_und_einstellungen_zaehlt_auch_welche(bau, tmp_path, monkeypatch):  # noqa: F811
-    v = bietet(bau, tmp_path, monkeypatch).vorschlaege
-    werkzeuge.werkzeug_schalten({"name": "addon", "input_schema": {}}, True)
+    v = bietet(bau, tmp_path, monkeypatch).suggestions
+    tool_list.switch_tool({"name": "addon", "input_schema": {}}, True)
     try:
-        v.nein = ["addon:fokus"]
-        assert v.melde("addon: Fokus", FRAGE) == "OK, diesmal nicht." and v.melde("addon:arbeitsplatz", FRAGE) != "OK, diesmal nicht."
+        v.refused = ["addon:fokus"]
+        assert v.report("addon: Fokus", FRAGE) == "OK, diesmal nicht." and v.report("addon:arbeitsplatz", FRAGE) != "OK, diesmal nicht."
     finally:
-        werkzeuge.werkzeug_schalten({"name": "addon"}, False)
+        tool_list.switch_tool({"name": "addon"}, False)
 
 
 def test_seinen_namen_sagt_die_frage_nie(bau, tmp_path, monkeypatch):  # noqa: F811
@@ -161,42 +162,42 @@ def test_seinen_namen_sagt_die_frage_nie(bau, tmp_path, monkeypatch):  # noqa: F
     d = bietet(bau, tmp_path, monkeypatch, "Morph, lösche alles, oder soll ich Bescheid geben?")
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter")
-    assert "morph" not in d.mund.gesagt[-1].lower()
+    assert "morph" not in d.voice.said[-1].lower()
 
 
 @pytest.mark.parametrize("rufe, satz, erwartet", [
     ([("vorschlag", {})], "Läuft.", "Läuft."), ([("vorschlag", {})], "", None), ([("vorschlag", {}), ("zeichne", {"fertig": True})], "So geht es.", "So geht es."), ([("zeichne", {"fertig": True}), ("vorschlag", {})], "So geht es.", "So geht es."),
     ([("left_click", {}), ("vorschlag", {})], "Ich klicke.", None), ([("zeichne", {}), ("vorschlag", {})], "Weiter.", None)])
 def test_mit_claude_code_kostet_er_nie_eine_runde(rufe, satz, erwartet):
-    a = abo.Antwort()
-    a.rufe, a.text, a.zu = [(str(i), n) for i, (n, _) in enumerate(rufe)], satz, True
-    aus = [a.schluss(str(i), n, e, True) for i, (n, e) in enumerate(rufe)]
+    a = subscription_brain.Reply()
+    a.calls, a.text, a.is_complete = [(str(i), n) for i, (n, _) in enumerate(rufe)], satz, True
+    aus = [a.closing_sentence(str(i), n, e, True) for i, (n, e) in enumerate(rufe)]
     assert aus[-1] == erwartet and not any(aus[:-1])
 
 
 def test_ausgeschaltet_gibt_es_davon_nichts(bau, tmp_path, monkeypatch):  # noqa: F811
     d = bietet(bau, tmp_path, monkeypatch)
-    assert "vorschlag" in werkzeuge.EIGENE_NAMEN and "`vorschlag`" in d.werkzeuge.wissen_text()
-    einstellungen.setze(d, "versuche.vorschlagen", False)
-    assert "vorschlag" not in werkzeuge.EIGENE_NAMEN and "`vorschlag`" not in d.werkzeuge.wissen_text() and d.vorschlaege is None
-    einstellungen.setze(d, "versuche.vorschlagen", True)
-    assert "vorschlag" in werkzeuge.EIGENE_NAMEN and "vorschlag" in werkzeuge.NUR_DIRIGENT
+    assert "vorschlag" in tool_list.OWN_SCHEMAS and "`vorschlag`" in d.tools.knowledge_text()
+    settings_catalog.change(d, "versuche.vorschlagen", False)
+    assert "vorschlag" not in tool_list.OWN_SCHEMAS and "`vorschlag`" not in d.tools.knowledge_text() and d.suggestions is None
+    settings_catalog.change(d, "versuche.vorschlagen", True)
+    assert "vorschlag" in tool_list.OWN_SCHEMAS and "vorschlag" in tool_list.ONLY_MORPH
 
 
 def test_alle_angebote_teilen_sich_die_pause_auch_ohne_den_schalter(bau, tmp_path, monkeypatch):  # noqa: F811
     """Reflexe und "Soll ich mir den Weg merken?" fragen dieselbe Stelle. Die Reparatur von etwas, das eben schiefging, wartet keine Pause ab, stört aber auch nicht."""
     d = bietet(bau, tmp_path, monkeypatch)
-    einstellungen.setze(d, "versuche.vorschlagen", False)
-    assert d.vorschlaege is None and d.angebote.darf("reflex")
-    d.angebote.gefragt()
-    assert not d.angebote.darf("reflex") and d.angebote.darf("reparatur", pause=False)
-    d._spiel = True
-    assert not d.angebote.darf("reparatur", pause=False)
-    d._spiel, d.uhr[0] = False, d.uhr[0] + ABSTAND_S + 1
-    assert d.angebote.darf("reflex")
-    d.angebote.gefragt()
-    einstellungen.setze(d, "versuche.vorschlagen", True)
-    assert d.vorschlaege is d.angebote and d.vorschlaege.text() == ""
+    settings_catalog.change(d, "versuche.vorschlagen", False)
+    assert d.suggestions is None and d.offers.may_offer("reflex")
+    d.offers.has_asked()
+    assert not d.offers.may_offer("reflex") and d.offers.may_offer("reparatur", needs_pause=False)
+    d._in_a_game = True
+    assert not d.offers.may_offer("reparatur", needs_pause=False)
+    d._in_a_game, d.clock[0] = False, d.clock[0] + PAUSE_S + 1
+    assert d.offers.may_offer("reflex")
+    d.offers.has_asked()
+    settings_catalog.change(d, "versuche.vorschlagen", True)
+    assert d.suggestions is d.offers and d.suggestions.text() == ""
 
 
 def hoert_nach(d):
@@ -211,9 +212,9 @@ def test_beginnt_die_antwort_klar_mit_ja_genuegt_das_auch_ohne_taste(bau, tmp_pa
     d = bietet(bau, tmp_path, monkeypatch)
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter")
-    d.alltag.stimme_fertig()
+    d.everyday.voice_done()
     gesehen = hoert_nach(d)
-    d.satz(antwort, False)
+    d.take_sentence(antwort, False)
     fertig(d)
     assert len(gesehen) == 1 and f"Ja zu Ihrem Vorschlag «{FRAGE}»" in gesehen[0] and "Das ist noch offen" not in gesehen[0]
 
@@ -223,15 +224,15 @@ def test_was_nicht_klar_ihm_gilt_verschwindet_nie_spurlos(bau, tmp_path, monkeyp
     d = bietet(bau, tmp_path, monkeypatch)
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter")
-    d.alltag.stimme_fertig()
-    n = len(d.mund.gesagt)
-    d.satz(antwort, False)
+    d.everyday.voice_done()
+    n = len(d.voice.said)
+    d.take_sentence(antwort, False)
     fertig(d)
-    karten = [p for p in d.buehne.post if p["art"] == "karte"]
-    assert len(d.claude.auftraege) == 1 and len(d.mund.gesagt) == n and len(karten) == 1 and FRAGE in karten[0]["aktion"]  # still, aber zum Anklicken
-    d.satz("Und die Butter", False)
-    assert len([p for p in d.buehne.post if p["art"] == "karte"]) == 1  # im Zimmer wird geredet: nicht nach jedem Satz
-    d.satz("Ja", True)
+    karten = [p for p in d.stage.post if p["art"] == "karte"]
+    assert len(d.claude.auftraege) == 1 and len(d.voice.said) == n and len(karten) == 1 and FRAGE in karten[0]["aktion"]  # still, aber zum Anklicken
+    d.take_sentence("Und die Butter", False)
+    assert len([p for p in d.stage.post if p["art"] == "karte"]) == 1  # im Zimmer wird geredet: nicht nach jedem Satz
+    d.take_sentence("Ja", True)
     fertig(d)
     assert len(d.claude.auftraege) == 2
 
@@ -259,8 +260,8 @@ def test_nach_einem_nein_ist_die_frage_vom_tisch(bau, tmp_path, monkeypatch):  #
 
 
 def test_was_er_nicht_will_weiss_claude_auch_in_der_pause(bau, tmp_path, monkeypatch):  # noqa: F811
-    """Auf etwas, das Claude selbst gestartet hat, wartet er ungefragt (zuschauen.WERKZEUG). Sagte er dazu einmal Nein, auch das nicht mehr."""
+    """Auf etwas, das Claude selbst gestartet hat, wartet er ungefragt (watching.TOOL). Sagte er dazu einmal Nein, auch das nicht mehr."""
     d = bietet(bau, tmp_path, monkeypatch)
     d.vorschlagen()
     sagen(d, "Lad das grosse Archiv dort herunter", "Nein")
-    assert d.vorschlaege.text() == f"Das will er nicht, weder angeboten noch ungefragt: {WAS}."
+    assert d.suggestions.text() == f"Das will er nicht, weder angeboten noch ungefragt: {WAS}."

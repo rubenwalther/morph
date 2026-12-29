@@ -1,4 +1,4 @@
-"""Kein Test: die echte Seite der Bühne auf zwei Bildschirmen, mit gestellter Uhr. Echt sind auch der Fang, der Umzug (buehne.Umzug), die Bedienung und die Werkzeuge; gespielt sind Windows und Qt. Das Fenster
+"""Kein Test: die echte Seite der Bühne auf zwei Bildschirmen, mit gestellter Uhr. Echt sind auch der Fang, der Umzug (stage.Move), die Bedienung und die Werkzeuge; gespielt sind Windows und Qt. Das Fenster
 liegt sofort neu, Grösse und Skalierung kommen in der Seite erst etwas später an, wie am PC. Alle Orte in echten Pixeln über alle Bildschirme. Für test_ziehen_seite.py."""
 import json
 import time
@@ -8,10 +8,10 @@ import numpy as np
 
 import attrappen as at
 import maus_attrappe as m
-from dirigent import bedienung as b
-from dirigent import buehne, konfig, tafelwahl
-from dirigent.protokoll import Protokoll
-from dirigent.werkzeuge import Werkzeuge
+from dirigent import controls as b
+from dirigent import stage, configuration, board_spot
+from dirigent.event_log import EventLog
+from dirigent.toolbox import Toolbox
 from test_schirme import Augen
 from test_uebergaenge_seite import Gestellt
 
@@ -22,48 +22,48 @@ SEHEN = """(() => { const f = document.getElementById('figur'), m = new DOMMatri
 
 
 class Leitung(at.Buehne):
-    """Statt buehne.Buehne: Was das Hauptprogramm sendet, geht über den Umzug an die Seite."""
-    def __init__(self, z): super().__init__(); self.z, self.figur_ort = z, None
-    def lebt(self): return True
-    def frage(self, d, frist): self.sende(d); return {"ok": True}
-    def sende(self, d): super().sende(d); self.z.vom_hauptprogramm(d)
+    """Statt stage.Stage: Was das Hauptprogramm sendet, geht über den Umzug an die Seite."""
+    def __init__(self, z): super().__init__(); self.z, self.figure_place = z, None
+    def is_alive(self): return True
+    def ask(self, d, time_limit): self.send(d); return {"ok": True}
+    def send(self, d): super().send(d); self.z.vom_hauptprogramm(d)
 
 
 class Zwei(Gestellt):
     def __init__(self, browser, monkeypatch, schirme, **mehr):
         """schirme: (links, oben, breite, hoehe, Skalierung), auf dem ersten beginnt er."""
-        self.schirme, self.umzug, self.eingang, self.spaeter, self.jetzt, self.gesehen, self.umzuege = schirme, None, [], [], 0.0, [], []
+        self.schirme, self.umzug, self.eingang, self.spaeter, self.jetzt, self.seen, self.umzuege = schirme, None, [], [], 0.0, [], []
         l, o, br, h, dpr = schirme[0]
         super().__init__(browser, monkeypatch, breite=round(br / dpr), hoehe=round(h / dpr), dpr=1.0, **mehr)
-        self.links, self.oben, self.haelt = l, o, False  # haelt: Er hat ein fremdes Fenster an der Maus
-        self.umzug = buehne.Umzug(self._lege, lambda d: True, self._ankunft, lambda s, tue: self.spaeter.append((self.jetzt + s, tue)), lambda: self.haelt)
+        self.left, self.top, self.haelt = l, o, False  # haelt: Er hat ein fremdes Fenster an der Maus
+        self.umzug = stage.Move(self._place, lambda d: True, self._ankunft, lambda s, tue: self.spaeter.append((self.jetzt + s, tue)), lambda: self.haelt)
         self.leitung = Leitung(self)
-        self.w = w = Werkzeuge(at.Haende(), Augen(tuple(s[:4] for s in schirme)), self.leitung, at.Mund(), at.Freigabe(True), konfig.lies().regeln, Protokoll(None), at.stoppknopf())
-        w.haende.monitore_liste = [{"bereich": (s[0], s[1], s[0] + s[2], s[1] + s[3]), "arbeit": (s[0], s[1], s[0] + s[2], s[1] + s[3] - round(48 * s[4]))} for s in schirme]
-        self.d.werkzeuge, self.d.buehne = w, self.leitung
-        w.merke_heim, w.selbst_gewaehlt, w.im_auftrag = self.bedienung.wohnt, self.bedienung.selbst_gewaehlt, lambda: False
-        w.sein_platz, w.platz_auf = self.bedienung._gemerkt, lambda: self.bedienung._heimat().get("auf")
+        self.w = w = Toolbox(at.Haende(), Augen(tuple(s[:4] for s in schirme)), self.leitung, at.Mund(), at.Freigabe(True), configuration.read().rules, EventLog(None), at.stoppknopf())
+        w.hands.monitore_liste = [{"bereich": (s[0], s[1], s[0] + s[2], s[1] + s[3]), "arbeit": (s[0], s[1], s[0] + s[2], s[1] + s[3] - round(48 * s[4]))} for s in schirme]
+        self.d.tools, self.d.stage = w, self.leitung
+        w.figure.remember_home, w.figure.chosen_by_user, w.figure.in_a_task = self.bedienung.lives_on, self.bedienung.chosen_by_user, lambda: False
+        w.figure.usual_spot, w.figure.usual_screen = self.bedienung._remembered, lambda: self.bedienung._home_data().get("auf")
         self._skaliere(schirme[0])
-        self.maus(l + br // 2, o + 40)
-        w.augen.folge_dem_zeiger()
-        w.buehne_zum_auftrag()
-        w.neues_bild()
+        self.mouse(l + br // 2, o + 40)
+        w.eyes.follow_pointer()
+        w.stage_for_task()
+        w.new_image()
         self.warte(4000)
 
     # -- Hauptprogramm, Bühne, Seite --
     def _sende(self, befehl): self.pg.evaluate("d => window.befehl(d)", befehl)
-    def sende(self, **befehl): self.vom_hauptprogramm(befehl) if self.umzug is not None else self._sende(befehl)
-    def vom_hauptprogramm(self, d): self.umzug.schirm(d) if d.get("art") == "schirm" else self.umzug.dann(lambda: self._sende(d), str(d.get("art")))
+    def send(self, **befehl): self.vom_hauptprogramm(befehl) if self.umzug is not None else self._sende(befehl)
+    def vom_hauptprogramm(self, d): self.umzug.screen(d) if d.get("art") == "schirm" else self.umzug.then(lambda: self._sende(d), str(d.get("art")))
 
-    def _ankunft(self, d):  # wie in buehne.haupt
+    def _ankunft(self, d):  # wie in stage.main
         if d.get("art") == "schirm":
-            self._sende({"art": "maus", "x": self.ort[0], "y": self.ort[1]})
+            self._sende({"art": "maus", "x": self.place[0], "y": self.place[1]})
         self._sende(d)
 
-    def _lege(self, d):
-        if (d["links"], d["oben"]) != (self.links, self.oben):
+    def _place(self, d):
+        if (d["links"], d["oben"]) != (self.left, self.top):
             self.umzuege.append(self.js(SEHEN)["da"])  # war beim Schieben noch etwas zu sehen?
-        self.links, self.oben = d["links"], d["oben"]
+        self.left, self.top = d["links"], d["oben"]
         self.spaeter.append((self.jetzt + VERZUG_S, lambda s=next(s for s in self.schirme if s[:2] == (d["links"], d["oben"])): self._skaliere(s)))
 
     def _skaliere(self, s):
@@ -75,23 +75,23 @@ class Zwei(Gestellt):
         self.fehler.append(n.text) if n.type == "error" else self.eingang.append(n.text)
 
     def _lies(self, t):
-        if t.startswith(b.FLAECHEN):
-            self.fang.setze(*(((), False) if self.umzug.zieht else b.lies_flaechen(t[len(b.FLAECHEN):], self.links, self.oben, time.monotonic())))
-        elif t.startswith(buehne.ANTWORT) and (a := buehne.lies_seitenantwort(t[len(buehne.ANTWORT):], self.links, self.oben)) and a["von"] in ("umzug", "passt"):
-            self.umzug.antwort(a["nr"])
-        elif not self.umzug.zieht and t.startswith(b.HINUEBER):
-            self._klick(b.lies_hinueber(t[len(b.HINUEBER):]))
-        elif not self.umzug.zieht and t.startswith(b.TAFEL):
-            self._klick(b.lies_gelegt(t[len(b.TAFEL):], self.links, self.oben))
-        elif t.startswith(b.PLATZ):
-            self._klick({"was": "platz", "wo": b.lies_platz(t[len(b.PLATZ):])})
-        elif t.startswith(buehne.WO) and (wo := buehne.lies_wo(t[len(buehne.WO):], self.links, self.oben)):
-            self.leitung.figur_ort = wo
+        if t.startswith(b.AREAS):
+            self.fang.set_areas(*(((), False) if self.umzug.is_moving else b.read_areas(t[len(b.AREAS):], self.left, self.top, time.monotonic())))
+        elif t.startswith(stage.ANSWER) and (a := stage.read_page_answer(t[len(stage.ANSWER):], self.left, self.top)) and a["von"] in ("umzug", "passt"):
+            self.umzug.answer(a["nr"])
+        elif not self.umzug.is_moving and t.startswith(b.OVER_THERE):
+            self._klick(b.read_over_there(t[len(b.OVER_THERE):]))
+        elif not self.umzug.is_moving and t.startswith(b.BOARD):
+            self._klick(b.read_placed(t[len(b.BOARD):], self.left, self.top))
+        elif t.startswith(b.PLACE):
+            self._klick({"was": "platz", "wo": b.read_place(t[len(b.PLACE):])})
+        elif t.startswith(stage.WHERE) and (wo := stage.read_where(t[len(stage.WHERE):], self.left, self.top)):
+            self.leitung.figure_place = wo
 
     def _klick(self, k):  # im Hauptprogramm, sofort statt in dessen Faden
-        k = b.lies_zeile(json.dumps({"art": "klick", **k}))
+        k = b.read_line(json.dumps({"art": "klick", **k}))
         self.tat.append(k)
-        getattr(self.bedienung, "_" + k["was"])(k)
+        self.bedienung.FOR_CLICK[k["was"]](self.bedienung, k)
 
     def pumpe(self):
         while self.umzug is not None and self.eingang:
@@ -108,94 +108,94 @@ class Zwei(Gestellt):
 
     # -- die Tastenschleife --
     def text_steht(self, monkeypatch, text, fenster):
-        """Ab jetzt sieht er wie am PC nach, ob unter der ruhenden Figur Text steht (tafelwahl.figur_frei), an der gestellten Uhr und ohne eigenen Faden. text(x, y): Steht dort etwas? self.fotos: wann er
+        """Ab jetzt sieht er wie am PC nach, ob unter der ruhenden Figur Text steht (board_spot.free_figure), an der gestellten Uhr und ohne eigenen Faden. text(x, y): Steht dort etwas? self.fotos: wann er
         sich den ganzen Bildschirm ansah."""
         class Faden:
             def __init__(self, target, args=(), **k): self.start = lambda: target(*args)
             def is_alive(self): return False
-        monkeypatch.setattr(tafelwahl, "time", N(monotonic=lambda: 1000 + self.jetzt, perf_counter=time.perf_counter))
-        monkeypatch.setattr(tafelwahl, "threading", N(Thread=Faden))
-        self.fotos, self.w.haende.offen, z = [], fenster, tafelwahl.ZELLE
+        monkeypatch.setattr(board_spot, "time", N(monotonic=lambda: 1000 + self.jetzt, perf_counter=time.perf_counter))
+        monkeypatch.setattr(board_spot, "threading", N(Thread=Faden))
+        self.fotos, self.w.hands.open, z = [], fenster, board_spot.CELL
 
         def foto(a):
             self.fotos.append(self.jetzt)
-            return tafelwahl.Blick(a, self.w.haende.fenster(), np.array([[float(text(*a.zum_schirm((i + .5) * z, (j + .5) * z))) for i in range(-(-a.bild_breite // z))] for j in range(-(-a.bild_hoehe // z))]), [])
+            return board_spot.LastLook(a, self.w.hands.all_windows(), np.array([[float(text(*a.to_screen((i + .5) * z, (j + .5) * z))) for i in range(-(-a.image_width // z))] for j in range(-(-a.image_height // z))]), [])
 
         def stueck(k):  # Zeilen, wo Text steht
             l, o, r, u = (int(v) for v in k)
             return np.array([[[20 if y % 12 in (4, 5, 6) and x % 3 == 0 and text(x, y) else 250] * 3 for x in range(l, r)] for y in range(o, u)], np.uint8)
-        self.w.augen.sieh_nach, self.w.augen.schau = foto, stueck
+        self.w.eyes.look_there, self.w.eyes.watch = foto, stueck
 
     def schleife(self, s):
         for _ in range(round(s * 2)):
             self.warte(500)
-            self.w.wieder_weg()
-            self.w.figur_frei()
-        return self.sieh().figur
+            self.w.away_again()
+            self.w.free_figure()
+        return self.sieh().figure
 
     def auftrag(self, x, y):
         """Einer, bei dem er nirgends hinfliegt, mit der Maus an dieser Stelle."""
-        self.maus(x, y)
-        self.w.im_auftrag = lambda: True
-        self.w.augen.folge_dem_zeiger()
-        self.w.buehne_zum_auftrag()
-        self.w.neues_bild()
-        self.sende(art="zustand", zustand="thinking")
+        self.mouse(x, y)
+        self.w.figure.in_a_task = lambda: True
+        self.w.eyes.follow_pointer()
+        self.w.stage_for_task()
+        self.w.new_image()
+        self.send(art="zustand", zustand="thinking")
         self.warte(1500)
-        self.w.auftrag_zu_ende()
-        self.sende(art="zustand", zustand="idle")
+        self.w.task_over()
+        self.send(art="zustand", zustand="idle")
 
     # -- die Hand des Nutzers --
-    def maus(self, x, y):
-        self.ort = self.w.haende.maus = self.w.augen.maus = (round(x), round(y))
-        self.fang._ort = self.ort
-        self.fang.ereignis(m.BEWEGT, *self.ort, True)
-        if not self.umzug.zieht:
-            self._sende({"art": "maus", "x": self.ort[0], "y": self.ort[1]})
+    def mouse(self, x, y):
+        self.place = self.w.hands.mouse = self.w.eyes.mouse = (round(x), round(y))
+        self.fang._place = self.place
+        self.fang.event(m.BEWEGT, *self.place, True)
+        if not self.umzug.is_moving:
+            self._sende({"art": "maus", "x": self.place[0], "y": self.place[1]})
         self.pumpe()
 
-    def taste(self, was):
+    def key(self, was):
         self.gemeldet = []
-        nahm = self.fang.ereignis(was, *self.ort, True)
+        nahm = self.fang.event(was, *self.place, True)
         for wie, tue in self.gemeldet:
-            self._sende({"art": "finger", "wie": wie, "tue": tue, **({"bei": list(self.ort)} if self.umzug.zieht else {})})
+            self._sende({"art": "finger", "wie": wie, "tue": tue, **({"bei": list(self.place)} if self.umzug.is_moving else {})})
         self.pumpe()
         return nahm
 
     def geh_nach(self, x, y, schritte=12, sieh=False):
         """Alle 33 ms ein Stück, wie eine Hand. sieh: und nach jedem merkt er sich, was zu sehen war."""
-        x0, y0 = self.ort
+        x0, y0 = self.place
         for i in range(1, schritte + 1):
-            self.maus(x0 + (x - x0) * i / schritte, y0 + (y - y0) * i / schritte)
+            self.mouse(x0 + (x - x0) * i / schritte, y0 + (y - y0) * i / schritte)
             self.warte(33)
             if sieh:
-                self.gesehen.append((self.ort, self.sieh()))
+                self.seen.append((self.place, self.sieh()))
 
     def sieh(self):
         """Was zu sehen ist, in echten Pixeln über alle Bildschirme."""
         s = self.js(SEHEN)
-        u = lambda x, y: (self.links + x * s["dpr"], self.oben + y * s["dpr"])  # noqa: E731
-        return N(da=s["da"], figur=u(s["x"], s["y"]), dpr=s["dpr"], groesse=(s["b"] * s["dpr"], s["h"] * s["dpr"]), liegt=(self.links, self.oben), bretter=[(*u(*r[:2]), *u(*r[2:])) for r in s["bretter"]], schweif=s["schweif"])
+        u = lambda x, y: (self.left + x * s["dpr"], self.top + y * s["dpr"])  # noqa: E731
+        return N(da=s["da"], figure=u(s["x"], s["y"]), dpr=s["dpr"], size=(s["b"] * s["dpr"], s["h"] * s["dpr"]), liegt=(self.left, self.top), bretter=[(*u(*r[:2]), *u(*r[2:])) for r in s["bretter"]], schweif=s["schweif"])
 
     def packe_figur(self):
-        x, y = self.sieh().figur
-        self.maus(x + 150 * self.sieh().dpr, y + 60)
+        x, y = self.sieh().figure
+        self.mouse(x + 150 * self.sieh().dpr, y + 60)
         self.warte(100)
-        self.maus(x, y + 5)
+        self.mouse(x, y + 5)
         self.warte(500)
-        self.maus(x, y + 5)
-        assert self.taste(m.RUNTER)
-        self.gesehen.clear()
+        self.mouse(x, y + 5)
+        assert self.key(m.RUNTER)
+        self.seen.clear()
 
     def packe_tafel(self, brett):
         l, o, r, u = brett
         griff = l + .5 * (r - l), o + .8 * (u - o)
-        self.maus(griff[0] + 4, griff[1])
+        self.mouse(griff[0] + 4, griff[1])
         self.warte(300)
-        self.maus(*griff)
+        self.mouse(*griff)
         self.warte(700)
-        self.maus(*griff)
-        assert self.taste(m.RUNTER)
+        self.mouse(*griff)
+        assert self.key(m.RUNTER)
         return griff
 
-    def los(self): return self.taste(m.HOCH)
+    def los(self): return self.key(m.HOCH)

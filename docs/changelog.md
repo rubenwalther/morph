@@ -29,6 +29,7 @@ Most of this is new and experimental; what you don't want you can turn off under
 - **Video mode** is made to no longer blink while it takes its own screenshots.
 - **Safer after an update.** If you installed 0.9.0 and updated, your `regeln.toml` stayed the old one, and some checkout buttons ("Complete order") were missing in it. What ships as blocked now always applies. And a click on a card no longer reaches the window below.
 - **A more honest first start.** It says that pictures of your screen go to Anthropic, and has a switch for the early one. It says "Connected" only after Claude has answered. If a settings file is broken, it names the line, and if the Visual C++ runtime is missing, it says that instead of blaming the internet.
+- **For developers.** The code is in English now, split by topic, typed, and checked with `ruff` and `mypy`. Tests, log fields and settings still have German names. How it is built: [README](../README.md#how-it-is-built).
 
 ## Version 0.9.1
 

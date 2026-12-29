@@ -1,4 +1,4 @@
-"""Die echte Seite der Bühne in einem Browser, dazu der echte Fang (bedienung.Fang) und die echte Bedienung. Gespielt sind nur Windows und das Eingabefeld:
+"""Die echte Seite der Bühne in einem Browser, dazu der echte Fang (controls.ClickCatcher) und die echte Bedienung. Gespielt sind nur Windows und das Eingabefeld:
 Was der Fang nicht nimmt, zählt als Klick ins Fenster darunter. Für tests/test_bedienung_seite.py."""
 import json
 import threading
@@ -6,9 +6,9 @@ import time
 from types import SimpleNamespace as N
 
 import maus_attrappe as m
-from dirigent import bedienung as b
-from dirigent import buehne
-from dirigent.protokoll import Protokoll
+from dirigent import controls as b
+from dirigent import stage
+from dirigent.event_log import EventLog
 
 # Was sich überlappt oder über den Rand ragt: alles, was gerade zu sehen ist, jedes mit jedem. Ein Tropfen und die Figur sind rund. Erlaubt ist nur, was zusammengehört:
 # das Kreuz an seiner Ecke, die Marke am Körper. Ein Pixel zählt noch nicht
@@ -33,102 +33,102 @@ class ImBrowser:
         """ruhig: Bewegungen sind in Windows ausgeschaltet. Dann steht alles gleich an seinem Platz; so misst man, wo etwas liegt, auch auf einem beschäftigten Rechner."""
         self.b, self.h, self.dpr = breite, hoehe, dpr
         self.pg = browser.new_page(viewport={"width": breite, "height": hoehe}, device_scale_factor=dpr, reduced_motion="reduce" if ruhig else "no-preference")
-        self.fehler, self.roh, self.tat, self.eingabe, self.durch, self.ort = [], [], [], None, 0, (0.0, 0.0)
-        self.fang = b.Fang(self._gefangen)
+        self.fehler, self.roh, self.tat, self.eingabe, self.durch, self.place = [], [], [], None, 0, (0.0, 0.0)
+        self.fang = b.ClickCatcher(self._gefangen)
         self.pg.on("pageerror", lambda e: self.fehler.append(str(e)))
         self.pg.on("console", self._konsole)
-        html = buehne.seite().replace("<body>", f'<body style="background:{GRUND[ton]}">')
+        html = stage.page().replace("<body>", f'<body style="background:{GRUND[ton]}">')
         if ohne_grafik:
             html = html.replace('<script type="module">', "<script>HTMLCanvasElement.prototype.getContext = (alt => function (art, ...a) { return art === 'webgl2' ? null : alt.call(this, art, ...a); })(HTMLCanvasElement.prototype.getContext);</script><script type=\"module\">", 1)
         self.pg.set_content(html)
         self.bis("window.bereit === true")
-        self.d = N(buehne=N(sende=self._sende), protokoll=Protokoll(None), k=Konfig(werte or {}), ohr=N(zuhoeren=threading.Event(), taub=lambda: False), figur=N(schlaeft=False),
-                   immer=lambda: self.d.k["ohr"]["modus"] == "immer", weckname=lambda: name, freigabe=N(tastenname="die rechte Umschalttaste"), blase=lambda t, rot=False: self.sende(art="sage", text=t))
-        self.d.figur.schlafen = self._schlafen
-        self.d.ohr.zuhoeren.set()
-        self.karten = buehne.Buehne(False, None)  # zählt die Karten und schreibt auf die Knöpfe, was sie tun
-        self.sende(art="tafel", ton=ton)
-        self.sende(art="schirm", links=0, oben=0, breite=round(breite * dpr), hoehe=round(hoehe * dpr))
-        self.sende(art="helligkeit", breite=16, hoehe=9, werte=[40 if ton == "dunkel" else 236] * 144)
-        self.sende(art="zustand", zustand="idle")
-        self.bedienung = b.Bedienung(self.d)
-        self.bedienung.pruefe()
+        self.d = N(stage=N(send=self._sende), log=EventLog(None), config=Konfig(werte or {}), ear=N(listening=threading.Event(), deaf=lambda: False), figure=N(asleep=False),
+                   always_listens=lambda: self.d.config["ohr"]["modus"] == "immer", wake_name=lambda: name, approval_card=N(key_name="die rechte Umschalttaste"), bubble=lambda t, red=False: self.send(art="sage", text=t))
+        self.d.figure.sleep = self._schlafen
+        self.d.ear.listening.set()
+        self.karten = stage.Stage(False, None)  # zählt die Karten und schreibt auf die Knöpfe, was sie tun
+        self.send(art="tafel", ton=ton)
+        self.send(art="schirm", links=0, oben=0, breite=round(breite * dpr), hoehe=round(hoehe * dpr))
+        self.send(art="helligkeit", breite=16, hoehe=9, werte=[40 if ton == "dunkel" else 236] * 144)
+        self.send(art="zustand", zustand="idle")
+        self.bedienung = b.Controls(self.d)
+        self.bedienung.check()
 
     # -- Hauptprogramm an Seite --
     def _sende(self, befehl): self.pg.evaluate("d => window.befehl(d)", befehl)
-    def sende(self, **befehl): self._sende(befehl)
+    def send(self, **befehl): self._sende(befehl)
     def js(self, text, arg=None): return self.pg.evaluate(text, arg) if arg is not None else self.pg.evaluate(text)
 
     def _schlafen(self, an):
-        self.d.figur.schlaeft = an
-        self.sende(art="aussehen", schlaeft=an)
-        self.sende(art="zustand", zustand="stopped" if an else "idle")
+        self.d.figure.asleep = an
+        self.send(art="aussehen", schlaeft=an)
+        self.send(art="zustand", zustand="stopped" if an else "idle")
 
     def karte(self, aktion="Soll ich das abschicken?", ziel="An: Hausverwaltung", inhalt="Guten Tag\n\nDie Heizung im dritten Stock ist seit gestern kalt. Können Sie diese Woche jemanden schicken?", **mehr):
-        from dirigent.texte import T
+        from dirigent.texts import T
         h = T("karte.hinweis", taste="rechte Umschalttaste")
-        k = self.karten._nummeriere({"art": "karte", "rest": T("karte.rest"), "aktion": aktion, "ziel": ziel, "inhalt": inhalt, "hinweis": h, "fest": False, "tasten": ["rechte Umschalttaste", "Escape"], **mehr})
+        k = self.karten._give_number({"art": "karte", "rest": T("karte.rest"), "aktion": aktion, "ziel": ziel, "inhalt": inhalt, "hinweis": h, "fest": False, "tasten": ["rechte Umschalttaste", "Escape"], **mehr})
         self._sende(k)
         return k["karte"]
 
-    # -- Seite an Bühne, wie in buehne.haupt --
+    # -- Seite an Bühne, wie in stage.main --
     def _konsole(self, n):
         t = n.text
         self.roh.append(t)
         if n.type == "error":
             self.fehler.append(t)
-        elif t.startswith(b.FLAECHEN):
-            gelesen = b.lies_flaechen(t[len(b.FLAECHEN):], 0, 0, time.monotonic())
-            if json.loads(t[len(b.FLAECHEN):])["f"] and not gelesen[0]:  # zu gross, zu viele, Unsinn: Dann gälte kein einziger Knopf
+        elif t.startswith(b.AREAS):
+            gelesen = b.read_areas(t[len(b.AREAS):], 0, 0, time.monotonic())
+            if json.loads(t[len(b.AREAS):])["f"] and not gelesen[0]:  # zu gross, zu viele, Unsinn: Dann gälte kein einziger Knopf
                 self.fehler.append("die Bühne nimmt diese Knöpfe nicht an: " + t[:600])
-            self.fang.setze(*gelesen)
+            self.fang.set_areas(*gelesen)
             if self.eingabe is not None:
-                self.eingabe = next((f.tue["kasten"] for f in self.fang.flaechen if f.tue["was"] == "tippen_ab" and f.tue.get("kasten")), self.eingabe)
+                self.eingabe = next((f.action["kasten"] for f in self.fang.areas if f.action["was"] == "tippen_ab" and f.action.get("kasten")), self.eingabe)
 
-    def _gefangen(self, wie, f): self.gemeldet.append((wie, f.tue if f else {}))
+    def _gefangen(self, wie, f): self.gemeldet.append((wie, f.action if f else {}))
 
     def _nachricht(self):
         for wie, tue in self.gemeldet:
-            self.sende(art="finger", wie=wie, tue=tue)
+            self.send(art="finger", wie=wie, tue=tue)
             if wie != "klick" or not tue.get("was"):
                 continue
             self.tat.append(tue)
             if tue["was"] == "tippen":
                 self.eingabe = tue["kasten"]
-                self.sende(art="eingabe", an=True)
+                self.send(art="eingabe", an=True)
             elif tue["was"] in ("tippen_ab", "tippen_zu"):
                 self.eingabe = None
-                self.sende(art="eingabe", an=False)
+                self.send(art="eingabe", an=False)
             elif tue["was"] == "mikro":
-                self.bedienung._mikro({})
-                self.bedienung.pruefe()
+                self.bedienung._microphone({})
+                self.bedienung.check()
         self.gemeldet = []
     gemeldet: list = []
 
     # -- Die Hand des Nutzers --
     def geh(self, x, y, schritte=8, pause=16):
-        x0, y0 = self.ort
+        x0, y0 = self.place
         for i in range(1, schritte + 1):
             self.stell(x0 + (x - x0) * i / schritte, y0 + (y - y0) * i / schritte)
             self.warte(pause)
 
     def stell(self, x, y):
-        self.ort = (x, y)
-        self.fang._ort = (round(x * self.dpr), round(y * self.dpr))
-        self.fang.ereignis(m.BEWEGT, *self.fang._ort, True)
-        self.sende(art="maus", x=self.fang._ort[0], y=self.fang._ort[1])
+        self.place = (x, y)
+        self.fang._place = (round(x * self.dpr), round(y * self.dpr))
+        self.fang.event(m.BEWEGT, *self.fang._place, True)
+        self.send(art="maus", x=self.fang._place[0], y=self.fang._place[1])
 
     def druecke(self, echt=True): return self._taste(m.RUNTER, echt)
     def lass(self, echt=True): return self._taste(m.HOCH, echt)
 
     def _taste(self, was, echt):
         self.gemeldet = []
-        nahm = self.fang.ereignis(was, round(self.ort[0] * self.dpr), round(self.ort[1] * self.dpr), echt)
+        nahm = self.fang.event(was, round(self.place[0] * self.dpr), round(self.place[1] * self.dpr), echt)
         self.durch += not nahm
         self._nachricht()
         return nahm
 
-    def klick(self, x=None, y=None, echt=True):
+    def click(self, x=None, y=None, echt=True):
         if x is not None:
             self.geh(x, y)
         self.druecke(echt)
@@ -146,15 +146,15 @@ class ImBrowser:
         raise AssertionError(js)
 
     # -- Nachsehen --
-    def knoepfe(self): return [f.tue["was"] for f in self.fang.flaechen]
+    def knoepfe(self): return [f.action["was"] for f in self.fang.areas]
 
     def ort_von(self, was):
         """Mitte und Radius oder halbe Grösse des gemeldeten Knopfs."""
-        l, o, r, u = next(f.kasten for f in self.fang.flaechen if f.tue["was"] == was)
+        l, o, r, u = next(f.box for f in self.fang.areas if f.action["was"] == was)
         return (l + r) / 2 / self.dpr, (o + u) / 2 / self.dpr, (r - l) / 2 / self.dpr
 
     def kasten(self, wahl): return self.js("q => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }", wahl)
-    def figur(self):  # wo ihr Körper ist. In der Kante zählt der Kasten der Knöpfe; sonst liegen die bei Aurora an ihrem Platz, auch wenn sie unterwegs ist
+    def figure(self):  # wo ihr Körper ist. In der Kante zählt der Kasten der Knöpfe; sonst liegen die bei Aurora an ihrem Platz, auch wenn sie unterwegs ist
         return self.js("(() => { const f = document.getElementById('figur'), r = document.getElementById('bedienung').getBoundingClientRect(), m = new DOMMatrix(f.style.transform); return f.classList.contains('versteckt') || f.classList.contains('kuppe') ? [r.left, r.top] : [m.e, m.f]; })()")
 
     def knopfplatz(self): return self.js("(() => { const r = document.getElementById('bedienung').getBoundingClientRect(); return [r.left, r.top]; })()")
@@ -167,7 +167,7 @@ class ImBrowser:
             neu = self.js("[...document.querySelectorAll('#bedienung,.tropfen,#blase,#karte,#platte,.wort,.kreuz')].map(e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return [r.left, r.top, r.width, s.opacity, s.visibility].join(); }).join(';')")
             gleich = gleich + 1 if neu == alt else 0
             if gleich >= 3:
-                return self.figur()
+                return self.figure()
             alt = neu
         raise AssertionError("die Bühne kommt nicht zur Ruhe")
 
@@ -199,4 +199,4 @@ class ImBrowser:
 class Konfig(dict):
     def __init__(self, werte):
         super().__init__({"ohr": {"immer_zuhoeren": True, "modus": "morph"} | werte.pop("ohr", {})} | werte)
-        self.werte = self
+        self.values = self

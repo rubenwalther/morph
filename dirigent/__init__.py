@@ -1,2 +1,3 @@
-"""Dirigent (Morph): PC per Stimme. Für den eigenen Windows-PC."""
+"""Morph: the PC by voice."""
+
 __version__ = "0.9.2"

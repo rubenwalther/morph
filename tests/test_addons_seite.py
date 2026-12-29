@@ -35,11 +35,11 @@ class Wirt:
         self.pg, self.zeilen, self.netz = browser.new_page(viewport={"width": 1000, "height": 700}, device_scale_factor=dpr, reduced_motion="reduce" if ruhig else "no-preference"), [], []
         self.pg.on("console", lambda n: self.zeilen.append(n.text))
         self.pg.on("request", lambda r: self.netz.append(getattr(r, "url", "?")))
-        self.pg.set_content(ad.wirt())
-        self.sende(art="schirm", links=0, oben=0)
-        self.sende(art="lade", html=html)
+        self.pg.set_content(ad.host_page())
+        self.send(art="schirm", links=0, oben=0)
+        self.send(art="lade", html=html)
 
-    def sende(self, **n): self.pg.evaluate("n => window.vonMorph(n)", n)
+    def send(self, **n): self.pg.evaluate("n => window.vonMorph(n)", n)
     def sagte(self, art): return [json.loads(z[6:]) for z in self.zeilen if z.startswith("ADDON:") and json.loads(z[6:]).get("art") == art]
 
     def bis(self, was, s=25):
@@ -70,9 +70,9 @@ def test_kein_netz_kein_speicher_kein_blick_hinaus(browser):
 def test_der_wirt_rechnet_echte_pixel_in_die_seines_fensters_um(browser):
     w = Wirt(browser, SAGT + "addEventListener('message',e=>{if(['lage','los'].includes(e.data.art))console.log('BEKAM:'+JSON.stringify(e.data))});an({art:'bereit'})</script>", dpr=2.0)
     w.bis(lambda: w.sagte("bereit"))
-    w.sende(art="schirm", links=1920, oben=100)
-    w.sende(art="lage", figur={"x": 2120, "y": 300, "r": 72}, sprache="en", hell=True)
-    w.sende(art="los", daten={"fenster": [{"von": {"x": 1920, "y": 100, "w": 400, "h": 200}, "name": "x"}], "ende_s": 60, "leer": None})
+    w.send(art="schirm", links=1920, oben=100)
+    w.send(art="lage", figur={"x": 2120, "y": 300, "r": 72}, sprache="en", hell=True)
+    w.send(art="los", daten={"fenster": [{"von": {"x": 1920, "y": 100, "w": 400, "h": 200}, "name": "x"}], "ende_s": 60, "leer": None})
     b = w.bis(lambda: len(l := [json.loads(z[6:]) for z in w.zeilen if z.startswith("BEKAM:")]) >= 2 and l)
     assert b[0] == {"art": "lage", "breite": 1000, "hoehe": 700, "figur": {"x": 100, "y": 100, "r": 36}, "ruhig": False, "sprache": "en", "hell": True, "ton": True}
     assert b[1]["daten"] == {"fenster": [{"von": {"x": 0, "y": 0, "w": 200, "h": 100}, "name": "x"}], "ende_s": 60, "leer": None}
@@ -100,26 +100,26 @@ def bis_zeit(w, s) -> str:
     return w.bis(lambda: next((z[6:] for z in w.zeilen[n:] if z.startswith("SICHT:")), None))
 
 
-@pytest.mark.parametrize("id_", [a.id for a in ad.alle()[0]])
+@pytest.mark.parametrize("id_", [a.id for a in ad.read_all()[0]])
 @pytest.mark.parametrize("ruhig", [False, True])
 def test_jedes_laeuft_mit_echten_daten_bis_fertig_und_verschwindet_auf_halt(browser, id_, ruhig):
     """Mit den Reglern auf dem höchsten Wert, denn so dauert es am längsten: Auch dann ist es fertig, bevor Morph es wegnimmt."""
-    a = ad.lies(ad.WURZEL / id_)
-    html = UHR + ad.seite_von(str(a.ordner / "index.html")).split(">", 1)[1]
-    hart = ad.Addons._laenger_nie(None, N(a=a, probe=False)) or 40
+    a = ad.read(ad.ROOT / id_)
+    html = UHR + ad.page_of(str(a.folder / "index.html")).split(">", 1)[1]
+    hart = ad.Addons._hard_limit(None, N(addon=a, is_demo=False)) or 40
 
     def neu(**was):
         w = Wirt(browser, html, ruhig=ruhig)
         w.bis(lambda: w.sagte("bereit"))
-        w.sende(art="lage", figur={"x": 800, "y": 400, "r": 60}, sprache="de", hell=ruhig, ton=False)
-        w.sende(art="regler", werte={r.id: 0 if r.id in ("angewendet", "ab") else len(r.werte) - 1 for r in a.regler})
-        w.sende(**was)
+        w.send(art="lage", figur={"x": 800, "y": 400, "r": 60}, sprache="de", hell=ruhig, ton=False)
+        w.send(art="regler", werte={r.id: 0 if r.id in ("angewendet", "ab") else len(r.values) - 1 for r in a.sliders})
+        w.send(**was)
         return w
     for daten, dazu in DATEN[id_]:
         w = neu(art="los", daten=daten)
         assert bis_zeit(w, 0.4 if daten.get("was") == "angewendet" else 1.0) != "0"
         if dazu:
-            w.sende(art="neu", daten=dazu)
+            w.send(art="neu", daten=dazu)
         t, sicht = 1.0, ""
         while not w.sagte("fertig") and t < hart:
             t += 0.5
@@ -128,20 +128,20 @@ def test_jedes_laeuft_mit_echten_daten_bis_fertig_und_verschwindet_auf_halt(brow
         w.zu()
     w = neu(art="probe")
     assert bis_zeit(w, 1.0) != "0"
-    w.sende(art="halt")
+    w.send(art="halt")
     assert bis_zeit(w, 1.2) == "0" and w.bis(lambda: w.sagte("fertig"))
     w.zu()
 
 
 def test_keines_stolpert_ueber_fehlende_oder_unsinnige_daten(browser):
-    for a in ad.alle()[0]:
-        html = UHR + ad.seite_von(str(a.ordner / "index.html")).split(">", 1)[1]
+    for a in ad.read_all()[0]:
+        html = UHR + ad.page_of(str(a.folder / "index.html")).split(">", 1)[1]
         for daten in ({}, {"fenster": None, "wege": "x", "versuche": [None, "a", 1e9], "kennung": "z", "name": 5, "was": "?", "eintraege": "x", "gesamt": "viele", "vorher_s": "a", "nachher_s": -1, "stelle": "b"}, {"fenster": [], "wege": [], "versuche": [], "eintraege": [], "gesamt": 0, "was": "gebrochen"},
                       {"fenster": {"x": 0, "y": 0, "w": 0, "h": 0}, "wege": [{"ging": True}], "ende_s": -5, "eintraege": [None, {"name": None, "nr": "a"}], "gesamt": 1e12, "was": "repariert", "versuche": [2, -1]}):
             w = Wirt(browser, html)
             w.bis(lambda: w.sagte("bereit"))
-            w.sende(art="los", daten=daten)  # sogar ohne "lage"
-            w.sende(art="neu", daten={**daten, "markiert": ["x", 1e9, None], "bewegt": [None, {"nr": -1}], "gelesen": "a"})
+            w.send(art="los", daten=daten)  # sogar ohne "lage"
+            w.send(art="neu", daten={**daten, "markiert": ["x", 1e9, None], "bewegt": [None, {"nr": -1}], "gelesen": "a"})
             for s in (0.5, 1.5, 4):
                 bis_zeit(w, s)
             assert not w.sagte("fehler"), (a.id, daten, w.sagte("fehler"))
@@ -150,10 +150,10 @@ def test_keines_stolpert_ueber_fehlende_oder_unsinnige_daten(browser):
 
 def test_der_ordnerblick_zeigt_die_dateien_auch_solange_noch_nichts_gemeint_ist(browser):
     """Er sah in den Ordner, und Claude überlegt noch: Dann rollt die Liste durch, statt leer dazustehen."""
-    w = Wirt(browser, UHR + ad.seite_von(str(ad.WURZEL / "ordnerblick" / "index.html")).split(">", 1)[1].replace("<script>// Ordnerblick", "<script>{const alt=CanvasRenderingContext2D.prototype.fillText;CanvasRenderingContext2D.prototype.fillText=function(s,...r){if(/\\.pdf$/.test(s))console.log('NAME:'+s);return alt.call(this,s,...r)}}</script><script>// Ordnerblick"))
+    w = Wirt(browser, UHR + ad.page_of(str(ad.ROOT / "ordnerblick" / "index.html")).split(">", 1)[1].replace("<script>// Ordnerblick", "<script>{const alt=CanvasRenderingContext2D.prototype.fillText;CanvasRenderingContext2D.prototype.fillText=function(s,...r){if(/\\.pdf$/.test(s))console.log('NAME:'+s);return alt.call(this,s,...r)}}</script><script>// Ordnerblick"))
     w.bis(lambda: w.sagte("bereit"))
-    w.sende(art="lage", figur={"x": 800, "y": 400, "r": 60}, sprache="de")
-    w.sende(art="los", daten=DATEN["ordnerblick"][0][0])
+    w.send(art="lage", figur={"x": 800, "y": 400, "r": 60}, sprache="de")
+    w.send(art="los", daten=DATEN["ordnerblick"][0][0])
     bis_zeit(w, 1.0)
     assert any(z.startswith("NAME:r") for z in w.zeilen)
     w.zu()
@@ -161,7 +161,7 @@ def test_der_ordnerblick_zeigt_die_dateien_auch_solange_noch_nichts_gemeint_ist(
 
 def test_kommt_lange_nichts_malt_es_trotzdem_nie_seinen_hintergrund(browser):
     """Ohne Nachricht spielt sich ein Add-on nach einer Sekunde selbst vor, mit einem Grund über den ganzen Bildschirm. Im Wirt darf das nie geschehen, auch wenn der Rechner gerade langsam ist."""
-    w = Wirt(browser, UHR + ad.seite_von(str(ad.WURZEL / "reflex" / "index.html")).split(">", 1)[1])
+    w = Wirt(browser, UHR + ad.page_of(str(ad.ROOT / "reflex" / "index.html")).split(">", 1)[1])
     w.bis(lambda: w.sagte("bereit"))
     assert bis_zeit(w, 5) == "0"
     w.zu()
@@ -169,11 +169,11 @@ def test_kommt_lange_nichts_malt_es_trotzdem_nie_seinen_hintergrund(browser):
 
 def test_gelernt_klingt_nur_mit_ton(browser):
     for ton in (True, False):
-        w = Wirt(browser, UHR + ad.seite_von(str(ad.WURZEL / "reflex" / "index.html")).split(">", 1)[1].replace("</body>", "<script>window.KLANG=()=>{console.log('KLANG');return null};</script></body>"))
+        w = Wirt(browser, UHR + ad.page_of(str(ad.ROOT / "reflex" / "index.html")).split(">", 1)[1].replace("</body>", "<script>window.KLANG=()=>{console.log('KLANG');return null};</script></body>"))
         w.bis(lambda: w.sagte("bereit"))
-        w.sende(art="lage", figur={"x": 800, "y": 400, "r": 60}, sprache="de", ton=ton)
-        w.sende(art="regler", werte={"klang": 1})
-        w.sende(art="los", daten={"was": "gelernt", "name": "x", "versuche": [0.1, 1]})
+        w.send(art="lage", figur={"x": 800, "y": 400, "r": 60}, sprache="de", ton=ton)
+        w.send(art="regler", werte={"klang": 1})
+        w.send(art="los", daten={"was": "gelernt", "name": "x", "versuche": [0.1, 1]})
         bis_zeit(w, 0.4)
         assert ("KLANG" in w.zeilen) is ton
         w.zu()
@@ -189,62 +189,62 @@ def buehnenseite(browser):
     b.pg.close()
 
 
-KOERPER = "() => { const f = document.getElementById('figur'), m = f.querySelector('dirigent-morph') || f.querySelector('dirigent-blob'); return (getComputedStyle(m).opacity === '0' ? 'weg ' : 'da ') + (m.zustand ?? m.state); }"
+KOERPER = "() => { const f = document.getElementById('figur'), m = f.querySelector('dirigent-morph') || f.querySelector('dirigent-blob'); return (getComputedStyle(m).opacity === '0' ? 'weg ' : 'da ') + (m.state); }"
 
 
 def test_bei_fokus_steht_die_finsternis_statt_der_figur_bis_man_ihn_braucht(buehnenseite):
     b = buehnenseite
     def koerper(): b.pg.wait_for_timeout(450); return b.pg.evaluate(KOERPER)
-    b.sende(art="zustand", zustand="idle")
-    b.sende(art="deckt", wie="unten")
+    b.send(art="zustand", zustand="idle")
+    b.send(art="deckt", wie="unten")
     assert koerper() == "weg idle"
     for z in ("listening", "thinking", "speaking", "confirm", "error"):  # ruft man ihn, redet er oder fragt er etwas, ist er da
-        b.sende(art="zustand", zustand=z)
+        b.send(art="zustand", zustand=z)
         assert koerper() == f"da {z}"
-    b.sende(art="zustand", zustand="idle")
+    b.send(art="zustand", zustand="idle")
     assert koerper() == "weg idle"
-    b.sende(art="deckt", wie="", s=0.15)
+    b.send(art="deckt", wie="", s=0.15)
     assert koerper() == "da idle"
-    b.sende(art="zustand", zustand="speaking")
-    b.sende(art="deckt", wie="oben")  # unter dem schwarzen Loch ruht er: Redend ist er breiter und schaute hervor
+    b.send(art="zustand", zustand="speaking")
+    b.send(art="deckt", wie="oben")  # unter dem schwarzen Loch ruht er: Redend ist er breiter und schaute hervor
     assert koerper() == "da idle"
-    b.sende(art="zustand", zustand="thinking")
+    b.send(art="zustand", zustand="thinking")
     assert koerper() == "da idle"
-    b.sende(art="deckt", wie="")
+    b.send(art="deckt", wie="")
     assert koerper() == "da thinking"
 
 
 def test_das_sternchen_erscheint_neben_der_figur_und_ist_gleich_wieder_weg(buehnenseite):
     b, faden = buehnenseite, "() => { const c = document.getElementById('rx-faden'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 0; return n; }"
-    b.sende(art="sternchen")
+    b.send(art="sternchen")
     b.pg.wait_for_timeout(600)
     assert 40 < b.pg.evaluate(faden) < 1500
     b.pg.wait_for_timeout(1600)
     assert b.pg.evaluate(faden) == 0
-    b.sende(art="reflex", was="laeuft", titel="Als PDF sichern", meidet=None, spaet=300, worte={"laeuft": "Reflex", "stopp": "Stopp", "punkte": ""})
+    b.send(art="reflex", was="laeuft", titel="Als PDF sichern", meidet=None, spaet=300, worte={"laeuft": "Reflex", "stopp": "Stopp", "punkte": ""})
     pille = "() => document.getElementById('rx-pille').classList.contains('weg')"
     assert b.pg.evaluate(pille)  # zuerst nur das Sternchen
     b.pg.wait_for_timeout(700)
     assert not b.pg.evaluate(pille)  # dauert es, steht "Stopp" da
-    b.sende(art="reflex", was="ende", wie="fertig", gut=True, worte={})
-    b.sende(art="reflex", was="laeuft", titel="Kurz", meidet=None, spaet=300, worte={"laeuft": "Reflex", "stopp": "Stopp", "punkte": ""})
-    b.sende(art="reflex", was="ende", wie="fertig", gut=True, worte={})
+    b.send(art="reflex", was="ende", wie="fertig", gut=True, worte={})
+    b.send(art="reflex", was="laeuft", titel="Kurz", meidet=None, spaet=300, worte={"laeuft": "Reflex", "stopp": "Stopp", "punkte": ""})
+    b.send(art="reflex", was="ende", wie="fertig", gut=True, worte={})
     b.pg.wait_for_timeout(600)
     assert b.pg.evaluate(pille)  # ein kurzer Reflex zeigt nur das Sternchen
 
 
 def test_die_buehne_sagt_die_halbe_kante_ihres_kastens(buehnenseite):
     b = buehnenseite
-    b.sende(art="wo", an=True, platz=False)
+    b.send(art="wo", an=True, platz=False)
     b.pg.wait_for_timeout(300)
     assert [json.loads(z[3:]) for z in b.roh if z.startswith("WO:")][-1]["r"] == 60
 
 
 def test_kommt_sie_zur_ruhe_sagt_sie_auch_ohne_add_on_wo(buehnenseite):
-    """Daraus weiss Claude, was seine Figur verdeckt (schirme.figur_text)."""
+    """Daraus weiss Claude, was seine Figur verdeckt (screens.figure_text)."""
     b = buehnenseite
     n = len([z for z in b.roh if z.startswith("WO:")])
-    b.sende(art="flieg", x=500, y=300)
+    b.send(art="flieg", x=500, y=300)
     for _ in range(40):  # auf einem vollen Rechner kommt sie erst nach Sekunden an
         b.pg.wait_for_timeout(250)
         neu = [json.loads(z[3:]) for z in b.roh if z.startswith("WO:")][n:]
@@ -253,29 +253,31 @@ def test_kommt_sie_zur_ruhe_sagt_sie_auch_ohne_add_on_wo(buehnenseite):
     assert da and len(neu) <= 4  # nur, wo sie ankam, nicht der ganze Weg
 
 
-def test_eine_endlosschleife_kostet_nur_den_eigenen_prozess(halter, browser):  # noqa: F811
+def test_eine_endlosschleife_kostet_nur_den_eigenen_prozess(halter, browser, monkeypatch):  # noqa: F811
     """Der ganze Weg mit echten Prozessen: Das eine hängt nach zwei Zehnteln, das andere spielt zu Ende."""
     h = halter
-    h.a._befehl = KIND
+    # behind the test fence the user's folders are moved, and only this variable says where the browser is; a real add-on needs no such browser and does not get it
+    monkeypatch.setattr(ad, "PASSED_ON", ad.PASSED_ON | {"DIRIGENT_BROWSER_ORT", "PLAYWRIGHT_BROWSERS_PATH"})
+    h.a._command = KIND
     a = h.dazu("schleife", seite=SAGT + "setInterval(()=>an({art:'lebt'}),100);an({art:'bereit'});addEventListener('message',e=>{if(e.data.art==='los')setTimeout(()=>{for(;;);},200)})</script>", art="funktion", anlass="auf Zuruf", dauer_s=0)
-    h.a.los(a)
-    lauf = h.a.laeufe["schleife"]
-    bis(lambda: lauf.zustand == "laeuft", 20)
+    h.a.start(a)
+    lauf = h.a.runs["schleife"]
+    bis(lambda: lauf.state == "laeuft", 60)  # a browser of its own has to start first; on a laptop that took more than 20 s
     ende = time.monotonic() + 1.0
     while time.monotonic() < ende:
         h.takt(0.0)
         time.sleep(0.02)
-    lauf._still = 0.0
+    lauf._silent = 0.0
     t = time.monotonic()
-    while "schleife" in h.a.laeufe and time.monotonic() - t < 9:  # hier läuft die Zeit wirklich mit
+    while "schleife" in h.a.runs and time.monotonic() - t < 9:  # hier läuft die Zeit wirklich mit
         h.takt(0.05)
         time.sleep(0.05)
-    assert 3.0 < time.monotonic() - t < 7 and "keine Antwort" in h.a.stand.kaputt(a)
-    bis(lambda: lauf.prozess.poll() is not None, 3)
-    gut = h.dazu("danach", seite=ad.seite_von(str(ad.WURZEL / "arbeitsplatz" / "index.html")), art="funktion", anlass="auf Zuruf", dauer_s=9)
-    h.a.ansehen(gut)
-    bis(lambda: h.takt(0.0) or "danach" not in h.a.laeufe, 25)
-    assert not h.a.stand.kaputt(gut)
+    assert 3.0 < time.monotonic() - t < 7 and "keine Antwort" in h.a.state.broken(a)
+    bis(lambda: lauf.process.poll() is not None, 3)
+    gut = h.dazu("danach", seite=ad.page_of(str(ad.ROOT / "arbeitsplatz" / "index.html")), art="funktion", anlass="auf Zuruf", dauer_s=9)
+    h.a.preview(gut)
+    bis(lambda: h.takt(0.0) or "danach" not in h.a.runs, 25)
+    assert not h.a.state.broken(gut)
 
 
 def test_der_bereich_in_den_einstellungen(browser):
@@ -301,13 +303,13 @@ def test_der_bereich_in_den_einstellungen(browser):
     pg.evaluate("[...document.querySelectorAll('.ao-einzeln .ao-segment')][1].querySelectorAll('input')[2].click()")
     pg.wait_for_timeout(100)
     assert [(n["tat"], n["regler"], n["wert"]) for n in tu()[-2:]] == [("ansehen", "", 0), ("regler", "dauer", 2)]
-    pg.evaluate("nachricht({art:'addons',laeuft:'fokus',liste:APP.S.addons})")
+    pg.evaluate("nachricht({art:'addons',laeuft:'fokus',liste:APP.state.addons})")
     pg.wait_for_timeout(500)
     assert pg.inner_text(".ao-einzeln .ao-tat") == "Stopp"
     pg.evaluate("document.querySelector('.ao-einzeln .ao-tat').click()")
     pg.wait_for_timeout(100)
     assert tu()[-1]["tat"] == "stopp"
-    pg.evaluate("APP.zurueck()")  # der Pfeil im Kopf des Fensters: zuerst zurück zur Liste
+    pg.evaluate("APP.goBack()")  # der Pfeil im Kopf des Fensters: zuerst zurück zur Liste
     pg.wait_for_timeout(100)
     assert pg.evaluate("document.querySelector('.ao-einzeln') === null") and pg.inner_text("h1") == "Add-ons"
     pg.evaluate("nachricht({art:'addons',liste:[{id:'neu',name:{de:'<b>Neu</b>'},satz:{de:'x'},an:false,geht:false,kaputt:false,bild:'',regler:[]}]})")

@@ -13,3 +13,9 @@ def test_nichts_haengt_und_nach_stopp_geschieht_nichts_mehr(start, weg):
                          capture_output=True, text=True, timeout=120)
     assert aus.returncode == 0, (aus.stdout + aus.stderr)[-6000:]
     assert "40 Schritte" in aus.stdout or "43 Schritte" in aus.stdout
+
+
+def test_several_runs_take_one_start_value_after_the_other():
+    done = subprocess.run([sys.executable, str(Path(__file__).with_name("zufall.py")), "--start", "11", "--runs", "2", "--steps", "3", "--faktor", "12", "--gnade", "0.5"],
+                          capture_output=True, text=True, timeout=120)
+    assert "Startwert 11:" in done.stdout and "Startwert 12:" in done.stdout and "2 runs, " in done.stdout, done.stdout[-2000:] + done.stderr[-2000:]

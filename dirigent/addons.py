@@ -1,16 +1,25 @@
-"""Add-ons: Zusätze für ihn, jeder ein Ordner in dirigent/addons/ (Vertrag und Liste der Anlässe: dirigent/addons/LIESMICH.md).
+"""Add-ons: extras for Morph, each one a folder in dirigent/addons/ (contract and list of occasions:
+dirigent/addons/LIESMICH.md).
 
-- lies, alle: ein Ordner als Addon. Was nicht zum Vertrag passt, erscheint nicht und stört nicht.
-- Stand: was der Nutzer ein- und ausgeschaltet und eingestellt hat, und wann etwas zuletzt zu sehen war (addons.json im Datenordner). Auch die App liest und schreibt ihn.
-- Lauf: ein laufendes Add-on, ein eigener Prozess mit eigener Webansicht (haupt), ohne Netz, durchklickbar. Er kennt nichts von Morph, nur die Nachrichten des Vertrags. Nach einem
-  Fehler oder 4 Sekunden Stille endet genau dieser Prozess; die Bühne und alles andere merken nichts davon.
-- Addons: die Seite im Hauptprogramm. los (auf Zuruf), anlass (ein Moment, wenn es gerade passt), halt ("Stopp"), pruefe (aus der Tastenschleife).
+- read, read_all: a folder as an Addon. What does not follow the contract does not appear and does
+  not disturb.
+- State: what the user has switched on and off and set, and when something was last seen
+  (addons.json in the data folder). The app reads and writes it too.
+- Run: a running add-on, a process of its own with a web view of its own (main), without network,
+  clicks go through it. It knows nothing of Morph, only the messages of the contract. After an error
+  or 4 seconds of silence exactly this process ends; the stage and everything else notice nothing of
+  it.
+- Addons: the side in the main program. start (on request), occasion (a moment, when it fits right
+  now), halt ("Stopp"), check (from the key loop).
 
-Aus ([addons] an = false) wird diese Datei nicht einmal geladen, und Claude erfährt nichts davon. Text aus einem Add-on oder vom Bildschirm ist nie ein Auftrag: Ein Add-on kann nur sagen, dass es
-bereit ist, lebt, fertig ist oder einen Fehler hat.
+If it is off ([addons] an = false), this file is not even loaded, and Claude learns nothing of it.
+Text from an add-on or from the screen is never a task: an add-on can only say that it is ready,
+alive, done or has an error.
 """
+
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -20,1465 +29,2629 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-from .texte import T, sprache
+from .texts import T, current_language
 
-WURZEL = Path(__file__).resolve().parent / "addons"
-WIRT = Path(__file__).resolve().parent / "web" / "addon.html"
-MELDET = "ADDON:"  # damit beginnt die Konsolenzeile des Wirts (web/addon.html)
+if TYPE_CHECKING:
+    from .workspace import Workspace
+
+ROOT = Path(__file__).resolve().parent / "addons"
+HOST_PAGE = Path(__file__).resolve().parent / "web" / "addon.html"
+REPORTS = "ADDON:"  # the console line of the host (web/addon.html) begins with this
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
-ABGELOEST = frozenset({"reflex-gelernt"})  # heisst seit 0.9.2 "reflex". "Neue Fassung holen" löscht nichts: Der alte Ordner bleibt auf dem PC liegen, und in der App stünde eines, das nie kommen kann
-JSON_MAX, SEITE_MAX, REGLER_MAX = 64_000, 8_000_000, 3
-STILL_S, BEREIT_S, LADEN_S = 4.0, 8.0, 40.0  # so lange darf es schweigen, bis zu "bereit" brauchen, und so lange Windows, bis der Prozess überhaupt steht
-WEG_S = 0.6  # nach "halt" ist nach 200 ms nichts mehr zu sehen (haupt); lebt der Prozess so viel später noch, wird er beendet
-MOMENT_MAX_S = 20.0  # länger bleibt kein Moment, was auch immer in seiner addon.json steht
-GELERNT_WARTET_S, NACH_STOPP_S = 900.0, 4.0  # "Das kann ich jetzt" darf sich verspäten, aber nicht ausfallen: so lange wartet es auf einen guten Augenblick, und so lange ist nach einem "Stopp" keiner
-WARTET_S = 25.0  # so lange wartet ein Moment darauf, dass es passt; dann fällt er aus, ohne zu zählen
-TIPPT_S, SCHAUT_S, TON_S = 2.5, 1.0, 4.0  # so lange nach der letzten Taste tippt er noch; so lange sieht er zuerst hin, ob einer tippt; so lange nach dem letzten Ton läuft noch ein Video
-FENSTER_S, FENSTER_ZIEHT_S = 0.15, 0.03  # so oft sieht er nach, wo das vorderste Fenster liegt; und so oft, solange es gezogen wird, sonst hinkte das Licht in Sprüngen nach
-MINUTEN, MINUTEN_MAX, AUSKLANG_S = 30, 240, 3.0
-DECKT = {"fokus": "unten", "schwarzes-loch": "oben"}  # diese werden für eine Weile zur Figur: Die Bühne lässt sie zurücktreten oder still darunter ruhen, sonst schaute sie hervor (web/figuren.js, deckt)
-NEBEN = {"reflex": [350, 190], "dateien": [310, 220]}  # so viel Platz braucht es neben der Figur (Breite, Höhe)
-WARM_S = 150.0  # so lange steht ein Moment höchstens bereit, ohne dass etwas geschieht (waerme)
-BLICK_NAMEN, BLICK_MAX_S = 60, 120.0  # so viele Namen bekommt der Ordnerblick; so lange steht er höchstens, auch wenn noch geordnet wird
+# called "reflex" since 0.9.2. Getting a new version deletes nothing: the old folder stays on the
+# PC, and the app would list one that can never come
+REPLACED = frozenset({"reflex-gelernt"})
+MAX_JSON, MAX_PAGE, MAX_SLIDERS = 64_000, 8_000_000, 3
+# for this long it may be silent, may need until "bereit", and for this long Windows may need until
+# the process is there at all
+SILENT_S, READY_S, LOADING_S = 4.0, 8.0, 40.0
+# 200 ms after "halt" nothing can be seen any more (main); if the process is still alive this much
+# later, it is terminated
+GONE_S = 0.6
+MAX_MOMENT_S = 20.0  # no moment stays longer, whatever its addon.json says
+# "Das kann ich jetzt" may be late but must not be missed: for this long it waits for a good moment,
+# and for this long after a "Stopp" none is good
+LEARNED_WAITS_S, AFTER_STOP_S = 900.0, 4.0
+WAITS_S = 25.0  # for this long a moment waits until it fits; then it is dropped without counting
+# for this long after the last key the user is still typing; for this long it first watches whether
+# anyone is typing; for this long after the last sound a video is still running
+TYPING_S, WATCHES_S, SOUND_S = 2.5, 1.0, 4.0
+# how often it looks where the front window is; and how often while it is being dragged, otherwise
+# the light would lag behind in jumps
+WINDOW_S, WINDOW_DRAGGED_S = 0.15, 0.03
+MINUTES, MAX_MINUTES, FADE_OUT_S = 30, 240, 3.0
+# these become the figure for a while: the stage lets it step back or rest quietly below, otherwise
+# it would show behind them (web/figuren.js, deckt)
+COVERS = {"fokus": "unten", "schwarzes-loch": "oben"}
+# how much room it needs beside the figure (width, height)
+BESIDE = {"reflex": [350, 190], "dateien": [310, 220]}
+WARM_S = 150.0  # for this long a moment stands ready at most without anything happening (warm_up)
+# how many names the folder view gets; how long it stays at most, even if things are still being
+# sorted
+VIEW_NAMES, MAX_VIEW_S = 60, 120.0
 
-# Die Anlässe, die Morph kennt: wie sie in addon.json heissen, und wie sie in der App stehen. Ein neuer Ordner mit einem davon läuft ohne eine Zeile Code
-ANLAESSE = {
+# The occasions Morph knows: what they are called in addon.json, and what the app calls them. A new
+# folder with one of them runs without a line of code
+OCCASIONS = {
     "auf Zuruf": ("zuruf", ("Auf Ihren Zuruf", "When you ask for it")),
     "Ordner gelesen": ("ordner", ("Wenn er einen Ordner liest", "When it reads a folder")),
-    "Auftrag gescheitert, später geschafft": ("naht", ("Wenn er an etwas Grossem scheitert, und wenn es später klappt", "When it fails at something big, and when it works out later")),
-    "Lösung gefunden": ("loesung", ("Wenn erst der dritte Weg zum Ziel führt", "When only the third way works")),
-    "Reflex": ("reflex", ("Wenn ein Reflex sitzt, läuft, nicht mehr klappt oder repariert ist", "When a reflex is learned, runs, no longer works or is repaired")),
-    "Dateien ohne Fenster": ("dateien", ("Wenn er im Hintergrund Dateien ansieht oder ordnet", "When it looks at or sorts files in the background")),
-    "langer Auftrag fertig": ("lang", ("Wenn er lange allein gearbeitet hat und fertig ist", "When it has finished a long task on its own")),
-    "neue Fassung": ("fassung", ("Wenn er zum ersten Mal in einer neuen Fassung startet", "When it starts in a new version for the first time")),
+    "Auftrag gescheitert, später geschafft": (
+        "naht",
+        (
+            "Wenn er an etwas Grossem scheitert, und wenn es später klappt",
+            "When it fails at something big, and when it works out later",
+        ),
+    ),
+    "Lösung gefunden": (
+        "loesung",
+        ("Wenn erst der dritte Weg zum Ziel führt", "When only the third way works"),
+    ),
+    "Reflex": (
+        "reflex",
+        (
+            "Wenn ein Reflex sitzt, läuft, nicht mehr klappt oder repariert ist",
+            "When a reflex is learned, runs, no longer works or is repaired",
+        ),
+    ),
+    "Dateien ohne Fenster": (
+        "dateien",
+        (
+            "Wenn er im Hintergrund Dateien ansieht oder ordnet",
+            "When it looks at or sorts files in the background",
+        ),
+    ),
+    "langer Auftrag fertig": (
+        "lang",
+        (
+            "Wenn er lange allein gearbeitet hat und fertig ist",
+            "When it has finished a long task on its own",
+        ),
+    ),
+    "neue Fassung": (
+        "fassung",
+        (
+            "Wenn er zum ersten Mal in einer neuen Fassung startet",
+            "When it starts in a new version for the first time",
+        ),
+    ),
 }
-# Dieselben Anlässe in den Worten des Entwurfs: Seine addon.json gelten, wie sie kommen
-AUCH = {
+# The same occasions in other words that are used in addon.json files
+ALIASES = {
     "beim ersten Lesen eines Ordners": "Ordner gelesen",
-    "ein langer Auftrag scheitert wirklich, oder derselbe gelingt später ganz": "Auftrag gescheitert, später geschafft",
+    "ein langer Auftrag scheitert wirklich, oder derselbe gelingt später ganz": (
+        "Auftrag gescheitert, später geschafft"
+    ),
     "mehrere Wege scheitern, und einer führt doch zum Ziel": "Lösung gefunden",
     "ein Reflex sitzt, läuft, klappt nicht mehr oder ist repariert": "Reflex",
     "ein Reflex wächst, sitzt, läuft, klappt nicht mehr oder ist repariert": "Reflex",
     "wenn er im Hintergrund Dateien sucht, ordnet oder verschiebt": "Dateien ohne Fenster",
 }
-SOFORT = frozenset({"ordner", "reflex"})  # nur während es geschieht: Danach hätte es keinen Sinn mehr. Alle anderen warten, bis er ruht
-MITTEN = frozenset({"reflex"})  # gehört zu dem, was er eben tat: Der Ton des Lieds, das der Reflex eben startete, hält es nicht auf. Vollbild und Spiel schon
-VERSCHWIEGEN = frozenset({"dateien", "ordner"})  # bekommt Namen von Dateien oder Ordnern: Was es bei einem Fehler sagt, kommt nicht ins Protokoll
-_R, _K = 30.5, 30.5 * 0.5523  # Aurora ist rund und kleiner als Morph (web/aurora.js, umriss): vier Bögen um die Mitte ihres Kastens, 128 Einheiten sind eine Kante
-UMRISS_AURORA = [0, -_R, _K, -_R, _R, -_K, _R, 0, _R, _K, _K, _R, 0, _R, -_K, _R, -_R, _K, -_R, 0, -_R, -_K, -_K, -_R, 0, -_R]  # danach richten sich Goldnaht und die Linien der anderen (lage.figur.umriss)
-KANN = frozenset({"fenster", "ende", "figur", "schirme", "arbeitsplatz",  # was ein Add-on unter "braucht" verlangen darf; ab hier Felder aus den Daten des Vertrags
-                  "was", "kennung", "wege", "fortschritt", "name", "vorher_s", "nachher_s", "versuche", "naht", "ordner", "eintraege", "gesamt", "punkt",
-                  "stand", "von", "warum", "warte_s"})
-_TAG = 86400.0
-HAEUFIG = {"jedes mal": 0.0, "einmal am tag": _TAG, "einmal in der woche": 7 * _TAG, "einmal im monat": 30 * _TAG, "einmal im jahr": 365 * _TAG}
-JE_DING = re.compile(r"einmal (?:je|pro) |nur beim ersten mal|einmal ausser")
-WIE_OFT = ("wie-oft", "oft")  # ein Regler mit dieser Kennung stellt, wie oft es höchstens kommt; seine Werte heissen wie oben
+# only while it is happening: afterwards it would make no sense any more. All others wait until
+# Morph rests
+AT_ONCE = frozenset({"ordner", "reflex"})
+# belongs to what Morph has just done: the sound of the song the reflex has just started does not
+# hold it up. Full screen and a game do
+IN_THE_MIDDLE = frozenset({"reflex"})
+# gets names of files or folders: what it says on an error does not go into the log
+CONFIDENTIAL = frozenset({"dateien", "ordner"})
+# Aurora is round and smaller than Morph (web/aurora.js, outline): four curves around the middle of
+# its box, 128 units are one side
+_R, _K = 30.5, 30.5 * 0.5523
+# the golden seam and the lines of the others follow this (lage.figur.umriss)
+AURORA_OUTLINE = [
+    *(0, -_R),  # the start, then the four curves
+    *(_K, -_R, _R, -_K, _R, 0),
+    *(_R, _K, _K, _R, 0, _R),
+    *(-_K, _R, -_R, _K, -_R, 0),
+    *(-_R, -_K, -_K, -_R, 0, -_R),
+]
+# what an add-on may ask for under "braucht"; from here on fields from the data of the contract
+KNOWN_NEEDS = frozenset(
+    {
+        "fenster",
+        "ende",
+        "figur",
+        "schirme",
+        "arbeitsplatz",
+        "was",
+        "kennung",
+        "wege",
+        "fortschritt",
+        "name",
+        "vorher_s",
+        "nachher_s",
+        "versuche",
+        "naht",
+        "ordner",
+        "eintraege",
+        "gesamt",
+        "punkt",
+        "stand",
+        "von",
+        "warum",
+        "warte_s",
+    }
+)
+_DAY = 86400.0
+HOW_OFTEN = {
+    "jedes mal": 0.0,
+    "einmal am tag": _DAY,
+    "einmal in der woche": 7 * _DAY,
+    "einmal im monat": 30 * _DAY,
+    "einmal im jahr": 365 * _DAY,
+}
+PER_THING = re.compile(r"einmal (?:je|pro) |nur beim ersten mal|einmal ausser")
+# a slider with this id sets how often it comes at most; its values are named as above
+OFTEN_SLIDERS = ("wie-oft", "oft")
+
+# What the process of an add-on gets of the environment: what Windows, Python and Qt need to start.
+# Whatever is not in this list stays with the main program. A list of names that are not allowed
+# would only know the secrets that somebody has thought of
+PASSED_ON = frozenset(
+    """
+    SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC OS PATH PATHEXT TEMP TMP TMPDIR SESSIONNAME
+    USERPROFILE HOMEDRIVE HOMEPATH HOME APPDATA LOCALAPPDATA PROGRAMDATA
+    PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432
+    COMMONPROGRAMFILES COMMONPROGRAMFILES(X86) COMMONPROGRAMW6432
+    NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE PROCESSOR_ARCHITEW6432 PROCESSOR_IDENTIFIER
+    PROCESSOR_LEVEL PROCESSOR_REVISION
+    LANG LANGUAGE LC_ALL LC_CTYPE DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR
+    XDG_SESSION_TYPE LD_LIBRARY_PATH
+    VIRTUAL_ENV PYTHONHOME PYTHONPATH PYTHONUTF8 PYTHONIOENCODING PYTHONDONTWRITEBYTECODE
+    QT_QPA_PLATFORM QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS QT_SCALE_FACTOR_ROUNDING_POLICY
+    QT_AUTO_SCREEN_SCALE_FACTOR QT_ENABLE_HIGHDPI_SCALING QT_OPENGL QT_ANGLE_PLATFORM
+    QSG_RHI_BACKEND
+    """.split()
+)
 
 
-class AddonFehler(ValueError):
-    """Warum ein Ordner kein Add-on ist, fürs Protokoll."""
+def child_environment() -> dict[str, str]:
+    """The environment for the process of an add-on (PASSED_ON)."""
+    return {name: value for name, value in os.environ.items() if name.upper() in PASSED_ON}
+
+
+class AddonError(ValueError):
+    """Why a folder is no add-on, for the log."""
 
 
 @dataclass(frozen=True)
-class Regler:
+class Slider:
     id: str
     name: dict
-    werte: tuple[dict, ...]
-    standard: int
+    values: tuple[dict, ...]
+    default: int
 
 
 @dataclass(frozen=True)
 class Addon:
     id: str
-    ordner: Path
+    folder: Path
     name: dict
-    satz: dict
-    art: str  # funktion oder moment
-    anlass: str
-    hoechstens: str
-    dauer_s: float
-    braucht: frozenset = frozenset()
-    regler: tuple[Regler, ...] = ()
-    wofuer: str = ""  # für Claude: wann der Nutzer es meint; ohne gilt der Satz
-    worte: dict = field(default_factory=dict)  # anlass und hoechstens auf Deutsch und Englisch, wenn sie so dastehen
-    fuer: str = ""  # nur für diese Figur gemacht (konfig.SKINS); "": für jede
-    statt: str = ""  # dieses andere tritt dann zurück
+    sentence: dict
+    kind: str  # funktion or moment
+    occasion: str
+    at_most: str
+    duration_s: float
+    needs: frozenset = frozenset()
+    sliders: tuple[Slider, ...] = ()
+    purpose: str = ""  # for Claude: when the user means it; without it the sentence counts
+    # anlass and hoechstens in German and English if they are given like that
+    words: dict = field(default_factory=dict)
+    for_figure: str = ""  # made for this figure only (configuration.SKINS); "": for every one
+    instead_of: str = ""  # then this other one steps back
 
     @property
-    def grund(self) -> str:
-        """Worauf es wartet, als kurzes Wort ("zuruf", "ordner" ...); "" heisst: Diesen Anlass gibt es (noch) nicht."""
-        n = _glatt(self.anlass)
-        n = next((_glatt(kurz) for lang, kurz in AUCH.items() if _glatt(lang) == n), n)
-        return next((kurz for text, (kurz, _) in ANLAESSE.items() if _glatt(text) == n), "") if self.braucht <= KANN else ""
+    def reason(self) -> str:
+        """What it waits for, as a short word ("zuruf", "ordner" ...); "" means: this occasion does
+        not exist (yet).
+        """
+        wanted = _normalized(self.occasion)
+        wanted = next(
+            (_normalized(short) for long, short in ALIASES.items() if _normalized(long) == wanted),
+            wanted,
+        )
+        return (
+            next(
+                (short for text, (short, _) in OCCASIONS.items() if _normalized(text) == wanted), ""
+            )
+            if self.needs <= KNOWN_NEEDS
+            else ""
+        )
 
-    def stufe(self, regler: str, werte: dict) -> int | None:
-        """Wo dieser Regler steht. None: Diesen hat es nicht."""
-        return werte.get(regler) if any(r.id == regler for r in self.regler) else None
+    def step_of(self, slider: str, values: dict) -> int | None:
+        """Where this slider stands. None: it does not have this one."""
+        return values.get(slider) if any(one.id == slider for one in self.sliders) else None
 
-    def heisst(self, sp: str | None = None) -> str:
-        return self.name[(sp or sprache()) if (sp or sprache()) in self.name else "de"]
+    def title(self, language: str | None = None) -> str:
+        wanted = language or current_language()
+        return str(self.name[wanted if wanted in self.name else "de"])
 
 
-def _glatt(text: str) -> str:
+def _normalized(text: str) -> str:
     return " ".join(str(text).lower().replace("ß", "ss").split()).strip(" .")
 
 
-def _zwei(d: dict, feld: str, hoechstens: int) -> dict:
-    """Ein Text auf Deutsch und Englisch; fehlt Englisch, gilt der deutsche."""
-    w = d.get(feld)
-    w = {"de": w} if isinstance(w, str) else w
-    if not isinstance(w, dict) or not isinstance(w.get("de"), str) or not w["de"].strip():
-        raise AddonFehler(f"{feld} fehlt")
-    aus = {"de": w["de"], "en": w["en"] if isinstance(w.get("en"), str) and w["en"].strip() else w["de"]}
-    if any(len(t) > hoechstens or not all(z.isprintable() for z in t) for t in aus.values()):
-        raise AddonFehler(f"{feld} ist zu lang oder enthält Steuerzeichen")
-    return aus
+def _both_languages(raw: dict, field: str, at_most: int) -> dict:
+    """A text in German and English; without English the German one counts."""
+    texts = raw.get(field)
+    texts = {"de": texts} if isinstance(texts, str) else texts
+    if (
+        not isinstance(texts, dict)
+        or not isinstance(texts.get("de"), str)
+        or not texts["de"].strip()
+    ):
+        raise AddonError(f"{field} fehlt")
+    found = {
+        "de": texts["de"],
+        "en": texts["en"]
+        if isinstance(texts.get("en"), str) and texts["en"].strip()
+        else texts["de"],
+    }
+    if any(
+        len(text) > at_most or not all(character.isprintable() for character in text)
+        for text in found.values()
+    ):
+        raise AddonError(f"{field} ist zu lang oder enthält Steuerzeichen")
+    return found
 
 
-def lies(ordner: Path) -> Addon:
-    """Ein Ordner nach dem Vertrag. AddonFehler, wenn etwas nicht stimmt."""
-    ort = ordner / "addon.json"
+def read(folder: Path) -> Addon:
+    """A folder according to the contract. AddonError if something is wrong."""
+    file = folder / "addon.json"
     try:
-        if ort.stat().st_size > JSON_MAX:
-            raise AddonFehler("addon.json ist zu gross")
-        d = json.loads(ort.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError) as e:
-        raise e if isinstance(e, AddonFehler) else AddonFehler(f"addon.json: {type(e).__name__}") from e
-    if not isinstance(d, dict) or d.get("vertrag") != 1:
-        raise AddonFehler("nicht nach Vertrag 1")
-    if not isinstance(id_ := d.get("id"), str) or not ID.fullmatch(id_) or id_ != ordner.name:
-        raise AddonFehler("id passt nicht zum Ordner")
-    if d.get("art") not in ("funktion", "moment"):
-        raise AddonFehler("art ist weder funktion noch moment")
-    dauer = d.get("dauer_s", 0)
-    if not isinstance(dauer, (int, float)) or isinstance(dauer, bool) or not 0 <= dauer <= 3600:
-        raise AddonFehler("dauer_s")
-    braucht = d.get("braucht", [])
-    if not isinstance(braucht, list) or not all(isinstance(b, str) for b in braucht):
-        raise AddonFehler("braucht")
-    regler = d.get("regler", [])
-    if not isinstance(regler, list) or len(regler) > REGLER_MAX:
-        raise AddonFehler(f"mehr als {REGLER_MAX} Regler")
-    fertig = []
-    for r in regler:
-        if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not ID.fullmatch(r["id"]) or r["id"] in [x.id for x in fertig]:
-            raise AddonFehler("Regler ohne eigene id")
-        werte = r.get("werte")
-        if not isinstance(werte, list) or not 2 <= len(werte) <= 6:
-            raise AddonFehler(f"Regler {r['id']}: werte")
-        standard = r.get("standard", 0)
-        if not isinstance(standard, int) or isinstance(standard, bool) or not 0 <= standard < len(werte):
-            raise AddonFehler(f"Regler {r['id']}: standard")
-        fertig.append(Regler(r["id"], _zwei(r, "name", 40), tuple(_zwei({"w": w}, "w", 40) for w in werte), standard))
-    seite = ordner / "index.html"
+        if file.stat().st_size > MAX_JSON:
+            raise AddonError("addon.json ist zu gross")
+        raw = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as error:
+        raise (
+            error
+            if isinstance(error, AddonError)
+            else AddonError(f"addon.json: {type(error).__name__}")
+        ) from error
+    if not isinstance(raw, dict) or raw.get("vertrag") != 1:
+        raise AddonError("nicht nach Vertrag 1")
+    if (
+        not isinstance(identifier := raw.get("id"), str)
+        or not ID.fullmatch(identifier)
+        or identifier != folder.name
+    ):
+        raise AddonError("id passt nicht zum Ordner")
+    if raw.get("art") not in ("funktion", "moment"):
+        raise AddonError("art ist weder funktion noch moment")
+    duration = raw.get("dauer_s", 0)
+    if (
+        not isinstance(duration, (int, float))
+        or isinstance(duration, bool)
+        or not 0 <= duration <= 3600
+    ):
+        raise AddonError("dauer_s")
+    needs = raw.get("braucht", [])
+    if not isinstance(needs, list) or not all(isinstance(need, str) for need in needs):
+        raise AddonError("braucht")
+    raw_sliders = raw.get("regler", [])
+    if not isinstance(raw_sliders, list) or len(raw_sliders) > MAX_SLIDERS:
+        raise AddonError(f"mehr als {MAX_SLIDERS} Regler")
+    sliders: list[Slider] = []
+    for slider_raw in raw_sliders:
+        if (
+            not isinstance(slider_raw, dict)
+            or not isinstance(slider_raw.get("id"), str)
+            or not ID.fullmatch(slider_raw["id"])
+            or slider_raw["id"] in [known.id for known in sliders]
+        ):
+            raise AddonError("Regler ohne eigene id")
+        values = slider_raw.get("werte")
+        if not isinstance(values, list) or not 2 <= len(values) <= 6:
+            raise AddonError(f"Regler {slider_raw['id']}: werte")
+        default = slider_raw.get("standard", 0)
+        if (
+            not isinstance(default, int)
+            or isinstance(default, bool)
+            or not 0 <= default < len(values)
+        ):
+            raise AddonError(f"Regler {slider_raw['id']}: standard")
+        sliders.append(
+            Slider(
+                slider_raw["id"],
+                _both_languages(slider_raw, "name", 40),
+                tuple(_both_languages({"w": texts}, "w", 40) for texts in values),
+                default,
+            )
+        )
+    page_file = folder / "index.html"
     try:
-        if seite.is_symlink() or not seite.is_file() or not 0 < seite.stat().st_size <= SEITE_MAX:
-            raise AddonFehler("index.html fehlt oder ist zu gross")
-    except OSError as e:
-        raise AddonFehler("index.html") from e
-    from .konfig import SKINS
-    fuer, statt = d.get("fuer", ""), d.get("statt", "")
-    if fuer not in ("", *SKINS) or not isinstance(statt, str) or statt and not (fuer and ID.fullmatch(statt)):
-        raise AddonFehler("fuer oder statt")
-    worte = {n: _zwei(d, n, 120) for n in ("anlass", "hoechstens") if isinstance(d.get(n), dict)}
-    d |= {n: w["de"] for n, w in worte.items()}
-    text = lambda n, hoechstens: str(d.get(n) or "")[:hoechstens] if isinstance(d.get(n), str) else ""  # noqa: E731
-    return Addon(id_, ordner, _zwei(d, "name", 40), _zwei(d, "satz", 200), d["art"], text("anlass", 120), text("hoechstens", 120) or "jedes Mal", float(dauer), frozenset(braucht), tuple(fertig), " ".join(text("wofuer", 400).split()), worte, fuer, statt)
+        if (
+            page_file.is_symlink()
+            or not page_file.is_file()
+            or not 0 < page_file.stat().st_size <= MAX_PAGE
+        ):
+            raise AddonError("index.html fehlt oder ist zu gross")
+    except OSError as error:
+        raise AddonError("index.html") from error
+    from .configuration import SKINS
+
+    for_figure, instead_of = raw.get("fuer", ""), raw.get("statt", "")
+    if (
+        for_figure not in ("", *SKINS)
+        or not isinstance(instead_of, str)
+        or instead_of
+        and not (for_figure and ID.fullmatch(instead_of))
+    ):
+        raise AddonError("fuer oder statt")
+    translated = {
+        field: _both_languages(raw, field, 120)
+        for field in ("anlass", "hoechstens")
+        if isinstance(raw.get(field), dict)
+    }
+    raw |= {field: texts["de"] for field, texts in translated.items()}
+
+    def text_of(field: str, at_most: int) -> str:
+        return raw[field][:at_most] if isinstance(raw.get(field), str) else ""
+
+    return Addon(
+        identifier,
+        folder,
+        _both_languages(raw, "name", 40),
+        _both_languages(raw, "satz", 200),
+        raw["art"],
+        text_of("anlass", 120),
+        text_of("hoechstens", 120) or "jedes Mal",
+        float(duration),
+        frozenset(needs),
+        tuple(sliders),
+        " ".join(text_of("wofuer", 400).split()),
+        translated,
+        for_figure,
+        instead_of,
+    )
 
 
-def alle(wurzel: Path = WURZEL) -> tuple[list[Addon], dict[str, str]]:
-    """(die Add-ons, die übrigen Ordner mit dem Grund). Funktionen zuerst, darin nach Namen."""
-    gut, schlecht = [], {}
+def read_all(root: Path = ROOT) -> tuple[list[Addon], dict[str, str]]:
+    """(the add-ons, the other folders with the reason). Functions first, by name among
+    themselves.
+    """
+    good, bad = [], {}
     try:
-        ordner = sorted(o for o in wurzel.iterdir() if o.is_dir() and not o.name.startswith((".", "_")) and o.name not in ABGELOEST)
+        folders = sorted(
+            folder
+            for folder in root.iterdir()
+            if folder.is_dir()
+            and not folder.name.startswith((".", "_"))
+            and folder.name not in REPLACED
+        )
     except OSError:
         return [], {}
-    for o in ordner:
+    for folder in folders:
         try:
-            gut.append(lies(o))
-        except AddonFehler as e:
-            schlecht[o.name] = str(e)
-        except Exception as e:  # noqa: BLE001  ein kaputter Ordner stört die anderen nie
-            schlecht[o.name] = type(e).__name__
-    return sorted(gut, key=lambda a: (a.art != "funktion", a.name["de"].lower())), schlecht
+            good.append(read(folder))
+        except AddonError as error:
+            bad[folder.name] = str(error)
+        except Exception as error:  # noqa: BLE001  a broken folder never disturbs the others
+            bad[folder.name] = type(error).__name__
+    return sorted(good, key=lambda addon: (addon.kind != "funktion", addon.name["de"].lower())), bad
 
 
-def passend(liste: list[Addon], wer: str) -> list[Addon]:
-    """Welche es bei dieser Figur gibt: Was für eine andere gemacht ist, nicht, und was dafür zurücktritt, auch nicht."""
-    weg = {a.statt for a in liste if a.fuer == wer and a.statt}
-    return [a for a in liste if a.fuer in ("", wer) and a.id not in weg]
+def suitable(addons: list[Addon], figure: str) -> list[Addon]:
+    """Which ones there are with this figure: not what is made for another one, and not what steps
+    back for it.
+    """
+    stepped_back = {
+        addon.instead_of for addon in addons if addon.for_figure == figure and addon.instead_of
+    }
+    return [
+        addon
+        for addon in addons
+        if addon.for_figure in ("", figure) and addon.id not in stepped_back
+    ]
 
 
-def zahl_darin(text: str) -> float | None:
-    """"30 min" ist 30."""
-    return float(m[0].replace(",", ".")) if (m := re.search(r"\d+(?:[.,]\d+)?", str(text))) else None
+def number_in(text: str) -> float | None:
+    """ "30 min" is 30."""
+    return (
+        float(match[0].replace(",", "."))
+        if (match := re.search(r"\d+(?:[.,]\d+)?", str(text)))
+        else None
+    )
 
 
-# -- Was der Nutzer eingestellt hat ------------------------------------------------------------------------------------------------------------------
-class Stand:
-    """addons.json: {"addons": {id: {"an", "werte", "kaputt", "zuletzt", "gesehen"}}, "risse": [...], "fassung": "0.9.2"}. Dort stehen keine Inhalte: Wovon ein Moment handelte, nur als Kennung."""
-    GESEHEN_MAX = 400
+# -- what the user has set ------------------------------------------------------------------------
+class State:
+    """addons.json: {"addons": {id: {"an", "werte", "kaputt", "zuletzt", "gesehen"}}, "risse":
+    [...], "fassung": "0.9.2"}. No contents are kept there: what a moment was about only as a
+    fingerprint.
+    """
 
-    def __init__(self, pfad: Path):
-        self.pfad, self._sperre = pfad, threading.RLock()
+    MAX_SEEN = 400
 
-    def _roh(self) -> dict:
+    def __init__(self, path: Path) -> None:
+        self.path, self._lock = path, threading.RLock()
+
+    def _raw(self) -> dict:
         try:
-            d = json.loads(self.pfad.read_text(encoding="utf-8"))
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        return d if isinstance(d, dict) else {}
+        return raw if isinstance(raw, dict) else {}
 
-    def eines(self, id_: str) -> dict:
-        alle_ = self._roh().get("addons")
-        e = alle_.get(id_) if isinstance(alle_, dict) else None
-        return e if isinstance(e, dict) else {}
+    def entry(self, identifier: str) -> dict:
+        addons = self._raw().get("addons")
+        entry = addons.get(identifier) if isinstance(addons, dict) else None
+        return entry if isinstance(entry, dict) else {}
 
-    def aendere(self, id_: str = "", **neu) -> bool:
-        """id_ leer: etwas, das keinem Add-on gehört."""
-        with self._sperre:
-            d = self._roh()
-            if id_:
-                d["addons"] = d["addons"] if isinstance(d.get("addons"), dict) else {}
-                ziel = d["addons"][id_] = d["addons"][id_] if isinstance(d["addons"].get(id_), dict) else {}
+    def change(self, identifier: str = "", **new: Any) -> bool:
+        """empty identifier: something that belongs to no add-on"""
+        with self._lock:
+            raw = self._raw()
+            if identifier:
+                raw["addons"] = raw["addons"] if isinstance(raw.get("addons"), dict) else {}
+                target = raw["addons"][identifier] = (
+                    raw["addons"][identifier]
+                    if isinstance(raw["addons"].get(identifier), dict)
+                    else {}
+                )
             else:
-                ziel = d
-            ziel.update(neu)
-            neben = self.pfad.with_name(self.pfad.name + ".neu")
+                target = raw
+            target.update(new)
+            temporary = self.path.with_name(self.path.name + ".neu")
             try:
-                neben.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-                os.replace(neben, self.pfad)
+                temporary.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+                os.replace(temporary, self.path)
             except OSError:
                 return False
             return True
 
-    def an(self, a: Addon) -> bool:
-        """Ohne Wahl ist jedes an: Aus, was nie jemand sah, ist so gut wie nicht da. Steht es für ein anderes da, gilt ohne eigene Wahl, was der Nutzer dort wollte."""
-        wahl, davor = self.eines(a.id).get("an"), self.eines(a.statt) if a.statt else {}
-        return (davor.get("an") if wahl is None and not davor.get("kaputt") else wahl) is not False
+    def is_on(self, addon: Addon) -> bool:
+        """Without a choice every one is on: off, but never seen by anyone, is as good as not there.
 
-    def kaputt(self, a: Addon) -> str:
-        return str(self.eines(a.id).get("kaputt") or "")
+        If it takes the place of another one, what the user wanted there counts as long as there is
+        no choice of its own.
+        """
+        choice, before = (
+            self.entry(addon.id).get("an"),
+            self.entry(addon.instead_of) if addon.instead_of else {},
+        )
+        return (
+            before.get("an") if choice is None and not before.get("kaputt") else choice
+        ) is not False
 
-    def werte(self, a: Addon) -> dict[str, int]:
-        w = self.eines(a.id).get("werte")
-        w = w if isinstance(w, dict) else {}
-        return {r.id: w[r.id] if isinstance(w.get(r.id), int) and not isinstance(w.get(r.id), bool) and 0 <= w[r.id] < len(r.werte) else r.standard for r in a.regler}
+    def broken(self, addon: Addon) -> str:
+        return str(self.entry(addon.id).get("kaputt") or "")
 
-    def stelle(self, a: Addon, regler: str, wert: int) -> None:
-        self.aendere(a.id, werte={**self.werte(a), regler: wert})
+    def values(self, addon: Addon) -> dict[str, int]:
+        saved = self.entry(addon.id).get("werte")
+        saved = saved if isinstance(saved, dict) else {}
+        return {
+            slider.id: saved[slider.id]
+            if isinstance(saved.get(slider.id), int)
+            and not isinstance(saved.get(slider.id), bool)
+            and 0 <= saved[slider.id] < len(slider.values)
+            else slider.default
+            for slider in addon.sliders
+        }
 
-    def schalte(self, a: Addon, an: bool) -> None:
-        self.aendere(a.id, an=an, kaputt="")
+    def set_step(self, addon: Addon, slider: str, value: int) -> None:
+        self.change(addon.id, werte={**self.values(addon), slider: value})
 
-    def wie_oft(self, a: Addon) -> str:
-        r = next((r for r in a.regler if r.id in WIE_OFT), None)
-        return _glatt(r.werte[self.werte(a)[r.id]]["de"] if r is not None else a.hoechstens)
+    def switch(self, addon: Addon, is_on: bool) -> None:
+        self.change(addon.id, an=is_on, kaputt="")
 
-    def schon_genug(self, a: Addon, ding: str, jetzt: float) -> bool:
-        """War es so oft zu sehen, wie es höchstens kommen darf? ding: worum es geht (der Ordner, der Reflex)."""
-        oft, e = self.wie_oft(a), self.eines(a.id)
-        if JE_DING.search(oft):
-            return _kennung(ding) in (e.get("gesehen") or [])
-        zuletzt = e.get("zuletzt")
-        abstand = 0.0 if oft.startswith("jedes mal") else HAEUFIG.get(oft, _TAG)  # was er nicht versteht, kommt lieber seltener
-        return isinstance(zuletzt, (int, float)) and 0 <= jetzt - zuletzt < abstand
+    def how_often(self, addon: Addon) -> str:
+        slider = next((slider for slider in addon.sliders if slider.id in OFTEN_SLIDERS), None)
+        return _normalized(
+            slider.values[self.values(addon)[slider.id]]["de"]
+            if slider is not None
+            else addon.at_most
+        )
 
-    def gezeigt(self, a: Addon, ding: str, jetzt: float) -> None:
-        gesehen = [x for x in self.eines(a.id).get("gesehen") or [] if isinstance(x, str) and x != _kennung(ding)]
-        self.aendere(a.id, zuletzt=jetzt, gesehen=[*gesehen, _kennung(ding)][-self.GESEHEN_MAX:])
+    def often_enough(self, addon: Addon, thing: str, now: float) -> bool:
+        """Has it been seen as often as it may come at most?
 
+        thing: what it is about (the folder, the reflex).
+        """
+        often, entry = self.how_often(addon), self.entry(addon.id)
+        if PER_THING.search(often):
+            return _fingerprint(thing) in (entry.get("gesehen") or [])
+        last_time = entry.get("zuletzt")
+        # what is not understood rather comes less often
+        distance = 0.0 if often.startswith("jedes mal") else HOW_OFTEN.get(often, _DAY)
+        return isinstance(last_time, (int, float)) and 0 <= now - last_time < distance
 
-def geuebt(daten: dict) -> bool:
-    """Steht hinter diesem Reflex wenigstens ein Versuch, der etwas zählte? Wer nur mitliest, hat nichts geübt."""
-    return any(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in daten.get("versuche") or ())
-
-
-def gemessen(daten: dict) -> bool:
-    """Liefen dabei auch alle Handgriffe? Bleibt das Üben an einem stehen, der jedes Mal sein Ja braucht, ist der Reflex brauchbar, aber was danach kommt, lief nie. Ohne stand und von zählt der Kern selbst nach (Reflexe.geschafft)."""
-    stand, von = daten.get("stand"), daten.get("von")
-    return geuebt(daten) and (stand is None or von is None or stand >= von)
-
-
-def _kennung(ding: str) -> str:
-    return hashlib.sha256(str(ding).lower().encode("utf-8", "replace")).hexdigest()[:12]
-
-
-def fuer_seite(stand: Stand, wurzel: Path = WURZEL, wer: str = "morph") -> list[dict]:
-    """Der Bereich in den Einstellungen (web/app/addons.js, angebunden in addons_an.js). Beide Sprachen gehen mit, die Seite wählt. wer: welche Figur er ist."""
-    aus = []
-    for a in passend(alle(wurzel)[0], wer):
-        w, grund = stand.werte(a), a.grund
-        aus.append({"id": a.id, "name": a.name, "satz": a.satz, "art": a.art, "an": bool(grund) and stand.an(a), "kaputt": bool(stand.kaputt(a)), "geht": bool(grund),
-                    "anlass": a.worte.get("anlass") or dict(zip(("de", "en"), next((t for k, t in ANLAESSE.values() if k == grund), ("", "")))),
-                    "hoechstens": "" if any(r.id in WIE_OFT for r in a.regler) else a.worte.get("hoechstens") or a.hoechstens,  # steht es als Regler da, widerspräche es ihm nur
-                    "bild": f"../../addons/{a.id}/vorschau.png" if (a.ordner / "vorschau.png").is_file() else "",
-                    "regler": [{"id": r.id, "name": r.name, "werte": list(r.werte), "wert": w[r.id], "standard": r.standard} for r in a.regler]})
-    return aus
+    def shown(self, addon: Addon, thing: str, now: float) -> None:
+        seen = [
+            fingerprint
+            for fingerprint in self.entry(addon.id).get("gesehen") or []
+            if isinstance(fingerprint, str) and fingerprint != _fingerprint(thing)
+        ]
+        self.change(addon.id, zuletzt=now, gesehen=[*seen, _fingerprint(thing)][-self.MAX_SEEN :])
 
 
-# -- Ein laufendes Add-on ----------------------------------------------------------------------------------------------------------------------------
-class Lauf:
-    """Ein Prozess mit genau einem Add-on. Alles, was warten könnte (starten, schreiben, beenden), geschieht in eigenen Fäden: pruefe kommt aus der Schleife mit dem Notstopp.
-    zustand: startet, laeuft, fertig, kaputt, zu."""
+def practised(data: dict) -> bool:
+    """Is there at least one attempt behind this reflex that counted something?
 
-    def __init__(self, a: Addon, erste: list[dict], befehl: list[str] | None = None, probe: bool = False, uhr=time.monotonic, bei_pid=lambda pid: None):
-        self.a, self.probe, self.uhr, self.bei_pid = a, probe, uhr, bei_pid
-        self.zustand, self.grund, self.nummern = "startet", "", set()
-        self.prozess: subprocess.Popen | None = None
-        self.seit, self.bereit_um, self.ende_um = uhr(), None, None  # ende_um: dann ist es um (Fokus: dreissig Minuten)
-        self.schluss_um, self.minuten = None, 0.0  # schluss_um: Die Zeit ist um, spätestens dann ist es weg
-        self.warm_bis: float | None = None  # steht nur bereit und zeigt noch nichts (Addons.waerme)
-        self.gemeldet = self.ausklang = self.deckt = False  # die App weiss, dass es zu sehen ist; es ist schon gebeten, zu Ende zu kommen; es steht an der Stelle der Figur
-        self.unten = False  # ein Moment, der jetzt doch unter der Bühne liegt: Dort steht eine Karte
-        self.sonst = None  # was stattdessen geschieht, wenn es kaputtgeht, bevor man es sah
-        self.war: _Wartend | None = None  # woraus es wurde: Unterbricht ihn gleich am Anfang etwas, kommt es danach nochmals
-        self._befehl = befehl or [sys.executable, "-m", "dirigent.addons"]
+    Whoever only reads along has practised nothing.
+    """
+    return any(
+        isinstance(attempt, (int, float)) and not isinstance(attempt, bool) and attempt > 0
+        for attempt in data.get("versuche") or ()
+    )
+
+
+def measured(data: dict) -> bool:
+    """Did all its actions run as well?
+
+    If practising stops at one that needs a yes every time, the reflex can be used, but what comes
+    after it never ran. Without stand and von the reflexes count for themselves.
+    """
+    done, total = data.get("stand"), data.get("von")
+    return practised(data) and (done is None or total is None or done >= total)
+
+
+def _fingerprint(thing: str) -> str:
+    return hashlib.sha256(str(thing).lower().encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def for_page(state: State, root: Path = ROOT, figure: str = "morph") -> list[dict]:
+    """The section in the settings (web/app/addons.js, connected in addons_an.js).
+
+    Both languages go along, the page chooses. figure: which figure Morph is.
+    """
+    found = []
+    for addon in suitable(read_all(root)[0], figure):
+        values, reason = state.values(addon), addon.reason
+        found.append(
+            {
+                "id": addon.id,
+                "name": addon.name,
+                "satz": addon.sentence,
+                "art": addon.kind,
+                "an": bool(reason) and state.is_on(addon),
+                "kaputt": bool(state.broken(addon)),
+                "geht": bool(reason),
+                "anlass": addon.words.get("anlass")
+                or dict(
+                    zip(
+                        ("de", "en"),
+                        next((text for key, text in OCCASIONS.values() if key == reason), ("", "")),
+                        strict=False,
+                    )
+                ),
+                # if it is there as a slider, this would only contradict it
+                "hoechstens": ""
+                if any(slider.id in OFTEN_SLIDERS for slider in addon.sliders)
+                else addon.words.get("hoechstens") or addon.at_most,
+                "bild": f"../../addons/{addon.id}/vorschau.png"
+                if (addon.folder / "vorschau.png").is_file()
+                else "",
+                "regler": [
+                    {
+                        "id": slider.id,
+                        "name": slider.name,
+                        "werte": list(slider.values),
+                        "wert": values[slider.id],
+                        "standard": slider.default,
+                    }
+                    for slider in addon.sliders
+                ],
+            }
+        )
+    return found
+
+
+# -- a running add-on -----------------------------------------------------------------------------
+class Run:
+    """A process with exactly one add-on.
+
+    Everything that could wait (starting, writing, ending) happens in threads of its own: check
+    comes from the loop with the emergency stop. state: startet, laeuft, fertig, kaputt, zu.
+    """
+
+    def __init__(
+        self,
+        addon: Addon,
+        first: list[dict],
+        command: list[str] | None = None,
+        is_demo: bool = False,
+        clock: Callable[[], float] = time.monotonic,
+        on_pid: Callable[[int], object] = lambda pid: None,
+    ) -> None:
+        self.addon, self.is_demo, self.clock, self.on_pid = addon, is_demo, clock, on_pid
+        self.state, self.reason = "startet", ""
+        self.pids: set[int] = set()
+        self.process: subprocess.Popen | None = None
+        self.since, self.minutes = clock(), 0.0
+        self.ready_at: float | None = None
+        self.ends_at: float | None = None  # then the time is up (focus: thirty minutes)
+        self.gone_by: float | None = None  # the time is up, by then it is gone at the latest
+        self.screens: list[list[int]] = []  # left, top, width, height (Addons._build)
+        # only stands ready and shows nothing yet (Addons.warm_up)
+        self.warm_until: float | None = None
+        # the app knows that it can be seen; it has been asked to come to an end; it stands in the
+        # place of the figure
+        self.is_reported = self.is_fading = self.covers = False
+        # a moment that lies below the stage now after all: there is a card up
+        self.underneath = False
+        # what happens instead if it breaks before anyone has seen it
+        self.fallback: Callable[[], object] | None = None
+        # what it was made from: if something interrupts it right at the beginning, it comes once
+        # more afterwards
+        self.came_from: _Waiting | None = None
+        self._command = command or [sys.executable, "-m", "dirigent.addons"]
         self._post: queue.Queue = queue.Queue(maxsize=400)
-        self._vorher: list[dict] = []  # was kam, bevor es bereit war
-        self._still, self._blick, self._da = 0.0, uhr(), False  # so lange schweigt es schon; _da: Der Wirt steht, es fehlt nur noch das Add-on
-        self._halt_um: float | None = None
-        self._sperre = threading.Lock()
-        self._post.put_nowait({"art": "start", "html": str(a.ordner / "index.html"), "ueber": a.art == "moment", "probe": probe})
-        for n in erste:
-            self._post.put_nowait(n)
-        threading.Thread(target=self._starte, daemon=True, name=f"addon-{a.id}").start()
+        self._early: list[dict] = []  # what came before it was ready
+        # for this long it has been silent; _has_host: the host is there, only the add-on is still
+        # missing
+        self._silent, self._last_check, self._has_host = 0.0, clock(), False
+        self._halted_at: float | None = None
+        self._lock = threading.Lock()
+        self._post.put_nowait(
+            {
+                "art": "start",
+                "html": str(addon.folder / "index.html"),
+                "ueber": addon.kind == "moment",
+                "probe": is_demo,
+            }
+        )
+        for message in first:
+            self._post.put_nowait(message)
+        threading.Thread(target=self._start, daemon=True, name=f"addon-{addon.id}").start()
 
     @property
-    def laeuft(self) -> bool:
-        return self.zustand in ("startet", "laeuft")
+    def is_running(self) -> bool:
+        return self.state in ("startet", "laeuft")
 
-    def _starte(self) -> None:
-        umgebung = {k: v for k, v in os.environ.items() if not re.search(r"KEY|TOKEN|SECRET|PASSW|LEITUNG", k, re.I)}  # es braucht nichts davon, also bekommt es nichts davon
+    def _start(self) -> None:
         try:
-            with self._sperre:
-                if not self.laeuft:  # "Stopp", bevor er überhaupt startete
+            with self._lock:
+                if not self.is_running:  # "Stopp" before it even started
                     return
-                self.prozess = p = subprocess.Popen(self._befehl, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=umgebung,
-                                                    creationflags=0x08000000 if sys.platform == "win32" else 0)
-        except OSError as e:
-            self._kaputt(f"startet nicht: {e}", "zu")
+                process: Any = subprocess.Popen(
+                    self._command,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=child_environment(),
+                    creationflags=0x08000000 if sys.platform == "win32" else 0,
+                )
+                self.process = process
+        except OSError as error:
+            self._break(f"startet nicht: {error}", "zu")
             return
-        self.nummern.add(p.pid)
-        self.bei_pid(p.pid)
-        threading.Thread(target=self._schreibe, args=(p,), daemon=True).start()
-        for zeile in p.stdout:
-            try:
-                self._nimm(zeile)
-            except Exception:  # noqa: BLE001  eine kaputte Zeile hält das Lesen nicht an
-                pass
-        if self.laeuft:
-            self._kaputt(f"Prozess endete, Code {p.poll()}")
-        for leitung in (p.stdin, p.stdout):
-            try:
-                leitung.close()
-            except (OSError, ValueError):
-                pass
+        self.pids.add(process.pid)
+        self.on_pid(process.pid)
+        threading.Thread(target=self._write, args=(process,), daemon=True).start()
+        for line in process.stdout:
+            # a broken line does not stop the reading
+            with contextlib.suppress(Exception):
+                self._take(line)
+        if self.is_running:
+            self._break(f"Prozess endete, Code {process.poll()}")
+        for pipe in (process.stdin, process.stdout):
+            with contextlib.suppress(OSError, ValueError):
+                pipe.close()
 
-    def _schreibe(self, p) -> None:
-        while (n := self._post.get()) is not None:
+    def _write(self, process: Any) -> None:
+        while (message := self._post.get()) is not None:
             try:
-                p.stdin.write(json.dumps(n, ensure_ascii=False) + "\n")
-                p.stdin.flush()
+                process.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
+                process.stdin.flush()
             except (OSError, ValueError):
                 return
 
-    def sende(self, art: str, **felder) -> None:
-        n = {"art": art, **felder}
-        with self._sperre:
-            if self.bereit_um is None and art != "halt":  # sonst käme "los", bevor es zuhört
-                self._vorher = [v for v in self._vorher if v["art"] != art or art == "neu"] + [n]
+    def send(self, kind: str, **fields: Any) -> None:
+        message = {"art": kind, **fields}
+        with self._lock:
+            # otherwise "los" would come before it is listening
+            if self.ready_at is None and kind != "halt":
+                self._early = [
+                    early for early in self._early if early["art"] != kind or kind == "neu"
+                ] + [message]
                 return
-        try:
-            self._post.put_nowait(n)
-        except queue.Full:  # es liest nicht mehr: Das fällt gleich als Stille auf
-            pass
+        # if it no longer reads, that will show as silence right away
+        with contextlib.suppress(queue.Full):
+            self._post.put_nowait(message)
 
-    def _nimm(self, zeile: str) -> None:
-        """Eine Zeile des Prozesses. Mehr als diese Wörter kann ein Add-on nicht sagen, und nur "fehler" bringt einen Text mit: fürs Protokoll, gekürzt."""
+    def _take(self, line: str) -> None:
+        """A line from the process.
+
+        An add-on cannot say more than these words, and only "fehler" brings a text along: for the
+        log, shortened.
+        """
         try:
-            d = json.loads(zeile)
+            raw = json.loads(line)
         except ValueError:
             return
-        art = d.get("art") if isinstance(d, dict) else None
-        if art == "pid" and isinstance(d.get("pid"), int) and not self._da and len(self.nummern) < 2:  # unter Windows ist prozess.pid nur ein Starter (Buehne.pid). Nur als Erstes: Danach redet das Add-on
-            self.nummern.add(d["pid"])
-            self.bei_pid(d["pid"])
+        kind = raw.get("art") if isinstance(raw, dict) else None
+        # on Windows process.pid is only a launcher (Stage.pid). Only as the very first: after that
+        # the add-on is talking
+        if (
+            kind == "pid"
+            and isinstance(raw.get("pid"), int)
+            and not self._has_host
+            and len(self.pids) < 2
+        ):
+            self.pids.add(raw["pid"])
+            self.on_pid(raw["pid"])
             return
-        if art not in ("wirt", "bereit", "lebt", "fertig", "fehler"):
+        if kind not in ("wirt", "bereit", "lebt", "fertig", "fehler"):
             return
-        self._still, self._da = 0.0, True
-        if art == "bereit" and self.bereit_um is None:
-            with self._sperre:
-                self.bereit_um, vorher, self._vorher = self.uhr(), self._vorher, []
-            if self.zustand == "startet":
-                self.zustand = "laeuft"
-            for n in sorted(vorher, key=lambda n: ("lage", "regler", "los", "probe", "neu").index(n["art"]) if n["art"] in ("lage", "regler", "los", "probe", "neu") else 9):
-                self.sende(**n)
-        elif art == "fertig" and self.laeuft:
-            self.zustand = "fertig"
-        elif art == "fehler" and self.laeuft:
-            self._kaputt("Fehler, der Text könnte Dateinamen enthalten" if self.a.grund in VERSCHWIEGEN else "Fehler: " + "".join(z for z in str(d.get("text") or "") if z.isprintable())[:160])
+        self._silent, self._has_host = 0.0, True
+        if kind == "bereit" and self.ready_at is None:
+            with self._lock:
+                self.ready_at, early, self._early = self.clock(), self._early, []
+            if self.state == "startet":
+                self.state = "laeuft"
+            for message in sorted(
+                early,
+                key=lambda message: (
+                    ("lage", "regler", "los", "probe", "neu").index(message["art"])
+                    if message["art"] in ("lage", "regler", "los", "probe", "neu")
+                    else 9
+                ),
+            ):
+                self.send(message.pop("art"), **message)
+        elif kind == "fertig" and self.is_running:
+            self.state = "fertig"
+        elif kind == "fehler" and self.is_running:
+            self._break(
+                "Fehler, der Text könnte Dateinamen enthalten"
+                if self.addon.reason in CONFIDENTIAL
+                else "Fehler: "
+                + "".join(
+                    character for character in str(raw.get("text") or "") if character.isprintable()
+                )[:160]
+            )
 
-    def _kaputt(self, grund: str, zustand: str = "kaputt") -> None:
-        if self.laeuft:
-            self.zustand, self.grund = zustand, grund
+    def _break(self, reason: str, state: str = "kaputt") -> None:
+        if self.is_running:
+            self.state, self.reason = state, reason
 
-    def pruefe(self) -> None:
-        """Lebt es noch? Gezählt wird nur, was diese Schleife selbst erlebt: Schlief der PC, hat das Add-on nicht geschwiegen."""
-        jetzt = self.uhr()
-        self._still, self._blick = self._still + min(max(jetzt - self._blick, 0.0), 0.5), jetzt
-        if not self.laeuft:
+    def check(self) -> None:
+        """Is it still alive?
+
+        Only what this loop itself lives through is counted: if the PC slept, the add-on was not
+        silent.
+        """
+        now = self.clock()
+        self._silent, self._last_check = (
+            self._silent + min(max(now - self._last_check, 0.0), 0.5),
+            now,
+        )
+        if not self.is_running:
             return
-        if self.bereit_um is None and not self._da:
-            if self._still > LADEN_S:
-                self._kaputt("Der Prozess steht nicht", "zu")  # ein überlasteter PC, nicht das Add-on: Es bleibt eingeschaltet
-        elif self._still > (STILL_S if self.bereit_um is not None else BEREIT_S):
-            self._kaputt("keine Antwort")
+        if self.ready_at is None and not self._has_host:
+            if self._silent > LOADING_S:
+                # an overloaded PC, not the add-on: it stays switched on
+                self._break("Der Prozess steht nicht", "zu")
+        elif self._silent > (SILENT_S if self.ready_at is not None else READY_S):
+            self._break("keine Antwort")
 
     def halt(self) -> None:
-        """"Stopp": In 200 ms ist nichts mehr zu sehen, gleich danach ist der Prozess weg, auch wenn es nicht mehr antwortet. Wartet nie."""
-        with self._sperre:
-            if self._halt_um is not None:
+        """ "Stopp": within 200 ms nothing can be seen any more, right afterwards the process is
+        gone, even if it no longer answers. Never waits.
+        """
+        with self._lock:
+            if self._halted_at is not None:
                 return
-            self._halt_um = self.uhr()
-            if self.laeuft:
-                self.zustand = "zu"
-        self.sende("halt")
-        threading.Thread(target=self._weg, daemon=True).start()
+            self._halted_at = self.clock()
+            if self.is_running:
+                self.state = "zu"
+        self.send("halt")
+        threading.Thread(target=self._wait_gone, daemon=True).start()
 
-    def _weg(self) -> None:
-        p = self.prozess
-        if p is None:
+    def _wait_gone(self) -> None:
+        process = self.process
+        if process is None:
             return
         try:
-            p.wait(WEG_S)
+            process.wait(GONE_S)
         except subprocess.TimeoutExpired:
-            beende(p, self.nummern)
+            terminate(process, self.pids)
         finally:
             self._post.put(None)
 
 
-def beende(p, nummern=()) -> None:
-    """Hart, für einen Prozess, der nicht mehr hört. Zuerst der wirkliche, solange sein Starter noch wartet und die Nummer sicher ihm gehört (wie Buehne.neu)."""
-    for tue in (*(lambda n=n: p.poll() is None and os.kill(n, 9 if sys.platform != "win32" else 15) for n in nummern if n != p.pid), p.kill):
-        try:
-            tue()
-        except OSError:
-            pass
+def terminate(process: Any, pids: Iterable[int] = ()) -> None:
+    """Hard, for a process that no longer listens.
+
+    First the real one, as long as its launcher is still waiting and the number certainly belongs to
+    it (like Stage.renew).
+    """
+    for pid in pids:
+        if pid != process.pid and process.poll() is None:
+            with contextlib.suppress(OSError):
+                os.kill(pid, 9 if sys.platform != "win32" else 15)
+    with contextlib.suppress(OSError):
+        process.kill()
 
 
-# -- Im Hauptprogramm --------------------------------------------------------------------------------------------------------------------------------
+# -- in the main program --------------------------------------------------------------------------
 @dataclass
-class _Wartend:
-    a: Addon
-    daten: dict
-    ding: str
-    bis: float
-    neu: dict = field(default_factory=dict)
-    sonst: object = None  # () -> None: geschieht stattdessen, wenn es nicht dazu kommt
-    gemeldet: bool = False  # warum es wartet, steht schon im Protokoll
+class _Waiting:
+    addon: Addon
+    data: dict
+    thing: str
+    until: float
+    news: dict = field(default_factory=dict)
+    # happens instead if it does not come to it
+    fallback: Callable[[], object] | None = (
+        None  # () -> None: happens instead if it does not come to it
+    )
+    is_reported: bool = False  # why it is waiting is in the log already
 
     @property
-    def bleibt(self) -> bool:
-        """Dieser Augenblick gehört dem Nutzer: Er kommt, sobald es passt."""
-        return self.a.grund == "reflex" and self.daten.get("was") in ("gelernt", "repariert")
+    def stays(self) -> bool:
+        """This moment belongs to the user: it comes as soon as it fits."""
+        return self.addon.reason == "reflex" and self.data.get("was") in ("gelernt", "repariert")
 
 
 class Addons:
-    """Eine je Hauptprogramm. d: Dirigent. Gerufen wird aus mehreren Fäden, geordnet durch eine Sperre; was dauert, geschieht nie darin."""
+    """One for each main program.
 
-    def __init__(self, d, pfad: Path, wurzel: Path = WURZEL, befehl: list[str] | None = None, uhr=time.monotonic, wanduhr=time.time):
-        self.d, self.wurzel, self.uhr, self.wanduhr, self._befehl = d, wurzel, uhr, wanduhr, befehl
-        self.stand = Stand(pfad)
-        self.laeufe: dict[str, Lauf] = {}
-        self._wartet: list[_Wartend] = []
-        self._sperre = threading.RLock()
-        self._liste, self._liste_um = [], -1e9
-        self._figur: tuple[float, float, float] | None = None  # Mitte und Halbmesser in echten Pixeln, solange etwas läuft (Bühne "wo")
-        self._tasten, self._tippte, self._fenster, self._fenster_um, self._gezeigt_modus = None, -1e9, None, -1e9, False
-        self._blick = -1e9  # wann er zuletzt nachsah, ob es für einen wartenden Moment passt
-        self._still_seit: float | None = None  # seit wann er mithört, ob am PC etwas klingt
-        self.angehalten = ("", 0.0, -1e9)  # was "Stopp" zuletzt beendete, wie viele Minuten blieben, wann: damit "mach weiter" geht
-        self.versuche: list[tuple[str, bool]] = []  # die Wege dieses Auftrags (weg)
-        self.warm: Lauf | None = None  # steht bereit und zeigt noch nichts (waerme)
-        self._proben: dict[str, int] = {}  # so oft wurde es schon angesehen: Die Reflexe zeigen jedes Mal den nächsten ihrer vier Momente
-        self.blick = Blick(self)  # für dateien.py
-        for name, grund in alle(wurzel)[1].items():
-            d.protokoll.schreibe("addon_ordner", ordner=name[:40], grund=grund)
+    morph: Dirigent. It is called from several threads, kept in order by a lock; what takes long
+    never happens inside it.
+    """
 
-    # -- welche es gibt -----------------------------------------------------------------------------------------------------------------------------
-    def liste(self) -> list[Addon]:
-        """Frisch von der Platte, höchstens alle zwei Sekunden: Ein neuer Ordner ist gleich da. Nur, was zu seiner Figur passt."""
-        from .konfig import skin
-        if self.uhr() - self._liste_um > 2.0:
-            self._liste, self._liste_um = alle(self.wurzel)[0], self.uhr()
-        return passend(self._liste, skin(self.d.k)["wer"])
+    def __init__(
+        self,
+        morph: Any,
+        path: Path,
+        root: Path = ROOT,
+        command: list[str] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.morph, self.root, self.clock, self.wall_clock, self._command = (
+            morph,
+            root,
+            clock,
+            wall_clock,
+            command,
+        )
+        self.state = State(path)
+        self.runs: dict[str, Run] = {}
+        self._waiting: list[_Waiting] = []
+        self._lock = threading.RLock()
+        self._list: list[Addon] = []
+        self._listed_at = -1e9
+        # middle and radius in real pixels, as long as something is running (stage "wo")
+        self._figure: tuple[float, float, float] | None = None
+        self._keys, self._typed_at, self._window_at = None, -1e9, -1e9
+        self._window: dict | None = None
+        self._looked_at = -1e9  # when it last checked whether it fits for a waiting moment
+        # since when it has been listening whether something sounds on the PC
+        self._listening_since: float | None = None
+        # what "Stopp" ended last, how many minutes were left, when: so that "mach weiter" works
+        self.halted = ("", 0.0, -1e9)
+        self.attempts: list[tuple[str, bool]] = []  # the ways of this task (note_way)
+        self.warm: Run | None = None  # stands ready and shows nothing yet (warm_up)
+        # how often it has been previewed: the reflexes show the next of their four moments every
+        # time
+        self._demos: dict[str, int] = {}
+        self.view = FolderView(self)  # for files.py
+        for name, reason in read_all(root)[1].items():
+            morph.log.write("addon_ordner", ordner=name[:40], grund=reason)
 
-    def finde(self, name: str) -> Addon | None:
-        n = _glatt(name)
-        return next((a for a in self.liste() if n in (a.id, _glatt(a.name["de"]), _glatt(a.name["en"]))), None)
+    # -- which ones there are ---------------------------------------------------------------------
+    def available(self) -> list[Addon]:
+        """Fresh from the disk, at most every two seconds: a new folder is there right away.
 
-    def an(self, a: Addon) -> bool:
-        return bool(a.grund) and self.stand.an(a)
+        Only what fits the figure.
+        """
+        from .configuration import skin
 
-    # -- Anzeigen -----------------------------------------------------------------------------------------------------------------------------------
-    def _zeige(self, a: Addon, daten: dict, probe: bool = False, minuten: float = 0.0, auf: list | None = None) -> Lauf:
-        """auf: genau dieser Bildschirm (links, oben, Breite, Höhe), sonst der mit der Figur."""
-        with self._sperre:
-            alt = self.laeufe.get(a.id)
-            if minuten and not probe and alt is not None and alt.laeuft and not alt.probe and alt.schluss_um is None and alt.schirme == self._schirme(a, probe, daten):
-                alt.minuten, alt.ende_um = minuten, self.uhr() + minuten * 60  # "Mach noch eine halbe Stunde": dieselbe Dunkelheit, eine neue Uhr. Sonst würde es dazwischen eine Sekunde lang hell
-                alt.sende("neu", daten=daten)
-                self.d.protokoll.schreibe("addon", id=a.id, probe=False, weiter=True)
-                return alt
-            if (alt := self.laeufe.pop(a.id, None)) is not None:
-                alt.halt()
-            schirme, warm, self.warm = [list(auf)] if auf else self._schirme(a, probe, daten), self.warm, None
-            if warm is not None and not probe and warm.a == a and warm.laeuft and warm.schirme == schirme:
-                lauf, warm.warm_bis = warm, None
-                if lauf.bereit_um is not None:  # gezählt wird, seit man es sieht
-                    lauf.bereit_um = self.uhr()
+        if self.clock() - self._listed_at > 2.0:
+            self._list, self._listed_at = read_all(self.root)[0], self.clock()
+        return suitable(self._list, skin(self.morph.config)["wer"])
+
+    def find(self, name: str) -> Addon | None:
+        wanted = _normalized(name)
+        return next(
+            (
+                addon
+                for addon in self.available()
+                if wanted
+                in (addon.id, _normalized(addon.name["de"]), _normalized(addon.name["en"]))
+            ),
+            None,
+        )
+
+    def is_on(self, addon: Addon) -> bool:
+        return bool(addon.reason) and self.state.is_on(addon)
+
+    # -- showing ----------------------------------------------------------------------------------
+    def _show(
+        self,
+        addon: Addon,
+        data: dict,
+        is_demo: bool = False,
+        minutes: float = 0.0,
+        only_screen: list | None = None,
+    ) -> Run:
+        """only_screen: exactly this screen (left, top, width, height), otherwise the one with the
+        figure.
+        """
+        with self._lock:
+            old = self.runs.get(addon.id)
+            if (
+                minutes
+                and not is_demo
+                and old is not None
+                and old.is_running
+                and not old.is_demo
+                and old.gone_by is None
+                and old.screens == self._screens_for(addon, is_demo, data)
+            ):
+                # "Mach noch eine halbe Stunde": the same darkness, a new clock. Otherwise it would
+                # get bright for a second in between
+                old.minutes, old.ends_at = minutes, self.clock() + minutes * 60
+                old.send("neu", daten=data)
+                self.morph.log.write("addon", id=addon.id, probe=False, weiter=True)
+                return old
+            if (old := self.runs.pop(addon.id, None)) is not None:
+                old.halt()
+            screens, warm, self.warm = (
+                [list(only_screen)] if only_screen else self._screens_for(addon, is_demo, data),
+                self.warm,
+                None,
+            )
+            if (
+                warm is not None
+                and not is_demo
+                and warm.addon == addon
+                and warm.is_running
+                and warm.screens == screens
+            ):
+                run, warm.warm_until = warm, None
+                if run.ready_at is not None:  # it counts from when it can be seen
+                    run.ready_at = self.clock()
             else:
                 if warm is not None:
                     warm.halt()
-                lauf = self._baue(a, schirme, probe)
-            lauf.minuten = minuten
-            if minuten:
-                lauf.ende_um = self.uhr() + minuten * 60
-            self.laeufe[a.id] = lauf
-        # Ab jetzt sagt die Bühne, wo die Figur ist. Bei einem Moment rückt sein Satz etwas weg von ihm, und steht daneben eine Karte, weicht er auf die andere Seite aus. Läuft eine Uhr, macht er sich nach ein paar Sekunden klein; wer ihn ohnehin ersetzt (DECKT), braucht das nicht
-        self.d.buehne.sende({"art": "wo", "an": True, "platz": a.art == "moment", **({"neben": NEBEN[a.grund]} if a.grund in NEBEN and not a.fuer else {}), **({"klein": True} if minuten and a.id not in DECKT else {})})
-        lauf.sende("lage", **self._lage())
-        lauf.sende("regler", werte=self.stand.werte(a))
-        lauf.sende("probe") if probe else lauf.sende("los", daten=daten)
-        self.d.protokoll.schreibe("addon", id=a.id, probe=probe)
-        return lauf
+                run = self._build(addon, screens, is_demo)
+            run.minutes = minutes
+            if minutes:
+                run.ends_at = self.clock() + minutes * 60
+            self.runs[addon.id] = run
+        # From now on the stage says where the figure is. With a moment its sentence moves away from
+        # it a little, and if there is a card beside it, it goes to the other side. If a clock is
+        # running, the figure makes itself small after a few seconds; whatever takes its place
+        # anyway (COVERS) does not need that
+        self.morph.stage.send(
+            {
+                "art": "wo",
+                "an": True,
+                "platz": addon.kind == "moment",
+                **(
+                    {"neben": BESIDE[addon.reason]}
+                    if addon.reason in BESIDE and not addon.for_figure
+                    else {}
+                ),
+                **({"klein": True} if minutes and addon.id not in COVERS else {}),
+            }
+        )
+        run.send("lage", **self._situation())
+        run.send("regler", werte=self.state.values(addon))
+        run.send("probe") if is_demo else run.send("los", daten=data)
+        self.morph.log.write("addon", id=addon.id, probe=is_demo)
+        return run
 
-    def _baue(self, a: Addon, schirme: list, probe: bool = False) -> Lauf:
-        lauf = Lauf(a, [{"art": "schirme", "liste": schirme, "buehne": sorted(getattr(self.d.buehne, "pid", ()))}], self._befehl, probe, self.uhr, self._eigener)
-        lauf.schirme = schirme
-        return lauf
+    def _build(self, addon: Addon, screens: list, is_demo: bool = False) -> Run:
+        run = Run(
+            addon,
+            [
+                {
+                    "art": "schirme",
+                    "liste": screens,
+                    "buehne": sorted(getattr(self.morph.stage, "pid", ())),
+                }
+            ],
+            self._command,
+            is_demo,
+            self.clock,
+            self._own,
+        )
+        run.screens = screens
+        return run
 
-    def waerme(self, grund: str) -> None:
-        """Gleich kommt wohl ein Moment (er übt gerade): Der Prozess steht dann schon, sonst käme er ein, zwei Sekunden zu spät. Zu sehen ist nichts. Kommt keiner, geht er nach WARM_S von selbst.
-        Wartet nie und wirft nie."""
+    def warm_up(self, reason: str) -> None:
+        """A moment will probably come soon (a reflex is being practised): then the process is there
+        already, otherwise it would come a second or two late. Nothing can be seen. If none
+        comes, it goes away by itself after WARM_S. Never waits and never raises.
+        """
         try:
-            with self._sperre:
-                if (w := self.warm) is not None and w.laeuft and w.a.grund == grund:
-                    w.warm_bis = self.uhr() + WARM_S
-                elif w is None and (a := self._dafuer(grund)) is not None and a.id not in self.laeufe:
-                    self.warm = self._baue(a, self._schirme(a, False, {}))
-                    self.warm.warm_bis = self.uhr() + WARM_S
-                    if not self.laeufe:  # damit er beim ersten Bild schon weiss, wo die Figur ist
-                        self.d.buehne.sende({"art": "wo", "an": True, "platz": False})
-        except Exception as e:  # noqa: BLE001
-            self.d.protokoll.schreibe("fehler_addon", wo="waerme", grund=repr(e)[:200])
+            with self._lock:
+                if (
+                    (warm := self.warm) is not None
+                    and warm.is_running
+                    and warm.addon.reason == reason
+                ):
+                    warm.warm_until = self.clock() + WARM_S
+                elif (
+                    warm is None
+                    and (addon := self._for_occasion(reason)) is not None
+                    and addon.id not in self.runs
+                ):
+                    self.warm = self._build(addon, self._screens_for(addon, False, {}))
+                    self.warm.warm_until = self.clock() + WARM_S
+                    if not self.runs:  # so that it knows where the figure is with its first image
+                        self.morph.stage.send({"art": "wo", "an": True, "platz": False})
+        except Exception as error:  # noqa: BLE001
+            self.morph.log.write("fehler_addon", wo="waerme", grund=repr(error)[:200])
 
-    def kuehle(self) -> None:
-        """Doch nichts: weg damit."""
-        with self._sperre:
-            if (w := self.warm) is not None:
+    def cool_down(self) -> None:
+        """Nothing after all: away with it."""
+        with self._lock:
+            if (warm := self.warm) is not None:
                 self.warm = None
-                w.halt()
-                if not self.laeufe:
-                    self.d.buehne.sende({"art": "wo", "an": False, "platz": False})
+                warm.halt()
+                if not self.runs:
+                    self.morph.stage.send({"art": "wo", "an": False, "platz": False})
 
-    def _dafuer(self, grund: str) -> Addon | None:
-        """Ein eingeschaltetes für diesen Anlass."""
-        return next((a for a in self.liste() if a.grund == grund and self.an(a)), None)
+    def _for_occasion(self, reason: str) -> Addon | None:
+        """One that is switched on for this occasion."""
+        return next(
+            (addon for addon in self.available() if addon.reason == reason and self.is_on(addon)),
+            None,
+        )
 
     @staticmethod
-    def _eigener(pid: int) -> None:
-        """Sein Fenster ist keines, das Claude sieht oder ordnet."""
+    def _own(pid: int) -> None:
+        """Its window is none that Claude sees or arranges."""
         from . import uia
-        uia.EIGENE_PIDS.add(pid)
+
+        uia.OWN_PIDS.add(pid)
 
     @property
     def pids(self) -> set[int]:
-        return {n for lauf in (*self.laeufe.values(), self.warm) if lauf is not None for n in tuple(lauf.nummern)}
+        return {
+            pid
+            for run in (*self.runs.values(), self.warm)
+            if run is not None
+            for pid in tuple(run.pids)
+        }
 
-    def _schirme(self, a: Addon, probe: bool, daten: dict) -> list[list[int]]:
-        """Auf welchen Bildschirmen es liegt, in echten Pixeln (links, oben, Breite, Höhe): dort, wo die Figur ist. Mit "schirme" unter "braucht" auf allen, der mit dem Fenster zuerst."""
-        hier = getattr(self.d.buehne, "schirm", None) or {}
-        hier = [int(hier[k]) for k in ("links", "oben", "breite", "hoehe")] if all(isinstance(hier.get(k), (int, float)) for k in ("links", "oben", "breite", "hoehe")) else None
-        if "schirme" not in a.braucht or probe:
-            return [hier or self._alle_schirme()[0]]
-        schirme, f = self._alle_schirme(), daten.get("fenster")
-        mitte = (f["x"] + f["w"] / 2, f["y"] + f["h"] / 2) if f else (hier[0] + 1, hier[1] + 1) if hier else None
-        return sorted(schirme, key=lambda s: not (mitte and s[0] <= mitte[0] < s[0] + s[2] and s[1] <= mitte[1] < s[1] + s[3]))
+    def _screens_for(self, addon: Addon, is_demo: bool, data: dict) -> list[list[int]]:
+        """On which screens it lies, in real pixels (left, top, width, height): where the figure is.
 
-    def _alle_schirme(self) -> list[list[int]]:
+        With "schirme" under "braucht" on all of them, the one with the window first.
+        """
+        here = getattr(self.morph.stage, "screen", None) or {}
+        here = (
+            [int(here[key]) for key in ("links", "oben", "breite", "hoehe")]
+            if all(
+                isinstance(here.get(key), (int, float))
+                for key in ("links", "oben", "breite", "hoehe")
+            )
+            else None
+        )
+        if "schirme" not in addon.needs or is_demo:
+            return [here or self._all_screens()[0]]
+        screens, window = self._all_screens(), data.get("fenster")
+        middle = (
+            (window["x"] + window["w"] / 2, window["y"] + window["h"] / 2)
+            if window
+            else (here[0] + 1, here[1] + 1)
+            if here
+            else None
+        )
+        return sorted(
+            screens,
+            key=lambda screen: (
+                not (
+                    middle
+                    and screen[0] <= middle[0] < screen[0] + screen[2]
+                    and screen[1] <= middle[1] < screen[1] + screen[3]
+                )
+            ),
+        )
+
+    def _all_screens(self) -> list[list[int]]:
         try:
-            return [[l, o, r - l, u - o] for l, o, r, u in (m["bereich"] for m in self.d.haende.monitore())] or [[0, 0, 1920, 1080]]
+            return [
+                [left, top, right - left, bottom - top]
+                for left, top, right, bottom in (
+                    monitor["bereich"] for monitor in self.morph.hands.monitors()
+                )
+            ] or [[0, 0, 1920, 1080]]
         except Exception:  # noqa: BLE001
             return [[0, 0, 1920, 1080]]
 
-    def _lage(self) -> dict:
-        from .konfig import aussehen, skin
-        (x, y, r), s = self._figur or (0.0, 0.0, 0.0), skin(self.d.k)
-        return {"figur": {"x": x, "y": y, "r": r, **({"umriss": UMRISS_AURORA, **({"look": s["look"]} if s["look"] != "auto" else {})} if s["wer"] == "aurora" else {})}, "sprache": sprache(), "hell": aussehen(self.d.k) == "hell", "ton": self._ton()}
+    def _situation(self) -> dict:
+        from .configuration import appearance, skin
 
-    def _ton(self) -> bool:
-        """Darf es klingen? Nicht, wenn die Stimme aus ist, im Videomodus ohne Ton, und nicht, während der Nutzer redet."""
-        mund = getattr(self.d, "mund", None)
-        return bool(getattr(mund, "zeigt_mit", False)) and not self.d.redet_er()
+        (x, y, r), skin_now = self._figure or (0.0, 0.0, 0.0), skin(self.morph.config)
+        return {
+            "figur": {
+                "x": x,
+                "y": y,
+                "r": r,
+                **(
+                    {
+                        "umriss": AURORA_OUTLINE,
+                        **({"look": skin_now["look"]} if skin_now["look"] != "auto" else {}),
+                    }
+                    if skin_now["wer"] == "aurora"
+                    else {}
+                ),
+            },
+            "sprache": current_language(),
+            "hell": appearance(self.morph.config) == "hell",
+            "ton": self._may_sound(),
+        }
 
-    def wo(self, x: float, y: float, r: float) -> None:
-        """Von der Bühne, solange etwas läuft: Dort ist die Mitte der Figur, in echten Pixeln, und r ist die halbe Kante ihres Kastens (VERTRAG_Addons.md)."""
-        if self._figur != (x, y, r):
-            self._figur = (x, y, r)
-            for lauf in list(self.laeufe.values()):
-                lauf.sende("lage", **self._lage())
+    def _may_sound(self) -> bool:
+        """May it make a sound?
 
-    # -- Auf Zuruf ----------------------------------------------------------------------------------------------------------------------------------
-    def los(self, a: Addon, minuten: float | None = None, daten: dict | None = None) -> str:
-        """Ein Satz für Claude: was jetzt läuft."""
-        daten, min_ = dict(daten or {}), 0.0
-        if "fenster" in a.braucht:
-            daten["fenster"] = self._vorn()
-            self._fenster, self._fenster_um = daten["fenster"], self.uhr()
-        if "ende" in a.braucht:
-            regler = next((r for r in a.regler if r.id == "dauer"), None)
-            vorgabe = zahl_darin(regler.werte[self.stand.werte(a)["dauer"]]["de"]) if regler is not None else None
-            min_ = min(max(float(minuten if minuten else vorgabe or MINUTEN), 0.5), MINUTEN_MAX)
-            daten |= {"ende_s": round(min_ * 60), "ganz_s": round(min_ * 60)}
-        self._zeige(a, daten, minuten=min_)
-        return f"OK, {a.name['de']} läuft" + (f" {min_:g} Minuten lang; das Programm sagt selbst, wenn es um ist." if min_ else ".")
+        Not if the voice is off, not in video mode without sound, and not while the user is talking.
+        """
+        voice = getattr(self.morph, "voice", None)
+        return bool(getattr(voice, "shows_along", False)) and not self.morph.user_is_talking()
 
-    def ansehen(self, a: Addon, auf: list | None = None) -> str:
-        """"Ansehen": einmal mit seinen eigenen erfundenen Daten. "" oder warum gerade nicht."""
-        if getattr(self.d.freigabe, "offen", False):
+    def figure_at(self, x: float, y: float, r: float) -> None:
+        """From the stage, as long as something is running: this is the middle of the figure, in
+        real pixels, and r is half a side of its box (VERTRAG_Addons.md).
+        """
+        if self._figure != (x, y, r):
+            self._figure = (x, y, r)
+            for run in list(self.runs.values()):
+                run.send("lage", **self._situation())
+
+    # -- on request -------------------------------------------------------------------------------
+    def start(self, addon: Addon, minutes: float | None = None, data: dict | None = None) -> str:
+        """One sentence for Claude: what is running now."""
+        data, wanted_minutes = dict(data or {}), 0.0
+        if "fenster" in addon.needs:
+            data["fenster"] = self._front_window()
+            self._window, self._window_at = data["fenster"], self.clock()
+        if "ende" in addon.needs:
+            slider = next((one for one in addon.sliders if one.id == "dauer"), None)
+            default = (
+                number_in(slider.values[self.state.values(addon)["dauer"]]["de"])
+                if slider is not None
+                else None
+            )
+            wanted_minutes = min(
+                max(float(minutes if minutes else default or MINUTES), 0.5), MAX_MINUTES
+            )
+            data |= {"ende_s": round(wanted_minutes * 60), "ganz_s": round(wanted_minutes * 60)}
+        self._show(addon, data, minutes=wanted_minutes)
+        return f"OK, {addon.name['de']} läuft" + (
+            f" {wanted_minutes:g} Minuten lang; das Programm sagt selbst, wenn es um ist."
+            if wanted_minutes
+            else "."
+        )
+
+    def preview(self, addon: Addon, only_screen: list | None = None) -> str:
+        """ "Ansehen": once, with its own made-up data. "" or why not right now."""
+        if getattr(self.morph.approval_card, "open", False):
             return T("addon.gerade_nicht")
-        lauf, n = self._zeige(a, {}, probe=True, auf=auf), self._proben.get(a.id, 0)
-        self._proben[a.id] = n + 1
-        if a.grund == "reflex" and not a.fuer and n % 4:
-            lauf.sende("probe", mal=n % 4)
+        run, times = (
+            self._show(addon, {}, is_demo=True, only_screen=only_screen),
+            self._demos.get(addon.id, 0),
+        )
+        self._demos[addon.id] = times + 1
+        if addon.reason == "reflex" and not addon.for_figure and times % 4:
+            run.send("probe", mal=times % 4)
         return ""
 
-    def _vorn(self) -> dict | None:
-        """Der Rahmen des vordersten Fensters, nicht mehr als das. None auf dem Desktop und im Startmenü."""
+    def _front_window(self) -> dict | None:
+        """The frame of the front window, no more than that.
+
+        None on the desktop and in the start menu.
+        """
         try:
-            f = (getattr(self.d.haende, "vorderstes", None) or self.d.haende.arbeitsfenster)()
+            frame = (
+                getattr(self.morph.hands, "foremost", None) or self.morph.hands.working_window
+            )()
         except Exception:  # noqa: BLE001
             return None
-        return {"x": f[1], "y": f[2], "w": f[3] - f[1], "h": f[4] - f[2]} if f else None
+        return (
+            {"x": frame[1], "y": frame[2], "w": frame[3] - frame[1], "h": frame[4] - frame[2]}
+            if frame
+            else None
+        )
 
-    # -- Momente ------------------------------------------------------------------------------------------------------------------------------------
-    def anlass(self, grund: str, daten: dict | None = None, ding: str = "", wartet_s: float = WARTET_S, sonst=None) -> bool:
-        """Etwas ist geschehen. Gibt es ein eingeschaltetes Add-on dafür und war es noch nicht zu oft da, kommt es, sobald es passt (pruefe), sonst gar nicht. ding: worum es geht, für "einmal je ...".
-        sonst: geschieht stattdessen, wenn es bis dann nie passt oder kaputtgeht. Von überall zu rufen, wartet nie und wirft nie: Ein Anlass darf nie stören, woran er hängt."""
+    # -- moments ----------------------------------------------------------------------------------
+    def occasion(
+        self,
+        reason: str,
+        data: dict | None = None,
+        thing: str = "",
+        waits_s: float = WAITS_S,
+        fallback: Callable[[], object] | None = None,
+    ) -> bool:
+        """Something has happened.
+
+        If there is an add-on for it that is switched on and has not been there too often yet, it
+        comes as soon as it fits (check), otherwise not at all. thing: what it is about, for "einmal
+        je ...". fallback: happens instead if it never fits by then or breaks. Can be called from
+        anywhere, never waits and never raises: an occasion must never disturb what it depends on.
+        """
         try:
-            with self._sperre:
-                dafuer = [a for a in self.liste() if a.grund == grund and self.an(a) and not self.stand.schon_genug(a, ding, self.wanduhr())]
-                if not dafuer:
+            with self._lock:
+                candidates = [
+                    addon
+                    for addon in self.available()
+                    if addon.reason == reason
+                    and self.is_on(addon)
+                    and not self.state.often_enough(addon, thing, self.wall_clock())
+                ]
+                if not candidates:
                     return False
-                a = min(dafuer, key=lambda a: self.stand.eines(a.id).get("zuletzt") or 0)  # mehrere zum selben Anlass wechseln sich ab
-                if not self.laeufe and not self._wartet:  # bis eben sah niemand auf die Tasten
-                    self._stoert()
-                    self._tippte = self.uhr() - TIPPT_S + (0.0 if grund in SOFORT else SCHAUT_S)
-                warten = [w for w in self._wartet if w.a.grund != grund or grund in MITTEN and w.ding != ding]
-                self._wartet = [w for i, w in enumerate(warten) if w.bleibt or i >= len(warten) - 3] + [_Wartend(a, dict(daten or {}), ding, self.uhr() + wartet_s, sonst=sonst)]
-                if grund not in MITTEN:
-                    self._lausche()
+                # several for the same occasion take turns
+                addon = min(
+                    candidates, key=lambda addon: self.state.entry(addon.id).get("zuletzt") or 0
+                )
+                if not self.runs and not self._waiting:  # until now nobody was watching the keys
+                    self._disturbs()
+                    self._typed_at = (
+                        self.clock() - TYPING_S + (0.0 if reason in AT_ONCE else WATCHES_S)
+                    )
+                waiting = [
+                    one
+                    for one in self._waiting
+                    if one.addon.reason != reason or reason in IN_THE_MIDDLE and one.thing != thing
+                ]
+                self._waiting = [
+                    one for i, one in enumerate(waiting) if one.stays or i >= len(waiting) - 3
+                ] + [
+                    _Waiting(
+                        addon, dict(data or {}), thing, self.clock() + waits_s, fallback=fallback
+                    )
+                ]
+                if reason not in IN_THE_MIDDLE:
+                    self._listen()
             return True
-        except Exception as e:  # noqa: BLE001
-            self.d.protokoll.schreibe("fehler_addon", wo="anlass", grund=repr(e)[:200])
+        except Exception as error:  # noqa: BLE001
+            self.morph.log.write("fehler_addon", wo="anlass", grund=repr(error)[:200])
             return False
 
-    def reflex(self, daten: dict, ding: str = "", sonst=None) -> bool:
-        """Einer der Augenblicke eines Reflexes: lernt (nur bei Aurora), gelernt, angewendet, gebrochen, repariert (VERTRAG_Addons.md). True: Das Add-on zeigt ihn, und niemand sonst zeigt dasselbe.
-        Beim Anwenden ist es ein kleines Sternchen, bei Aurora ein Lichtbogen um sie, keine Sekunde lang. Bis dafür ein Prozess stünde, wäre der Reflex schon fertig: Darum zeichnet es die Bühne, genau so, wie das Add-on es täte (web/reflexe.js)."""
-        if (a := self._dafuer("reflex")) is None:
+    def reflex(
+        self, data: dict, thing: str = "", fallback: Callable[[], object] | None = None
+    ) -> bool:
+        """One of the moments of a reflex: lernt (only with Aurora), gelernt, angewendet, gebrochen,
+        repariert (VERTRAG_Addons.md). True: the add-on shows it, and nobody else shows the same.
+        When it is used it is a little star, with Aurora an arc of light around it, for less than
+        a second. By the time a process was there, the reflex would be over: that is why the
+        stage draws it, exactly as the add-on would (web/reflexe.js).
+        """
+        if (addon := self._for_occasion("reflex")) is None:
             return False
-        was, werte = daten.get("was"), self.stand.werte(a)
-        if was == "lernt":  # nur Auroras Ring wächst mit, und nur kurz
-            return bool(a.fuer) and (a.stufe("lernt", werte) == 0 or self.anlass("reflex", daten, ding, wartet_s=3.0))
-        if a.fuer and was in ("gelernt", "repariert") and not gemessen(daten):  # ein geschlossener Ring heisst: Sie kann es ganz. Ist nur ein Stück gemessen, wächst er bis dorthin
-            return geuebt(daten) and self.reflex({**daten, "was": "lernt"}, ding)
-        if was == "angewendet":
-            wie = a.stufe("angewendet", werte)
-            if wie == 0:
-                self.d.buehne.sende({"art": "sternchen"})
-            if wie in (0, 2):
+        what, values = data.get("was"), self.state.values(addon)
+        if what == "lernt":  # only Aurora's ring grows along, and only briefly
+            return bool(addon.for_figure) and (
+                addon.step_of("lernt", values) == 0
+                or self.occasion("reflex", data, thing, waits_s=3.0)
+            )
+        # a closed ring means: it can do all of it. If only a part has been measured, it grows up to
+        # there
+        if addon.for_figure and what in ("gelernt", "repariert") and not measured(data):
+            return practised(data) and self.reflex({**data, "was": "lernt"}, thing)
+        if what == "angewendet":
+            how = addon.step_of("angewendet", values)
+            if how == 0:
+                self.morph.stage.send({"art": "sternchen"})
+            if how in (0, 2):
                 return True
-            return self.anlass("reflex", daten, ding, wartet_s=3.0)
-        return self.anlass("reflex", daten, ding, sonst=sonst, **({"wartet_s": GELERNT_WARTET_S} if daten.get("was") in ("gelernt", "repariert") else {}))
+            return self.occasion("reflex", data, thing, waits_s=3.0)
+        return self.occasion(
+            "reflex",
+            data,
+            thing,
+            fallback=fallback,
+            **({"waits_s": LEARNED_WAITS_S} if data.get("was") in ("gelernt", "repariert") else {}),
+        )
 
     @staticmethod
-    def _stattdessen(sonst) -> None:
-        try:
-            if sonst is not None:
-                sonst()
-        except Exception:  # noqa: BLE001  nur ein Ersatz
-            pass
+    def _fall_back(fallback: Callable[[], object] | None) -> None:
+        with contextlib.suppress(Exception):
+            if fallback is not None:
+                fallback()
 
-    def neu(self, grund: str, **daten) -> None:
-        """Unterwegs hat sich etwas geändert (gelesene Seiten): an das laufende oder noch wartende."""
-        for lauf in list(self.laeufe.values()):
-            if lauf.a.grund == grund and not lauf.probe:
-                lauf.sende("neu", daten=daten)
-        for w in list(self._wartet):
-            if w.a.grund == grund:
-                w.neu.update(daten)
+    def update(self, reason: str, **data: Any) -> None:
+        """Something has changed on the way (pages that have been read): to the one that is running
+        or still waiting.
+        """
+        for run in list(self.runs.values()):
+            if run.addon.reason == reason and not run.is_demo:
+                run.send("neu", daten=data)
+        for waiting in list(self._waiting):
+            if waiting.addon.reason == reason:
+                waiting.news.update(data)
 
-    # -- Passt es gerade? ---------------------------------------------------------------------------------------------------------------------------
-    def _stoert(self, fragt: bool = False) -> str:
-        """Was einen Moment sofort beendet: Eine Karte wartet, er redet, er tippt. fragt: Er hat eben selbst etwas gefragt und hört auf die Antwort, das allein stört nicht."""
-        d = self.d
-        if getattr(d.freigabe, "offen", False):
+    # -- does it fit right now? -------------------------------------------------------------------
+    def _disturbs(self, has_asked: bool = False) -> str:
+        """What ends a moment at once: a card is waiting, the user is talking, the user is typing.
+
+        has_asked: they have just asked something themselves and are listening to the answer, that
+        alone does not disturb.
+        """
+        morph = self.morph
+        if getattr(morph.approval_card, "open", False):
             return "karte"
-        if d.figur.zuletzt == "listening" and not fragt or d.redet_er():
+        if morph.figure.last == "listening" and not has_asked or morph.user_is_talking():
             return "redet"
         try:
-            n = d.haende.welt.eingaben().tasten
+            keys = morph.hands.world.inputs().keys
         except Exception:  # noqa: BLE001
-            n = None
-        if n is not None and self._tasten is not None and n != self._tasten:
-            self._tippte = self.uhr()
-        self._tasten = n
-        return "tippt" if self.uhr() - self._tippte < TIPPT_S else ""
+            keys = None
+        if keys is not None and self._keys is not None and keys != self._keys:
+            self._typed_at = self.clock()
+        self._keys = keys
+        return "tippt" if self.clock() - self._typed_at < TYPING_S else ""
 
-    def _lausche(self) -> None:
-        """Klingt am PC gerade ein Video oder ein Anruf? Hört er nicht ohnehin dauernd mit (ton.Horcher), jetzt kurz: Bis es passt, vergeht ohnehin ein Moment."""
-        if self._hoert_mit() is not None or self._still_seit is not None and self.uhr() - self._still_seit < WARTET_S:
+    def _listen(self) -> None:
+        """Is a video or a call sounding on the PC right now?
+
+        If nothing is listening all the time anyway (other_sounds.SoundWatch), listen briefly now:
+        until it fits, a moment passes anyway.
+        """
+        if (
+            self._permanent_listener() is not None
+            or self._listening_since is not None
+            and self.clock() - self._listening_since < WAITS_S
+        ):
             return
-        self._still_seit = self.uhr()
+        self._listening_since = self.clock()
 
-        def hoere() -> None:
+        def listen() -> None:
             try:
-                if (kurz := self.d.horcher_bauen()) is None:
+                if (listener := self.morph.build_listener()) is None:
                     return
-                self._ohr = kurz
-                with kurz.waehrend():
-                    while self._wartet:
+                self._ear = listener
+                with listener.meanwhile():
+                    while self._waiting:
                         time.sleep(0.3)
-            except Exception as e:  # noqa: BLE001
-                self.d.protokoll.schreibe("fehler_addon", wo="ton", grund=repr(e)[:200])
+            except Exception as error:  # noqa: BLE001
+                self.morph.log.write("fehler_addon", wo="ton", grund=repr(error)[:200])
             finally:
-                self._ohr = self._still_seit = None
-        threading.Thread(target=hoere, daemon=True, name="addon-ton").start()
-    _ohr = None
-    _ruhe_bis = 0.0  # eben hiess es "Stopp": So lange kommt auch kein "gelernt"
+                self._ear = self._listening_since = None
 
-    def _hoert_mit(self):
-        """Der Horcher, der die ganze Zeit läuft. None: Es gibt keinen, oder das Mikrofon ist aus, dann hört auch er nicht hin."""
-        h, ohr = getattr(self.d.freigabe, "horcher", None), getattr(self.d, "ohr", None)
-        return h if h is not None and getattr(h, "_dauernd", None) is not None and ohr is not None and ohr.zuhoeren.is_set() else None
+        threading.Thread(target=listen, daemon=True, name="addon-ton").start()
 
-    def _video(self, auch_ton: bool = True) -> str:
-        """Schaut er ein Video, spielt er oder ist er in einem Anruf? Lässt es sich nicht feststellen, heisst es ja: Ein ausgefallener Moment schadet nicht, einer im Film schon."""
-        d = self.d
-        if getattr(d, "_spiel", False):
+    _ear = None
+    _quiet_until = 0.0  # there has just been a "Stopp": for this long there is no "gelernt" either
+
+    def _permanent_listener(self) -> Any:
+        """The listener that runs all the time.
+
+        None: there is none, or the microphone is off, then it does not listen either.
+        """
+        listener, ear = (
+            getattr(self.morph.approval_card, "listener", None),
+            getattr(self.morph, "ear", None),
+        )
+        return (
+            listener
+            if listener is not None
+            and getattr(listener, "_stop_always", None) is not None
+            and ear is not None
+            and ear.listening.is_set()
+            else None
+        )
+
+    def _is_watching(self, with_sound: bool = True) -> str:
+        """Is the user watching a video, playing or in a call?
+
+        If it cannot be told, the answer is yes: a dropped moment does no harm, one in the middle of
+        a film does.
+        """
+        morph = self.morph
+        if getattr(morph, "_in_a_game", False):
             return "spiel"
-        f = self._vorn()
-        if f and any(f["x"] <= l + 1 and f["y"] <= o + 1 and f["x"] + f["w"] >= l + b - 1 and f["y"] + f["h"] >= o + h - 1 for l, o, b, h in self._alle_schirme()):
+        front = self._front_window()
+        if front and any(
+            front["x"] <= left + 1
+            and front["y"] <= top + 1
+            and front["x"] + front["w"] >= left + width - 1
+            and front["y"] + front["h"] >= top + height - 1
+            for left, top, width, height in self._all_screens()
+        ):
             return "vollbild"
-        if not auch_ton:
+        if not with_sound:
             return ""
-        h = self._hoert_mit() or self._ohr
-        art = h.seit(h.uhr() - TON_S)[0] if h is not None else "unbekannt"
-        return "" if art in ("still", "musik", "titel") else art
+        height = self._permanent_listener() or self._ear
+        heard = height.since(height.clock() - SOUND_S)[0] if height is not None else "unbekannt"
+        return "" if heard in ("still", "musik", "titel") else heard
 
-    def _passt(self, w: _Wartend) -> str:
-        """Leer heisst: jetzt."""
-        if w.bleibt and self.uhr() < self._ruhe_bis:
+    def _why_not_now(self, waiting: _Waiting) -> str:
+        """Empty means: now."""
+        if waiting.stays and self.clock() < self._quiet_until:
             return "gestoppt"
-        if self.laeufe and not (w.a.grund in MITTEN and set(self.laeufe) == {w.a.id} and w.daten.get("was") == "gebrochen"):
+        if self.runs and not (
+            waiting.addon.reason in IN_THE_MIDDLE
+            and set(self.runs) == {waiting.addon.id}
+            and waiting.data.get("was") == "gebrochen"
+        ):
             return "anderes"
-        if (stoert := self._stoert(w.a.grund in MITTEN)):
-            return stoert
-        d = self.d
-        if w.a.grund == "ordner" and (self._ordner.gefunden if self._ordner is not None else w.neu.get("dateien", 0)) < ORDNER_AB:
+        if disturbs := self._disturbs(waiting.addon.reason in IN_THE_MIDDLE):
+            return disturbs
+        morph = self.morph
+        if (
+            waiting.addon.reason == "ordner"
+            and (self._folder.found if self._folder is not None else waiting.news.get("dateien", 0))
+            < FOLDER_FROM
+        ):
             return "klein"
-        if w.a.grund not in SOFORT and (d.beschaeftigt() or d.figur.zustand() != "idle"):
+        if waiting.addon.reason not in AT_ONCE and (
+            morph.is_busy() or morph.figure.state() != "idle"
+        ):
             return "arbeitet"
-        return self._video(w.a.grund not in MITTEN)
+        return self._is_watching(waiting.addon.reason not in IN_THE_MIDDLE)
 
-    # -- Die Schleife -------------------------------------------------------------------------------------------------------------------------------
-    def pruefe(self) -> None:
-        """Aus der Tastenschleife, fünfzigmal je Sekunde. Läuft nichts und wartet nichts, sind das zwei Blicke in den Speicher."""
-        if not self.laeufe and not self._wartet and self.warm is None:
+    # -- the loop ---------------------------------------------------------------------------------
+    def check(self) -> None:
+        """From the key loop, fifty times a second.
+
+        If nothing is running and nothing is waiting, these are two looks into memory.
+        """
+        if not self.runs and not self._waiting and self.warm is None:
             return
         try:
-            self._pruefe()
-        except Exception as e:  # noqa: BLE001  an derselben Schleife hängt der Notstopp
-            self._wartet = []
-            self.d.protokoll.schreibe("fehler_addon", wo="pruefe", grund=repr(e)[:200])
+            self._check()
+        except Exception as error:  # noqa: BLE001  the emergency stop depends on the same loop
+            self._waiting = []
+            self.morph.log.write("fehler_addon", wo="pruefe", grund=repr(error)[:200])
 
-    def _pruefe(self) -> None:
-        jetzt = self.uhr()
-        if (w := self.warm) is not None:
-            w.pruefe()
-            if not w.laeuft or w.warm_bis is not None and jetzt > w.warm_bis:
-                self.kuehle()
-        self.blick.pruefe()
-        if self._ordner is not None and jetzt - self._ordner_um > 0.2:
-            self._ordner_um = jetzt
-            self.neu("ordner", **self._gelesen(self._ordner))
-        for id_, lauf in list(self.laeufe.items()):
-            lauf.pruefe()
-            if not lauf.deckt and lauf.laeuft and lauf.bereit_um is not None and lauf.a.id in DECKT:
-                lauf.deckt = True
-                self._decke(DECKT[lauf.a.id])
-            if lauf.a.art == "moment" and not lauf.unten and lauf.laeuft and getattr(self.d.buehne, "karte_offen", False):
-                lauf.unten = True
-                lauf.sende("unter")
-            if lauf.zustand == "kaputt":
-                self._raus(id_)
-                self._ist_kaputt(lauf)
-            elif not lauf.laeuft:
-                if lauf.grund:
-                    self.d.protokoll.schreibe("addon_aus", id=id_, grund=lauf.grund)
-                self._raus(id_)
-            elif lauf.ende_um is not None and jetzt >= lauf.ende_um:
-                lauf.ende_um, lauf.schluss_um = None, jetzt + AUSKLANG_S
-                lauf.sende("neu", daten={"ende_s": 0})  # das Licht geht in Ruhe wieder auf, dann meldet es "fertig"
-                if lauf.deckt:  # und die Figur kommt darin wieder hervor
-                    self._decke("", 0.4, 0.2)
-                self._zeit_um(lauf)
-            elif lauf.schluss_um is not None and jetzt >= lauf.schluss_um:
-                self._raus(id_)
-            elif lauf.bereit_um is not None and (hart := self._laenger_nie(lauf)) and jetzt - lauf.bereit_um > hart:
-                self._raus(id_)
-            elif lauf.a.grund == "ordner" and not lauf.probe and not lauf.ausklang and lauf.bereit_um is not None and jetzt - lauf.bereit_um > MOMENT_MAX_S - 4:
-                lauf.ausklang, self._ordner = True, None  # ein grosser Ordner: Es kommt in Ruhe zu Ende und sagt, wie weit er schon ist, statt mitten darin zu verschwinden
-                lauf.sende("neu", daten={"fertig": True})
-            elif lauf.probe and not lauf.gemeldet and lauf.bereit_um is not None:
-                lauf.gemeldet = True
-                self._melde_app()
-            elif lauf.a.art == "moment" and not lauf.probe and (grund := self._stoert(lauf.a.grund in MITTEN)):
-                self.d.protokoll.schreibe("addon_aus", id=id_, grund=grund)
-                self._raus(id_)
-                if (w := lauf.war) is not None and w.bleibt and (lauf.bereit_um is None or jetzt - lauf.bereit_um < 1.5):  # kaum war es da: Das hat niemand gesehen
-                    lauf.war = None
-                    self._wartet.insert(0, w)
-            elif lauf.probe and getattr(self.d.freigabe, "offen", False):
-                self._raus(id_)
-            elif "fenster" in lauf.a.braucht and lauf.a.art == "funktion" and not lauf.probe and jetzt - self._fenster_um > (FENSTER_ZIEHT_S if jetzt - self._bewegt_um < 0.6 else FENSTER_S):
-                self._fenster_um = jetzt
-                if (f := self._vorn()) is not None and f != self._fenster:  # ein Klick auf den Desktop oder das Startmenü macht nichts dunkel
-                    self._fenster, self._bewegt_um = f, jetzt
-                    lauf.sende("neu", daten={"fenster": f})
-        if self._wartet and jetzt - self._blick < 0.1:
+    def _check(self) -> None:
+        now = self.clock()
+        if (warm := self.warm) is not None:
+            warm.check()
+            if not warm.is_running or warm.warm_until is not None and now > warm.warm_until:
+                self.cool_down()
+        self.view.check()
+        if self._folder is not None and now - self._folder_at > 0.2:
+            self._folder_at = now
+            self.update("ordner", **self._counts(self._folder))
+        for identifier, run in list(self.runs.items()):
+            run.check()
+            if (
+                not run.covers
+                and run.is_running
+                and run.ready_at is not None
+                and run.addon.id in COVERS
+            ):
+                run.covers = True
+                self._cover(COVERS[run.addon.id])
+            if (
+                run.addon.kind == "moment"
+                and not run.underneath
+                and run.is_running
+                and getattr(self.morph.stage, "card_is_open", False)
+            ):
+                run.underneath = True
+                run.send("unter")
+            if run.state == "kaputt":
+                self._remove(identifier)
+                self._has_broken(run)
+            elif not run.is_running:
+                if run.reason:
+                    self.morph.log.write("addon_aus", id=identifier, grund=run.reason)
+                self._remove(identifier)
+            elif run.ends_at is not None and now >= run.ends_at:
+                run.ends_at, run.gone_by = None, now + FADE_OUT_S
+                # the light comes back calmly, then it reports "fertig"
+                run.send("neu", daten={"ende_s": 0})
+                if run.covers:  # and the figure comes out in it again
+                    self._cover("", 0.4, 0.2)
+                self._time_is_up(run)
+            elif (run.gone_by is not None and now >= run.gone_by) or (
+                run.ready_at is not None
+                and (limit := self._hard_limit(run))
+                and now - run.ready_at > limit
+            ):
+                self._remove(identifier)
+            elif (
+                run.addon.reason == "ordner"
+                and not run.is_demo
+                and not run.is_fading
+                and run.ready_at is not None
+                and now - run.ready_at > MAX_MOMENT_S - 4
+            ):
+                # a large folder: it comes to its end calmly and says how far it has got, instead of
+                # vanishing in the middle
+                run.is_fading, self._folder = True, None
+                run.send("neu", daten={"fertig": True})
+            elif run.is_demo and not run.is_reported and run.ready_at is not None:
+                run.is_reported = True
+                self._tell_app()
+            elif (
+                run.addon.kind == "moment"
+                and not run.is_demo
+                and (reason := self._disturbs(run.addon.reason in IN_THE_MIDDLE))
+            ):
+                self.morph.log.write("addon_aus", id=identifier, grund=reason)
+                self._remove(identifier)
+                # it had only just appeared: nobody has seen that
+                if (
+                    (waiting := run.came_from) is not None
+                    and waiting.stays
+                    and (run.ready_at is None or now - run.ready_at < 1.5)
+                ):
+                    run.came_from = None
+                    self._waiting.insert(0, waiting)
+            elif run.is_demo and getattr(self.morph.approval_card, "open", False):
+                self._remove(identifier)
+            elif (
+                "fenster" in run.addon.needs
+                and run.addon.kind == "funktion"
+                and not run.is_demo
+                and now - self._window_at
+                > (WINDOW_DRAGGED_S if now - self._moved_at < 0.6 else WINDOW_S)
+            ):
+                self._window_at = now
+                # a click on the desktop or the start menu makes nothing dark
+                if (front := self._front_window()) is not None and front != self._window:
+                    self._window, self._moved_at = front, now
+                    run.send("neu", daten={"fenster": front})
+        if self._waiting and now - self._looked_at < 0.1:
             return
-        self._blick = jetzt
-        for w in list(self._wartet):  # das erste, das jetzt passt: Was noch wartet, hält die anderen nicht auf
-            if not (warum := self._passt(w)):
-                self._wartet.remove(w)
-                self.stand.gezeigt(w.a, w.ding, self.wanduhr())
-                lauf = self._zeige(w.a, w.daten)
-                lauf.sonst, lauf.war = w.sonst, w
-                if w.neu:
-                    lauf.sende("neu", daten=w.neu)
+        self._looked_at = now
+        # the first one that fits now: what is still waiting does not hold up the others
+        for waiting in list(self._waiting):
+            if not (why := self._why_not_now(waiting)):
+                self._waiting.remove(waiting)
+                self.state.shown(waiting.addon, waiting.thing, self.wall_clock())
+                run = self._show(waiting.addon, waiting.data)
+                run.fallback, run.came_from = waiting.fallback, waiting
+                if waiting.news:
+                    run.send("neu", daten=waiting.news)
                 break
-            if jetzt > w.bis:
-                self._wartet.remove(w)
-                self.d.protokoll.schreibe("addon_ausgefallen", id=w.a.id, grund=warum)
-                self._stattdessen(w.sonst)
+            if now > waiting.until:
+                self._waiting.remove(waiting)
+                self.morph.log.write("addon_ausgefallen", id=waiting.addon.id, grund=why)
+                self._fall_back(waiting.fallback)
                 break
-            if w.bleibt and not w.gemeldet:
-                w.gemeldet = True
-                self.d.protokoll.schreibe("reflex_zeichen", was=w.daten["was"], fehlt=["gelernt"], grund=f"kommt später: {warum}")
+            if waiting.stays and not waiting.is_reported:
+                waiting.is_reported = True
+                self.morph.log.write(
+                    "reflex_zeichen",
+                    was=waiting.data["was"],
+                    fehlt=["gelernt"],
+                    grund=f"kommt später: {why}",
+                )
 
-    def _laenger_nie(self, lauf: Lauf) -> float:
-        """Nach so vielen Sekunden ist auf jeden Fall Schluss; 0: Es bleibt, bis jemand es beendet."""
-        if lauf.probe:
+    def _hard_limit(self, run: Run) -> float:
+        """After this many seconds it is over in any case; 0: it stays until someone ends it."""
+        if run.is_demo:
             return 30.0
-        if lauf.a.art == "moment":  # dauer_s ist nur ein Richtwert, es sagt selbst, wann es fertig ist
-            return MOMENT_MAX_S
-        return BLICK_MAX_S if lauf.a.grund == "dateien" else lauf.a.dauer_s and lauf.a.dauer_s + 5.0
+        if run.addon.kind == "moment":  # dauer_s is only a guide, it says itself when it is done
+            return MAX_MOMENT_S
+        return (
+            MAX_VIEW_S
+            if run.addon.reason == "dateien"
+            else run.addon.duration_s and run.addon.duration_s + 5.0
+        )
 
-    def _decke(self, wie: str, s: float = 0.3, ab: float = 0.0) -> None:
-        self.d.buehne.sende({"art": "deckt", "wie": wie, "s": s, "ab": ab})
+    def _cover(self, how: str, seconds: float = 0.3, delay: float = 0.0) -> None:
+        self.morph.stage.send({"art": "deckt", "wie": how, "s": seconds, "ab": delay})
 
-    def _raus(self, id_: str) -> None:
-        with self._sperre:
-            if (lauf := self.laeufe.pop(id_, None)) is not None:
-                lauf.halt()
-                if lauf.deckt and not any(x.deckt for x in self.laeufe.values()):
-                    self._decke("", 0.15)
-            if not self.laeufe:
-                self.d.buehne.sende({"art": "wo", "an": False, "platz": False})
-        if lauf is not None and lauf.probe:
-            self._melde_app()
+    def _remove(self, identifier: str) -> None:
+        with self._lock:
+            if (run := self.runs.pop(identifier, None)) is not None:
+                run.halt()
+                if run.covers and not any(other.covers for other in self.runs.values()):
+                    self._cover("", 0.15)
+            if not self.runs:
+                self.morph.stage.send({"art": "wo", "an": False, "platz": False})
+        if run is not None and run.is_demo:
+            self._tell_app()
 
-    def _ist_kaputt(self, lauf: Lauf) -> None:
-        """Es wird ausgeschaltet, und die App sagt es. Laut sagt er es nur, wenn der Nutzer es eben wollte: Ein Moment, der ausfällt, ist keinen Satz wert."""
-        self.stand.aendere(lauf.a.id, an=False, kaputt=lauf.grund[:200] or "Fehler")
-        self.d.protokoll.schreibe("addon_kaputt", id=lauf.a.id, grund=lauf.grund)
-        self._melde_app()
-        self._stattdessen(lauf.sonst)
-        if lauf.a.art == "funktion" or lauf.probe:
-            self.d.blase(T("addon.kaputt", name=lauf.a.heisst()))
+    def _has_broken(self, run: Run) -> None:
+        """It is switched off, and the app says so.
 
-    def _zeit_um(self, lauf: Lauf) -> None:
-        n = max(1, round(lauf.minuten))
-        self.d.protokoll.schreibe("addon_um", id=lauf.a.id, minuten=n)
-        satz = T("addon.zeit_um_eine") if n == 1 else T("addon.zeit_um", n=n)
-        self.d.blase(satz)
-        if not self.d.beschaeftigt() and not getattr(self.d.freigabe, "offen", False):
-            self.d.mund.sage(satz)
+        It is only said aloud if the user has just asked for it: a moment that is dropped is not
+        worth a sentence.
+        """
+        self.state.change(run.addon.id, an=False, kaputt=run.reason[:200] or "Fehler")
+        self.morph.log.write("addon_kaputt", id=run.addon.id, grund=run.reason)
+        self._tell_app()
+        self._fall_back(run.fallback)
+        if run.addon.kind == "funktion" or run.is_demo:
+            self.morph.bubble(T("addon.kaputt", name=run.addon.title()))
 
-    def halt(self, grund: str = "stopp") -> bool:
-        """"Stopp", Escape, die Stopp-Taste, oder er will es nicht mehr: alles sofort weg, auch was erst wartete. True: Es lief etwas. Nur dass ein Reflex jetzt sitzt, sagt er ihm nach einem "Stopp" noch,
-        einen Moment später."""
-        noch = [w for w in [*(l.war for l in self.laeufe.values() if l.war is not None and (l.bereit_um is None or self.uhr() - l.bereit_um < 1.5)), *self._wartet] if w.bleibt] if grund == "stopp" else []
-        if grund == "stopp":
-            self._ruhe_bis = self.uhr() + NACH_STOPP_S
-        self._wartet, self._ordner = noch, None
-        self.kuehle()
-        with self._sperre:
-            laeufe = list(self.laeufe.values())
-            for lauf in laeufe:
-                if lauf.ende_um is not None:
-                    self.angehalten = (lauf.a.id, max(0.0, (lauf.ende_um - self.uhr()) / 60), self.uhr())
-                self._raus(lauf.a.id)
-        if laeufe:
-            self.d.protokoll.schreibe("addon_halt", grund=grund, ids=[lauf.a.id for lauf in laeufe])
-        return bool(laeufe)
+    def _time_is_up(self, run: Run) -> None:
+        count = max(1, round(run.minutes))
+        self.morph.log.write("addon_um", id=run.addon.id, minuten=count)
+        sentence = T("addon.zeit_um_eine") if count == 1 else T("addon.zeit_um", n=count)
+        self.morph.bubble(sentence)
+        if not self.morph.is_busy() and not getattr(self.morph.approval_card, "open", False):
+            self.morph.voice.say(sentence)
+
+    def halt(self, reason: str = "stopp") -> bool:
+        """ "Stopp", Escape, the stop key, or the user does not want it any more: everything gone at
+        once, also what was still waiting. True: something was running. Only that a reflex has
+        been learned is still told after a "Stopp", a moment later.
+        """
+        still_waiting = (
+            [
+                waiting
+                for waiting in [
+                    *(
+                        run.came_from
+                        for run in self.runs.values()
+                        if run.came_from is not None
+                        and (run.ready_at is None or self.clock() - run.ready_at < 1.5)
+                    ),
+                    *self._waiting,
+                ]
+                if waiting.stays
+            ]
+            if reason == "stopp"
+            else []
+        )
+        if reason == "stopp":
+            self._quiet_until = self.clock() + AFTER_STOP_S
+        self._waiting, self._folder = still_waiting, None
+        self.cool_down()
+        with self._lock:
+            runs = list(self.runs.values())
+            for run in runs:
+                if run.ends_at is not None:
+                    self.halted = (
+                        run.addon.id,
+                        max(0.0, (run.ends_at - self.clock()) / 60),
+                        self.clock(),
+                    )
+                self._remove(run.addon.id)
+        if runs:
+            self.morph.log.write("addon_halt", grund=reason, ids=[run.addon.id for run in runs])
+        return bool(runs)
 
     @property
-    def zu_sehen(self) -> bool:
-        """Läuft etwas, das man anhalten kann? Dann genügt zweimal Escape."""
-        return any(lauf.laeuft for lauf in list(self.laeufe.values()))
+    def is_visible(self) -> bool:
+        """Is something running that can be stopped? Then pressing Escape twice is enough."""
+        return any(run.is_running for run in list(self.runs.values()))
 
-    def ende(self) -> None:
+    def close(self) -> None:
         self.halt("ende")
 
-    # -- Einschalten, einstellen --------------------------------------------------------------------------------------------------------------------
-    def _melde_app(self) -> None:
-        if (app := getattr(self.d, "_fuer_app", None)) is not None:
-            app.sende("addons", self.fuer_app())  # die Seite liest den Rest von der Platte
+    # -- switching on, setting --------------------------------------------------------------------
+    def _tell_app(self) -> None:
+        if (app := getattr(self.morph, "_for_app", None)) is not None:
+            app.send("addons", self.for_app())  # the page reads the rest from the disk
 
-    def fuer_app(self) -> dict:
-        """Welches gerade vorgeführt wird und auf welchem Bildschirm: Dort macht das Fenster der App solange Platz."""
-        lauf = next((x for x in list(self.laeufe.values()) if x.probe and x.gemeldet), None)
-        return {"laeuft": lauf.a.id, "schirm": lauf.schirme[0][:2]} if lauf is not None else {"laeuft": ""}
+    def for_app(self) -> dict:
+        """Which one is being previewed right now and on which screen: there the app window makes
+        room meanwhile.
+        """
+        run = next(
+            (one for one in list(self.runs.values()) if one.is_demo and one.is_reported), None
+        )
+        return (
+            {"laeuft": run.addon.id, "schirm": run.screens[0][:2]}
+            if run is not None
+            else {"laeuft": ""}
+        )
 
-    def schalte(self, a: Addon, an: bool) -> None:
-        self.stand.schalte(a, an)
-        if not an and a.id in self.laeufe:
-            self._raus(a.id)
-        self.d.protokoll.schreibe("addon_schalter", id=a.id, an=an)
-        self._melde_app()
-        schalte_werkzeug(self)
+    def switch(self, addon: Addon, is_on: bool) -> None:
+        self.state.switch(addon, is_on)
+        if not is_on and addon.id in self.runs:
+            self._remove(addon.id)
+        self.morph.log.write("addon_schalter", id=addon.id, an=is_on)
+        self._tell_app()
+        switch_tool(self)
 
-    def stelle(self, a: Addon, regler: str, wert: int) -> None:
-        self.stand.stelle(a, regler, wert)
-        self.d.protokoll.schreibe("addon_regler", id=a.id, regler=regler, wert=wert)
-        if (lauf := self.laeufe.get(a.id)) is not None:
-            lauf.sende("regler", werte=self.stand.werte(a))
-        self._melde_app()
+    def set_step(self, addon: Addon, slider: str, value: int) -> None:
+        self.state.set_step(addon, slider, value)
+        self.morph.log.write("addon_regler", id=addon.id, regler=slider, wert=value)
+        if (run := self.runs.get(addon.id)) is not None:
+            run.send("regler", werte=self.state.values(addon))
+        self._tell_app()
 
-    def aus_app(self, n: dict) -> None:
-        """Ein Klick in den Einstellungen (appfenster.TU "addon")."""
-        a, tat = self.finde(str(n.get("id"))), n.get("tat")
-        if a is None:
+    def from_app(self, message: dict) -> None:
+        """A click in the settings (app_window.ACTIONS "addon")."""
+        addon, action = self.find(str(message.get("id"))), message.get("tat")
+        if addon is None:
             return
-        if tat in ("an", "aus"):
-            self.schalte(a, tat == "an")
-        elif tat == "stopp":
-            self._raus(a.id)
-        elif tat == "ansehen":
-            if grund := self.ansehen(a):
-                self.d.fuer_app.sende("meldung", {"text": grund, "rot": True})
-        elif tat == "regler" and (r := next((r for r in a.regler if r.id == n.get("regler")), None)) is not None and 0 <= int(n.get("wert") or 0) < len(r.werte):
-            self.stelle(a, r.id, int(n.get("wert") or 0))
+        if action in ("an", "aus"):
+            self.switch(addon, action == "an")
+        elif action == "stopp":
+            self._remove(addon.id)
+        elif action == "ansehen":
+            if reason := self.preview(addon):
+                self.morph.for_app.send("meldung", {"text": reason, "rot": True})
+        elif (
+            action == "regler"
+            and (
+                one := next((one for one in addon.sliders if one.id == message.get("regler")), None)
+            )
+            is not None
+            and 0 <= int(message.get("wert") or 0) < len(one.values)
+        ):
+            self.set_step(addon, one.id, int(message.get("wert") or 0))
 
-    # -- Für Claude ---------------------------------------------------------------------------------------------------------------------------------
-    def tu(self, tu: str, id: str = "", minuten: float | None = None, was: str = "", name: str = "", regler: str = "", wert: str = "") -> str:  # noqa: A002  so heisst es im Werkzeug
-        """Das Werkzeug `addon`. ValueError mit einem Satz für Claude, wenn etwas nicht stimmt."""
+    # -- for Claude -------------------------------------------------------------------------------
+    def do(
+        self,
+        tu: str,
+        id: str = "",
+        minuten: float | None = None,
+        was: str = "",
+        name: str = "",
+        regler: str = "",
+        wert: str = "",
+    ) -> str:
+        """The tool `addon`. ValueError with a sentence for Claude if something is wrong."""
         if tu == "liste":
-            return self._uebersicht()
-        a = self.finde(id)
-        if tu == "halt" and (a is None or a.id not in self.laeufe):
+            return self._overview()
+        addon = self.find(id)
+        if tu == "halt" and (addon is None or addon.id not in self.runs):
             return "OK, es ist aus." if self.halt("nutzer") else "Es lief gerade keines."
-        if a is None:
-            raise ValueError(f"So eines gibt es nicht: '{id[:40]}'. Es gibt: " + ", ".join(x.id for x in self.liste()))
+        if addon is None:
+            raise ValueError(
+                f"So eines gibt es nicht: '{id[:40]}'. Es gibt: "
+                + ", ".join(other.id for other in self.available())
+            )
         if tu == "halt":
-            self._raus(a.id)
-            return f"OK, {a.name['de']} ist aus."
+            self._remove(addon.id)
+            return f"OK, {addon.name['de']} ist aus."
         if tu in ("an", "aus"):
-            self.schalte(a, tu == "an")
-            return f"OK, {a.name['de']} ist {'eingeschaltet' if tu == 'an' else 'ausgeschaltet, auch für später'}."
+            self.switch(addon, tu == "an")
+            now = "eingeschaltet" if tu == "an" else "ausgeschaltet, auch für später"
+            return f"OK, {addon.name['de']} ist {now}."
         if tu == "stellen":
-            return self._stelle_fuer_claude(a, regler, wert)
+            return self._set_for_claude(addon, regler, wert)
         if tu == "ansehen":
-            return self.ansehen(a) or f"OK, {a.name['de']} ist jetzt zu sehen, mit erfundenen Daten."
-        if not a.grund:
-            raise ValueError(f"{a.name['de']} hat hier noch keinen Anlass. Vorführen geht mit ansehen.")
-        if a.grund != "zuruf":
-            raise ValueError(f"{a.name['de']} kommt von selbst: {next(t[0] for k, t in ANLAESSE.values() if k == a.grund)}. Zum Vorführen ansehen.")
-        if not self.an(a):  # er will es jetzt: Dann ist es auch wieder an
-            self.schalte(a, True)
-        if "arbeitsplatz" in a.braucht:
-            return self.platz.tu(a, was, name)
-        return self.los(a, minuten)
+            return (
+                self.preview(addon)
+                or f"OK, {addon.name['de']} ist jetzt zu sehen, mit erfundenen Daten."
+            )
+        if not addon.reason:
+            raise ValueError(
+                f"{addon.name['de']} hat hier noch keinen Anlass. Vorführen geht mit ansehen."
+            )
+        if addon.reason != "zuruf":
+            when = next(text[0] for key, text in OCCASIONS.values() if key == addon.reason)
+            raise ValueError(f"{addon.name['de']} kommt von selbst: {when}. Zum Vorführen ansehen.")
+        if not self.is_on(addon):  # the user wants it now: then it is on again as well
+            self.switch(addon, True)
+        if "arbeitsplatz" in addon.needs:
+            return self.workspace.do(addon, was, name)
+        return self.start(addon, minuten)
 
     @property
-    def platz(self):
-        if (p := getattr(self, "_platz", None)) is None:
-            from .arbeitsplatz import Arbeitsplatz
-            p = self._platz = Arbeitsplatz(self, self.stand.pfad.with_name("arbeitsplatz.json"))
-        return p
+    def workspace(self) -> Workspace:
+        if (workspace := getattr(self, "_workspace", None)) is None:
+            from .workspace import Workspace
 
-    def _stelle_fuer_claude(self, a: Addon, regler: str, wert: str) -> str:
-        n = _glatt(regler)
-        r = next((r for r in a.regler if n in (r.id, _glatt(r.name["de"]), _glatt(r.name["en"]))), a.regler[0] if len(a.regler) == 1 and not n else None)
-        alle_ = "; ".join(f"{r.id} ({r.name['de']}): {', '.join(w['de'] for w in r.werte)}" for r in a.regler) or "keine"
-        if r is None:
-            raise ValueError(f"So einen Regler hat {a.name['de']} nicht. Es gibt: {alle_}")
-        jetzt, w = self.stand.werte(a)[r.id], _glatt(wert)
-        nr = {"mehr": min(jetzt + 1, len(r.werte) - 1), "weniger": max(jetzt - 1, 0)}.get(w, next((i for i, x in enumerate(r.werte) if w in (_glatt(x["de"]), _glatt(x["en"]))), None))
-        if nr is None and (z := zahl_darin(wert)) is not None:  # "25 Minuten": die nächste Stufe
-            zahlen = [(abs(zahl_darin(x["de"]) - z), i) for i, x in enumerate(r.werte) if zahl_darin(x["de"]) is not None]
-            nr = min(zahlen)[1] if zahlen else None
-        if nr is None:
-            raise ValueError(f"Diesen Wert gibt es nicht. Es gibt: {alle_}, dazu mehr und weniger.")
-        self.stelle(a, r.id, nr)
-        return f"OK, {a.name['de']}: {r.name['de']} ist jetzt «{r.werte[nr]['de']}» (vorher «{r.werte[jetzt]['de']}»)."
+            workspace = self._workspace = Workspace(
+                self, self.state.path.with_name("arbeitsplatz.json")
+            )
+        return workspace
 
-    def _rest(self, lauf: Lauf) -> str:
-        return f"läuft noch {max(1, round((lauf.ende_um - self.uhr()) / 60))} Minuten" if lauf.ende_um else "läuft"
+    def _set_for_claude(self, addon: Addon, slider: str, value: str) -> str:
+        wanted = _normalized(slider)
+        one = next(
+            (
+                one
+                for one in addon.sliders
+                if wanted in (one.id, _normalized(one.name["de"]), _normalized(one.name["en"]))
+            ),
+            addon.sliders[0] if len(addon.sliders) == 1 and not wanted else None,
+        )
+        all_sliders = (
+            "; ".join(
+                f"{one.id} ({one.name['de']}): {', '.join(step['de'] for step in one.values)}"
+                for one in addon.sliders
+            )
+            or "keine"
+        )
+        if one is None:
+            raise ValueError(
+                f"So einen Regler hat {addon.name['de']} nicht. Es gibt: {all_sliders}"
+            )
+        now, wanted_value = self.state.values(addon)[one.id], _normalized(value)
+        step = {"mehr": min(now + 1, len(one.values) - 1), "weniger": max(now - 1, 0)}.get(
+            wanted_value,
+            next(
+                (
+                    i
+                    for i, option in enumerate(one.values)
+                    if wanted_value in (_normalized(option["de"]), _normalized(option["en"]))
+                ),
+                None,
+            ),
+        )
+        # "25 Minuten": the nearest step
+        if step is None and (number := number_in(value)) is not None:
+            numbers = [
+                (abs(there - number), i)
+                for i, option in enumerate(one.values)
+                if (there := number_in(option["de"])) is not None
+            ]
+            step = min(numbers)[1] if numbers else None
+        if step is None:
+            raise ValueError(
+                f"Diesen Wert gibt es nicht. Es gibt: {all_sliders}, dazu mehr und weniger."
+            )
+        self.set_step(addon, one.id, step)
+        return (
+            f"OK, {addon.name['de']}: {one.name['de']} ist jetzt «{one.values[step]['de']}» "
+            f"(vorher «{one.values[now]['de']}»)."
+        )
 
-    def fokus(self) -> bool:
-        """Will er sich gerade konzentrieren? Dann redet Morph von selbst wenig (mund.wenig). Ist die Zeit um, sagt er das wieder laut."""
-        lauf = self.laeufe.get("fokus")
-        return lauf is not None and lauf.laeuft and not lauf.probe and lauf.schluss_um is None
+    def _remaining(self, run: Run) -> str:
+        return (
+            f"läuft noch {max(1, round((run.ends_at - self.clock()) / 60))} Minuten"
+            if run.ends_at
+            else "läuft"
+        )
 
-    def gerade(self) -> list[str]:
-        """Für Claude, mit jedem Auftrag: was der Nutzer sich eingeschaltet hat und noch läuft. Auf Claudes Bildern ist kein Add-on zu sehen."""
-        return [f"{lauf.a.name['de']} {self._rest(lauf)} ({lauf.a.satz['de'].rstrip('.')}; in Ihrem Bild sehen Sie das nie)" for lauf in list(self.laeufe.values()) if lauf.laeuft and lauf.a.art == "funktion" and not lauf.probe]
+    def is_focused(self) -> bool:
+        """Does the user want to concentrate right now?
 
-    def _uebersicht(self) -> str:
-        zeilen = []
-        for a in self.liste():
-            w, lauf = self.stand.werte(a), self.laeufe.get(a.id)
-            wie = "kaputt, darum aus" if self.stand.kaputt(a) else "an" if self.an(a) else "aus" if a.grund else "noch ohne Anlass"
-            rest = f", {self._rest(lauf)}" if lauf is not None else ""
-            zeilen.append(f"- {a.id} («{a.name['de']}», {wie}{rest}): {a.satz['de']} " + " ".join(f"{r.id}: {'/'.join(('*' if i == w[r.id] else '') + x['de'] for i, x in enumerate(r.werte))}." for r in a.regler))
-        id_, blieb, wann = self.angehalten
-        if id_ and blieb > 0.5 and self.uhr() - wann < 1800:
-            zeilen.append(f"Zuletzt angehalten: {id_}, es blieben {round(blieb)} Minuten.")
-        return "\n".join(zeilen) or "Es gibt keine."
+        Then Morph talks little by itself (voice.talks_little). When the time is up, it says so
+        aloud again.
+        """
+        run = self.runs.get("fokus")
+        return run is not None and run.is_running and not run.is_demo and run.gone_by is None
 
-    # -- Woran er Anlässe erkennt -------------------------------------------------------------------------------------------------------------------
-    def ordner(self, o) -> None:
-        """Er liest einen Ordner (ordner.Ordner), oder ist eben damit fertig. Wie weit er ist, sieht pruefe nach, solange es jemand zeigt."""
-        self._ordner = None if o.fertig else o
-        if o.fertig:
-            self.neu("ordner", **self._gelesen(o), fertig=True)
-        elif o.an_ist:
-            self.anlass("ordner", {"name": o.name, "fenster": self._sein_fenster(o.name), **self._gelesen(o)}, str(o.pfad))
+    def now_running(self) -> list[str]:
+        """For Claude, with every task: what the user has switched on and is still running.
 
-    def _sein_fenster(self, name: str) -> dict | None:
-        """Ist dieser Ordner gerade im Explorer offen? Nur dann lösen sich die Zeilen aus einem Fenster."""
+        No add-on can be seen on Claude's images.
+        """
+        return [
+            f"{run.addon.name['de']} {self._remaining(run)} "
+            f"({run.addon.sentence['de'].rstrip('.')}; in Ihrem Bild sehen Sie das nie)"
+            for run in list(self.runs.values())
+            if run.is_running and run.addon.kind == "funktion" and not run.is_demo
+        ]
+
+    def _overview(self) -> str:
+        lines = []
+        for addon in self.available():
+            values, run = self.state.values(addon), self.runs.get(addon.id)
+            how = (
+                "kaputt, darum aus"
+                if self.state.broken(addon)
+                else "an"
+                if self.is_on(addon)
+                else "aus"
+                if addon.reason
+                else "noch ohne Anlass"
+            )
+            remaining = f", {self._remaining(run)}" if run is not None else ""
+            sliders = []
+            for one in addon.sliders:
+                steps = [
+                    ("*" if i == values[one.id] else "") + step["de"]
+                    for i, step in enumerate(one.values)
+                ]
+                sliders.append(f"{one.id}: {'/'.join(steps)}.")
+            lines.append(
+                f"- {addon.id} («{addon.name['de']}», {how}{remaining}): {addon.sentence['de']} "
+                + " ".join(sliders)
+            )
+        identifier, left, when = self.halted
+        if identifier and left > 0.5 and self.clock() - when < 1800:
+            lines.append(f"Zuletzt angehalten: {identifier}, es blieben {round(left)} Minuten.")
+        return "\n".join(lines) or "Es gibt keine."
+
+    # -- how occasions are recognised -------------------------------------------------------------
+    def folder(self, folder: Any) -> None:
+        """Morph is reading a folder (documents.DocumentFolder), or has just finished with it.
+
+        How far it has got is checked by check, as long as someone shows it.
+        """
+        self._folder = None if folder.is_finished else folder
+        if folder.is_finished:
+            self.update("ordner", **self._counts(folder), fertig=True)
+        elif folder.is_open:
+            self.occasion(
+                "ordner",
+                {
+                    "name": folder.name,
+                    "fenster": self._its_window(folder.name),
+                    **self._counts(folder),
+                },
+                str(folder.path),
+            )
+
+    def _its_window(self, name: str) -> dict | None:
+        """Is this folder open in Explorer right now? Only then do the lines come out of a
+        window.
+        """
         try:
-            f = next((f for f in self.d.haende.fenster() if f.prozess.lower() == "explorer.exe" and not f.klein and name and name.lower() in f.titel.lower()), None)
-            return {"x": f.links, "y": f.oben, "w": f.rechts - f.links, "h": f.unten - f.oben} if f is not None else None
+            window = next(
+                (
+                    window
+                    for window in self.morph.hands.all_windows()
+                    if window.process.lower() == "explorer.exe"
+                    and not window.minimized
+                    and name
+                    and name.lower() in window.title.lower()
+                ),
+                None,
+            )
+            return (
+                {
+                    "x": window.left,
+                    "y": window.top,
+                    "w": window.right - window.left,
+                    "h": window.bottom - window.top,
+                }
+                if window is not None
+                else None
+            )
         except Exception:  # noqa: BLE001
             return None
 
     @staticmethod
-    def _gelesen(o) -> dict:
-        return {"dateien": max(o.gefunden, len(o.dateien)), "gelesen": len(o.dateien) + len(o.nicht), "seiten": len(o.seiten)}
-    _ordner, _ordner_um, _bewegt_um = None, 0.0, -1e9
+    def _counts(folder: Any) -> dict:
+        return {
+            "dateien": max(folder.found, len(folder.files)),
+            "gelesen": len(folder.files) + len(folder.unreadable),
+            "seiten": len(folder.pages),
+        }
 
-    def nach_dem_start(self) -> None:
-        """Läuft er zum ersten Mal in einer neuen Fassung?"""
+    _folder, _folder_at, _moved_at = None, 0.0, -1e9
+
+    def after_start(self) -> None:
+        """Is this the first start in a new version?"""
         from . import __version__
-        davor = self.stand._roh().get("fassung")
-        if davor != __version__:
-            self.stand.aendere(fassung=__version__)
-            if isinstance(davor, str):
-                self.anlass("fassung", {"von": davor, "nach": __version__}, __version__)
 
-    def neuer_auftrag(self) -> None:
-        self.versuche = []
+        before = self.state._raw().get("fassung")
+        if before != __version__:
+            self.state.change(fassung=__version__)
+            if isinstance(before, str):
+                self.occasion("fassung", {"von": before, "nach": __version__}, __version__)
 
-    def weg(self, werkzeug_: str, daten, ging: bool) -> None:
-        """Ein Handgriff von Claude, der scheiterte oder ging (werkzeuge._weg_gemerkt). Er heisst, wie man das Ding am Bildschirm sieht; getippter Text wird nie zum Namen."""
-        from .taten import einzeilig
-        d = daten if isinstance(daten, dict) else {}
-        if werkzeug_ == "folge" and isinstance(d.get("schritte"), list):
-            d = next((s for s in d["schritte"] if isinstance(s, dict) and isinstance(s.get("was"), str) and s.get("tu") not in ("tippe", "taste", "befehl")), {})
-        name = str(d.get({"oeffne": "name", "webseite": "url", "fenster": "titel", "klick_element": "name", "klick": "was", "folge": "was", "key": "text"}.get(werkzeug_, ""), "") or "")
-        name = einzeilig(re.sub(r"^https?://(?:www\.)?([^/]+).*$", r"\1", name), 40, klammern=False)
-        if name and len(self.versuche) < 200 and (not self.versuche or self.versuche[-1] != (name, ging)):
-            self.versuche.append((name, ging))
+    def new_task(self) -> None:
+        self.attempts = []
 
-    def auftrag_ende(self, e, gemeint: str) -> None:
-        """Nach jedem Auftrag: War es einer dieser seltenen? e: hirn.Ergebnis. gemeint: worum es ging, auch bei "nochmal"."""
-        from .dauer import gibt_auf
-        self.blick.zu_ende()
-        lange, geschafft = e.sekunden >= LANG_S or e.runden >= LANG_RUNDEN, e.art == "fertig" and not gibt_auf(e.text)
-        if e.art == "gestoppt":
+    def note_way(self, tool_name: str, data: Any, worked: bool) -> None:
+        """An action of Claude's that failed or worked (toolbox._note_way).
+
+        It is named after what the thing is called on the screen; typed text never becomes a name.
+        """
+        from .deeds import one_line
+
+        call = data if isinstance(data, dict) else {}
+        if tool_name == "folge" and isinstance(call.get("schritte"), list):
+            call = next(
+                (
+                    step
+                    for step in call["schritte"]
+                    if isinstance(step, dict)
+                    and isinstance(step.get("was"), str)
+                    and step.get("tu") not in ("tippe", "taste", "befehl")
+                ),
+                {},
+            )
+        name = str(
+            call.get(
+                {
+                    "oeffne": "name",
+                    "webseite": "url",
+                    "fenster": "titel",
+                    "klick_element": "name",
+                    "klick": "was",
+                    "folge": "was",
+                    "key": "text",
+                }.get(tool_name, ""),
+                "",
+            )
+            or ""
+        )
+        name = one_line(re.sub(r"^https?://(?:www\.)?([^/]+).*$", r"\1", name), 40, quotes=False)
+        if (
+            name
+            and len(self.attempts) < 200
+            and (not self.attempts or self.attempts[-1] != (name, worked))
+        ):
+            self.attempts.append((name, worked))
+
+    def task_ended(self, result: Any, meant: str) -> None:
+        """After every task: was it one of these rare ones?
+
+        result: api_brain.TaskResult. meant: what it was about, also with "nochmal".
+        """
+        from .long_task import gives_up
+
+        self.view.task_over()
+        was_long, succeeded = (
+            result.seconds >= LONG_S or result.rounds >= LONG_ROUNDS,
+            result.kind == "fertig" and not gives_up(result.text),
+        )
+        if result.kind == "gestoppt":
             return
-        kern = _kernwoerter(gemeint)
-        if geschafft and (riss := self._riss(kern)) is not None:
-            self.stand.aendere(risse=[r for r in self._risse() if r["nr"] != riss["nr"]])
-            self.anlass("naht", {"was": "heilt", "kennung": riss["nr"]}, str(riss["nr"]))
+        core = _core_words(meant)
+        if succeeded and (crack := self._crack(core)) is not None:
+            self.state.change(
+                risse=[other for other in self._cracks() if other["nr"] != crack["nr"]]
+            )
+            self.occasion("naht", {"was": "heilt", "kennung": crack["nr"]}, str(crack["nr"]))
             return
-        if lange and len(kern) >= 2 and (e.art == "grenze" or e.art == "fertig" and gibt_auf(e.text) and not e.text.rstrip(" \"»”)").endswith("?")):
-            nr = int(hashlib.sha256(" ".join(sorted(kern)).encode()).hexdigest()[:6], 16)
-            self.stand.aendere(risse=[*(r for r in self._risse() if r["nr"] != nr), {"nr": nr, "worte": sorted(kern)[:40], "wann": round(self.wanduhr())}][-20:])
-            self.anlass("naht", {"was": "riss", "kennung": nr}, str(nr))
+        if (
+            was_long
+            and len(core) >= 2
+            and (
+                result.kind == "grenze"
+                or result.kind == "fertig"
+                and gives_up(result.text)
+                and not result.text.rstrip(' "»”)').endswith("?")
+            )
+        ):
+            number = int(hashlib.sha256(" ".join(sorted(core)).encode()).hexdigest()[:6], 16)
+            self.state.change(
+                risse=[
+                    *(other for other in self._cracks() if other["nr"] != number),
+                    {"nr": number, "worte": sorted(core)[:40], "wann": round(self.wall_clock())},
+                ][-20:]
+            )
+            self.occasion("naht", {"was": "riss", "kennung": number}, str(number))
             return
-        wege = self._wege()
-        if geschafft and len(wege) >= 3:
-            self.anlass("loesung", {"wege": wege, "fenster": self._vorn()}, gemeint)
-        elif geschafft and e.sekunden >= SEHR_LANG_S:
-            self.anlass("lang", {"minuten": round(e.sekunden / 60)}, gemeint)
+        ways = self._ways()
+        if succeeded and len(ways) >= 3:
+            self.occasion("loesung", {"wege": ways, "fenster": self._front_window()}, meant)
+        elif succeeded and result.seconds >= VERY_LONG_S:
+            self.occasion("lang", {"minuten": round(result.seconds / 60)}, meant)
 
-    def _wege(self) -> list[dict]:
-        """Die verschiedenen Wege, die scheiterten, und der, der zuletzt ging. Leer, wenn nicht wenigstens zwei scheiterten und danach etwas gelang."""
-        letzter = max((i for i, (_, ging) in enumerate(self.versuche) if not ging), default=-1)
-        danach = [n for n, ging in self.versuche[letzter + 1:] if ging]
-        nicht = list(dict.fromkeys(n for n, ging in self.versuche if not ging and n not in danach))
-        return [*({"name": n, "ging": False} for n in nicht[-5:]), {"name": danach[0], "ging": True}] if len(nicht) >= 2 and danach else []
+    def _ways(self) -> list[dict]:
+        """The different ways that failed, and the one that worked in the end.
 
-    def _risse(self) -> list[dict]:
-        r = self.stand._roh().get("risse")
-        return [x for x in r if isinstance(x, dict) and isinstance(x.get("nr"), int) and isinstance(x.get("worte"), list)] if isinstance(r, list) else []
+        Empty unless at least two failed and something succeeded afterwards.
+        """
+        last_failure = max(
+            (i for i, (_, worked) in enumerate(self.attempts) if not worked), default=-1
+        )
+        afterwards = [name for name, worked in self.attempts[last_failure + 1 :] if worked]
+        failed = list(
+            dict.fromkeys(
+                name for name, worked in self.attempts if not worked and name not in afterwards
+            )
+        )
+        return (
+            [
+                *({"name": name, "ging": False} for name in failed[-5:]),
+                {"name": afterwards[0], "ging": True},
+            ]
+            if len(failed) >= 2 and afterwards
+            else []
+        )
 
-    def _riss(self, kern: set[str]) -> dict | None:
-        """Woran er schon einmal scheiterte und was jetzt dasselbe ist: Zwei Drittel der Wörter sind gleich."""
-        def gleich(r: dict) -> float:
-            alt = set(map(str, r["worte"]))
-            return len(kern & alt) / max(1, len(kern | alt))
-        r = max(self._risse(), key=gleich, default=None)
-        return r if r is not None and gleich(r) >= 0.6 else None
+    def _cracks(self) -> list[dict]:
+        raw = self.state._raw().get("risse")
+        return (
+            [
+                crack
+                for crack in raw
+                if isinstance(crack, dict)
+                and isinstance(crack.get("nr"), int)
+                and isinstance(crack.get("worte"), list)
+            ]
+            if isinstance(raw, list)
+            else []
+        )
+
+    def _crack(self, core: set[str]) -> dict | None:
+        """What failed once before and is now the same thing: two thirds of the words are the
+        same.
+        """
+
+        def similarity(crack: dict) -> float:
+            old = set(map(str, crack["worte"]))
+            return len(core & old) / max(1, len(core | old))
+
+        closest = max(self._cracks(), key=similarity, default=None)
+        return closest if closest is not None and similarity(closest) >= 0.6 else None
 
 
-class Blick:
-    """Der Ordnerblick, für dateien.py: Er sieht oder ordnet Dateien für den Nutzer, und der Ordner geht nicht im Explorer auf (Vollbild, Video). Dann zeigt er kurz, was er vor sich hat, was er meint und
-    wohin es geht. Die Namen gehen nur an diese eine abgeschottete Seite, nie ins Protokoll. Jeder Aufruf kehrt sofort zurück; was schnell hintereinander kommt, geht gebündelt hinaus (pruefe)."""
+class FolderView:
+    """The folder view, for files.py: Morph is looking at files or sorting them for the user, and
+    the folder does not open in Explorer (full screen, video). Then it briefly shows what it has
+    in front of it, what it means and where things go. The names only go to this one sealed-off
+    page, never into the log. Every call returns at once; what comes in quick succession goes out
+    in bundles (check).
+    """
 
-    def __init__(self, addons: Addons):
-        self.a, self._sperre = addons, threading.Lock()
-        self.lauf: Lauf | None = None
-        self.nummern: dict[str, int] = {}
-        self.wo, self._neu, self._um = "", {}, -1e9
-        self._traf = False
+    def __init__(self, addons: Addons) -> None:
+        self.addons, self._lock = addons, threading.Lock()
+        self.run: Run | None = None
+        self.numbers: dict[str, int] = {}
+        self.where, self._sent_at = "", -1e9
+        self._new: dict[str, Any] = {}
+        self._hit = False
 
-    def passt(self, wo: str) -> bool:
-        return self.lauf is not None and self.lauf.laeuft and self.lauf is self.a.laeufe.get(self.lauf.a.id) and self.wo == wo
+    def fits(self, where: str) -> bool:
+        return (
+            self.run is not None
+            and self.run.is_running
+            and self.run is self.addons.runs.get(self.run.addon.id)
+            and self.where == where
+        )
 
-    def zeige(self, wo: str, ordner: str, namen: list[tuple[str, str]], zuerst=()) -> bool:
-        """namen: (Name, "ordner" oder "datei"), in der Reihenfolge, in der sie dastehen. zuerst: davon sollen möglichst viele unter den sechzig sein, deren Namen mitgehen."""
-        h = self.a
-        if (a := h._dafuer("dateien")) is None or not namen or any(id_ != a.id for id_ in h.laeufe) or not h.d.darf_blicken():
+    def show(
+        self, where: str, folder: str, names: list[tuple[str, str]], first: Iterable[str] = ()
+    ) -> bool:
+        """names: (name, "ordner" or "datei"), in the order in which they are there.
+
+        first: as many of these as possible should be among the sixty whose names go along.
+        """
+        addons = self.addons
+        if (
+            (addon := addons._for_occasion("dateien")) is None
+            or not names
+            or any(running != addon.id for running in addons.runs)
+            or not addons.morph.may_show_file_names()
+        ):
             return False
-        ab = a.stufe("ab", h.stand.werte(a))
-        if ab and len(namen) < (zahl_darin(next(r for r in a.regler if r.id == "ab").werte[ab]["de"]) or 0):
+        from_step = addon.step_of("ab", addons.state.values(addon))
+        if from_step and len(names) < (
+            number_in(next(one for one in addon.sliders if one.id == "ab").values[from_step]["de"])
+            or 0
+        ):
             return False
-        nummern, zuerst = {n: i for i, (n, _) in enumerate(namen)}, set(zuerst)
-        mit = sorted(sorted(range(len(namen)), key=lambda i: namen[i][0] not in zuerst)[:BLICK_NAMEN])
-        daten = {"ordner": ordner[:80], "eintraege": [{"nr": i, "name": namen[i][0][:120], "art": namen[i][1]} for i in mit], "gesamt": len(namen), "punkt": None}
-        lauf = h._zeige(a, daten)
-        with self._sperre:
-            self.lauf, self.wo, self.nummern, self._neu, self._traf = lauf, wo, nummern, {}, False
+        numbers, first = {name: i for i, (name, _) in enumerate(names)}, set(first)
+        included = sorted(
+            sorted(range(len(names)), key=lambda i: names[i][0] not in first)[:VIEW_NAMES]
+        )
+        data = {
+            "ordner": folder[:80],
+            "eintraege": [
+                {"nr": i, "name": names[i][0][:120], "art": names[i][1]} for i in included
+            ],
+            "gesamt": len(names),
+            "punkt": None,
+        }
+        run = addons._show(addon, data)
+        with self._lock:
+            self.run, self.where, self.numbers, self._new, self._hit = (
+                run,
+                where,
+                numbers,
+                {},
+                False,
+            )
         return True
 
-    def meint(self, namen) -> None:
-        with self._sperre:
-            if nr := [self.nummern[n] for n in namen if n in self.nummern]:
-                self._neu.setdefault("markiert", []).extend(nr)
-                self._traf = True
+    def means(self, names: Iterable[str]) -> None:
+        with self._lock:
+            if numbers := [self.numbers[name] for name in names if name in self.numbers]:
+                self._new.setdefault("markiert", []).extend(numbers)
+                self._hit = True
 
-    def bewegt(self, name: str, ziel: str) -> None:
-        """Erst, wenn sie wirklich dort liegt: Genau das steht dann da."""
-        with self._sperre:
-            if name in self.nummern:
-                self._neu.setdefault("bewegt", []).append({"nr": self.nummern[name], "ziel": ziel[:80]})
-                self._traf = True
+    def moved(self, name: str, target: str) -> None:
+        """Only once it really is there: exactly that is what it says then."""
+        with self._lock:
+            if name in self.numbers:
+                self._new.setdefault("bewegt", []).append(
+                    {"nr": self.numbers[name], "ziel": target[:80]}
+                )
+                self._hit = True
 
-    def fertig(self) -> None:
-        with self._sperre:
-            self._neu["fertig"] = True
+    def done(self) -> None:
+        with self._lock:
+            self._new["fertig"] = True
 
-    def zu_ende(self) -> None:
-        """Der Auftrag ist vorbei. Sah er nur hinein, geht der Blick still wieder weg, denn "nichts Passendes" stimmte nicht."""
-        if self.lauf is None:
+    def task_over(self) -> None:
+        """The task is over.
+
+        If Morph only looked inside, the view goes away again quietly, because "nichts Passendes"
+        would not be true.
+        """
+        if self.run is None:
             return
-        if self._traf:
-            self.fertig()
-        elif self.lauf is self.a.laeufe.get(self.lauf.a.id):
-            self.a._raus(self.lauf.a.id)
-        self._schicke()
-        self.lauf = None
+        if self._hit:
+            self.done()
+        elif self.run is self.addons.runs.get(self.run.addon.id):
+            self.addons._remove(self.run.addon.id)
+        self._send()
+        self.run = None
 
-    def pruefe(self) -> None:
-        if self._neu and self.a.uhr() - self._um > 0.15:
-            self._schicke()
+    def check(self) -> None:
+        if self._new and self.addons.clock() - self._sent_at > 0.15:
+            self._send()
 
-    def _schicke(self) -> None:
-        with self._sperre:
-            neu, self._neu, self._um = self._neu, {}, self.a.uhr()
-        if neu and self.lauf is not None:
-            self.lauf.sende("neu", daten=neu)
-
-
-ORDNER_AB = 12  # weniger Dateien sind nichts Grosses
-LANG_S, LANG_RUNDEN, SEHR_LANG_S = 60.0, 10, 600.0  # ab hier ist ein Scheitern mehr als ein kurzer Fehler; ab hier war er lange allein dran
-_FUELL = frozenset("bitte einmal nochmal nochmals jetzt dann aber oder auch noch einen einer eine eines dieser diese dieses mein meine meinen dein deine kannst könntest sollst wieder etwas dass wenn ganz mach mache machen "
-                   "please again could would this that with from your make".split())
+    def _send(self) -> None:
+        with self._lock:
+            news, self._new, self._sent_at = self._new, {}, self.addons.clock()
+        if news and self.run is not None:
+            self.run.send("neu", daten=news)
 
 
-def _kernwoerter(text: str) -> set[str]:
-    """Die Wörter, an denen man denselben Auftrag wiedererkennt, nur als Kennungen: Was er sagte, steht nirgends."""
-    return {_kennung(w)[:8] for w in re.findall(r"[^\W\d_]{4,}|\d+", str(text).lower()) if w not in _FUELL}
+FOLDER_FROM = 12  # fewer files are nothing big
+# from here on a failure is more than a short mistake; from here on Morph has been at it alone for a
+# long time
+LONG_S, LONG_ROUNDS, VERY_LONG_S = 60.0, 10, 600.0
+_FILLER = frozenset(
+    """
+        bitte einmal nochmal nochmals jetzt dann aber oder auch noch einen einer eine eines dieser
+        diese dieses mein meine meinen dein deine kannst könntest sollst wieder etwas dass wenn ganz
+        mach mache machen please again could would this that with from your make
+        """.split()
+)
 
 
-# -- Das Werkzeug für Claude -------------------------------------------------------------------------------------------------------------------------
-def werkzeug(addons: Addons | None = None) -> dict:
-    """Mit den Add-ons, die er gerade auf Zuruf starten kann: Steht dort, wofür, findet Claude es ohne einen festen Satz."""
-    da = addons.liste() if addons is not None else alle()[0]
-    zuruf = [a for a in da if a.grund == "zuruf"]
-    regler = lambda a: ". Regler: " + "; ".join(f"{r.id}: {', '.join(w['de'] for w in r.werte)}" for r in a.regler) if a.regler else ""  # noqa: E731  damit er dafür nicht zuerst nachsehen muss
-    text = "; ".join(f"{a.id} ({a.wofuer or a.satz['de']}{regler(a)})" for a in zuruf)
-    s = {"type": "string"}
-    return {"name": "addon", "description": "Zusätze des Programms, die der Nutzer in seinen Worten verlangt, nie mit einem festen Satz. los startet: " + text + ". halt beendet, was läuft (ohne id alles). an und aus "
-            f"schalten eines dauerhaft, auch die, die von selbst kommen ({', '.join(a.id for a in da if a.grund not in ('zuruf', ''))}). stellen ändert einen Regler, sofort und auch für später (regler, wert: "
-            "wie dort oder in liste, oder mehr und weniger). ansehen führt eines vor. liste nennt alle mit Reglern und was gerade läuft. fertig: true, wenn der Auftrag damit erledigt ist.",
-            "input_schema": {"type": "object", "additionalProperties": False, "required": ["tu"], "properties": {
-                "tu": {"type": "string", "enum": ["los", "halt", "an", "aus", "stellen", "ansehen", "liste"]}, "id": s, "minuten": {"type": "number"},
-                "was": {"type": "string", "enum": ["merken", "zurueck", "vergessen"]}, "name": s, "regler": s, "wert": s, "fertig": {"type": "boolean"}}}}
+def _core_words(text: str) -> set[str]:
+    """The words by which the same task is recognised, only as fingerprints: what the user said is
+    not kept anywhere.
+    """
+    return {
+        _fingerprint(word)[:8]
+        for word in re.findall(r"[^\W\d_]{4,}|\d+", str(text).lower())
+        if word not in _FILLER
+    }
 
 
-def schalte_werkzeug(addons: Addons | None) -> None:
-    """Das Werkzeug `addon` gibt es nur mit [addons] an = true. Ändert die Listen an Ort und Stelle, damit Hirn, Abo-Dienst und Probe dieselben sehen."""
-    from . import werkzeuge as w
-    for liste in (w.EIGENE, w.WERKZEUGE):
-        liste[:] = [x for x in liste if x.get("name") != "addon"]
-    w.EIGENE_NAMEN.pop("addon", None)
+# -- the tool for Claude --------------------------------------------------------------------------
+def tool(addons: Addons | None = None) -> dict:
+    """With the add-ons it can start on request right now: if it says what they are for, Claude
+    finds them without a fixed sentence.
+    """
+    available = addons.available() if addons is not None else read_all()[0]
+    on_request = [addon for addon in available if addon.reason == "zuruf"]
+
+    def sliders_of(addon: Addon) -> str:
+        """So that Claude does not have to look it up first."""
+        listed = "; ".join(
+            f"{slider.id}: {', '.join(step['de'] for step in slider.values)}"
+            for slider in addon.sliders
+        )
+        return f". Regler: {listed}" if listed else ""
+
+    text = "; ".join(
+        f"{addon.id} ({addon.purpose or addon.sentence['de']}{sliders_of(addon)})"
+        for addon in on_request
+    )
+    string = {"type": "string"}
+    return {
+        "name": "addon",
+        "description": "Zusätze des Programms, die der Nutzer in seinen Worten verlangt, nie mit "
+        "einem festen Satz. los startet: "
+        + text
+        + ". halt beendet, was läuft (ohne id alles). an und aus "
+        f"schalten eines dauerhaft, auch die, die von selbst kommen "
+        f"({', '.join(addon.id for addon in available if addon.reason not in ('zuruf', ''))}). "
+        f"stellen ändert einen Regler, sofort und auch für später (regler, wert: "
+        "wie dort oder in liste, oder mehr und weniger). ansehen führt eines vor. liste nennt "
+        "alle mit Reglern und was gerade läuft. fertig: true, wenn der Auftrag damit erledigt ist.",
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["tu"],
+            "properties": {
+                "tu": {
+                    "type": "string",
+                    "enum": ["los", "halt", "an", "aus", "stellen", "ansehen", "liste"],
+                },
+                "id": string,
+                "minuten": {"type": "number"},
+                "was": {"type": "string", "enum": ["merken", "zurueck", "vergessen"]},
+                "name": string,
+                "regler": string,
+                "wert": string,
+                "fertig": {"type": "boolean"},
+            },
+        },
+    }
+
+
+def switch_tool(addons: Addons | None) -> None:
+    """The tool `addon` only exists with [addons] an = true.
+
+    Changes the lists in place, so that the brain, the service for the subscription and the preview
+    all see the same.
+    """
+    from .tools import tool_list
+
+    for tools in (tool_list.OWN_TOOLS, tool_list.ALL_TOOLS):
+        tools[:] = [one for one in tools if one.get("name") != "addon"]
+    tool_list.OWN_SCHEMAS.pop("addon", None)
     if addons is not None:
-        neu = werkzeug(addons)
-        w.EIGENE.append(neu)
-        w.WERKZEUGE.append(neu)
-        w.EIGENE_NAMEN["addon"] = neu["input_schema"]
+        new_tool = tool(addons)
+        tool_list.OWN_TOOLS.append(new_tool)
+        tool_list.ALL_TOOLS.append(new_tool)
+        tool_list.OWN_SCHEMAS["addon"] = new_tool["input_schema"]
 
 
-# -- Der eigene Prozess ------------------------------------------------------------------------------------------------------------------------------
-def wirt() -> str:
-    return WIRT.read_text(encoding="utf-8")
+# -- the process of its own -----------------------------------------------------------------------
+def host_page() -> str:
+    return HOST_PAGE.read_text(encoding="utf-8")
 
 
-def fuer_wirt(n: dict) -> str:
-    """Eine Nachricht an den Wirt, als JavaScript."""
-    return f"window.vonMorph({json.dumps(n)})"
+def for_host(message: dict) -> str:
+    """A message to the host, as JavaScript."""
+    return f"window.vonMorph({json.dumps(message)})"
 
 
-class Sieb:
-    """Was von einer Seite hinausgeht. In die Konsole kann auch das Add-on selbst schreiben, an seinem Wirt vorbei: Mehr als diese fünf Wörter kommt auch so nicht durch, jedes einmal, und "lebt" höchstens
-    fünfmal je Sekunde."""
-    WORTE = ("wirt", "bereit", "lebt", "fertig", "fehler")
+class Sieve:
+    """What gets out of a page.
 
-    def __init__(self, uhr=time.monotonic):
-        self.uhr, self._schon, self._lebt = uhr, set(), -1e9
+    The add-on itself can write to the console as well, past its host: even then no more than these
+    five words gets through, each one once, and "lebt" at most five times a second.
+    """
 
-    def __call__(self, text) -> dict | None:
-        if not isinstance(text, str) or not text.startswith(MELDET) or len(text) > 2000:
+    WORDS = ("wirt", "bereit", "lebt", "fertig", "fehler")
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock, self._alive_at = clock, -1e9
+        self._passed: set[str] = set()
+
+    def __call__(self, text: object) -> dict | None:
+        if not isinstance(text, str) or not text.startswith(REPORTS) or len(text) > 2000:
             return None
         try:
-            d = json.loads(text[len(MELDET):])
+            raw = json.loads(text[len(REPORTS) :])
         except (ValueError, RecursionError):
             return None
-        art = d.get("art") if isinstance(d, dict) else None
-        if not isinstance(art, str) or art not in self.WORTE or art in self._schon or art == "lebt" and self.uhr() - self._lebt < 0.2:
+        kind = raw.get("art") if isinstance(raw, dict) else None
+        if (
+            not isinstance(kind, str)
+            or kind not in self.WORDS
+            or kind in self._passed
+            or kind == "lebt"
+            and self.clock() - self._alive_at < 0.2
+        ):
             return None
-        if art == "lebt":
-            self._lebt = self.uhr()
+        if kind == "lebt":
+            self._alive_at = self.clock()
         else:
-            self._schon.add(art)
-        return {"art": art, **({"text": str(d.get("text"))[:200]} if art == "fehler" else {})}
+            self._passed.add(kind)
+        return {"art": kind, **({"text": str(raw.get("text"))[:200]} if kind == "fehler" else {})}
 
 
-def seite_von(pfad: str) -> str:
-    """index.html eines Add-ons. Nur aus einem Ordner namens addons, nie irgendeine Datei."""
-    p = Path(pfad).resolve()
-    if p.name != "index.html" or not (p.parent / "addon.json").is_file():
+def page_of(path: str) -> str:
+    """index.html of an add-on. Only from a folder with an addon.json, never just any file."""
+    page = Path(path).resolve()
+    if page.name != "index.html" or not (page.parent / "addon.json").is_file():
         raise ValueError("keine Seite eines Add-ons")
-    return p.read_text(encoding="utf-8")
+    return page.read_text(encoding="utf-8")
 
 
-# Alles ginge an eine Adresse, an der niemand antwortet: die dritte Sperre nach den Regeln des Wirts und KeinNetz. Und er malt weiter, auch wenn ein anderes Fenster davor liegt
-NETZ_ZU = "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback> --disable-background-networking --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling"
+# Everything would go to an address where nobody answers: the third barrier after the rules of the
+# host and NoNetwork. And it goes on painting even if another window lies in front of it
+NETWORK_OFF = (
+    "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback> "
+    "--disable-background-networking --disable-backgrounding-occluded-windows "
+    "--disable-renderer-backgrounding --disable-background-timer-throttling"
+)
 
 
-def unter_die_buehne(stand: dict, lege) -> None:
-    """Auf der Bühne steht jetzt eine Karte, und nichts liegt über ihr: Auch ein Moment kommt darunter, wie sonst alles andere, und bleibt es bis zum Schluss."""
-    stand["start"]["ueber"] = False
-    for bild, flaeche, buehne in stand["liegt"]:
-        lege(bild, flaeche, buehne)
+def below_the_stage(state: dict, place: Callable[..., object]) -> None:
+    """There is a card on the stage now, and nothing lies above it: a moment goes below it too, like
+    everything else, and stays there to the end.
+    """
+    state["start"]["ueber"] = False
+    for view, area, stage in state["liegt"]:
+        place(view, area, stage)
 
 
-def haupt() -> int:
-    """Der eigene Prozess: je Bildschirm ein durchsichtiges Fenster, durch das man hindurchklickt, darin der Wirt (web/addon.html), darin abgeschottet das Add-on. Hier wird nur weitergereicht.
-    UNTER WINDOWS NOCH NIE GELAUFEN; gebaut wie die Bühne (buehne.haupt)."""
+def main() -> int:
+    """The process of its own: a transparent window for each screen that clicks go through, in it
+    the host (web/addon.html), in that the add-on, sealed off. Here things are only passed on.
+    Built like the stage (stage.main).
+    """
     import signal
+
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = NETZ_ZU
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = NETWORK_OFF
     from PySide6.QtCore import QObject, Qt, QTimer, Signal
     from PySide6.QtGui import QColor
-    from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor
+    from PySide6.QtWebEngineCore import (
+        QWebEnginePage,
+        QWebEngineProfile,
+        QWebEngineSettings,
+        QWebEngineUrlRequestInterceptor,
+    )
     from PySide6.QtWebEngineWidgets import QWebEngineView
     from PySide6.QtWidgets import QApplication
 
-    class Post(QObject):
-        da = Signal(str)
-        ende = Signal()
+    class Messages(QObject):
+        arrived = Signal(str)
+        ended = Signal()
 
-    class KeinNetz(QWebEngineUrlRequestInterceptor):
-        def interceptRequest(self, info):  # noqa: N802
+    class NoNetwork(QWebEngineUrlRequestInterceptor):
+        def interceptRequest(self, info: Any) -> None:  # noqa: N802
             if info.requestUrl().scheme() not in ("data", "blob", "about"):
                 info.block(True)
 
-    def melde(d: dict) -> None:
-        sys.stdout.write(json.dumps(d) + "\n")
+    def report(message: dict) -> None:
+        sys.stdout.write(json.dumps(message) + "\n")
         sys.stdout.flush()
 
-    class Seite(QWebEnginePage):
-        sieb = None
+    class Page(QWebEnginePage):
+        sieve: Sieve | None = None
 
-        def javaScriptConsoleMessage(self, stufe, text, zeile, quelle):  # noqa: N802
-            self.sieb = self.sieb or Sieb()
-            if (d := self.sieb(text)) is not None:
-                if d["art"] == "bereit" and self is not seiten[0]:  # es zählt der erste Bildschirm; die anderen bekommen dasselbe
+        def javaScriptConsoleMessage(  # noqa: N802 (Qt name)
+            self, level: Any, text: object, line: Any, source: Any
+        ) -> None:
+            self.sieve = self.sieve or Sieve()
+            if (message := self.sieve(text)) is not None:
+                # the first screen counts; the others get the same
+                if message["art"] == "bereit" and self is not pages[0]:
                     return
-                if d["art"] == "lebt":  # hängt eine von mehreren, gilt das für alle
-                    lebt[self] = time.monotonic()
-                    if min(lebt.values()) < time.monotonic() - 2.0:
+                if message["art"] == "lebt":  # if one of several hangs, that counts for all
+                    alive_at[self] = time.monotonic()
+                    if min(alive_at.values()) < time.monotonic() - 2.0:
                         return
-                melde(d)
+                report(message)
 
-        def acceptNavigationRequest(self, ziel, art, ganz):  # noqa: N802
-            return ziel.scheme() in ("data", "about")
+        def acceptNavigationRequest(self, target: Any, kind: Any, is_main_frame: Any) -> bool:  # noqa: N802
+            return target.scheme() in ("data", "about")
 
-        def createWindow(self, art):  # noqa: N802
+        def createWindow(self, kind: Any) -> None:  # noqa: N802
             return None
 
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stdin.reconfigure(encoding="utf-8")
-    profil, waechter = QWebEngineProfile(app), KeinNetz(app)
-    profil.setUrlRequestInterceptor(waechter)
-    ansichten, seiten, lebt, stand = [], [], {}, {"start": {}, "liegt": []}
-    windows_ = sys.platform == "win32"
-    if windows_:
-        from . import bedienung
-        from . import windows as w
-        from .buehne import setze_fest
+    streams: Any = (sys.stdout, sys.stdin)
+    for stream in streams:
+        stream.reconfigure(encoding="utf-8")
+    profile, guard = QWebEngineProfile(app), NoNetwork(app)
+    profile.setUrlRequestInterceptor(guard)
+    views: list = []
+    pages: list = []
+    alive_at: dict[Any, float] = {}
+    state: dict[str, Any] = {"start": {}, "liegt": []}
+    on_windows = sys.platform == "win32"
+    if on_windows:
+        from . import controls
+        from . import windows as win
+        from .stage import set_firmly
 
-    def lege(bild, flaeche: list[int], buehne: set[int]) -> None:
-        l, o, b, h = flaeche
-        if not windows_:
-            bild.setGeometry(l, o, b, h - 1)
+    def place(view: Any, area: list[int], stage: set[int]) -> None:
+        left, top, width, height = area
+        if not on_windows:
+            view.setGeometry(left, top, width, height - 1)
             return
-        hwnd = int(bild.winId())
-        # Ein Moment liegt über der Figur, solange dort keine Karte steht, alles andere darunter: Karte, Satz und Figur bleiben hell
-        unter = None if stand["start"].get("ueber") else next((f.hwnd for f in w.alle_fenster() if f.titel == "Morph Bühne" and _pid_von(w, f.hwnd) in buehne), None)
+        hwnd = int(view.winId())
+        # A moment lies above the figure as long as there is no card, everything else below it:
+        # card, sentence and figure stay bright
+        below = (
+            None
+            if state["start"].get("ueber")
+            else next(
+                (
+                    window.hwnd
+                    for window in win.all_windows()
+                    if window.title == "Morph Bühne" and _pid_of(win, window.hwnd) in stage
+                ),
+                None,
+            )
+        )
 
-        def ist():
-            r = w.RECT()
-            return (r.left, r.top, r.right - r.left, r.bottom - r.top) if w.user32.GetWindowRect(hwnd, w.C.byref(r)) else None
-        w.user32.SetWindowDisplayAffinity(hwnd, 0x11)  # auf keinem Bild für Claude und in keiner Aufnahme
-        setze_fest(lambda: w.user32.SetWindowPos(hwnd, w.H(unter or -1), l, o, b, h - 1, 0x0050), ist, (l, o, b, h - 1))
+        def current() -> tuple | None:
+            rect = win.RECT()
+            return (
+                (rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+                if win.user32.GetWindowRect(hwnd, win.ctypes.byref(rect))
+                else None
+            )
 
-    def baue(n: dict) -> None:
-        buehne = {int(p) for p in n.get("buehne") or []}
+        # on no image for Claude and in no recording
+        win.user32.SetWindowDisplayAffinity(hwnd, 0x11)
+        set_firmly(
+            lambda: win.user32.SetWindowPos(
+                hwnd, win.H(below or -1), left, top, width, height - 1, 0x0050
+            ),
+            current,
+            (left, top, width, height - 1),
+        )
+
+    def build(message: dict) -> None:
+        stage = {int(pid) for pid in message.get("buehne") or []}
         try:
-            html = seite_von(str(stand["start"].get("html")))
-        except (OSError, ValueError) as e:
-            melde({"art": "fehler", "text": f"Seite: {type(e).__name__}"})
+            html = page_of(str(state["start"].get("html")))
+        except (OSError, ValueError) as error:
+            report({"art": "fehler", "text": f"Seite: {type(error).__name__}"})
             return
-        for flaeche in (n.get("liste") or [])[:6]:
-            bild = QWebEngineView()
-            bild.setWindowTitle("Dirigent Add-on")
-            bild.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
-            for a in (Qt.WA_TranslucentBackground, Qt.WA_ShowWithoutActivating, Qt.WA_TransparentForMouseEvents):
-                bild.setAttribute(a)
-            seite = Seite(profil, bild)
-            seite.setBackgroundColor(QColor(0, 0, 0, 0))
-            bild.setPage(seite)
-            seite.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)  # niemand kann hier klicken, und "Reflex gelernt" klingt. Gilt nur für diese Ansicht
-            ansichten.append(bild)
-            seiten.append(seite)
-            seite.renderProcessTerminated.connect(lambda *a: melde({"art": "fehler", "text": "Seite abgestürzt"}))
+        for area in (message.get("liste") or [])[:6]:
+            view = QWebEngineView()
+            view.setWindowTitle("Dirigent Add-on")
+            view.setWindowFlags(
+                Qt.FramelessWindowHint
+                | Qt.WindowStaysOnTopHint
+                | Qt.Tool
+                | Qt.WindowTransparentForInput
+                | Qt.WindowDoesNotAcceptFocus
+                | Qt.NoDropShadowWindowHint
+            )
+            for attribute in (
+                Qt.WA_TranslucentBackground,
+                Qt.WA_ShowWithoutActivating,
+                Qt.WA_TransparentForMouseEvents,
+            ):
+                view.setAttribute(attribute)
+            page = Page(profile, view)
+            page.setBackgroundColor(QColor(0, 0, 0, 0))
+            view.setPage(page)
+            # nobody can click here, and "Reflex gelernt" makes a sound. Only counts for this view
+            page.settings().setAttribute(
+                QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False
+            )
+            views.append(view)
+            pages.append(page)
+            page.renderProcessTerminated.connect(
+                lambda *args: report({"art": "fehler", "text": "Seite abgestürzt"})
+            )
 
-            def geladen(ok, seite=seite, flaeche=flaeche):
+            def loaded(ok: bool, page: Any = page, area: list[int] = area) -> None:
                 if ok:
-                    seite.runJavaScript(fuer_wirt({"art": "schirm", "links": flaeche[0], "oben": flaeche[1]}))
-                    seite.runJavaScript(fuer_wirt({"art": "lade", "html": html}))
-            bild.loadFinished.connect(geladen)
-            bild.setHtml(wirt())
-            bild.show()
-            lege(bild, flaeche, buehne)
-            stand["liegt"].append((bild, flaeche, buehne))
+                    page.runJavaScript(
+                        for_host({"art": "schirm", "links": area[0], "oben": area[1]})
+                    )
+                    page.runJavaScript(for_host({"art": "lade", "html": html}))
 
-    def zu() -> None:
-        for bild in ansichten:
-            bild.hide()
+            view.loadFinished.connect(loaded)
+            view.setHtml(host_page())
+            view.show()
+            place(view, area, stage)
+            state["liegt"].append((view, area, stage))
+
+    def close() -> None:
+        for view in views:
+            view.hide()
         app.quit()
 
-    def nimm(zeile: str) -> None:
+    def take(line: str) -> None:
         try:
-            n = json.loads(zeile)
+            message = json.loads(line)
         except ValueError:
             return
-        if n.get("art") == "start":
-            stand["start"] = n
-        elif n.get("art") == "schirme":
-            baue(n)
-        elif n.get("art") == "unter":
-            unter_die_buehne(stand, lege)
-        elif n.get("art") == "halt":
-            for s in seiten:
-                s.runJavaScript(fuer_wirt(n))
-            QTimer.singleShot(190, zu)  # was auch immer das Add-on tut: Danach ist nichts mehr zu sehen
+        if message.get("art") == "start":
+            state["start"] = message
+        elif message.get("art") == "schirme":
+            build(message)
+        elif message.get("art") == "unter":
+            below_the_stage(state, place)
+        elif message.get("art") == "halt":
+            for page in pages:
+                page.runJavaScript(for_host(message))
+            # whatever the add-on does: after that nothing can be seen any more
+            QTimer.singleShot(190, close)
         else:
-            for s in seiten:
-                s.runJavaScript(fuer_wirt(n))
+            for page in pages:
+                page.runJavaScript(for_host(message))
 
-    def durchlaessig() -> None:
-        """Nähme eines dieser Fenster die Maus an, ginge am PC kein Klick mehr. Lässt es sich nicht beheben, endet der Prozess."""
-        for bild in ansichten:
-            if bedienung.halte_durchklickbar(w.user32, int(bild.winId())) not in ("", "wieder"):
-                melde({"art": "fehler", "text": "nicht durchklickbar"})
-                bild.hide()
+    def keep_click_through() -> None:
+        """If one of these windows took the mouse, no click would work on the PC any more.
+
+        If it cannot be put right, the process ends.
+        """
+        for view in views:
+            if controls.keep_click_through(win.user32, int(view.winId())) not in ("", "wieder"):
+                report({"art": "fehler", "text": "nicht durchklickbar"})
+                view.hide()
                 os._exit(4)
-    if windows_:
-        uhr = QTimer()
-        uhr.timeout.connect(durchlaessig)
-        uhr.start(120)
 
-    post = Post()
-    post.da.connect(nimm)
-    post.ende.connect(zu)
+    if on_windows:
+        timer = QTimer()
+        timer.timeout.connect(keep_click_through)
+        timer.start(120)
 
-    def leser() -> None:
-        for zeile in sys.stdin:
-            post.da.emit(zeile)
-        post.ende.emit()
+    messages = Messages()
+    messages.arrived.connect(take)
+    messages.ended.connect(close)
+
+    def read_input() -> None:
+        for line in sys.stdin:
+            messages.arrived.emit(line)
+        messages.ended.emit()
         time.sleep(1.5)
-        os._exit(0)  # Qt kann beim Aufräumen hängen
-    threading.Thread(target=leser, daemon=True).start()
-    wert = app.exec()
+        os._exit(0)  # Qt can hang while clearing up
+
+    threading.Thread(target=read_input, daemon=True).start()
+    code = app.exec()
     sys.stdout.flush()
-    os._exit(wert)
+    os._exit(code)
 
 
-def _pid_von(w, hwnd) -> int:
-    pid = w.DWORD(0)
-    w.user32.GetWindowThreadProcessId(hwnd, w.C.byref(pid))
-    return pid.value
+def _pid_of(win: Any, hwnd: int) -> int:
+    pid = win.DWORD(0)
+    win.user32.GetWindowThreadProcessId(hwnd, win.ctypes.byref(pid))
+    return int(pid.value)
 
 
 if __name__ == "__main__":
     print(json.dumps({"art": "pid", "pid": os.getpid()}), flush=True)
-    sys.exit(haupt())
+    sys.exit(main())

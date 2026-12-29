@@ -6,8 +6,8 @@ import random
 
 import pytest
 
-from dirigent import bewegung
-from dirigent.tafel import bereite
+from dirigent import motion
+from dirigent.board import prepare_shape
 from test_modell import mit_node, rechne
 
 
@@ -20,7 +20,7 @@ WERK = [rund("Gehäuse", -30, 12, 14), rund("Kerngehäuse", -12, 30, 8), WELLE, 
         {"art": "pfeil", "punkte": [[-50, 0, 0], [-38, 0, 0]], "text": "Luft"}]
 
 
-def modell(*teile, **mehr): return bereite({"form": "modell", "text": "Maschine", "teile": copy.deepcopy(list(teile)), **mehr})
+def modell(*teile, **mehr): return prepare_shape({"form": "modell", "text": "Maschine", "teile": copy.deepcopy(list(teile)), **mehr})
 def nach_name(g): return {t["text"]: t for t in g["teile"]}
 
 
@@ -28,7 +28,7 @@ def steckt(g) -> list:
     """Welche Schaufel in welchem festen Körper steckt, an den gezeichneten Ecken und auf den Strecken dazwischen."""
     fest = [t for t in g["teile"] if t["art"] in ("zylinder", "drehkoerper") and "Welle" not in t["text"] and "Nabe" not in t["text"]]
     blatt = [t for t in g["teile"] if t["art"] == "schaufeln"]
-    netze = rechne(f"{json.dumps(blatt)}.map(t => {{ const m = new Netz(); KOERPER.schaufeln(m, t); return m.p; }})")
+    netze = rechne(f"{json.dumps(blatt)}.map(t => {{ const m = new Mesh(); SOLIDS.schaufeln(m, t); return m.points; }})")
     aus = []
     for t, p in zip(blatt, netze):
         punkte = [[a + (b - a) * f for a, b in zip(q, r)] for i in range(0, len(p) - 3, 4) for q, r in ((p[i], p[i + 1]), (p[i + 1], p[i + 2])) for f in (0, 0.5, 1)]
@@ -40,7 +40,7 @@ def steckt(g) -> list:
                     s, weit = (x + k * t.get("schritt", [0])[0] - x0) / lang, math.hypot(y - y0, z)
                     if not 0.001 < s < 0.999:
                         continue
-                    aussen = bewegung._breit(h, s)
+                    aussen = motion._width_at(h, s)
                     innen = max(aussen - h["dicke"], 0) if h.get("dicke") else h.get("innen", 0)
                     if innen + 1e-3 < weit < aussen - 1e-3:
                         aus.append((t["text"], h["text"]))
@@ -55,9 +55,9 @@ def test_im_triebwerk_steckt_keine_schaufel_mehr_in_einem_gehaeuse(mehr, monkeyp
     t = nach_name(g)
     assert steckt(g) == [] and g["schnitt"] == "viertel"  # ohne Schnitt sähe man nur noch ein Gehäuse
     assert t["Fan"]["r2"] == 28 and t["Kompressor"]["r2"] == 14 and t["Turbine"]["r2"] == 16  # die Hüllen richten sich nach ihnen, nicht umgekehrt
-    vorn, hinten = (bewegung._breit(t["Gehäuse"], s) for s in (0.1, 0.95))
-    assert vorn > 28 > hinten > bewegung._breit(t["Kerngehäuse"], 0.4) > 14  # um den Fan weit, dahinter schlank, und das Kerngehäuse liegt darin
-    monkeypatch.setattr(bewegung, "_raum_fuer_schaufeln", lambda teile: False)
+    vorn, hinten = (motion._width_at(t["Gehäuse"], s) for s in (0.1, 0.95))
+    assert vorn > 28 > hinten > motion._width_at(t["Kerngehäuse"], 0.4) > 14  # um den Fan weit, dahinter schlank, und das Kerngehäuse liegt darin
+    monkeypatch.setattr(motion, "_room_for_blades", lambda teile: False)
     assert len(steckt(modell(*WERK, **mehr))) >= 4  # so war es
 
 
@@ -84,10 +84,10 @@ def test_ein_flaches_gehaeuse_bleibt_vorn_und_hinten_zu_und_was_aussen_sitzt_rue
         g = modell(rund("Pumpengehäuse", -8, 8, r), kranz("Laufrad", -4, 4, 3, 18 if r == 13 else 16, 8), rund("Welle", -10, 34, 2), motor, stutzen, saug, fuss, schnitt="viertel")
         t = nach_name(g)
         h = t["Pumpengehäuse"]
-        assert steckt(g) == [] and max(h["profil"][0][1], h["profil"][-1][1]) < 0.5 * bewegung._breit(h, 0.5)
+        assert steckt(g) == [] and max(h["profil"][0][1], h["profil"][-1][1]) < 0.5 * motion._width_at(h, 0.5)
         assert t["Saugrohr"]["punkte"] == saug["punkte"] and t["Motor"]["punkte"] == motor["punkte"]
         if r == 13:
-            neu = bewegung._breit(h, 0.5)
+            neu = motion._width_at(h, 0.5)
             assert neu > 18 and t["Druckstutzen"]["punkte"] == [[0, pytest.approx(neu), 0], [0, 34, 0]] and t["Fuss"]["punkte"][1][1] == pytest.approx(-neu, abs=0.1)
 
 
@@ -95,7 +95,7 @@ def test_ein_behaelter_wird_fuer_seinen_ruehrer_nie_gekuerzt():
     topf = {"art": "zylinder", "punkte": [[0, 0, 0], [0, 40, 0]], "r": 12, "text": "Behälter"}
     for r2 in (9, 20):
         t = nach_name(modell(topf, {"art": "schaufeln", "punkte": [[0, 4, 0], [0, 7, 0]], "r": 1, "r2": r2, "anzahl": 4, "text": "Rührer"}))["Behälter"]
-        assert t["punkte"] == topf["punkte"] and bewegung._breit(t, 0.1) > r2
+        assert t["punkte"] == topf["punkte"] and motion._width_at(t, 0.1) > r2
 
 
 @mit_node
@@ -125,23 +125,23 @@ def test_was_schon_passt_bleibt_genau_so():
 # -- Claude nennt nur, was darin ist ---------------------------------------------------------------------------------------------------------------
 @mit_node
 def test_ein_gehaeuse_das_nur_nennt_was_darin_ist_umschliesst_es():
-    from dirigent.modelle import Modelle
-    from dirigent.tafel import TafelFehler
+    from dirigent.saved_models import SavedModels
+    from dirigent.board import BoardError
     kern, aussen, pylon = {"art": "zylinder", "text": "Kerngehäuse", "umschliesst": ["Kompressor", "Turbine"]}, {"art": "zylinder", "text": "Gehäuse", "umschliesst": ["Fan", "Kerngehäuse"]}, {"art": "quader", "punkte": [[-4, 30, -3], [8, 40, 3]], "text": "Pylon", "an": "Gehäuse", "seite": "oben"}
-    m = Modelle()
+    m = SavedModels()
     f = {"form": "modell", "text": "Triebwerk", "teile": [WELLE, *WERK[3:6], aussen, kern, pylon]}
-    voll, gezeigt = m.loese(f)
-    m.merke(voll)
-    g = bereite(gezeigt)
+    voll, gezeigt = m.resolve(f)
+    m.remember(voll)
+    g = prepare_shape(gezeigt)
     t = nach_name(g)
     assert steckt(g) == [] and g["schnitt"] == "viertel"
     (a, *_), (b, *_) = t["Gehäuse"]["punkte"]
     assert a < -26 and b > t["Kerngehäuse"]["punkte"][1][0] > 32 and t["Pylon"]["punkte"][0][1] > 18  # er sitzt dort, wo das Gehäuse hinter dem Fan schon schlanker ist
-    groesser = m.loese({"form": "modell", "text": "Triebwerk", "vorlage": "Triebwerk", "teile": [{"art": "schaufeln", "text": "Fan", "r2": 40}]})[1]
-    assert steckt(bereite(groesser)) == [] and bewegung._breit(nach_name(bereite(groesser))["Gehäuse"], 0.1) > 40  # wächst der Fan, wächst das Gehäuse mit
-    with pytest.raises(TafelFehler, match="umschliesst"):
-        m.loese({"form": "modell", "text": "Anderes", "teile": [WELLE, {"art": "zylinder", "text": "Gehäuse", "umschliesst": ["Gibt es nicht"]}]})
-    kasten = nach_name(bereite(m.loese({"form": "modell", "text": "Rechner", "teile": [{"art": "quader", "punkte": [[0, 0, 0], [20, 4, 30]], "text": "Platine"}, {"art": "quader", "text": "Gehäuse", "umschliesst": ["Platine"]}]})[1]))["Gehäuse"]
+    groesser = m.resolve({"form": "modell", "text": "Triebwerk", "vorlage": "Triebwerk", "teile": [{"art": "schaufeln", "text": "Fan", "r2": 40}]})[1]
+    assert steckt(prepare_shape(groesser)) == [] and motion._width_at(nach_name(prepare_shape(groesser))["Gehäuse"], 0.1) > 40  # wächst der Fan, wächst das Gehäuse mit
+    with pytest.raises(BoardError, match="umschliesst"):
+        m.resolve({"form": "modell", "text": "Anderes", "teile": [WELLE, {"art": "zylinder", "text": "Gehäuse", "umschliesst": ["Gibt es nicht"]}]})
+    kasten = nach_name(prepare_shape(m.resolve({"form": "modell", "text": "Rechner", "teile": [{"art": "quader", "punkte": [[0, 0, 0], [20, 4, 30]], "text": "Platine"}, {"art": "quader", "text": "Gehäuse", "umschliesst": ["Platine"]}]})[1]))["Gehäuse"]
     assert kasten["glas"] and all(l < 0 < 4 < h for l, h in [(kasten["punkte"][0][1], kasten["punkte"][1][1])])
 
 

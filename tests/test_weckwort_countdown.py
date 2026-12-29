@@ -13,63 +13,64 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import konfig  # noqa: E402
-from dirigent.figur import Figur  # noqa: E402
-from dirigent.hirn import Ergebnis  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
-from dirigent.protokoll import Protokoll  # noqa: E402
-from dirigent.werkzeuge import Werkzeuge  # noqa: E402
+from dirigent import configuration  # noqa: E402
+from dirigent.figure import Figure  # noqa: E402
+from dirigent.api_brain import TaskResult  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
+from dirigent.event_log import EventLog  # noqa: E402
+from dirigent.toolbox import Toolbox  # noqa: E402
 
 OPUS = "claude-opus-5-5"
 
 
 class Mund:
     def __init__(self):
-        self.gesagt, self.spricht, self.toent = [], threading.Event(), threading.Event()
-    def sage(self, t): self.gesagt.append(t)
-    def still(self): self.spricht.clear()
+        self.said, self.speaking, self.sounding = [], threading.Event(), threading.Event()
+    def say(self, t): self.said.append(t)
+    def silence(self): self.speaking.clear()
 
 
 def dirigent(einstellung="fehlt", modus=None):
     """Ein Dirigent ohne Windows; der Auftrag klickt mit Opus auf "Senden" (der Pförtner fragt dort)."""
-    from dirigent.__main__ import Dirigent
+    from dirigent.core.orchestrator import Dirigent
     d = object.__new__(Dirigent)
-    d.k = konfig.lies()
-    d.k.werte["freigabe"] = {k: v for k, v in d.k["freigabe"].items() if k != "countdown_nur_mit_taste"}
+    d.config = configuration.read()
+    d.config.values["freigabe"] = {k: v for k, v in d.config["freigabe"].items() if k != "countdown_nur_mit_taste"}
     if einstellung != "fehlt":
-        d.k["freigabe"]["countdown_nur_mit_taste"] = einstellung
-    d.k["ohr"]["modus"] = modus or d.k["ohr"].get("modus", "")
-    d.k["ohr"]["weckwoerter"] = ["dirigent"]
-    d.protokoll, d.weg, d.wege, d.buehne, d.mund = Protokoll(None), "api", {}, at.Buehne(), Mund()
-    d.freigabe, d.freigabe_post = N(offen=False), queue.Queue()
-    d.ohr, d.arbeit, d.stopp = N(zuhoeren=threading.Event()), None, threading.Event()
-    d.apps, d.haende, d.umkreise = N(finde=lambda n: None), N(finde_fenster=lambda n: None), N(hat=lambda: False)
-    d.figur = Figur(d.buehne.sende, auftrag=d.beschaeftigt, toent=d.mund.toent.is_set, karte=lambda: d.freigabe.offen)
+        d.config["freigabe"]["countdown_nur_mit_taste"] = einstellung
+    d.config["ohr"]["modus"] = modus or d.config["ohr"].get("modus", "")
+    d.config["ohr"]["weckwoerter"] = ["dirigent"]
+    d.log, d.way, d.ways, d.stage, d.voice = EventLog(None), "api", {}, at.Buehne(), Mund()
+    d.approval_card, d.card_mail = N(open=False), queue.Queue()
+    d.ear, d.work, d.stop = N(listening=threading.Event()), None, threading.Event()
+    d.apps, d.hands, d.circles = N(find=lambda n: None), N(find_window=lambda n: None), N(has_any=lambda: False)
+    d.figure = Figure(d.stage.send, task=d.is_busy, sounding=d.voice.sounding.is_set, card=lambda: d.approval_card.open)
     d.karten = at.Freigabe(True)
-    d.werkzeuge = Werkzeuge(at.Haende(), at.Augen(), d.buehne, d.mund, d.karten, d.k.regeln, d.protokoll, d.stopp)
-    d.werkzeuge.neues_bild()
-    d.werkzeuge.gehirn = lambda: (OPUS, "api")
-    d.werkzeuge.nur_karte = d.nur_karte  # wie im Hauptprogramm
-    d.hand, d._eigenes_fenster_weg, d.schirm_melden = at.Haende(), lambda: None, lambda: None
-    d.sprechtaste = N(klemmt=False, seit=None)
-    d._satz_sperre = threading.Lock()
+    d.tools = Toolbox(at.Haende(), at.Augen(), d.stage, d.voice, d.karten, d.config.rules, d.log, d.stop)
+    d.tools.card_policy.from_chat = lambda: d.chat.task_from_chat  # as the main program connects it
+    d.tools.new_image()
+    d.tools.card_policy.model_and_way = lambda: (OPUS, "api")
+    d.tools.card_policy.always_wait = d.only_card  # wie im Hauptprogramm
+    d.hand, d._own_window_away, d.report_screen = at.Haende(), lambda: None, lambda: None
+    d.talk_key = N(is_stuck=False, since=None)
+    d._sentence_lock = threading.Lock()
 
-    def auftrag(text, markierung=None):
-        w = d.werkzeuge
-        w.neuer_auftrag()
-        p = w.abbild.zum_schirm(100, 100)
-        w.haende.unter[p] = Lage("chrome.exe", "Gmail", "Senden", "button")
-        w.runde([at.ruf("left_click", True, coordinate=[100, 100])])
-        return Ergebnis("fertig", "Erledigt.")
-    d.hirn = N(auftrag=auftrag)
+    def auftrag(text, marking=None):
+        w = d.tools
+        w.new_task()
+        p = w.view.to_screen(100, 100)
+        w.hands.unter[p] = Target("chrome.exe", "Gmail", "Senden", "button")
+        w.run_round([at.ruf("left_click", True, coordinate=[100, 100])])
+        return TaskResult("fertig", "Erledigt.")
+    d.brain = N(run_task=auftrag)
     return d
 
 
 def sage(d, text, mit_taste):
-    d.satz(text, mit_taste)
-    assert d.arbeit is not None
-    d.arbeit.join(5)
-    assert not d.arbeit.is_alive()
+    d.take_sentence(text, mit_taste)
+    assert d.work is not None
+    d.work.join(5)
+    assert not d.work.is_alive()
     return len(d.karten.fragen), len(d.karten.countdowns)
 
 
@@ -93,7 +94,7 @@ def test_ausdruecklich_false_wie_bisher():
 def test_nach_dem_weckwort_allein_gilt_der_naechste_satz_als_weckwort():
     """ "Dirigent" allein, dann innert 8 s der Auftrag: kam ohne Taste, also Karte."""
     d = dirigent()
-    d.satz("Dirigent", False)
+    d.take_sentence("Dirigent", False)
     assert sage(d, "Schick die Mail", False) == (1, 0)
 
 
@@ -102,19 +103,19 @@ def test_ein_satz_waehrend_des_auftrags_aendert_nichts():
     schaltet für den laufenden Auftrag den Countdown nicht frei."""
     d = dirigent()
     gestartet, weiter = threading.Event(), threading.Event()
-    alt = d.hirn.auftrag
+    alt = d.brain.run_task
 
-    def langsam(text, markierung=None):
+    def langsam(text, marking=None):
         gestartet.set()
         weiter.wait(5)
-        return alt(text, markierung)
-    d.hirn = N(auftrag=langsam)
-    d.satz("Dirigent, schick die Mail", False)
+        return alt(text, marking)
+    d.brain = N(run_task=langsam)
+    d.take_sentence("Dirigent, schick die Mail", False)
     assert gestartet.wait(5)
-    d.satz("Und noch etwas", True)  # vorgemerkt; hier zählt nur der laufende Auftrag
-    d.alltag.gestoppt()
+    d.take_sentence("Und noch etwas", True)  # vorgemerkt; hier zählt nur der laufende Auftrag
+    d.everyday.stopped()
     weiter.set()
-    d.arbeit.join(5)
+    d.work.join(5)
     assert (len(d.karten.fragen), len(d.karten.countdowns)) == (1, 0)
 
 
@@ -127,14 +128,14 @@ def test_hoer_immer_zu_bleibt_karte_auch_mit_false():
                                                         (False, False, "countdown"), (True, False, "karte")])
 def test_schwarm_helfer_ebenso(einstellung, mit_taste, soll):
     d = dirigent(einstellung)
-    d.freigabe, d.hand = at.Freigabe(True), at.Haende()
-    d._auftrag_mit_taste, d._zuletzt_da = mit_taste, time.monotonic()  # der Nutzer ist da (sonst wartet die Karte immer: tests/test_befunde_ac.py)
-    assert d._schwarm_frage("Helfer 1: Klick auf «Senden»", "form.example", "Kontakt") is True
-    assert (len(d.freigabe.fragen), len(d.freigabe.countdowns)) == ((1, 0) if soll == "karte" else (0, 1))
+    d.approval_card, d.hand = at.Freigabe(True), at.Haende()
+    d._task_with_key, d._last_seen = mit_taste, time.monotonic()  # der Nutzer ist da (sonst wartet die Karte immer: tests/test_befunde_ac.py)
+    assert d._ask_for_helper("Helfer 1: Klick auf «Senden»", "form.example", "Kontakt") is True
+    assert (len(d.approval_card.fragen), len(d.approval_card.countdowns)) == ((1, 0) if soll == "karte" else (0, 1))
 
 
 def test_konfig_nur_false_schaltet_ab():
-    f = konfig.countdown_nur_mit_taste
+    f = configuration.countdown_needs_key
     assert f({}) is True and f({"freigabe": {}}) is True and f({"freigabe": {"countdown_nur_mit_taste": True}}) is True
     assert f({"freigabe": {"countdown_nur_mit_taste": "false"}}) is True and f({"freigabe": "kaputt"}) is True
     assert f({"freigabe": {"countdown_nur_mit_taste": False}}) is False

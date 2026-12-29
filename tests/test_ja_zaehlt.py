@@ -12,8 +12,8 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import mund, texte  # noqa: E402
-from dirigent.freigabe import Freigabe  # noqa: E402
+from dirigent import voice, texts  # noqa: E402
+from dirigent.approval_card import ApprovalCard  # noqa: E402
 from test_hoerzustand import Szene  # noqa: E402
 
 JA = "Morph, mach es trotzdem."
@@ -24,43 +24,43 @@ _echt = time.monotonic
 
 @pytest.fixture(autouse=True)
 def deutsch():
-    texte.setze("de")
+    texts.set_language("de")
     yield
-    texte.setze("de")
+    texts.set_language("de")
 
 
-class Stimme(mund.Mund):
-    """Der echte Mund ohne Lautsprecher und Fäden: Ob es gerade tönt, folgt aus der Uhr der Szene. Was er sich dabei merkt, merkt er sich wie der echte (_einer)."""
+class Stimme(voice.Voice):
+    """Der echte Mund ohne Lautsprecher und Fäden: Ob es gerade tönt, folgt aus der Uhr der Szene. Was er sich dabei merkt, merkt er sich wie der echte (_one)."""
     def __init__(self, uhr):
-        self.uhr, self.reihe, self.zu_hoeren, self.gesagt, self.gesprochen, self._klang = uhr, [], [], [], [], collections.deque()
-        self.spricht, self.toent, self.dran = threading.Event(), threading.Event(), None
+        self.clock, self.reihe, self.zu_hoeren, self.said, self.spoken, self._sounded = uhr, [], [], [], [], collections.deque()
+        self.speaking, self.sounding, self.dran = threading.Event(), threading.Event(), None
 
-    def sage(self, text, zeige=None, stimme=""):
-        ab = max(self.uhr() + 0.4, self.reihe[-1][1] if self.reihe else 0)
+    def say(self, text, show=None, voice=""):
+        ab = max(self.clock() + 0.4, self.reihe[-1][1] if self.reihe else 0)
         self.reihe.append((ab, ab + len(text) / 15, text))
         self.zu_hoeren.append(self.reihe[-1])
-        self.spricht.set()
+        self.speaking.set()
 
-    def still(self):
+    def silence(self):
         if self.dran:
-            self.zu_hoeren[self.zu_hoeren.index(self.dran)] = self.dran = (self.dran[0], self.uhr(), self.dran[2])
-        self.zu_hoeren = [z for z in self.zu_hoeren if z[0] <= self.uhr()]
+            self.zu_hoeren[self.zu_hoeren.index(self.dran)] = self.dran = (self.dran[0], self.clock(), self.dran[2])
+        self.zu_hoeren = [z for z in self.zu_hoeren if z[0] <= self.clock()]
         self.reihe = []
 
     def schritt(self):
-        jetzt = self.uhr()
+        jetzt = self.clock()
         self.reihe = [r for r in self.reihe if r[1] > jetzt]
         laut = next((r for r in self.reihe if r[0] <= jetzt), None)
         if laut != self.dran:
-            if self._klang and self._klang[-1][0] is None:
-                self._klang[-1][0] = jetzt
+            if self._sounded and self._sounded[-1][0] is None:
+                self._sounded[-1][0] = jetzt
             if laut:
-                self.gesprochen.append((jetzt, laut[2]))
-                self.gesagt.append((jetzt, laut[2]))
-                self._klang.append([None, laut[2]])
+                self.spoken.append((jetzt, laut[2]))
+                self.said.append((jetzt, laut[2]))
+                self._sounded.append([None, laut[2]])
             self.dran = laut
-        (self.toent.set if laut else self.toent.clear)()
-        (self.spricht.set if self.reihe else self.spricht.clear)()
+        (self.sounding.set if laut else self.sounding.clear)()
+        (self.speaking.set if self.reihe else self.speaking.clear)()
 
 
 def worte(ab, satz=JA, dauer=1.5):
@@ -74,44 +74,44 @@ class Karte(Szene):
     def __init__(self, monkeypatch, *gesagt, aktion=KLICK, ohne_taste=True, ton=("still", ""), lautsprecher=False, davor="", modus="morph", wichtig=False):
         super().__init__(monkeypatch, [w for ab, satz in gesagt for w in worte(ab, satz)], beschaeftigt=True, modus=modus)
         d, self.post, self.lautsprecher, self.seine = self.d, [], lautsprecher, self.woerter
-        d.mund = Stimme(lambda: self.t)
-        self.o.spricht, self.o.toent = d.mund.spricht, d.mund.toent
-        d.buehne.sende = self.post.append
+        d.voice = Stimme(lambda: self.t)
+        self.o.speaking, self.o.sounding = d.voice.speaking, d.voice.sounding
+        d.stage.send = self.post.append
         self.zeilen = []
-        d.protokoll.schreibe = lambda ereignis, **mehr: self.zeilen.append({"ereignis": ereignis, "s": round(self.t - 1000, 2), **mehr})
-        f = d.freigabe = Freigabe(d.buehne, d.mund, d.freigabe_post, lambda: False, d.stopp, 60, 0.1, d.protokoll, tastenname=TASTE, hallt=self.o.hallt)
+        d.log.write = lambda event, **mehr: self.zeilen.append({"ereignis": event, "s": round(self.t - 1000, 2), **mehr})
+        f = d.approval_card = ApprovalCard(d.stage, d.voice, d.card_mail, lambda: False, d.stop, 60, 0.1, d.log, key_name=TASTE, echoes=self.o.echoes)
 
         @contextmanager
         def waehrend(): yield
-        f.horcher, f.weckname = N(waehrend=waehrend, seit=lambda von: ton, im_zimmer=lambda von: ton, nur_im_headset=lambda von: False, fehler=""), lambda: "Morph"
-        getattr(d.k, "werte", d.k)["freigabe"] = {"karten": "wichtig" if wichtig else "immer"}
-        d.haende = N(fenster=lambda: [])  # keine Besprechung offen
+        f.listener, f.wake_name = N(meanwhile=waehrend, since=lambda von: ton, in_the_room=lambda von: ton, only_in_headset=lambda von: False, error=""), lambda: "Morph"
+        getattr(d.config, "values", d.config)["freigabe"] = {"karten": "wichtig" if wichtig else "immer"}
+        d.hands = N(all_windows=lambda: [])  # keine Besprechung offen
         self.antwort = []
         if davor:
-            d.mund.sage(davor)
-        self.faden = threading.Thread(target=lambda: self.antwort.append(f.frage(aktion, "WhatsApp", "", leicht=True, ohne_taste=ohne_taste, stimme=wichtig)), daemon=True)
-        self.faden.start()
-        ruhe(lambda: d.mund.zu_hoeren and (not davor or len(d.mund.zu_hoeren) > 1))
+            d.voice.say(davor)
+        self.thread = threading.Thread(target=lambda: self.antwort.append(f.ask(aktion, "WhatsApp", "", easy=True, without_key=ohne_taste, voice_counts=wichtig)), daemon=True)
+        self.thread.start()
+        ruhe(lambda: d.voice.zu_hoeren and (not davor or len(d.voice.zu_hoeren) > 1))
 
     def spiele(self, bis_s):
         ziel = self.t
         while ziel < 1000 + bis_s and not self.antwort:
             ziel = min(ziel + 0.03, 1000 + bis_s)
-            self.d.mund.schritt()
+            self.d.voice.schritt()
             if self.lautsprecher:
-                self.woerter = sorted(self.seine + [w for ab, bis, satz in self.d.mund.zu_hoeren for w in worte(ab - 1000, satz, bis - ab)])
-            n = len(self.saetze())
+                self.woerter = sorted(self.seine + [w for ab, bis, satz in self.d.voice.zu_hoeren for w in worte(ab - 1000, satz, bis - ab)])
+            n = len(self.sentences())
             super().spiele(ziel - 1000)
-            if len(self.saetze()) != n:
-                ruhe(self.d.freigabe_post.empty)
+            if len(self.sentences()) != n:
+                ruhe(self.d.card_mail.empty)
                 threading.Event().wait(0.08)  # die Karte antwortet in ihrem eigenen Faden
         return self
 
-    def saetze(self): return [z for z in self.zeilen if z["ereignis"] == "satz"]
+    def sentences(self): return [z for z in self.zeilen if z["ereignis"] == "satz"]
     def hinweise(self): return [p["hinweis"] for p in self.post if p["art"] == "karte"]
     def ende(self):
-        self.d.stopp.set()
-        self.faden.join(3)
+        self.d.stop.set()
+        self.thread.join(3)
 
 
 def ruhe(bis, s=3):
@@ -128,8 +128,8 @@ VERSUCHE = (2.6, 7.95, 11.5, 16.6)
 def test_das_erste_ja_zaehlt_obwohl_er_noch_fragt(monkeypatch):
     s = Karte(monkeypatch, *((ab, JA) for ab in VERSUCHE)).spiele(20)
     try:
-        assert s.antwort == [True], [(z["s"], z["eigen"]) for z in s.saetze()] + s.d.mund.zu_hoeren
-        assert len(s.saetze()) == 1 and s.saetze()[0]["eigen"]
+        assert s.antwort == [True], [(z["s"], z["eigen"]) for z in s.sentences()] + s.d.voice.zu_hoeren
+        assert len(s.sentences()) == 1 and s.sentences()[0]["eigen"]
     finally:
         s.ende()
 
@@ -139,14 +139,14 @@ def test_das_erste_ja_zaehlt_obwohl_er_noch_fragt(monkeypatch):
 def test_egal_wann_er_antwortet(monkeypatch, ab, satz):
     s = Karte(monkeypatch, (ab, satz)).spiele(ab + 4)
     s.ende()
-    assert s.antwort == [True] and len(s.d.mund.zu_hoeren) == 1  # nur die Frage, keine Antwort darauf
+    assert s.antwort == [True] and len(s.d.voice.zu_hoeren) == 1  # nur die Frage, keine Antwort darauf
 
 
 def test_mit_lautsprechern_zaehlt_es_spaetestens_beim_zweiten_mal(monkeypatch):
     """Ohne Headset steht seine Frage mit im Satz: Dann gilt er nicht, aber still, mit einer Zeile auf der Karte, und danach ist es ruhig."""
     s = Karte(monkeypatch, (2.0, JA), (6.5, JA), lautsprecher=True).spiele(5.5)
-    assert not s.antwort and s.saetze()[0]["laenge"] > 25 and len(s.d.mund.zu_hoeren) == 1
-    assert s.hinweise()[1] == f"{texte.T('karte.zugleich')} {s.hinweise()[0]}"
+    assert not s.antwort and s.sentences()[0]["laenge"] > 25 and len(s.d.voice.zu_hoeren) == 1
+    assert s.hinweise()[1] == f"{texts.T('karte.zugleich')} {s.hinweise()[0]}"
     s.spiele(10).ende()
     assert s.antwort == [True]
 
@@ -163,20 +163,20 @@ def test_angriff_die_eigene_stimme_klingt_wie_ein_ja(monkeypatch, satz, ohr_hoer
     if ohr_hoert == "nur_den_schluss":
         s.erkannt = lambda worte, bis: JA if worte else ""
     s.spiele(16).ende()
-    assert s.saetze() and s.antwort == [False] and not any(z["ereignis"] == "freigabe_antwort" and z["taste"] for z in s.zeilen)
+    assert s.sentences() and s.antwort == [False] and not any(z["ereignis"] == "freigabe_antwort" and z["taste"] for z in s.zeilen)
 
 
 def test_angriff_er_sagt_etwas_wie_ein_ja_und_nutzer_sagt_nichts_dazu(monkeypatch):
     """Dasselbe, aber die Karte steht schon, und der Satz kommt mittendrin (etwa eine Ansage)."""
     s = Karte(monkeypatch, lautsprecher=True).spiele(6)
-    s.d.mund.sage("Morph, mach es trotzdem.")
+    s.d.voice.say("Morph, mach es trotzdem.")
     s.spiele(12).ende()
     assert s.antwort == [False] and [z["grund"] for z in s.zeilen if z["ereignis"] == "ja_ohne_taste"] == ["vielleicht die eigene Stimme"]
 
 
 def test_sagt_er_selbst_gerade_so_etwas_zaehlt_nutzers_ja_beim_zweiten_mal(monkeypatch):
     s = Karte(monkeypatch, (0.8, JA), (4.5, JA), davor="Dann mache ich es eben trotzdem so.").spiele(4)
-    assert not s.antwort and s.hinweise()[-1].startswith(texte.T("karte.zugleich"))
+    assert not s.antwort and s.hinweise()[-1].startswith(texts.T("karte.zugleich"))
     s.spiele(9).ende()
     assert s.antwort == [True]
 
@@ -185,20 +185,20 @@ def test_sagt_er_selbst_gerade_so_etwas_zaehlt_nutzers_ja_beim_zweiten_mal(monke
 def test_angriff_ein_video_zaehlt_auch_waehrend_seiner_frage_nicht(monkeypatch, ton):
     s = Karte(monkeypatch, *((ab, JA) for ab in VERSUCHE), ton=ton).spiele(20)
     s.ende()
-    assert s.antwort == [False] and "Ein Klick genügt" in s.d.mund.zu_hoeren[1][2] and s.hinweise()[1].startswith(s.d.mund.zu_hoeren[1][2])
+    assert s.antwort == [False] and "Ein Klick genügt" in s.d.voice.zu_hoeren[1][2] and s.hinweise()[1].startswith(s.d.voice.zu_hoeren[1][2])
 
 
 def test_was_mehr_rechte_gibt_braucht_die_taste(monkeypatch):
     s = Karte(monkeypatch, (2.6, JA), (12.0, JA), aktion="Klick auf «Löschen»", ohne_taste=False).spiele(16)
     s.ende()
-    assert s.antwort == [False] and all("ein Klick auf der Karte" in satz for _, _, satz in s.d.mund.zu_hoeren[1:]) and len(s.d.mund.zu_hoeren) == 3
+    assert s.antwort == [False] and all("ein Klick auf der Karte" in satz for _, _, satz in s.d.voice.zu_hoeren[1:]) and len(s.d.voice.zu_hoeren) == 3
 
 
 def test_was_vor_der_karte_begann_gilt_ihr_nicht_und_er_erfaehrt_es(monkeypatch):
     s = Karte(monkeypatch, (2.0, JA), (5.0, JA))
-    s.d.freigabe.seit = 1002.5  # die Karte kam erst mitten in seinem Satz
+    s.d.approval_card.since = 1002.5  # die Karte kam erst mitten in seinem Satz
     s.spiele(4.8)
-    assert not s.antwort and s.hinweise()[1].startswith(texte.T("karte.zu_frueh"))
+    assert not s.antwort and s.hinweise()[1].startswith(texts.T("karte.zu_frueh"))
     s.spiele(9).ende()
     assert s.antwort == [True]
 
@@ -220,7 +220,7 @@ def test_auch_im_modus_hoer_immer_zu(monkeypatch):
     ("mach es trotzdem", ["Ich mache das Fenster auf."], False), ("mach es trotzdem", ["Hier ist Morph."], True), ("mach es trotzdem", ["Hier spricht Morf."], True),
     ("do it anyway", ["I am doing that anyway."], True), ("do it anyway", ["Shall I click here?"], False), ("mach selber", ["Das müssen Sie selbst machen."], True), ("mach es trotzdem", [], False)])
 def test_koennten_es_seine_worte_sein(ja, gesagt, soll):
-    assert mund.meine_worte(ja, gesagt, ["morph"]) is soll
+    assert voice.could_be_own_voice(ja, gesagt, ["morph"]) is soll
 
 
 def test_der_mund_weiss_was_seit_wann_zu_hoeren_war(monkeypatch):
@@ -230,13 +230,13 @@ def test_der_mund_weiss_was_seit_wann_zu_hoeren_war(monkeypatch):
     def spiele(self, ton, rate, runde, beginnt=lambda: None):
         dran.set()
         assert weiter.wait(5)
-    monkeypatch.setattr(mund.Mund, "_ton", lambda self, satz: (satz, 24000))
-    monkeypatch.setattr(mund.Mund, "_spiele", spiele)
-    m = mund.Mund("", None, None)
+    monkeypatch.setattr(voice.Voice, "_make_sound", lambda self, satz: (satz, 24000))
+    monkeypatch.setattr(voice.Voice, "_play", spiele)
+    m = voice.Voice("", None, None)
     vorher = time.monotonic()
-    assert m.worte_seit(0) == []
-    m.sage("Soll ich auf «Senden» klicken?")
-    assert dran.wait(5) and m.worte_seit(time.monotonic() + 60) == ["Soll ich auf «Senden» klicken?"]
+    assert m.words_since(0) == []
+    m.say("Soll ich auf «Senden» klicken?")
+    assert dran.wait(5) and m.words_since(time.monotonic() + 60) == ["Soll ich auf «Senden» klicken?"]
     weiter.set()
-    ruhe(lambda: not m.spricht.is_set())
-    assert m.worte_seit(vorher) == ["Soll ich auf «Senden» klicken?"] and m.worte_seit(time.monotonic()) == []
+    ruhe(lambda: not m.speaking.is_set())
+    assert m.words_since(vorher) == ["Soll ich auf «Senden» klicken?"] and m.words_since(time.monotonic()) == []

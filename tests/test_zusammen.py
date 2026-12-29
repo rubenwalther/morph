@@ -7,10 +7,12 @@ import time
 
 import pytest
 
-from dirigent.modelle import Modelle, beschreibe, nummern
-from dirigent.tafel import KOERPER, MODELL_TEILE, TafelFehler, bereite, gibt_stelle
-from dirigent.werkzeuge import EIGENE_NAMEN, FalscheEingabe, pruefe_schema
-from dirigent.zusammen import _Bau, _luecke, setze
+from dirigent.saved_models import SavedModels, describe_parts, part_indexes
+from dirigent.board import BODIES, MAX_MODEL_PARTS, BoardError, prepare_shape, has_place
+from dirigent.tools.errors import WrongInput
+from dirigent.tools.tool_list import OWN_SCHEMAS
+from dirigent.tools.validation import check_schema
+from dirigent.assembly import _Build, _gap, assemble
 from test_modell import JS, mit_node, rechne
 from test_tor import bau
 
@@ -24,19 +26,19 @@ KANAL = {"art": "rohr", "r": 1, "von": "Haus", "nach": "Pumpwerk", "text": "Kana
 
 def gebaut(*teile, **mehr):
     """Die Teile, wie sie gezeichnet werden, nach ihrem Namen."""
-    f = Modelle().loese({"form": "modell", "text": "Ding", "teile": copy.deepcopy(list(teile)), **mehr})[1]
-    return {t["text"] or f"z{n}": t for n, t in enumerate(bereite(f)["teile"], 1)}
+    f = SavedModels().resolve({"form": "modell", "text": "Ding", "teile": copy.deepcopy(list(teile)), **mehr})[1]
+    return {t["text"] or f"z{n}": t for n, t in enumerate(prepare_shape(f)["teile"], 1)}
 
 
 def luecke(teile: dict, a: str, b: str) -> float:
     """Gemessen am Ganzen, in Prozent; 0: Sie berühren sich."""
     liste = list(teile.values())
-    m = _Bau(liste, nummern)
-    return _luecke(*(m.dinge[list(teile).index(n)] for n in (a, b)))[0] / m.gross * 100
+    m = _Build(liste, part_indexes)
+    return _gap(*(m.things[list(teile).index(n)] for n in (a, b)))[0] / m.extent * 100
 
 
 def kasten(t: dict) -> list:
-    return _Bau([t], nummern).dinge[0].kasten
+    return _Build([t], part_indexes).things[0].box
 
 
 def mitte(t: dict) -> list:
@@ -107,7 +109,7 @@ def test_unbekannte_namen_halten_nichts_auf():
     """Jede Absage kostet eine Runde: Dann bleibt das Teil, wo es ist. Nur ein Rohr ganz ohne Weg geht nicht."""
     assert gebaut(HAUS, {**DACH, "an": "Zwinger", "seite": "oben"})["Dach"]["punkte"] == DACH["punkte"]
     assert gebaut({**HAUS, "an": "Dach", "seite": "unten"}, {**DACH, "an": "Haus", "seite": "oben"})
-    with pytest.raises(TafelFehler, match="rohr braucht 2 punkte"):
+    with pytest.raises(BoardError, match="rohr braucht 2 punkte"):
         gebaut(HAUS, {**KANAL, "nach": "Zwinger"})
 
 
@@ -130,9 +132,9 @@ FREI = {
 def test_was_mit_absicht_schwebt_bleibt_schweben(was):
     """Gleich wie vorher: Kein Punkt darf sich bewegen, sonst verschöbe das Programm Planeten, Atome, Wolken oder den Fluss am Rand."""
     teile = [{"text": "", **t} for t in copy.deepcopy(FREI[was])]
-    vorher = json.dumps(bereite({"form": "modell", "teile": teile})["teile"])
-    setze(teile, set(range(len(teile))), nummern)
-    assert json.dumps(bereite({"form": "modell", "teile": teile})["teile"]) == vorher
+    vorher = json.dumps(prepare_shape({"form": "modell", "teile": teile})["teile"])
+    assemble(teile, set(range(len(teile))), part_indexes)
+    assert json.dumps(prepare_shape({"form": "modell", "teile": teile})["teile"]) == vorher
 
 
 SCHLAMPIG = [BODEN, HAUS, DACH, {"art": "rohr", "punkte": [[-27, 2, 0], [-22, 1.5, 6], [-17, 1.5, 8]], "r": 1, "text": "Kanal"}, {**PUMPE, "punkte": [[-13, 1.5, 4], [-5, 8, 12]]},
@@ -171,51 +173,51 @@ def test_auch_unsinn_haelt_nichts_an(keim):
     for _ in range(40):
         teile, n = [copy.deepcopy(BODEN)] * z.randint(0, 1), z.randint(2, 9)
         for i in range(n):
-            t = {"art": z.choice([*KOERPER, "kegel", "bogen"]), "text": f"T{i}", "r": z.uniform(1, 9), "punkte": [ort() for _ in range(z.randint(1, 4))], "profil": [[0, 4], [1, 9]]}
+            t = {"art": z.choice([*BODIES, "kegel", "bogen"]), "text": f"T{i}", "r": z.uniform(1, 9), "punkte": [ort() for _ in range(z.randint(1, 4))], "profil": [[0, 4], [1, 9]]}
             t |= {k: z.choice([f"T{z.randrange(n)}", f"z{z.randint(1, n)}", "Quatsch"]) for k in ("an", "von", "nach") if z.random() < 0.4}
             t |= {"seite": z.choice(["oben", "links", "vorne", "innen"])} if z.random() < 0.5 else {}
             teile.append(t | ({"mal": 5, "um": [ort(), ort()]} if z.random() < 0.2 else {}))
-        m = Modelle()
+        m = SavedModels()
         try:
-            voll, gezeigt = m.loese({"form": "modell", "text": "M", "teile": teile})
-            json.dumps(bereite(gezeigt), allow_nan=False)
-        except TafelFehler:
+            voll, gezeigt = m.resolve({"form": "modell", "text": "M", "teile": teile})
+            json.dumps(prepare_shape(gezeigt), allow_nan=False)
+        except BoardError:
             continue
-        m.merke(voll)
-        assert m.loese({"form": "modell", "vorlage": "M", "teile": [{"art": voll["teile"][-1]["art"], "text": voll["teile"][-1]["text"], "farbe": "rot"}]})[0]["teile"][:-1] == voll["teile"][:-1]
+        m.remember(voll)
+        assert m.resolve({"form": "modell", "vorlage": "M", "teile": [{"art": voll["teile"][-1]["art"], "text": voll["teile"][-1]["text"], "farbe": "rot"}]})[0]["teile"][:-1] == voll["teile"][:-1]
 
 
 # -- Gemerkte Modelle --
 def merk(*teile):
-    m = Modelle()
-    m.merke(m.loese({"form": "modell", "text": "Anlage", "teile": copy.deepcopy(list(teile))})[0])
+    m = SavedModels()
+    m.remember(m.resolve({"form": "modell", "text": "Anlage", "teile": copy.deepcopy(list(teile))})[0])
     return m
 
 
 def test_was_daran_sitzt_folgt_und_der_rest_bleibt_genau_gleich():
     m = merk(BODEN, HAUS, {**DACH, "an": "Haus", "seite": "oben"}, PUMPE, KANAL, TURM)
-    vorher = copy.deepcopy(m.alle["Anlage"]["form"]["teile"])
-    neu = m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "quader", "text": "Haus", "punkte": [[-44, 0, -10], [-30, 18, 4]]}]})[1]["teile"]
+    vorher = copy.deepcopy(m.entries["Anlage"]["form"]["teile"])
+    neu = m.resolve({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "quader", "text": "Haus", "punkte": [[-44, 0, -10], [-30, 18, 4]]}]})[1]["teile"]
     assert kasten(neu[2])[0][1] == pytest.approx(18) and neu[0] == vorher[0] and neu[3] == vorher[3] and neu[5] == vorher[5]
-    assert m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "quader", "text": "Haus", "farbe": "rot"}]})[1]["teile"][2:] == vorher[2:]  # sonst wüchse auf der Tafel alles nochmals
-    genannt = m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "platte", "text": "Dach", "farbe": "rot", "punkte": [[round(v, 1) for v in p] for p in vorher[2]["punkte"]]}]})[1]["teile"][2]
+    assert m.resolve({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "quader", "text": "Haus", "farbe": "rot"}]})[1]["teile"][2:] == vorher[2:]  # sonst wüchse auf der Tafel alles nochmals
+    genannt = m.resolve({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "platte", "text": "Dach", "farbe": "rot", "punkte": [[round(v, 1) for v in p] for p in vorher[2]["punkte"]]}]})[1]["teile"][2]
     assert genannt == {**vorher[2], "farbe": "rot", "gewollt": True}  # abgeschrieben, nicht verschoben, und so rot, wie es verlangt ist
-    weg = m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "platte", "text": "Dach", "punkte": [[0, 30, 20], [16, 30, 20], [8, 38, 20]]}]})[1]["teile"][2]
+    weg = m.resolve({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "platte", "text": "Dach", "punkte": [[0, 30, 20], [16, 30, 20], [8, 38, 20]]}]})[1]["teile"][2]
     assert weg["punkte"][0] == [0, 30, 20] and "an" not in weg  # hier will er es ausdrücklich anderswo
 
 
 def test_alte_modelle_kommen_wie_sie_waren():
     """Vor dieser Fassung gemerkt, ungenau gesetzt: Kommt etwas dazu, rückt nur das Neue."""
-    m = Modelle()
-    m.merke({"form": "modell", "text": "Anlage", "teile": copy.deepcopy(SCHLAMPIG)})
-    teile = m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{**TURM, "punkte": [[22, 2, -18], [22, 14, -18]]}]})[1]["teile"]
+    m = SavedModels()
+    m.remember({"form": "modell", "text": "Anlage", "teile": copy.deepcopy(SCHLAMPIG)})
+    teile = m.resolve({"form": "modell", "vorlage": "Anlage", "teile": [{**TURM, "punkte": [[22, 2, -18], [22, 14, -18]]}]})[1]["teile"]
     assert teile[:-1] == SCHLAMPIG and teile[-1]["punkte"][0][1] == pytest.approx(0)
 
 
 def test_dasselbe_nochmals_kommt_nicht_doppelt():
     ohne_namen = {k: v for k, v in KANAL.items() if k != "text"}
     m = merk(BODEN, HAUS, PUMPE, ohne_namen)
-    assert len(m.loese({"form": "modell", "vorlage": "Anlage", "teile": [copy.deepcopy(ohne_namen)]})[0]["teile"]) == 4
+    assert len(m.resolve({"form": "modell", "vorlage": "Anlage", "teile": [copy.deepcopy(ohne_namen)]})[0]["teile"]) == 4
 
 
 # -- Ein Teil genauer --
@@ -225,7 +227,7 @@ GASLEITUNG = {"art": "rohr", "r": 0.6, "von": "Faulturm", "nach": "Pumpwerk", "t
 
 
 def genauer(m, **mehr):
-    return m.loese({"form": "modell", "vorlage": "Anlage", "statt": ["Faulturm"], "teile": copy.deepcopy(FEIN), **mehr})
+    return m.resolve({"form": "modell", "vorlage": "Anlage", "statt": ["Faulturm"], "teile": copy.deepcopy(FEIN), **mehr})
 
 
 def test_ein_teil_wird_durch_feinere_ersetzt_und_der_rest_bleibt():
@@ -233,116 +235,116 @@ def test_ein_teil_wird_durch_feinere_ersetzt_und_der_rest_bleibt():
     voll, gezeigt = genauer(m)
     namen = [t["text"] for t in gezeigt["teile"]]
     assert namen == ["Boden", "Haus", "Behälter", "Motor", "Rührer", "Rührwelle", "Pumpwerk", "Gasleitung", "Zulauf"] and (gezeigt["zoom"], gezeigt["mit"]) == (3, [4, 5, 6])
-    t = {x["text"]: x for x in bereite(gezeigt)["teile"]}
+    t = {x["text"]: x for x in prepare_shape(gezeigt)["teile"]}
     l, h = kasten(t["Behälter"])
     assert l[1] == pytest.approx(0, abs=0.05) and h[1] <= 14.1 and 17 <= l[0] and h[0] <= 27 and l[0] + h[0] == pytest.approx(44, abs=0.1)  # an seinem Platz, auf dem Boden
     assert luecke(t, "Motor", "Behälter") < 0.2 and luecke(t, "Rührwelle", "Rührer") < 0.2 and luecke(t, "Gasleitung", "Behälter") == 0 and luecke(t, "Zulauf", "Behälter") < 0.31
     assert t["Haus"]["punkte"] == HAUS["punkte"] and t["Behälter"]["glas"] is True
-    m.merke(voll)
-    wieder = m.loese({"form": "modell", "vorlage": "Anlage", "zoom": "Faulturm"})[1]
-    assert [x["text"] for x in wieder["teile"]] == namen and wieder["zoom"] == 3 and "zoom" not in m.alle["Anlage"]["form"]
+    m.remember(voll)
+    wieder = m.resolve({"form": "modell", "vorlage": "Anlage", "zoom": "Faulturm"})[1]
+    assert [x["text"] for x in wieder["teile"]] == namen and wieder["zoom"] == 3 and "zoom" not in m.entries["Anlage"]["form"]
 
 
 def test_eine_reihe_becken_darf_laenger_sein_als_das_alte_und_steht_auf_seiner_hoehe():
     """Ohne Bodenplatte: Haus und Pumpwerk stehen gleich hoch, also steht auch das Neue dort. In ein einziges rundes Becken gezwängt wären drei winzig."""
     werk = {"art": "zylinder", "punkte": [[60, 0, 0], [60, 15, 0]], "r": 12, "text": "Kläranlage"}
     reihe = [{"art": "zylinder", "punkte": [[x, -5, 0], [x, 5, 0]], "r": 9, "text": f"Becken {n}"} for n, x in enumerate((-24, 0, 24))]
-    t = merk(HAUS, PUMPE, werk).loese({"form": "modell", "vorlage": "Anlage", "statt": ["Kläranlage"], "teile": reihe})[1]["teile"]
+    t = merk(HAUS, PUMPE, werk).resolve({"form": "modell", "vorlage": "Anlage", "statt": ["Kläranlage"], "teile": reihe})[1]["teile"]
     assert [kasten(x)[0][1] for x in t[2:]] == pytest.approx([0, 0, 0], abs=0.02) and mitte(t[3])[0] == pytest.approx(60, abs=0.02)
     assert kasten(t[4])[1][0] - kasten(t[2])[0][0] == pytest.approx(24 * 2, abs=0.1)
-    eng = merk(HAUS, PUMPE, werk, {**TURM, "punkte": [[79, 0, 0], [79, 14, 0]]}).loese({"form": "modell", "vorlage": "Anlage", "statt": ["Kläranlage"], "teile": reihe})[1]["teile"]
+    eng = merk(HAUS, PUMPE, werk, {**TURM, "punkte": [[79, 0, 0], [79, 14, 0]]}).resolve({"form": "modell", "vorlage": "Anlage", "statt": ["Kläranlage"], "teile": reihe})[1]["teile"]
     assert kasten(eng[4])[1][0] <= 74.05 and kasten(eng[2])[0][0] == pytest.approx(72 - 48, abs=0.1)  # rechts steht schon etwas: Sie reichen nach links hinaus
 
 
 def test_das_ganze_laesst_sich_weiter_beim_namen_nennen():
     m = merk(BODEN, HAUS, TURM, PUMPE)
-    m.merke(genauer(m)[0])
-    rot = m.loese({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "zylinder", "text": "Faulturm", "farbe": "rot"}]})[1]["teile"]
+    m.remember(genauer(m)[0])
+    rot = m.resolve({"form": "modell", "vorlage": "Anlage", "teile": [{"art": "zylinder", "text": "Faulturm", "farbe": "rot"}]})[1]["teile"]
     assert [t.get("farbe") for t in rot] == [None, None, "rot", "rot", "rot", "rot", None]
-    assert len(m.loese({"form": "modell", "vorlage": "Anlage", "ohne": ["Faulturm"]})[1]["teile"]) == 3
-    tiefer = m.loese({"form": "modell", "vorlage": "Anlage", "statt": ["Rührer"], "teile": [{"art": "kugel", "punkte": [[0, 0, 0]], "r": 5, "text": "Nabe"}, {"art": "quader", "punkte": [[5, -1, -1], [30, 1, 1]], "mal": 4, "um": [[0, 0, 0], [0, 1, 0]], "text": "Blatt"}]})[0]
-    assert [nummern(n, tiefer["teile"]) for n in ("Faulturm", "Rührer", "Nabe")] == [[2, 3, 4, 5, 6], [4, 5], [4]]
-    nochmals = m.loese({"form": "modell", "statt": ["Faulturm"], "teile": copy.deepcopy(FEIN[:2])})[1]  # die vorlage vergessen: das letzte Modell mit so einem Teil
+    assert len(m.resolve({"form": "modell", "vorlage": "Anlage", "ohne": ["Faulturm"]})[1]["teile"]) == 3
+    tiefer = m.resolve({"form": "modell", "vorlage": "Anlage", "statt": ["Rührer"], "teile": [{"art": "kugel", "punkte": [[0, 0, 0]], "r": 5, "text": "Nabe"}, {"art": "quader", "punkte": [[5, -1, -1], [30, 1, 1]], "mal": 4, "um": [[0, 0, 0], [0, 1, 0]], "text": "Blatt"}]})[0]
+    assert [part_indexes(n, tiefer["teile"]) for n in ("Faulturm", "Rührer", "Nabe")] == [[2, 3, 4, 5, 6], [4, 5], [4]]
+    nochmals = m.resolve({"form": "modell", "statt": ["Faulturm"], "teile": copy.deepcopy(FEIN[:2])})[1]  # die vorlage vergessen: das letzte Modell mit so einem Teil
     assert [t["text"] for t in nochmals["teile"]] == ["Boden", "Haus", "Behälter", "Motor", "Pumpwerk"]
-    with pytest.raises(TafelFehler, match="Faulturm"):
-        m.loese({"form": "modell", "vorlage": "Anlage", "statt": ["Kühlturm"], "teile": FEIN})
+    with pytest.raises(BoardError, match="Faulturm"):
+        m.resolve({"form": "modell", "vorlage": "Anlage", "statt": ["Kühlturm"], "teile": FEIN})
 
 
 def test_haiku_sagt_ohne_und_meint_statt():
     """So kam es wirklich (22.12.): ohne: ["Faulturm"] und dafür seine Teile um 0 herum. Sie lagen dann lose in der Mitte, und im nächsten Bild stand der alte wieder da."""
     m = merk(BODEN, HAUS, TURM, PUMPE)
-    voll = m.loese({"form": "modell", "vorlage": "Anlage", "ohne": ["Faulturm"], "teile": copy.deepcopy(FEIN)})[0]
+    voll = m.resolve({"form": "modell", "vorlage": "Anlage", "ohne": ["Faulturm"], "teile": copy.deepcopy(FEIN)})[0]
     assert [t["text"] for t in voll["teile"]] == ["Boden", "Haus", "Behälter", "Motor", "Rührer", "Rührwelle", "Pumpwerk"] and mitte(voll["teile"][2])[0] == pytest.approx(22, abs=0.1)
     am_ort = [{**HAUS, "text": f"Stein {n}", "punkte": [[17 + 3 * n, 0, -20], [19 + 3 * n, 4, -16]]} for n in range(3)]  # schon dort gebaut, wo der Turm steht: nur ausblenden, wie bisher
-    voll, gezeigt = m.loese({"form": "modell", "vorlage": "Anlage", "ohne": ["Faulturm"], "teile": copy.deepcopy(am_ort)})
+    voll, gezeigt = m.resolve({"form": "modell", "vorlage": "Anlage", "ohne": ["Faulturm"], "teile": copy.deepcopy(am_ort)})
     assert len(voll["teile"]) == 7 and [t["text"] for t in gezeigt["teile"]] == ["Boden", "Haus", "Pumpwerk", "Stein 0", "Stein 1", "Stein 2"]
 
 
 def test_mehrere_teile_zusammen_genauer():
     m = merk(BODEN, HAUS, PUMPE, {**PUMPE, "punkte": [[0, 0, 4], [8, 7, 12]], "text": "Nachklärung"}, {**PUMPE, "punkte": [[14, 0, 4], [22, 7, 12]], "text": "Belebung"}, {"art": "pfeil", "von": "z3", "nach": "Belebung"})
-    assert m.alle["Anlage"]["form"]["teile"][5]["von"] == "Pumpwerk"  # die Nummern verschieben sich, die Namen nicht
-    voll, gezeigt = m.loese({"form": "modell", "vorlage": "Anlage", "statt": ["Nachklärung", "Pumpwerk", "Belebung"], "teile": copy.deepcopy(FEIN)})
+    assert m.entries["Anlage"]["form"]["teile"][5]["von"] == "Pumpwerk"  # die Nummern verschieben sich, die Namen nicht
+    voll, gezeigt = m.resolve({"form": "modell", "vorlage": "Anlage", "statt": ["Nachklärung", "Pumpwerk", "Belebung"], "teile": copy.deepcopy(FEIN)})
     teile = voll["teile"]
     assert [t.get("text", "") for t in teile] == ["Boden", "Haus", "Behälter", "Motor", "Rührer", "Rührwelle", ""] and teile[2]["gruppe"] == ["Nachklärung, Pumpwerk, Belebung"]
-    assert nummern("Belebung", teile) == nummern("Nachklärung, Pumpwerk, Belebung", teile) == [2, 3, 4, 5] and gezeigt["mit"] == [4, 5, 6]
-    with pytest.raises(TafelFehler, match="gemerkten Modells"):
-        Modelle().loese({"form": "modell", "statt": ["Faulturm"], "teile": FEIN})
+    assert part_indexes("Belebung", teile) == part_indexes("Nachklärung, Pumpwerk, Belebung", teile) == [2, 3, 4, 5] and gezeigt["mit"] == [4, 5, 6]
+    with pytest.raises(BoardError, match="gemerkten Modells"):
+        SavedModels().resolve({"form": "modell", "statt": ["Faulturm"], "teile": FEIN})
 
 
 def test_mehr_als_vierzig_teile_und_claude_sieht_alle_namen():
     viele = [{**HAUS, "text": f"Haus {n}"} for n in range(38)]
     m = merk(BODEN, TURM, *viele)
-    m.merke(genauer(m)[0])
-    teile = bereite(m.loese({"form": "modell", "vorlage": "Anlage"})[1])["teile"]
-    assert len(teile) == 43 and "z43 Haus 37" in (kurz := beschreibe(teile, 1800)) and len(kurz) < 2600 and "Teil von Faulturm" in kurz
-    assert Modelle and gibt_stelle({"form": "modell", "teile": teile}, "faulturm") and MODELL_TEILE < 100  # z99 ist die letzte Nummer, die er nennen kann
+    m.remember(genauer(m)[0])
+    teile = prepare_shape(m.resolve({"form": "modell", "vorlage": "Anlage"})[1])["teile"]
+    assert len(teile) == 43 and "z43 Haus 37" in (kurz := describe_parts(teile, 1800)) and len(kurz) < 2600 and "Teil von Faulturm" in kurz
+    assert SavedModels and has_place({"form": "modell", "teile": teile}, "faulturm") and MAX_MODEL_PARTS < 100  # z99 ist die letzte Nummer, die er nennen kann
 
 
 def test_am_stehenden_modell_fliegt_er_zu_allen_feineren_teilen():
     w = bau()
     w._w_zeichne([{"form": "modell", "text": "Anlage", "teile": copy.deepcopy([BODEN, HAUS, TURM, PUMPE, GASLEITUNG])}])
     aufruf = {"formen": [{"form": "modell", "vorlage": "Anlage", "statt": ["Faulturm"], "teile": FEIN}]}
-    pruefe_schema(aufruf, EIGENE_NAMEN["zeichne"])
+    check_schema(aufruf, OWN_SCHEMAS["zeichne"])
     assert "am stehenden Modell geändert" in w._w_zeichne(copy.deepcopy(aufruf["formen"]))[0]
-    neu = [p for p in w.buehne.post if p["art"] == "raum"][-1]["aendern"]
-    assert (neu["zoom"], neu["mit"]) == (3, [4, 5, 6]) and not [p for p in w.buehne.post if p["art"] == "wischen"]
-    assert w.modell_da("zoom", "den faulturm") and w.modell_aendern("zoom", "den faulturm") and w.buehne.post[-1]["zoom"] == [3, 4, 5, 6]
-    assert w.faerbe("den faulturm", "rot") and [t.get("farbe") for t in w.zeichnungen[-1][2]["teile"]] == [None, None, *["rot"] * 4, None, None] and w.modelle.alle["Anlage"]["form"]["teile"][3]["farbe"] == "rot"
-    w.wische_fluechtige("Und was macht der Faulturm?")
-    assert w.modell_da() and "Teil von Faulturm" in w.zeichnungen_text()
-    assert w.modell_aendern("zoom", "motor") and w.buehne.post[-1]["zoom"] == [4] and w.modell_aendern("zoom") and w.buehne.post[-1]["zoom"] == [] and not w.modell_da("zoom")
-    with pytest.raises(FalscheEingabe, match="Behälter"):
+    neu = [p for p in w.stage.post if p["art"] == "raum"][-1]["aendern"]
+    assert (neu["zoom"], neu["mit"]) == (3, [4, 5, 6]) and not [p for p in w.stage.post if p["art"] == "wischen"]
+    assert w.has_model("zoom", "den faulturm") and w.change_model("zoom", "den faulturm") and w.stage.post[-1]["zoom"] == [3, 4, 5, 6]
+    assert w.colour("den faulturm", "rot") and [t.get("farbe") for t in w.drawings[-1][2]["teile"]] == [None, None, *["rot"] * 4, None, None] and w.features.models.entries["Anlage"]["form"]["teile"][3]["farbe"] == "rot"
+    w.wipe_passing("Und was macht der Faulturm?")
+    assert w.has_model() and "Teil von Faulturm" in w.drawings_text()
+    assert w.change_model("zoom", "motor") and w.stage.post[-1]["zoom"] == [4] and w.change_model("zoom") and w.stage.post[-1]["zoom"] == [] and not w.has_model("zoom")
+    with pytest.raises(WrongInput, match="Behälter"):
         w._w_zeichne([{"form": "modell", "vorlage": "Anlage", "statt": ["Kühlturm"], "teile": FEIN}])
 
 
 def test_genauer_am_zerlegten_modell_setzt_es_zuerst_zusammen():
     w = bau()
     w._w_zeichne([{"form": "modell", "text": "Anlage", "teile": copy.deepcopy([BODEN, HAUS, TURM, PUMPE])}])
-    w.modell_aendern("zerlege")
+    w.change_model("zerlege")
     w._w_zeichne([{"form": "modell", "vorlage": "Anlage", "statt": ["Faulturm"], "teile": copy.deepcopy(FEIN)}])
-    assert w.buehne.post[-1]["aendern"]["zerlegt"] is False and w.buehne.post[-1]["aendern"]["zoom"] == 3
+    assert w.stage.post[-1]["aendern"]["zerlegt"] is False and w.stage.post[-1]["aendern"]["zoom"] == 3
     assert "zoom" not in genauer(merk(BODEN, HAUS, TURM), zerlegt=True)[1]
 
 
 def test_ohne_punkte_ist_ein_rohr_eine_gueltige_eingabe():
-    pruefe_schema({"formen": [{"form": "modell", "text": "Anlage", "teile": [HAUS, {**DACH, "an": "Haus", "seite": "oben"}, PUMPE, KANAL]}]}, EIGENE_NAMEN["zeichne"])
+    check_schema({"formen": [{"form": "modell", "text": "Anlage", "teile": [HAUS, {**DACH, "an": "Haus", "seite": "oben"}, PUMPE, KANAL]}]}, OWN_SCHEMAS["zeichne"])
 
 
 def test_verdorbene_gruppe_reisst_nichts_mit(tmp_path):
     pfad = tmp_path / "modelle.json"
     pfad.write_text(json.dumps({"A": {"form": {"form": "modell", "text": "A", "teile": [{**HAUS, "gruppe": 7}, TURM]}, "wann": 1}, "B": {"form": {"form": "modell", "text": "B", "teile": [HAUS, TURM]}, "wann": 1}}), encoding="utf-8")
-    assert list(Modelle(pfad).alle) == ["B"]
+    assert list(SavedModels(pfad).entries) == ["B"]
 
 
 def test_von_weitem_ein_name_von_nahem_alle():
-    assert "nur: gruppe3(t) && !f.zerlegt ? 'nah' : ''" in JS and "(n.nur === 'nah' ? tiefe : n.nur ? 1 - tiefe : 1)" in JS and "q.nur !== 'fern'" in JS
+    assert "onlyAt: groupName(part) && !form.zerlegt ? 'nah' : ''" in JS and "(label.onlyAt === 'nah' ? closeness : label.onlyAt ? 1 - closeness : 1)" in JS and "label.onlyAt !== 'fern'" in JS
 
 
 @mit_node
 def test_die_buehne_baut_jedes_zusammengesetzte_teil():
     m = merk(BODEN, HAUS, TURM, PUMPE, GASLEITUNG)
-    g = bereite(genauer(m)[1])
-    masse = rechne(f"new Modell({json.dumps(g)}).teile.map(t => [t.l, t.h])")
+    g = prepare_shape(genauer(m)[1])
+    masse = rechne(f"new Model({json.dumps(g)}).parts.map(t => [t.low, t.high])")
     for t, (l, h) in zip(g["teile"], masse):  # Python misst dieselben Körper wie die Bühne
         a, b = kasten(t)
         if t["art"] != "schaufeln":  # deren Blätter stehen schräg

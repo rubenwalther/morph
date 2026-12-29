@@ -15,7 +15,7 @@
 
 - Older Windows versions cannot hide the overlay from screenshots.
 - Windows must allow desktop apps to use the microphone: Settings, Privacy & security, Microphone, "Let desktop apps access your microphone".
-- "GPU" in these pages always means NVIDIA. With AMD or Intel graphics, recognition runs on the CPU: slower, only after you finished speaking, with a smaller speech model. If two sentences in a row take longer than 3 seconds, Morph switches to the next smaller one by itself.
+- "GPU" in these pages always means NVIDIA. With AMD or Intel graphics, recognition runs on the CPU: slower, only after you finished speaking, with a smaller speech model. The first start shows how long a sentence takes on your PC, and offers the next smaller model if it takes longer than 3 seconds. Later, after two such sentences in a row, Morph switches by itself, unless you said "Leave it".
 
 ## Opening PowerShell
 
@@ -79,7 +79,17 @@ Started from the tray app, Morph asks the same thing itself, as one of the first
 
 Change it later with `uv run morph setup api|claude-code|local`, in the app window under "What it thinks with", or by voice ("Switch to the API", "Use my subscription", "Go local").
 
-**Then you get to know each other.** The first time it runs, Morph introduces itself and goes through eight short steps with you ([not yet tried on a real Windows PC](known-limits.md#what-has-run-on-windows)). You try each one instead of reading about it: hold the key and talk, give it a name and call it, say how it should address you, choose its voice and its look, give it a first small task, stop it while it counts, and say no to a practice card that looks like the real ones. Its window always shows the step you are talking about, and a click there does the same as saying it. Before the first task it says that pictures of your screen go to Anthropic, and there is a [switch for the early one](privacy.md#while-you-speak). "Skip", "Back" and "Later" work at any time. Close the window, and it goes on by voice alone. While speech recognition is still downloading, you start with the mouse, and the key comes as soon as it can hear. If the microphone does not work, it says what is wrong. "Set yourself up again" (or "Set up …" in the tray menu) repeats it. If you have used Morph before, it only offers this once.
+**Then come three steps to click.** They are in the app window, and it does not talk by itself while they are open ([not yet tried on a real Windows PC](known-limits.md#what-has-run-on-windows)):
+
+1. **Microphone.** A bar moves when you say something. If it does not, choose another microphone there.
+2. **Talking.** Hold the key and say any sentence. It shows what it understood and how long that took, and does nothing with it. If it took longer than 3 seconds, it offers a smaller speech model: faster, but it mishears more often.
+3. **Its voice.** Click, and it says one sentence.
+
+It starts to listen only when the speech model is loaded. Until then the window shows what is loading and how far it is; you can already hear its voice. If the download fails, there is a button to try again. "Skip" and "Later" work at any time, and each step can be repeated, there or in the settings under Listening ("Check microphone, key and voice"). A sentence you say in these steps never leaves your PC. The exception: if a task is running or a card is waiting, what you say goes there, and the window says so.
+
+The last page says that pictures of your screen go to Anthropic for a task, with a [switch for the early one](privacy.md#while-you-speak). "Later" takes you to that page, too.
+
+**After that you can get to know each other.** That is an offer at the end of the three steps, not something you have to do. Morph introduces itself and goes through the rest with you. You try each thing instead of reading about it: give it a name and call it, say how it should address you, choose its voice and its look, give it a first small task, stop it while it counts, and say no to a practice card that looks like the real ones. Its window always shows the step you are talking about, and a click there does the same as saying it. Before the first task it says that pictures of your screen go to Anthropic, and there is a [switch for the early one](privacy.md#while-you-speak). "Skip", "Back" and "Later" work at any time. Close the window, and it goes on by voice alone. "Set yourself up again" (or "Set up …" in the tray menu) repeats it. If you have used Morph before, it only offers this once.
 
 ## Install by hand
 
@@ -118,10 +128,11 @@ Single checks: `uv run morph check mic`, `uv run morph check voice` and so on (`
 
 Morph says why, in the app window or in PowerShell, and does not try again by itself.
 
-- **"einstellungen.toml, line 158: ..."** Something in the settings file cannot be read, for example the same section twice. The button "Open einstellungen.toml" opens it. Correct that line, save, and turn Morph on again. If you would rather not edit it (its comments are in German): rename the file and run the install line again, and you get a new one with the defaults.
+- **"einstellungen.toml, line 158: ..."** That line in the settings file is wrong. Morph starts anyway, uses the default for that line and says so. It never becomes less strict that way: a broken line cannot allow it more, and of two spending limits the lower one counts. A mistyped or missing heading, `[koste]` instead of `[kosten]`, counts as the one it was meant to be. If a whole section is gone, it says which one. The start page of the app shows the line and what applies there now, with a button that opens the file. Changing that setting in the app repairs the line too. If you would rather have a new file: rename it and run the install line again.
+- **"regeln.toml, line ..."** This file holds what you blocked yourself. If a line there cannot be read, Morph does not start, because nobody knows what it was meant to block. The button opens it. Correct that line, save, and turn Morph on again.
 - **"The speech recognition is installed but doesn't load"** Windows usually lacks the Microsoft Visual C++ runtime. Install [vc_redist.x64.exe](https://aka.ms/vs/17/release/vc_redist.x64.exe) from Microsoft (Windows asks for permission) and start again. If the installer stopped with this, run the install line again.
 - **"Claude Code is not signed in"** Run `claude` once in PowerShell and sign in there. Morph never sees that login.
-- **No microphone:** Windows, Settings, Privacy & security, Microphone. Desktop apps have to be allowed.
+- **No microphone:** Windows, Settings, Privacy & security, Microphone. Desktop apps have to be allowed. Until then Morph keeps running, you can type to it, and the start page of the app has a button that opens this setting. It listens as soon as you allow it.
 
 Anything else: "Copy your log" copies what it wrote, and problems can be reported under [Issues](https://github.com/rubenwalther/morph/issues). Read the log before you post it; it can contain what you said.
 

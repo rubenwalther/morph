@@ -6,7 +6,7 @@ What is weak, experimental or not tested yet, by topic. What protects you is on 
 
 ## What has run on Windows
 
-The one list for every page here. It comes from the log and the self-checks of one Windows 11 PC with an NVIDIA GPU, the author's own, as of December 25, 2026. That something ran does not mean it always works. The automated tests (`python -m pytest tests`) run on Linux, with fakes for Windows, the microphone and Claude.
+The one list for every page here. It comes from the log and the self-checks of one Windows 11 PC with an NVIDIA GPU, the author's own, as of December 25, 2026. That something ran does not mean it always works. The automated tests (`python tests/run_all.py`) run on Linux and on Windows, but always with fakes for the microphone and Claude, and for the windows and programs on the screen: They show that the logic is right, not that a real program behaves like its fake.
 
 | Part | On Windows so far |
 |---|---|
@@ -33,7 +33,9 @@ The one list for every page here. It comes from the log and the self-checks of o
 | add-ons | Focus a few times, the gold seam once |
 | the one-line installer | on a fresh Windows account and on a laptop without an NVIDIA GPU, there with Claude Code. It has been changed since |
 
-**Not yet, as far as the log shows:** the first start as a conversation, "Listen freely", "Show me how", connecting to a Claude chat, starting while you talk ("Open Spotify and then ..."), dragging the figure or a board to the other screen, boards finding their own place, landscapes in 3D, the other add-ons, and what an update does to a running app.
+What has hardly run, or not at all, is [off at first](configuration.md#on-at-the-start-off-at-first) in a new installation. "Show me how", dragging, boards finding their own place and landscapes are part of what is on. The app shows the same under Settings, Experiments. Offering what is still off, and that page, have themselves only been tested on Linux.
+
+**Not yet, as far as the log shows:** the three steps and the conversation at the first start, a microphone that Windows blocks, a broken settings file, "Listen freely", "Show me how", connecting to a Claude chat, starting while you talk ("Open Spotify and then ..."), dragging the figure or a board to the other screen, boards finding their own place, landscapes in 3D, the other add-ons, and what an update does to a running app.
 
 ## Platform
 
@@ -45,9 +47,9 @@ The one list for every page here. It comes from the log and the self-checks of o
 
 ## Speech
 
-- Without an NVIDIA GPU, recognition is slower. On the author's laptop the large speech model took 12 to 20 s per sentence on the CPU. The small model, the default without an NVIDIA GPU, has not been measured there yet.
+- Without an NVIDIA GPU, recognition is slower. On the author's laptop the large speech model took 12 to 20 s per sentence on the CPU. The small model, the default without an NVIDIA GPU, has not been measured there yet. The first start measures your own sentence and offers a smaller one if it takes longer than 3 seconds.
 - Push-to-talk is the reliable way. Recognition of the wake word "Morph" and the English Windows voice have not been measured. Swiss German and noisy rooms are untested. A name of your own may be recognized better or worse; when you call it for the first time, it remembers how the recognition spelled it.
-- The introduction at the first start has [never run on Windows](#what-has-run-on-windows): only with fakes, and its window in Chromium on Linux.
+- The three steps and the introduction at the first start have [never run on Windows](#what-has-run-on-windows): only with fakes, and their window in Chromium on Linux. How far the download of the speech model is comes from the size of the file on your disk; that has not been checked against a real download.
 - The fixed English commands are tested against the text the recognition delivers, not against audio.
 - A whole sentence in the other language is recognized as such only with an NVIDIA GPU, and that has never run with the real speech model. It asks the model for the language while it transcribes, needs to be very sure, and switches itself off if it costs time. The setting is `zweisprachig` under `[ohr]`.
 

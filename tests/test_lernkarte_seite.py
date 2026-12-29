@@ -12,7 +12,7 @@ W = UEBEN | {"bisher": "bisher {wert}", "stopp": "Stopp"}
 B, H = 1920, 1080
 FELDER = {"volles Fenster": [0, 0, 1920, 1040], "unter der Adresszeile": [0, 90, 1920, 1040], "halbes Fenster": [0, 90, 960, 1040], "kleines Feld": [660, 300, 1260, 780]}
 SIEHT = """() => { const da = s => { const e = document.querySelector(s), r = e.getBoundingClientRect(), st = getComputedStyle(e); return st.visibility === 'visible' && +st.opacity > .5 ? [r.left, r.top, r.right, r.bottom] : null; }, f = document.getElementById('figur'), q = f.getBoundingClientRect(), v = f.classList.contains('klein') ? .62 : 1, x = q.left + q.width / 2, y = q.top + q.height / 2;
-  return { karte: da('#rx-uebt'), pille: da('#rx-pille'), schmal: document.getElementById('rx-pille').classList.contains('schmal'), text: document.querySelector('#rx-pille>span').textContent, unter: document.querySelector('#rx-uebt small').textContent, stopp: !!da('#rx-pille .stopp'),
+  return { karte: da('#rx-uebt'), pille: da('#rx-pille'), schmal: document.getElementById('rx-pille').classList.contains('schmal'), text: document.querySelector('#rx-pille>span').textContent, unter: [...document.querySelectorAll('#rx-uebt small')].map(e => e.textContent).filter(Boolean).join(' '), stopp: !!da('#rx-pille .stopp'),
     figur: getComputedStyle(f).visibility === 'visible' && +getComputedStyle(f).opacity > .3 ? [x - 44 * v, y - 38 * v, x + 44 * v, y + 38 * v] : null, balken: [...document.querySelectorAll('#rx-zeiten span')].map(e => [+e.firstChild.style.getPropertyValue('--h'), e.lastChild.textContent.trim()]) }; }"""
 
 
@@ -38,7 +38,7 @@ def auf(browser, monkeypatch, tmp_path):  # noqa: F811
         assert not fehler
 
 
-def reflex(s, was, **mehr): s.sende(art="reflex", was=was, **mehr)
+def reflex(s, was, **mehr): s.send(art="reflex", was=was, **mehr)
 def sieh(s): return s.js(SIEHT)
 def gemeldet(s): return [json.loads(z[len("REFLEX:"):]) for z in s.roh if z.startswith("REFLEX:")]
 
@@ -78,10 +78,10 @@ def test_spielt_es_auf_seinem_platz_geht_er_daneben_und_ist_die_ganze_zeit_da(au
     s = auf(ohne_grafik=ohne_grafik)
     if wo:
         s.zustand("idle")
-        s.sende(art="platz", wo=wo)
+        s.send(art="platz", wo=wo)
         s.warte(1500)
         s.zustand("acting")
-    vorher = s.figur()
+    vorher = s.figure()
     assert trifft(sieh(s)["figur"], feld)
     reflex(s, "laeuft", titel="Agar", meidet=feld, worte=W, spaet=0)
     for _ in range(3):
@@ -92,7 +92,7 @@ def test_spielt_es_auf_seinem_platz_geht_er_daneben_und_ist_die_ganze_zeit_da(au
     reflex(s, "weg")
     s.zustand("idle")
     s.warte(5000)
-    assert sieh(s)["figur"] and (not wo or s.figur() == pytest.approx(vorher, abs=2))
+    assert sieh(s)["figur"] and (not wo or s.figure() == pytest.approx(vorher, abs=2))
 
 
 def test_fuellt_das_spiel_alles_bleibt_eine_schmale_zeile_und_die_karte_kommt_zwischen_den_runden(auf):
@@ -189,7 +189,7 @@ def test_dieselbe_seite_als_zweite_buehne_zeigt_nur_karte_und_figur(auf):
 
 
 def maus(s, x, y, ms=60):
-    s.sende(art="maus", x=x, y=y)
+    s.send(art="maus", x=x, y=y)
     s.warte(ms)
 
 
@@ -225,10 +225,10 @@ def test_zieht_er_sie_weg_bleibt_sie_dort_auch_beim_naechsten_mal(auf, was):
     maus(s, x, y, 250)
     griff = [json.loads(z[len("FLAECHEN:"):]) for z in s.roh if z.startswith("FLAECHEN:")][-1]["f"]
     assert [f for f in griff if f["tue"]["was"] == "reflexzug" and f["k"][0] <= x <= f["k"][2] and f["k"][2] - f["k"][0] <= 220]
-    s.sende(art="finger", wie="unten", tue={"was": "reflexzug"})
+    s.send(art="finger", wie="unten", tue={"was": "reflexzug"})
     for i in range(1, 9):
         maus(s, x + 40 * i if was == "zeile" else x - 40 * i, y - 30 * i if was == "zeile" else y - 6 * i, 20)
-    s.sende(art="finger", wie="klick", tue={"was": "reflexzug"})
+    s.send(art="finger", wie="klick", tue={"was": "reflexzug"})
     s.warte(200)
     n = sieh(s)["pille" if was == "zeile" else "karte"]
     assert abs(n[0] - k[0] - (320 if was == "zeile" else -320)) < 6 and abs(n[1] - k[1] + (240 if was == "zeile" else 48)) < 6, (k, n)
@@ -236,7 +236,7 @@ def test_zieht_er_sie_weg_bleibt_sie_dort_auch_beim_naechsten_mal(auf, was):
     assert platz["schmal"] == (was == "zeile")
     reflex(s, "weg")
     s.warte(300)
-    s.sende(art="reflexplatz", **platz)  # so kommt es auch nach einem Neustart
+    s.send(art="reflexplatz", **platz)  # so kommt es auch nach einem Neustart
     runde(s, feld)
     s.warte(300)
     q = sieh(s)["pille" if was == "zeile" else "karte"]

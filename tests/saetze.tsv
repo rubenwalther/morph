@@ -18,7 +18,7 @@ Mach deine Stimme wieder an	stimme	an
 Voice off	stimme	aus
 Mach die Stimme im Video leiser	frei	-
 Stimme dem Vorschlag im Chat zu	frei	-
-# Seine Stimme: andere hören, wechseln, Tempo (stimmen.py). Falsche Freunde: Stimmen in einem Video, bei einer Wahl, im Chor, und "Schneller!", das dem Auftrag gilt
+# Seine Stimme: andere hören, wechseln, Tempo (voices.py). Falsche Freunde: Stimmen in einem Video, bei einer Wahl, im Chor, und "Schneller!", das dem Auftrag gilt
 Lass mich andere Stimmen hören	stimme	hoeren
 Lass mich mal deine anderen Stimmen hören	stimme	hoeren
 Zeig mir andere Stimmen	stimme	hoeren
@@ -1458,7 +1458,7 @@ Kannst du das nicht selber machen?	frei	-
 Do it yourself	frei	-
 You do it	frei	-
 Das mach ich selber	frei	-
-# Sein Name, der des Nutzers, und der erste Start (namen.py)
+# Sein Name, der des Nutzers, und der erste Start (naming.py)
 Nenn dich ab jetzt Nova	name	dich
 Ich nenne dich einfach Atlas	name	dich
 Ab heute heisst du Kepler	name	dich

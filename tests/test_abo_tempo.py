@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import abo  # noqa: E402
+from dirigent import subscription_brain  # noqa: E402
 
 from test_voraus import Claude, auftrag, bau, bis, ereignisse, fertig, gib  # noqa: E402,F401
 
@@ -19,14 +19,14 @@ def test_die_antwort_wartet_nicht_auf_das_beenden_von_claude_code(bau, tmp_path)
     """Unter Windows beendet ihn taskkill, und der letzte Satz ist erst danach zu hören."""
     h, w, p = bau()
     q, weg = h.prozesse[0], threading.Event()
-    q.mcpdatei = tmp_path / "mcp-x.json"
-    q.mcpdatei.write_text("{}")
-    q.ende = lambda: weg.wait(5)  # so lange braucht taskkill
+    q.config_file = tmp_path / "mcp-x.json"
+    q.config_file.write_text("{}")
+    q.end = lambda: weg.wait(5)  # so lange braucht taskkill
     try:
         e, _ = gib(h, "Wie spät ist es?", satz="Es ist acht Uhr.")
         assert e.text == "Es ist acht Uhr." and not weg.is_set()
-        assert h.dienst.lauf == "" and not q.mcpdatei.exists()  # er kann nichts mehr tun, und der Schlüssel ist weg
-        assert h.dienst.rufe("left_click", {"coordinate": [10, 10]}, q.kennung)["isError"] and w.haende.taten() == []
+        assert h.service.run_id == "" and not q.config_file.exists()  # er kann nichts mehr tun, und der Schlüssel ist weg
+        assert h.service.call("left_click", {"coordinate": [10, 10]}, q.run_id)["isError"] and w.hands.taten() == []
     finally:
         weg.set()
 
@@ -35,8 +35,8 @@ def test_ein_abgebrochener_wird_wie_bisher_zuerst_beendet(bau):  # noqa: F811
     h, w, p = bau()
     f, aus = auftrag(h, "Klick")
     assert h.prozesse[0].geschickt.wait(5)
-    w.stopp.set()
-    assert fertig(f, aus).art == "gestoppt" and h.prozesse[0].beendet.is_set()
+    w.stop.set()
+    assert fertig(f, aus).kind == "gestoppt" and h.prozesse[0].beendet.is_set()
 
 
 # -- 2. Ist alles gesagt und gezeichnet, fragt niemand Claude nochmals ----------------------------------------------------------
@@ -53,7 +53,7 @@ def antwortet(c, *rufe, text="", zu=True):
         p.zeile(type="assistant", message={"content": [{"type": "text", "text": text}]})
     for name in rufe:
         c.nr += 1
-        ids.append(f"{p.kennung}-{c.nr}")
+        ids.append(f"{p.run_id}-{c.nr}")
         b = {"type": "tool_use", "id": ids[-1], "name": f"mcp__dirigent__{name}", "input": {}}
         p.teil(type="content_block_start", index=c.nr, content_block=b)
         p.zeile(type="assistant", message={"content": [b]})
@@ -64,7 +64,7 @@ def antwortet(c, *rufe, text="", zu=True):
 
 
 def ruft(c, ruf, name, **eingabe):
-    e = c.h.dienst.rufe(name, eingabe, c.p.kennung, ruf)
+    e = c.h.service.call(name, eingabe, c.p.run_id, ruf)
     c.ergebnisse.append(e)
     c.p.zeile(type="user", message={"content": [{"type": "tool_result", "tool_use_id": ruf}]})
     return e
@@ -73,7 +73,7 @@ def ruft(c, ruf, name, **eingabe):
 def beginne(h, text):
     f, aus = auftrag(h, text)
     q = next(x for x in h.prozesse if x.geschickt.wait(5))
-    bis(lambda: h.dienst.lauf == q.kennung)
+    bis(lambda: h.service.run_id == q.run_id)
     return Claude(h, q), f, aus
 
 
@@ -83,8 +83,8 @@ def test_satz_und_fertige_zeichnung_beenden_den_auftrag_ohne_weitere_runde(bau):
     [r] = antwortet(c, "zeichne", text="Das ist eine Vier.")
     ruft(c, r, "zeichne", formen=FORM, fertig=True)
     e = fertig(f, aus)  # niemand schreibt ein Ergebnis: Der Auftrag endet trotzdem
-    assert (e.art, e.text, e.runden, e.aus) == ("fertig", "Das ist eine Vier.", 1, 40) and e.gegenwert > 0
-    assert h.verlauf[-1][1:] == ("Zeichne eine Vier", "Das ist eine Vier.") and c.p.beendet.wait(5)
+    assert (e.kind, e.text, e.rounds, e.tokens_out) == ("fertig", "Das ist eine Vier.", 1, 40) and e.api_value > 0
+    assert h.history[-1][1:] == ("Zeichne eine Vier", "Das ist eine Vier.") and c.p.beendet.wait(5)
     assert ereignisse(p, "tempo")[0]["eigenes_ende"] is True
 
 
@@ -93,14 +93,14 @@ def test_satz_und_fertige_zeichnung_beenden_den_auftrag_ohne_weitere_runde(bau):
     ("erklaere", {"schritte": [{"satz": "Zwei und zwei sind vier."}], "frage": "Und drei und drei?"}, "", "Und drei und drei?"),
     ("fuehre", {"satz": "Das war es.", "fertig": True}, "", "Das war es.")])
 def test_dieselbe_regel_wie_auf_dem_api_weg(name, eingabe, text, soll):
-    a = abo.Antwort()
-    a.teil({"type": "message_start"})
+    a = subscription_brain.Reply()
+    a.on_event({"type": "message_start"})
     if text:
-        a.teil({"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}})
-    a.teil({"type": "content_block_start", "content_block": {"type": "tool_use", "id": "r1", "name": "mcp__dirigent__" + name}})
-    a.teil({"type": "message_stop"})
-    assert a.schluss("r1", name, eingabe, True) == soll
-    assert a.schluss("r1", name, eingabe, False) is None  # ging nicht: Claude muss es erfahren
+        a.on_event({"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}})
+    a.on_event({"type": "content_block_start", "content_block": {"type": "tool_use", "id": "r1", "name": "mcp__dirigent__" + name}})
+    a.on_event({"type": "message_stop"})
+    assert a.closing_sentence("r1", name, eingabe, True) == soll
+    assert a.closing_sentence("r1", name, eingabe, False) is None  # ging nicht: Claude muss es erfahren
 
 
 @pytest.mark.parametrize("fall", ["ohne_satz", "ohne_fertig", "noch_ein_aufruf", "fehler", "zuruf", "ohne_strom"])
@@ -108,7 +108,7 @@ def test_sonst_hat_claude_das_letzte_wort(bau, fall, monkeypatch):  # noqa: F811
     h, w, p = bau()
     c, f, aus = beginne(h, "Zeichne eine Vier")
     if fall == "zuruf":
-        w.zurufe = lambda: ["Mach sie rot"]
+        w.user.interjections = lambda: ["Mach sie rot"]
     namen = ("zeichne", "left_click") if fall == "noch_ein_aufruf" else ("zeichne",)
     ids = antwortet(c, *namen, text="" if fall == "ohne_satz" else "Das ist eine Vier.")
     formen = [{"form": "gibtsnicht"}] if fall == "fehler" else FORM
@@ -135,14 +135,14 @@ def test_schreibt_claude_noch_wartet_der_letzte_aufruf_auf_das_ende_seiner_antwo
 
 def test_der_strom_darf_einen_augenblick_hinter_dem_aufruf_zurueck_sein():
     """Der Aufruf kommt über HTTP, der Strom über die Ausgabe von Claude Code: Welcher zuerst gelesen wird, ist Zufall."""
-    a, aus = abo.Antwort(), []
-    t = threading.Thread(target=lambda: aus.append(a.schluss("r1", "zeichne", {"fertig": True}, True)), daemon=True)
+    a, aus = subscription_brain.Reply(), []
+    t = threading.Thread(target=lambda: aus.append(a.closing_sentence("r1", "zeichne", {"fertig": True}, True)), daemon=True)
     t.start()
     time.sleep(0.05)
-    a.teil({"type": "message_start"})
-    a.teil({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Da ist sie."}})
-    a.teil({"type": "content_block_start", "content_block": {"type": "tool_use", "id": "r1", "name": "mcp__dirigent__zeichne"}})
-    a.teil({"type": "message_stop"})
+    a.on_event({"type": "message_start"})
+    a.on_event({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Da ist sie."}})
+    a.on_event({"type": "content_block_start", "content_block": {"type": "tool_use", "id": "r1", "name": "mcp__dirigent__zeichne"}})
+    a.on_event({"type": "message_stop"})
     t.join(5)
     assert aus == ["Da ist sie."]
 
@@ -174,8 +174,8 @@ def zu_ende(c, f, aus):
 
 def test_ein_buendel_bekommt_ein_bild_und_zwar_am_schluss(bau):  # noqa: F811
     h, w, p, c, f, aus = buendel(bau, *BUENDEL)
-    assert [bilder(e) for e in c.ergebnisse] == [0, 0, 1] and [t[0] for t in w.haende.taten()] == ["left_click", "tippe", "taste"]
-    assert w.augen.ruhen == 3  # auf Ruhe wartet er nach jedem Schritt wie bisher: Davon lebt der Pförtner
+    assert [bilder(e) for e in c.ergebnisse] == [0, 0, 1] and [t[0] for t in w.hands.taten()] == ["left_click", "tippe", "taste"]
+    assert w.eyes.ruhen == 3  # auf Ruhe wartet er nach jedem Schritt wie bisher: Davon lebt der Pförtner
     zu_ende(c, f, aus)
 
 
@@ -203,10 +203,10 @@ def test_kommt_der_angekuendigte_aufruf_nie_an_gibt_es_das_bild_vor_dem_naechste
     assert bilder(c.ergebnisse[0]) == 0
     [r] = antwortet(c, "left_click")
     e = ruft(c, r, "left_click", coordinate=[20, 20])
-    assert bilder(e) == 1 and not e["isError"] and "Noch nicht ausgeführt" in e["content"][0]["text"] and len(w.haende.taten()) == 1
+    assert bilder(e) == 1 and not e["isError"] and "Noch nicht ausgeführt" in e["content"][0]["text"] and len(w.hands.taten()) == 1
     [r] = antwortet(c, "left_click")
     e = ruft(c, r, "left_click", coordinate=[20, 20])
-    assert bilder(e) == 1 and len(w.haende.taten()) == 2
+    assert bilder(e) == 1 and len(w.hands.taten()) == 2
     zu_ende(c, f, aus)
 
 
@@ -215,7 +215,7 @@ def test_macht_claude_danach_selbst_ein_bild_steht_nichts_mehr_aus(bau):  # noqa
     for name, eingabe in (("screenshot", {}), ("left_click", {"coordinate": [20, 20]})):
         [r] = antwortet(c, name)
         assert bilder(ruft(c, r, name, **eingabe)) == 1
-    assert len(w.haende.taten()) == 2
+    assert len(w.hands.taten()) == 2
     zu_ende(c, f, aus)
 
 
@@ -223,32 +223,32 @@ def test_scheitert_ein_schritt_kommt_das_bild_mit_ihm_und_der_rest_laeuft_nicht(
     """Vorher tippte er nach einem gesperrten Klick trotzdem weiter, wohin auch immer der Fokus gerade zeigte."""
     def sperre(i, w):
         if i == 1:
-            w.haende.fokus = at.Lage("chrome.exe", "Login", "Passwort", "edit", True)
+            w.hands.fokus = at.Target("chrome.exe", "Login", "Passwort", "edit", True)
     h, w, p, c, f, aus = buendel(bau, *BUENDEL, mitten=sperre)
     erstes, zweites, drittes = c.ergebnisse
     assert bilder(erstes) == 0 and bilder(zweites) == 1 and not zweites["isError"]  # zu einem Fehler nimmt Anthropic kein Bild an
     assert "Nicht ausgeführt: Vom Pförtner gesperrt" in zweites["content"][0]["text"]
-    assert drittes["isError"] and "earlier action" in drittes["content"][0]["text"] and [t[0] for t in w.haende.taten()] == ["left_click"]
+    assert drittes["isError"] and "earlier action" in drittes["content"][0]["text"] and [t[0] for t in w.hands.taten()] == ["left_click"]
     [r] = antwortet(c, "left_click")  # in der nächsten Antwort weiss er es
     ruft(c, r, "left_click", coordinate=[20, 20])
-    assert len(w.haende.taten()) == 2
+    assert len(w.hands.taten()) == 2
     zu_ende(c, f, aus)
 
 
 def test_scheitert_schon_der_erste_schritt_bleibt_es_ein_fehler(bau):  # noqa: F811
     h, w, p, c, f, aus = buendel(bau, ("left_click", {"coordinate": "daneben"}), *BUENDEL[1:])
-    assert all(e["isError"] for e in c.ergebnisse) and w.haende.taten() == []
+    assert all(e["isError"] for e in c.ergebnisse) and w.hands.taten() == []
     zu_ende(c, f, aus)
 
 
 def test_nach_einer_karte_kommt_das_bild_sofort(bau):  # noqa: F811
     def senden(i, w):
         if i == 0:
-            w.haende.unter[tuple(w.abbild.zum_schirm(10, 10))] = at.Lage("chrome.exe", "Gmail", "Senden", "button")
-            w.schlafe = lambda s: None
-            echt = w.freigabe.frage
-            w.freigabe.frage = lambda *a, **k: (time.sleep(0.02), echt(*a, **k))[1]
-            w.freigabe.countdown = lambda *a, **k: (time.sleep(0.02), True)[1]
+            w.hands.unter[tuple(w.view.to_screen(10, 10))] = at.Target("chrome.exe", "Gmail", "Senden", "button")
+            w.sleep = lambda s: None
+            echt = w.approval_card.ask
+            w.approval_card.ask = lambda *a, **k: (time.sleep(0.02), echt(*a, **k))[1]
+            w.approval_card.countdown = lambda *a, **k: (time.sleep(0.02), True)[1]
     h, w, p, c, f, aus = buendel(bau, *BUENDEL[:2], mitten=senden)
     assert ereignisse(p, "karte") and [bilder(e) for e in c.ergebnisse] == [1, 1]
     zu_ende(c, f, aus)
@@ -260,7 +260,7 @@ def test_kommt_unerwartet_ein_anderes_fenster_nach_vorn_gibt_es_sofort_ein_bild(
     def wechsel(i, w):
         if i == 0:
             nummern = iter(range(100))
-            w.haende.vorn_merken = lambda: next(nummern)
+            w.hands.front_handle = lambda: next(nummern)
     h, w, p, c, f, aus = buendel(bau, erster, BUENDEL[1], mitten=wechsel)
     assert bilder(c.ergebnisse[0]) == soll and bilder(c.ergebnisse[1]) == 1
     zu_ende(c, f, aus)
@@ -270,48 +270,48 @@ def test_der_pfoertner_sieht_vor_jedem_schritt_die_frische_lage(bau):  # noqa: F
     """Der Klick springt in ein Passwortfeld: Getippt wird nichts, obwohl davor kein Bild kam."""
     h, w, p = bau()
     c, f, aus = beginne(h, "Tippe hallo")
-    klick = w.haende.klick
+    klick = w.hands.click
 
     def klicke(*a):
         klick(*a)
-        w.haende.fokus = at.Lage("chrome.exe", "Login", "Passwort", "edit", True)
-    w.haende.klick = klicke
+        w.hands.fokus = at.Target("chrome.exe", "Login", "Passwort", "edit", True)
+    w.hands.click = klicke
     ids = antwortet(c, "left_click", "type")
     ruft(c, ids[0], "left_click", coordinate=[10, 10])
     e = ruft(c, ids[1], "type", text="geheim")
-    assert "gesperrt" in e["content"][0]["text"] and bilder(e) == 1 and [t[0] for t in w.haende.taten()] == ["left_click"]
+    assert "gesperrt" in e["content"][0]["text"] and bilder(e) == 1 and [t[0] for t in w.hands.taten()] == ["left_click"]
     zu_ende(c, f, aus)
 
 
 def test_die_koordinaten_gelten_fuer_das_bild_das_claude_sah(bau):  # noqa: F811
     h, w, p, c, f, aus = buendel(bau, BUENDEL[0], ("left_click", {"coordinate": [30, 30]}))
-    assert [t[1:3] for t in w.haende.taten()] == [tuple(w.abbild.zum_schirm(10, 10)), tuple(w.abbild.zum_schirm(30, 30))]
+    assert [t[1:3] for t in w.hands.taten()] == [tuple(w.view.to_screen(10, 10)), tuple(w.view.to_screen(30, 30))]
     zu_ende(c, f, aus)
 
 
 def test_geht_das_nachgeholte_bild_nicht_steht_dabei_was_zu_tun_ist(bau, monkeypatch):  # noqa: F811
     h, w, p, c, f, aus = buendel(bau, *BUENDEL[:2], kommt_an=1)
-    monkeypatch.setattr(w, "neues_bild", lambda nummer=None: (_ for _ in ()).throw(OSError("kein Bild")))
+    monkeypatch.setattr(w, "new_image", lambda nummer=None: (_ for _ in ()).throw(OSError("kein Bild")))
     [r] = antwortet(c, "left_click")
     e = ruft(c, r, "left_click", coordinate=[20, 20])
-    assert e["isError"] and "Zuerst mcp__dirigent__screenshot" in e["content"][0]["text"] and len(w.haende.taten()) == 1
+    assert e["isError"] and "Zuerst mcp__dirigent__screenshot" in e["content"][0]["text"] and len(w.hands.taten()) == 1
     zu_ende(c, f, aus)
 
 
 def test_stopp_mitten_im_buendel_und_der_naechste_auftrag_beginnt_sauber(bau):  # noqa: F811
     h, w, p, c, f, aus = buendel(bau, *BUENDEL[:2], kommt_an=1)
-    w.stopp.set()
-    assert fertig(f, aus).art == "gestoppt"
-    h.vorwaermen()
+    w.stop.set()
+    assert fertig(f, aus).kind == "gestoppt"
+    h.warm_up()
     e, _ = gib(h, "Klick", ("left_click", {"coordinate": [10, 10]}))
-    assert e.art == "fertig" and len(w.haende.taten()) == 2 and h.dienst._ohne_bild is None  # nichts von vorhin hängt nach
+    assert e.kind == "fertig" and len(w.hands.taten()) == 2 and h.service._image_missing_since is None  # nichts von vorhin hängt nach
 
 
 def test_eine_offene_datei_stoert_kein_ergebnis(tmp_path, monkeypatch):
     """Ein Virenscanner hält die Datei mit dem Schlüssel noch fest (Befund des Windows-Prüfers)."""
     datei = tmp_path / "mcp-x.json"
     monkeypatch.setattr(Path, "unlink", lambda *a, **k: (_ for _ in ()).throw(PermissionError(32, "benutzt")))
-    p = object.__new__(abo.Prozess)
-    p.proc, p.mcpdatei = type("P", (), {"poll": lambda s: 0})(), datei
-    p.ende()
-    abo._fertig_weg(p)
+    p = object.__new__(subscription_brain.ClaudeProcess)
+    p.proc, p.config_file = type("P", (), {"poll": lambda s: 0})(), datei
+    p.end()
+    subscription_brain._dismiss(p)

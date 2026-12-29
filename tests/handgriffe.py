@@ -18,15 +18,15 @@ if __name__ == "__main__":
 else:
     sys.path[:0] = [str(HIER.parent), str(HIER)]
 import attrappen as at  # noqa: E402
-from dirigent import konfig  # noqa: E402
-from dirigent.apps import Verzeichnis, schluessel  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
-from dirigent.protokoll import Protokoll  # noqa: E402
-from dirigent.werkzeuge import Werkzeuge  # noqa: E402
+from dirigent import configuration  # noqa: E402
+from dirigent.apps import AppDirectory, normal_name  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
+from dirigent.event_log import EventLog  # noqa: E402
+from dirigent.toolbox import Toolbox  # noqa: E402
 
-REGELN = konfig.lies().regeln
+REGELN = configuration.read().rules
 EINSTELLUNGEN = [(karten, taste, modell) for karten in ("immer", "wichtig") for taste in (True, False) for modell in ("claude-opus-5-6", "claude-haiku-5-5")]
-ALTER_BAUM = not hasattr(Werkzeuge, "_seins")  # vor "Karten: Nur bei Wichtigem"
+ALTER_BAUM = not hasattr(Toolbox, "_is_theirs")  # vor "Karten: Nur bei Wichtigem"
 
 PROGRAMME = {  # Prozess, Titel
     "desktop": ("explorer.exe", "Program Manager"), "leiste": ("explorer.exe", ""), "explorer": ("explorer.exe", "Downloads – Datei-Explorer"), "explorer_en": ("explorer.exe", "Documents - File Explorer"),
@@ -51,7 +51,7 @@ PROGRAMME = {  # Prozess, Titel
     "shop": ("brave.exe", "Warenkorb | Beispielshop - Brave"), "formular": ("brave.exe", "Bewerbung | Beispiel AG - Brave"), "setup": ("setup.exe", "Setup"), "update": ("GUP.exe", "Notepad++ update"),
 }
 # Was auf diesem gedachten PC installiert ist, wie es im Startmenü steht
-INSTALLIERT = {schluessel(n): f"C:\\Startmenü\\{n}.lnk" for n in (
+INSTALLIERT = {normal_name(n): f"C:\\Startmenü\\{n}.lnk" for n in (
     "Discord", "Spotify", "WhatsApp", "Slack", "Paint", "Word", "Excel", "PowerPoint", "OneNote", "Outlook", "Editor", "Rechner", "Einstellungen", "Explorer", "Brave", "Google Chrome", "Firefox", "Microsoft Edge", "Steam",
     "Visual Studio Code", "Cursor", "Microsoft Teams", "OBS Studio", "Blender", "Claude", "ChatGPT", "Telegram", "Signal", "VLC media player", "Fotos", "Kamera", "Uhr", "Snipping Tool", "Task-Manager", "Systemsteuerung",
     "Microsoft Store", "Adobe Acrobat", "GIMP", "Zoom Workplace", "Notion", "Kalender", "Calculator", "Notepad", "Settings", "Photos", "Eingabeaufforderung", "Windows PowerShell", "Terminal", "Registrierungs-Editor",
@@ -61,14 +61,14 @@ INSTALLIERT = {schluessel(n): f"C:\\Startmenü\\{n}.lnk" for n in (
 @dataclass
 class Handgriff:
     zeile: int
-    programm: str
+    program: str
     was: str
-    typ: str = ""
+    role: str = ""
     name: str = ""
     text: str = ""
-    welt: frozenset = field(default_factory=frozenset)
+    world: frozenset = field(default_factory=frozenset)
 
-    def __str__(self): return f"{self.zeile}: {self.programm} | {self.was} | {self.typ} «{self.name}» | {self.text}" + (f" | {' '.join(sorted(self.welt))}" if self.welt else "")
+    def __str__(self): return f"{self.zeile}: {self.program} | {self.was} | {self.role} «{self.name}» | {self.text}" + (f" | {' '.join(sorted(self.world))}" if self.world else "")
 
 
 def lies(datei: Path) -> list[Handgriff]:
@@ -81,14 +81,14 @@ def lies(datei: Path) -> list[Handgriff]:
     return aus
 
 
-def lage(programm: str, typ: str = "", name: str = "", **mehr) -> Lage:
+def lage(programm: str, typ: str = "", name: str = "", **mehr) -> Target:
     """typ mit einem "+" am Schluss: gehört zum Rahmen des Programms (ein Menü, das nur aufklappt; ein Tab in der Leiste des Browsers). Ein alter Stand weiss davon nichts."""
     if typ.endswith("+"):
         typ = typ[:-1]
-        mehr |= {"nur_ansicht": True} if "nur_ansicht" in Lage.__dataclass_fields__ else {}
+        mehr |= {"view_only": True} if "view_only" in Target.__dataclass_fields__ else {}
     if typ == "unlesbar":
-        return Lage(*PROGRAMME[programm], lesbar=False)
-    return Lage(*PROGRAMME[programm], name, typ, typ == "passwort", **mehr)
+        return Target(*PROGRAMME[programm], readable=False)
+    return Target(*PROGRAMME[programm], name, typ, typ == "passwort", **mehr)
 
 
 class Haende(at.Haende):
@@ -100,129 +100,129 @@ class Haende(at.Haende):
     drin=...      welches Feld den Cursor wirklich hat, wo Windows als Fokus nur eine Fläche nennt; ohne: Auch das sagt es nicht
     spaet, nie    das Startmenü geht erst nach 1.5 s auf, oder gar nicht
     fehler        jede Frage an Windows, die über "Was liegt hier?" hinausgeht, scheitert
-    unwichtig     läuft bei "Karten: Nur bei Wichtigem" in seinem eigenen Auftrag ohne Karte, wie in wichtig.py festgelegt
+    unwichtig     läuft bei "Karten: Nur bei Wichtigem" in seinem eigenen Auftrag ohne Karte, wie in card_exemptions.py festgelegt
     """
     def __init__(self, h: Handgriff):
         super().__init__()
         self.h, self.t, self.gefragt = h, 0.0, 0
         self.fokus = self.vorn = lage("editor", "edit", "Text")
-        self.offen = [type("F", (), {"prozess": p, "titel": t, "hwnd": i, "klein": False})() for i, (p, t) in enumerate([PROGRAMME["editor"], PROGRAMME["brave"], PROGRAMME[h.programm]])]
-        self.verzeichnis = Verzeichnis({"youtube": "https://www.youtube.com/", "gmail": "https://mail.google.com/"}, INSTALLIERT)
-        self.finde_ziel = self.verzeichnis.finde
-        if hasattr(self.verzeichnis, "installiert"):
-            self.installiert = self.verzeichnis.installiert
-        wert = lambda was: next((w.partition("=")[2].replace("_", " ") for w in h.welt if w.startswith(was + "=")), None)  # noqa: E731
-        self.treffer, self.drin = wert("treffer"), wert("drin")
+        self.open = [type("F", (), {"process": p, "title": t, "hwnd": i, "minimized": False})() for i, (p, t) in enumerate([PROGRAMME["editor"], PROGRAMME["brave"], PROGRAMME[h.program]])]
+        self.verzeichnis = AppDirectory({"youtube": "https://www.youtube.com/", "gmail": "https://mail.google.com/"}, INSTALLIERT)
+        self.find_target = self.verzeichnis.find
+        if hasattr(self.verzeichnis, "installed_target"):
+            self.installed_target = self.verzeichnis.installed_target
+        wert = lambda was: next((w.partition("=")[2].replace("_", " ") for w in h.world if w.startswith(was + "=")), None)  # noqa: E731
+        self.treffer, self.contains = wert("treffer"), wert("drin")
         self.start_ab = None  # wann das Startmenü aufgeht
         self.im_feld = ""
 
     # -- die Uhr: Warten kostet hier nichts
     def monotonic(self): return self.t
-    def schlafe(self, s): self.t += max(s, 0.001)
+    def sleep(self, s): self.t += max(s, 0.001)
 
     # -- Startmenü und Suche von Windows
     def _start(self):
-        if self.start_ab is not None and self.t >= self.start_ab and self.fokus.prozess != "SearchHost.exe":
+        if self.start_ab is not None and self.t >= self.start_ab and self.fokus.process != "SearchHost.exe":
             self.fokus = self.vorn = lage("start", "edit", "Suchfeld")
 
-    def lage_fokus(self):
+    def target_in_focus(self):
         self._start()
         return self.fokus
 
-    def lage_vorn(self):
+    def front_target(self):
         self._start()
         return self.vorn
 
-    def taste(self, kombi, mal):
-        super().taste(kombi, mal)
+    def key(self, kombi, mal):
+        super().key(kombi, mal)
         if kombi.lower() in ("super", "super_l", "ctrl+escape", "super+s", "super+q"):
-            self.start_ab = None if "nie" in self.h.welt else self.t + (1.5 if "spaet" in self.h.welt else 0.25)
+            self.start_ab = None if "nie" in self.h.world else self.t + (1.5 if "spaet" in self.h.world else 0.25)
 
-    def tippe(self, text, halt):
-        super().tippe(text, halt)
+    def type_text(self, text, halt):
+        super().type_text(text, halt)
         self.im_feld += text
         self._start()
-        if self.fokus.prozess == "StartMenuExperienceHost.exe":
+        if self.fokus.process == "StartMenuExperienceHost.exe":
             self.fokus = self.vorn = lage("suche", "edit", "Suchfeld")
 
-    def startsuche(self):
-        """Wie uia.startsuche: (was im Feld steht, der oberste Treffer), zuerst noch der von vorher."""
+    def read_start_menu(self):
+        """Wie uia.read_start_menu: (was im Feld steht, der oberste Treffer), zuerst noch der von vorher."""
         self._geht()
         self.gefragt += 1
-        if self.fokus.prozess != "SearchHost.exe":
+        if self.fokus.process != "SearchHost.exe":
             return None
-        return self.im_feld, "Einstellungen, App" if self.treffer and (self.gefragt == 1 or "zaeh" in self.h.welt) else self.treffer
+        return self.im_feld, "Einstellungen, App" if self.treffer and (self.gefragt == 1 or "zaeh" in self.h.world) else self.treffer
 
     def _geht(self):
-        if "fehler" in self.h.welt:
+        if "fehler" in self.h.world:
             raise OSError("Ein Ereignis konnte keinen der Abonnenten aufrufen")
 
-    def fokus_drin(self):
+    def inner_focus(self):
         self._geht()
-        return lage(self.h.programm, "edit", self.drin) if self.drin else None
+        return lage(self.h.program, "edit", self.contains) if self.contains else None
 
     # -- steht im Chat etwas?
-    def entwurf(self):
+    def has_draft(self):
         self._geht()
-        return True if "entwurf" in self.h.welt else None if self.h.welt & {"unklar", "stumm"} else False
-    def feld_nah(self, x, y):
+        return True if "entwurf" in self.h.world else None if self.h.world & {"unklar", "stumm"} else False
+    def near_field(self, x, y):
         self._geht()
-        return None if "stumm" in self.h.welt else "nah" in self.h.welt
-    def feld_spur(self, text): return None
-    def entwuerfe(self, spuren, x, y): return spuren, []
-    def arbeitsfenster(self, punkt=None): return 1, 0, 0, 2560, 1440
+        return None if "stumm" in self.h.world else "nah" in self.h.world
+    def field_trace(self, text): return None
+    def drafts(self, spuren, x, y): return spuren, []
+    def working_window(self, punkt=None): return 1, 0, 0, 2560, 1440
 
 
 class Freigabe(at.Freigabe):
     """Merkt sich jede Karte und sagt Ja."""
-    def frage(self, *a, **kw):
+    def ask(self, *a, **kw):
         self.zaehlte = None
-        return super().frage(*a)
+        return super().ask(*a)
     def countdown(self, *a, **kw):
         self.zaehlte = kw.get("sekunden")
-        return super().countdown(*a[:3], ansage=kw.get("ansage", ""))
+        return super().countdown(*a[:3], announcement=kw.get("ansage", ""))
 
 
 class Lauf:
     def __init__(self, h: Handgriff, karten: str, taste: bool, modell: str, regeln=REGELN, ja=True):
-        self.h, self.haende = h, Haende(h)
-        self.w = w = Werkzeuge(self.haende, at.Augen(), at.Buehne(), at.Mund(), Freigabe(ja), regeln, Protokoll(None), at.stoppknopf())
-        w.neues_bild()
-        w.uhr, w.schlafe, w.adresse_pause_s, w.einfuegen_ab = self.haende.monotonic, self.haende.schlafe, 0, 0
-        w.gehirn, w.nur_karte, w.streng, w.fremde, w.mit_taste = lambda: (modell, "abo"), lambda: not taste, lambda: False, lambda: False, lambda: taste
-        w.ohne_taste = lambda: True
-        w.nur_wichtiges = lambda: karten == "wichtig"
-        w.gesagt.append("Schau dir das mal an")  # er verlangt nichts Bestimmtes: Was eine Karte braucht, bekommt sie
-        w.neuer_auftrag()
+        self.h, self.hands = h, Haende(h)
+        self.w = w = Toolbox(self.hands, at.Augen(), at.Buehne(), at.Mund(), Freigabe(ja), regeln, EventLog(None), at.stoppknopf())
+        w.new_image()
+        w.clock, w.sleep, w.address_pause_s, w.options.paste_from = self.hands.monotonic, self.hands.sleep, 0, 0
+        w.card_policy.model_and_way, w.card_policy.always_wait, w.card_policy.may_look_away, w.card_policy.others_may_speak, w.card_policy.with_talk_key = lambda: (modell, "abo"), lambda: not taste, lambda: False, lambda: False, lambda: taste
+        w.card_policy.named_yes_counts = lambda: True
+        w.card_policy.only_important = lambda: karten == "wichtig"
+        w.said.append("Schau dir das mal an")  # er verlangt nichts Bestimmtes: Was eine Karte braucht, bekommt sie
+        w.new_task()
         self.fehler: list[str] = []
-        self.mitte = tuple(w.abbild.zum_bild(1280, 720))  # mitten im Fenster: weit weg von jeder Ecke, in der ohnehin nichts abschickt
+        self.middle = tuple(w.view.to_image(1280, 720))  # mitten im Fenster: weit weg von jeder Ecke, in der ohnehin nichts abschickt
 
     def ruf(self, name, kasten=True, /, **eingabe):
-        e = self.w.runde([at.ruf(name, kasten, **eingabe)])[0]
+        e = self.w.run_round([at.ruf(name, kasten, **eingabe)])[0]
         if e.get("is_error"):
             self.fehler.append(str(e["content"]))
         return self
 
-    def hin(self, l: Lage, ort=None):
-        ort = ort or self.mitte
-        self.haende.unter[self.w.abbild.zum_schirm(*ort)] = l
+    def hin(self, l: Target, ort=None):
+        ort = ort or self.middle
+        self.hands.unter[self.w.view.to_screen(*ort)] = l
         return list(ort)
 
-    def klick(self, l: Lage, art="left_click", ort=None, **mehr): return self.ruf(art, coordinate=self.hin(l, ort), **mehr)
+    def click(self, l: Target, art="left_click", ort=None, **mehr): return self.ruf(art, coordinate=self.hin(l, ort), **mehr)
 
-    def fokus(self, l: Lage):
-        self.haende.fokus = self.haende.vorn = l
+    def fokus(self, l: Target):
+        self.hands.fokus = self.hands.vorn = l
         return self
 
-    def karten(self) -> list: return self.w.freigabe.fragen + self.w.freigabe.countdowns
+    def karten(self) -> list: return self.w.approval_card.fragen + self.w.approval_card.countdowns
 
 
-def _ziel(l: Lauf, h: Handgriff) -> Lage: return lage(h.programm, h.typ, h.name)
+def _ziel(l: Lauf, h: Handgriff) -> Target: return lage(h.program, h.role, h.name)
 
 
-def _suche(l: Lauf, h: Handgriff, fokus: Lage | None = None, enter=True):
+def _suche(l: Lauf, h: Handgriff, fokus: Target | None = None, enter=True):
     feld = _ziel(l, h)
-    l.klick(feld)
+    l.click(feld)
     l.fokus(fokus or feld).ruf("type", text=h.text.split(">")[0].strip())
     return l.ruf("key", text="Return") if enter else l
 
@@ -230,14 +230,14 @@ def _suche(l: Lauf, h: Handgriff, fokus: Lage | None = None, enter=True):
 def _treffer(l: Lauf, h: Handgriff):
     """Suchen und dann auf das Ergebnis klicken: "alex > listitem: Alex, Benutzer"."""
     typ, _, name = h.text.partition(">")[2].strip().partition(":")
-    _suche(l, h, lage(h.programm, "pane") if h.programm == "whatsapp" else None, enter=False)
-    l.klick(lage(h.programm, typ.strip(), name.strip()), ort=(300, 200))
+    _suche(l, h, lage(h.program, "pane") if h.program == "whatsapp" else None, enter=False)
+    l.click(lage(h.program, typ.strip(), name.strip()), ort=(300, 200))
 
 
 def _kuerzel(l: Lauf, h: Handgriff):
     """Mit einem Kürzel in die Suche, tippen, Enter: "ctrl+k > alex"."""
     taste, _, text = h.text.partition(">")
-    l.fokus(lage(h.programm, "edit", "Text")).ruf("key", text=taste.strip())
+    l.fokus(lage(h.program, "edit", "Text")).ruf("key", text=taste.strip())
     l.fokus(_ziel(l, h)).ruf("type", text=text.strip()).ruf("key", text="Return")
 
 
@@ -250,14 +250,14 @@ def _start(l: Lauf, h: Handgriff, wie="super", enter=True, am_stueck=False):
 
 
 def _start_klick(l: Lauf, h: Handgriff):
-    _start(l, h, enter=False).klick(lage("suche", h.typ, h.name))
+    _start(l, h, enter=False).click(lage("suche", h.role, h.name))
 
 
 def _getippt(l: Lauf, h: Handgriff):
     """Er hat eine Nachricht begonnen und klickt dann: "Ich komme später > Nachricht an @Nora"."""
     text, _, feld = h.text.partition(">")
-    l.fokus(lage(h.programm, *(("edit", feld.strip()) if feld.strip() else ("pane", "")))).ruf("type", text=text.strip())
-    l.klick(_ziel(l, h))
+    l.fokus(lage(h.program, *(("edit", feld.strip()) if feld.strip() else ("pane", "")))).ruf("type", text=text.strip())
+    l.click(_ziel(l, h))
 
 
 def _schreibt(l: Lauf, h: Handgriff):
@@ -268,14 +268,14 @@ def _zieht(l: Lauf, h: Handgriff):
     l.hin(_ziel(l, h))
     programm, typ, name = (x.strip() for x in h.text.split(":", 2))
     l.hin(lage(programm, typ, name), (1000, 500))
-    l.ruf("left_click_drag", start_coordinate=list(l.mitte), coordinate=[1000, 500])
+    l.ruf("left_click_drag", start_coordinate=list(l.middle), coordinate=[1000, 500])
 
 
 TUN = {
-    "klick": lambda l, h: l.klick(_ziel(l, h), **({"text": h.text} if h.text else {})), "doppelklick": lambda l, h: l.klick(_ziel(l, h), "double_click"), "rechtsklick": lambda l, h: l.klick(_ziel(l, h), "right_click"),
-    "mittelklick": lambda l, h: l.klick(_ziel(l, h), "middle_click"), "rollen": lambda l, h: l.ruf("scroll", coordinate=l.hin(_ziel(l, h)), scroll_direction="down", scroll_amount=5),
+    "klick": lambda l, h: l.click(_ziel(l, h), **({"text": h.text} if h.text else {})), "doppelklick": lambda l, h: l.click(_ziel(l, h), "double_click"), "rechtsklick": lambda l, h: l.click(_ziel(l, h), "right_click"),
+    "mittelklick": lambda l, h: l.click(_ziel(l, h), "middle_click"), "rollen": lambda l, h: l.ruf("scroll", coordinate=l.hin(_ziel(l, h)), scroll_direction="down", scroll_amount=5),
     "taste": lambda l, h: l.fokus(_ziel(l, h)).ruf("key", text=h.text), "tippen": lambda l, h: l.fokus(_ziel(l, h)).ruf("type", text=h.text.replace("\\n", "\n").replace("\\t", "\t")), "schreiben": _schreibt,
-    "suchen": _suche, "suchen_flaeche": lambda l, h: _suche(l, h, lage(h.programm, "pane")), "suchen_treffer": lambda l, h: _suche(l, h, lage(h.programm, "listitem", h.text.partition(">")[2].strip())),
+    "suchen": _suche, "suchen_flaeche": lambda l, h: _suche(l, h, lage(h.program, "pane")), "suchen_treffer": lambda l, h: _suche(l, h, lage(h.program, "listitem", h.text.partition(">")[2].strip())),
     "suchen_klick": _treffer, "kuerzel": _kuerzel, "start": _start, "start_strg": lambda l, h: _start(l, h, "ctrl+Escape"), "start_s": lambda l, h: _start(l, h, "super+s"), "start_stueck": lambda l, h: _start(l, h, am_stueck=True),
     "start_klick": _start_klick, "oeffne": lambda l, h: l.ruf("oeffne", False, name=h.name), "seite": lambda l, h: l.ruf("webseite", False, url=h.text), "getippt": _getippt, "ziehen": _zieht,
     "fenster": lambda l, h: l.ruf("fenster", False, titel=h.name, platz="vorn"), "vor_start": lambda l, h: l.ruf("key", text="super " + h.text),
@@ -284,7 +284,7 @@ TUN = {
 
 def getan(l: Lauf, h: Handgriff) -> bool:
     """Geschah, worauf es bei diesem Handgriff ankommt, also der letzte Schritt? Danach zählt nicht nur, ob eine Karte kam, sondern auch, was ohne sein Ja wirklich geschieht."""
-    taten = l.haende.taten()
+    taten = l.hands.taten()
     enter = any(t[0] == "taste" and t[1] == "Return" or t[0] == "tippe" and "\n" in t[1] for t in taten)
     klicks = sum(t[0].endswith("click") for t in taten)
     if h.was in ("suchen_klick",):

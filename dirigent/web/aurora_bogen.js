@@ -1,19 +1,101 @@
-// Ein Reflex läuft an, und die Figur ist Aurora: Ein Lichtbogen huscht in gut einer halben Sekunde um sie, kommt hinter ihr hervor und verschwindet hinter ihr. Dasselbe Bild wie im Add-on
-// reflex-aurora (angewendet), hier gezeichnet, weil es sofort da sein muss: Bis ein Prozess dafür stünde, wäre der Reflex schon fertig. Ohne Bewegungen ist es ein ganzer Ring, der kurz aufscheint.
-const BOGEN_TOENE = { perle: [[.44, .78, 1], [.08, .47, 1]], aurora: [[.62, 1, .94], [.16, .66, 1]] }, BOGEN_STUECKE = 128;
-function auroraBogen(g, t, x, y, halb, toene) {  // t: Sekunden seit dem Anfang; halb: halbe Kante ihres Kastens (60). Gibt zurück, ob er noch zu sehen ist
-  const D = ruhig ? .9 : .58; if (t >= D) return false; const TAU = 2 * Math.PI, m = halb / 60, R = 31.4 * halb / 64, A = R + 11 * m, b = A * .3, ck = Math.cos(-.24), sk = Math.sin(-.24), T = Math.sqrt(1 - .09), [hell, satt] = BOGEN_TOENE[toene] || BOGEN_TOENE.aurora, sanft3 = (a, z, v) => { const u = klemme((v - a) / (z - a), 0, 1); return u * u * (3 - 2 * u); };
-  const u = t / D, lauf = v => { v = klemme(v, 0, 1); return v + (sanft3(0, 1, v) - v) * .4; }, von = -Math.PI / 2 + .5, weit = TAU - 1, w1 = von + weit * lauf(u / .72), w0 = von + weit * lauf((u - .3) / .7), da = ruhig ? sanft3(0, .35, t) * (1 - sanft3(.5, .9, t)) : 1, breit = (ruhig ? 1 : 1.1 + .1 * u) * m;
-  const licht = w => { if (ruhig) return [.75, .1]; let q = w; while (q < von - .1) q += TAU; const v = (q - w0) / Math.max(w1 - w0, 1e-3), e = sanft3(-.03, .03, q - w0) * sanft3(-.03, .03, w1 - q), p = klemme(v, 0, 1); return [e * (.3 + .85 * p ** 1.3), .95 * p ** 4]; };
-  g.save(); g.translate(x, y - .35 * halb / 64); g.lineCap = 'round';
-  for (const vorn of [false, true]) {
-    g.save(); if (!vorn) { g.beginPath(); g.rect(-999, -999, 1998, 1998); g.arc(0, 0, R + .5, 0, TAU, true); g.clip('evenodd'); }
-    for (let i = vorn ? 0 : BOGEN_STUECKE / 2; i < (vorn ? BOGEN_STUECKE / 2 : BOGEN_STUECKE); i++) {
-      const a = i / BOGEN_STUECKE * TAU, z = (i + 1) / BOGEN_STUECKE * TAU, [s, weiss] = licht((a + z) / 2); if (s < .02) continue; const t2 = 1 - .4 * T * (.5 - .5 * Math.sin((a + z) / 2)), c = [0, 1, 2].map(j => { const f = (hell[j] + satt[j]) / 2; return Math.round(255 * (f + (1 - f) * weiss * .7)); });
-      g.beginPath(); g.moveTo(A * ck * Math.cos(a) - b * sk * Math.sin(a), A * sk * Math.cos(a) + b * ck * Math.sin(a)); g.lineTo(A * ck * Math.cos(z) - b * sk * Math.sin(z), A * sk * Math.cos(z) + b * ck * Math.sin(z));
-      for (const [dick, al] of [[breit * 5, .16 * Math.min(s, 1.4)], [breit * 2 * (.7 + .3 * t2), Math.min(s, 1)]]) { g.lineWidth = dick; g.strokeStyle = `rgba(${c},${klemme(al * da * t2, 0, 1)})`; g.stroke(); }
+// A reflex starts while the figure is Aurora: an arc of light sweeps around her in a good half
+// second, out from behind her and back again. Looks the same as in the add-on reflex-aurora
+// (angewendet), but is drawn here because it has to appear at once: before a process for it was up,
+// the reflex would be over. With reduced motion it is a full ring that lights up briefly.
+const ARC_COLORS = {
+    perle: [
+      [0.44, 0.78, 1],
+      [0.08, 0.47, 1],
+    ],
+    aurora: [
+      [0.62, 1, 0.94],
+      [0.16, 0.66, 1],
+    ],
+  },
+  ARC_SEGMENTS = 128;
+function drawAuroraArc(ctx, time, x, y, halfSize, palette) {
+  // time: seconds since the start; halfSize: half the edge of her box (60). Returns whether it is
+  // still visible.
+  const duration = reducedMotion ? 0.9 : 0.58;
+  if (time >= duration) return false;
+  const TAU = 2 * Math.PI,
+    scale = halfSize / 60,
+    bodyRadius = (31.4 * halfSize) / 64,
+    major = bodyRadius + 11 * scale,
+    minor = major * 0.3,
+    cosTilt = Math.cos(-0.24),
+    sinTilt = Math.sin(-0.24),
+    depth = Math.sqrt(1 - 0.09),
+    [light, deep] = ARC_COLORS[palette] || ARC_COLORS.aurora,
+    smooth = (from, to, value) => {
+      const ratio = clamp((value - from) / (to - from), 0, 1);
+      return ratio * ratio * (3 - 2 * ratio);
+    };
+  const progress = time / duration,
+    ease = value => {
+      value = clamp(value, 0, 1);
+      return value + (smooth(0, 1, value) - value) * 0.4;
+    },
+    start = -Math.PI / 2 + 0.5,
+    span = TAU - 1,
+    head = start + span * ease(progress / 0.72),
+    tail = start + span * ease((progress - 0.3) / 0.7),
+    opacity = reducedMotion ? smooth(0, 0.35, time) * (1 - smooth(0.5, 0.9, time)) : 1,
+    lineWidth = (reducedMotion ? 1 : 1.1 + 0.1 * progress) * scale;
+  const glowAt = angle => {
+    if (reducedMotion) return [0.75, 0.1];
+    let turned = angle;
+    while (turned < start - 0.1) turned += TAU;
+    const along = (turned - tail) / Math.max(head - tail, 1e-3),
+      edge = smooth(-0.03, 0.03, turned - tail) * smooth(-0.03, 0.03, head - turned),
+      position = clamp(along, 0, 1);
+    return [edge * (0.3 + 0.85 * position ** 1.3), 0.95 * position ** 4];
+  };
+  ctx.save();
+  ctx.translate(x, y - (0.35 * halfSize) / 64);
+  ctx.lineCap = 'round';
+  for (const inFront of [false, true]) {
+    ctx.save();
+    if (!inFront) {
+      ctx.beginPath();
+      ctx.rect(-999, -999, 1998, 1998);
+      ctx.arc(0, 0, bodyRadius + 0.5, 0, TAU, true);
+      ctx.clip('evenodd');
     }
-    g.restore();
+    for (
+      let i = inFront ? 0 : ARC_SEGMENTS / 2;
+      i < (inFront ? ARC_SEGMENTS / 2 : ARC_SEGMENTS);
+      i++
+    ) {
+      const from = (i / ARC_SEGMENTS) * TAU,
+        to = ((i + 1) / ARC_SEGMENTS) * TAU,
+        [glow, whiteness] = glowAt((from + to) / 2);
+      if (glow < 0.02) continue;
+      const shade = 1 - 0.4 * depth * (0.5 - 0.5 * Math.sin((from + to) / 2)),
+        color = [0, 1, 2].map(channel => {
+          const base = (light[channel] + deep[channel]) / 2;
+          return Math.round(255 * (base + (1 - base) * whiteness * 0.7));
+        });
+      ctx.beginPath();
+      ctx.moveTo(
+        major * cosTilt * Math.cos(from) - minor * sinTilt * Math.sin(from),
+        major * sinTilt * Math.cos(from) + minor * cosTilt * Math.sin(from),
+      );
+      ctx.lineTo(
+        major * cosTilt * Math.cos(to) - minor * sinTilt * Math.sin(to),
+        major * sinTilt * Math.cos(to) + minor * cosTilt * Math.sin(to),
+      );
+      for (const [width, alpha] of [
+        [lineWidth * 5, 0.16 * Math.min(glow, 1.4)],
+        [lineWidth * 2 * (0.7 + 0.3 * shade), Math.min(glow, 1)],
+      ]) {
+        ctx.lineWidth = width;
+        ctx.strokeStyle = `rgba(${color},${clamp(alpha * opacity * shade, 0, 1)})`;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
-  g.restore(); return true;
+  ctx.restore();
+  return true;
 }

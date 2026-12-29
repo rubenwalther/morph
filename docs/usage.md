@@ -9,6 +9,8 @@
 
 Say anything in your own words. The fixed commands below run without a model, in under a second. Both languages work at any time, so "stop" always stops.
 
+**On at the start** is what runs reliably every day: working on your PC, looking, answering and showing, the board, notes, your documents, files with undo, watching along. **Off at first** are reflexes, browser helpers, workflows, thinking one step ahead, persistent mode, listening freely, starting while you talk, practicing a conversation, suggestions, papers, looking things up, building together, boards that rearrange, calling people, Claude chats and add-ons. Just ask for one of them: Morph says that it is still switched off, offers to turn it on, and then does what you asked for. All of them are on one page, Settings, Experiments, with an example each ([the list](configuration.md#on-at-the-start-off-at-first)). If you updated from version 0.9, nothing was switched off.
+
 ## Approve and stop
 
 | You say or press | In German | What happens |
@@ -75,7 +77,7 @@ What waited never runs with a countdown, and after ten minutes it asks first.
 
 In the app under **Voice**: *Normal*, *Little* or *Not at all*. Or tell it in your own words.
 
-**It doesn't talk over things.** While a video, a call or a game can be heard on the PC, it writes what it would say next to the figure, in larger text that stays long enough to read and then disappears. You can turn this off in the app under **Experiments**. You still hear:
+**It doesn't talk over things.** While a video, a call or a game can be heard on the PC, it writes what it would say next to the figure, in larger text that stays long enough to read and then disappears. You can turn this off in the app under Settings, Voice. You still hear:
 
 - the answer to something you asked or wanted explained, if it comes within two minutes; after that it is text, because you have probably moved on. A short answer while something plays in full screen is text, too
 - cards and questions without which your task would stand still, and countdowns, because something is about to happen
@@ -87,11 +89,11 @@ A short sound does not count as a video: something has to be heard for two secon
 
 ### Build something together
 
-Experimental. Ask for something that grows in parts, in your own words: "Let's sketch together how a website gets to me", "Write me a packing list, bit by bit". It then builds in small steps you can watch, one right after the other, and does not wait for a yes.
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first). Ask for something that grows in parts, in your own words: "Let's sketch together how a website gets to me", "Write me a packing list, bit by bit". It then builds in small steps you can watch, one right after the other, and does not wait for a yes.
 
 - **Talk over it.** "No, not like that", "bigger", "it was better before": it changes exactly the last step, or takes it back, and keeps building. What counts is the step you could see when you started talking, even if two more have appeared since.
 - **Without its name** that works once you said you are doing it together, or with "always listen": while it builds and for about 12 seconds after. It shows "I'm listening" when that starts. It needs a quiet PC: while a video, music or a call is playing, only sentences with its name or the key count. A remark that does not fit is ignored, and it keeps building.
-- **Too fast to follow?** Say so in your own words ("explain what you are doing as you go", "not so fast"). Then it says one short sentence for each step, what comes now and why, and the next step waits until you have heard it (or read it, if the voice is off). To have it always: "Explain while building" under Settings, Experiments.
+- **Too fast to follow?** Say so in your own words ("explain what you are doing as you go", "not so fast"). Then it says one short sentence for each step, what comes now and why, and the next step waits until you have heard it (or read it, if the voice is off). To have it always: "Explain while building", below "Build together" under Settings, Experiments.
 - **"Take that back"** works for whatever it did last: a drawing, text, files, windows, otherwise Ctrl+Z. Up to 20 steps. Some things have no safe way back, such as a click in another program; it says so.
 - **Such a remark never allows anything.** After one, everything that needs a card waits for your yes.
 - "Stop", Escape and the stop key end it at once, and it no longer listens without its name.
@@ -100,7 +102,7 @@ The switch is "Build together" under Settings, Experiments.
 
 ### It makes suggestions
 
-Experimental. You do not have to know everything it can do. If something fits what is going on, it offers it in half a sentence when the task is done: a large download has just started, and it asks "Shall I tell you when it's finished?". "Yes" is enough, without its name, and so is "Yes, that would be great". If it cannot tell whether you meant it, the question stays there to click. Any other answer ("later", "only if it takes long") goes to Claude together with the question. Claude notices this during the task you gave it, so it only happens after a task, never out of the blue, and costs no extra round.
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first). You do not have to know everything it can do. If something fits what is going on, it offers it in half a sentence when the task is done: a large download has just started, and it asks "Shall I tell you when it's finished?". "Yes" is enough, without its name, and so is "Yes, that would be great". If it cannot tell whether you meant it, the question stays there to click. Any other answer ("later", "only if it takes long") goes to Claude together with the question. Claude notices this during the task you gave it, so it only happens after a task, never out of the blue, and costs no extra round.
 
 - **At most one every twenty minutes**, and never while a video, a call or a game is running, somebody is talking, a card is waiting, you are building something together, a focus is running, it is reading along, you sent it away or video mode is on. Then it is dropped. All its offers share this pause, also "Shall I remember how?" and the ones for [reflexes](#reflexes); only a reflex that broke just now may be asked about sooner.
 - **A no is for good**: it never offers the same thing again. It counts for that occasion, not for everything the tool can do; two different ones close the tool. "Not now" ("Jetzt nicht") only means later. What you said no to is listed in `vorschlaege.json` in the data folder, by the name of the tool and a word for the occasion (`zuschauen:download`); delete the file to start over.
@@ -109,11 +111,11 @@ Experimental. You do not have to know everything it can do. If something fits wh
 
 ### It thinks one step ahead
 
-Experimental and off by default ("Think one step ahead" under Settings, Experiments, or say it in your own words). "Open the video" then means: open it, play it, full screen. "Find me the invoice" ends with the invoice open. It only adds what can be undone right away and concerns nobody else, so it never sends, buys, deletes, installs, downloads or signs in because of this, and everything still goes through the same approvals. "Just open it" keeps it to that.
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first) ("Think one step ahead" under Settings, Experiments, or say it in your own words). "Open the video" then means: open it, play it, full screen. "Find me the invoice" ends with the invoice open. It only adds what can be undone right away and concerns nobody else, so it never sends, buys, deletes, installs, downloads or signs in because of this, and everything still goes through the same approvals. "Just open it" keeps it to that.
 
 ### It starts while you talk
 
-Experimental, only with an NVIDIA GPU. "Morph, open Spotify and then ...": the program opens while you are still talking. This is only for opening a program or a saved site, getting a window, and scrolling, and only at the start of a longer sentence with its name or the key. If you end with "no, never mind", or the whole sentence turns out differently, it puts the window back into the taskbar; it closes nothing, and a page it opened stays as a tab. The switch is "Start while you talk" under Settings, Experiments. If it could have started early and did not, the log says why (`frueh_nicht`), for example because the program was already in front.
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first), only with an NVIDIA GPU. "Morph, open Spotify and then ...": the program opens while you are still talking. This is only for opening a program or a saved site, getting a window, and scrolling, and only at the start of a longer sentence with its name or the key. If you end with "no, never mind", or the whole sentence turns out differently, it puts the window back into the taskbar; it closes nothing, and a page it opened stays as a tab. The switch is "Start while you talk" under Settings, Experiments. If it could have started early and did not, the log says why (`frueh_nicht`), for example because the program was already in front.
 
 ## Programs, windows, screen
 
@@ -212,7 +214,7 @@ Ask back about a part, for example "I didn't get the combustion chamber, explain
 
 It is a teaching model, not a construction drawing: proportions are Claude's estimate, and there is no export to CAD.
 
-**Boards use their space** (an experiment, on by default): drag a corner, or say it in your own words, for example "Make that narrow and put it on the right" or "Make it bigger". On a narrow board everything stands below each other, lists and tables take shorter lines, a timeline runs down. On a wide one the text stands on the left and the picture on the right. A large board adds details, small and gray: the number, the exception or the reason you would otherwise ask for. Words glide to their new place while you drag. A board never gets so small that you cannot read it. This also works in the middle of an explanation: what is still to come finds its new place. Only while Claude is still writing, the board grows and shrinks as a whole, and arranges itself when it is done. To switch it off, use "Boards use their space" under "Experiments" in the app window, or `tafel_ordnet` under [`[buehne]`](configuration.md#buehne-the-figure-and-the-board).
+**Boards use their space** (an experiment, [off at first](configuration.md#on-at-the-start-off-at-first)): drag a corner, or say it in your own words, for example "Make that narrow and put it on the right" or "Make it bigger". On a narrow board everything stands below each other, lists and tables take shorter lines, a timeline runs down. On a wide one the text stands on the left and the picture on the right. A large board adds details, small and gray: the number, the exception or the reason you would otherwise ask for. Words glide to their new place while you drag. A board never gets so small that you cannot read it. This also works in the middle of an explanation: what is still to come finds its new place. Only while Claude is still writing, the board grows and shrinks as a whole, and arranges itself when it is done. To switch it off, use "Boards use their space" under "Experiments" in the app window, or `tafel_ordnet` under [`[buehne]`](configuration.md#buehne-the-figure-and-the-board).
 
 **How it looks:** dark by default, light, or classic with the handwriting on the board from before. Say "Make the board light", or choose it in the app window under "Look". "Make yourself bigger" and "Bigger text" ("Mach dich grösser", "Grössere Schrift") change the size of the figure and of the text. While a board is up, "Light mode" or just "Dark" is enough. The setting is `aussehen` under [`[buehne]`](configuration.md#buehne-the-figure-and-the-board).
 
@@ -281,7 +283,7 @@ If only the page in the same tab changes, that can be the result you wait for, o
 
 The message comes in the next pause, even in the middle of another task or a reflex, and it is on the screen right away. If someone talks over it, it comes again, and after the third time it stands in the speech bubble. If nobody was at the PC, it is shown once more when you are back. "Stop" ends the waiting, too, and then the speech bubble says what it was waiting for.
 
-It waits for up to three things at once, four hours unless you say otherwise. To turn it off: "Watching along" under Experiments in the app window.
+It waits for up to three things at once, four hours unless you say otherwise. To turn it off: "Watching along" in the app window, under Settings, What it may do alone.
 
 ## Showing where it says so
 
@@ -297,7 +299,7 @@ Experimental. Ask about a page, a PDF or a long text, in your own words: "What d
 
 You can interrupt it like any explanation, and "Stop" ends it at once. It only talks, without moving anything, during a full-screen video, a game or a presentation, while a video plays in front, while you are typing or scrolling, and on blocked pages. Claude decides whether showing helps; for something you are already looking at, it just answers. It never clicks, types or sends anything for this.
 
-Turn it off in the app window under Experiments, "Show where it says so", or with `zeigen = false`.
+Turn it off in the app window under Settings, Look, "Show where it says so", or with `zeigen = false`.
 
 ### The reading bar
 
@@ -327,7 +329,7 @@ Experimental, not with the local model. Ask in your own words, for example "Show
 
 ## Reflexes
 
-Experimental, on by default, not with the local model. New: with the real Claude it has learned a rebuilt block game and a rebuilt sequence of clicks on Linux; on Windows it has played a grid of targets and a block game so far, not always well. Some things are too fast to think about each time, others are always the same clicks. Morph practices those in front of you until they work without thinking. Ask in your own words: "Can you play this for me?", "I do these five clicks every day, can you learn them?" ("Kannst du das für mich spielen?").
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first), not with the local model. New: with the real Claude it has learned a rebuilt block game and a rebuilt sequence of clicks on Linux; on Windows it has played a grid of targets and a block game so far, not always well. Some things are too fast to think about each time, others are always the same clicks. Morph practices those in front of you until they work without thinking. Ask in your own words: "Can you play this for me?", "I do these five clicks every day, can you learn them?" ("Kannst du das für mich spielen?").
 
 - **Straight away.** If something needs many quick clicks of the same kind (hit the targets, a grid, a reaction game), Claude writes a very short program in its first answer and it runs at once, about ten clicks a second instead of one round with Claude per click. "Play this as fast as you can, for twenty seconds" is enough. It says "I'm writing myself a reflex" as soon as Claude starts, the label beside the figure counts while it runs, and at the end you hear the number, or why it did not work and what it does next. It only practices if that is not good enough.
 - **Steering.** For a game in which you steer something, Claude only names the colors: this is me, go there, stay away from that. Morph finds out on its own which key moves the figure where, also when a tap makes it rise or jump, when it glides on, moves in steps from lane to lane, follows the mouse, or crawls on by itself and a key only turns it. In every picture it works out a few hundred ways about a second ahead and takes the one that collects the most and hits nothing. When a round is lost, it starts the next one itself and goes on until the time is up; the number you hear is the average per game and the best one.
@@ -335,7 +337,7 @@ Experimental, on by default, not with the local model. New: with the real Claude
 - **Copying words and finding pairs** work, too: it reads the word on the page, types it and waits for the next one; it turns over a card, remembers what it looks like and finds the other one, until no card is left face down.
 - **Practicing.** Claude writes a small program for it and Morph tries it right away in the window in front. After every attempt it measures itself, by points, by time or by how far off each move was, and Claude improves it, for as long as it keeps getting better: after four attempts in a row without progress it stops and says so. Ask "Can you do better?" and it goes on by itself, round after round, and says in half a sentence what it tries next. Before the first attempt it says in one sentence what it is up to and what counts as good here ("I'm practicing getting bigger"), and at the end the number ("Practiced: from 3 to 11 points per game"); if you mean something else, just say so, and the old numbers no longer count. If the game shows a number for it, Morph reads that number from the screen itself and goes by it, not by something it made up. The card beside the figure shows this: for clicks one line where every dot is a move, full when it is right, otherwise with a stroke for how far off it was; for a game the curve of its points. When it works, a small star appears.
 - **It tries things out on its own.** Before the first attempt at a game you steer, it presses the obvious keys once (space, arrows, a few letters), clicks and moves the mouse, for about twelve seconds, and remembers what each does. After an attempt it plays short stretches with other distances and thresholds, every one a bar on the card, for a minute and a half to three minutes, and keeps what was better twice. Only then does Claude come back and change the approach. "Stop" ends all of this at once. If you say something else while it practices, the attempt ends a few seconds later and what you said counts from the next one.
-- **When a game is over**, it notices, lets go of everything and, while practicing or steering, starts the next one: with the button Claude named, the only button that appeared, the key the page names, the space bar or a click into the game. If more than one button is there, Claude looks at the picture first; one with a price on it is never pressed. It counts each game on its own. If it cannot find out how, it stops and says so.
+- **When a game is over**, it notices, lets go of everything and, while practicing or steering, starts the next one: with the button Claude named, the only button that appeared, the key the page names, the space bar or a click into the game. If more than one button is there, Claude looks at the picture first; one with a price on it is never pressed. It counts each game on its own. On the card an attempt that was lost early says "Lost" and never counts as a time. If it cannot find out how, it stops and says so.
 - **"Learned" only with proof.** After practicing it says it learned something only if the best attempt was measurably better than the first one, or if it reached the number you named. In a game you steer, the same program scores three points one time and nine the next, so there it only counts what chance does not explain; you may hear "That may still be chance." Otherwise you hear that it got no better. If nothing it can measure happened, it says that. If you saw that it was good, say so, and it keeps it.
 - **Where the card stands.** Never over the game while there is room elsewhere: beside it, else on the other screen. If the game fills the only screen, one narrow line stays in the calmest corner (attempt, value, best so far, "Stop"), and the whole card comes between two attempts or when you point at the line. Drag the card or the line, and it stays there next time too.
 - **Which version stays** is decided by what you say about a run ("that was good", "that was worse"), then by the score on the screen, with misses counted against it, never by speed alone. Up to three earlier versions are kept, so a worse new one does not cost you the good one. If a new reflex still wastes a lot of time or misses often, Morph may offer to practice it, at most once in twenty minutes with everything else it offers; after a "no" never again.
@@ -404,7 +406,7 @@ It is under Settings, Experiments. Switched off, nothing of it is loaded.
 
 ## Practice a conversation
 
-New, tested with Claude Code and played answers, [hardly on Windows](known-limits.md#what-has-run-on-windows). Not with the local model. Say it in your own words: "Play the interviewer for my interview at Nordwind", "Quiz me on linear algebra", "Let's practice the call with my landlord" (German: "Spiel den Interviewer für mein Gespräch bei Nordwind", "Frag mich zu Lineare Algebra ab"). Claude never starts it by itself: only when you talk about practicing or hold the key, because during it every sentence in the room counts as yours.
+New, [off at first](configuration.md#on-at-the-start-off-at-first), tested with Claude Code and played answers, [hardly on Windows](known-limits.md#what-has-run-on-windows). Not with the local model. Say it in your own words: "Play the interviewer for my interview at Nordwind", "Quiz me on linear algebra", "Let's practice the call with my landlord" (German: "Spiel den Interviewer für mein Gespräch bei Nordwind", "Frag mich zu Lineare Algebra ab"). Claude never starts it by itself: only when you talk about practicing or hold the key, because during it every sentence in the room counts as yours.
 
 - If your CV, the job ad or your notes are open, or you name them, Claude reads them first and asks about what is in them.
 - It asks one question at a time and listens without the key and without the wake word. Stop to think as long as you like in the middle of a sentence; after a finished sentence it waits a moment, and if you go on talking before its next question, it listens again. With push-to-talk, letting go of the key ends the answer.
@@ -417,7 +419,7 @@ While it runs, everything said in the room counts as your answer, so turn off th
 
 ## Persistent mode
 
-Experimental, not with the local model.
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first), not with the local model.
 
 | You say | In German | What happens |
 |---|---|---|
@@ -456,7 +458,7 @@ The first time it asks: "Do you mean the folder ...?" Click Yes, or hold push-to
 
 ## Workflows
 
-Experimental, not with the local model. Teach Morph something once, then ask for it by name.
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first), not with the local model. Teach Morph something once, then ask for it by name.
 
 | You say | In German | What happens |
 |---|---|---|
@@ -479,7 +481,7 @@ While Morph watches, a sign on the screen says so and counts the steps. "Stop" a
 
 Claude turns this into instructions in words and shows the steps on the board. What is different each time (month, file, name) becomes a blank: if you do not say it and it is not on the screen, Morph asks. A workflow is not a macro: no clicks are replayed. Claude looks at the screen, follows the steps and uses quota like any task.
 
-**Talked through first, then one yes.** With push-to-talk or typed, "Run the workflow ..." starts with a short run-through: the steps, what it will send or delete, and how it decides. Correct it ("No, only the ones from today") and you get a new one. Click Yes, or hold the key and say "Do it" ("Mach"), and it runs without further cards for exactly what was agreed. At the end it tells you what it sent or deleted. Everything that was not agreed still shows a card ([the limits](safety.md#workflows-and-habits)). With the wake word alone it runs with cards as before.
+**Talked through first, then one yes.** With push-to-talk or typed, "Run the workflow ..." starts with a short run-through: the steps, what it will send or delete, and how it decides. Correct it ("No, only the ones from today") and you get a new one. Click Yes, or hold the key and say "Do it" ("Mach"), and it runs without further cards for exactly what was agreed. With "Cards: only for what matters", a clear "Yes" without the key is enough within 20 seconds ([when it counts](safety.md#workflows-and-habits)). At the end it tells you what it sent or deleted. Everything that was not agreed still shows a card ([the limits](safety.md#workflows-and-habits)). With cards for everything, the wake word alone runs it with cards as before.
 
 **It offers to remember.** If a task with several steps worked the same way twice, Morph asks once whether to keep it. A "no" is final. With [everyday reflexes](#everyday-reflexes) switched on, it asks at the third time instead, and offers a reflex or a workflow, whichever fits.
 
@@ -515,7 +517,7 @@ Corrections are noted in `korrekturen.jsonl` on your PC: what you said, what Mor
 
 ## Looking things up
 
-Experimental, on by default. If something fails twice, or Morph does not know a program, it reads up on the web by itself, says so in half a sentence and carries on. The line under the figure shows the page it is reading. Before something big it asks: "Shall I have a look at that first?" You can also ask for it: "Read up on how to hollow out a cylinder in Blender, then do it."
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first). If something fails twice, or Morph does not know a program, it reads up on the web by itself, says so in half a sentence and carries on. The line under the figure shows the page it is reading. Before something big it asks: "Shall I have a look at that first?" You can also ask for it: "Read up on how to hollow out a cylinder in Blender, then do it."
 
 The reading is done by a second Claude Code with the same account. It can search and open pages, nothing else: no mouse, no screenshots, no files. Before the question leaves, Morph removes names, paths, file names, addresses and numbers from it. What comes back is treated as content from the web and allows nothing that was not allowed before. "Stop", Escape and the stop key end it at once.
 
@@ -529,13 +531,13 @@ If there is no setting for what you want, it says so and writes it on a wish lis
 
 ## Papers
 
-Experimental, on by default. With a PDF or an arXiv page in front: "Explain this paper to me." Morph reads all of it, says in one sentence what is claimed, shows on the board how it works and why one should believe it, and says what is weak. It names pages, and it shows the figures and tables cut out of the PDF. Then ask on: "And why did they do that?", "What does table 2 say?" For twenty minutes it keeps the paper at hand; with other tasks in between Claude only learns its title, so that any question about it is understood, however you put it.
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first). With a PDF or an arXiv page in front: "Explain this paper to me." Morph reads all of it, says in one sentence what is claimed, shows on the board how it works and why one should believe it, and says what is weak. It names pages, and it shows the figures and tables cut out of the PDF. Then ask on: "And why did they do that?", "What does table 2 say?" For twenty minutes it keeps the paper at hand; with other tasks in between Claude only learns its title, so that any question about it is understood, however you put it.
 
 It finds the paper in the browser or in a PDF program, by part of the file name in your Desktop, Documents and Downloads folders, or by its arXiv number.
 
 ## Connect to a Claude chat
 
-Experimental, and [not tried on Windows yet](known-limits.md#what-has-run-on-windows). For chats of Claude Code on the same PC, in a terminal, and probably also in VS Code and in the Code tab of the Claude desktop app ([not checked yet](known-limits.md)). There are three ways, and each works without the others.
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first), and [not tried on Windows yet](known-limits.md#what-has-run-on-windows). For chats of Claude Code on the same PC, in a terminal, and probably also in VS Code and in the Code tab of the Claude desktop app ([not checked yet](known-limits.md)). There are three ways, and each works without the others.
 
 Connecting, telling and asking need push-to-talk, typing or a click on Yes, also the answer to "Which chat?". Disconnecting and listing the chats work without the key.
 
@@ -578,7 +580,7 @@ This is the only way that also works for ordinary chats in the desktop app. Chat
 
 ## Add-ons
 
-Experimental ([which have run on Windows](known-limits.md#what-has-run-on-windows)). Extras for the figure and the screen, each one on its own: Settings, Add-ons shows a tile for each, with a switch, "Preview" and at most three controls. For a preview the app window steps aside to the taskbar and comes back by itself; fetch it earlier, or say "Stop", and the preview ends. You can also just tell Morph, in your own words: "Turn off the black hole", "Make the focus a bit darker".
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first) ([which have run on Windows](known-limits.md#what-has-run-on-windows)). Extras for the figure and the screen, each one on its own: Settings, Add-ons shows a tile for each, with a switch, "Preview" and at most three controls. For a preview the app window steps aside to the taskbar and comes back by itself; fetch it earlier, or say "Stop", and the preview ends. You can also just tell Morph, in your own words: "Turn off the black hole", "Make the focus a bit darker".
 
 | Add-on | What it does |
 |---|---|
@@ -602,6 +604,8 @@ An add-on runs in a process of its own, without network access, and clicks go th
 | "Always listen", "Hands-free mode on", "Listen without the key" / "Only listen for the wake word" / "Only listen to the key" | "Hör immer zu", "Freihand-Modus an", "Hör ohne Taste zu" / "Nur noch auf das Weckwort" / "Hör nur auf die Taste" | the first: from then on every sentence is a task, no key needed (a single stray word is ignored); saying this needs push-to-talk / the second: only sentences with the wake word count / the third: the microphone stays closed until you hold the key |
 | "Listen freely" / "Free listening off" | "Hör frei zu" / "Freies Zuhören aus" | you just talk, and it works out from the context when you mean it ([below](#listen-freely)); turning it on needs push-to-talk or a click |
 | "Switch to German" / "Switch to English" | "Auf Deutsch umstellen" / "Auf Englisch umstellen" | changes the language and keeps it |
+
+If it hears nothing, or takes too long: Settings, Listening, "Check microphone, key and voice" in the app window takes you through the [three steps of the first start](installation.md#first-start) again. They show the level, what it understood and how many seconds that took.
 
 ### Listen freely
 
@@ -644,6 +648,8 @@ New and experimental, tried with played sentences and the real Claude ([what has
 | "How much quota is left?" | "Wie viel Kontingent habe ich noch?" | how much of the 5-hour window and of the week is used and when each renews, as of the last task on your Claude subscription; on the API it tells you the cost |
 
 ## Swarm
+
+Experimental, [off at first](configuration.md#on-at-the-start-off-at-first).
 
 | You say | In German | What happens |
 |---|---|---|
@@ -718,7 +724,7 @@ When Morph clicks, a soft ring spreads where it clicked, and a drag leaves a sho
 The "Morph" shortcut puts an icon in the taskbar. A click on it opens the app window, and so does the settings button at the figure:
 
 - **Home:** what Morph is doing right now, a field for typing a task, Stop while it works, and the last task. Behind it is the list of recent tasks with "Again". That list is only in memory and gone once Morph is switched off.
-- **Settings:** everything that changes something in daily use, with a search. A change applies at once and can be undone; if something is missing for it, it says what. While Morph is off, a change waits for the next start.
+- **Settings:** everything that changes something in daily use, with a search. A change applies at once and can be undone; if something is missing for it, it says what. While Morph is off, a change waits for the next start. Under Experiments is everything that is still off, each with what it does, how much it has been tried, what it needs, "Turn on" and "Try it".
 - **Reflexes:** what it can do [without thinking](#reflexes), each with a line of its own, to try, rename or forget. Behind the settings.
 - **Log:** everything Morph writes, errors in red, with a search, copying and a field for commands.
 

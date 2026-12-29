@@ -13,27 +13,27 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import abo, konfig  # noqa: E402
-from dirigent.mcp_dienst import KASTEN, McpDienst, werkzeugliste  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
-from dirigent.protokoll import Protokoll  # noqa: E402
-from dirigent.werkzeuge import Werkzeuge  # noqa: E402
+from dirigent import subscription_brain, configuration  # noqa: E402
+from dirigent.tool_service import SCREEN_TOOLS, ToolService, tool_descriptions  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
+from dirigent.event_log import EventLog  # noqa: E402
+from dirigent.toolbox import Toolbox  # noqa: E402
 
-K = konfig.lies()
+K = configuration.read()
 
 
 def bau(ja=False):
-    w = Werkzeuge(at.Haende(), at.Augen(), at.Buehne(), at.Mund(), at.Freigabe(ja), K.regeln, Protokoll(None), at.stoppknopf())
-    w.neues_bild()
+    w = Toolbox(at.Haende(), at.Augen(), at.Buehne(), at.Mund(), at.Freigabe(ja), K.rules, EventLog(None), at.stoppknopf())
+    w.new_image()
     return w
 
 
 @pytest.fixture
 def dienst():
     w = bau()
-    d = McpDienst(w, Protokoll(None), max_aufrufe=5).start()
+    d = ToolService(w, EventLog(None), max_calls=5).start()
     yield d
-    d.ende()
+    d.close()
 
 
 def post(d, daten, token=True, kopf=None):
@@ -78,46 +78,46 @@ def test_ohne_token_oder_aus_dem_browser_nichts(dienst):
 
 
 def test_klick_geht_durch_pfoertner_und_bringt_bild(dienst):
-    w = dienst.werkzeuge
-    r = rufe(dienst, "left_click", coordinate=[w.abbild.bild_breite // 2, w.abbild.bild_hoehe // 2])
+    w = dienst.tools
+    r = rufe(dienst, "left_click", coordinate=[w.view.image_width // 2, w.view.image_height // 2])
     assert r["isError"] is False and r["content"][-1]["type"] == "image" and r["content"][-1]["mimeType"] == "image/jpeg"
-    art, x, y, _ = w.haende.taten()[0]
+    art, x, y, _ = w.hands.taten()[0]
     assert art == "left_click" and abs(x - 1280) <= 2 and abs(y - 720) <= 2
 
 
 def test_passwortfeld_gesperrt(dienst):
-    w = dienst.werkzeuge
-    w.haende.fokus = Lage("chrome.exe", "Login", "Passwort", "edit", True)
+    w = dienst.tools
+    w.hands.fokus = Target("chrome.exe", "Login", "Passwort", "edit", True)
     r = rufe(dienst, "type", text="geheim")
-    assert r["isError"] is True and w.haende.taten() == []
+    assert r["isError"] is True and w.hands.taten() == []
 
 
 def test_senden_fragt_karte(dienst):
-    w = dienst.werkzeuge
-    p = w.abbild.zum_schirm(100, 100)
-    w.haende.unter[p] = Lage("chrome.exe", "Gmail", "Senden", "button")
+    w = dienst.tools
+    p = w.view.to_screen(100, 100)
+    w.hands.unter[p] = Target("chrome.exe", "Gmail", "Senden", "button")
     r = rufe(dienst, "left_click", coordinate=[100, 100])
-    assert r["isError"] is True and len(w.freigabe.fragen) == 1 and w.haende.taten() == []
+    assert r["isError"] is True and len(w.approval_card.fragen) == 1 and w.hands.taten() == []
 
 
 def test_stopp_und_grenze(dienst):
-    w = dienst.werkzeuge
-    w.stopp.set()
+    w = dienst.tools
+    w.stop.set()
     r = rufe(dienst, "left_click", coordinate=[5, 5])
-    assert r["isError"] and "Angehalten" in r["content"][0]["text"] and dienst.gestoppt
+    assert r["isError"] and "Angehalten" in r["content"][0]["text"] and dienst.stopped
     assert rufe(dienst, "screenshot")["isError"]  # bleibt angehalten bis zum nächsten Auftrag
-    w.stopp.clear()
-    dienst.neuer_auftrag()
+    w.stop.clear()
+    dienst.new_task()
     for _ in range(5):
         assert rufe(dienst, "cursor_position")["isError"] is False
-    assert rufe(dienst, "cursor_position")["isError"] and "Aktionen" in dienst.gestoppt
+    assert rufe(dienst, "cursor_position")["isError"] and "Aktionen" in dienst.stopped
     assert rufe(dienst, "tanze")["isError"]
 
 
 def test_alle_kasten_werkzeuge_haben_beschreibung():
-    from dirigent.mcp_dienst import BESCHREIBUNG
-    from dirigent.werkzeuge import EIGENE
-    assert set(KASTEN) <= set(BESCHREIBUNG) and len(werkzeugliste()) == len(KASTEN) + len(EIGENE)
+    from dirigent.tool_service import DESCRIPTIONS
+    from dirigent.tools.tool_list import OWN_TOOLS
+    assert set(SCREEN_TOOLS) <= set(DESCRIPTIONS) and len(tool_descriptions()) == len(SCREEN_TOOLS) + len(OWN_TOOLS)
 
 
 # -- AboHirn mit einem nachgebauten Claude Code -----------------------------------------------------------------------
@@ -163,69 +163,69 @@ def ersatz(tmp_path, monkeypatch):
         (tmp_path / "claude_ersatz.py.modus").write_text(modus)
         w = bau()
         gemeldet = []
-        h = abo.AboHirn(w, k, Protokoll(tmp_path / "p.jsonl"), tmp_path, melde=gemeldet.append, claude=[sys.executable, str(skript)])
+        h = subscription_brain.SubscriptionBrain(w, k, EventLog(tmp_path / "p.jsonl"), tmp_path, report=gemeldet.append, claude=[sys.executable, str(skript)])
         return h, w, gemeldet
     yield bau_hirn
 
 
 def test_abo_auftrag(ersatz, tmp_path):
     h, w, gemeldet = ersatz()
-    e = h.auftrag("spiel Jazz")
-    assert (e.art, e.text, e.usd, e.runden) == ("fertig", "Geklickt. P", 0.0, 1) and gemeldet == ["Ich klicke."]
-    assert w.haende.taten()[0][0] == "left_click"
+    e = h.run_task("spiel Jazz")
+    assert (e.kind, e.text, e.usd, e.rounds) == ("fertig", "Geklickt. P", 0.0, 1) and gemeldet == ["Ich klicke."]
+    assert w.hands.taten()[0][0] == "left_click"
     assert not list((tmp_path / "abo").glob("mcp-*.json"))  # Token-Datei wieder weg
     zeilen = [json.loads(z) for z in (tmp_path / "p.jsonl").read_text().splitlines()]
     assert zeilen[-1]["weg"] == "abo" and zeilen[-1]["abo_kosten_usd"] == 0.0123
-    assert h.verlauf[-1][1:] == ("spiel Jazz", "Geklickt. P")
-    h.dienst.ende()
+    assert h.history[-1][1:] == ("spiel Jazz", "Geklickt. P")
+    h.service.close()
 
 
 @pytest.mark.parametrize("modus,art,wort", [("login", "fehler", "angemeldet"), ("limit", "fehler", "Kontingent")])
 def test_abo_fehler(ersatz, modus, art, wort):
     h, _, _ = ersatz(modus)
-    e = h.auftrag("x")
-    assert e.art == art and wort in e.text
-    h.dienst.ende()
+    e = h.run_task("x")
+    assert e.kind == art and wort in e.text
+    h.service.close()
 
 
 def test_abo_notstopp_beendet_claude(ersatz):
     h, w, _ = ersatz("haengt")
-    threading.Timer(0.5, w.stopp.set).start()
+    threading.Timer(0.5, w.stop.set).start()
     t = time.monotonic()
-    e = h.auftrag("x")
-    assert e.art == "gestoppt" and time.monotonic() - t < 6
-    h.dienst.ende()
+    e = h.run_task("x")
+    assert e.kind == "gestoppt" and time.monotonic() - t < 6
+    h.service.close()
 
 
 def test_abo_ohne_claude(tmp_path, monkeypatch):
-    monkeypatch.setattr(abo, "finde_claude", lambda: None)
+    monkeypatch.setattr(subscription_brain, "find_claude", lambda: None)
     w = bau()
-    h = abo.AboHirn(w, K, Protokoll(None), tmp_path)
-    assert h.auftrag("x").text == "Claude Code ist auf diesem PC nicht installiert."
-    h.dienst.ende()
+    h = subscription_brain.SubscriptionBrain(w, K, EventLog(None), tmp_path)
+    assert h.run_task("x").text == "Claude Code ist auf diesem PC nicht installiert."
+    h.service.close()
 
 
 def test_befehl_ohne_eingebaute_werkzeuge(tmp_path):
-    b = abo.befehl(["claude"], "claude-opus-5-5", tmp_path / "s.txt", tmp_path / "m.json")
+    b = subscription_brain.command_line(["claude"], "claude-opus-5-5", tmp_path / "s.txt", tmp_path / "m.json")
     assert b[b.index("--tools") + 1] == "" and b[b.index("--allowedTools") + 1] == "mcp__dirigent__*" and "--strict-mcp-config" in b
 
 
 def test_umgebung_ohne_schluessel(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "y")
-    u = abo.umgebung()
+    u = subscription_brain.environment()
     assert "ANTHROPIC_API_KEY" not in u and "CLAUDE_CODE_OAUTH_TOKEN" not in u and "PATH" in u
 
 
 # -- Gründlichkeit auf dem Abo-Weg (--effort) ---------------------------------------------------------------------------
 def mit(gruendlichkeit):
-    return konfig.Konfig({**K.werte, "gehirn": {**K["gehirn"], "gruendlichkeit": gruendlichkeit}}, K.regeln)
+    return configuration.Config({**K.values, "gehirn": {**K["gehirn"], "gruendlichkeit": gruendlichkeit}}, K.rules)
 
 
 @pytest.mark.parametrize("wert,soll", [("high", ["--effort", "high"]), ("low", ["--effort", "low"]), ("max", ["--effort", "max"]),
                                        (None, []), ("sehr", []), ("--verbose", [])])
 def test_befehl_mit_effort(tmp_path, wert, soll):
-    b = abo.befehl(["claude"], "claude-opus-5-5", tmp_path / "s.txt", tmp_path / "m.json", wert)
+    b = subscription_brain.command_line(["claude"], "claude-opus-5-5", tmp_path / "s.txt", tmp_path / "m.json", wert)
     assert b[b.index("--model") + 2:] == soll and b[b.index("--model") + 1] == "claude-opus-5-5"
 
 
@@ -236,27 +236,27 @@ def args_der_laeufe(tmp_path):
 @pytest.mark.parametrize("wert", ["high", "low"])
 def test_abo_gibt_gruendlichkeit_mit(ersatz, tmp_path, wert):
     h, _, _ = ersatz(k=mit(wert))
-    assert h.auftrag("mal ein Bild").art == "fertig"
+    assert h.run_task("mal ein Bild").kind == "fertig"
     a = args_der_laeufe(tmp_path)[-1]
     assert a[a.index("--effort") + 1] == wert  # seit 21.12. auch "low": schneller als die Vorgabe von Claude Code
-    h.dienst.ende()
+    h.service.close()
 
 
 def test_abo_alte_fassung_ohne_effort(ersatz, tmp_path):
     h, w, _ = ersatz("alt", k=mit("high"))
-    e = h.auftrag("mal ein Bild")
-    assert e.art == "fertig" and h.ohne_effort is True
+    e = h.run_task("mal ein Bild")
+    assert e.kind == "fertig" and h.without_effort is True
     laeufe = args_der_laeufe(tmp_path)
     assert len(laeufe) == 2 and "--effort" in laeufe[0] and "--effort" not in laeufe[1]
-    assert [t[0] for t in w.haende.taten()] == ["left_click"]  # genau einmal gehandelt
-    h.auftrag("nochmals")
+    assert [t[0] for t in w.hands.taten()] == ["left_click"]  # genau einmal gehandelt
+    h.run_task("nochmals")
     assert "--effort" not in args_der_laeufe(tmp_path)[-1] and len(args_der_laeufe(tmp_path)) == 3
-    h.dienst.ende()
+    h.service.close()
 
 
 def test_effort_unbekannt_nur_bei_dieser_meldung():
-    assert abo.effort_unbekannt("error: unknown option '--effort'")
-    assert not abo.effort_unbekannt("Invalid API key · Please run /login") and not abo.effort_unbekannt("unknown option '--foo'")
+    assert subscription_brain.effort_unknown("error: unknown option '--effort'")
+    assert not subscription_brain.effort_unknown("Invalid API key · Please run /login") and not subscription_brain.effort_unknown("unknown option '--foo'")
 
 
 # -- "Wie viel Kontingent habe ich noch?" (22.12.) -----------------------------------------------------------------------------------
@@ -266,17 +266,17 @@ def test_kontingent_in_einem_satz():
     in2h, do = dt.datetime(2026, 12, 22, 18, 30).timestamp(), dt.datetime(2026, 12, 24, 9, 0).timestamp()
     stand = {"status": "allowed", "resetsAt": in2h, "rateLimitType": "five_hour",
              "unifiedWindows": {"five_hour": {"utilization": 0.01, "resetsAt": in2h, "status": "allowed"}, "seven_day": {"utilization": 0.4, "resetsAt": do}}}
-    assert abo.kontingent_satz(stand, jetzt) == "Stand nach dem letzten Auftrag: 1 Prozent vom 5-Stunden-Fenster verbraucht (neu ab 18:30 Uhr), 40 Prozent von der Woche verbraucht (neu ab Donnerstag 09:00 Uhr)."
-    spaeter = abo.kontingent_satz(stand, in2h + 60)
+    assert subscription_brain.quota_sentence(stand, jetzt) == "Stand nach dem letzten Auftrag: 1 Prozent vom 5-Stunden-Fenster verbraucht (neu ab 18:30 Uhr), 40 Prozent von der Woche verbraucht (neu ab Donnerstag 09:00 Uhr)."
+    spaeter = subscription_brain.quota_sentence(stand, in2h + 60)
     assert "seither erneuert" in spaeter and "1 Prozent" not in spaeter  # eine alte Zahl wäre falsch
-    assert "aufgebraucht (neu ab 18:30 Uhr)" in abo.kontingent_satz({"status": "rejected", "resetsAt": in2h}, jetzt)
+    assert "aufgebraucht (neu ab 18:30 Uhr)" in subscription_brain.quota_sentence({"status": "rejected", "resetsAt": in2h}, jetzt)
 
 
 @pytest.mark.parametrize("stand", [None, {}, [1], "x", {"status": None}, {"status": ["x"], "rateLimitType": {}, "resetsAt": 1e300}, {"unifiedWindows": [1]}, {"unifiedWindows": {"five_hour": None, "seven_day": 3}},
                                    {"unifiedWindows": {"five_hour": {"utilization": "viel", "resetsAt": "morgen"}, "seven_day": {"utilization": float("nan"), "resetsAt": float("inf")}}},
                                    {"unifiedWindows": {"five_hour": {"utilization": True, "resetsAt": -5}}}, {"status": "allowed_warning"}])
 def test_kontingent_mit_fremden_feldern_stuerzt_nie_ab(stand):
-    satz = abo.kontingent_satz(stand)
+    satz = subscription_brain.quota_sentence(stand)
     assert satz.endswith(".") and "Prozent" not in satz and ("nach dem nächsten Auftrag" in satz or "noch Kontingent da" in satz)
 
 
@@ -311,19 +311,19 @@ LEER = "Das Abo-Kontingent ist gerade aufgebraucht."
     ("Subagent nesting limit reached", "unbekannt", ""),
     ("API Error: File size exceeds the limit for this usage", "unbekannt", ""), ("", "unbekannt", "")])
 def test_jede_meldung_bekommt_ihren_eigenen_grund(meldung, kennwort, satz):
-    assert abo.fehlergrund(meldung, jetzt=JETZT.timestamp()) == (kennwort, satz)
+    assert subscription_brain.error_reason(meldung, now=JETZT.timestamp()) == (kennwort, satz)
 
 
 def test_was_claude_code_als_zahl_meldet_gilt_vor_dem_satz():
     um = JETZT.replace(hour=21, minute=9, second=59).timestamp()
     abgelehnt = {"status": "rejected", "resetsAt": um, "rateLimitType": "five_hour"}
-    assert abo.fehlergrund("API Error", stand=abgelehnt, jetzt=JETZT.timestamp()) == ("kontingent", f"{LEER} Ab 21:10 Uhr geht es wieder.")  # nie eine Minute zu früh
-    assert abo.fehlergrund("You've hit your 5-hour limit · resets 6pm", stand=abgelehnt, jetzt=JETZT.timestamp())[1].endswith("Ab 21:10 Uhr geht es wieder.")
-    assert abo.fehlergrund("API Error", art="authentication_failed")[0] == "abgemeldet" and abo.fehlergrund("API Error", art="rate_limit")[0] == "drossel"
+    assert subscription_brain.error_reason("API Error", quota=abgelehnt, now=JETZT.timestamp()) == ("kontingent", f"{LEER} Ab 21:10 Uhr geht es wieder.")  # nie eine Minute zu früh
+    assert subscription_brain.error_reason("You've hit your 5-hour limit · resets 6pm", quota=abgelehnt, now=JETZT.timestamp())[1].endswith("Ab 21:10 Uhr geht es wieder.")
+    assert subscription_brain.error_reason("API Error", kind="authentication_failed")[0] == "abgemeldet" and subscription_brain.error_reason("API Error", kind="rate_limit")[0] == "drossel"
     for unfug in ({"status": "rejected", "resetsAt": "bald"}, {"status": "rejected", "resetsAt": 1e300}, {"status": "rejected", "resetsAt": -4}):
-        assert abo.fehlergrund("API Error", stand=unfug, jetzt=JETZT.timestamp()) == ("kontingent", LEER)
-    assert abo.fehlergrund("API Error: 500", stand={"status": "allowed", "resetsAt": um}, jetzt=JETZT.timestamp())[0] == "unbekannt"
-    assert abo.fehlergrund("API Error: 500", stand=abgelehnt | {"isUsingOverage": True}, jetzt=JETZT.timestamp())[0] == "unbekannt"  # es läuft auf dazugekauftem Guthaben weiter: Daran lag es nicht
+        assert subscription_brain.error_reason("API Error", quota=unfug, now=JETZT.timestamp()) == ("kontingent", LEER)
+    assert subscription_brain.error_reason("API Error: 500", quota={"status": "allowed", "resetsAt": um}, now=JETZT.timestamp())[0] == "unbekannt"
+    assert subscription_brain.error_reason("API Error: 500", quota=abgelehnt | {"isUsingOverage": True}, now=JETZT.timestamp())[0] == "unbekannt"  # es läuft auf dazugekauftem Guthaben weiter: Daran lag es nicht
 
 
 @pytest.mark.parametrize("stand", [None, {"status": "allowed", "resetsAt": 1}, {"status": "rejected", "isUsingOverage": True}])
@@ -335,13 +335,13 @@ def test_was_claude_code_als_zahl_meldet_gilt_vor_dem_satz():
     ("Server is temporarily limiting requests (not your usage limit)", "drossel", "Claude bremst gerade, bitte gleich nochmals.")])
 def test_nennt_claude_code_die_art_geht_sie_dem_wortlaut_vor(meldung, kennwort, satz, stand):
     """Bei "rate_limit" ist es das Kontingent oder die Drosselung, nie ein zu langer Text, auch bei einem Satz, den hier noch niemand kennt."""
-    assert abo.fehlergrund(meldung, stand=stand, art="rate_limit", jetzt=JETZT.timestamp()) == (kennwort, satz)
+    assert subscription_brain.error_reason(meldung, quota=stand, kind="rate_limit", now=JETZT.timestamp()) == (kennwort, satz)
 
 
 @pytest.mark.parametrize("meldung", ["You've hit your 5-hour limit · resets", "You've hit your 5-hour limit · resets 25:99", "You've hit your 5-hour limit · resets Dec 99, 9am", "You've hit your 5-hour limit · resets 0pm",
                                      "You've hit your 5-hour limit · resets Feb 30, 9am", "You've hit your 5-hour limit · resets 5:54pm"])
 def test_ohne_brauchbare_uhrzeit_nennt_er_keine(meldung):
-    assert abo.fehlergrund(meldung, jetzt=JETZT.timestamp()) == ("kontingent", LEER)
+    assert subscription_brain.error_reason(meldung, now=JETZT.timestamp()) == ("kontingent", LEER)
 
 
 def nur_ein_fehler(tmp_path, *zeilen):
@@ -359,24 +359,24 @@ def test_fuenf_meldungen_fuenf_gruende_im_ganzen_auftrag(ersatz, tmp_path, meldu
     """Bis hierher hiess jede Meldung mit "limit" oder "usage" «Kontingent aufgebraucht», auch die Drosselung, und bei "abgemeldet" las er den englischen Satz vor."""
     h, _, _ = ersatz()
     nur_ein_fehler(tmp_path, {"type": "result", "subtype": "success", "is_error": True, "result": meldung})
-    e = h.auftrag("x")
-    h.dienst.ende()
-    assert (e.art, e.text) == ("fehler", satz)
+    e = h.run_task("x")
+    h.service.close()
+    assert (e.kind, e.text) == ("fehler", satz)
     assert [z["art"] for z in map(json.loads, (tmp_path / "p.jsonl").read_text().splitlines()) if z["ereignis"] == "abo_fehler"] == [kennwort]
 
 
 def test_beim_leeren_kontingent_nennt_er_die_uhrzeit_in_beiden_sprachen(ersatz, tmp_path):
     import datetime as dt
 
-    from dirigent import texte
+    from dirigent import texts
     um = dt.datetime.now().replace(second=0, microsecond=0) + dt.timedelta(hours=1)
     h, _, _ = ersatz()
     nur_ein_fehler(tmp_path, {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": um.timestamp()}}, {"type": "result", "subtype": "success", "is_error": True, "result": "You've hit your 5-hour limit"})
-    e = h.auftrag("x")
-    h.dienst.ende()
-    assert (e.art, e.text) == ("fehler", f"{LEER} Ab {um:%H:%M} Uhr geht es wieder.")
-    assert texte.uebersetze(e.text, "en") == f"Your quota is used up right now. It works again at {um:%H:%M}."
-    assert texte.uebersetze(f"{LEER} Ab Sonntag 09:00 Uhr geht es wieder.", "en") == "Your quota is used up right now. It works again on Sunday at 09:00."
+    e = h.run_task("x")
+    h.service.close()
+    assert (e.kind, e.text) == ("fehler", f"{LEER} Ab {um:%H:%M} Uhr geht es wieder.")
+    assert texts.translate(e.text, "en") == f"Your quota is used up right now. It works again at {um:%H:%M}."
+    assert texts.translate(f"{LEER} Ab Sonntag 09:00 Uhr geht es wieder.", "en") == "Your quota is used up right now. It works again on Sunday at 09:00."
 
 
 def test_im_ganzen_auftrag_zaehlt_auch_die_art_an_der_antwort(ersatz, tmp_path):
@@ -384,26 +384,26 @@ def test_im_ganzen_auftrag_zaehlt_auch_die_art_an_der_antwort(ersatz, tmp_path):
     h, _, _ = ersatz()
     nur_ein_fehler(tmp_path, {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}}, {"type": "assistant", "error": "rate_limit", "message": {"content": [{"type": "text", "text": meldung}]}},
                    {"type": "result", "subtype": "success", "is_error": True, "result": meldung})
-    e = h.auftrag("Schreib Tom, dass ich später komme")
-    h.dienst.ende()
-    assert (e.art, e.text) == ("fehler", "Claude bremst gerade, bitte gleich nochmals.")
+    e = h.run_task("Schreib Tom, dass ich später komme")
+    h.service.close()
+    assert (e.kind, e.text) == ("fehler", "Claude bremst gerade, bitte gleich nochmals.")
 
 
 def test_eine_fremde_aufzaehlung_von_fehlern_stuerzt_nie_ab(ersatz, tmp_path):
     h, _, _ = ersatz()
     nur_ein_fehler(tmp_path, {"type": "rate_limit_event", "rate_limit_info": ["x"]}, {"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": ["Prompt is too long", 3]})
-    assert h.auftrag("x").text.startswith("Das ist zu viel Text")
+    assert h.run_task("x").text.startswith("Das ist zu viel Text")
     nur_ein_fehler(tmp_path, {"type": "result", "subtype": "error_during_execution", "is_error": True, "errors": 5})
-    assert h.auftrag("x").text == "Claude Code meldet: error_during_execution"
-    h.dienst.ende()
+    assert h.run_task("x").text == "Claude Code meldet: error_during_execution"
+    h.service.close()
 
 
 def test_mehrere_zuege_in_einer_antwort_zaehlen_als_einer():
     """Ein Brettspiel, das er in Bündeln von acht Klicks löste, brach nach 80 Klicks mitten im Spiel ab, nach nur sechzehn Antworten."""
-    d = McpDienst(bau(), Protokoll(None), max_aufrufe=5)
-    d.antwort_da = N(antwort_von=lambda ruf: int(ruf.split("-")[0]), folgt=lambda ruf: False)
-    d.werkzeuge = N(runde=lambda b: [{"content": [{"type": "text", "text": "OK"}]}], fuer_lauf=lambda f: contextlib.nullcontext(), bild_fehlt=False)
+    d = ToolService(bau(), EventLog(None), max_calls=5)
+    d.current_reply = N(reply_of=lambda ruf: int(ruf.split("-")[0]), following=lambda ruf: False)
+    d.tools = N(run_round=lambda b: [{"content": [{"type": "text", "text": "OK"}]}], for_run=lambda f: contextlib.nullcontext(), image_missing=False)
     for antwort in range(5):
         for zug in range(6):
-            assert not d._rufe("left_click", {"coordinate": [1, 1]}, None, f"{antwort}-{zug}")["isError"]
-    assert d._rufe("left_click", {"coordinate": [1, 1]}, None, "5-0")["isError"] and d.grenze
+            assert not d._call("left_click", {"coordinate": [1, 1]}, None, f"{antwort}-{zug}")["isError"]
+    assert d._call("left_click", {"coordinate": [1, 1]}, None, "5-0")["isError"] and d.limit_reached

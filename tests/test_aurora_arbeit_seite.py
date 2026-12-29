@@ -13,16 +13,16 @@ from test_kuppe_seite import Kuppe  # noqa: E402
 from test_zeigen_seite import marke  # noqa: E402
 
 BRIEF = [120, 60, 740, 520]
-ORT = f"(() => {{ const r = {A}.leinwand.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"  # wo ihr Körper ist
+ORT = f"(() => {{ const r = {A}.canvas.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }})()"  # wo ihr Körper ist
 
 
 @pytest.fixture
 def a(neu): return neu()  # noqa: F811
 
 
-def werk(a): return a.js(f"{A}.werk && {A}.werk.name")
+def werk(a): return a.js(f"{A}.workForm && {A}.workForm.name")
 def ort(a): return a.js(ORT)
-def liest(a, an=True, feld=BRIEF, **mehr): a.sende(art="taetig", was="liest", an=an, **({"feld": feld} if an else mehr))
+def liest(a, an=True, feld=BRIEF, **mehr): a.send(art="taetig", was="liest", an=an, **({"feld": feld} if an else mehr))
 def daheim(a, ms=2600):
     a.warte(ms)
     assert a.ist_daheim() and not werk(a) and ort(a) == pytest.approx(a.daheim(), abs=2) and not a.rechnet()
@@ -72,7 +72,7 @@ def test_eine_neue_seite_beginnt_wieder_oben(a):
     liest(a, feld=[100, 40, 1000, 640])
     a.warte(300)
     assert werk(a) == "linie" and ort(a)[1] < 100 < tief
-    a.sende(art="arbeit", an=False)  # der Auftrag ist zu Ende, die Meldung ging verloren
+    a.send(art="arbeit", an=False)  # der Auftrag ist zu Ende, die Meldung ging verloren
     a.zustand("idle")
     daheim(a)
 
@@ -90,19 +90,19 @@ def test_er_hoert_zu_und_sie_laesst_sofort_los(a):
     a.warte(1200)
     a.zustand("listening")
     a.warte(1500)
-    assert not werk(a) and a.m("zustand") == "listening" and ort(a) == pytest.approx(a.daheim(), abs=2)
+    assert not werk(a) and a.m("state") == "listening" and ort(a) == pytest.approx(a.daheim(), abs=2)
 
 
 def test_der_naechste_klick_holt_sie_von_dort_wo_sie_ist(a):
     a.zustand("thinking")
     liest(a)
     a.warte(1500)
-    a.sende(art="flieg", x=900, y=200)
+    a.send(art="flieg", x=900, y=200)
     a.warte(33)
-    assert not werk(a) and abs(ort(a)[0] - a.figur()[0]) < 2  # sie ist wieder ganz sie selbst, ohne Sprung
+    assert not werk(a) and abs(ort(a)[0] - a.figure()[0]) < 2  # sie ist wieder ganz sie selbst, ohne Sprung
     a.warte(900)
     assert a.gemalt(900, 200)[1] < 2.5 and a.gemalt()[0][2] - a.gemalt()[0][0] < 90  # mit der Spitze auf der Stelle, und kein Rest der Linie
-    a.sende(art="tippe", x=900, y=200)
+    a.send(art="tippe", x=900, y=200)
     a.zustand("idle")
     daheim(a, 4500)
 
@@ -117,16 +117,16 @@ def test_unterwegs_haelt_man_sie_daheim_an(a):
     a.warte(900)
     assert a.klasse("bedient") and "halt" in a.knoepfe() and werk(a) == "linie"
     hx, hy, _ = a.ort_von("halt")
-    a.klick(hx, hy)
+    a.click(hx, hy)
     assert a.tat[-1]["was"] == "halt"
 
 
 def test_wo_malst_du_nennt_auch_die_linie_und_nicht_den_halben_bildschirm(a):
-    """Videomodus ohne Blinzeln (dirigent/darunter.py): Was hier fehlt, stünde auf dem Bild, das Claude vom Dokument bekommt."""
+    """Videomodus ohne Blinzeln (dirigent/underneath.py): Was hier fehlt, stünde auf dem Bild, das Claude vom Dokument bekommt."""
     a.zustand("thinking")
     liest(a)
     a.warte(1500)
-    a.sende(art="decke", nr=7, ruhig=False)
+    a.send(art="decke", nr=7, ruhig=False)
     a.warte(100)
     orte = [k for _, *k in next(json.loads(t[8:]) for t in reversed(a.roh) if t.startswith("ANTWORT:") and '"decke"' in t)["decke"]]
     l, o, r, u = a.gemalt()[0]
@@ -134,14 +134,14 @@ def test_wo_malst_du_nennt_auch_die_linie_und_nicht_den_halben_bildschirm(a):
 
 
 # -- Früh da sein ------------------------------------------------------------------------------------------------------------------------
-def gleich(a, an=True, **mehr): a.sende(art="taetig", was="gleich", an=an, **mehr)
+def gleich(a, an=True, **mehr): a.send(art="taetig", was="gleich", an=an, **mehr)
 
 
 def test_weiss_er_dass_er_gleich_liest_liegt_die_linie_schon_oben_bereit(a):
     a.zustand("thinking")
     gleich(a, wie="liest", feld=BRIEF)
     a.warte(120)
-    assert a.m("name") == "idle"  # im Flug ist sie die Perle, nicht drei Tropfen
+    assert a.m("shapeName") == "idle"  # im Flug ist sie die Perle, nicht drei Tropfen
     a.warte(1100)
     oben = ort(a)[1]
     a.warte(600)
@@ -151,7 +151,7 @@ def test_weiss_er_dass_er_gleich_liest_liegt_die_linie_schon_oben_bereit(a):
     assert werk(a) == "linie" and ort(a)[1] > oben + 5  # und fährt sofort los
     liest(a, False, gut=True)
     a.warte(2600)
-    assert a.m("name") == "thinking" and a.ist_daheim()  # daheim sieht man ihr wieder an, dass sie denkt
+    assert a.m("shapeName") == "thinking" and a.ist_daheim()  # daheim sieht man ihr wieder an, dass sie denkt
     a.zustand("idle")
     daheim(a)
 
@@ -171,16 +171,16 @@ def test_der_rahmen_liegt_schon_um_die_stelle_wenn_die_marke_kommt(a):
     a.zustand("thinking")
     gleich(a, wie="meint", feld=[300, 250, 420, 270])
     a.warte(1000)
-    a.sende(art="marken", setze=[dict(form="rahmen", id="z1", x=300, y=250, x2=420, y2=270)], dauer_ms=60000)
-    a.sende(art="fuehrung", marke="z1", puls=True)
+    a.send(art="marken", setze=[dict(form="rahmen", id="z1", x=300, y=250, x2=420, y2=270)], dauer_ms=60000)
+    a.send(art="fuehrung", marke="z1", puls=True)
     a.zustand("speaking")
     for _ in range(4):
         a.warte(100)
         assert werk(a) == "rahmen" and ort(a) == pytest.approx([360, 260], abs=1)  # kein zweiter Anlauf
     a.warte(2200)
     assert not werk(a) and a.gemalt(420, 260)[1] < 40
-    a.sende(art="marken_weg", ids=["z1"])
-    a.sende(art="fuehrung", marke="")
+    a.send(art="marken_weg", ids=["z1"])
+    a.send(art="fuehrung", marke="")
     a.zustand("idle")
     daheim(a, 4500)
 
@@ -198,7 +198,7 @@ def test_von_unterwegs_geht_sie_gerade_zur_karte(a):
     a.warte(300)
     l, o, r, u = a.kasten("#karte")
     assert werk(a) == "karte" and max(tief) < a.daheim()[1] - 60 and a.gemalt()[0] == pytest.approx([l - 2, o - 2, r + 2, u + 2], abs=3)  # nicht zuerst heim
-    a.sende(art="karte_weg")
+    a.send(art="karte_weg")
     a.zustand("idle")
     daheim(a, 3500)
 
@@ -209,14 +209,14 @@ def test_was_sie_auch_wird_ihre_knoepfe_bleiben_unten_in_der_mitte(a):
     formen = {"linie": dict(art="taetig", was="liest", an=True, feld=BRIEF), "marke": dict(art="taetig", was="schreibt", an=True, ort=[300, 400, 301, 419]), "rahmen": dict(art="zug", x=200, y=200, x2=800, y2=300, traegt=True)}
     for name, d in formen.items():
         a.zustand("thinking")
-        a.sende(**d)
+        a.send(**d)
         a.warte(1300)
-        assert werk(a) == name and a.figur() == hier and a.klasse("daheim"), name
-        a.sende(art="arbeit", an=False)
+        assert werk(a) == name and a.figure() == hier and a.klasse("daheim"), name
+        a.send(art="arbeit", an=False)
         a.zustand("idle")
         daheim(a, 3500)
     x, y = a.daheim()
-    a.sende(**formen["linie"])
+    a.send(**formen["linie"])
     a.warte(1200)
     a.geh(x, y - 200)
     a.geh(x, y)
@@ -231,7 +231,7 @@ def test_was_sie_auch_wird_ihre_knoepfe_bleiben_unten_in_der_mitte(a):
 
 # -- Tippen ----------------------------------------------------------------------------------------------------------------------------
 def test_die_textmarke_steht_wo_er_tippt_und_geht_mit(a):
-    def tippt(x, y=400, h=19): a.sende(art="taetig", was="schreibt", an=True, ort=[x, y, x + 1, y + h])
+    def tippt(x, y=400, h=19): a.send(art="taetig", was="schreibt", an=True, ort=[x, y, x + 1, y + h])
     a.zustand("thinking")
     tippt(300)
     a.warte(900)
@@ -241,18 +241,18 @@ def test_die_textmarke_steht_wo_er_tippt_und_geht_mit(a):
         tippt(x)
         a.warte(200)
     assert ort(a)[0] == pytest.approx(420.9, abs=1)
-    a.sende(art="taetig", was="schreibt", an=False)
+    a.send(art="taetig", was="schreibt", an=False)
     a.zustand("idle")
     daheim(a)
 
 
 def test_kennt_windows_den_textcursor_nicht_rahmt_sie_das_feld(a):
     a.zustand("thinking")
-    a.sende(art="taetig", was="schreibt", an=True, feld=[300, 400, 640, 440])
+    a.send(art="taetig", was="schreibt", an=True, feld=[300, 400, 640, 440])
     a.warte(1100)
     l, o, r, u = a.gemalt()[0]
     assert werk(a) == "rahmen" and [l, o, r, u] == pytest.approx([296, 396, 644, 444], abs=3) and a.gemalt(470, 420)[1] > 15  # darin steht nichts von ihr
-    a.sende(art="taetig", was="schreibt", an=False)
+    a.send(art="taetig", was="schreibt", an=False)
     a.zustand("idle")
     daheim(a)
 
@@ -260,8 +260,8 @@ def test_kennt_windows_den_textcursor_nicht_rahmt_sie_das_feld(a):
 # -- Zeigen und Ziehen --------------------------------------------------------------------------------------------------------------------
 def test_sie_schliesst_sich_um_genau_die_stelle_und_zeigt_dann_darauf(a):
     a.zustand("speaking")
-    a.sende(art="marken", setze=[dict(form="rahmen", id="z1", x=300, y=250, x2=420, y2=270)], dauer_ms=60000)
-    a.sende(art="fuehrung", marke="z1", puls=True)
+    a.send(art="marken", setze=[dict(form="rahmen", id="z1", x=300, y=250, x2=420, y2=270)], dauer_ms=60000)
+    a.send(art="fuehrung", marke="z1", puls=True)
     a.warte(420)
     assert a.js("+getComputedStyle(document.querySelector('#tafel .zeiger')).opacity > .9 && document.querySelectorAll('#tafel .zeiger path').length === 2")  # auf die Marke wartet niemand
     a.warte(700)
@@ -269,8 +269,8 @@ def test_sie_schliesst_sich_um_genau_die_stelle_und_zeigt_dann_darauf(a):
     assert werk(a) == "rahmen" and l < 300 < 420 < r and o < 250 < 270 < u and r - l < 150 and u - o < 50
     a.warte(2200)
     assert not werk(a) and a.gemalt(420, 260)[1] < 40 and not a.klasse("daheim")  # daneben, mit der Spitze darauf, solange er davon redet
-    a.sende(art="marken_weg", ids=["z1"])
-    a.sende(art="fuehrung", marke="")
+    a.send(art="marken_weg", ids=["z1"])
+    a.send(art="fuehrung", marke="")
     a.zustand("idle")
     daheim(a, 4500)
 
@@ -278,19 +278,19 @@ def test_sie_schliesst_sich_um_genau_die_stelle_und_zeigt_dann_darauf(a):
 def test_nur_ein_ding_traegt_sie_und_nur_wenn_es_ging(a):
     zug = dict(art="zug", x=200, y=200, x2=800, y2=420)
     a.zustand("thinking")
-    a.sende(**zug)
+    a.send(**zug)
     a.warte(900)
     assert not werk(a) and a.ist_daheim()  # eine Markierung im Text
-    a.sende(**zug, traegt=True)
+    a.send(**zug, traegt=True)
     a.warte(150)
-    a.sende(art="taetig", was="traegt", an=False)  # der Nutzer griff zu
+    a.send(art="taetig", was="traegt", an=False)  # der Nutzer griff zu
     nie = []
     for _ in range(12):
         a.warte(100)
         nie.append(ort(a))
     assert not any(x > 640 and y < 500 for x, y in nie)
     a.warte(1500)
-    a.sende(**zug, traegt=True)
+    a.send(**zug, traegt=True)
     wege = []
     for _ in range(30):
         a.warte(66)
@@ -303,10 +303,10 @@ def test_nur_ein_ding_traegt_sie_und_nur_wenn_es_ging(a):
 
 def test_seine_tafel_holt_sie_unterwegs_ein_und_setzt_sie_mit_ab(a):
     a.zustand("thinking")
-    a.sende(art="zeichne", formen=[dict(form="tafel", nr="t1", text="Fristen", x=140, y=80, x2=560, y2=300)], dauer_ms=60000, bleibt=True)
+    a.send(art="zeichne", formen=[dict(form="tafel", nr="t1", text="Fristen", x=140, y=80, x2=560, y2=300)], dauer_ms=60000, bleibt=True)
     a.warte(4000)
     vorher = a.kasten(".brett")
-    a.sende(art="verlege", nr="t1", k=[540, 140, 960, 360], titel=[1, 400, 60], je={"t1": [1, 400, 60]})
+    a.send(art="verlege", nr="t1", k=[540, 140, 960, 360], titel=[1, 400, 60], je={"t1": [1, 400, 60]})
     a.warte(530)  # so lange gleitet sie, mit oder ohne Aurora
     tafel = a.kasten(".brett")
     assert tafel == pytest.approx([540, 140, 960, 360], abs=2) and vorher[0] < 200 and werk(a) == "rahmen"
@@ -322,9 +322,9 @@ def test_sie_oeffnet_sich_zur_karte_und_zieht_sich_wieder_zusammen(a):
     a.warte(1200)
     l, o, r, u = a.kasten("#karte")
     L, O, R, U = a.gemalt()[0]
-    assert werk(a) == "karte" and [L, O, R, U] == pytest.approx([l - 2, o - 2, r + 2, u + 2], abs=2.5) and a.m("farbe") == "gelb"
-    assert a.ist_daheim() and u < a.unten and a.js("+getComputedStyle(document.querySelector('#karte')).opacity") == 1
-    a.sende(art="karte_weg")
+    assert werk(a) == "karte" and [L, O, R, U] == pytest.approx([l - 2, o - 2, r + 2, u + 2], abs=2.5) and a.m("tint") == "gelb"
+    assert a.ist_daheim() and u < a.bottom and a.js("+getComputedStyle(document.querySelector('#karte')).opacity") == 1
+    a.send(art="karte_weg")
     a.zustand("thinking")
     a.warte(700)
     assert not werk(a) and ort(a) == pytest.approx(a.daheim(), abs=2)
@@ -339,7 +339,7 @@ def test_ein_ja_gibt_es_erst_wenn_man_den_knopf_ganz_sieht(a):
     for _ in range(30):
         a.warte(33)
         offen = a.js("+getComputedStyle(document.querySelector('#karte')).opacity >= .98")
-        ja = [f for f in a.fang.flaechen if f.tue["was"] == "ja"]
+        ja = [f for f in a.fang.areas if f.action["was"] == "ja"]
         assert offen or not ja, "ein Knopf, den man noch nicht ganz sieht"
         gesehen.append((offen, bool(ja)))
     assert not gesehen[0][0] and gesehen[-1] == (True, True) and next(i for i, g in enumerate(gesehen) if g[0]) * 33 < 600  # und lange wartet man darauf nicht
@@ -355,11 +355,11 @@ def test_nur_auf_den_knoepfen_entsteht_ein_ja_nie_auf_ihr(a):
     for punkt in [mitte, (l - 1.5, mitte[1]), (r + 1.5, mitte[1]), (mitte[0], o - 1.5), (mitte[0], u + 1.5), (l + 12, o + 12), (x, y)]:  # ihr Körper, ihr Rand, ihr Platz daheim
         a.geh(*punkt)
         a.warte(300)
-        a.klick()
+        a.click()
         assert not [t for t in a.tat if t["was"] in ("ja", "nichtmehr", "nein")], punkt
     a.geh(20, 20)
     a.warte(900)
-    a.klick(jx, jy)
+    a.click(jx, jy)
     assert [t["was"] for t in a.tat if t["was"] == "ja"] == ["ja"]
 
 
@@ -390,7 +390,7 @@ def test_laeuft_eine_uhr_ab_gehoert_der_rand_der_uhr(a):
 def test_faellt_die_grafikkarte_mitten_darin_aus_bleibt_die_karte(a):
     a.karte()
     a.warte(100)
-    a.js(f"{A}.leinwand.dispatchEvent(new Event('webglcontextlost'))")
+    a.js(f"{A}.canvas.dispatchEvent(new Event('webglcontextlost'))")
     for ms, da in ((250, False), (1500, True)):  # zuerst ohne sie, dann ist sie wieder da: Die Karte steht die ganze Zeit
         a.warte(ms)
         assert a.js("+getComputedStyle(document.querySelector('#karte')).opacity") == 1 and "ja" in a.knoepfe() and a.hat("dirigent-aurora") is da
@@ -437,19 +437,19 @@ def test_auf_der_karte_sieht_man_ihr_an_ob_sie_zuhoert_denkt_oder_redet(a):
     a.karte()
     assert ist_karte(a)
     a.zustand("listening")
-    a.sende(art="pegel", wert=0)
-    assert ist_darunter(a) and a.m("farbe") == "mint"
+    a.send(art="pegel", wert=0)
+    assert ist_darunter(a) and a.m("tint") == "mint"
     leise = umrisse(a)
-    a.sende(art="pegel", wert=.9)
+    a.send(art="pegel", wert=.9)
     a.warte(400)
     laut = umrisse(a)
     assert max(max(b, h) for b, h in laut) > max(max(b, h) for b, h in leise) + 4  # seine Stimme bewegt sie
     a.zustand("thinking")
-    a.sende(art="pegel", wert=0)
+    a.send(art="pegel", wert=0)
     assert ist_darunter(a)
     denkt = umrisse(a)
     a.zustand("speaking")
-    a.sende(art="pegel", wert=.6)
+    a.send(art="pegel", wert=.6)
     assert ist_darunter(a)
     redet = umrisse(a)
     mitte = lambda q: [sorted(x[i] for x in q)[len(q) // 2] for i in (0, 1)]  # noqa: E731
@@ -464,7 +464,7 @@ def test_ihr_tropfen_daheim_hat_ihre_farbe_auch_wenn_sie_sie_unterwegs_wechselt(
     assert ist_karte(a)
     gelb = tropfen()
     a.zustand("idle")  # die Karte einer blossen Frage: Sie steht noch da, und er ruht
-    assert ist_karte(a) and a.m("farbe") == "mint"
+    assert ist_karte(a) and a.m("tint") == "mint"
     mint = tropfen()
     assert gelb[0] > gelb[2] + 60 and mint[2] > mint[0] + 60 and gelb[3] == mint[3] == 255
 
@@ -487,20 +487,20 @@ def test_liegt_ein_ring_um_sie_ist_ihr_koerper_darin(a):
     """Ein gebrochener Reflex zeigt den offenen Ring und fragt gleich darauf mit einer Karte. Ein Add-on erfährt nur, wo sie wohnt: Dort muss sie dann auch sein."""
     a.karte()
     assert ist_karte(a)
-    a.sende(art="wo", an=True, platz=True)
+    a.send(art="wo", an=True, platz=True)
     assert ist_darunter(a)
     wo = json.loads([z for z in a.roh if z.startswith("WO:")][-1][3:])
     assert [wo["x"], wo["y"]] == pytest.approx(ort(a), abs=2) and wo["r"] == 60
     a.karte(aktion="Noch eine Frage?")  # auch die nächste Karte holt sie nicht heraus
     assert ist_darunter(a)
-    a.sende(art="wo", an=False, platz=False)
+    a.send(art="wo", an=False, platz=False)
     assert ist_karte(a)
 
 
 def test_der_ring_kommt_einen_augenblick_nach_der_karte(a):
     a.karte()
     a.warte(66)
-    a.sende(art="wo", an=True, platz=True)
+    a.send(art="wo", an=True, platz=True)
     a.warte(500)
     assert ist_darunter(a)
 
@@ -510,17 +510,17 @@ def test_liegt_ein_ring_um_sie_geht_sie_auch_nicht_lesen(a):
     liest(a)
     a.warte(1200)
     assert werk(a) == "linie"
-    a.sende(art="wo", an=True, platz=True)
+    a.send(art="wo", an=True, platz=True)
     a.warte(900)
     assert not werk(a) and ort(a) == pytest.approx(a.daheim(), abs=2)
     liest(a)
     a.warte(900)
     assert not werk(a) and ort(a) == pytest.approx(a.daheim(), abs=2)
-    a.sende(art="wo", an=False, platz=False)
+    a.send(art="wo", an=False, platz=False)
     liest(a)
     a.warte(1200)
     assert werk(a) == "linie"  # und danach wieder wie immer
-    a.sende(art="arbeit", an=False)
+    a.send(art="arbeit", an=False)
     a.zustand("idle")
     daheim(a)
 
@@ -530,7 +530,7 @@ def test_weggeschickt_mit_offener_karte_geht_sie_ganz_weg_und_die_karte_bleibt(a
     a.warte(1200)
     a.fort()
     a.warte(1800)
-    assert a.klasse("versteckt") and a.deckt() == 0 and not werk(a) and a.hat("#karte.da") and "ja" in a.knoepfe()
+    assert a.klasse("versteckt") and a.covers() == 0 and not werk(a) and a.hat("#karte.da") and "ja" in a.knoepfe()
 
 
 def test_mit_der_maus_genommen_ist_sie_wieder_sie_selbst(a):
@@ -554,7 +554,7 @@ def test_mit_der_maus_genommen_ist_sie_wieder_sie_selbst(a):
 
 # -- Die Lupe ----------------------------------------------------------------------------------------------------------------------------
 def test_die_lupe_ist_ein_glas_am_selben_ort_mit_demselben_bild(a):
-    a.sende(art="marken", setze=[marke()], weg=[], leise=[], dauer_ms=60000)
+    a.send(art="marken", setze=[marke()], weg=[], leise=[], dauer_ms=60000)
     a.warte(900)
     a.pg.wait_for_timeout(150)  # das Bild entpackt sich nebenher
     a.warte(1200)
@@ -563,13 +563,13 @@ def test_die_lupe_ist_ein_glas_am_selben_ort_mit_demselben_bild(a):
     was = a.js("""(() => { const c = document.querySelector('.lupe.glas canvas'), g = c.getContext('2d'), p = (x, y) => [...g.getImageData(Math.round((x + 44) * c.width / (600 + 88)), Math.round((y + 44) * c.height / (95 + 88)), 1, 1).data]; return { mitte: p(300, 47), rand: p(4, 47), oben: p(300, 1), aussen: p(-9, 47), fern: p(-43, -43), css: [c.offsetWidth, c.offsetHeight] }; })()""")
     assert all(abs(v - s) <= 3 for v, s in zip(was["mitte"], (250, 250, 250, 255))) and was["css"] == [688, 183]  # das Bild von eben, unverändert
     assert was["oben"][3] > 240 and was["oben"][:3] != was["mitte"][:3] and 0 < was["aussen"][3] < 200 and was["fern"][3] == 0  # am Rand ihr Licht, aussen ein Schein, der ausläuft
-    a.sende(art="skin", wer="morph")
+    a.send(art="skin", wer="morph")
     a.warte(900)
     assert a.hat(".lupe:not(.glas) img") and not a.hat(".lupe canvas") and [round(v) for v in a.kasten(".lupe")] == kasten  # bei Morph wieder das Blatt
-    a.sende(art="skin", wer="aurora")
+    a.send(art="skin", wer="aurora")
     a.warte(900)
     assert a.hat(".lupe.glas canvas")
-    a.sende(art="marken_weg", ids=["m1"])
+    a.send(art="marken_weg", ids=["m1"])
     a.warte(400)
     assert not a.hat(".lupe")
 
@@ -579,7 +579,7 @@ BOGEN = "(() => { const c = document.getElementById('rx-faden'), g = c.getContex
 
 
 def test_laeuft_ein_reflex_an_huscht_ein_bogen_um_sie(a):
-    a.sende(art="sternchen")
+    a.send(art="sternchen")
     mal = []
     for _ in range(8):
         a.warte(66)
@@ -592,13 +592,13 @@ def test_laeuft_ein_reflex_an_huscht_ein_bogen_um_sie(a):
 def test_bei_morph_geschieht_nichts_davon(browser, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("DIRIGENT_DATEN", str(tmp_path))
     s = Kuppe(browser, monkeypatch)
-    vorher = s.figur()
+    vorher = s.figure()
     for d in (dict(was="liest", an=True, feld=BRIEF), dict(was="liest", an=False, gut=True), dict(was="schreibt", an=True, ort=[300, 400, 301, 419]), dict(was="schreibt", an=False), dict(was="traegt", an=False)):
-        s.sende(art="taetig", **d)
+        s.send(art="taetig", **d)
         s.warte(300)
-    s.sende(art="zug", x=200, y=200, x2=800, y2=420, traegt=True)
+    s.send(art="zug", x=200, y=200, x2=800, y2=420, traegt=True)
     s.warte(900)
-    assert s.figur() == pytest.approx(vorher, abs=1) and not s.fehler
+    assert s.figure() == pytest.approx(vorher, abs=1) and not s.fehler
     s.karte()
     s.warte(1200)
     assert not s.hat("#karte.ausihr") and s.js("+getComputedStyle(document.querySelector('#karte')).opacity") == 1 and "ja" in s.knoepfe()

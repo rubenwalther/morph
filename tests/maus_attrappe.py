@@ -15,7 +15,7 @@ DURCH = 0x20 | 0x80000
 
 class Fenster:
     def __init__(self, hwnd, kasten, stil=0, hoeher=False, ebene=False):
-        self.hwnd, self.kasten, self.stil, self.hoeher, self.ebene, self.klicks = hwnd, kasten, stil, hoeher, ebene, []
+        self.hwnd, self.kasten, self.stil, self.hoeher, self.ebene, self.clicks = hwnd, kasten, stil, hoeher, ebene, []
 
     def da(self, x, y):
         l, o, r, u = self.kasten
@@ -27,7 +27,7 @@ class User32:
     ZEIT_S, GEDULD = 0.3, 3  # LowLevelHooksTimeout, und so oft sieht Windows zu
 
     def __init__(self, *fenster):
-        self.fenster, self.vorn, self.ort, self.zeigt, self.tasten = list(fenster), 0, (0, 0), 1, set()
+        self.fenster, self.vorn, self.place, self.zeigt, self.keys = list(fenster), 0, (0, 0), 1, set()
         self.faenge, self.erlaubt, self.hinausgeworfen, self.gesetzt = [], True, 0, 0  # (griff, rueckruf, Faden)
         self._post, self._nr, self.gesendet = {}, 0, []
         for name in [n for n in dir(type(self)) if n[0].isupper() and callable(getattr(self, n))]:  # wie bei ctypes: Jede Funktion nimmt restype und argtypes an
@@ -54,10 +54,10 @@ class User32:
         return 1
 
     def GetCursorPos(self, ref):
-        ref._obj.x, ref._obj.y = self.ort
+        ref._obj.x, ref._obj.y = self.place
         return 1
 
-    def GetAsyncKeyState(self, vk): return 0x8000 if vk in self.tasten else 0
+    def GetAsyncKeyState(self, vk): return 0x8000 if vk in self.keys else 0
     def GetSystemMetrics(self, i): return {76: -1680, 77: 0, 78: 5120, 79: 1440}[i]
     def MapVirtualKeyW(self, vk, art): return 0
 
@@ -120,29 +120,29 @@ class User32:
         return False
 
     # -- die Maus --
-    def maus(self, nachricht, x, y, flaggen=0):
+    def mouse(self, nachricht, x, y, flaggen=0):
         """Ein Ereignis, von der Hand (flaggen 0) oder eingespielt (1). Gibt, welches Fenster den Klick bekam."""
         if nachricht == BEWEGT:
-            self.ort = (x, y)
+            self.place = (x, y)
         ziel = next((f for f in self.fenster if f.da(x, y) and f.stil & DURCH != DURCH), None)
         if not (ziel is not None and ziel.hoeher) and self._gefangen(nachricht, x, y, flaggen):
             return None
         if ziel is not None and nachricht != BEWEGT:
-            ziel.klicks.append((nachricht, x, y))
+            ziel.clicks.append((nachricht, x, y))
             if nachricht == RUNTER:
                 self.vorn = ziel.hwnd
         return ziel
 
-    def SetCursorPos(self, x, y): self.ort = (x, y); return 1
+    def SetCursorPos(self, x, y): self.place = (x, y); return 1
 
     def SendInput(self, n, feld, groesse):
         for e in feld:
             if e.type == 0:
                 f, (l, o, b, h) = e.u.mi.dwFlags, (-1680, 0, 5120, 1440)
-                x, y = (l + e.u.mi.dx * b // 65536, o + e.u.mi.dy * h // 65536) if f & 0x8000 else self.ort
+                x, y = (l + e.u.mi.dx * b // 65536, o + e.u.mi.dy * h // 65536) if f & 0x8000 else self.place
                 for flagge, nachricht in ((0x0001, BEWEGT), (0x0002, RUNTER), (0x0004, HOCH)):
                     if f & flagge:
-                        self.maus(nachricht, x, y, 1)
+                        self.mouse(nachricht, x, y, 1)
             self.gesendet.append(e.type)
         return n
 

@@ -7,12 +7,12 @@ import subprocess
 
 import pytest
 
-from dirigent import bewegung
-from dirigent.buehne import WEB
-from dirigent.tafel import bereite
+from dirigent import motion
+from dirigent.stage import WEB
+from dirigent.board import prepare_shape
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
-V8 = {"koerper": "44a812f42cfddb8d", "deckel": "01ca387a4b268b5e", "licht": "774be8b6d0486d3f"}  # aus v8-privat gerechnet
+V8 = {"body": "44a812f42cfddb8d", "caps": "01ca387a4b268b5e", "light": "774be8b6d0486d3f"}  # aus v8-privat gerechnet
 WELLE = {"art": "zylinder", "punkte": [[-40, 0, 0], [40, 0, 0]], "r": 2, "text": "Welle", "lauf": "dreht"}
 FAN = {"art": "schaufeln", "punkte": [[-40, 0, 0], [-34, 0, 0]], "r": 3, "r2": 30, "anzahl": 12, "text": "Fan", "lauf": "dreht"}
 GLAS = {"art": "zylinder", "punkte": [[-30, 0, 0], [30, 0, 0]], "r": 33, "text": "Gehäuse", "glas": True}
@@ -21,8 +21,8 @@ PFEIL = {"art": "pfeil", "punkte": [[-8, -3, 0], [-8, -1, 0]], "r": 0.2, "mal": 
 
 ATTRAPPE = """
 const fs = require('fs'), rufe = [], fehler = []; let nr = 0;
-const klemme = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b)), tafel = { children: [] }, TAFEL = {}, ruhig = false; class MutationObserver { observe() {} }
-function flaeche() {
+const clamp = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b)), drawings = { children: [] }, BOARD_FORMS = {}, reducedMotion = false; class MutationObserver { observe() {} }
+function drawArea() {
   const vaos = new Map(), puffer = new Map(); let vao = null, ab = null, prog = null;
   const gut = {
     createProgram: () => ({ nr: ++nr, orte: {}, texte: [] }), createShader: art => ({ art }), shaderSource: (s, t) => { s.text = t; }, attachShader: (p, s) => p.texte.push(s.text), getShaderParameter: () => true, isContextLost: () => false, getExtension: () => ({}),
@@ -38,24 +38,24 @@ function flaeche() {
   return new Proxy({}, { get: (o, k) => k === 'then' ? undefined : typeof k !== 'string' ? undefined : /^[A-Z]/.test(k) ? k : (...a) => {
     rufe.push(k); if (k === 'drawElements') pruefe(k, vao.ecken.hoechste); if (k === 'drawArrays') pruefe(k, 2); return gut[k] ? gut[k](...a) : k.startsWith('create') ? { nr: ++nr } : undefined; } });
 }
-const gl0 = flaeche(), document = { createElement: () => ({ getContext: () => gl0, addEventListener() {} }), documentElement: { dataset: { tafel: process.argv[1] || 'dunkel' } } };
+const gl0 = drawArea(), document = { createElement: () => ({ getContext: () => gl0, addEventListener() {} }), documentElement: { dataset: { tafel: process.argv[1] || 'dunkel' } } };
 """
 
 
 def lauf(f, dreid="", js="", grund="dunkel"):
     quelle = (WEB / "modell.js").read_text(encoding="utf-8").replace("{{DREID}}", dreid)
     code = ATTRAPPE + quelle + """
-    const f = %s, aus = {}; if (f) { const M = maler(), o = new Modell(f); o.fein = 1; o.stellen(M); if (f.lauf) { o.plane(f.lauf.plan); o.anteil = 1; const p = o.plan ? Object.fromEntries(o.plan.filter(x => x).map(x => [x.zug, .7])) : {}; o.bewege(p); }
-      aus.laeuft = !!o.plan; o.male(M, 400, 300, .3); }
-    aus.fehler = [...new Set(fehler)]; aus.rufe = rufe; aus.shader = SHADER3; %s console.log(JSON.stringify(aus));""" % (json.dumps(f), js)
+    const f = %s, aus = {}; if (f) { const M = getRenderer(), o = new Model(f); o.lineWidth = 1; o.findLabelPoints(M); if (f.lauf) { o.setMotion(f.lauf.plan); o.markOpacity = 1; const p = o.motions ? Object.fromEntries(o.motions.filter(x => x).map(x => [x.zug, .7])) : {}; o.setPhase(p); }
+      aus.laeuft = !!o.motions; o.draw(M, 400, 300, .3); }
+    aus.fehler = [...new Set(fehler)]; aus.rufe = rufe; aus.shader = MODEL_SHADERS; %s console.log(JSON.stringify(aus));""" % (json.dumps(f), js)
     e = subprocess.run(["node", "-", grund], input=code, capture_output=True, text=True, timeout=60, encoding="utf-8")
     assert e.returncode == 0, e.stderr[-900:]
     return json.loads(e.stdout)
 
 
 def modell(*teile, **mehr):
-    f = bereite({"form": "modell", "text": "Test", "teile": [dict(t) for t in teile], **mehr})
-    f["lauf"] = bewegung.lauf(f["teile"])
+    f = prepare_shape({"form": "modell", "text": "Test", "teile": [dict(t) for t in teile], **mehr})
+    f["lauf"] = motion.run_order(f["teile"])
     return f
 
 
@@ -77,9 +77,9 @@ def test_schlicht_verlangt_genau_was_v8_verlangte():
 
 
 def test_schlicht_auf_hellem_grund_hat_eine_eigene_fassung():
-    aus = lauf(modell(WELLE, FAN), "schlicht", "aus.hell = LICHT3(false, true)[1]; aus.dunkel = LICHT3(false, false)[1];", "hell")
+    aus = lauf(modell(WELLE, FAN), "schlicht", "aus.hell = lightShader(false, true)[1]; aus.dunkel = lightShader(false, false)[1];", "hell")
     assert aus["fehler"] == [] and "farbe * .22 + .765" in aus["hell"] and "uHell" not in aus["hell"] + aus["dunkel"] and "auf hellem Grund" not in aus["dunkel"]
 
 
 def test_ohne_grafikkarte_wird_keine_verlangt():
-    assert lauf(None, "aus", "aus.maler = maler();")["maler"] is None
+    assert lauf(None, "aus", "aus.maler = getRenderer();")["maler"] is None

@@ -1,160 +1,793 @@
-// Aurora auf der Bühne (aurora.js): Sie wohnt über der Taskleiste, unten in der Mitte, und kehrt immer dorthin zurück, auch wenn man sie wegzieht. Dort ruht sie, hört zu, denkt und spricht. Nur zum Zeigen, Klicken und Erklären
-// fliegt sie los, und danach heim. Diese Datei steht vor figuren.js im selben Modul und benutzt, was in buehne.js steht. Solange Morph an ist, ist flug leer und nichts davon läuft.
-//   flug.hin(x, y)  hierhin (Mitte der Figur)      flug.zeig(x, y)  mit der Spitze genau auf diese Stelle, wie ein Mauszeiger      flug.auf([x, y])  sie steht schon dort und zeigt nur
-//   flug.fuehre(x, y)  sie zeichnet, ihre Mitte gehört hierhin      flug.halte(x, y)  sie hängt an der Maus      flug.druck()  sie klickt
-//   flug.heim(sofort)  nach Hause, sobald sie nichts mehr zu zeigen hat      flug.da()  ohne Flug      flug.fort  ist sie unterwegs?      flug.fliegt  bewegt sie sich gerade?
-const AM_ZIEL_MS = { klick: 550, zeig: 4000, marke: 2600, neben: 1200, tinte: 320 };  // so lange bleibt sie danach noch: nach dem Klick; bis zum Klick, wenn er noch aussteht; neben einer Marke; sonst
-const SCHRAEG = [26, 30], KUPPEL = 30.5, SOCKEL = 41.5;  // beim Klicken steht ihre Mitte so weit rechts unter der Stelle, bei Grösse 1; ihr Halbmesser und wie hoch sie über der Taskleiste schwebt, in Einheiten (128 sind einmal ihre Grösse)
-const amBoden = y => unten() - SOCKEL * 120 * mass / 128 - y < 46;
+// Aurora on the stage (aurora.js): she lives above the taskbar, bottom centre, and always returns
+// there, even when dragged away. There she rests, listens, thinks and speaks. She takes off only to
+// point, click and explain, and then flies home.
+// This file comes before figuren.js in the same module and uses what buehne.js provides. While
+// Morph is chosen, flug is empty and nothing of this runs.
+// flyTo(x, y): there (middle of the figure). pointAt(x, y): with the tip exactly on this place,
+// like a mouse pointer. goHome(): home. hold(x, y): she hangs on the mouse. work: what she becomes
+// while Morph works (aurora_arbeit.js).
+// how long she stays afterwards: after the click; until the click if it is still to come; beside a
+// mark; otherwise
+const STAY_MS = { klick: 550, zeig: 4000, marke: 2600, neben: 1200, tinte: 320 };
+// CLICK_OFFSET: when clicking, her middle is this far to the lower right of the place, at size 1.
+// DOME_RADIUS, HOVER_HEIGHT: her radius and how high she hovers above the taskbar, in units (128
+// are one size).
+const CLICK_OFFSET = [26, 30],
+  DOME_RADIUS = 30.5,
+  HOVER_HEIGHT = 41.5;
+const isAtBottom = y => floorY() - (HOVER_HEIGHT * 120 * figureScale) / 128 - y < 46;
 
-// Der Plopp, wenn sie von einem Flug heimkommt: ein Tropfen, der in Wasser fällt, ganz leise und gut eine Zehntelsekunde. Ob es klingen darf, sagt das Hauptprogramm im Voraus (bedienung.py): nie in einem Anruf, einer Aufnahme
-// oder wenn er still ist. Nie in ein Wort hinein, und nie öfter als alle paar Sekunden. Dazwischen ist die Tonausgabe wieder zu
-const PLOPP = { an: false, um: -1e9, pause: 5000, laut: .045, ctx: null, uhr: 0 };
-function plopp(bald) {  // bald: Sie ist unterwegs. Die Tonausgabe geht schon auf, sonst käme der Ton zu spät
-  if (!PLOPP.an || ruhig || document.hidden || ['listening', 'speaking', 'confirm'].includes(zustand) || performance.now() - PLOPP.um < PLOPP.pause) return;
+// The plop when she comes home from a flight: a drop falling into water, very quiet and a good
+// tenth of a second. Whether it may sound is decided by the main program in advance (controls.py):
+// never during a call or a recording or when it is quiet. Never into a word, and never more often
+// than every few seconds. In between the audio output is closed again.
+const PLOP = { isOn: false, lastAt: -1e9, pauseMs: 5000, volume: 0.045, audio: null, timer: 0 };
+function playPlop(soon) {
+  // soon: she is on her way. The audio output opens already, otherwise the sound would come too
+  // late.
+  if (
+    !PLOP.isOn ||
+    reducedMotion ||
+    document.hidden ||
+    ['listening', 'speaking', 'confirm'].includes(figureState) ||
+    performance.now() - PLOP.lastAt < PLOP.pauseMs
+  )
+    return;
   try {
-    const c = PLOPP.ctx ||= new AudioContext({ latencyHint: 'interactive' }); clearTimeout(PLOPP.uhr); PLOPP.uhr = setTimeout(() => c.suspend(), 1500); if (c.state === 'suspended') c.resume(); if (bald) return; PLOPP.um = performance.now();
-    const t = c.currentTime + .004, o = c.createOscillator(), v = c.createGain(); o.frequency.setValueAtTime(210, t); o.frequency.exponentialRampToValueAtTime(640, t + .055); v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(PLOPP.laut, t + .006); v.gain.exponentialRampToValueAtTime(.0002, t + .12); o.connect(v); v.connect(c.destination); o.start(t); o.stop(t + .13);
-  } catch (e) { PLOPP.an = false; console.warn('Plopp', e); }
+    const audio = (PLOP.audio ||= new AudioContext({ latencyHint: 'interactive' }));
+    clearTimeout(PLOP.timer);
+    PLOP.timer = setTimeout(() => audio.suspend(), 1500);
+    if (audio.state === 'suspended') audio.resume();
+    if (soon) return;
+    PLOP.lastAt = performance.now();
+    const start = audio.currentTime + 0.004,
+      oscillator = audio.createOscillator(),
+      volume = audio.createGain();
+    oscillator.frequency.setValueAtTime(210, start);
+    oscillator.frequency.exponentialRampToValueAtTime(640, start + 0.055);
+    volume.gain.setValueAtTime(0, start);
+    volume.gain.linearRampToValueAtTime(PLOP.volume, start + 0.006);
+    volume.gain.exponentialRampToValueAtTime(0.0002, start + 0.12);
+    oscillator.connect(volume);
+    volume.connect(audio.destination);
+    oscillator.start(start);
+    oscillator.stop(start + 0.13);
+  } catch (error) {
+    PLOP.isOn = false;
+    console.warn('Plopp', error);
+  }
 }
-tu.plopp = d => { PLOPP.an = !!d.an; };
+handlers.plopp = message => {
+  PLOP.isOn = !!message.an;
+};
 
-function stammplatz() {  // wo sie wohnt, in Seitenpixeln: immer unten in der Mitte. Zieht man sie weg, fliegt sie dorthin zurück, auf einem anderen Bildschirm an dieselbe Stelle dort. Weggeschickt ist es so lange die Stelle, an die sie ging. Liegt dort gerade eine Tafel oder ein Zettel, oder hat eine lange Karte sonst keinen Platz, rückt sie der Taskleiste entlang zur Seite
-  if (fort()) return ruht === 'klein' ? ecke() : vorn(); const r = SOCKEL * 120 * mass / 128, hoch = unten() - r, m = innerWidth / 2; const x = m, y = hoch;
-  const hin = [...bretter().map(b => ({ left: b.l, right: b.r, top: b.o, bottom: b.u })), ...[...document.querySelectorAll('#zettel:not(.aus) .zettelkarte:not(.weg)')].map(e => e.getBoundingClientRect())];
-  const frei = q => ueberdeckt(q - .8 * r, y - .8 * r, 1.6 * r, 1.6 * r, hin) < 60, suche = gut => { if (gut(x)) return x; for (let d = 40; d < innerWidth; d += 40) for (const q of [x + d, x - d]) if (q > r && q < innerWidth - r && gut(q)) return q; return null; };
-  if (!karte.classList.contains('da') || karteEgal) return [suche(frei) ?? x, y]; const kb = karte.offsetWidth + 16, kh = karte.offsetHeight + 16 + 76 * mass, passt = y - kh >= 0 || y + kh <= unten(), ab = 68 * mass + kb;  // die Karte steht über, unter oder neben ihr (legeDaneben)
-  return [suche(q => frei(q) && (passt || q >= ab || q + ab <= innerWidth)) ?? suche(frei) ?? x, y];
-}
-
-class AuroraFlug {
-  constructor(m) {
-    const o = this; this.m = m; this.fort = false; this.uhr = 0; this.bis = 0; this.punkt = null; this.getippt = this.soll = false; this.wie = 'neben'; this.tinte = this.rest = this.danach = null; this.wohnt = stammplatz();
-    const Daheim = class extends AuroraHeim {
-      ort() { return o.wohnt; }
-      setze(x, y) { if (o.weg) { x += o.weg[0]; y += o.weg[1]; } super.setze(x, y); }  // weg: So weit ist die Tinte seit dem Abflug weitergeflossen
+function homeSpot() {
+  // Where she lives, in page pixels: always bottom centre. Dragged away she flies back there, on
+  // another screen to the same place there. While sent away it is the place she went to. If a board
+  // or a note lies there, or a long card has no room otherwise, she moves aside along the taskbar.
+  if (isAway()) return restMode === 'klein' ? restSpot() : frontSpot();
+  const radius = (HOVER_HEIGHT * 120 * figureScale) / 128,
+    homeY = floorY() - radius,
+    middle = innerWidth / 2;
+  const x = middle,
+    y = homeY;
+  const obstacles = [
+    ...listBoards().map(board => ({
+      left: board.left,
+      right: board.right,
+      top: board.top,
+      bottom: board.bottom,
+    })),
+    ...[...document.querySelectorAll('#zettel:not(.aus) .zettelkarte:not(.weg)')].map(element =>
+      element.getBoundingClientRect(),
+    ),
+  ];
+  const isFree = centerX =>
+      overlapArea(centerX - 0.8 * radius, y - 0.8 * radius, 1.6 * radius, 1.6 * radius, obstacles) <
+      60,
+    search = isGood => {
+      if (isGood(x)) return x;
+      for (let offset = 40; offset < innerWidth; offset += 40)
+        for (const candidate of [x + offset, x - offset])
+          if (candidate > radius && candidate < innerWidth - radius && isGood(candidate))
+            return candidate;
+      return null;
     };
-    this.ebene = document.createElement('div'); this.ebene.id = 'auroradaheim'; this.ebene.setAttribute('aria-hidden', 'true'); figur.before(this.ebene);
-    this.h = new Daheim({ morph: m, breite: innerWidth, hoehe: innerHeight, boden: unten(), gr: 120 * mass, ruhig, ebene: this.ebene, bewege: (x, y) => { if (this.tat && this.tat.an) return this.tat.lege(x, y); sanft.x = x; sanft.y = y; sanft.vx = sanft.vy = 0; setze(); } }); this.tat = new AuroraTat(this); lupenGlas(true); this.klassen(); ziel = { x: this.wohnt[0], y: this.wohnt[1] };
+  if (!card.classList.contains('da') || ignoresCard) return [search(isFree) ?? x, y];
+  const cardWidth = card.offsetWidth + 16,
+    cardHeight = card.offsetHeight + 16 + 76 * figureScale,
+    fits = y - cardHeight >= 0 || y + cardHeight <= floorY(),
+    needed = 68 * figureScale + cardWidth; // the card stands above, below or beside her (placed by buehne.js)
+  return [
+    search(
+      candidate =>
+        isFree(candidate) && (fits || candidate >= needed || candidate + needed <= innerWidth),
+    ) ??
+      search(isFree) ??
+      x,
+    y,
+  ];
+}
+
+class AuroraFlight {
+  constructor(aurora) {
+    const flight = this;
+    this.figure = aurora;
+    this.isOut = false;
+    this.timer = 0;
+    this.until = 0;
+    this.point = null;
+    this.hasPressed = this.shouldPress = false;
+    this.manner = 'neben';
+    this.ink = this.lag = this.next = null;
+    this.homeAt = homeSpot();
+    const HomeInFlight = class extends AuroraHome {
+      homeAt() {
+        return flight.homeAt;
+      }
+      // drift: how far the ink has flowed on since she took off.
+      moveTo(x, y) {
+        if (flight.drift) {
+          x += flight.drift[0];
+          y += flight.drift[1];
+        }
+        super.moveTo(x, y);
+      }
+    };
+    this.layer = document.createElement('div');
+    this.layer.id = 'auroradaheim';
+    this.layer.setAttribute('aria-hidden', 'true');
+    figure.before(this.layer);
+    this.home = new HomeInFlight({
+      figure: aurora,
+      width: innerWidth,
+      height: innerHeight,
+      floor: floorY(),
+      size: 120 * figureScale,
+      isCalm: reducedMotion,
+      layer: this.layer,
+      onMove: (x, y) => {
+        if (this.work && this.work.isOn) return this.work.moveBody(x, y);
+        figureAt.x = x;
+        figureAt.y = y;
+        figureAt.vx = figureAt.vy = 0;
+        applyPosition();
+      },
+    });
+    this.work = new AuroraOnTask(this);
+    setGlassStyle(true);
+    this.updateClasses();
+    figureGoal = { x: this.homeAt[0], y: this.homeAt[1] };
   }
-  get zeichnet() { return this.fort && this.wie === 'tinte'; }  // so lange bleibt sie klein: Sonst läge sie gross auf dem, was sie eben zeichnete
-  get fliegt() { return !this.tat.an && (this.fort && !!griff || ['ab', 'flug', 'rueck', 'hand', 'rast'].includes(this.h.zustand)); }  // bei der Arbeit (aurora_arbeit.js) ist nur ihr Körper unterwegs
-  get gr() { const s = this.m.size / 120 * (parseFloat(getComputedStyle(this.m).scale) || 1); return 120 * (Number.isFinite(s) && s > .1 ? s : mass); }  // so gross ist sie gerade zu sehen: Der Tropfen daheim liegt sonst daneben
-  mass() { const h = this.h; Object.assign(h, { breite: innerWidth, hoehe: innerHeight, boden: unten(), gr: this.gr }); if (!this.fliegt && !this.tat.an) { h.x = sanft.x; h.y = sanft.y; } }
-  leib() {  // denken und reden sieht man ihr daheim an. Unterwegs ist sie die Perle: Als drei Tropfen oder als Band wäre sie im Flug ein Durcheinander, und keine Form entstünde ruhig daraus
-    const m = this.m, weg = !fort() && !inBewegung() && !this.tat.fragend && (this.tat.an || !['daheim', 'hand'].includes(this.h.zustand)), soll = (weg || deckt === 'oben') && ['thinking', 'speaking'].includes(zustand) || deckt === 'oben' && zustand === 'listening' ? 'idle' : zustand; if (m.zustand === soll) return; m.zustand = soll; if (weg && soll === 'idle') m.fertig = 9;
+  // She stays small meanwhile: otherwise she would lie large on what she has just drawn.
+  get isDrawing() {
+    return this.isOut && this.manner === 'tinte';
   }
-  klassen() {  // auch der Untertitel im Video steht über ihr, solange sie unten wohnt, und bleibt dort, wenn sie kurz wegfliegt
-    this.leib(); const h = this.tat.an ? 'daheim' : this.h.zustand, ueberihr = innerHeight - unten() + 73 * mass + 62; $('prompt').style.bottom = !fort() && !vollbild() && h !== 'hand' && amBoden(this.wohnt[1]) ? ueberihr.toFixed(1) + 'px' : ''; figur.classList.toggle('daheim', !this.fort && !fort() && h !== 'hand' && amBoden(this.wohnt[1])); figur.classList.toggle('unterwegs', ['ab', 'flug', 'rueck'].includes(h));
+  // At work (aurora_arbeit.js) only her body is on the way.
+  get isFlying() {
+    return (
+      !this.work.isOn &&
+      ((this.isOut && !!penGrip) ||
+        ['ab', 'flug', 'rueck', 'hand', 'rast'].includes(this.home.state))
+    );
   }
-  los() { this.klassen(); this.m.wach(); anstossen(); legeAlle(); }
-  // -- Hinaus --
-  hin(x, y, wie = 'neben') {
-    this.tat.lass(); const h = this.h; if (h.zustand === 'hand') return; const r = 34 * mass, z = { x: klemme(x, r, innerWidth - r), y: klemme(y, r, innerHeight - r) };
-    if (inBewegung() || ruht === 'weg') { this.danach = [z.x, z.y, wie]; this.fort = true; ziel = z; if (ruht === 'weg' && !fort()) hervor(); return; }  // sie kommt eben erst aus der Kante
-    if (!this.fort && wie === 'neben' && Math.hypot(x - this.wohnt[0], y - this.wohnt[1]) < 3) return this.heim(true);  // «bleib, wo du bist», etwa weil sie eben grösser wurde: Das ist daheim
-    if (!this.fort) this.wohnt = stammplatz(); this.wie = wie; this.fort = true; this.weg = this.rest = null; if (wie === 'neben') this.punkt = null; if (!this.punkt || Math.hypot(z.x - sanft.x, z.y - sanft.y) > 220) this.m.zeige(); this.bis = Infinity; klein(); this.mass(); ziel = z; h.hin(z.x, z.y); if (h.zustand === 'daheim') h.geh('dort'); if (h.zustand === 'dort') this.angekommen(); this.warte(); this.los();
+  // The size at which she is visible right now; otherwise the drop at home would lie beside her.
+  get visibleSize() {
+    const scale = (this.figure.size / 120) * (parseFloat(getComputedStyle(this.figure).scale) || 1);
+    return 120 * (Number.isFinite(scale) && scale > 0.1 ? scale : figureScale);
   }
-  zeig(x, y, sagt) {  // man muss sehen, worum es geht: Nur die Spitze ist auf der Stelle, sie selbst rechts darunter. Am Rand steht sie auf der anderen Seite
-    if (anDerMaus()) return; wiederGross(); this.fort = true; klein(); const v = figur.classList.contains('klein') ? KLEIN : mass, sx = x > innerWidth - 62 * v ? -1 : 1, sy = y > innerHeight - 66 * v ? -1 : 1;
-    this.getippt = this.soll = false; this.sagt = !!sagt; this.punkt = [klemme(x, 0, innerWidth), klemme(y, 0, innerHeight)]; this.hin(x + sx * SCHRAEG[0] * v, y + sy * SCHRAEG[1] * v, 'zeig');
+  resize() {
+    const home = this.home;
+    Object.assign(home, {
+      width: innerWidth,
+      height: innerHeight,
+      floor: floorY(),
+      size: this.visibleSize,
+    });
+    if (!this.isFlying && !this.work.isOn) {
+      home.x = figureAt.x;
+      home.y = figureAt.y;
+    }
   }
-  passe() {  // sie ist jetzt anders gross: Zeigt sie, liegt ihre Spitze wieder auf derselben Stelle
-    if (this.tat.an) return this.da(); if (!this.fort) return this.heim(true); if (!this.punkt) return this.hin(ziel.x, ziel.y); if (this.wie === 'zeig' && !this.getippt) return this.zeig(...this.punkt, this.sagt); this.mass(); if (this.h.zustand === 'dort') this.richte(); this.los();
+  updateState() {
+    // She thinks and speaks visibly only at home. On the way she is the pearl: as three drops or a
+    // ribbon she would be a mess in flight, and no shape could calmly emerge from that.
+    const aurora = this.figure,
+      isTravelling =
+        !isAway() &&
+        !isInTransit() &&
+        !this.work.isAsking &&
+        (this.work.isOn || !['daheim', 'hand'].includes(this.home.state)),
+      wanted =
+        ((isTravelling || coveredBy === 'oben') &&
+          ['thinking', 'speaking'].includes(figureState)) ||
+        (coveredBy === 'oben' && figureState === 'listening')
+          ? 'idle'
+          : figureState;
+    if (aurora.state === wanted) return;
+    aurora.state = wanted;
+    if (isTravelling && wanted === 'idle') aurora.sinceDone = 9;
   }
-  auf(punkt, wie = 'marke') { if (this.tat.an || !this.punkt && !punkt) return; this.punkt = punkt; if (punkt) this.wie = wie; else if (!griff) { this.wie = 'neben'; this.m.zeige(); } if (this.h.zustand === 'dort') this.angekommen(); }
-  richte() {  // ihre Spitze genau auf die Stelle, wie gross sie auch ist. Weiter als ihre Leinwand reicht sie nicht: Dann zeigt sie dorthin
-    if (!this.punkt || griff) return; const s = figur.classList.contains('klein') ? KLEIN : 1, u = this.m.size / 128, x = (this.punkt[0] - ziel.x) / s, y = (this.punkt[1] - ziel.y) / s, k = Math.min(1, 116 * u / (Math.abs(x) || 1), 96 * u / (Math.abs(y) || 1)); this.m.zeige(x * k, y * k);
+  updateClasses() {
+    // The subtitles of a video stay above her too while she lives at the bottom, also when she
+    // flies away briefly.
+    this.updateState();
+    const state = this.work.isOn ? 'daheim' : this.home.state,
+      aboveHer = innerHeight - floorY() + 73 * figureScale + 62;
+    $('prompt').style.bottom =
+      !isAway() && !isFullscreen() && state !== 'hand' && isAtBottom(this.homeAt[1])
+        ? aboveHer.toFixed(1) + 'px'
+        : '';
+    figure.classList.toggle(
+      'daheim',
+      !this.isOut && !isAway() && state !== 'hand' && isAtBottom(this.homeAt[1]),
+    );
+    figure.classList.toggle('unterwegs', ['ab', 'flug', 'rueck'].includes(state));
   }
-  druck() { if (!this.fort || this.wie !== 'zeig') return this.fort || this.tat.an || inBewegung() || ruht === 'weg' ? undefined : this.m.druck(); this.getippt = true; if (this.h.zustand === 'dort') this.tippe(); else this.soll = true; }  // geklickt ist oft schon, bevor sie da ist
-  tippe() { this.soll = false; this.bis = performance.now() + AM_ZIEL_MS.klick; this.m.druck(); }
-  angekommen() {
-    this.weg = null; if (griff && this.tinte) this.rest = [sanft.x - this.tinte[0], sanft.y - this.tinte[1]]; this.richte(); this.bis = performance.now() + (this.wie === 'zeig' && zustand === 'idle' && !this.getippt ? 1500 : AM_ZIEL_MS[this.wie] || AM_ZIEL_MS.neben); if (this.soll) { this.bis += 400; setTimeout(() => { if (this.soll && this.fort) this.tippe(); }, ruhig ? 0 : 150); }  // zuerst sieht man die Spitze
-    this.klassen(); this.warte();
+  refresh() {
+    this.updateClasses();
+    this.figure.wake();
+    startAnimation();
+    placeAll();
   }
-  // -- Sie zeichnet: Bis sie da ist, fliesst die Tinte schon, dann sitzt ihre Spitze darauf --
-  fuehre(x, y) {
-    this.tat.lass(); const h = this.h, war = this.tinte; this.tinte = [x, y]; this.punkt = null;
-    if (!war) { this.lauf = 0; if (h.zustand === 'dort') { this.wie = 'tinte'; this.bis = Infinity; this.rest = [sanft.x - x, sanft.y - y]; } else { this.hin(x, y, 'tinte'); this.von = [x, y]; this.weg = [0, 0]; } this.spitz = false; }
-    else { const s = Math.hypot(x - war[0], y - war[1]), neu = s > this.lauf + 28; this.lauf = neu ? 0 : s; if (neu && h.zustand === 'dort') this.rest = [sanft.x - x, sanft.y - y]; }  // lauf: So weit floss die Tinte beim letzten Mal. Weit darüber: Sie setzt anderswo neu an, und nur dorthin gleitet sie. Einem schnellen Strich folgt sie genau
-    if (war && h.zustand === 'dort') this.nach(); this.m.wach();  // im selben Bild wie die Tinte, sonst hinkte sie ihr eines nach
+  // Leaving.
+  flyTo(x, y, manner = 'neben') {
+    this.work.dropWork();
+    const home = this.home;
+    if (home.state === 'hand') return;
+    const margin = 34 * figureScale,
+      goal = {
+        x: clamp(x, margin, innerWidth - margin),
+        y: clamp(y, margin, innerHeight - margin),
+      };
+    // She is only just coming out of the edge.
+    if (isInTransit() || restMode === 'weg') {
+      this.next = [goal.x, goal.y, manner];
+      this.isOut = true;
+      figureGoal = goal;
+      if (restMode === 'weg' && !isAway()) comeOut();
+      return;
+    }
+    if (!this.isOut && manner === 'neben' && Math.hypot(x - this.homeAt[0], y - this.homeAt[1]) < 3)
+      // "stay where you are", for example because she has just become larger: that is home
+      return this.goHome(true);
+    if (!this.isOut) this.homeAt = homeSpot();
+    this.manner = manner;
+    this.isOut = true;
+    this.drift = this.lag = null;
+    if (manner === 'neben') this.point = null;
+    if (!this.point || Math.hypot(goal.x - figureAt.x, goal.y - figureAt.y) > 220)
+      this.figure.pointTo();
+    this.until = Infinity;
+    updateSmall();
+    this.resize();
+    figureGoal = goal;
+    home.flyTo(goal.x, goal.y);
+    if (home.state === 'daheim') home.enter('dort');
+    if (home.state === 'dort') this.arrived();
+    this.wait();
+    this.refresh();
   }
-  nach() { const r = this.rest || [0, 0]; this.h.setze(this.tinte[0] + r[0], this.tinte[1] + r[1]); }
-  folge(dt) {
-    const h = this.h; if (h.zustand === 'dort') { const r = this.rest; if (r) { const s = Math.exp(-dt * (ruhig ? 999 : 38)); r[0] *= s; r[1] *= s; if (Math.hypot(...r) < .3) this.rest = null; } this.nach(); }
-    else if (h.flug && this.weg) { const u = klemme(h.t / h.flug.dauer, 0, 1), s = u * u * (3 - 2 * u); this.weg = [(this.tinte[0] - this.von[0]) * s, (this.tinte[1] - this.von[1]) * s]; }
-    if (!this.spitz && (h.zustand === 'dort' || h.flug && h.flug.dauer - h.t < .1)) { this.spitz = true; this.m.zeige(...SPITZE); }
+  pointAt(x, y, isExplaining) {
+    // One has to see what it is about: only the tip is on the place, she herself to the lower right
+    // of it. At the edge she stands on the other side.
+    if (isDragged()) return;
+    endCramped();
+    this.isOut = true;
+    updateSmall();
+    const scale = figure.classList.contains('klein') ? SMALL_SCALE : figureScale,
+      sideX = x > innerWidth - 62 * scale ? -1 : 1,
+      sideY = y > innerHeight - 66 * scale ? -1 : 1;
+    this.hasPressed = this.shouldPress = false;
+    this.isExplaining = !!isExplaining;
+    this.point = [clamp(x, 0, innerWidth), clamp(y, 0, innerHeight)];
+    this.flyTo(x + sideX * CLICK_OFFSET[0] * scale, y + sideY * CLICK_OFFSET[1] * scale, 'zeig');
   }
-  lass() { this.tinte = this.rest = null; this.spitz = false; if (!this.fort) return; this.wie = 'tinte'; this.bis = this.h.zustand === 'dort' ? performance.now() + AM_ZIEL_MS.tinte : Infinity; this.warte(); }
-  // -- Der Nutzer zieht sie --
-  halte(x, y) {
-    this.tat.aus(); const h = this.h; clearTimeout(this.uhr); if (h.zustand !== 'hand') { this.mass(); this.punkt = this.weg = this.danach = null; this.m.zeige(); this.fort = false; h.flug = null; this.m.gross = 1; h.griff = { x, y, dx: 0, dy: 0 }; h.nest = h.hals = 0; h.geh('hand'); this.m.stoss(.35); } h.griff.x = x; h.griff.y = y; ziel = { x, y }; this.los();
+  refit() {
+    // Her size has changed: if she is pointing, her tip is on the same place again.
+    if (this.work.isOn) return this.appearAtHome();
+    if (!this.isOut) return this.goHome(true);
+    if (!this.point) return this.flyTo(figureGoal.x, figureGoal.y);
+    if (this.manner === 'zeig' && !this.hasPressed)
+      return this.pointAt(...this.point, this.isExplaining);
+    this.resize();
+    if (this.home.state === 'dort') this.aimTip();
+    this.refresh();
   }
-  mit() {  // die Bühne ist mit der Maus auf den nächsten Bildschirm gekommen: Dort hängt sie schon daran, ohne herüberzufliegen
-    const h = this.h; if (h.zustand !== 'hand') return; this.mass(); h.vx = h.vy = 0; h.setze(ziel.x, ziel.y); h.male(); this.klassen();
+  lookAt(point, manner = 'marke') {
+    if (this.work.isOn || (!this.point && !point)) return;
+    this.point = point;
+    if (point) this.manner = manner;
+    else if (!penGrip) {
+      this.manner = 'neben';
+      this.figure.pointTo();
+    }
+    if (this.home.state === 'dort') this.arrived();
   }
-  // -- Heim --
-  bleibt() { return !!griff || spitze.classList.contains('an') || !!zeigtAuf || anDerMaus() || !!zieht || unterricht && zustand !== 'idle' || !!this.sagt && blase.classList.contains('da'); }
-  warte() { clearTimeout(this.uhr); if (this.fort) this.uhr = setTimeout(() => { if (performance.now() < this.bis || this.bleibt()) this.warte(); else this.heim(true); }, klemme(this.bis - performance.now(), 60, 300)); }
-  heim(sofort) {
-    if (this.tat.an) return; const h = this.h, z = h.zustand; if (z === 'hand' || inBewegung() || ruht === 'weg') return; if (this.fort && (!sofort || this.bleibt())) return this.warte(); if (!this.fort && haeltIhn()) return;
-    clearTimeout(this.uhr); const war = this.fort, da = this.wohnt; this.wohnt = stammplatz(); const [x, y] = this.wohnt; this.fort = this.getippt = this.soll = this.sagt = false; this.punkt = this.weg = this.rest = this.tinte = null; ziel = { x, y }; if (engDaneben) wiederGross(); else klein(); this.m.zeige(); this.mass();
-    if (['ab', 'flug', 'dort'].includes(z)) h.zurueck(); else if (z === 'rueck' ? Math.hypot(x - da[0], y - da[1]) > 1 : Math.hypot(x - h.x, y - h.y) > 1) { if (z !== 'rueck' && Math.hypot(x - h.x, y - h.y) < 140) { h.rast = [h.x, h.y]; h.geh('rast'); } else h.zurueck(); } else if (!war) return this.klassen();
-    this.los();
+  aimTip() {
+    // Her tip exactly on the place, whatever her size. She cannot reach further than her canvas:
+    // then she points in that direction.
+    if (!this.point || penGrip) return;
+    const scale = figure.classList.contains('klein') ? SMALL_SCALE : 1,
+      unit = this.figure.size / 128,
+      x = (this.point[0] - figureGoal.x) / scale,
+      y = (this.point[1] - figureGoal.y) / scale,
+      reach = Math.min(1, (116 * unit) / (Math.abs(x) || 1), (96 * unit) / (Math.abs(y) || 1));
+    this.figure.pointTo(x * reach, y * reach);
   }
-  da() {  // ohne Flug: ein anderer Bildschirm, oder sie war eben noch gar nicht da
-    this.tat.aus(); const h = this.h, m = this.m; clearTimeout(this.uhr); this.fort = this.getippt = this.soll = this.sagt = false; this.punkt = this.weg = this.rest = this.tinte = this.danach = null; this.wohnt = stammplatz(); h.flug = h.griff = null; h.nest = h.hals = h.vx = h.vy = 0; m.gross = 1; m.style.opacity = ''; m.zeige(); m.flow(0, 0); h.geh('daheim'); klein(); this.mass(); ziel = { x: this.wohnt[0], y: this.wohnt[1] }; h.setze(...this.wohnt); h.male(); this.los(); this.tat.frage();
+  // The click often happens before she is there.
+  press() {
+    if (!this.isOut || this.manner !== 'zeig')
+      return this.isOut || this.work.isOn || isInTransit() || restMode === 'weg'
+        ? undefined
+        : this.figure.press();
+    this.hasPressed = true;
+    if (this.home.state === 'dort') this.pressNow();
+    else this.shouldPress = true;
   }
-  vonKante() {  // sie ist aus der Kante heraus: jetzt dorthin, wohin sie wollte, sonst heim
-    const d = this.danach; this.danach = null; this.mass(); this.h.geh('dort'); this.fort = true; if (d) { this.fort = false; return this.hin(...d); } this.bis = 0; this.fort = false; this.wohnt = stammplatz(); ziel = { x: this.wohnt[0], y: this.wohnt[1] }; this.h.zurueck(); this.los();
+  pressNow() {
+    this.shouldPress = false;
+    this.until = performance.now() + STAY_MS.klick;
+    this.figure.press();
   }
-  ab() { lupenGlas(false); this.tat.aus(); clearTimeout(this.uhr); this.ebene.remove(); this.m.nest = null; this.m.gross = 1; this.m.style.opacity = $('prompt').style.bottom = ''; figur.classList.remove('daheim', 'unterwegs'); }
-  landet() {  // je Bild: Berührt sie daheim zum ersten Mal ihren Platz, macht es leise Plopp. Danach federt sie noch nach
-    const h = this.h, weit = Math.hypot(h.x - this.wohnt[0], h.y - this.wohnt[1]) / h.u; if (h.zustand === 'rueck' && h.flug !== this.heimflug) { this.heimflug = h.flug; if (this.kommt = weit > 90) plopp(true); } else if (!['rueck', 'daheim'].includes(h.zustand)) this.kommt = false;
-    if (this.kommt && weit < 5) { this.kommt = false; plopp(); }
+  arrived() {
+    this.drift = null;
+    if (penGrip && this.ink) this.lag = [figureAt.x - this.ink[0], figureAt.y - this.ink[1]];
+    this.aimTip();
+    this.until =
+      performance.now() +
+      (this.manner === 'zeig' && figureState === 'idle' && !this.hasPressed
+        ? 1500
+        : STAY_MS[this.manner] || STAY_MS.neben);
+    // First one sees the tip.
+    if (this.shouldPress) {
+      this.until += 400;
+      setTimeout(
+        () => {
+          if (this.shouldPress && this.isOut) this.pressNow();
+        },
+        reducedMotion ? 0 : 150,
+      );
+    }
+    this.updateClasses();
+    this.wait();
   }
-  // -- Ein Bild weiter --
-  schritt(dt) {
-    if (this.tat.an) return this.tat.takt(dt); const h = this.h, vor = h.zustand; if (vor === 'daheim') return false; h.gr = this.gr;
-    if (vor === 'hand' && !anDerMaus()) { h.griff = null; this.m.flow(0, 0); this.wohnt = stammplatz(); ziel = { x: this.wohnt[0], y: this.wohnt[1] }; if (Math.hypot(h.x - ziel.x, h.y - ziel.y) > 140) h.zurueck(); else { h.rast = [h.x, h.y]; h.geh('rast'); } this.klassen(); }
-    if (griff && this.tinte && this.fort) this.folge(dt); h.schritt(dt); this.landet(); const z = h.zustand;
-    if (this.punkt && h.flug && z !== 'rueck' && h.flug.dauer - h.t < .1) this.richte();
-    if (z !== vor) { if (z === 'dort' && vor !== 'dort') this.angekommen(); else if (z === 'daheim') { klein(); this.klassen(); this.mass(); if (Math.hypot(h.x - this.wohnt[0], h.y - this.wohnt[1]) > .5) h.setze(...this.wohnt); setze(); legeAlle(); regung(); this.tat.frage(); } else this.klassen(); }
-    return !(z === 'daheim' || z === 'dort' && !(griff && this.tinte));
+  // Drawing: until she is there the ink already flows, then her tip sits on it.
+  leadInk(x, y) {
+    this.work.dropWork();
+    const home = this.home,
+      before = this.ink;
+    this.ink = [x, y];
+    this.point = null;
+    // inkRun: how far the ink flowed last time. Far beyond that it starts anew elsewhere, and only
+    // there she glides. A quick stroke she follows exactly.
+    if (!before) {
+      this.inkRun = 0;
+      if (home.state === 'dort') {
+        this.manner = 'tinte';
+        this.until = Infinity;
+        this.lag = [figureAt.x - x, figureAt.y - y];
+      } else {
+        this.flyTo(x, y, 'tinte');
+        this.inkStart = [x, y];
+        this.drift = [0, 0];
+      }
+      this.isPointing = false;
+    } else {
+      const step = Math.hypot(x - before[0], y - before[1]),
+        startsAnew = step > this.inkRun + 28;
+      this.inkRun = startsAnew ? 0 : step;
+      if (startsAnew && home.state === 'dort') this.lag = [figureAt.x - x, figureAt.y - y];
+    }
+    if (before && home.state === 'dort') this.followInk();
+    this.figure.wake(); // in the same image as the ink, otherwise she would lag one behind
+  }
+  followInk() {
+    const rest = this.lag || [0, 0];
+    this.home.moveTo(this.ink[0] + rest[0], this.ink[1] + rest[1]);
+  }
+  glideToInk(dt) {
+    const home = this.home;
+    if (home.state === 'dort') {
+      const rest = this.lag;
+      if (rest) {
+        const decay = Math.exp(-dt * (reducedMotion ? 999 : 38));
+        rest[0] *= decay;
+        rest[1] *= decay;
+        if (Math.hypot(...rest) < 0.3) this.lag = null;
+      }
+      this.followInk();
+    } else if (home.flight && this.drift) {
+      const t = clamp(home.time / home.flight.duration, 0, 1),
+        share = t * t * (3 - 2 * t);
+      this.drift = [
+        (this.ink[0] - this.inkStart[0]) * share,
+        (this.ink[1] - this.inkStart[1]) * share,
+      ];
+    }
+    if (
+      !this.isPointing &&
+      (home.state === 'dort' || (home.flight && home.flight.duration - home.time < 0.1))
+    ) {
+      this.isPointing = true;
+      this.figure.pointTo(...TIP_OFFSET);
+    }
+  }
+  stopInk() {
+    this.ink = this.lag = null;
+    this.isPointing = false;
+    if (!this.isOut) return;
+    this.manner = 'tinte';
+    this.until = this.home.state === 'dort' ? performance.now() + STAY_MS.tinte : Infinity;
+    this.wait();
+  }
+  // The user drags her.
+  hold(x, y) {
+    this.work.abort();
+    const home = this.home;
+    clearTimeout(this.timer);
+    if (home.state !== 'hand') {
+      this.resize();
+      this.point = this.drift = this.next = null;
+      this.figure.pointTo();
+      this.isOut = false;
+      home.flight = null;
+      this.figure.scale = 1;
+      home.grip = { x, y, dx: 0, dy: 0 };
+      home.homeDrop = home.neck = 0;
+      home.enter('hand');
+      this.figure.nudge(0.35);
+    }
+    home.grip.x = x;
+    home.grip.y = y;
+    figureGoal = { x, y };
+    this.refresh();
+  }
+  stayOnMouse() {
+    // The stage has moved to the next screen together with the mouse: she hangs on it there
+    // already, without flying over.
+    const home = this.home;
+    if (home.state !== 'hand') return;
+    this.resize();
+    home.vx = home.vy = 0;
+    home.moveTo(figureGoal.x, figureGoal.y);
+    home.draw();
+    this.updateClasses();
+  }
+  // Going home.
+  hasReasonToStay() {
+    return (
+      !!penGrip ||
+      penTip.classList.contains('an') ||
+      !!pointedMark ||
+      isDragged() ||
+      !!movingFrom ||
+      (isTeaching && figureState !== 'idle') ||
+      (!!this.isExplaining && bubble.classList.contains('da'))
+    );
+  }
+  wait() {
+    clearTimeout(this.timer);
+    if (this.isOut)
+      this.timer = setTimeout(
+        () => {
+          if (performance.now() < this.until || this.hasReasonToStay()) this.wait();
+          else this.goHome(true);
+        },
+        clamp(this.until - performance.now(), 60, 300),
+      );
+  }
+  goHome(instantly) {
+    if (this.work.isOn) return;
+    const home = this.home,
+      state = home.state;
+    if (state === 'hand' || isInTransit() || restMode === 'weg') return;
+    if (this.isOut && (!instantly || this.hasReasonToStay())) return this.wait();
+    if (!this.isOut && isInUse()) return;
+    clearTimeout(this.timer);
+    const wasOut = this.isOut,
+      before = this.homeAt;
+    this.homeAt = homeSpot();
+    const [x, y] = this.homeAt;
+    this.isOut = this.hasPressed = this.shouldPress = this.isExplaining = false;
+    this.point = this.drift = this.lag = this.ink = null;
+    figureGoal = { x, y };
+    if (isCramped) endCramped();
+    else updateSmall();
+    this.figure.pointTo();
+    this.resize();
+    if (['ab', 'flug', 'dort'].includes(state)) home.flyHome();
+    else if (
+      state === 'rueck'
+        ? Math.hypot(x - before[0], y - before[1]) > 1
+        : Math.hypot(x - home.x, y - home.y) > 1
+    ) {
+      if (state !== 'rueck' && Math.hypot(x - home.x, y - home.y) < 140) {
+        home.restFrom = [home.x, home.y];
+        home.enter('rast');
+      } else home.flyHome();
+    } else if (!wasOut) return this.updateClasses();
+    this.refresh();
+  }
+  appearAtHome() {
+    // Without a flight: another screen, or she was not there at all until now.
+    this.work.abort();
+    const home = this.home,
+      figure = this.figure;
+    clearTimeout(this.timer);
+    this.isOut = this.hasPressed = this.shouldPress = this.isExplaining = false;
+    this.point = this.drift = this.lag = this.ink = this.next = null;
+    this.homeAt = homeSpot();
+    home.flight = home.grip = null;
+    home.homeDrop = home.neck = home.vx = home.vy = 0;
+    figure.scale = 1;
+    figure.style.opacity = '';
+    figure.pointTo();
+    figure.flow(0, 0);
+    home.enter('daheim');
+    updateSmall();
+    this.resize();
+    figureGoal = { x: this.homeAt[0], y: this.homeAt[1] };
+    home.moveTo(...this.homeAt);
+    home.draw();
+    this.refresh();
+    this.work.updateCard();
+  }
+  leftEdge() {
+    // She is out of the edge: now to where she wanted to go, otherwise home.
+    const next = this.next;
+    this.next = null;
+    this.resize();
+    this.home.enter('dort');
+    this.isOut = true;
+    if (next) {
+      this.isOut = false;
+      return this.flyTo(...next);
+    }
+    this.until = 0;
+    this.isOut = false;
+    this.homeAt = homeSpot();
+    figureGoal = { x: this.homeAt[0], y: this.homeAt[1] };
+    this.home.flyHome();
+    this.refresh();
+  }
+  dispose() {
+    setGlassStyle(false);
+    this.work.abort();
+    clearTimeout(this.timer);
+    this.layer.remove();
+    this.figure.homeDrop = null;
+    this.figure.scale = 1;
+    this.figure.style.opacity = $('prompt').style.bottom = '';
+    figure.classList.remove('daheim', 'unterwegs');
+  }
+  checkLanding() {
+    // Per image: when she touches her place at home for the first time, it makes a quiet plop. She
+    // still bounces a little after that.
+    const home = this.home,
+      distance = Math.hypot(home.x - this.homeAt[0], home.y - this.homeAt[1]) / home.unit;
+    if (home.state === 'rueck' && home.flight !== this.flightHome) {
+      this.flightHome = home.flight;
+      if ((this.isApproaching = distance > 90)) playPlop(true);
+    } else if (!['rueck', 'daheim'].includes(home.state)) this.isApproaching = false;
+    if (this.isApproaching && distance < 5) {
+      this.isApproaching = false;
+      playPlop();
+    }
+  }
+  // One image further.
+  step(dt) {
+    if (this.work.isOn) return this.work.onFrame(dt);
+    const home = this.home,
+      before = home.state;
+    if (before === 'daheim') return false;
+    home.size = this.visibleSize;
+    if (before === 'hand' && !isDragged()) {
+      home.grip = null;
+      this.figure.flow(0, 0);
+      this.homeAt = homeSpot();
+      figureGoal = { x: this.homeAt[0], y: this.homeAt[1] };
+      if (Math.hypot(home.x - figureGoal.x, home.y - figureGoal.y) > 140) home.flyHome();
+      else {
+        home.restFrom = [home.x, home.y];
+        home.enter('rast');
+      }
+      this.updateClasses();
+    }
+    if (penGrip && this.ink && this.isOut) this.glideToInk(dt);
+    home.step(dt);
+    this.checkLanding();
+    const state = home.state;
+    if (this.point && home.flight && state !== 'rueck' && home.flight.duration - home.time < 0.1)
+      this.aimTip();
+    if (state !== before) {
+      if (state === 'dort' && before !== 'dort') this.arrived();
+      else if (state === 'daheim') {
+        updateSmall();
+        this.updateClasses();
+        this.resize();
+        if (Math.hypot(home.x - this.homeAt[0], home.y - this.homeAt[1]) > 0.5)
+          home.moveTo(...this.homeAt);
+        applyPosition();
+        placeAll();
+        updateRest();
+        this.work.updateCard();
+      } else this.updateClasses();
+    }
+    return !(state === 'daheim' || (state === 'dort' && !(penGrip && this.ink)));
   }
 }
 
-// In der Bildschirmkante: AuroraVersteck, hinter denselben Aufrufen wie der Versteck von Morph (morph.js). b ist dieselbe Bühne: gr, ort, ziel, weg, geloest, setze, kuppe, fertig, neu
-class AuroraKante {
-  constructor(m, b) {
-    Object.assign(this, { m, b, sieht: false, bild: '' }); const [x, y] = b.ort();
-    this.v = new AuroraVersteck({ morph: m, breite: innerWidth, hoehe: innerHeight, gr: b.gr(), x, y, bewege: (q, w) => b.setze(q, w), geloest: () => { this.sehen(false); m.stecke(false); this.b.geloest(); } });
+// In the edge of the screen: AuroraHideout behind the same calls as Morph's own hideout (morph.js).
+// host is the same stage: visibleSize, place, moveTo, onWatch, onDetached, onFree, onHidden,
+// onChange.
+class AuroraEdge {
+  constructor(figure, host) {
+    Object.assign(this, { figure, host, isWatching: false, image: '' });
+    const [x, y] = host.place();
+    this.hideout = new AuroraHideout({
+      figure,
+      width: innerWidth,
+      height: innerHeight,
+      size: host.visibleSize(),
+      x,
+      y,
+      onMove: (q, w) => host.moveTo(q, w),
+      onDetached: () => {
+        this.watch(false);
+        figure.stow(false);
+        this.host.onDetached();
+      },
+    });
   }
-  get zustand() { return this.v.zustand; }
-  get fuehrt() { return ['flug', 'hinein', 'schluss', 'heraus'].includes(this.v.zustand); }
-  mass() { Object.assign(this.v, { breite: innerWidth, hoehe: innerHeight, gr: this.b.gr() }); }
-  sehen(an) { if (an !== this.sieht) this.b.kuppe(this.sieht = an); }
-  nur(z) { const v = this.v; v.geh(z); v.licht = v.lv = v.zug = v.zugZiel = v.zv = v.tief = 0; v.zeiger = null; v.gepackt = v.gerufen = v.gefedert = false; this.m.rand = null; this.m.flow(0, 0); this.sehen(false); }  // ohne Weg dorthin
-  weg(kante, x, y) {
-    const v = this.v, m = this.m; if (!['da', 'heraus'].includes(v.zustand)) return; this.mass(); [v.x, v.y] = this.b.ort(); const z = m.zustand; m.zeige(); m.nest = null; m.gross = 1; v.weg(kante);
-    if (v.zustand === 'flug') { v.nach = ['rechts', 'links'].includes(kante) ? [v.nach[0], y] : [x, v.nach[1]]; v.lang = klemme(.16 + Math.hypot(v.nach[0] - v.x, v.nach[1] - v.y) / 2100, z === 'idle' ? .17 : .32, .42); } m.stecke(true); m.danach = z; this.b.neu(); m.wach();
+  get state() {
+    return this.hideout.state;
   }
-  her() {
-    const v = this.v, m = this.m; if (['da', 'heraus'].includes(v.zustand)) return; this.mass(); if (v.zustand === 'flug') { v.her(); m.stecke(false); this.b.neu(); return this.b.fertig(0, 0); }
-    if (v.zustand === 'zug' && !v.gepackt) this.nur('weg'); v.her(); if (v.zustand !== 'zug') this.sehen(false); this.b.neu(); m.wach();
+  get leads() {
+    return ['flug', 'hinein', 'schluss', 'heraus'].includes(this.hideout.state);
   }
-  ab() { if (this.v.zustand === 'da') return; this.nur('da'); this.m.style.visibility = ''; this.m.stecke(false); this.b.neu(); this.m.wach(); }
-  sitz(kante, x, y) {  // steckt schon dort
-    const v = this.v, m = this.m; this.mass(); const quer = ['rechts', 'links'].includes(kante), h = (KUPPEL + 13) * v.u, ein = ['rechts', 'unten'].includes(kante) ? (quer ? innerWidth : innerHeight) - h : h; v.kante = kante; m.nest = null; m.gross = 1; m.zeige(); m.stecke(true); this.nur('weg'); v.setze(...quer ? [ein, y] : [x, ein]); v.schritt(0); this.b.neu();
+  resize() {
+    Object.assign(this.hideout, {
+      width: innerWidth,
+      height: innerHeight,
+      size: this.host.visibleSize(),
+    });
   }
-  maus(x, y) { this.v.maus(x === undefined ? null : x, y); if (this.v.zustand === 'weg') this.m.wach(); }
-  pack(x, y) { this.mass(); if (this.v.pack(x, y)) { this.b.neu(); this.m.wach(); } }
-  zieh(x, y) { this.v.zieh(x, y); this.m.wach(); }
-  los() { this.v.los(); this.m.wach(); }
-  schritt(dt) {  // 'weg': Nichts ist zu sehen, dann rechnet auch nichts. Steht die Maus still an der Kante, steht auch sie
-    const v = this.v, m = this.m, vor = v.zustand; if (vor === 'da') return false; const lebt = v.schritt(dt), z = v.zustand; if (z === 'heraus' && v.frei) m.stecke(false);
-    this.sehen((z === 'weg' || z === 'zug') && !!m.rand); if (m.style.visibility === 'visible') m.style.visibility = ''; const bild = m.rand ? ['weit', 'k', 'mitte', 'linie', 'hals', 'quer'].map(n => m.rand[n].toFixed(2)).join() : ''; m.randRuht = bild === this.bild && Math.abs(v.lv) < .02; this.bild = bild;
-    if (z !== vor) { if (z === 'da' && vor === 'heraus') { m.stecke(false); m.rand = null; this.b.fertig(0, 0); } else if (z === 'weg' && vor !== 'zug') this.b.weg(); if (this.v.zustand === z) this.b.neu(); }
-    return z === 'weg' && !lebt ? 'weg' : z === 'da' || !(m.rand && m.randRuht);
+  watch(isOn) {
+    if (isOn !== this.isWatching) this.host.onWatch((this.isWatching = isOn));
+  }
+  // Without the way there.
+  jumpTo(state) {
+    const hideout = this.hideout;
+    hideout.enter(state);
+    hideout.peek =
+      hideout.peekSpeed =
+      hideout.pull =
+      hideout.pullTarget =
+      hideout.pullSpeed =
+      hideout.depth =
+        0;
+    hideout.pointer = null;
+    hideout.isHeld = hideout.wasCalled = hideout.hasSprung = false;
+    this.figure.rim = null;
+    this.figure.flow(0, 0);
+    this.watch(false);
+  }
+  hide(edge, x, y) {
+    const hideout = this.hideout,
+      figure = this.figure;
+    if (!['da', 'heraus'].includes(hideout.state)) return;
+    this.resize();
+    [hideout.x, hideout.y] = this.host.place();
+    const state = figure.state;
+    figure.pointTo();
+    figure.homeDrop = null;
+    figure.scale = 1;
+    hideout.hide(edge);
+    if (hideout.state === 'flug') {
+      hideout.to = ['rechts', 'links'].includes(edge) ? [hideout.to[0], y] : [x, hideout.to[1]];
+      hideout.duration = clamp(
+        0.16 + Math.hypot(hideout.to[0] - hideout.x, hideout.to[1] - hideout.y) / 2100,
+        state === 'idle' ? 0.17 : 0.32,
+        0.42,
+      );
+    }
+    figure.stow(true);
+    figure.stateAfter = state;
+    this.host.onChange();
+    figure.wake();
+  }
+  comeBack() {
+    const hideout = this.hideout,
+      figure = this.figure;
+    if (['da', 'heraus'].includes(hideout.state)) return;
+    this.resize();
+    if (hideout.state === 'flug') {
+      hideout.comeBack();
+      figure.stow(false);
+      this.host.onChange();
+      return this.host.onFree(0, 0);
+    }
+    if (hideout.state === 'zug' && !hideout.isHeld) this.jumpTo('weg');
+    hideout.comeBack();
+    if (hideout.state !== 'zug') this.watch(false);
+    this.host.onChange();
+    figure.wake();
+  }
+  detach() {
+    if (this.hideout.state === 'da') return;
+    this.jumpTo('da');
+    this.figure.style.visibility = '';
+    this.figure.stow(false);
+    this.host.onChange();
+    this.figure.wake();
+  }
+  settle(edge, x, y) {
+    // She is there already.
+    const hideout = this.hideout,
+      figure = this.figure;
+    this.resize();
+    const isSide = ['rechts', 'links'].includes(edge),
+      gap = (DOME_RADIUS + 13) * hideout.unit,
+      inset = ['rechts', 'unten'].includes(edge) ? (isSide ? innerWidth : innerHeight) - gap : gap;
+    hideout.edge = edge;
+    figure.homeDrop = null;
+    figure.scale = 1;
+    figure.pointTo();
+    figure.stow(true);
+    this.jumpTo('weg');
+    hideout.moveTo(...(isSide ? [inset, y] : [x, inset]));
+    hideout.step(0);
+    this.host.onChange();
+  }
+  pointerAt(x, y) {
+    this.hideout.pointerAt(x === undefined ? null : x, y);
+    if (this.hideout.state === 'weg') this.figure.wake();
+  }
+  grab(x, y) {
+    this.resize();
+    if (this.hideout.grab(x, y)) {
+      this.host.onChange();
+      this.figure.wake();
+    }
+  }
+  drag(x, y) {
+    this.hideout.drag(x, y);
+    this.figure.wake();
+  }
+  release() {
+    this.hideout.release();
+    this.figure.wake();
+  }
+  step(dt) {
+    // "weg": nothing is visible, so nothing is computed. While the mouse rests at the edge, she
+    // rests too.
+    const hideout = this.hideout,
+      figure = this.figure,
+      before = hideout.state;
+    if (before === 'da') return false;
+    const isAlive = hideout.step(dt),
+      state = hideout.state;
+    if (state === 'heraus' && hideout.isFree) figure.stow(false);
+    this.watch((state === 'weg' || state === 'zug') && !!figure.rim);
+    if (figure.style.visibility === 'visible') figure.style.visibility = '';
+    const image = figure.rim
+      ? ['distance', 'blend', 'center', 'line', 'neck', 'shift']
+          .map(name => figure.rim[name].toFixed(2))
+          .join()
+      : '';
+    figure.isRimResting = image === this.image && Math.abs(hideout.peekSpeed) < 0.02;
+    this.image = image;
+    if (state !== before) {
+      if (state === 'da' && before === 'heraus') {
+        figure.stow(false);
+        figure.rim = null;
+        this.host.onFree(0, 0);
+      } else if (state === 'weg' && before !== 'zug') this.host.onHidden();
+      if (this.hideout.state === state) this.host.onChange();
+    }
+    return state === 'weg' && !isAlive
+      ? 'weg'
+      : state === 'da' || !(figure.rim && figure.isRimResting);
   }
 }

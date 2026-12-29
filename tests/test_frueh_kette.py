@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import ohr  # noqa: E402
+from dirigent import hearing  # noqa: E402
 from test_alltag import bau  # noqa: E402,F401
 from test_austausch import hoert_mit  # noqa: E402
 
@@ -20,7 +20,7 @@ JE_S = 14  # so viele Zeichen spricht er in der Sekunde
 class Mikrofon:
     """verlauf: Text mit | für eine Atempause von 0.25 s, dann wird weitergesprochen."""
     def __init__(self, d, satz, taste=False, gpu_s=GPU_S):
-        self.d, self.t, self.gpu_s, self.taste, self.an = d, 100.0, gpu_s, taste, False
+        self.d, self.t, self.gpu_s, self.key, self.an = d, 100.0, gpu_s, taste, False
         self.zeichen, self.laut = [], []  # je Block: was bis dahin gesagt ist, und wie laut
         n = 0
         for i, teil in enumerate(satz.split("|")):
@@ -31,13 +31,13 @@ class Mikrofon:
                 self.zeichen.append(n), self.laut.append(0.05 if k % 10 else 0.0)  # zwischen den Silben ist es kurz leise, sonst hielte das Ohr es für ein Rauschen
         self.satz, self.i, self.laeuft = satz.replace("|", ""), 0, None
         self.gesprochen_s = len(self.zeichen) * 0.03
-        k = d.k["ohr"]
-        o = self.o = ohr.Ohr(N(), k, lambda: self.an, spricht=d.mund.spricht, toent=d.mund.toent, teilstueck=d.teilstueck, pause=lambda *a: None, leer=lambda nr: None)
-        o._uhr, o.mitschreiben, o.gerufen = (lambda: self.t), True, d.gerufen
-        o.horcht = lambda: d.mund.spricht.is_set() or d.beschaeftigt()
-        o._verschriftlichen = lambda ton, nur_eine=False: self.bis(len(ton))
-        o.zuhoeren.set()
-        d.ohr, self.stand, self.auf = o, (0.004, [], 0.0, False, 0.0, False), None
+        k = d.config["ohr"]
+        o = self.o = hearing.Ear(N(), k, lambda: self.an, speaking=d.voice.speaking, sounding=d.voice.sounding, on_part=d.partial_sentence, on_pause=lambda *a: None, on_nothing=lambda nr: None)
+        o._clock, o.transcribes_along, o.on_name = (lambda: self.t), True, d.called
+        o.may_interrupt = lambda: d.voice.speaking.is_set() or d.is_busy()
+        o._transcribe = lambda ton, only_one=False: self.bis(len(ton))
+        o.listening.set()
+        d.ear, self.stand, self.auf = o, (0.004, [], 0.0, False, 0.0, False), None
 
     def bis(self, n):
         """Was Whisper aus so viel Ton macht: ganze Wörter, und am Schluss ein Punkt, wie immer."""
@@ -46,29 +46,29 @@ class Mikrofon:
         text = self.satz[:round(self.zeichen[round(n / 480) - 1])].rsplit(" ", 1)[0]
         return text + ("" if not text or text[-1] in ".!?" else "...")
 
-    def hoere(self, nachher_s=1.2):
+    def hear(self, nachher_s=1.2):
         """Bis nach dem Satz. Gibt, wann (Sekunden ab dem ersten Ton) das Programm aufging; None: gar nicht."""
         d, o = self.d, self.o
         for i in range(len(self.laut) + round(nachher_s / 0.03)):
             self.t += 0.03
-            self.an = self.taste and i < len(self.laut) + 5
-            self.stand = o._block(np.full(480, self.laut[i] if i < len(self.laut) else 0.0, np.float32), *self.stand)
+            self.an = self.key and i < len(self.laut) + 5
+            self.stand = o._take_block(np.full(480, self.laut[i] if i < len(self.laut) else 0.0, np.float32), *self.stand)
             if self.laeuft is not None and self.t >= self.laeuft[0]:
                 _, art, job = self.laeuft
                 self.laeuft = None
-                {"ende": o._ende_erkennen, "teil": o._teil_erkennen, "weck": o._weck_erkennen}[art](job)
+                {"ende": o._recognise_end, "teil": o._recognise_part, "weck": o._recognise_name}[art](job)
                 if art == "ende":
-                    o._zaehle(job, -1)
-            if self.laeuft is None and (o._weck_job or o._teil_job or not o._erkennen.empty()):
-                a = o._a
-                if o._erkennen.empty() and (a is None or a["nr"] != (o._weck_job or o._teil_job)["nr"]):
-                    o._weck_job = o._teil_job = None
+                    o._count(job, -1)
+            if self.laeuft is None and (o._name_job or o._part_job or not o._to_recognise.empty()):
+                a = o._recording
+                if o._to_recognise.empty() and (a is None or a["nr"] != (o._name_job or o._part_job)["nr"]):
+                    o._name_job = o._part_job = None
                 else:
-                    art, job = o._naechster()
+                    art, job = o._next_job()
                     self.laeuft = (self.t + self.gpu_s, art, job)
-            f = getattr(d, "_frueh", None)
-            if f is not None and f._faden is not None:
-                f._faden.join(3)
+            f = getattr(d, "_early_start", None)
+            if f is not None and f._thread is not None:
+                f._thread.join(3)
             if self.auf is None and d.apps.auf:
                 self.auf = round((i + 1) * 0.03, 2)
         return self.auf
@@ -77,7 +77,7 @@ class Mikrofon:
 SATZ = "Morph, öffne Spotify und dann such mir etwas Ruhiges zum Lernen"
 
 
-def zeilen(d, was): return [z for z in d.protokoll.zeilen if z["ereignis"] == was]
+def zeilen(d, was): return [z for z in d.log.lines if z["ereignis"] == was]
 
 
 @pytest.mark.parametrize("satz", [SATZ, "Morph, öffne Spotify| und dann such mir etwas Ruhiges zum Lernen", "Morph,| öffne Spotify und dann| such mir etwas Ruhiges zum Lernen",
@@ -87,44 +87,44 @@ def test_es_geht_auf_waehrend_er_noch_redet(bau, satz, taste):  # noqa: F811
     """Vorher: Wer flüssig redet und mit dem Namen beginnt, wurde bis zur ersten Pause nicht nochmals gehört, und es ging nie etwas auf."""
     d = hoert_mit(bau)
     m = Mikrofon(d, satz, taste)
-    auf = m.hoere()
+    auf = m.hear()
     assert d.apps.auf == ["spotify"] and auf < m.gesprochen_s - 1.0 and zeilen(d, "frueh")[0]["stuecke"] >= 2
 
 
 def test_ein_stopp_von_vorher_haelt_es_nicht_auf_einer_mittendrin_schon(bau):  # noqa: F811
     """Um 16:10:31 hielt er etwas an, um 16:12:27 kam sein Satz mit Spotify, dazwischen kein Auftrag: Der alte Stopp galt noch."""
     d = hoert_mit(bau)
-    d.notstopp()
-    d.begann = lambda nr=None: float("inf")  # die Uhr des Ohrs ist hier eine andere
-    assert d.stopp.is_set() and Mikrofon(d, SATZ).hoere() is not None and d.apps.auf == ["spotify"]
+    d.emergency_stop()
+    d.began = lambda number=None: float("inf")  # die Uhr des Ohrs ist hier eine andere
+    assert d.stop.is_set() and Mikrofon(d, SATZ).hear() is not None and d.apps.auf == ["spotify"]
     d = hoert_mit(bau)
     m = Mikrofon(d, SATZ)
-    echt = d.teilstueck
-    m.o.teilstueck = lambda *a: (d.notstopp(), echt(*a))
-    assert m.hoere() is None
+    echt = d.partial_sentence
+    m.o.on_part = lambda *a: (d.emergency_stop(), echt(*a))
+    assert m.hear() is None
 
 
 def test_erst_sein_name_dann_der_satz(bau):  # noqa: F811
     d = hoert_mit(bau)
     import time
-    d._gerufen_bis = time.monotonic() + 8
+    d._called_until = time.monotonic() + 8
     m = Mikrofon(d, SATZ.removeprefix("Morph, ").replace("öffne", "Öffne"))
-    d.begann = lambda nr=None: time.monotonic()  # die Uhr des Ohrs ist hier eine andere
-    assert m.hoere() < m.gesprochen_s - 1.0
+    d.began = lambda number=None: time.monotonic()  # die Uhr des Ohrs ist hier eine andere
+    assert m.hear() < m.gesprochen_s - 1.0
     d = hoert_mit(bau)  # ohne ihn davor: nichts
-    assert Mikrofon(d, SATZ.removeprefix("Morph, ")).hoere() is None
+    assert Mikrofon(d, SATZ.removeprefix("Morph, ")).hear() is None
 
 
 @pytest.mark.parametrize("satz", ["Morph, was steht heute im Kalender und was muss ich noch machen", "Morph, schreib Lea hallo und dann schick es ab"])
 def test_andere_saetze_kosten_hoechstens_zwei_stuecke(bau, satz):  # noqa: F811
     d = hoert_mit(bau)
     m = Mikrofon(d, satz)
-    teile, echt = [], m.o._teil_erkennen
-    m.o._teil_erkennen = lambda job: (teile.append(job["pause"]), echt(job))
-    m.hoere()
-    d._frueh_fertig(satz, False, m.o._nr)
+    teile, echt = [], m.o._recognise_part
+    m.o._recognise_part = lambda job: (teile.append(job["pause"]), echt(job))
+    m.hear()
+    d._early_done(satz, False, m.o._number)
     assert len(teile) <= 3 and teile.count(True) == 1 and teile[-1] and d.apps.auf == [] and not zeilen(d, "frueh_nicht")  # höchstens zwei, bis klar ist, wie er beginnt, und die Pause am Schluss
-    fertig = m.o.saetze.get_nowait()
+    fertig = m.o.sentences.get_nowait()
     assert (fertig[0], fertig[5]) == (satz, "mitschrift")  # das Endergebnis ist weiter das Mitgeschriebene: Es kommt gleich schnell
 
 
@@ -133,18 +133,18 @@ def test_andere_saetze_kosten_hoechstens_zwei_stuecke(bau, satz):  # noqa: F811
 def test_geschieht_nichts_steht_im_protokoll_warum(bau, fall, grund):  # noqa: F811
     d, satz = hoert_mit(bau, modus="immer" if fall == "immer" else "morph"), SATZ
     if fall == "schon vorn":
-        d.haende.offen.append(N(hwnd=2, prozess="Spotify.exe", titel="Spotify", links=0, oben=0, rechts=9, unten=9, klein=False))
-        d.haende.vorn_merken = lambda: 2
+        d.hands.open.append(N(hwnd=2, process="Spotify.exe", title="Spotify", left=0, top=0, right=9, bottom=9, minimized=False))
+        d.hands.front_handle = lambda: 2
     elif fall == "arbeitsbildschirm":
-        d.werkzeuge.fester_schirm = lambda monitore: 0
+        d.tools.fixed_screen = lambda monitore: 0
     elif fall == "aufnahme":
-        d.aufnahme = N()
+        d.recording = N()
     elif fall == "karte":
-        d.apps.eintraege["powershell"] = "powershell.exe"
+        d.apps.entries["powershell"] = "powershell.exe"
         satz = satz.replace("Spotify", "PowerShell")
     m = Mikrofon(d, satz)
-    m.o.mitschreiben = fall != "prozessor"
-    m.hoere()
-    d._frueh_fertig(m.satz, False, m.o._nr)
+    m.o.transcribes_along = fall != "prozessor"
+    m.hear()
+    d._early_done(m.satz, False, m.o._number)
     z = zeilen(d, "frueh_nicht")
     assert d.apps.auf == [] and [x["grund"] for x in z] == [grund] and "potify" not in str(z)

@@ -2,8 +2,8 @@
 
 Gemessen wird wie dort in Bits je Sekunde: log2(N - 1) * max(richtige - falsche, 0) / Sekunden, N ist die Zahl der Kacheln ("achieved bitrate", Nuyujukian u. a. 2015). Bei 30 mal 30 sind es 9.81 Bits je Klick.
 
-Hier läuft der wirkliche Reflex (reflexe.Lauf) gegen ein wirkliches Chromium: Er liest die Pixel vom Bildschirm eines Xvfb und klickt über XTest. Nur Windows fehlt: Wie lange es für die Frage braucht, was an
-einer Stelle liegt, ist nachgestellt (UIA_S, aus uia.lage_flink: Für eine Fläche fragt es viermal, mit 65 ms Pausen dazwischen).
+Hier läuft der wirkliche Reflex (reflexes.Lauf) gegen ein wirkliches Chromium: Er liest die Pixel vom Bildschirm eines Xvfb und klickt über XTest. Nur Windows fehlt: Wie lange es für die Frage braucht, was an
+einer Stelle liegt, ist nachgestellt (UIA_S, aus uia.quick_target_at: Für eine Fläche fragt es viermal, mit 65 ms Pausen dazwischen).
 
     python3 tests/webgrid.py [Seite 30] [Sekunden 10] [canvas|div]
 """
@@ -19,9 +19,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
-from dirigent import reflexe as R  # noqa: E402
-from dirigent.konfig import WURZEL, lies_regeln  # noqa: E402
-from dirigent.pfoertner import Lage  # noqa: E402
+from dirigent import reflexes as R  # noqa: E402
+from dirigent.configuration import ROOT, read_rules  # noqa: E402
+from dirigent.gatekeeper import Target  # noqa: E402
 
 UIA_S = 0.07
 SEITE = """<!doctype html><meta charset=utf-8><title>WebGrid</title><style>html,body{margin:0;height:100%;background:#fff;font:16px Arial;overflow:hidden}#z{height:36px;padding:8px 16px;box-sizing:border-box}
@@ -58,8 +58,8 @@ class _Bild(C.Structure):
 
 
 class XBoden:
-    """Wie reflexe.Boden, auf einem X-Bildschirm. Fenster 7 ist der Browser."""
-    uhr, schlafe, faeden = staticmethod(time.perf_counter), staticmethod(time.sleep), True
+    """Wie reflexes.Ground, auf einem X-Bildschirm. Fenster 7 ist der Browser."""
+    clock, sleep, threads = staticmethod(time.perf_counter), staticmethod(time.sleep), True
 
     def __init__(self, breite: int, hoehe: int, uia_s: float = UIA_S):
         self.x, self.t = C.CDLL("libX11.so.6"), C.CDLL("libXtst.so.6")
@@ -69,44 +69,44 @@ class XBoden:
                             (self.t.XTestFakeButtonEvent, [C.c_void_p, C.c_uint, C.c_int, C.c_ulong], C.c_int)):
             f.argtypes, f.restype = arg, res
         self.d = self.x.XOpenDisplay(os.environ["DISPLAY"].encode())
-        self.wurzel, self.b, self.h, self.uia_s, self.regeln, self.fragen, self.stopp_ = self.x.XDefaultRootWindow(self.d), breite, hoehe, uia_s, lies_regeln(WURZEL / "regeln.toml"), 0, False
-        self.lage = Lage("chrome.exe", "WebGrid - Google Chrome", "", "document")
+        self.root, self.b, self.h, self.uia_s, self.rules, self.fragen, self.stopp_ = self.x.XDefaultRootWindow(self.d), breite, hoehe, uia_s, read_rules(ROOT / "regeln.toml"), 0, False
+        self.lage = Target("chrome.exe", "WebGrid - Google Chrome", "", "document")
 
-    def vorn(self): return 7
-    def gehoert(self, hwnd, haupt): return hwnd == haupt
-    def titel(self, hwnd): return self.lage.titel
-    def prozess(self, hwnd): return self.lage.prozess
-    def fenster(self, hwnd): return R.Fenster(7, self.lage.prozess, self.lage.titel, 0, 0, self.b, self.h)
-    def alle(self): return [self.fenster(7)]
-    def eigenes(self, hwnd): return False
-    def nach_vorn(self, hwnd): return True
-    def stelle(self, f, b, h): return f
-    def gesperrte(self): return []
-    def lage_fokus(self): return self.lage
-    def fenster_bei(self, x, y): return 7
-    def maus_merken(self): pass
-    def maus_genommen(self): return False
-    def maus_frei(self): pass
+    def front(self): return 7
+    def belongs_to(self, hwnd, main): return hwnd == main
+    def title(self, hwnd): return self.lage.title
+    def process(self, hwnd): return self.lage.process
+    def window(self, hwnd): return R.Window(7, self.lage.process, self.lage.title, 0, 0, self.b, self.h)
+    def all_windows(self): return [self.window(7)]
+    def is_own(self, hwnd): return False
+    def bring_to_front(self, hwnd): return True
+    def place_window(self, window, b, h): return window
+    def blocked_areas(self): return []
+    def target_in_focus(self): return self.lage
+    def window_at(self, x, y): return 7
+    def remember_mouse(self): pass
+    def mouse_was_taken(self): return False
+    def mouse_is_free(self): pass
     def esc(self): return False
-    def spricht(self): return False
-    def fertig(self): pass
-    def runter(self, k): pass
-    def hoch(self, k): pass
+    def is_talking(self): return False
+    def finish(self): pass
+    def press(self, k): pass
+    def release(self, k): pass
 
-    def lage_bei(self, x, y):
+    def target_at(self, x, y):
         self.fragen += 1
         time.sleep(self.uia_s)
         return self.lage
 
-    def foto(self, l, o, b, h):
-        p = self.x.XGetImage(self.d, self.wurzel, l, o, b, h, 0xFFFFFFFF, 2)
+    def photo(self, left, top, width, height):
+        p = self.x.XGetImage(self.d, self.root, left, top, width, height, 0xFFFFFFFF, 2)
         z = p.contents
-        roh = np.ctypeslib.as_array(C.cast(z.data, C.POINTER(C.c_uint8)), (h, z.bytes_per_line)).copy()
+        roh = np.ctypeslib.as_array(C.cast(z.data, C.POINTER(C.c_uint8)), (height, z.bytes_per_line)).copy()
         self.x.XFree(z.data)
         self.x.XFree(p)
-        return roh[:, :b * 4].reshape(h, b, 4)[:, :, 2::-1]
+        return roh[:, :width * 4].reshape(height, width, 4)[:, :, 2::-1]
 
-    def klick(self, x, y, art="left_click", ruhe=0.01):
+    def click(self, x, y, kind="left_click", ruhe=0.01):
         self.t.XTestFakeMotionEvent(self.d, -1, x, y, 0)
         if ruhe:
             self.x.XFlush(self.d)
@@ -115,14 +115,14 @@ class XBoden:
         self.t.XTestFakeButtonEvent(self.d, 1, 0, 0)
         self.x.XFlush(self.d)
 
-    def klick_flink(self, x, y): self.klick(x, y, ruhe=0)
+    def quick_click(self, x, y): self.click(x, y, ruhe=0)
 
 
 class Schirm:
     """Xvfb und darin Chromium mit WebGrid."""
 
     def __init__(self, n=30, art="canvas", nr=97, breite=1220, hoehe=980):
-        self.breite, self.hoehe = breite, hoehe
+        self.width, self.height = breite, hoehe
         self.xvfb = subprocess.Popen(["Xvfb", f":{nr}", "-screen", "0", f"{breite}x{hoehe}x24", "-nolisten", "tcp"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.environ["DISPLAY"] = f":{nr}"
         time.sleep(1)
@@ -132,7 +132,7 @@ class Schirm:
         self.seite.set_content(SEITE.replace("@N@", str(n)).replace("@ART@", art))
         time.sleep(1.2)
         l, o, b, h = self.seite.evaluate("() => { const r = document.getElementById('g').getBoundingClientRect(); return [window.screenX + r.left, window.screenY + window.outerHeight - window.innerHeight + r.top, r.width, r.height]; }")
-        self.feld = R.Feld("feld", "stelle", l, o, b, h)
+        self.field = R.Field("feld", "stelle", l, o, b, h)
 
     def stand(self) -> dict: return self.seite.evaluate("() => window.stand")
 
@@ -143,11 +143,11 @@ class Schirm:
             self.xvfb.terminate()
 
 
-def lauf(schirm: Schirm, programm: str, sekunden: float, uia_s: float = UIA_S) -> tuple[R.Bogen, dict, XBoden]:
-    from dirigent.reflexsprache import Programm
-    b = XBoden(schirm.breite, schirm.hoehe, uia_s)
+def lauf(schirm: Schirm, programm: str, sekunden: float, uia_s: float = UIA_S) -> tuple[R.Outcome, dict, XBoden]:
+    from dirigent.reflex_language import Program
+    b = XBoden(schirm.width, schirm.height, uia_s)
     vor = schirm.stand()
-    bogen = R.Lauf(b, b.fenster(7), {"feld": schirm.feld}, Programm(programm, R.KANN), b.regeln, lambda: False, sekunden, lernt=False).laufe()
+    bogen = R.Run(b, b.window(7), {"feld": schirm.field}, Program(programm, R.ABILITIES), b.rules, lambda: False, sekunden, learns=False).execute()
     time.sleep(0.2)
     nach = schirm.stand()
     return bogen, {"richtig": nach["richtig"] - vor["richtig"], "falsch": nach["falsch"] - vor["falsch"]}, b
@@ -157,13 +157,13 @@ def haupt(n=30, sekunden=10.0, art="canvas"):
     s = Schirm(n, art)
     try:
         for name, flaeche, uia in (("jeder Klick fragt Windows", 0.0, UIA_S), ("dieselbe Fläche gilt weiter", 1.0, UIA_S)):
-            R.FLAECHE_S = flaeche
+            R.SURFACE_S = flaeche
             bogen, st, b = lauf(s, PROGRAMM, sekunden, uia)
             k = max(st["richtig"] + st["falsch"], 1)
-            print(f"{n}x{n} {art}, {name}: {st['richtig']} richtig, {st['falsch']} falsch in {bogen.sekunden} s ({bogen.ende} {bogen.text}), {k / bogen.sekunden:.1f} Klicks/s, {bits(n, st['richtig'], st['falsch'], bogen.sekunden)} Bits/s, Fragen {b.fragen}, "
-                  f"je Klick ms: " + ", ".join(f"{w} {1000 * v / k:.1f}" for w, v in bogen.zeiten.items()) + f", Bilder je Klick {bogen.bilder / k:.1f}")
+            print(f"{n}x{n} {art}, {name}: {st['richtig']} richtig, {st['falsch']} falsch in {bogen.seconds} s ({bogen.ending} {bogen.text}), {k / bogen.seconds:.1f} Klicks/s, {bits(n, st['richtig'], st['falsch'], bogen.seconds)} Bits/s, Fragen {b.fragen}, "
+                  f"je Klick ms: " + ", ".join(f"{w} {1000 * v / k:.1f}" for w, v in bogen.times.items()) + f", Bilder je Klick {bogen.images / k:.1f}")
     finally:
-        R.FLAECHE_S = 1.0
+        R.SURFACE_S = 1.0
         s.zu()
 
 

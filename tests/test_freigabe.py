@@ -9,8 +9,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent.freigabe import Freigabe  # noqa: E402
-from dirigent.protokoll import Protokoll  # noqa: E402
+from dirigent.approval_card import ApprovalCard  # noqa: E402
+from dirigent.event_log import EventLog  # noqa: E402
 
 
 def lauf(saetze, taste=lambda: False, warten=1, bedenk=0.3, stopp_nach=None):
@@ -19,15 +19,15 @@ def lauf(saetze, taste=lambda: False, warten=1, bedenk=0.3, stopp_nach=None):
     threading.Timer(0.1, lambda: [q.put(x) for x in saetze]).start()  # erst nach dem Öffnen der Karte
     if stopp_nach is not None:
         threading.Timer(stopp_nach, stopp.set).start()
-    f = Freigabe(b, m, q, taste, stopp, warten, bedenk, Protokoll(None))
+    f = ApprovalCard(b, m, q, taste, stopp, warten, bedenk, EventLog(None))
     t = time.monotonic()
-    ja = f.frage("Mail senden", "chrome.exe", "Hallo")
+    ja = f.ask("Mail senden", "chrome.exe", "Hallo")
     return ja, time.monotonic() - t, b, m, f
 
 
 def test_ohne_taste_zaehlt_nicht():
     ja, _, _, m, f = lauf([("abschicken", False, 0)], warten=0.6)
-    assert ja is False and any("ein Klick auf der Karte" in x for x in m.gesagt) and not f.offen
+    assert ja is False and any("ein Klick auf der Karte" in x for x in m.said) and not f.open
 
 
 def test_mit_taste_nach_bedenkzeit():
@@ -49,7 +49,7 @@ def taste_nach_plan(plan):
 def test_taste_in_der_bedenkzeit_bricht_ab():
     # Stimme sagt "abschicken" nach 0.1 s; die Taste ist zuerst gehalten, dann los, dann ab 0.6 s wieder gedrückt
     ja, _, _, m, _ = lauf([("abschicken", True, 0)], taste=taste_nach_plan([(0, True), (0.3, False), (0.6, True)]), bedenk=1)
-    assert ja is False and "Abgebrochen." in m.gesagt
+    assert ja is False and "Abgebrochen." in m.said
 
 
 def test_doppeltipp_schickt_ab_und_escape_verwirft():
@@ -58,8 +58,8 @@ def test_doppeltipp_schickt_ab_und_escape_verwirft():
     assert ja is True and dauer < 1.5
     q, stopp, b, m = queue.Queue(), threading.Event(), at.Buehne(), at.Mund()
     esc = taste_nach_plan([(0, False), (0.2, True)])
-    f = Freigabe(b, m, q, lambda: False, stopp, 2, 0.3, Protokoll(None), esc=esc)
-    assert f.frage("Mail", "x", "y") is False and "Verworfen." in m.gesagt
+    f = ApprovalCard(b, m, q, lambda: False, stopp, 2, 0.3, EventLog(None), esc=esc)
+    assert f.ask("Mail", "x", "y") is False and "Verworfen." in m.said
 
 
 def test_langer_druck_ist_kein_tipp():

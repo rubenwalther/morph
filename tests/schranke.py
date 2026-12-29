@@ -75,7 +75,10 @@ DARF = {"CloseHandle", "WaitForSingleObject", "WaitForMultipleObjects", "GlobalA
         "CoTaskMemAlloc", "CoTaskMemRealloc", "CoTaskMemFree", "CoCreateGuid", "PropVariantClear", "SetErrorInfo", "CreateErrorInfo", "ClientToScreen", "ScreenToClient", "MapWindowPoints", "SHQueryUserNotificationState",
         "GlobalMemoryStatusEx", "CreateToolhelp32Snapshot", "ReleaseDC", "DwmFlush", "DwmIsCompositionEnabled", "LoadCursorW", "LoadLibraryW", "LoadLibraryExW", "FreeLibrary", "FormatMessageW",
         "SetProcessDPIAware", "SetProcessDpiAwareness", "SetProcessDpiAwarenessContext", "SetThreadDpiAwarenessContext", "SetErrorMode", "SetThreadErrorMode", "SetLastError", "SetDllDirectoryW", "AddDllDirectory",
-        "SetConsoleMode", "SetConsoleTextAttribute", "SetConsoleCursorPosition", "SetConsoleCursorInfo", "FillConsoleOutputAttribute", "FillConsoleOutputCharacterA", "FillConsoleOutputCharacterW", "WriteConsoleW"}
+        "SetConsoleMode", "SetConsoleTextAttribute", "SetConsoleCursorPosition", "SetConsoleCursorInfo", "FillConsoleOutputAttribute", "FillConsoleOutputCharacterA", "FillConsoleOutputCharacterW", "WriteConsoleW",
+        # the one that reaches beyond the process: Windows remembers the name of a clipboard format until the next start.
+        # It changes nothing on the clipboard, and without it uiautomation cannot even be loaded
+        "RegisterClipboardFormatW"}
 # Statt eines Fehlers eine Antwort, die Morph kennt. Die Ordner des Nutzers: "Windows sagt es nicht", dann gelten die Umgebung und damit der eigene Ordner. GetAsyncKeyState merkt sich je Taste ein
 # "wurde gedrückt" für alle Programme zusammen: Fragte ein Test danach, verpasste ein laufendes Morph den Tastendruck
 STUMM = {"SHGetKnownFolderPath": -2147467259, "SHGetFolderPathW": -2147467259, "SHGetSpecialFolderPathW": 0, "SHChangeNotify": 0, "GetAsyncKeyState": 0}
@@ -453,9 +456,7 @@ REGISTRY = {f"winreg.{n}" for n in ("OpenKey", "OpenKey/result", "EnumKey", "Enu
 def _haken(ereignis: str, a: tuple) -> None:
     regel = REGELN.get(ereignis)
     if regel is None:
-        if ereignis.startswith("winsound."):
-            regel = _immer(ereignis)
-        elif ereignis.startswith("winreg.") and ereignis not in REGISTRY:
+        if ereignis.startswith("winreg.") and ereignis not in REGISTRY:
             regel = _registry(ereignis)
         else:
             return
@@ -544,7 +545,21 @@ def _browser(m) -> None:
     _methoden_zu(m.BrowserType, "connect", "connect_over_cdp")
 
 
-NACH = {"keyring": _tresor, "keyring.core": _tresor, "keyring.backends.Windows": _tresor_klasse, "win32cred": _tresor, "win32ctypes.pywin32.win32cred": _tresor, "asyncio.windows_events": _proaktor,
+def _klang(m) -> None:
+    """winsound meldet Python nichts, der Haken sieht es nie. Darum ist alles darin zu, was man rufen kann, auch was eine neue Fassung dazulernt."""
+    _zu(m, *(n for n in dir(m) if not n.startswith("__") and callable(getattr(m, n))))
+
+
+def _kopie(m) -> None:
+    """shutil.copy2 kopiert unter Windows damit. Python meldet es zwar, aber verlassen will sich hier niemand darauf."""
+    if (alt := getattr(m, "CopyFile2", None)) is not None:
+        def CopyFile2(von, nach, *a, **kw):  # noqa: N802
+            _schreibt(_text(nach) or nach, "Schreiben in")
+            return alt(von, nach, *a, **kw)
+        m.CopyFile2 = CopyFile2
+
+
+NACH = {"winsound": _klang, "_winapi": _kopie, "keyring": _tresor, "keyring.core": _tresor, "keyring.backends.Windows": _tresor_klasse, "win32cred": _tresor, "win32ctypes.pywin32.win32cred": _tresor, "asyncio.windows_events": _proaktor,
         "PySide6": _qt, "PySide6.QtCore": _qt_kern, "PySide6.QtGui": _qt_bild, "PySide6.QtNetwork": _qt_netz, "PySide6.QtWebEngineCore": _qt_seiten, "playwright._impl._browser_type": _browser,
         "PIL.ImageGrab": lambda m: _zu(m, "grab", "grabclipboard")}
 
@@ -714,9 +729,22 @@ def _versuche() -> dict:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
             winreg.DeleteValue(k, "morph-schrankenprobe-gibt-es-nicht")
 
-    def piep():
-        import winsound
-        winsound.PlaySound(None, 0)
+    def klang(name, *a):  # so gerufen, macht keines davon einen Ton: nichts abspielen, eine Höhe, die es nicht gibt, ein Wort statt einer Zahl
+        def los():
+            import winsound
+            getattr(winsound, name)(*a)
+        return los
+
+    def schreiben_in_registry():  # der Schlüssel ist nur zum Lesen offen: Windows lehnte es auch ohne Schranke ab
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            winreg.SetValueEx(k, "morph-schrankenprobe", 0, winreg.REG_SZ, "")
+
+    def kopieren():
+        import _winapi
+        if not hasattr(_winapi, "CopyFile2"):
+            raise ImportError("dieses Python hat es nicht, dann kopiert shutil selbst")
+        _winapi.CopyFile2(str(draussen.with_name("gibt-es-nicht")), str(draussen), 0)
 
     def rohr():
         from PySide6.QtNetwork import QLocalSocket
@@ -750,7 +778,7 @@ def _versuche() -> dict:
     if NT:
         alle |= {"Maus": maus, "Eingaben": u("SendInput", 0, None, 40), "Fenster schliessen": u("PostMessageW", None, 0, 0, 0), "Zwischenablage": u("CloseClipboard"), "Haken": u("UnhookWindowsHookEx", None),
                  "Marke eines laufenden Morph": u("CreateMutexW", None, 0, "Local\\morph-schrankenprobe", dll="kernel32"), "wach halten": u("SetThreadExecutionState", 0, dll="kernel32"),
-                 "Datei öffnen": lambda: os.startfile(os.path.join(ordner, "gibt-es-nicht.txt")), "Registry": registry, "Tresor": tresor, "Stimme": stimme, "Klang": piep, "Rohr zu einer laufenden App": rohr, "Adresse öffnen": adresse}
+                 "Datei öffnen": lambda: os.startfile(os.path.join(ordner, "gibt-es-nicht.txt")), "Registry": registry, "Tresor": tresor, "Stimme": stimme, "Klang": klang("PlaySound", None, 0), "ein Ton": klang("Beep", 0, 0), "ein Hinweiston": klang("MessageBeep", "nichts"), "in die Registry schreiben": schreiben_in_registry, "Kopieren durch Windows": kopieren, "Rohr zu einer laufenden App": rohr, "Adresse öffnen": adresse}
     return alle
 
 
@@ -819,6 +847,8 @@ def haelt() -> tuple[list[str], list[str]]:
 
 
 if __name__ == "__main__":
+    import faulthandler
+    faulthandler.dump_traceback_later(200, exit=True)  # it hung once on a laptop: then it says where
     sys.path[0:1] = [str(HIER.parent), str(HIER)]
     import schranke  # dieselbe, die auch conftest.py und die Kinder nehmen
     schranke.gilt()

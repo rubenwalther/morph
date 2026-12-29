@@ -1,1009 +1,5352 @@
-// Tafel: Formeln, Matrizen, Tabellen, Netze, Skizzen und Graphen, von derselben Hand gezeichnet wie Kreise und Pfeile.
-// Was wohin gehört, rechnet dirigent/tafel.py (in Schriftgrössen, geprüft); hier kommt die Tinte. Jede Form bekommt ein Feld x,y bis
-// x2,y2 und passt sich darin ein. `still`: der Auftrag ist überholt, sofort fertig machen. Text geht nur als Text hinein, nie als HTML.
-// Diese Datei wird vor buehne.js in dasselbe Modul gesetzt und benutzt von dort seite, klemme, fliege, warte, glatt, sanft und ruhig.
-const klassisch = () => document.documentElement.dataset.tafel === 'klassisch';  // die Tafel wie bis v8: Handschrift, Kästen von Hand, Strich unter dem Titel
-const el = (art, werte, eltern) => { const e = document.createElementNS('http://www.w3.org/2000/svg', art); for (const k in werte) e.setAttribute(k, werte[k]); if (eltern) eltern.append(e); return e; };
-function feld(f) { const [x, y] = seite(f.x ?? 0, f.y ?? 0), [x2, y2] = seite(f.x2 ?? 0, f.y2 ?? 0); return { l: Math.min(x, x2), o: Math.min(y, y2), r: Math.max(x, x2), u: Math.max(y, y2) }; }
-async function ablauf(dauer, still, bild) {
-  const start = performance.now(); let jetzt = start;  // die Zeit des Bildes, nicht die, zu der das Programm dazukam: Sonst liefe es jedes Bild anders schnell
-  for (let t = 0; t < 1;) {
-    t = dauer > 0 && !ruhig && !zieht && !still() ? klemme((jetzt - start) / dauer, 0, 1) : 1;
-    bild(t); if (t < 1) jetzt = await new Promise(requestAnimationFrame);
+// The board: formulas, matrices, tables, nets, sketches and graphs, drawn by the same hand as
+// circles and arrows.
+// What goes where is computed by dirigent/board.py (in font sizes, checked); here comes the ink.
+// Every form gets a box x,y to x2,y2 and fits itself into it. isInstant: the order is outdated,
+// finish at once. Text only goes in as text, never as HTML.
+// Lengths in em are font sizes: 1 em is the size of the writing in this form.
+// This file is put into the same module before buehne.js and uses toPage, clamp, flyTo, wait,
+// smoothOpen, figureAt and reducedMotion from there.
+// the board as up to v8: handwriting, frames drawn by hand, a line below the title
+const isClassic = () => document.documentElement.dataset.tafel === 'klassisch';
+const addSvg = (tag, attributes, parent) => {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const name in attributes) element.setAttribute(name, attributes[name]);
+  if (parent) parent.append(element);
+  return element;
+};
+function formBox(form) {
+  const [x, y] = toPage(form.x ?? 0, form.y ?? 0),
+    [x2, y2] = toPage(form.x2 ?? 0, form.y2 ?? 0);
+  return {
+    left: Math.min(x, x2),
+    top: Math.min(y, y2),
+    right: Math.max(x, x2),
+    bottom: Math.max(y, y2),
+  };
+}
+async function runProgress(duration, isInstant, onProgress) {
+  const start = performance.now();
+  // the time of the image, not the one at which the program got its turn: otherwise every image
+  // would run at another speed
+  let now = start;
+  for (let progress = 0; progress < 1; ) {
+    progress =
+      duration > 0 && !reducedMotion && !movingFrom && !isInstant()
+        ? clamp((now - start) / duration, 0, 1)
+        : 1;
+    onProgress(progress);
+    if (progress < 1) now = await new Promise(requestAnimationFrame);
   }
 }
-const spitze = document.createElement('div'); spitze.id = 'spitze'; spitze.setAttribute('aria-hidden', 'true'); document.body.append(spitze);
-function stift(x, y) {  // wo die Tinte gerade fliesst; ohne Angabe: Stift weg
-  if (x === undefined) loslassen();
-  spitze.classList.toggle('an', x !== undefined && !ruhig); klein(); if (x !== undefined) spitze.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
+const penTip = document.createElement('div');
+penTip.id = 'spitze';
+penTip.setAttribute('aria-hidden', 'true');
+document.body.append(penTip);
+function movePen(x, y) {
+  // Where the ink flows right now; without arguments: the pen is gone.
+  if (x === undefined) releasePen();
+  penTip.classList.toggle('an', x !== undefined && !reducedMotion);
+  updateSmall();
+  if (x !== undefined) penTip.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
 }
-const fuehre = (x, y, still) => { if (!still()) { stift(x, y); fuehrt(x, y, x + 40, y + 40); } };  // Stift und Figur gehen mit
-async function ziehe(g, d, still, dauer, klasse = '') {
-  if (g.parentNode === tafel && !g.brett) g.classList.add('frei');  // direkt auf einem Fenster statt auf der Tafel: helle Farbe mit dunklem Rand
-  if (still()) return ['k', 's'].map(c => el('path', { d, class: `${c} ${klasse}` }, g));  // gleich fertig: Seine Länge zu messen kostet beim Ziehen an der Ecke am meisten
-  const striche = ['k', 's'].map(c => el('path', { d, class: `${c} ${klasse}` }, g)), lang = striche[0].getTotalLength(), fein = dauer !== undefined;
-  for (const p of striche) { p.style.strokeDasharray = lang; p.style.strokeDashoffset = lang; }
-  if (!ruhig && !still() && !fein) { const a = striche[0].getPointAtLength(0); fuehrt(a.x, a.y, a.x + 40, a.y + 40); await warte(170); }
-  await ablauf(fein ? dauer : klemme(lang * .75, 260, 950), still, t => {
-    const e = t < .5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2;
-    for (const p of striche) p.style.strokeDashoffset = lang * (1 - e);
-    if (!still()) { const s = striche[0].getPointAtLength(lang * e); fuehre(s.x, s.y, still); }
-  });
-  for (const p of striche) p.style.strokeDasharray = p.style.strokeDashoffset = '';  // was gestrichelt ist, bleibt es
-  return striche;
-}
-
-// -- Schrift ---------------------------------------------------------------------------------------------------------------
-function setzeText(t, text) {  // x^2, x_1, A^{-1}: hoch und tief; ein _ mitten in einem Namen (max_runden) bleibt, was es ist
-  let zurueck = 0, i = 0; const s = String(text).replace(/\u2010/g, '-'), muster = /\^(?:\{([^}]*)\}|(\S))|(?<=(?:^|[^\p{L}\d_])\p{L})_(?:\{([^}]*)\}|([\p{L}\d]))(?![\p{L}\d])/gu;
-  const dazu = (w, lage) => {
-    if (!w) return; const e = el('tspan', {}, t); e.textContent = w; if (lage) e.setAttribute('style', 'font-size:.64em');
-    const dy = lage - zurueck; if (dy) e.setAttribute('dy', (lage ? dy / .64 : dy) + 'em'); zurueck = lage;
-  };
-  for (const m of s.matchAll(muster)) { dazu(s.slice(i, m.index), 0); dazu(m[1] ?? m[2] ?? m[3] ?? m[4], m[0][0] === '^' ? -.42 : .2); i = m.index + m[0].length; }
-  dazu(s.slice(i), 0);
-}
-function schrift(g, text, klasse = '') { const t = el('text', { class: klasse, 'font-size': 40 }, g); setzeText(t, text); t.style.clipPath = 'inset(-40% 110% -40% -10%)'; return t; }
-const BREITEN = new Map();
-function breit(t) {  // Breite in Schriftgrössen, solange die Schrift noch 40 misst. Derselbe Text wird nur einmal gemessen
-  const was = `${t.getAttribute('class')}|${t.children.length}|${klassisch()}|${t.textContent}`; let b = document.fonts.status === 'loaded' ? BREITEN.get(was) : undefined;
-  if (b === undefined) { b = t.getComputedTextLength() / 40; if (document.fonts.status === 'loaded') { if (BREITEN.size > 3000) BREITEN.clear(); BREITEN.set(was, b); } } return b;
-}
-function stelleText(t, x, y, gr, anker = 'middle', platz = 0) {  // platz: so breit darf es höchstens werden, sonst wird die Schrift kleiner
-  if (platz) gr = Math.min(gr, platz / Math.max(breit(t), .1));
-  for (const [k, v] of [['x', x], ['y', y + gr * .34], ['font-size', gr], ['text-anchor', anker]]) t.setAttribute(k, v);
-  return gr;
-}
-function hebeHoch(baum) {  // Steht in einer Formel genau eine Hochzahl, ist sie meist der Gedanke (v², c², (1+p)^n): Sie und was sie hebt, sind mint
-  if (klassisch()) return baum; let n = 0; const zaehle = b => { for (const k of b) if (Array.isArray(k)) { if (k[0] === 'hoch') n++; k.slice(1).forEach(q => { if (Array.isArray(q)) zaehle(q); }); } }; zaehle(baum); if (n !== 1) return baum;
-  const gehe = b => { const aus = []; for (const k of b) {
-    if (!Array.isArray(k)) { aus.push(k); continue; }
-    if (k[0] === 'hoch') { const vor = aus.at(-1), z = typeof vor === 'string' ? /^([\s\S]*?)(\p{L})$/u.exec(vor) : null; if (z) { aus.pop(); if (z[1]) aus.push(z[1]); aus.push(['mint', [z[2], k]]); } else aus.push(/\)$/.test(vor) ? ['mint', [k]] : k); continue; }
-    aus.push(k.map((q, i) => i && Array.isArray(q) ? gehe(q) : q)); } return aus; };
-  return gehe(baum);
-}
-async function schreibe(t, still, dauer) { return schreibeAlle([t], still, dauer); }
-async function schreibeAlle(texte, still, dauer) {  // mehrere Texte einer Zeile in einem Zug, der Stift läuft einmal darüber
-  if (still()) { for (const t of texte) t.style.clipPath = 'none'; return; }
-  const q = texte.map(t => t.getBBox()), l = Math.min(...q.map(b => b.x)), r = Math.max(...q.map(b => b.x + b.width)), o = Math.min(...q.map(b => b.y)), h = Math.max(...q.map(b => b.y + b.height)) - o;
-  await ablauf(dauer, still, p => {
-    const x = l + (r - l) * p;
-    texte.forEach((t, i) => { const n = q[i].width ? (x - q[i].x) / q[i].width : 1; t.style.clipPath = p >= 1 || n >= 1 ? 'none' : `inset(-40% ${(100 - 110 * Math.max(n, 0)).toFixed(1)}% -40% -10%)`; });
-    if (!still()) { const y = o + h * (.55 + .16 * Math.sin(p * (r - l) / 5)); stift(x, y); fuehrt(x, y, x + 40, o + h + 30); }
-  });
-}
-const eile = (n, je, a, b) => klemme(n * je, a, b);
-function bild(g, zeichen, x, y, gr, still) {  // Emoji: springt mit einem kleinen Federn hinein
-  const t = el('text', { class: 'emoji', 'font-size': gr, 'text-anchor': 'middle', x, y: y + gr * .36 }, g); t.textContent = zeichen;
-  if (!ruhig && !still()) { t.style.transformBox = 'fill-box'; t.style.transformOrigin = 'center'; t.animate([{ opacity: 0, transform: 'scale(.5)' }, {}], { duration: 260, easing: 'cubic-bezier(.34,1.4,.64,1)' }); }
-}
-
-// -- Bausteine -------------------------------------------------------------------------------------------------------------
-const gross = () => klemme(innerHeight / 900, 1, 2.4);  // auf einem grossen Bildschirm darf auch die Schrift grösser werden
-const mitteY = (f, b) => f.links && f.gr && f.m ? b.o + f.m[1] * f.gr / devicePixelRatio / 2 : (b.o + b.u) / 2;  // was links oben beginnt, bleibt dort, auch wenn sein Feld grösser ist (eine spätere Fassung braucht mehr Platz)
-function masse(f, g, hoechstens = 46) {  // Schriftgrösse und linke obere Ecke, damit f.m (Breite, Höhe in Schriftgrössen) mittig ins Feld passt
-  const b = feld(f), gr = klemme(Math.min((b.r - b.l) / f.m[0], (b.u - b.o) / f.m[1]), 7, f.gr ? f.gr / devicePixelRatio : f.frei ? 400 : hoechstens * gross());
-  g.stellen = {}; if (f.dehnt && f.gr) return { ...b, gr: f.gr / devicePixelRatio, x: b.l, y: b.o, b: b.r - b.l, h: b.u - b.o };  // sie nimmt sich ihr ganzes Feld, und die Schrift bleibt, wie sie ist (einteilung.DEHNT)
-  return { ...b, gr, x: f.links ? b.l : (b.l + b.r) / 2 - f.m[0] * gr / 2, y: f.links ? b.o : (b.o + b.u) / 2 - f.m[1] * gr / 2, b: f.m[0] * gr, h: f.m[1] * gr };
-}
-async function ueberschrift(g, f, m, still) {
-  if (!f.titel) return m.y;
-  for (const [i, z] of (f.titelzeilen || [f.text]).entries()) { const leise = !f.haupt && f.ruhig && /^(netz|skizze|modell)$/.test(f.form), t = schrift(g, z, leise ? 'klein' : 'titel'), [zh, mal] = f.haupt ? [1.55, 1.42] : leise ? [1.2, Math.max(.92, Math.min(12 * gross() / m.gr, 1.3))] : [1.3, 1.08]; stelleText(t, m.x, m.y + (f.haupt ? .75 : .62) * m.gr + zh * i * m.gr, m.gr * mal, 'start', m.b); await schreibe(t, still, eile(z.length, 11, 90, 300)); }
-  return m.y + f.titel * m.gr;
-}
-const merke = (g, k, l, o, r, u) => { g.stellen[k] = { l, o, r, u }; };
-function rund(l, o, r, u, c = 12) {
-  c = Math.min(c, (r - l) / 4, (u - o) / 4);
-  return `M${l + c},${o + 1}L${r - c},${o}Q${r},${o} ${r},${o + c}L${r + 1},${u - c}Q${r},${u} ${r - c},${u}L${l + c},${u + 1}Q${l},${u} ${l},${u - c}L${l - 1},${o + c}Q${l},${o} ${l + c + 8},${o - 1}`;
-}
-async function rahmen(g, l, o, r, u, gr, still, dauer = 170) {  // Kasten mit zartem Grund in seiner Farbe
-  const f = el('rect', { class: 'grund', x: l + 1, y: o + 1, width: Math.max(r - l - 2, 1), height: Math.max(u - o - 2, 1), rx: klassisch() ? Math.min(gr * .55, 14) : Math.min(gr * .42, 13) }, g);
-  if (!ruhig && !still()) f.animate([{ opacity: 0 }, {}], { duration: 320 });
-  const q = Math.min(gr * .42, 13), ecke = (x, y) => `A${q},${q} 0 0 1 ${x},${y}`;
-  await ziehe(g, klassisch() ? rund(l, o, r, u, gr * .55) : `M${l + q},${o}H${r - q}${ecke(r, o + q)}V${u - q}${ecke(r - q, u)}H${l + q}${ecke(l, u - q)}V${o + q}${ecke(l + q, o)}Z`, still, dauer);
-}
-async function knotenflaeche(g, l, o, r, u, gr, still, bunt = false) {  // was zusammengehört, liegt auf einer ruhigen Fläche. Farbig ist sie nur, wenn die Farbe etwas sagt
-  if (klassisch()) return rahmen(g, l, o, r, u, gr, still, 130);
-  const q = Math.min(gr * .6, 14); el('rect', { class: 'boden', x: l, y: o, width: Math.max(r - l, 1), height: Math.max(u - o, 1), rx: q }, g);
-  const f = el('rect', { class: bunt ? 'grund kraeftig' : 'flaeche', x: l, y: o, width: Math.max(r - l, 1), height: Math.max(u - o, 1), rx: q }, g); if (!ruhig && !still()) { f.animate([{ opacity: 0 }, {}], { duration: 260 }); fuehrt(l, o, r, u); await warte(60); }
-}
-function aufLinie(c, x, y, r, dazu = '') { return el('circle', { class: 'scheibe sitzt ' + dazu, cx: x, cy: y, r }, c); }  // ein Punkt auf der Linie, mit einem Rand in der Farbe der Tafel
-async function inhalt(g, k, l, o, r, u, gr, still) {  // Symbol und Zeilen, mittig
-  const n = k.zeilen.length, hoch = (k.symbol ? 1.75 : 0) + n * 1.3, mx = (l + r) / 2; let y = (o + u) / 2 - hoch * gr / 2;
-  if (k.symbol) { bild(g, k.symbol, mx, y + .85 * gr, gr * (n ? 1.45 : 1.9), still); y += 1.75 * gr; }
-  const texte = k.zeilen.map((z, i) => { const t = schrift(g, z); stelleText(t, mx, y + (i + .5) * 1.3 * gr, gr, 'middle', r - l - .7 * gr); return t; });
-  for (const t of texte) await schreibe(t, still, eile(t.textContent.length, 8, 60, 170));
-}
-const spitzeVon = (x, y, w, s) => `M${x - Math.cos(w - .48) * s},${y - Math.sin(w - .48) * s}L${x},${y}L${x - Math.cos(w + .48) * s},${y - Math.sin(w + .48) * s}`;
-const TINTEN = ['mint', 'gelb', 'blau', 'rot', 'weiss'];
-
-// -- Formeln: Brüche, Wurzeln, Grenzen, Akzente, Matrizen; der Baum kommt aus dirigent/formel.py -------------------------------------
-function messer(g, gr = 40) {  // misst Text in Schriftgrössen, einmal je Text
-  const t = el('text', { 'font-size': gr, opacity: 0 }, g), schon = new Map();
-  return { breite: s => { if (!schon.has(s)) { t.textContent = s; schon.set(s, t.getComputedTextLength() / gr); } return schon.get(s); }, fertig: () => t.remove() };
-}
-// Eine Klammer beliebiger Höhe als Strich; r: 1 links, -1 rechts. Gibt [Punkte, Breite].
-function klammer(z, x, o, u, r) {
-  const m = (o + u) / 2, links = r > 0, w = z === '{' || z === '}' ? .42 : z === '‖' ? .3 : z === '|' ? .16 : .34, a = links ? x + w : x, b = links ? x : x + w, t9 = [...Array(9).keys()].map(i => i / 8);
-  const zug = '()'.includes(z) ? [t9.map(t => [a + (b - a) * 4 * t * (1 - t) * .85, o + (u - o) * t])] : '{}'.includes(z) ? [[[a, o], [(a + b) / 2, o + .12], [(a + b) / 2, m - .22], [b, m], [(a + b) / 2, m + .22], [(a + b) / 2, u - .12], [a, u]]]
-    : z === '|' ? [[[x + .08, o], [x + .09, u]]] : z === '‖' ? [[[x + .06, o], [x + .07, u]], [[x + .22, o], [x + .23, u]]] : '⟨⟩'.includes(z) ? [[[a, o], [b, m], [a, u]]]
-    : '⌊⌋'.includes(z) ? [[[b, o], [b, u], [a, u]]] : '⌈⌉'.includes(z) ? [[[a, o], [b, o], [b, u]]] : [[[a, o], [b, o], [b, u], [a, u]]];
-  return [zug, w];
-}
-function formel(baum, m) {  // -> { w, auf, ab, zug: [{ t, x, y, s } oder { p: Punkte }] } um die Mittellinie, in Schreibreihenfolge
-  const aus = { w: 0, auf: .6, ab: .6, zug: [] }, offen = []; let ecke = null;  // Ecke der letzten hohen Klammer: Dort sitzt ein Exponent
-  const hoch = (o, u) => { aus.auf = Math.max(aus.auf, o); aus.ab = Math.max(aus.ab, u); };
-  const setze = (k, x, y, s) => { for (const q of k.zug) aus.zug.push(q.p ? { p: q.p.map(([a, b]) => [x + a * s, y + b * s]), mint: q.mint } : { ...q, x: x + q.x * s, y: y + q.y * s, s: q.s * s }); hoch(k.auf * s - y, k.ab * s + y); };
-  const strich = (...p) => aus.zug.push({ p });
-  const text = s => {
-    for (const q of s.match(/[()[\]]|[^()[\]]+/g) || []) {
-      const w = m.breite(q), p = { t: q, x: aus.w, y: 0, s: 1 };
-      if (q === '(' || q === '[') offen.push([aus.zug.length, p]);
-      aus.zug.push(p); aus.w += w;
-      if ((q === ')' || q === ']') && offen.length) {  // steht ein Bruch dazwischen, wachsen beide Klammern mit
-        const [ab, auf] = offen.pop(), innen = aus.zug.slice(ab), o = Math.min(...innen.map(e => e.p ? Math.min(...e.p.map(v => v[1])) : e.y - .55 * e.s)), u = Math.max(...innen.map(e => e.p ? Math.max(...e.p.map(v => v[1])) : e.y + .5 * e.s));
-        if (u - o > 1.7) for (const [k, r] of [[auf, 1], [p, -1]]) { k.p = klammer(k.t, k.x + .02, o - .05, u + .05, r)[0][0]; delete k.t; ecke = { o: -o - .3, u: u - .35, w: aus.w }; }
-      }
+// Pen and figure go along.
+const leadPen = (x, y, isInstant) => {
+  if (!isInstant()) {
+    movePen(x, y);
+    guidePen(x, y, x + 40, y + 40);
+  }
+};
+async function drawStroke(group, path, isInstant, duration, className = '') {
+  // directly on a window instead of on the board: a light colour with a dark rim
+  if (group.parentNode === drawings && !group.board) group.classList.add('frei');
+  // done at once: measuring its length costs most while a corner is being dragged
+  if (isInstant())
+    return ['k', 's'].map(ink => addSvg('path', { d: path, class: `${ink} ${className}` }, group));
+  const strokes = ['k', 's'].map(ink =>
+      addSvg('path', { d: path, class: `${ink} ${className}` }, group),
+    ),
+    length = strokes[0].getTotalLength(),
+    isFine = duration !== undefined;
+  for (const stroke of strokes) {
+    stroke.style.strokeDasharray = length;
+    stroke.style.strokeDashoffset = length;
+  }
+  if (!reducedMotion && !isInstant() && !isFine) {
+    const start = strokes[0].getPointAtLength(0);
+    guidePen(start.x, start.y, start.x + 40, start.y + 40);
+    await wait(170);
+  }
+  await runProgress(isFine ? duration : clamp(length * 0.75, 260, 950), isInstant, progress => {
+    const eased = progress < 0.5 ? 2 * progress * progress : 1 - 2 * (1 - progress) ** 2;
+    for (const stroke of strokes) stroke.style.strokeDashoffset = length * (1 - eased);
+    if (!isInstant()) {
+      const point = strokes[0].getPointAtLength(length * eased);
+      leadPen(point.x, point.y, isInstant);
     }
+  });
+  // what is dashed stays dashed
+  for (const stroke of strokes) stroke.style.strokeDasharray = stroke.style.strokeDashoffset = '';
+  return strokes;
+}
+
+// Writing.
+function fillText(label, text) {
+  // x^2, x_1, A^{-1}: superscript and subscript; a _ in the middle of a name (max_rounds) stays
+  // what it is.
+  let shift = 0,
+    from = 0;
+  const source = String(text).replace(/\u2010/g, '-'),
+    pattern =
+      /\^(?:\{([^}]*)\}|(\S))|(?<=(?:^|[^\p{L}\d_])\p{L})_(?:\{([^}]*)\}|([\p{L}\d]))(?![\p{L}\d])/gu;
+  const addPart = (part, level) => {
+    if (!part) return;
+    const span = addSvg('tspan', {}, label);
+    span.textContent = part;
+    if (level) span.setAttribute('style', 'font-size:.64em');
+    const dy = level - shift;
+    if (dy) span.setAttribute('dy', (level ? dy / 0.64 : dy) + 'em');
+    shift = level;
   };
-  const folge = b => formel(b, m);
-  for (let i = 0; i < baum.length; i++) {
-    const k = baum[i];
-    if (typeof k === 'string') { text(k); continue; }
-    const art = k[0];
-    if (art === 'mint') { const a = folge(k[1]); for (const q of a.zug) q.mint = true; setze(a, aus.w, 0, 1); aus.w += a.w; continue; }
-    if (art === 'bruch') {
-      const a = folge(k[1]), b = folge(k[2]), w = Math.max(a.w, b.w) * .86 + .3, x = aus.w + .1;
-      setze(a, x + (w - a.w * .86) / 2, -.12 - a.ab * .86, .86); strich([x, 0], [x + w, klassisch() ? -.02 : 0]); setze(b, x + (w - b.w * .86) / 2, .12 + b.auf * .86, .86); aus.w += w + .2;
-    } else if (art === 'wurzel') {
-      const a = folge(k[1]), grad = k[2] && k[2].length ? folge(k[2]) : null, vor = grad ? Math.max(grad.w * .5 - .1, 0) : 0, x = aus.w + .08 + vor, o = -a.auf - .1, u = a.ab - .12;
-      if (grad) setze(grad, x - vor, Math.min(u - .95, -.35), .5);
-      strich([x, u - .55], [x + .16, u - .65], [x + .34, u], [x + .56, o], [x + .72 + a.w, o - .02]); setze(a, x + .62, 0, 1); hoch(-o + .1, 0); aus.w += vor + a.w + .85;
-    } else if (art === 'hoch' || art === 'tief') {
-      const teile = [k]; if (Array.isArray(baum[i + 1]) && /^(hoch|tief)$/.test(baum[i + 1][0]) && baum[i + 1][0] !== art) teile.push(baum[++i]);
-      const eck = ecke && ecke.w === aus.w ? ecke : { o: .3, u: .3 }; let w = 0;
-      for (const [a, innen] of teile) { const q = folge(innen); setze(q, aus.w + .02, a === 'hoch' ? -eck.o - q.ab * .3 : eck.u + (q.auf - .6) * .3, .62); w = Math.max(w, q.w * .62); }
-      aus.w += w + .06;
-    } else if (art === 'akzent') {
-      const a = folge(k[2]), x = aus.w + .04, o = -a.auf + (a.auf <= .61 ? /^[a-zαγεηικμνοπρστυχωφψ]$/.test(String(k[2][0])) && !/[bdfhklt]/.test(k[2][0]) ? .22 : 0 : -.06), mx = x + a.w / 2, w = Math.max(a.w, .3);
-      setze(a, x, 0, 1);
-      const z = k[1], l = mx - w / 2, r = mx + w / 2, b = Math.min(w / 2, .3);
-      if (z === 'strich') strich([l, o - .02], [r, o - .04]); else if (z === 'unten') strich([l, a.ab], [r, a.ab - .02]); else if (z === 'durch') strich([l, a.ab - .1], [r, o + .1]);
-      else if (z === 'hut') strich([mx - b, o + .06], [mx, o - .14], [mx + b, o + .06]); else if (z === 'pfeil') strich([l, o - .06], [r + .06, o - .07], [r - .1, o - .18], [r + .06, o - .07], [r - .1, o + .04]);
-      else if (z === 'tilde') strich([mx - b, o], [mx - b / 2, o - .1], [mx, o - .04], [mx + b / 2, o + .02], [mx + b, o - .08]);
-      else if (z === 'punkt' || z === 'punkte') for (const d of z === 'punkt' ? [0] : [-.13, .13]) strich([mx + d - .02, o - .06], [mx + d + .02, o - .06]);
-      else if (z === 'klammer_oben') { const u = -a.auf; strich([l, u], [l + .1, u - .12], [mx - .15, u - .12], [mx, u - .28], [mx + .15, u - .12], [r - .1, u - .12], [r, u]); hoch(-u + .3, 0); }
-      else if (z === 'klammer') { const u = a.ab; strich([l, u], [l + .1, u + .12], [mx - .15, u + .12], [mx, u + .28], [mx + .15, u + .12], [r - .1, u + .12], [r, u]); hoch(0, u + .3); }
-      hoch(-o + .2, 0); aus.w += a.w + .1;
-    } else if (art === 'grenzen') {
-      const [, b0, o0, u0, s] = k, b = folge(b0), o = o0.length ? folge(o0) : null, u = u0.length ? folge(u0) : null, w = Math.max(b.w * s, (o ? o.w : 0) * .6, (u ? u.w : 0) * .6), mx = aus.w + .06 + w / 2, hB = s > 1 ? [.85, .85] : [b.auf, b.ab];
-      setze(b, mx - b.w * s / 2, 0, s); if (s > 1) hoch(...hB); if (u) setze(u, mx - u.w * .3, hB[1] + u.auf * .6 - (s > 1 ? 0 : .02), .6); if (o) setze(o, mx - o.w * .3, -hB[0] - o.ab * .6, .6);
-      aus.w += w + .22;
-    } else if (art === 'klammer' || art === 'gitter') {
-      let innen;
-      if (art === 'klammer') innen = folge(k[3]);
-      else {  // Zellen: Spalten so breit wie nötig, Zeilen so hoch wie nötig
-        const zellen = k[4].map(z => z.map(folge)), n = Math.max(...zellen.map(z => z.length)), rl = k[3] === 'rl', br = [...Array(n).keys()].map(j => Math.max(...zellen.map(z => z[j] ? z[j].w : 0))), hz = zellen.map(z => [Math.max(...z.map(c => c.auf)), Math.max(...z.map(c => c.ab))]), ganz = hz.reduce((s, h) => s + h[0] + h[1] + .22, -.22);
-        innen = { w: br.reduce((a, b) => a + b, 0) + (n - 1) * (rl ? .22 : .85), auf: ganz / 2, ab: ganz / 2, zug: [] }; let y = -ganz / 2;
-        zellen.forEach((z, zi) => {
-          y += hz[zi][0]; let x = 0;
-          z.forEach((c, j) => { const dx = k[3] === 'l' ? 0 : rl ? (j % 2 ? 0 : br[j] - c.w) : (br[j] - c.w) / 2; for (const q of c.zug) innen.zug.push(q.p ? { p: q.p.map(([a, b]) => [x + dx + a, y + b]) } : { ...q, x: x + dx + q.x, y: y + q.y }); x += br[j] + (rl ? .22 : .85); });
-          y += hz[zi][1] + .22;
+  for (const match of source.matchAll(pattern)) {
+    addPart(source.slice(from, match.index), 0);
+    addPart(match[1] ?? match[2] ?? match[3] ?? match[4], match[0][0] === '^' ? -0.42 : 0.2);
+    from = match.index + match[0].length;
+  }
+  addPart(source.slice(from), 0);
+}
+function addText(group, text, className = '') {
+  const label = addSvg('text', { class: className, 'font-size': 40 }, group);
+  fillText(label, text);
+  label.style.clipPath = 'inset(-40% 110% -40% -10%)';
+  return label;
+}
+const TEXT_WIDTHS = new Map();
+function textWidth(label) {
+  // Width in em, while the writing still measures 40. The same text is only measured once.
+  const key = `${label.getAttribute('class')}|${label.children.length}|${isClassic()}|${label.textContent}`;
+  let width = document.fonts.status === 'loaded' ? TEXT_WIDTHS.get(key) : undefined;
+  if (width === undefined) {
+    width = label.getComputedTextLength() / 40;
+    if (document.fonts.status === 'loaded') {
+      if (TEXT_WIDTHS.size > 3000) TEXT_WIDTHS.clear();
+      TEXT_WIDTHS.set(key, width);
+    }
+  }
+  return width;
+}
+function positionText(label, x, y, em, anchor = 'middle', maxWidth = 0) {
+  // maxWidth: at most this wide, otherwise the writing gets smaller.
+  if (maxWidth) em = Math.min(em, maxWidth / Math.max(textWidth(label), 0.1));
+  for (const [name, value] of [
+    ['x', x],
+    ['y', y + em * 0.34],
+    ['font-size', em],
+    ['text-anchor', anchor],
+  ])
+    label.setAttribute(name, value);
+  return em;
+}
+function highlightExponent(tree) {
+  // If a formula has exactly one exponent, that is usually the idea (v², c², (1+p)^n): the exponent
+  // and its base are mint.
+  if (isClassic()) return tree;
+  let count = 0;
+  const countIn = branch => {
+    for (const node of branch)
+      if (Array.isArray(node)) {
+        if (node[0] === 'hoch') count++;
+        node.slice(1).forEach(child => {
+          if (Array.isArray(child)) countIn(child);
         });
       }
-      const li = k[1].trim(), re = k[2].trim(), o = -innen.auf - .02, u = innen.ab + .02; aus.w += .06;
-      if (li) { const [z, w] = klammer(li, aus.w, o, u, 1); z.forEach(p => strich(...p)); aus.w += w + .12; }
-      setze(innen, aus.w, 0, 1); aus.w += innen.w;
-      if (re) { const [z, w] = klammer(re, aus.w + .12, o, u, -1); z.forEach(p => strich(...p)); aus.w += w + .18; } else aus.w += .06;
-      if (re || li) ecke = { o: -o - .35, u: u - .35, w: aus.w };
+  };
+  countIn(tree);
+  if (count !== 1) return tree;
+  const walk = branch => {
+    const result = [];
+    for (const node of branch) {
+      if (!Array.isArray(node)) {
+        result.push(node);
+        continue;
+      }
+      if (node[0] === 'hoch') {
+        const before = result.at(-1),
+          match = typeof before === 'string' ? /^([\s\S]*?)(\p{L})$/u.exec(before) : null;
+        if (match) {
+          result.pop();
+          if (match[1]) result.push(match[1]);
+          result.push(['mint', [match[2], node]]);
+        } else result.push(/\)$/.test(before) ? ['mint', [node]] : node);
+        continue;
+      }
+      result.push(node.map((child, i) => (i && Array.isArray(child) ? walk(child) : child)));
     }
+    return result;
+  };
+  return walk(tree);
+}
+async function writeText(label, isInstant, duration) {
+  return writeTexts([label], isInstant, duration);
+}
+async function writeTexts(labels, isInstant, duration) {
+  // Several texts of one line in one go, the pen runs across once.
+  if (isInstant()) {
+    for (const label of labels) label.style.clipPath = 'none';
+    return;
   }
-  return aus;
+  const boxes = labels.map(label => label.getBBox()),
+    left = Math.min(...boxes.map(box => box.x)),
+    right = Math.max(...boxes.map(box => box.x + box.width)),
+    top = Math.min(...boxes.map(box => box.y)),
+    height = Math.max(...boxes.map(box => box.y + box.height)) - top;
+  await runProgress(duration, isInstant, progress => {
+    const x = left + (right - left) * progress;
+    labels.forEach((label, i) => {
+      const share = boxes[i].width ? (x - boxes[i].x) / boxes[i].width : 1;
+      label.style.clipPath =
+        progress >= 1 || share >= 1
+          ? 'none'
+          : `inset(-40% ${(100 - 110 * Math.max(share, 0)).toFixed(1)}% -40% -10%)`;
+    });
+    if (!isInstant()) {
+      const y = top + height * (0.55 + 0.16 * Math.sin((progress * (right - left)) / 5));
+      movePen(x, y);
+      guidePen(x, y, x + 40, top + height + 30);
+    }
+  });
+}
+const writingTime = (count, each, min, max) => clamp(count * each, min, max);
+function popEmoji(group, emoji, x, y, em, isInstant) {
+  // An emoji jumps in with a small spring.
+  const label = addSvg(
+    'text',
+    { class: 'emoji', 'font-size': em, 'text-anchor': 'middle', x, y: y + em * 0.36 },
+    group,
+  );
+  label.textContent = emoji;
+  if (!reducedMotion && !isInstant()) {
+    label.style.transformBox = 'fill-box';
+    label.style.transformOrigin = 'center';
+    label.animate([{ opacity: 0, transform: 'scale(.5)' }, {}], {
+      duration: 260,
+      easing: 'cubic-bezier(.34,1.4,.64,1)',
+    });
+  }
 }
 
-// Worauf eine Bezugslinie zeigen darf: die Mitte einer Linie, nicht ihre Enden. Von einem winzigen Strich bliebe so nichts übrig, dann zeigt sie auf seine Mitte
-const mittleres = (punkte, mitte) => { const l = punkte.filter((_, i) => i >= punkte.length * .15 && i <= punkte.length * .85); return l.length ? l : [mitte]; };
-// Wörter einer Skizze, zuletzt und alle zusammen: jedes dorthin, wo keine Linie und kein anderes Wort liegt. Ist es beim Teil zu eng, rückt es
-// weg und zeigt mit einer Bezugslinie auf sein Teil, wie in einer technischen Zeichnung.
-async function beschrifte(woerter, hin, flaechen, m, oben, gr, still) {
-  gr = Math.max(gr * klemme(1.3 - .045 * woerter.length, .72, 1), Math.min(gr, 12 * gross()));
-  const trifft = (a, b, luft = 0) => Math.abs(a.x - b.x) < (a.bt + b.bt) / 2 + 3 + luft && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + luft / 2;
-  const quert = (a, b, w) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6); for (let i = 1; i < n; i++) if (Math.abs(a[0] + (b[0] - a[0]) * i / n - w.x) < w.bt / 2 + 3 && Math.abs(a[1] + (b[1] - a[1]) * i / n - w.y) < w.h / 2) return true; return false; };
-  const seite3 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), kreuzt = (a, b, c, d) => seite3(a, b, c) * seite3(a, b, d) < 0 && seite3(c, d, a) * seite3(c, d, b) < 0;
-  for (const w of woerter) {
-    w.el = schrift(w.c, w.t.text, 'bunt hof fest'); const bt1 = breit(w.el) * gr, q = w.kasten;
-    // Ein Wort gehört in seinen Kasten: lieber kleiner darin als gross daneben (dort hielte man es für das Wort des Nachbarn)
-    // Steckt in einem Teil schon etwas (der Kern in der Zelle), gehört sein Name nicht in die Mitte: er meinte sonst das, was dort liegt
-    const voll = w.drin && (hin.some((p, i) => (i < w.von || i >= w.bis) && w.drin(p)) || woerter.some(v => v.frei && w.drin(v.orte[0]))); if (voll) { if (!q) w.orte = w.orte.slice(1); w.anker = q ? hin.slice(w.von, w.bis) : w.anker.slice(1); }
-    const passt = q ? Math.min(1, w.innen / bt1, .86 * (q.u - q.o) / (1.15 * gr)) : 1; w.mal = q && passt < 1 && passt * gr >= Math.max(12 * gross(), .4 * gr) ? passt : 1;
-    const drin = q && (w.mal < 1 || passt === 1), bt = w.bt = bt1 * w.mal, h = w.h = 1.15 * gr * w.mal;
-    w.nah = w.frei ? [[0, 0, 0], [0, -1, .5], [0, 1, .5], [.6, 0, 1], [-.6, 0, 1]].map(([dx, dy, p]) => [w.orte[0][0] + dx * bt, w.orte[0][1] + dy * h, p])
-      : [...(q ? drin ? [...(voll ? [] : [[...w.mitte, -3]]), ...(q.eckig ? [[q.l + bt / 2 + .4 * gr, q.o + .72 * h, -2], [w.mitte[0], q.o + .72 * h, -1.9], [q.r - bt / 2 - .4 * gr, q.o + .72 * h, -1.8], [q.l + bt / 2 + .4 * gr, q.u - .72 * h, -1.7], [w.mitte[0], q.u - .72 * h, -1.6], [q.l + bt / 2 + .4 * gr, w.mitte[1], -1.5], [q.r - bt / 2 - .4 * gr, w.mitte[1], -1.4]] : [])] : [] : bt < w.innen && !voll ? [[...w.mitte, -3]] : []), ...w.orte.flatMap((q, n) => [[0, -1], [0, 1], [1, 0], [-1, 0], [.8, -.9], [-.8, -.9], [.8, .9], [-.8, .9]].flatMap(([dx, dy]) => [1, 1.7].map(v => [q[0] + dx * (bt / 2 + .5 * gr * v), q[1] + dy * h * .85 * v, n * .6 + v])))];
-  }
-  const suche = (w, andere, weit) => {
-    let best = null; const { bt, h, kasten: q } = w;
-    const pruefe = (px, py, preis, faden) => {
-      const o = { x: klemme(px, m.l + bt / 2 + 2, m.r - bt / 2 - 2), y: klemme(py, oben + h / 2, m.u - h / 2), bt, h };
-      let k = preis + Math.hypot(o.x - px, o.y - py) / gr;
-      if (faden) {
-        const [zx, zy] = w.anker.reduce((a, b) => Math.hypot(b[0] - o.x, b[1] - o.y) < Math.hypot(a[0] - o.x, a[1] - o.y) ? b : a), dx = zx - o.x, dy = zy - o.y;
-        const von = Math.abs(dy) > h / 2 + .25 * gr && Math.abs(dx) < bt / 2 + gr ? [o.x + klemme(dx, -bt * .4, bt * .4), o.y + Math.sign(dy) * (h / 2 + 1)] : [o.x + Math.sign(dx) * (bt / 2 + .22 * gr), o.y], lang = Math.hypot(zx - von[0], zy - von[1]);
-        if (lang < .5 * gr || Math.abs(dx) < bt / 2 && Math.abs(dy) < h / 2) return; o.faden = [von, [zx, zy]];
-        k += 2 + .28 * lang / gr;
-      }
-      const schon = best ? best.k : Infinity; let eng = 0; const stoss = v => { k += v; eng += v; };  // k wächst nur: Wer schon schlechter ist, wird nicht zu Ende gerechnet
-      for (const a of andere) { if (k >= schon) return; if (trifft(a, o)) stoss(30); else if (Math.abs(a.y - o.y) < .5 * h && trifft(a, o, .7 * gr)) k += 3; }
-      for (const a of andere) { if (k >= schon) return; if (a.faden) { if (o.faden && kreuzt(...o.faden, ...a.faden)) stoss(14); if (quert(...a.faden, o)) stoss(14); } if (o.faden && quert(...o.faden, a)) stoss(25); }
-      if (k >= schon) return;
-      for (const [a, b] of hin) if (Math.abs(a - o.x) < bt / 2 + (q ? 1 : 3) && Math.abs(b - o.y) < h * .52) { stoss(1.6); if (k >= schon) return; }
-      if (!w.frei) for (const f of flaechen) if (f !== q && !(q && f.l <= q.l + 2 && f.o <= q.o + 2 && f.r >= q.r - 2 && f.u >= q.u - 2) && o.x + bt / 2 > f.l && o.x - bt / 2 < f.r && o.y + h / 2 > f.o && o.y - h / 2 < f.u) k += 9;
-      if (!best || k < best.k) best = { ...o, k, eng };
+// Building blocks.
+// on a large screen the writing may be larger as well
+const screenScale = () => clamp(innerHeight / 900, 1, 2.4);
+const centerY = (form, box) =>
+  // what starts at the top left stays there even if its box is larger (a later version needs more
+  // space)
+  form.links && form.gr && form.m
+    ? box.top + (form.m[1] * form.gr) / devicePixelRatio / 2
+    : (box.top + box.bottom) / 2;
+function fitForm(form, group, maxEm = 46) {
+  // Font size and top left corner so that form.m (width, height in em) fits into the middle of the
+  // box.
+  const box = formBox(form),
+    em = clamp(
+      Math.min((box.right - box.left) / form.m[0], (box.bottom - box.top) / form.m[1]),
+      7,
+      form.gr ? form.gr / devicePixelRatio : form.frei ? 400 : maxEm * screenScale(),
+    );
+  group.spots = {};
+  if (form.dehnt && form.gr)
+    // it takes its whole box, and the writing stays as it is (einteilung.DEHNT)
+    return {
+      ...box,
+      em: form.gr / devicePixelRatio,
+      x: box.left,
+      y: box.top,
+      width: box.right - box.left,
+      height: box.bottom - box.top,
     };
-    for (const [x, y, p] of w.nah) pruefe(x, y, p);
-    if (weit && best.eng > 3) for (let y = oben + h / 2; y <= m.u - h / 2 + 1; y += h * .8) for (let i = 0; i <= 16; i++) pruefe(m.l + bt / 2 + 2 + (m.r - m.l - bt - 4) * i / 16, y, 0, true);
+  return {
+    ...box,
+    em,
+    x: form.links ? box.left : (box.left + box.right) / 2 - (form.m[0] * em) / 2,
+    y: form.links ? box.top : (box.top + box.bottom) / 2 - (form.m[1] * em) / 2,
+    width: form.m[0] * em,
+    height: form.m[1] * em,
+  };
+}
+async function drawHeading(group, form, area, isInstant) {
+  if (!form.titel) return area.y;
+  for (const [i, line] of (form.titelzeilen || [form.text]).entries()) {
+    const isSubdued = !form.haupt && form.ruhig && /^(netz|skizze|modell)$/.test(form.form),
+      label = addText(group, line, isSubdued ? 'klein' : 'titel'),
+      [lineHeight, scale] = form.haupt
+        ? [1.55, 1.42]
+        : isSubdued
+          ? [1.2, Math.max(0.92, Math.min((12 * screenScale()) / area.em, 1.3))]
+          : [1.3, 1.08];
+    positionText(
+      label,
+      area.x,
+      area.y + (form.haupt ? 0.75 : 0.62) * area.em + lineHeight * i * area.em,
+      area.em * scale,
+      'start',
+      area.width,
+    );
+    await writeText(label, isInstant, writingTime(line.length, 11, 90, 300));
+  }
+  return area.y + form.titel * area.em;
+}
+const rememberSpot = (group, key, left, top, right, bottom) => {
+  group.spots[key] = { left, top, right, bottom };
+};
+function roughBox(left, top, right, bottom, corner = 12) {
+  corner = Math.min(corner, (right - left) / 4, (bottom - top) / 4);
+  return `M${left + corner},${top + 1}L${right - corner},${top}Q${right},${top} ${right},${top + corner}L${right + 1},${bottom - corner}Q${right},${bottom} ${right - corner},${bottom}L${left + corner},${bottom + 1}Q${left},${bottom} ${left},${bottom - corner}L${left - 1},${top + corner}Q${left},${top} ${left + corner + 8},${top - 1}`;
+}
+async function drawFrame(group, left, top, right, bottom, em, isInstant, duration = 170) {
+  // A box with a faint ground in its own colour.
+  const fill = addSvg(
+    'rect',
+    {
+      class: 'grund',
+      x: left + 1,
+      y: top + 1,
+      width: Math.max(right - left - 2, 1),
+      height: Math.max(bottom - top - 2, 1),
+      rx: isClassic() ? Math.min(em * 0.55, 14) : Math.min(em * 0.42, 13),
+    },
+    group,
+  );
+  if (!reducedMotion && !isInstant()) fill.animate([{ opacity: 0 }, {}], { duration: 320 });
+  const radius = Math.min(em * 0.42, 13),
+    corner = (x, y) => `A${radius},${radius} 0 0 1 ${x},${y}`;
+  await drawStroke(
+    group,
+    isClassic()
+      ? roughBox(left, top, right, bottom, em * 0.55)
+      : `M${left + radius},${top}H${right - radius}${corner(right, top + radius)}V${bottom - radius}${corner(right - radius, bottom)}H${left + radius}${corner(left, bottom - radius)}V${top + radius}${corner(left + radius, top)}Z`,
+    isInstant,
+    duration,
+  );
+}
+async function drawNodeArea(group, left, top, right, bottom, em, isInstant, isColored = false) {
+  // What belongs together lies on a calm area. It is only coloured if the colour says something.
+  if (isClassic()) return drawFrame(group, left, top, right, bottom, em, isInstant, 130);
+  const radius = Math.min(em * 0.6, 14);
+  addSvg(
+    'rect',
+    {
+      class: 'boden',
+      x: left,
+      y: top,
+      width: Math.max(right - left, 1),
+      height: Math.max(bottom - top, 1),
+      rx: radius,
+    },
+    group,
+  );
+  const area = addSvg(
+    'rect',
+    {
+      class: isColored ? 'grund kraeftig' : 'flaeche',
+      x: left,
+      y: top,
+      width: Math.max(right - left, 1),
+      height: Math.max(bottom - top, 1),
+      rx: radius,
+    },
+    group,
+  );
+  if (!reducedMotion && !isInstant()) {
+    area.animate([{ opacity: 0 }, {}], { duration: 260 });
+    guidePen(left, top, right, bottom);
+    await wait(60);
+  }
+}
+// A dot on the line, with a rim in the colour of the board.
+function dotOnLine(group, x, y, radius, extraClass = '') {
+  return addSvg('circle', { class: 'scheibe sitzt ' + extraClass, cx: x, cy: y, r: radius }, group);
+}
+async function drawContent(group, content, left, top, right, bottom, em, isInstant) {
+  // Symbol and lines, centred.
+  const count = content.zeilen.length,
+    height = (content.symbol ? 1.75 : 0) + count * 1.3,
+    middleX = (left + right) / 2;
+  let y = (top + bottom) / 2 - (height * em) / 2;
+  if (content.symbol) {
+    popEmoji(group, content.symbol, middleX, y + 0.85 * em, em * (count ? 1.45 : 1.9), isInstant);
+    y += 1.75 * em;
+  }
+  const labels = content.zeilen.map((line, i) => {
+    const label = addText(group, line);
+    positionText(label, middleX, y + (i + 0.5) * 1.3 * em, em, 'middle', right - left - 0.7 * em);
+    return label;
+  });
+  for (const label of labels)
+    await writeText(label, isInstant, writingTime(label.textContent.length, 8, 60, 170));
+}
+const arrowHead = (x, y, angle, size) =>
+  `M${x - Math.cos(angle - 0.48) * size},${y - Math.sin(angle - 0.48) * size}L${x},${y}L${x - Math.cos(angle + 0.48) * size},${y - Math.sin(angle + 0.48) * size}`;
+const INKS = ['mint', 'gelb', 'blau', 'rot', 'weiss'];
+
+// Formulas: fractions, roots, limits, accents, matrices; the tree comes from dirigent/formula.py.
+function textMeter(group, em = 40) {
+  // Measures text in em, once per text.
+  const label = addSvg('text', { 'font-size': em, opacity: 0 }, group),
+    known = new Map();
+  return {
+    width: text => {
+      if (!known.has(text)) {
+        label.textContent = text;
+        known.set(text, label.getComputedTextLength() / em);
+      }
+      return known.get(text);
+    },
+    dispose: () => label.remove(),
+  };
+}
+// A bracket of any height as strokes; side: 1 left, -1 right. Returns [points, width].
+function bracketStrokes(sign, x, top, bottom, side) {
+  const middle = (top + bottom) / 2,
+    isLeft = side > 0,
+    width = sign === '{' || sign === '}' ? 0.42 : sign === '‖' ? 0.3 : sign === '|' ? 0.16 : 0.34,
+    tips = isLeft ? x + width : x,
+    back = isLeft ? x : x + width,
+    steps = [...Array(9).keys()].map(i => i / 8);
+  const strokes = '()'.includes(sign)
+    ? [
+        steps.map(step => [
+          tips + (back - tips) * 4 * step * (1 - step) * 0.85,
+          top + (bottom - top) * step,
+        ]),
+      ]
+    : '{}'.includes(sign)
+      ? [
+          [
+            [tips, top],
+            [(tips + back) / 2, top + 0.12],
+            [(tips + back) / 2, middle - 0.22],
+            [back, middle],
+            [(tips + back) / 2, middle + 0.22],
+            [(tips + back) / 2, bottom - 0.12],
+            [tips, bottom],
+          ],
+        ]
+      : sign === '|'
+        ? [
+            [
+              [x + 0.08, top],
+              [x + 0.09, bottom],
+            ],
+          ]
+        : sign === '‖'
+          ? [
+              [
+                [x + 0.06, top],
+                [x + 0.07, bottom],
+              ],
+              [
+                [x + 0.22, top],
+                [x + 0.23, bottom],
+              ],
+            ]
+          : '⟨⟩'.includes(sign)
+            ? [
+                [
+                  [tips, top],
+                  [back, middle],
+                  [tips, bottom],
+                ],
+              ]
+            : '⌊⌋'.includes(sign)
+              ? [
+                  [
+                    [back, top],
+                    [back, bottom],
+                    [tips, bottom],
+                  ],
+                ]
+              : '⌈⌉'.includes(sign)
+                ? [
+                    [
+                      [tips, top],
+                      [back, top],
+                      [back, bottom],
+                    ],
+                  ]
+                : [
+                    [
+                      [tips, top],
+                      [back, top],
+                      [back, bottom],
+                      [tips, bottom],
+                    ],
+                  ];
+  return [strokes, width];
+}
+function layoutFormula(tree, meter) {
+  // -> { width, above, below, strokes: [{ text, x, y, scale } or { points }] } around the middle
+  // line, in writing order.
+  const result = { width: 0, above: 0.6, below: 0.6, strokes: [] },
+    openBrackets = [];
+  let corner = null; // corner of the last tall bracket: an exponent sits there
+  const extend = (above, below) => {
+    result.above = Math.max(result.above, above);
+    result.below = Math.max(result.below, below);
+  };
+  const place = (inner, x, y, scale) => {
+    for (const stroke of inner.strokes)
+      result.strokes.push(
+        stroke.points
+          ? {
+              points: stroke.points.map(([body, innerWidth]) => [
+                x + body * scale,
+                y + innerWidth * scale,
+              ]),
+              isMint: stroke.isMint,
+            }
+          : {
+              ...stroke,
+              x: x + stroke.x * scale,
+              y: y + stroke.y * scale,
+              scale: stroke.scale * scale,
+            },
+      );
+    extend(inner.above * scale - y, inner.below * scale + y);
+  };
+  const stroke = (...points) => result.strokes.push({ points });
+  const putText = text => {
+    for (const token of text.match(/[()[\]]|[^()[\]]+/g) || []) {
+      const width = meter.width(token),
+        entry = { text: token, x: result.width, y: 0, scale: 1 };
+      if (token === '(' || token === '[') openBrackets.push([result.strokes.length, entry]);
+      result.strokes.push(entry);
+      result.width += width;
+      if ((token === ')' || token === ']') && openBrackets.length) {
+        // if there is a fraction in between, both brackets grow along
+        const [start, opening] = openBrackets.pop(),
+          between = result.strokes.slice(start),
+          top = Math.min(
+            ...between.map(entry =>
+              entry.points
+                ? Math.min(...entry.points.map(point => point[1]))
+                : entry.y - 0.55 * entry.scale,
+            ),
+          ),
+          bottom = Math.max(
+            ...between.map(entry =>
+              entry.points
+                ? Math.max(...entry.points.map(point => point[1]))
+                : entry.y + 0.5 * entry.scale,
+            ),
+          );
+        if (bottom - top > 1.7)
+          for (const [bracket, side] of [
+            [opening, 1],
+            [entry, -1],
+          ]) {
+            bracket.points = bracketStrokes(
+              bracket.text,
+              bracket.x + 0.02,
+              top - 0.05,
+              bottom + 0.05,
+              side,
+            )[0][0];
+            delete bracket.text;
+            corner = { top: -top - 0.3, bottom: bottom - 0.35, at: result.width };
+          }
+      }
+    }
+  };
+  const layOut = branch => layoutFormula(branch, meter);
+  for (let i = 0; i < tree.length; i++) {
+    const node = tree[i];
+    if (typeof node === 'string') {
+      putText(node);
+      continue;
+    }
+    const kind = node[0];
+    if (kind === 'mint') {
+      const body = layOut(node[1]);
+      for (const stroke of body.strokes) stroke.isMint = true;
+      place(body, result.width, 0, 1);
+      result.width += body.width;
+      continue;
+    }
+    if (kind === 'bruch') {
+      const numerator = layOut(node[1]),
+        denominator = layOut(node[2]),
+        width = Math.max(numerator.width, denominator.width) * 0.86 + 0.3,
+        x = result.width + 0.1;
+      place(
+        numerator,
+        x + (width - numerator.width * 0.86) / 2,
+        -0.12 - numerator.below * 0.86,
+        0.86,
+      );
+      stroke([x, 0], [x + width, isClassic() ? -0.02 : 0]);
+      place(
+        denominator,
+        x + (width - denominator.width * 0.86) / 2,
+        0.12 + denominator.above * 0.86,
+        0.86,
+      );
+      result.width += width + 0.2;
+    } else if (kind === 'wurzel') {
+      const body = layOut(node[1]),
+        degree = node[2] && node[2].length ? layOut(node[2]) : null,
+        indent = degree ? Math.max(degree.width * 0.5 - 0.1, 0) : 0,
+        x = result.width + 0.08 + indent,
+        top = -body.above - 0.1,
+        bottom = body.below - 0.12;
+      if (degree) place(degree, x - indent, Math.min(bottom - 0.95, -0.35), 0.5);
+      stroke(
+        [x, bottom - 0.55],
+        [x + 0.16, bottom - 0.65],
+        [x + 0.34, bottom],
+        [x + 0.56, top],
+        [x + 0.72 + body.width, top - 0.02],
+      );
+      place(body, x + 0.62, 0, 1);
+      extend(-top + 0.1, 0);
+      result.width += indent + body.width + 0.85;
+    } else if (kind === 'hoch' || kind === 'tief') {
+      const scripts = [node];
+      if (
+        Array.isArray(tree[i + 1]) &&
+        /^(hoch|tief)$/.test(tree[i + 1][0]) &&
+        tree[i + 1][0] !== kind
+      )
+        scripts.push(tree[++i]);
+      const base = corner && corner.at === result.width ? corner : { top: 0.3, bottom: 0.3 };
+      let width = 0;
+      for (const [script, inner] of scripts) {
+        const scriptLayout = layOut(inner);
+        place(
+          scriptLayout,
+          result.width + 0.02,
+          script === 'hoch'
+            ? -base.top - scriptLayout.below * 0.3
+            : base.bottom + (scriptLayout.above - 0.6) * 0.3,
+          0.62,
+        );
+        width = Math.max(width, scriptLayout.width * 0.62);
+      }
+      result.width += width + 0.06;
+    } else if (kind === 'akzent') {
+      const body = layOut(node[2]),
+        x = result.width + 0.04,
+        top =
+          -body.above +
+          (body.above <= 0.61
+            ? /^[a-zαγεηικμνοπρστυχωφψ]$/.test(String(node[2][0])) && !/[bdfhklt]/.test(node[2][0])
+              ? 0.22
+              : 0
+            : -0.06),
+        middleX = x + body.width / 2,
+        width = Math.max(body.width, 0.3);
+      place(body, x, 0, 1);
+      const accent = node[1],
+        left = middleX - width / 2,
+        right = middleX + width / 2,
+        half = Math.min(width / 2, 0.3);
+      if (accent === 'strich') stroke([left, top - 0.02], [right, top - 0.04]);
+      else if (accent === 'unten') stroke([left, body.below], [right, body.below - 0.02]);
+      else if (accent === 'durch') stroke([left, body.below - 0.1], [right, top + 0.1]);
+      else if (accent === 'hut')
+        stroke([middleX - half, top + 0.06], [middleX, top - 0.14], [middleX + half, top + 0.06]);
+      else if (accent === 'pfeil')
+        stroke(
+          [left, top - 0.06],
+          [right + 0.06, top - 0.07],
+          [right - 0.1, top - 0.18],
+          [right + 0.06, top - 0.07],
+          [right - 0.1, top + 0.04],
+        );
+      else if (accent === 'tilde')
+        stroke(
+          [middleX - half, top],
+          [middleX - half / 2, top - 0.1],
+          [middleX, top - 0.04],
+          [middleX + half / 2, top + 0.02],
+          [middleX + half, top - 0.08],
+        );
+      else if (accent === 'punkt' || accent === 'punkte')
+        for (const offset of accent === 'punkt' ? [0] : [-0.13, 0.13])
+          stroke([middleX + offset - 0.02, top - 0.06], [middleX + offset + 0.02, top - 0.06]);
+      else if (accent === 'klammer_oben') {
+        const edge = -body.above;
+        stroke(
+          [left, edge],
+          [left + 0.1, edge - 0.12],
+          [middleX - 0.15, edge - 0.12],
+          [middleX, edge - 0.28],
+          [middleX + 0.15, edge - 0.12],
+          [right - 0.1, edge - 0.12],
+          [right, edge],
+        );
+        extend(-edge + 0.3, 0);
+      } else if (accent === 'klammer') {
+        const edge = body.below;
+        stroke(
+          [left, edge],
+          [left + 0.1, edge + 0.12],
+          [middleX - 0.15, edge + 0.12],
+          [middleX, edge + 0.28],
+          [middleX + 0.15, edge + 0.12],
+          [right - 0.1, edge + 0.12],
+          [right, edge],
+        );
+        extend(0, edge + 0.3);
+      }
+      extend(-top + 0.2, 0);
+      result.width += body.width + 0.1;
+    } else if (kind === 'grenzen') {
+      const [, baseTree, upperTree, lowerTree, scale] = node,
+        base = layOut(baseTree),
+        upper = upperTree.length ? layOut(upperTree) : null,
+        lower = lowerTree.length ? layOut(lowerTree) : null,
+        width = Math.max(
+          base.width * scale,
+          (upper ? upper.width : 0) * 0.6,
+          (lower ? lower.width : 0) * 0.6,
+        ),
+        middleX = result.width + 0.06 + width / 2,
+        extent = scale > 1 ? [0.85, 0.85] : [base.above, base.below];
+      place(base, middleX - (base.width * scale) / 2, 0, scale);
+      if (scale > 1) extend(...extent);
+      if (lower)
+        place(
+          lower,
+          middleX - lower.width * 0.3,
+          extent[1] + lower.above * 0.6 - (scale > 1 ? 0 : 0.02),
+          0.6,
+        );
+      if (upper) place(upper, middleX - upper.width * 0.3, -extent[0] - upper.below * 0.6, 0.6);
+      result.width += width + 0.22;
+    } else if (kind === 'klammer' || kind === 'gitter') {
+      let inner;
+      if (kind === 'klammer') inner = layOut(node[3]);
+      else {
+        // Cells: columns as wide as necessary, rows as high as necessary.
+        const cells = node[4].map(row => row.map(layOut)),
+          columns = Math.max(...cells.map(row => row.length)),
+          isRightLeft = node[3] === 'rl',
+          widths = [...Array(columns).keys()].map(column =>
+            Math.max(...cells.map(row => (row[column] ? row[column].width : 0))),
+          ),
+          heights = cells.map(row => [
+            Math.max(...row.map(cell => cell.above)),
+            Math.max(...row.map(cell => cell.below)),
+          ]),
+          total = heights.reduce((sum, row) => sum + row[0] + row[1] + 0.22, -0.22);
+        inner = {
+          width:
+            widths.reduce((body, b) => body + b, 0) + (columns - 1) * (isRightLeft ? 0.22 : 0.85),
+          above: total / 2,
+          below: total / 2,
+          strokes: [],
+        };
+        let y = -total / 2;
+        cells.forEach((row, rowIndex) => {
+          y += heights[rowIndex][0];
+          let x = 0;
+          row.forEach((cell, column) => {
+            const dx =
+              node[3] === 'l'
+                ? 0
+                : isRightLeft
+                  ? column % 2
+                    ? 0
+                    : widths[column] - cell.width
+                  : (widths[column] - cell.width) / 2;
+            for (const stroke of cell.strokes)
+              inner.strokes.push(
+                stroke.points
+                  ? { points: stroke.points.map(([body, b]) => [x + dx + body, y + b]) }
+                  : { ...stroke, x: x + dx + stroke.x, y: y + stroke.y },
+              );
+            x += widths[column] + (isRightLeft ? 0.22 : 0.85);
+          });
+          y += heights[rowIndex][1] + 0.22;
+        });
+      }
+      const leftSign = node[1].trim(),
+        rightSign = node[2].trim(),
+        top = -inner.above - 0.02,
+        bottom = inner.below + 0.02;
+      result.width += 0.06;
+      if (leftSign) {
+        const [strokes, width] = bracketStrokes(leftSign, result.width, top, bottom, 1);
+        strokes.forEach(points => stroke(...points));
+        result.width += width + 0.12;
+      }
+      place(inner, result.width, 0, 1);
+      result.width += inner.width;
+      if (rightSign) {
+        const [strokes, width] = bracketStrokes(rightSign, result.width + 0.12, top, bottom, -1);
+        strokes.forEach(points => stroke(...points));
+        result.width += width + 0.18;
+      } else result.width += 0.06;
+      if (rightSign || leftSign)
+        corner = { top: -top - 0.35, bottom: bottom - 0.35, at: result.width };
+    }
+  }
+  return result;
+}
+
+// Where a leader line may point to: the middle of a line, not its ends. Nothing would be left of a
+// tiny stroke, then it points to its middle.
+const middlePart = (points, middle) => {
+  const inner = points.filter((_, i) => i >= points.length * 0.15 && i <= points.length * 0.85);
+  return inner.length ? inner : [middle];
+};
+// The words of a sketch, last and all together: each goes where no line and no other word is. If it
+// is too narrow at its part, it moves away and points to the part with a leader line, as in a
+// technical drawing.
+async function labelParts(words, ink, areas, area, bodyTop, em, isInstant) {
+  em = Math.max(em * clamp(1.3 - 0.045 * words.length, 0.72, 1), Math.min(em, 12 * screenScale()));
+  const collides = (a, b, gap = 0) =>
+    Math.abs(a.x - b.x) < (a.width + b.width) / 2 + 3 + gap &&
+    Math.abs(a.y - b.y) < (a.height + b.height) / 2 + gap / 2;
+  const crosses = (from, to, word) => {
+    const steps = Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 6);
+    for (let i = 1; i < steps; i++)
+      if (
+        Math.abs(from[0] + ((to[0] - from[0]) * i) / steps - word.x) < word.width / 2 + 3 &&
+        Math.abs(from[1] + ((to[1] - from[1]) * i) / steps - word.y) < word.height / 2
+      )
+        return true;
+    return false;
+  };
+  const sideOf = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]),
+    intersect = (a, b, c, d) =>
+      sideOf(a, b, c) * sideOf(a, b, d) < 0 && sideOf(c, d, a) * sideOf(c, d, b) < 0;
+  for (const word of words) {
+    word.element = addText(word.group, word.part.text, 'bunt hof fest');
+    const fullWidth = textWidth(word.element) * em,
+      box = word.box;
+    // A word belongs into its box: rather smaller inside than large next to it (there it would be
+    // taken for the neighbour's word). If something is in a part already (the nucleus in the cell),
+    // its name does not belong into the middle: it would seem to mean what lies there.
+    const isOccupied =
+      word.contains &&
+      (ink.some((point, i) => (i < word.inkFrom || i >= word.inkTo) && word.contains(point)) ||
+        words.some(other => other.isFree && word.contains(other.spots[0])));
+    if (isOccupied) {
+      if (!box) word.spots = word.spots.slice(1);
+      word.anchors = box ? ink.slice(word.inkFrom, word.inkTo) : word.anchors.slice(1);
+    }
+    const fit = box
+      ? Math.min(1, word.innerWidth / fullWidth, (0.86 * (box.bottom - box.top)) / (1.15 * em))
+      : 1;
+    word.scale = box && fit < 1 && fit * em >= Math.max(12 * screenScale(), 0.4 * em) ? fit : 1;
+    const isInside = box && (word.scale < 1 || fit === 1),
+      width = (word.width = fullWidth * word.scale),
+      height = (word.height = 1.15 * em * word.scale);
+    word.candidates = word.isFree
+      ? [
+          [0, 0, 0],
+          [0, -1, 0.5],
+          [0, 1, 0.5],
+          [0.6, 0, 1],
+          [-0.6, 0, 1],
+        ].map(([dx, dy, penalty]) => [
+          word.spots[0][0] + dx * width,
+          word.spots[0][1] + dy * height,
+          penalty,
+        ])
+      : [
+          ...(box
+            ? isInside
+              ? [
+                  ...(isOccupied ? [] : [[...word.center, -3]]),
+                  ...(box.isRectangle
+                    ? [
+                        [box.left + width / 2 + 0.4 * em, box.top + 0.72 * height, -2],
+                        [word.center[0], box.top + 0.72 * height, -1.9],
+                        [box.right - width / 2 - 0.4 * em, box.top + 0.72 * height, -1.8],
+                        [box.left + width / 2 + 0.4 * em, box.bottom - 0.72 * height, -1.7],
+                        [word.center[0], box.bottom - 0.72 * height, -1.6],
+                        [box.left + width / 2 + 0.4 * em, word.center[1], -1.5],
+                        [box.right - width / 2 - 0.4 * em, word.center[1], -1.4],
+                      ]
+                    : []),
+                ]
+              : []
+            : width < word.innerWidth && !isOccupied
+              ? [[...word.center, -3]]
+              : []),
+          ...word.spots.flatMap((spot, rank) =>
+            [
+              [0, -1],
+              [0, 1],
+              [1, 0],
+              [-1, 0],
+              [0.8, -0.9],
+              [-0.8, -0.9],
+              [0.8, 0.9],
+              [-0.8, 0.9],
+            ].flatMap(([dx, dy]) =>
+              [1, 1.7].map(gap => [
+                spot[0] + dx * (width / 2 + 0.5 * em * gap),
+                spot[1] + dy * height * 0.85 * gap,
+                rank * 0.6 + gap,
+              ]),
+            ),
+          ),
+        ];
+  }
+  const findSpot = (word, others, isWide) => {
+    let best = null;
+    const { width, height, box } = word;
+    const check = (wantedX, wantedY, penalty, hasLeader) => {
+      const spot = {
+        x: clamp(wantedX, area.left + width / 2 + 2, area.right - width / 2 - 2),
+        y: clamp(wantedY, bodyTop + height / 2, area.bottom - height / 2),
+        width,
+        height,
+      };
+      let cost = penalty + Math.hypot(spot.x - wantedX, spot.y - wantedY) / em;
+      if (hasLeader) {
+        const [toX, toY] = word.anchors.reduce((nearest, anchor) =>
+            Math.hypot(anchor[0] - spot.x, anchor[1] - spot.y) <
+            Math.hypot(nearest[0] - spot.x, nearest[1] - spot.y)
+              ? anchor
+              : nearest,
+          ),
+          dx = toX - spot.x,
+          dy = toY - spot.y;
+        const from =
+            Math.abs(dy) > height / 2 + 0.25 * em && Math.abs(dx) < width / 2 + em
+              ? [
+                  spot.x + clamp(dx, -width * 0.4, width * 0.4),
+                  spot.y + Math.sign(dy) * (height / 2 + 1),
+                ]
+              : [spot.x + Math.sign(dx) * (width / 2 + 0.22 * em), spot.y],
+          length = Math.hypot(toX - from[0], toY - from[1]);
+        if (length < 0.5 * em || (Math.abs(dx) < width / 2 && Math.abs(dy) < height / 2)) return;
+        spot.leader = [from, [toX, toY]];
+        cost += 2 + (0.28 * length) / em;
+      }
+      const bestSoFar = best ? best.cost : Infinity;
+      let crowding = 0;
+      // cost only grows: whoever is worse already is not computed to the end
+      const bump = amount => {
+        cost += amount;
+        crowding += amount;
+      };
+      for (const other of others) {
+        if (cost >= bestSoFar) return;
+        if (collides(other, spot)) bump(30);
+        else if (Math.abs(other.y - spot.y) < 0.5 * height && collides(other, spot, 0.7 * em))
+          cost += 3;
+      }
+      for (const other of others) {
+        if (cost >= bestSoFar) return;
+        if (other.leader) {
+          if (spot.leader && intersect(...spot.leader, ...other.leader)) bump(14);
+          if (crosses(...other.leader, spot)) bump(14);
+        }
+        if (spot.leader && crosses(...spot.leader, other)) bump(25);
+      }
+      if (cost >= bestSoFar) return;
+      for (const [inkX, inkY] of ink)
+        if (
+          Math.abs(inkX - spot.x) < width / 2 + (box ? 1 : 3) &&
+          Math.abs(inkY - spot.y) < height * 0.52
+        ) {
+          bump(1.6);
+          if (cost >= bestSoFar) return;
+        }
+      if (!word.isFree)
+        for (const area of areas)
+          if (
+            area !== box &&
+            !(
+              box &&
+              area.left <= box.left + 2 &&
+              area.top <= box.top + 2 &&
+              area.right >= box.right - 2 &&
+              area.bottom >= box.bottom - 2
+            ) &&
+            spot.x + width / 2 > area.left &&
+            spot.x - width / 2 < area.right &&
+            spot.y + height / 2 > area.top &&
+            spot.y - height / 2 < area.bottom
+          )
+            cost += 9;
+      if (!best || cost < best.cost) best = { ...spot, cost, crowding };
+    };
+    for (const [x, y, penalty] of word.candidates) check(x, y, penalty);
+    if (isWide && best.crowding > 3)
+      for (let y = bodyTop + height / 2; y <= area.bottom - height / 2 + 1; y += height * 0.8)
+        for (let i = 0; i <= 16; i++)
+          check(
+            area.left + width / 2 + 2 + ((area.right - area.left - width - 4) * i) / 16,
+            y,
+            0,
+            true,
+          );
     return best;
   };
-  const fertig = []; for (const w of woerter) fertig.push(w.ort = suche(w, fertig));
-  const bis = performance.now() + 500;  // solange er sucht, steht die ganze Bühne: bei sehr dichten Skizzen lieber etwas enger als länger
-  for (let runde = 0; runde < 4 && woerter.some(w => w.ort.eng > 3); runde++)  // die Engsten zuerst: wer ausweicht, macht den anderen Platz
-    for (const w of [...woerter].sort((a, b) => b.ort.k - a.ort.k)) if (performance.now() < bis) w.ort = suche(w, woerter.filter(v => v !== w).map(v => v.ort), true);
-  for (const w of woerter) {
-    const { x, y, faden } = w.ort;
-    if (faden) { const [a, b] = faden; await ziehe(w.c, `M${a[0].toFixed(1)},${a[1].toFixed(1)}L${b[0].toFixed(1)},${b[1].toFixed(1)}`, still, 70, 'bezug'); el('circle', { class: 'ziel', cx: b[0], cy: b[1], r: Math.max(3.4, .17 * gr) }, w.c); w.c.append(w.el); }
-    stelleText(w.el, x, y, gr * w.mal, 'middle', m.r - m.l); await schreibe(w.el, still, eile(w.t.text.length, 9, 60, 170));
+  const placed = [];
+  for (const word of words) placed.push((word.spot = findSpot(word, placed)));
+  // while it searches, the whole stage stands still: with very dense sketches rather a little
+  // tighter than longer
+  const deadline = performance.now() + 500;
+  for (
+    let round = 0;
+    round < 4 && words.some(word => word.spot.crowding > 3);
+    round++ // the most crowded first: whoever moves aside makes room for the others
+  )
+    for (const word of [...words].sort((a, b) => b.spot.cost - a.spot.cost))
+      if (performance.now() < deadline)
+        word.spot = findSpot(
+          word,
+          words.filter(other => other !== word).map(other => other.spot),
+          true,
+        );
+  for (const word of words) {
+    const { x, y, leader } = word.spot;
+    if (leader) {
+      const [from, to] = leader;
+      await drawStroke(
+        word.group,
+        `M${from[0].toFixed(1)},${from[1].toFixed(1)}L${to[0].toFixed(1)},${to[1].toFixed(1)}`,
+        isInstant,
+        70,
+        'bezug',
+      );
+      addSvg(
+        'circle',
+        { class: 'ziel', cx: to[0], cy: to[1], r: Math.max(3.4, 0.17 * em) },
+        word.group,
+      );
+      word.group.append(word.element);
+    }
+    positionText(word.element, x, y, em * word.scale, 'middle', area.right - area.left);
+    await writeText(word.element, isInstant, writingTime(word.part.text.length, 9, 60, 170));
   }
 }
 
-// Nennt hervor bei einem Netz Knoten, die ein Weg verbindet, ist das der Weg, auf den es ankommt: ihre Kennungen der Reihe nach, sonst nichts
-function hauptweg(f) { const l = f.hervor || [], ids = f.kaesten.map(k => k.id); return !klassisch() && l.length > 1 && l.slice(1).every((id, i) => f.wege.some(w => ids[w.von] === l[i] && ids[w.nach] === id || ids[w.nach] === l[i] && ids[w.von] === id)) ? l : []; }
-// Ein Merksatz als gewöhnlicher Text, eine Merkzahl gross mit ihrer Erklärung daneben (einteilung.ruhig)
-async function merksatz(g, f, still) {
-  const b = feld(f), gr = f.gr ? f.gr / devicePixelRatio : Math.min((b.r - b.l) / f.m[0], (b.u - b.o) / f.m[1]), farbe = f.farbe === 'rot' ? 'bunt' : ''; g.stellen = {};
-  if (f.schlicht === 'zahl') {
-    const [zahl, ...dazu] = f.zeilen, t = schrift(g, zahl, 'zahl ' + farbe), w = breit(t), luft = dazu.length ? .75 * gr : 0, klein = dazu.map(z => schrift(g, z, 'klein')), wk = Math.max(0, ...klein.map(breit)) * .9 * gr;
-    const gz = Math.min(3 * gr, (b.r - b.l - luft - wk) / Math.max(w, .1), (b.u - b.o) / 1.02), my = b.u - gz * .5, fuss = my + gz * .34; stelleText(t, b.l - .03 * gz, my, gz, 'start'); await schreibe(t, still, eile(zahl.length, 40, 120, 320));
-    for (const [i, k] of klein.entries()) { stelleText(k, b.l + w * gz + luft, fuss - .306 * gr - (klein.length - 1 - i) * 1.2 * gr, .9 * gr, 'start'); await schreibe(k, still, eile(dazu[i].length, 9, 60, 200)); }
+// If hervor names nodes of a net that a path connects, that is the path that matters: their ids in
+// order, otherwise nothing.
+function mainPath(form) {
+  const named = form.hervor || [],
+    ids = form.kaesten.map(node => node.id);
+  return !isClassic() &&
+    named.length > 1 &&
+    named
+      .slice(1)
+      .every((id, i) =>
+        form.wege.some(
+          way =>
+            (ids[way.von] === named[i] && ids[way.nach] === id) ||
+            (ids[way.nach] === named[i] && ids[way.von] === id),
+        ),
+      )
+    ? named
+    : [];
+}
+// A takeaway sentence as plain text, a key number large with its explanation next to it
+// (einteilung.ruhig).
+async function drawTakeaway(group, form, isInstant) {
+  const box = formBox(form),
+    em = form.gr
+      ? form.gr / devicePixelRatio
+      : Math.min((box.right - box.left) / form.m[0], (box.bottom - box.top) / form.m[1]),
+    colorClass = form.farbe === 'rot' ? 'bunt' : '';
+  group.spots = {};
+  if (form.schlicht === 'zahl') {
+    const [number, ...explanation] = form.zeilen,
+      label = addText(group, number, 'zahl ' + colorClass),
+      width = textWidth(label),
+      gap = explanation.length ? 0.75 * em : 0,
+      smallLabels = explanation.map(line => addText(group, line, 'klein')),
+      smallWidth = Math.max(0, ...smallLabels.map(textWidth)) * 0.9 * em;
+    const numberEm = Math.min(
+        3 * em,
+        (box.right - box.left - gap - smallWidth) / Math.max(width, 0.1),
+        (box.bottom - box.top) / 1.02,
+      ),
+      middleY = box.bottom - numberEm * 0.5,
+      baseline = middleY + numberEm * 0.34;
+    positionText(label, box.left - 0.03 * numberEm, middleY, numberEm, 'start');
+    await writeText(label, isInstant, writingTime(number.length, 40, 120, 320));
+    for (const [i, small] of smallLabels.entries()) {
+      positionText(
+        small,
+        box.left + width * numberEm + gap,
+        baseline - 0.306 * em - (smallLabels.length - 1 - i) * 1.2 * em,
+        0.9 * em,
+        'start',
+      );
+      await writeText(small, isInstant, writingTime(explanation[i].length, 9, 60, 200));
+    }
     return;
   }
-  const texte = f.zeilen.map(z => schrift(g, z, f.haupt ? 'titel' : farbe)), je = Math.min(gr, 1.03 * (b.r - b.l) / Math.max(...texte.map(breit), .1)), zh = f.m[1] * gr / f.zeilen.length;
-  for (const [i, t] of texte.entries()) { stelleText(t, b.l, b.o + (i + .5) * zh, je, 'start'); await schreibe(t, still, eile(f.zeilen[i].length, 9, 80, 280)); }
+  const labels = form.zeilen.map(line => addText(group, line, form.haupt ? 'titel' : colorClass)),
+    lineEm = Math.min(
+      em,
+      (1.03 * (box.right - box.left)) / Math.max(...labels.map(textWidth), 0.1),
+    ),
+    lineHeight = (form.m[1] * em) / form.zeilen.length;
+  for (const [i, label] of labels.entries()) {
+    positionText(label, box.left, box.top + (i + 0.5) * lineHeight, lineEm, 'start');
+    await writeText(label, isInstant, writingTime(form.zeilen[i].length, 9, 80, 280));
+  }
 }
 
-// Eine Tabelle auf einer schmalen Tafel: Aus jeder Zeile wird ein Block, links die Köpfe, rechts die Werte
-async function tabelleAlsBlock(g, f, still) {
-  const m = masse(f, g), gr = m.gr, q = f.block, rx = m.x + (.25 + q.links) * gr; let y = await ueberschrift(g, f, m, still);
-  g.stellen.z1 = []; for (let j = 1; j < q.kopf.length; j++) g.stellen[`s${j + 1}`] = [];
-  for (const [i, werte] of q.werte.entries()) {
-    const h = q.hoehen[i], oben = y, namen = werte[0].map((z, n) => { const t = schrift(g, z, 'fest'); stelleText(t, m.x, y + (.65 + 1.25 * n) * gr, gr * 1.02, 'start', m.b - .4 * gr); return t; });
-    merke(g, `${i + 2},1`, m.x, y, m.x + m.b, y + h[0] * gr); if (namen.length) await schreibeAlle(namen, still, eile(werte[0].join('').length, 8, 80, 200)); y += h[0] * gr;
-    for (let j = 1; j < q.kopf.length; j++) {
-      const texte = [...q.kopf[j].map((z, n) => { const t = schrift(g, z, 'klein'); stelleText(t, m.x, y + (.61 + 1.1 * n) * gr, gr * .88, 'start', (q.links - .2) * gr); return t; }), ...werte[j].map((z, n) => { const t = schrift(g, z); stelleText(t, rx, y + (.61 + 1.22 * n) * gr, gr, 'start', m.x + m.b - rx); return t; })];
-      const s = { l: rx - .3 * gr, o: y, r: m.x + m.b, u: y + h[j] * gr }; g.stellen[`${i + 2},${j + 1}`] = s; g.stellen[`s${j + 1}`].push(s); if (texte.length) await schreibeAlle(texte, still, eile(texte.length, 60, 80, 220)); y += h[j] * gr;
-    }
-    merke(g, `z${i + 2}`, m.x, oben, m.x + m.b, y); y += .375 * gr; if (i < q.werte.length - 1) el('path', { class: 'haar', d: `M${m.x + .2 * gr},${y}H${m.x + m.b - .2 * gr}` }, g); y += .375 * gr;
-  }
-}
-async function zeitHinunter(g, f, still) {  // ein Zeitstrahl auf einer schmalen Tafel: Er läuft hinunter, der Text steht rechts davon. Auf einer breiten in zwei Spalten
-  const m = masse(f, g, 38), gr = m.gr, oben = await ueberschrift(g, f, m, still), n = f.spalten || 1, je = Math.ceil(f.werte.length / n), hoch = w => (2.05 + 1.22 * w.zeilen.length) * gr, breite = (m.b - (n - 1) * 2 * gr) / n;
-  const spalten = [...Array(n).keys()].map(i => f.werte.slice(i * je, (i + 1) * je)), mehr = klemme(Math.min(...spalten.map(l => (m.y + m.h - oben - l.reduce((a, w) => a + hoch(w), 0)) / Math.max(l.length - 1, 1))), 0, 1.4 * gr);
-  for (const [s, l] of spalten.entries()) {
-    const x = m.x + .36 * gr + s * (breite + 2 * gr), platz = breite - 1.5 * gr; let y = oben;
-    await ziehe(g, `M${x},${y + .7 * gr}V${y + l.reduce((a, w) => a + hoch(w), 0) + mehr * (l.length - 1) - hoch(l.at(-1)) + (s < n - 1 ? hoch(l.at(-1)) - .5 * gr : .7 * gr)}`, still, 260);
-    for (const [i, w] of l.entries()) {
-      const c = el('g', { class: 'f-' + (w.farbe || 'mint') }, g), my = y + .7 * gr, texte = []; aufLinie(c, x, my, .33 * gr); fuehre(x, my, still);
-      const t = schrift(c, (w.symbol ? w.symbol + ' ' : '') + w.name, 'fest'); stelleText(t, x + 1.1 * gr, my, gr * 1.05, 'start', platz); texte.push(t);
-      w.zeilen.forEach((z, k) => { const t = schrift(g, z, 'leiser'); stelleText(t, x + 1.1 * gr, y + (1.35 + (k + .5) * 1.22) * gr, gr * .95, 'start', platz); texte.push(t); });
-      merke(g, `z${s * je + i + 1}`, x - .6 * gr, y - .15 * gr, x + breite - .1 * gr, y + hoch(w) - .55 * gr); for (const t of texte) await schreibe(t, still, eile(t.textContent.length, 9, 60, 170)); y += hoch(w) + mehr;
-    }
-  }
-}
-// Einzelheiten, die nur auf einer grossen Tafel stehen (einteilung._mit_notizen): klein und matt, neben ihrer Stelle oder darunter
-async function notizen(g, f, still) {
-  const n = f.notizen, gr = n.gr, k = n.k, c = el('g', { class: 'notizen' }, g), zh = 1.24 * n.s * gr; if (!ruhig && !still()) c.animate([{ opacity: 0 }, {}], { duration: 420 });
-  const zeile = (text, x, y, klasse, platz) => { const t = schrift(c, text, klasse); stelleText(t, x, y, n.s * gr, 'start', platz); t.style.clipPath = 'none'; };
-  if (n.wo === 'neben') {
-    const x = k.r + 1.9 * gr, orte = n.n.map(q => { const s = [g.stellen && g.stellen[q.an]].flat()[0], h = q.zeilen.length * zh; return { q, h, my: s ? (s.o + s.u) / 2 : null, s }; }).sort((a, b) => (a.my ?? 1e9) - (b.my ?? 1e9)); let frei = n.o;
-    for (const o of orte) { o.y = Math.max(o.my === null ? frei : o.my - o.h / 2, frei); frei = o.y + o.h + .5 * gr; }
-    let zuviel = frei - .5 * gr - n.u; for (const o of [...orte].reverse()) { if (zuviel <= 0) break; o.y -= zuviel; const davor = orte[orte.indexOf(o) - 1]; zuviel = davor ? davor.y + davor.h + .5 * gr - o.y : 0; }
-    for (const o of orte) { if (o.my !== null) el('path', { class: 'haar kraeftig', d: `M${k.r + .5 * gr},${o.my}C${k.r + 1.1 * gr},${o.my} ${k.r + 1 * gr},${o.y + o.h / 2} ${k.r + 1.6 * gr},${o.y + o.h / 2}` }, c); o.q.zeilen.forEach((z, i) => zeile(z, x, o.y + (i + .5) * zh, 'klein')); }
-    return;
-  }
-  const je = (n.r - n.l) / n.spalten, st = f.form === 'graph' && n.n.length <= n.spalten && g.stellen ? n.n.map(q => [g.stellen[q.an]].flat()[0]) : []; let y = k.u + .7 * gr;
-  if (st.length > 0 && st.every(Boolean)) {  // sie hängen unter ihrem Punkt, dort steht auch sein Wert an der Achse
-    const l = n.n.map((q, i) => ({ q, m: (st[i].l + st[i].r) / 2, t: q.zeilen.map((z, j) => schrift(c, z, j < (q.kopf || 0) ? 'fest' : 'klein')) })).sort((a, b) => a.m - b.m); let frei = n.l;
-    for (const o of l) { o.b = Math.max(...o.t.map(breit)) * n.s * gr; o.x = Math.max(o.m - o.b / 2, frei); frei = o.x + o.b + 1.2 * n.s * gr; }
-    let ende = n.r; for (const o of [...l].reverse()) { o.x = Math.max(Math.min(o.x, ende - o.b), n.l); ende = o.x - 1.2 * n.s * gr; }
-    for (const o of l) o.t.forEach((t, j) => { stelleText(t, o.x, y + (j + .5) * zh, n.s * gr, 'start'); t.style.clipPath = 'none'; }); return;
-  }
-  for (let i = 0; i < n.n.length; i += n.spalten) { const r = n.n.slice(i, i + n.spalten); r.forEach((q, j) => q.zeilen.forEach((z, m) => zeile(z, n.l + j * je + .1 * gr, y + (m + .5) * zh, m < (q.kopf || 0) ? 'fest' : 'klein', je - .8 * gr))); y += Math.max(...r.map(q => q.zeilen.length)) * zh + .6 * gr; }
-}
-// Wo auf einem Feld die Form steht und wo ihre Einzelheiten, in Seitenpixeln: [Form ohne Einzelheiten, Einzelheiten]
-function kern(f) {
-  const n = f.notizen; if (!n) return [f, null]; const d = devicePixelRatio, b = feld(f), gr = f.gr ? f.gr / d : Math.min((b.r - b.l) / f.m[0], (b.u - b.o) / f.m[1]);
-  if (f.dehnt && f.gr) {  // sie füllt auch mit ihnen ihr ganzes Feld
-    const p = (n.platz || 0) * gr, r = n.wo === 'neben' ? b.r - p : b.r, u = n.wo === 'neben' ? b.u : b.u - p;
-    return [{ ...f, notizen: null, m: [n.b, n.h], x: Math.min(f.x, f.x2), y: Math.min(f.y, f.y2), x2: r * d + schirm.links, y2: u * d + schirm.oben }, { ...f, notizen: { ...n, gr, k: { ...b, r, u }, ...b } }];
-  }
-  const l = f.links ? b.l : (b.l + b.r) / 2 - f.m[0] * gr / 2, o = f.links ? b.o : (b.o + b.u) / 2 - f.m[1] * gr / 2;
-  const x = n.wo === 'neben' || f.links ? l : l + (f.m[0] - n.b) * gr / 2, y = n.wo === 'neben' && !f.links ? o + (f.m[1] - n.h) * gr / 2 : o, k = { l: x, o: y, r: x + n.b * gr, u: y + n.h * gr }, echt = (v, e) => v * d + e;
-  return [{ ...f, notizen: null, m: [n.b, n.h], x: echt(k.l, schirm.links), y: echt(k.o, schirm.oben), x2: echt(k.r, schirm.links), y2: echt(k.u, schirm.oben) }, { ...f, notizen: { ...n, gr, k, l, o, r: l + f.m[0] * gr, u: o + f.m[1] * gr } }];
-}
-async function maleForm(g, f, still) {  // eine Form in ihr Feld, samt Einzelheiten. g.form: So kann sie auf derselben Tafel anders stehen (Einteilung)
-  g.form = f; const [form, mit] = kern(f); await TAFEL[f.form](g, form, still); if (f.hervor && !(f.form === 'netz' && hauptweg(f).length) && f.hervor.length && !f.zoom) await leuchte(g, f.hervor, still);  // von nahem ist es schon hervorgehoben
-  if (mit) await notizen(g, mit, still);
-}
-
-const TAFEL = {
-  async tafel(g, f, still) {
-    if (!f.text) return;
-    if (f.titel) {  // einteilung.py: in welchen Zeilen, wo und wie gross
-      const r = feld(f), d = devicePixelRatio, gr = f.titel.gr / d; for (const [i, z] of f.titel.z.entries()) { const t = schrift(g, z, 'titel'); stelleText(t, r.l + f.titel.x / d, r.o + f.titel.y / d + (i + .62) * 1.24 * gr, gr, 'start', f.titel.b / d); await schreibe(t, still, eile(z.length, 13, 90, 300)); if (klassisch() && i === f.titel.z.length - 1) { const b = t.getComputedTextLength(), x = r.l + f.titel.x / d, y = r.o + f.titel.y / d + (i + 1.12) * 1.24 * gr; await ziehe(g, `M${x},${y}Q${x + b / 2},${y - 3} ${x + b},${y - 1}`, still, 130, 'strich'); } }
-      return;
-    }
-    const r = feld(f), t = schrift(g, f.text, 'titel'), k = klemme((f.kopf || 72) / devicePixelRatio / 72, .7, 2);
-    if (!klassisch()) { stelleText(t, r.l + 26 * k, r.o + 36 * k, 27 * k, 'start', r.r - r.l - 120 * k); await schreibe(t, still, eile(f.text.length, 13, 140, 380)); return; }
-    stelleText(t, r.l + 24 * k, r.o + 29 * k, 30 * k, 'start', r.r - r.l - 120 * k); await schreibe(t, still, eile(f.text.length, 13, 140, 380));
-    const b = t.getComputedTextLength(); await ziehe(g, `M${r.l + 23 * k},${r.o + 52 * k}Q${r.l + 24 * k + b / 2},${r.o + 48 * k} ${r.l + 30 * k + b},${r.o + 50 * k}`, still, 130, 'strich');
-  },
-  async formel(g, f, still) {
-    const b = feld(f), baum = hebeHoch(f.baum), setze = gr => { const m = messer(g, gr), k = formel(baum, m); m.fertig(); return k; }, passt = k => klemme(Math.min((b.r - b.l) / k.w, (b.u - b.o) / (k.auf + k.ab)), 8, f.gr ? 1.1 * f.gr / devicePixelRatio : f.frei ? 400 : 56 * gross()); g.stellen = {};
-    let k = setze(40), gr = passt(k); if (gr < 34) { k = setze(gr); gr = passt(k); }  // die Schrift hat für kleine Grössen breitere Zeichen
-    const x = f.links ? b.l : (b.l + b.r) / 2 - k.w * gr / 2, y = mitteY(f, b) + (k.auf - k.ab) * gr / 2;
-    const zeit = eile(k.w, 62, 160, 1100) / Math.max(k.w, 1), punkt = ([a, c]) => [x + a * gr, y + c * gr];
-    for (const q of k.zug) {  // in der Reihenfolge, in der man es von Hand schriebe
-      if (q.p) { const p = q.p.map(punkt); await ziehe(g, p.length > 6 ? glatt(p) : 'M' + p.map(v => v.map(n => n.toFixed(1)).join(',')).join('L'), still, 70, 'fein'); continue; }
-      if (!q.t.trim()) continue;
-      const t = schrift(g, '', q.mint ? 't-mint' : 'bunt'); t.textContent = q.t; stelleText(t, x + q.x * gr, y + q.y * gr, q.s * gr, 'start'); await schreibe(t, still, Math.max(q.t.length * .5 * q.s * zeit, 18));
-    }
-  },
-  async kasten(g, f, still) {
-    if (f.schlicht) return merksatz(g, f, still);
-    const m = masse(f, g, 34); await rahmen(g, m.l, m.o, m.r, m.u, m.gr, still, 220); await inhalt(g, f, m.l, m.o, m.r, m.u, m.gr, still);
-  },
-  async matrix(g, f, still) {
-    const box = feld(f), zahlen = f.zeilen, nz = zahlen.length, ns = zahlen[0].length; g.stellen = {};
-    const name = f.text ? schrift(g, f.text, 'bunt') : null, zellen = zahlen.map(z => z.map(w => schrift(g, w)));
-    const spalten = [...Array(ns).keys()].map(j => Math.max(.55, ...zellen.map(z => breit(z[j])))), luft = .95, rand = .62, vorn = name ? breit(name) + .4 : 0;
-    const weite = vorn + 2 * rand + spalten.reduce((a, b) => a + b, 0) + luft * (ns - 1), hoch = nz * 1.5 + .25;
-    const gr = klemme(Math.min((box.r - box.l) / weite, (box.u - box.o) / hoch), 8, f.gr ? 1.1 * f.gr / devicePixelRatio : f.frei ? 400 : 44 * gross()), mx = f.links ? box.l + weite * gr / 2 : (box.l + box.r) / 2, my = mitteY(f, box);
-    const l = mx - weite * gr / 2 + vorn * gr, r = mx + weite * gr / 2, o = my - hoch * gr / 2, u = my + hoch * gr / 2, k = .26 * gr;
-    let x = l + rand * gr; const xs = spalten.map(b => { const m = x + b * gr / 2; x += (b + luft) * gr; return m; }), y = i => my + (i - (nz - 1) / 2) * 1.5 * gr;
-    const ort = (i1, i2, j1, j2) => [xs[j1] - spalten[j1] * gr / 2 - .28 * gr, y(i1) - .66 * gr, xs[j2] + spalten[j2] * gr / 2 + .28 * gr, y(i2) + .66 * gr];
-    for (let i = 0; i < nz; i++) { merke(g, `z${i + 1}`, ...ort(i, i, 0, ns - 1)); for (let j = 0; j < ns; j++) { merke(g, `s${j + 1}`, ...ort(0, nz - 1, j, j)); merke(g, `${i + 1},${j + 1}`, ...ort(i, i, j, j)); } }
-    g.stellen.diag = [...Array(Math.min(nz, ns)).keys()].map(i => g.stellen[`${i + 1},${i + 1}`]);
-    if (name) { stelleText(name, l - .4 * gr, my, gr, 'end'); await schreibe(name, still, 110); }
-    await ziehe(g, `M${l + k},${o}L${l + 1},${o + 1}L${l},${u - 1}L${l + k + 1},${u}`, still, 110, 'fein');
-    for (const [i, z] of zellen.entries()) { z.forEach((t, j) => stelleText(t, xs[j], y(i), gr)); await schreibeAlle(z, still, eile(ns, 48, 80, 190)); }
-    await ziehe(g, `M${r - k},${o}L${r - 1},${o + 1}L${r},${u - 1}L${r - k - 1},${u}`, still, 110, 'fein');
-    const n = f.trennung; if (n > 0 && n < ns) { const s = (xs[n - 1] + spalten[n - 1] * gr / 2 + xs[n] - spalten[n] * gr / 2) / 2; await ziehe(g, `M${s},${o + 3}L${s + 1},${u - 3}`, still, 120, 'duenn'); }
-  },
-  async tabelle(g, f, still) {
-    if (f.block) return tabelleAlsBlock(g, f, still);
-    const m = masse(f, g), gr = m.gr, mal = Math.max(m.b / (f.spalten.reduce((a, b) => a + b, 0) * gr), .1), xs = [m.x]; for (const b of f.spalten) xs.push(xs.at(-1) + b * gr * mal);
-    let y = await ueberschrift(g, f, m, still); const oben = y, sy = Math.max((m.y + m.h - y) / (f.hoehen.reduce((a, b) => a + b, 0) * gr), .1), eigen = !f.zeilen[0][0].join('').trim();  // eigen: Die Spalten sind die Dinge, die Zeilen ihre Eigenschaften
-    for (const [i, zeile] of f.zeilen.entries()) {
-      const h = f.hoehen[i] * gr * sy, texte = [];
-      zeile.forEach((z, j) => { const kopf = i === 0, ding = kopf ? eigen : !eigen && j === 0, leise = kopf ? !eigen : eigen && j === 0; z.forEach((w, n) => { const t = schrift(g, w, ding ? 'fest' : leise ? 'klein' : ''); stelleText(t, xs[j], y + h / 2 + (n - (z.length - 1) / 2) * 1.22 * gr, leise ? gr * .92 : gr, 'start', xs[j + 1] - xs[j] - .35 * gr); texte.push(t); }); merke(g, `${i + 1},${j + 1}`, xs[j] - .35 * gr, y + 2, xs[j + 1] - .5 * gr, y + h - 2); });
-      merke(g, `z${i + 1}`, m.x - .35 * gr, y + 2, m.x + m.b + .1 * gr, y + h - 2);
-      if (texte.length) await schreibeAlle(texte, still, eile(texte.reduce((a, t) => a + t.textContent.length, 0), 6, 130, 380));
-      y += h;
-      if (i === 0) await ziehe(g, `M${m.x},${y}H${m.x + m.b}`, still, 170, 'achse');
-      else if (i < f.zeilen.length - 1) el('path', { class: 'haar', d: `M${m.x},${y}H${m.x + m.b}` }, g);
-    }
-    for (let j = 0; j < f.spalten.length; j++) merke(g, `s${j + 1}`, xs[j] - .35 * gr, oben + 2, xs[j + 1] - .5 * gr, y - 2);
-  },
-  async liste(g, f, still) {
-    const m = masse(f, g, 38), gr = m.gr; let y = await ueberschrift(g, f, m, still);
-    for (const [i, e] of f.eintraege.entries()) {
-      const h = (e.length * 1.3 + .55) * gr, my = y + (.275 + .65) * gr, rein = f.art === 'punkte' ? 1.05 : f.eintraege.length > 9 ? 1.9 : 1.5, x = m.x + (f.art === 'haken' ? .5 : .17) * gr, z = el('g', { class: 'zeichen' }, g);
-      merke(g, `z${i + 1}`, m.x - 2, y + 1, m.x + m.b + 2, y + h - 1);
-      if (f.art === 'haken') await ziehe(z, `M${x - .38 * gr},${my + .02 * gr}L${x - .1 * gr},${my + .32 * gr}L${x + .42 * gr},${my - .4 * gr}`, still, 110);
-      else if (f.art === 'zahlen') { const t = schrift(z, String(i + 1), 'fest t-mint'); stelleText(t, m.x, my, gr, 'start'); t.style.clipPath = 'none'; }
-      else el('circle', { class: 'scheibe', cx: x, cy: my, r: .16 * gr }, z);
-      const texte = e.map((w, n) => { const t = schrift(g, w); stelleText(t, m.x + rein * gr, y + (.275 + .65 + n * 1.3) * gr, gr, 'start', m.b - rein * gr); return t; });
-      for (const t of texte) await schreibe(t, still, eile(t.textContent.length, 8, 110, 330));
-      y += h;
-    }
-  },
-  async balken(g, f, still) {
-    const m = masse(f, g, 40), gr = m.gr, werte = f.werte, oben = await ueberschrift(g, f, m, still), namen = werte.map(w => schrift(g, (w.symbol ? w.symbol + ' ' : '') + w.name)), nb = Math.max(f.namen, ...namen.map(breit)), l = m.x + ((f.oben ? 0 : nb + 1.1) + (f.werte.some(w => w.wert < 0) ? f.zahl : 0)) * gr, je = Math.min((m.y + m.h - oben) / werte.length / gr, f.oben ? 3.9 : 3.2), r = m.x + m.b - f.zahl * gr;
-    const hoch = Math.max(...werte.map(w => w.wert), 0), tief = Math.min(...werte.map(w => w.wert), 0), X = v => l + (v - tief) / (hoch - tief || 1) * (r - l), null0 = X(0), bunt = klassisch() || f.farbe || werte.some(w => w.farbe), vorn = (f.hervor || []).length ? f.hervor : [`z${werte.findIndex(w => w.wert === hoch) + 1}`];  // ohne Farben von Claude ist einer mint: der, um den es geht, sonst der grösste
-    const zahl = (v, n) => { const [g1, k] = v.toFixed(n).split('.'); return g1.replace(/\B(?=(\d{3})+(?!\d))/g, '’') + (k ? '.' + k : '') + (f.einheit ? (f.einheit === '%' ? '%' : ' ' + f.einheit) : ''); };
-    if (tief < 0) await ziehe(g, `M${null0},${oben + .1 * gr}V${m.y + m.h - .1 * gr}`, still, 120, 'achse');
-    for (const [i, w] of werte.entries()) {
-      const da = bunt || vorn.includes(`z${i + 1}`), c = el('g', { class: 'f-' + (bunt ? w.farbe || f.farbe || 'mint' : da ? 'mint' : 'still') }, g), y = oben + (i * je + (f.oben ? je / 2 + .55 : je / 2)) * gr, b = X(w.wert), rechts = w.wert >= 0;
-      merke(g, `z${i + 1}`, m.x - .3 * gr, y - (f.oben ? 1.75 : .85) * gr, m.x + m.b + 2, y + (f.oben ? .75 : .85) * gr);
-      const n = namen[i]; if (da && !bunt) n.setAttribute('class', 'fest'); if (f.oben) stelleText(n, m.x, y - 1.15 * gr, gr, 'start', m.b); else stelleText(n, m.x, y, gr, 'start', (nb + .6) * gr);
-      const s = el('rect', { class: 'balken', y: y - .3 * gr, height: .6 * gr, rx: .3 * gr, x: Math.min(null0, b), width: 0 }, c), t = el('text', { class: 'fest', 'font-size': gr, y: y + .34 * gr, 'text-anchor': rechts ? 'start' : 'end' }, c);
-      n.style.clipPath = 'none';
-      await ablauf(260, still, p => {
-        const e = 1 - (1 - p) ** 3, x = null0 + (b - null0) * e; const br = Math.max(Math.abs(x - null0), .16 * gr), rund2 = Math.min(.3 * gr, br / 2); s.setAttribute('x', rechts ? null0 : null0 - br); s.setAttribute('width', br); s.setAttribute('rx', rund2); s.setAttribute('ry', rund2);
-        t.setAttribute('x', null0 + (rechts ? 1 : -1) * (br + .5 * gr)); t.textContent = (p < 1 ? zahl(w.wert * e, w.stellen) : w.zeige).replace(/^-/, '−'); fuehre(x, y, still);
+// A table on a narrow board: every row becomes a block, the headers on the left, the values on the
+// right.
+async function drawTableAsBlocks(group, form, isInstant) {
+  const area = fitForm(form, group),
+    em = area.em,
+    block = form.block,
+    valueX = area.x + (0.25 + block.links) * em;
+  let y = await drawHeading(group, form, area, isInstant);
+  group.spots.z1 = [];
+  for (let column = 1; column < block.kopf.length; column++) group.spots[`s${column + 1}`] = [];
+  for (const [i, row] of block.werte.entries()) {
+    const heights = block.hoehen[i],
+      blockTop = y,
+      names = row[0].map((line, index) => {
+        const label = addText(group, line, 'fest');
+        positionText(
+          label,
+          area.x,
+          y + (0.65 + 1.25 * index) * em,
+          em * 1.02,
+          'start',
+          area.width - 0.4 * em,
+        );
+        return label;
       });
+    rememberSpot(group, `${i + 2},1`, area.x, y, area.x + area.width, y + heights[0] * em);
+    if (names.length)
+      await writeTexts(names, isInstant, writingTime(row[0].join('').length, 8, 80, 200));
+    y += heights[0] * em;
+    for (let column = 1; column < block.kopf.length; column++) {
+      const labels = [
+        ...block.kopf[column].map((line, index) => {
+          const label = addText(group, line, 'klein');
+          positionText(
+            label,
+            area.x,
+            y + (0.61 + 1.1 * index) * em,
+            em * 0.88,
+            'start',
+            (block.links - 0.2) * em,
+          );
+          return label;
+        }),
+        ...row[column].map((line, index) => {
+          const label = addText(group, line);
+          positionText(
+            label,
+            valueX,
+            y + (0.61 + 1.22 * index) * em,
+            em,
+            'start',
+            area.x + area.width - valueX,
+          );
+          return label;
+        }),
+      ];
+      const spot = {
+        left: valueX - 0.3 * em,
+        top: y,
+        right: area.x + area.width,
+        bottom: y + heights[column] * em,
+      };
+      group.spots[`${i + 2},${column + 1}`] = spot;
+      group.spots[`s${column + 1}`].push(spot);
+      if (labels.length)
+        await writeTexts(labels, isInstant, writingTime(labels.length, 60, 80, 220));
+      y += heights[column] * em;
     }
-  },
-  async anteile(g, f, still) {
-    const m = masse(f, g, 40), gr = m.gr, oben = await ueberschrift(g, f, m, still), h = m.y + m.h - oben, n = f.werte.length, summe = f.werte.reduce((a, w) => a + w.wert, 0), platz = (f.namen + 5) * gr;  // platz: Punkt, Name und Zahl
-    const je = Math.min(1.9 * gr, f.unten ? 1.75 * gr : h / n), R = Math.min(8 * gr, f.unten ? Math.min((h - n * je - 1.1 * gr) / 2, m.b / 2) : Math.min(h / 2, (m.b - platz - 2 * gr) / 2)) - .1 * gr, cx = m.x + R + .1 * gr, cy = f.unten ? oben + R + .1 * gr : oben + Math.min(h / 2, Math.max(R + .1 * gr, n * je / 2)), dick = .3, ri = R * (1 - dick / 2);
-    g.mehr = R * dick / 2;  // so weit ragt der Ring über seine Linie hinaus
-    const bunt = klassisch() || f.werte.some(w => w.farbe), ton = i => bunt ? 1 : [1, .62, .4, .26, .18, .13, .1, .08][i] ?? .08, folge = f.werte.map((w, i) => [w.wert, i]).sort((a, b) => b[0] - a[0]).map(q => q[1]), farben = f.werte.map(w => w.farbe);  // ohne Farben von Claude: ein Mint in Stufen, der grösste Teil am kräftigsten
-    const vergeben = new Map(), frei = TINTEN.filter(t => !farben.includes(t)); let ohne = 0; const kleid = farben.map(q => { const t = q || (frei.length ? frei : TINTEN)[ohne++ % (frei.length || 5)], n = vergeben.get(t) || 0; vergeben.set(t, n + 1); return [t, [1, .55, .32][n] ?? .2]; });  // was Claude nicht färbt, bekommt eine Farbe, die noch keiner hat; erst wenn alle vergeben sind, kommen sie blasser nochmals
-    let w0 = -Math.PI / 2; const lx = f.unten ? m.x + .3 * gr : cx + R + 2.1 * gr, rechts = Math.min(lx - .3 * gr + platz + 1.5 * gr, m.x + m.b), prozent = w => { const p = w.wert / summe * 100; return (p < 1 ? '<1' : Math.round(p)) + '%'; };
-    for (const [i, w] of f.werte.entries()) {
-      const farbe = bunt ? kleid[i][0] : 'mint', c = el('g', { class: 'f-' + farbe }, g), w1 = w0 + w.wert / summe * Math.PI * 2, luecke = n > 1 ? Math.min(1.6 / ri, .03) : 0, P = (q, r) => `${(cx + Math.cos(q) * r).toFixed(2)},${(cy + Math.sin(q) * r).toFixed(2)}`, hell = bunt ? kleid[i][1] : ton(folge.indexOf(i));
-      const a = w0 + luecke, z = Math.max(w1 - luecke, a + .01), bogen = z - a > Math.PI ? 1 : 0, d = n === 1 ? `M${P(-Math.PI / 2, ri)}A${ri},${ri} 0 1 1 ${P(Math.PI / 2, ri)}A${ri},${ri} 0 1 1 ${P(-Math.PI / 2, ri)}` : `M${P(a, ri)}A${ri},${ri} 0 ${bogen} 1 ${P(z, ri)}`;
-      const s = el('path', { class: 'ring', d, 'stroke-width': R * dick, opacity: hell }, c), lang = s.getTotalLength(), y = f.unten ? cy + R + 1.1 * gr + (i + .5) * je : cy + (i - (n - 1) / 2) * je;
-      s.style.strokeDasharray = lang; s.style.strokeDashoffset = lang;
-      merke(g, `z${i + 1}`, lx - .6 * gr, y - .85 * gr, rechts + .3 * gr, y + .85 * gr);
-      await ablauf(klemme(w.wert / summe * 900, 90, 420), still, p => { s.style.strokeDashoffset = lang * (1 - p); const q = s.getPointAtLength(lang * p); fuehre(q.x, q.y, still); });
-      el('circle', { class: 'scheibe', cx: lx, cy: y, r: .3 * gr, opacity: hell }, c);
-      const t = schrift(g, `${w.symbol ? w.symbol + ' ' : ''}${w.name}`), v = schrift(c, prozent(w), 'fest'), bv = 2.6 * gr; stelleText(t, lx + .9 * gr, y, gr, 'start', rechts - lx - 1 * gr - bv); stelleText(v, rechts, y, gr, 'end'); await schreibeAlle([t, v], still, 130);
-      w0 = w1;
+    rememberSpot(group, `z${i + 2}`, area.x, blockTop, area.x + area.width, y);
+    y += 0.375 * em;
+    if (i < block.werte.length - 1)
+      addSvg(
+        'path',
+        { class: 'haar', d: `M${area.x + 0.2 * em},${y}H${area.x + area.width - 0.2 * em}` },
+        group,
+      );
+    y += 0.375 * em;
+  }
+}
+async function drawTimelineDown(group, form, isInstant) {
+  // A timeline on a narrow board: it runs downwards, the text stands to the right of it. On a wide
+  // one in two columns.
+  const area = fitForm(form, group, 38),
+    em = area.em,
+    bodyTop = await drawHeading(group, form, area, isInstant),
+    columnCount = form.spalten || 1,
+    perColumn = Math.ceil(form.werte.length / columnCount),
+    heightOf = entry => (2.05 + 1.22 * entry.zeilen.length) * em,
+    columnWidth = (area.width - (columnCount - 1) * 2 * em) / columnCount;
+  const columns = [...Array(columnCount).keys()].map(i =>
+      form.werte.slice(i * perColumn, (i + 1) * perColumn),
+    ),
+    extraGap = clamp(
+      Math.min(
+        ...columns.map(
+          entries =>
+            (area.y +
+              area.height -
+              bodyTop -
+              entries.reduce((sum, entry) => sum + heightOf(entry), 0)) /
+            Math.max(entries.length - 1, 1),
+        ),
+      ),
+      0,
+      1.4 * em,
+    );
+  for (const [column, entries] of columns.entries()) {
+    const x = area.x + 0.36 * em + column * (columnWidth + 2 * em),
+      maxWidth = columnWidth - 1.5 * em;
+    let y = bodyTop;
+    await drawStroke(
+      group,
+      `M${x},${y + 0.7 * em}V${y + entries.reduce((sum, entry) => sum + heightOf(entry), 0) + extraGap * (entries.length - 1) - heightOf(entries.at(-1)) + (column < columnCount - 1 ? heightOf(entries.at(-1)) - 0.5 * em : 0.7 * em)}`,
+      isInstant,
+      260,
+    );
+    for (const [i, entry] of entries.entries()) {
+      const entryGroup = addSvg('g', { class: 'f-' + (entry.farbe || 'mint') }, group),
+        middleY = y + 0.7 * em,
+        labels = [];
+      dotOnLine(entryGroup, x, middleY, 0.33 * em);
+      leadPen(x, middleY, isInstant);
+      const label = addText(
+        entryGroup,
+        (entry.symbol ? entry.symbol + ' ' : '') + entry.name,
+        'fest',
+      );
+      positionText(label, x + 1.1 * em, middleY, em * 1.05, 'start', maxWidth);
+      labels.push(label);
+      entry.zeilen.forEach((line, index) => {
+        const label = addText(group, line, 'leiser');
+        positionText(
+          label,
+          x + 1.1 * em,
+          y + (1.35 + (index + 0.5) * 1.22) * em,
+          em * 0.95,
+          'start',
+          maxWidth,
+        );
+        labels.push(label);
+      });
+      rememberSpot(
+        group,
+        `z${column * perColumn + i + 1}`,
+        x - 0.6 * em,
+        y - 0.15 * em,
+        x + columnWidth - 0.1 * em,
+        y + heightOf(entry) - 0.55 * em,
+      );
+      for (const label of labels)
+        await writeText(label, isInstant, writingTime(label.textContent.length, 9, 60, 170));
+      y += heightOf(entry) + extraGap;
     }
-    if (R > 3.1 * gr && n > 1) {  // in der Mitte steht der grösste Teil: Das ist es, was man behalten soll
-      const w = f.werte[folge[0]], t = schrift(g, prozent(w), 'zahl'), gz = Math.min(.5 * R, 1.25 * R / breit(t)), k = R > 4.6 * gr ? schrift(g, w.name, 'klein') : null, kg = Math.min(.92 * gr, k ? .98 * R / breit(k) : gr), mit = k && kg > .76 * gr; if (k && !mit) k.remove();
-      stelleText(t, cx, cy - (mit ? .42 * gr : 0), gz); await schreibe(t, still, 140); if (mit) { stelleText(k, cx, cy + .42 * gz + .3 * gr, kg); await schreibe(k, still, 90); }
+  }
+}
+// Details that are only on a large board (einteilung._mit_notizen): small and pale, next to their
+// place or below it.
+async function drawNotes(group, form, isInstant) {
+  const notes = form.notizen,
+    em = notes.em,
+    core = notes.core,
+    noteGroup = addSvg('g', { class: 'notizen' }, group),
+    lineHeight = 1.24 * notes.s * em;
+  if (!reducedMotion && !isInstant()) noteGroup.animate([{ opacity: 0 }, {}], { duration: 420 });
+  const writeLine = (text, x, y, className, maxWidth) => {
+    const label = addText(noteGroup, text, className);
+    positionText(label, x, y, notes.s * em, 'start', maxWidth);
+    label.style.clipPath = 'none';
+  };
+  if (notes.wo === 'neben') {
+    const x = core.right + 1.9 * em,
+      spots = notes.n
+        .map(note => {
+          const spot = [group.spots && group.spots[note.an]].flat()[0],
+            height = note.zeilen.length * lineHeight;
+          return { note, height, middleY: spot ? (spot.top + spot.bottom) / 2 : null, spot };
+        })
+        .sort((a, b) => (a.middleY ?? 1e9) - (b.middleY ?? 1e9));
+    let nextFree = notes.top;
+    for (const entry of spots) {
+      entry.y = Math.max(
+        entry.middleY === null ? nextFree : entry.middleY - entry.height / 2,
+        nextFree,
+      );
+      nextFree = entry.y + entry.height + 0.5 * em;
     }
-  },
-  async zeitstrahl(g, f, still) {
-    if (f.hoch) return zeitHinunter(g, f, still);
-    const m = masse(f, g, 38), gr = m.gr, oben = await ueberschrift(g, f, m, still), n = f.werte.length, h = m.y + m.h - oben, F = f.feld * gr, y = f.wechsel ? oben + h / 2 : oben + .6 * gr;
-    const vorne = !f.wechsel, xs = f.werte.map((_, i) => vorne ? m.x + .33 * gr + i * (n > 1 ? (m.b - F + .4 * gr) / (n - 1) : 0) : m.x + F / 2 + i * (n > 1 ? (m.b - F) / (n - 1) : 0));  // steht alles darunter, beginnt es bündig unter seinem Punkt
-    await ziehe(g, `M${vorne ? xs[0] : m.x},${y}H${m.x + m.b}`, still, 320);
-    for (const [i, w] of f.werte.entries()) {
-      const hinauf = f.wechsel && i % 2 === 1, c = el('g', { class: 'f-' + (w.farbe || 'mint') }, g), x = xs[i], vz = hinauf ? -1 : 1;
-      const zeilen = [...(w.symbol ? ['*'] : []), 0, ...w.zeilen.map((_, k) => k + 1)], folge = hinauf ? [...zeilen].reverse() : zeilen, hoehe = k => k === '*' ? 1.7 : 1.25;
-      aufLinie(c, x, y, .33 * gr); fuehre(x, y, still);
-      let ab = .95; const texte = [];
-      for (const k of folge) {
-        const my = y + vz * (ab + hoehe(k) / 2) * gr; ab += hoehe(k);
-        if (k === '*') { bild(g, w.symbol, vorne ? x + .4 * gr : x, my, gr * 1.4, still); continue; }
-        const t = schrift(k ? g : c, k ? w.zeilen[k - 1] : w.name, k ? 'leiser' : 'fest'); stelleText(t, vorne ? x - .33 * gr : x, my, k ? gr * .95 : gr * 1.05, vorne ? 'start' : 'middle', F - .5 * gr); texte.push(t);
-      }
-      merke(g, `z${i + 1}`, vorne ? x - .6 * gr : x - F / 2 + 2, hinauf ? y - (ab + .1) * gr : y - .7 * gr, vorne ? x + F - .9 * gr : x + F / 2 - 2, hinauf ? y + .7 * gr : y + (ab + .1) * gr);
-      for (const t of hinauf ? texte.reverse() : texte) await schreibe(t, still, eile(t.textContent.length, 9, 70, 170));
+    let overflow = nextFree - 0.5 * em - notes.bottom;
+    for (const entry of [...spots].reverse()) {
+      if (overflow <= 0) break;
+      entry.y -= overflow;
+      const previous = spots[spots.indexOf(entry) - 1];
+      overflow = previous ? previous.y + previous.height + 0.5 * em - entry.y : 0;
     }
-  },
-  async netz(g, f, still) {
-    const m = masse(f, g, 34), gr = m.gr, oben = await ueberschrift(g, f, m, still), da = new Set(), offen = new Set(f.wege), linien = el('g', {}, g), W = f.wege.length ? Math.max(m.b / gr, f.b) : f.b, H = f.wege.length ? Math.max((m.y + m.h - oben) / gr, f.h) : f.h;
-    // Hat es mehr Platz, rücken die Knoten auseinander, bis sie an den Rand stossen; ihre Schrift bleibt. Ein Weg geht mit, seine Biegung auch, und endet wieder am Kasten
-    const weit = (ganz, neu, nimm) => Math.max(1, Math.min(2.6, ...f.kaesten.map(k => { const [a, b] = nimm(k), v = Math.abs(a + b / 2 - ganz / 2); return v > .05 ? (neu / 2 - b / 2) / v : 99; }))), sx = weit(f.b, W, k => [k.l, k.b]), bank = f.faeden ? Math.max(...f.kaesten.map(k => k.o + k.h)) : 0, sy = f.faeden ? klemme((H - bank) / (f.h - bank), 1, 1.9) : weit(f.h, H, k => [k.o, k.h]);
-    const X = v => m.x + (W / 2 + (v - f.b / 2) * sx) * gr, Y = v => oben + (f.faeden ? Math.min(v, bank) + Math.max(v - bank, 0) * sy : H / 2 + (v - f.h / 2) * sy) * gr, P = ([x, y]) => [X(x), Y(y)];
-    const punkte = !klassisch() && !f.faeden && f.wege.length > 1 && f.kaesten.every(k => !k.symbol && k.zeilen.length === 1 && k.zeilen[0].length <= 2);  // S, A, B: Punkte auf einer Linie, der Name daneben
-    const orte = f.kaesten.map(k => ({ x: X(k.l + k.b / 2), y: Y(k.o + k.h / 2), b: punkte ? .34 * gr : k.b * gr / 2, h: punkte ? .34 * gr : k.h * gr / 2 }));
-    const rand = (o, [x, y], luft = punkte ? 0 : .3) => { const dx = x - o.x, dy = y - o.y, t = punkte ? .55 * gr / Math.max(Math.hypot(dx, dy), 1) : Math.min(dx ? (o.b + luft * gr) / Math.abs(dx) : 9e9, dy ? (o.h + luft * gr) / Math.abs(dy) : 9e9); return dx || dy ? [o.x + dx * t, o.y + dy * t] : [x, y]; }, bei = (a, c, b, t) => [0, 1].map(i => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * c[i] + t * t * b[i]);
-    // Welche Wege mint sind: die, auf die es ankommt (hervor nennt ihre Knoten der Reihe nach), sonst alle, ausser es hängt alles mit allem zusammen
-    const pfad = hauptweg(f), haupt = w => pfad.some((id, i) => i && ((id === f.kaesten[w.nach].id && pfad[i - 1] === f.kaesten[w.von].id) || (id === f.kaesten[w.von].id && pfad[i - 1] === f.kaesten[w.nach].id))), leise = w => pfad.length ? !haupt(w) : !klassisch() && f.wege.length > f.kaesten.length + 2;
-    const belegt = orte.map(q => [q.x - q.b - 4, q.y - q.h - 2, q.x + q.b + 4, q.y + q.h + 2]), mitte = [m.x + W * gr / 2, oben + H * gr / 2], wegPunkte = new Map(f.faeden ? [] : f.wege.map(w => { const c1 = P(w.c), a = rand(orte[w.von], c1), b = rand(orte[w.nach], c1); return [w, Array.from({ length: 101 }, (_, i) => bei(a, c1, b, i / 100))]; })); let belegtHier = null;
-    const namensort = i => { const o = orte[i], fort = f.wege.filter(w => w.von === i || w.nach === i).map(w => { const [x, y] = P(w.c); return Math.atan2(y - o.y, x - o.x); }); let best = 0, viel = -1; for (const w of [-Math.PI / 2, Math.PI / 2, Math.PI, 0, -Math.PI * .75, -Math.PI / 4, Math.PI * .75, Math.PI / 4]) { const frei = Math.min(9, ...fort.map(a => Math.abs(Math.atan2(Math.sin(a - w), Math.cos(a - w))))); if (frei > viel + .12) { viel = frei; best = w; } } return [o.x + Math.cos(best) * .95 * gr, o.y + Math.sin(best) * 1.05 * gr]; };
-    for (const [i, k] of f.kaesten.entries()) {
-      const wichtig = pfad.includes(k.id), c = el('g', { class: 'f-' + (k.farbe || f.farbe || (pfad.length && !wichtig && punkte ? 'neben' : 'mint')) }, g), q = orte[i], l = q.x - q.b, o = q.y - q.h, r = q.x + q.b, u = q.y + q.h; g.stellen[k.id] = { l, o, r, u, rand: true };
-      if (f.faeden) { const [x, a, b] = f.faeden[i]; const p = el('path', { class: 'faden', d: `M${X(x)},${Y(a) + 2}V${Y(b)}` }, linien); if (!ruhig && !still()) p.animate([{ opacity: 0 }, {}], { duration: 400 }); }
-      if (punkte) { aufLinie(c, q.x, q.y, (wichtig || !pfad.length ? .34 : .26) * gr); fuehre(q.x, q.y, still); const t = schrift(g, k.zeilen[0], 'hof fest'), [x, y] = namensort(i); stelleText(t, x, y, gr); belegt.push([x - .5 * gr, y - .6 * gr, x + .5 * gr, y + .6 * gr]); await schreibe(t, still, 80); }
-      else { await knotenflaeche(c, l, o, r, u, gr, still, !!k.farbe || wichtig); await inhalt(c, k, l, o, r, u, gr, still); } da.add(i);
-      for (const w of offen) if (da.has(w.von) && da.has(w.nach)) {
-        offen.delete(w); const c1 = P(w.c), a = f.faeden ? P(w.a) : rand(orte[w.von], c1), b = f.faeden ? P(w.b) : rand(orte[w.nach], c1), wi = Math.atan2(b[1] - c1[1], b[0] - c1[0]), linie = 'weg-linie' + (leise(w) ? ' leise' : '');
-        await ziehe(linien, `M${a}Q${c1} ${b}`, still, 120, linie); await ziehe(linien, spitzeVon(...b, wi, .5 * gr), still, 40, linie);
-        if (w.text) {  // so weit neben dem Weg wie dort, wo tafel.netz Platz fand
-          const t = schrift(g, w.text, 'klein hof'), wg = gr * .85, tb = Math.min(breit(t) * wg * 1.1, w.tb * gr * 1.06), th = .95 * wg; let best = null, wenig = 9e9;
-          for (const p of [.5, .42, .58, .34, .66]) for (const s of [1, -1]) for (const wie of [0, 1]) {  // neben dem Weg: seitlich, wo er steil ist, darüber oder darunter, wo er flach ist
-            const [px, py] = bei(a, c1, b, p), n = [b[1] - a[1], a[0] - b[0]], nl = Math.hypot(...n) || 1, nx = n[0] / nl, ny = n[1] / nl, abstand = tb / 2 * Math.abs(nx) + th / 2 * Math.abs(ny) + .45 * wg, d = Math.abs(wie ? ny : nx); if (d < .3) continue;
-            const x = px + (wie ? 0 : s * Math.sign(nx) * abstand / d), y = py + (wie ? s * Math.sign(ny) * abstand / d : 0), r = [x - tb / 2, y - th / 2, x + tb / 2, y + th / 2], ueber = q => Math.max(0, Math.min(r[2], q[2]) - Math.max(r[0], q[0])) * Math.max(0, Math.min(r[3], q[3]) - Math.max(r[1], q[1])) / (gr * gr);
-            const raus = Math.max(m.x - r[0], r[2] - m.x - W * gr, oben - r[1], r[3] - oben - H * gr, 0) / gr, fremd = [...wegPunkte].reduce((s, [v, l]) => v === w ? s : s + l.filter(([a, c]) => a > r[0] - .5 * gr && a < r[2] + .5 * gr && c > r[1] - .3 * gr && c < r[3] + .3 * gr).length, 0), preis = 8 * belegt.reduce((q, k) => q + ueber(k), 0) + .5 * fremd + 12 * raus + abstand / d / gr * .3 + Math.abs(p - .5) - .012 * Math.hypot(x - mitte[0], y - mitte[1]) / gr + (f.faeden && s * Math.sign(ny) > 0 && wie ? 5 : 0);
-            if (preis < wenig) { wenig = preis; best = [x, y]; belegtHier = r; }
-          }
-          belegt.push(belegtHier); stelleText(t, best[0], best[1], wg, 'middle', w.tb * gr * 1.06); await schreibe(t, still, eile(w.text.length, 8, 60, 140));
+    for (const entry of spots) {
+      if (entry.middleY !== null)
+        addSvg(
+          'path',
+          {
+            class: 'haar kraeftig',
+            d: `M${core.right + 0.5 * em},${entry.middleY}C${core.right + 1.1 * em},${entry.middleY} ${core.right + 1 * em},${entry.y + entry.height / 2} ${core.right + 1.6 * em},${entry.y + entry.height / 2}`,
+          },
+          noteGroup,
+        );
+      entry.note.zeilen.forEach((line, i) =>
+        writeLine(line, x, entry.y + (i + 0.5) * lineHeight, 'klein'),
+      );
+    }
+    return;
+  }
+  const columnWidth = (notes.right - notes.left) / notes.spalten,
+    anchors =
+      form.form === 'graph' && notes.n.length <= notes.spalten && group.spots
+        ? notes.n.map(note => [group.spots[note.an]].flat()[0])
+        : [];
+  let y = core.bottom + 0.7 * em;
+  if (anchors.length > 0 && anchors.every(Boolean)) {
+    // they hang below their point, where its value is on the axis as well
+    const entries = notes.n
+      .map((note, i) => ({
+        note,
+        middle: (anchors[i].left + anchors[i].right) / 2,
+        labels: note.zeilen.map((line, lineIndex) =>
+          addText(noteGroup, line, lineIndex < (note.kopf || 0) ? 'fest' : 'klein'),
+        ),
+      }))
+      .sort((a, b) => a.middle - b.middle);
+    let nextFree = notes.left;
+    for (const entry of entries) {
+      entry.width = Math.max(...entry.labels.map(textWidth)) * notes.s * em;
+      entry.x = Math.max(entry.middle - entry.width / 2, nextFree);
+      nextFree = entry.x + entry.width + 1.2 * notes.s * em;
+    }
+    let rightLimit = notes.right;
+    for (const entry of [...entries].reverse()) {
+      entry.x = Math.max(Math.min(entry.x, rightLimit - entry.width), notes.left);
+      rightLimit = entry.x - 1.2 * notes.s * em;
+    }
+    for (const entry of entries)
+      entry.labels.forEach((label, lineIndex) => {
+        positionText(label, entry.x, y + (lineIndex + 0.5) * lineHeight, notes.s * em, 'start');
+        label.style.clipPath = 'none';
+      });
+    return;
+  }
+  for (let i = 0; i < notes.n.length; i += notes.spalten) {
+    const row = notes.n.slice(i, i + notes.spalten);
+    row.forEach((note, column) =>
+      note.zeilen.forEach((line, lineIndex) =>
+        writeLine(
+          line,
+          notes.left + column * columnWidth + 0.1 * em,
+          y + (lineIndex + 0.5) * lineHeight,
+          lineIndex < (note.kopf || 0) ? 'fest' : 'klein',
+          columnWidth - 0.8 * em,
+        ),
+      ),
+    );
+    y += Math.max(...row.map(note => note.zeilen.length)) * lineHeight + 0.6 * em;
+  }
+}
+// Where the form stands in a box and where its details, in page pixels: [form without details,
+// details].
+function splitNotes(form) {
+  const notes = form.notizen;
+  if (!notes) return [form, null];
+  const ratio = devicePixelRatio,
+    box = formBox(form),
+    em = form.gr
+      ? form.gr / ratio
+      : Math.min((box.right - box.left) / form.m[0], (box.bottom - box.top) / form.m[1]);
+  if (form.dehnt && form.gr) {
+    // with the details, too, it fills its whole box
+    const noteSpace = (notes.platz || 0) * em,
+      right = notes.wo === 'neben' ? box.right - noteSpace : box.right,
+      bottom = notes.wo === 'neben' ? box.bottom : box.bottom - noteSpace;
+    return [
+      {
+        ...form,
+        notizen: null,
+        m: [notes.b, notes.h],
+        x: Math.min(form.x, form.x2),
+        y: Math.min(form.y, form.y2),
+        x2: right * ratio + currentScreen.links,
+        y2: bottom * ratio + currentScreen.oben,
+      },
+      { ...form, notizen: { ...notes, em, core: { ...box, right, bottom }, ...box } },
+    ];
+  }
+  const left = form.links ? box.left : (box.left + box.right) / 2 - (form.m[0] * em) / 2,
+    top = form.links ? box.top : (box.top + box.bottom) / 2 - (form.m[1] * em) / 2;
+  const x = notes.wo === 'neben' || form.links ? left : left + ((form.m[0] - notes.b) * em) / 2,
+    y = notes.wo === 'neben' && !form.links ? top + ((form.m[1] - notes.h) * em) / 2 : top,
+    core = { left: x, top: y, right: x + notes.b * em, bottom: y + notes.h * em },
+    toReal = (value, offset) => value * ratio + offset;
+  return [
+    {
+      ...form,
+      notizen: null,
+      m: [notes.b, notes.h],
+      x: toReal(core.left, currentScreen.links),
+      y: toReal(core.top, currentScreen.oben),
+      x2: toReal(core.right, currentScreen.links),
+      y2: toReal(core.bottom, currentScreen.oben),
+    },
+    {
+      ...form,
+      notizen: {
+        ...notes,
+        em,
+        core,
+        left,
+        top,
+        right: left + form.m[0] * em,
+        bottom: top + form.m[1] * em,
+      },
+    },
+  ];
+}
+async function drawForm(group, form, isInstant) {
+  // One form into its box, with details. group.form: so it can stand differently on the same board
+  // (layout).
+  group.form = form;
+  const [core, withNotes] = splitNotes(form);
+  await BOARD_FORMS[form.form](group, core, isInstant);
+  if (
+    form.hervor &&
+    !(form.form === 'netz' && mainPath(form).length) &&
+    form.hervor.length &&
+    !form.zoom
+  )
+    await highlight(group, form.hervor, isInstant); // from close up it is highlighted already
+  if (withNotes) await drawNotes(group, withNotes, isInstant);
+}
+
+const BOARD_FORMS = {
+  async tafel(group, form, isInstant) {
+    if (!form.text) return;
+    if (form.titel) {
+      // board_arrangement.py: in which lines, where and how large
+      const box = formBox(form),
+        ratio = devicePixelRatio,
+        em = form.titel.gr / ratio;
+      for (const [i, line] of form.titel.z.entries()) {
+        const label = addText(group, line, 'titel');
+        positionText(
+          label,
+          box.left + form.titel.x / ratio,
+          box.top + form.titel.y / ratio + (i + 0.62) * 1.24 * em,
+          em,
+          'start',
+          form.titel.b / ratio,
+        );
+        await writeText(label, isInstant, writingTime(line.length, 13, 90, 300));
+        if (isClassic() && i === form.titel.z.length - 1) {
+          const width = label.getComputedTextLength(),
+            x = box.left + form.titel.x / ratio,
+            y = box.top + form.titel.y / ratio + (i + 1.12) * 1.24 * em;
+          await drawStroke(
+            group,
+            `M${x},${y}Q${x + width / 2},${y - 3} ${x + width},${y - 1}`,
+            isInstant,
+            130,
+            'strich',
+          );
         }
       }
+      return;
     }
-  },
-  async feld(g, f, still) {
-    const m = masse(f, g, 40), gr = m.gr, oben = await ueberschrift(g, f, m, still), b = f.zellb * gr, h = 2.1 * gr, n = f.zellen.length, je = f.je || n, reihe3 = (f.zeiger.length ? 5.7 : 3.5) * gr;
-    const X = i => m.x + i % je * b, Y = i => oben + Math.floor(i / je) * reihe3;
-    for (let r = 0; r < n; r += je) {
-      const o = Y(r), k = Math.min(je, n - r); await knotenflaeche(g, m.x, o, m.x + b * k, o + h, gr, still);
-      for (let i = 1; i < k; i++) el('path', { class: 'haar kraeftig', d: `M${m.x + i * b},${o + 2}V${o + h - 2}` }, g);
-      const texte = f.zellen.slice(r, r + je).map((z, i) => { g.stellen[`z${r + i + 1}`] = { l: m.x + i * b + 4, o: o + 4, r: m.x + (i + 1) * b - 4, u: o + h - 4, rand: true }; const t = schrift(g, z); stelleText(t, m.x + (i + .5) * b, o + h / 2, gr, 'middle', b - .5 * gr); return t; });
-      await schreibeAlle(texte, still, eile(k, 50, 160, 480));
+    const box = formBox(form),
+      label = addText(group, form.text, 'titel'),
+      scale = clamp((form.kopf || 72) / devicePixelRatio / 72, 0.7, 2);
+    if (!isClassic()) {
+      positionText(
+        label,
+        box.left + 26 * scale,
+        box.top + 36 * scale,
+        27 * scale,
+        'start',
+        box.right - box.left - 120 * scale,
+      );
+      await writeText(label, isInstant, writingTime(form.text.length, 13, 140, 380));
+      return;
     }
-    f.zellen.forEach((_, i) => { const t = schrift(g, String(i), 'klein'); stelleText(t, X(i) + .5 * b, Y(i) + h + .55 * gr, gr * .66); t.style.clipPath = 'none'; });
-    for (const [i, z] of f.zeiger.entries()) {
-      const c = el('g', { class: 'f-' + ['gelb', 'blau', 'rot', 'mint'][i] }, g), x = X(z.index) + .5 * b + (f.zeiger.filter((q, k) => k < i && q.index === z.index).length) * .5 * gr, y = Y(z.index) + h + 1.1 * gr;
-      await ziehe(c, `M${x},${y + 1.1 * gr}L${x + .5},${y}`, still, 90); await ziehe(c, spitzeVon(x + .5, y, -Math.PI / 2, .5 * gr), still, 40);
-      if (z.text) { const t = schrift(c, z.text, 'bunt'); stelleText(t, klemme(x, m.x + breit(t) * gr / 2, m.x + m.b - breit(t) * gr / 2), y + 1.65 * gr, gr); await schreibe(t, still, 90); }
+    positionText(
+      label,
+      box.left + 24 * scale,
+      box.top + 29 * scale,
+      30 * scale,
+      'start',
+      box.right - box.left - 120 * scale,
+    );
+    await writeText(label, isInstant, writingTime(form.text.length, 13, 140, 380));
+    const width = label.getComputedTextLength();
+    await drawStroke(
+      group,
+      `M${box.left + 23 * scale},${box.top + 52 * scale}Q${box.left + 24 * scale + width / 2},${box.top + 48 * scale} ${box.left + 30 * scale + width},${box.top + 50 * scale}`,
+      isInstant,
+      130,
+      'strich',
+    );
+  },
+  async formel(group, form, isInstant) {
+    const box = formBox(form),
+      tree = highlightExponent(form.baum),
+      layOutAt = em => {
+        const meter = textMeter(group, em),
+          formula = layoutFormula(tree, meter);
+        meter.dispose();
+        return formula;
+      },
+      fitEm = formula =>
+        clamp(
+          Math.min(
+            (box.right - box.left) / formula.width,
+            (box.bottom - box.top) / (formula.above + formula.below),
+          ),
+          8,
+          form.gr ? (1.1 * form.gr) / devicePixelRatio : form.frei ? 400 : 56 * screenScale(),
+        );
+    group.spots = {};
+    let formula = layOutAt(40),
+      em = fitEm(formula);
+    // at small sizes the font has wider characters
+    if (em < 34) {
+      formula = layOutAt(em);
+      em = fitEm(formula);
     }
-  },
-  async abbildung(g, f, still) {  // ein Ausschnitt aus einem Paper (papier.py): ein helles Blatt, darunter, woher es ist; f.stelle: worauf es ankommt, umrahmt
-    const m = masse(f, g, 34), p = .3 * m.gr, u = m.y + m.h - 1.7 * m.gr, blatt = el('g', { class: 'papier' }, g);
-    el('rect', { x: m.x, y: m.y, width: m.b, height: u - m.y, rx: Math.min(.4 * m.gr, 12) }, blatt); el('image', { href: f.bild, x: m.x + p, y: m.y + p, width: m.b - 2 * p, height: u - m.y - 2 * p }, blatt);
-    if (!ruhig && !still()) { fuehrt(m.x, m.y, m.x + m.b, u); blatt.animate([{ opacity: 0, transform: 'translateY(10px)' }, {}], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' }); await warte(260); }
-    const t = schrift(g, f.unter, 'klein'); stelleText(t, m.x + p, u + .85 * m.gr, m.gr * .8, 'start', m.b - 2 * p); await schreibe(t, still, 160);
-    if (f.stelle) { const [a, b, c, d] = f.stelle, x = q => m.x + p + q * (m.b - 2 * p), y = q => m.y + p + q * (u - m.y - 2 * p); await ziehe(el('g', { class: 'papier stelle' }, g), rund(x(a) - 4, y(b) - 4, x(c) + 4, y(d) + 4, 9), still, 420, 'strich'); }
-  },
-  async code(g, f, still) {
-    const m = masse(f, g, 26), gr = m.gr, zh = 1.45 * gr, farben = [[/^(?:\/\/|#(?!include|define|if|endif)|--).*/, 'matt'], [/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/, 'gelb'], [/^\d[\w.]*/, 'mint'], [/^[A-Za-z_]\w*/, ''], [/^\s+|^./su, '']];
-    const worte = new Set('if else elif for while do switch case break continue return def class import from as with in is not and or lambda None True False try except finally raise yield int long short char float double void bool unsigned signed const static struct enum typedef sizeof new delete public private protected final null nullptr true false this self let var function async await export default template typename namespace using include define match fn mut impl pub use select where group order by insert update SELECT FROM WHERE GROUP ORDER BY JOIN ON AS'.split(' '));
-    if (klassisch()) await rahmen(g, m.x, m.y, m.x + m.b, m.y + m.h, gr, still, 200); else el('rect', { class: 'flaeche', x: m.x, y: m.y, width: m.b, height: m.h, rx: 13 }, g);
-    // Ist eine Zeile zu breit (die Schrift für Code ist nicht auf jedem Rechner gleich breit), werden alle kleiner: Eine einzelne kleinere Zeile stünde nicht mehr unter ihrer Einrückung
-    const zeilen = f.zeilen.map(zeile => {
-      if (!zeile.trim()) return null; const t = el('text', { class: 'code', 'font-size': 40 }, g); t.style.clipPath = 'inset(-40% 110% -40% -10%)';
-      for (let rest = zeile; rest;) { const [r1, art] = farben.map(([r, a]) => [r.exec(rest), a]).find(q => q[0]), s = el('tspan', {}, t); s.textContent = r1[0]; const kl = art || (worte.has(r1[0]) ? 'blau' : ''); if (kl) s.setAttribute('class', 'c-' + kl); rest = rest.slice(r1[0].length); } return t;
-    }), cg = Math.min(gr, (m.b - 2.8 * gr) / Math.max(...zeilen.map(t => t ? breit(t) : 0), .1));
-    for (const [i, zeile] of f.zeilen.entries()) {
-      const y = m.y + .55 * gr + (i + .5) * zh, zahl = f.nummern ? f.nummern[i] : i + 1, nr = schrift(g, zahl ? String(zahl) : '', 'code matt'); stelleText(nr, m.x + 1.5 * gr, y, gr * .8, 'end'); nr.style.clipPath = 'none';
-      if (zahl) merke(g, `z${zahl}`, m.x + 4, y - zh / 2 + 1, m.x + m.b - 4, y + zh / 2 - 1); else { const vor = g.stellen[`z${Math.max(...f.nummern.slice(0, i))}`]; if (vor) vor.u = y + zh / 2 - 1; }
-      const t = zeilen[i]; if (!t) continue; stelleText(t, m.x + 2.3 * gr, y, cg, 'start'); await schreibe(t, still, eile(zeile.trim().length, 7, 60, 260));
-    }
-  },
-  async skizze(g, f, still) {
-    const m = masse(f, g, 34), gr = m.gr, oben = await ueberschrift(g, f, m, still), [bx, by, bb, bh] = f.box, rx = f.rand * gr, ry = f.rand * .7 * gr, mal = Math.min((m.b - 2 * rx) / bb, (m.y + m.h - oben - 2 * ry) / bh);
-    const x0 = m.x + (m.b - bb * mal) / 2, y0 = oben + (m.y + m.h - oben - bh * mal) / 2, P = ([x, y]) => [x0 + (x - bx) * mal, y0 + (y - by) * mal], S = p => p.map(v => v.toFixed(1)).join(','), hin = [], woerter = [], flaechen = [], spitzen = [];
-    const linie = (a, b) => { const n = Math.max(2, Math.hypot(b[0] - a[0], b[1] - a[1]) / 9); for (let i = 0; i <= n; i++) hin.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
-    const grund = (c, d) => { const p = el('path', { class: 'grund', d }, c); if (!ruhig && !still()) p.animate([{ opacity: 0 }, {}], { duration: 300 }); };
-    const zeigt = t => /^(pfeil|punkt)$/.test(t.art), ruhigeTeile = !klassisch() && f.teile.some(t => !t.farbe && zeigt(t)) && f.teile.some(t => !zeigt(t) && t.art !== 'text');  // ohne Farben von Claude: mint ist, was zeigt oder wandert, das Übrige ist still gezeichnet
-    for (const t of f.teile) {
-      const c = el('g', { class: 'f-' + (t.farbe || f.farbe || (ruhigeTeile && !zeigt(t) ? 'umriss' : 'mint')) }, g), p = t.punkte.map(P), a = p[0], b = p.at(-1), r = t.r * mal, von = hin.length; let mitte = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], innen = 0;
-      const strich = async (d, dauer) => { for (const s of await ziehe(c, d, still, dauer)) if (t.gestrichelt) { s.classList.add('gestrichelt'); s.style.strokeDasharray = ''; } };
-      if (t.art === 'text') { woerter.push({ t, c, frei: true, orte: [a], anker: [a] }); continue; }
-      if (t.art === 'punkt') { for (const q of p) { el('circle', { class: 'scheibe', cx: q[0], cy: q[1], r: .24 * gr }, c); hin.push(q); fuehre(...q, still); await ablauf(60, still, () => {}); } mitte = a; }
-      if (t.art === 'linie' || t.art === 'pfeil') {
-        await strich(p.length > 3 ? glatt(p) : 'M' + p.map(S).join('L'), 170);
-        if (p.length > 3) { const w = c.querySelector('path'), l = w.getTotalLength(); for (let d = 0; d <= l; d += 9) { const q = w.getPointAtLength(d); hin.push([q.x, q.y]); } } else p.slice(1).forEach((q, i) => linie(p[i], q));
-        if (t.art === 'pfeil') { const v = p.at(-2); const w = Math.atan2(b[1] - v[1], b[0] - v[0]); await ziehe(c, spitzeVon(...b, w, .62 * gr), still, 50); for (const q of [-.48, 0, .48]) for (const z of q ? [.3, .62] : [0, .1, .2]) spitzen.push([b[0] - Math.cos(w + q) * z * gr, b[1] - Math.sin(w + q) * z * gr]); }
-        if (p.length > 2) mitte = p[Math.floor(p.length / 2)];
+    const x = form.links ? box.left : (box.left + box.right) / 2 - (formula.width * em) / 2,
+      y = centerY(form, box) + ((formula.above - formula.below) * em) / 2;
+    const msPerEm = writingTime(formula.width, 62, 160, 1100) / Math.max(formula.width, 1),
+      toPoint = ([emX, emY]) => [x + emX * em, y + emY * em];
+    for (const stroke of formula.strokes) {
+      // In the order in which one would write it by hand.
+      if (stroke.points) {
+        const points = stroke.points.map(toPoint);
+        await drawStroke(
+          group,
+          points.length > 6
+            ? smoothOpen(points)
+            : 'M' + points.map(point => point.map(value => value.toFixed(1)).join(',')).join('L'),
+          isInstant,
+          70,
+          'fein',
+        );
+        continue;
       }
-      if (t.art === 'bogen') { const q = p[1], k = [2 * q[0] - (a[0] + b[0]) / 2, 2 * q[1] - (a[1] + b[1]) / 2]; await strich(`M${S(a)}Q${S(k)} ${S(b)}`, 170); for (let i = 0; i <= 14; i++) { const u = i / 14; hin.push([(1 - u) ** 2 * a[0] + 2 * u * (1 - u) * k[0] + u * u * b[0], (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * k[1] + u * u * b[1]]); } mitte = q; }
-      if (t.art === 'kreis') { const n = 40, k = []; for (let i = 0; i <= n + 2; i++) { const w = -1.6 + i / n * Math.PI * 2; const ex = Math.cos(w) * r, ey = Math.sin(w) * t.r2 * mal, dw = t.winkel * Math.PI / 180; k.push([a[0] + ex * Math.cos(dw) - ey * Math.sin(dw), a[1] + ex * Math.sin(dw) + ey * Math.cos(dw)]); } if (t.gefuellt) grund(c, glatt(k)); await strich(glatt(k), 220); hin.push(...k); mitte = a; innen = Math.min(r, t.r2 * mal) * 1.5; }
-      if (t.art === 'rechteck' || t.art === 'vieleck') {
-        const e = t.art === 'vieleck' ? p : [a, [b[0], a[1]], b, [a[0], b[1]]], d = 'M' + e.map(S).join('L') + 'Z'; if (t.gefuellt) grund(c, d); await strich(d, 240); e.forEach((q, i) => linie(q, e[(i + 1) % e.length]));
-        mitte = [e.reduce((s, q) => s + q[0], 0) / e.length, e.reduce((s, q) => s + q[1], 0) / e.length]; const xs = e.map(q => q[0]), ys = e.map(q => q[1]); innen = (Math.max(...xs) - Math.min(...xs)) * (t.art === 'vieleck' && e.length === 3 ? .5 : .84); const kasten = { l: Math.min(...xs), o: Math.min(...ys), r: Math.max(...xs), u: Math.max(...ys), eckig: t.art === 'rechteck' }; flaechen.push(kasten);
-        if (t.text) woerter.push({ t, c, innen, mitte, kasten, von, bis: hin.length, drin: ([x, y]) => x > kasten.l + 2 && x < kasten.r - 2 && y > kasten.o + 2 && y < kasten.u - 2, anker: [mitte], orte: [mitte, [(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys)], [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...ys)], [Math.min(...xs), mitte[1]], [Math.max(...xs), mitte[1]]] }); continue;
-      }
-      if (t.text) woerter.push({ t, c, innen, mitte, von, bis: hin.length, drin: t.art === 'kreis' && (([x, y]) => { const w = t.winkel * Math.PI / 180, dx = x - a[0], dy = y - a[1]; return Math.hypot((dx * Math.cos(w) + dy * Math.sin(w)) / r, (dy * Math.cos(w) - dx * Math.sin(w)) / (t.r2 * mal)) < .97; }), anker: t.art === 'punkt' ? [a] : t.art === 'kreis' ? [a, ...hin.slice(von)] : mittleres(hin.slice(von), mitte), orte: t.art === 'kreis' ? [a, [a[0], a[1] - r], [a[0], a[1] + r], [a[0] + r, a[1]], [a[0] - r, a[1]]] : [mitte, [mitte[0] * .5 + b[0] * .5, mitte[1] * .5 + b[1] * .5], [mitte[0] * .5 + a[0] * .5, mitte[1] * .5 + a[1] * .5]] });
+      if (!stroke.text.trim()) continue;
+      const label = addText(group, '', stroke.isMint ? 't-mint' : 'bunt');
+      label.textContent = stroke.text;
+      positionText(label, x + stroke.x * em, y + stroke.y * em, stroke.scale * em, 'start');
+      await writeText(
+        label,
+        isInstant,
+        Math.max(stroke.text.length * 0.5 * stroke.scale * msPerEm, 18),
+      );
     }
-    hin.push(...spitzen); await beschrifte(woerter, hin, flaechen, m, oben, gr, still);
   },
-  async matrixprodukt(g, f, still) {
-    g.stellen = {};
-    // Zeile mal Spalte zum Zusehen: Die Zeile von A und die Spalte von B leuchten, darunter steht die Rechnung, das Ergebnis fliegt an seinen Platz
-    const box = feld(f), txt = v => String(+Number(v).toPrecision(6)).replace('-', '−'), M = [f.a, f.b, f.c].map(m => m.map(z => z.map(txt))), marken = el('g', {}, g);
-    const T = M.map(m => m.map(z => z.map(w => schrift(g, w)))), luft = .95, rand = .62;
-    const sp = T.map(m => m[0].map((_, j) => Math.max(.55, ...m.map(z => breit(z[j]))))), mb = sp.map(s => 2 * rand + s.reduce((a, b) => a + b, 0) + luft * (s.length - 1)), nz = Math.max(f.a.length, f.b.length);
-    const gr = klemme(Math.min((box.r - box.l) / (mb[0] + mb[1] + mb[2] + 2.6), (box.u - box.o) / (nz * 1.5 + 2.4 + (f.text ? .9 : 0))), 9, f.frei ? 400 : 42 * gross()), kopf = f.text ? .9 * gr : 0;
-    let l = (box.l + box.r) / 2 - (mb[0] + mb[1] + mb[2] + 2.6) * gr / 2; const my = box.o + kopf + (box.u - box.o - kopf - 2 * gr) / 2, unten = box.u - .95 * gr;
-    if (f.text) { const t = schrift(g, f.text, 'klein'); stelleText(t, l, box.o + .33 * gr, .66 * gr, 'start', box.r - l); await schreibe(t, still, 260); }
-    const ort = T.map((m, q) => { const links = l; let x = l + rand * gr; const xs = sp[q].map(b => { const c = x + b * gr / 2; x += (b + luft) * gr; return c; }); l += (mb[q] + 1.3) * gr; return { l: links, r: links + mb[q] * gr, xs, y: i => my + (i - (m.length - 1) / 2) * 1.5 * gr, h: (m.length * 1.5 + .25) * gr }; });
-    const klammer = async p => { const k = .26 * gr, o = my - p.h / 2, u = my + p.h / 2; await ziehe(g, `M${p.l + k},${o}L${p.l + 1},${o + 1}L${p.l},${u - 1}L${p.l + k + 1},${u}`, still, 130, 'fein'); await ziehe(g, `M${p.r - k},${o}L${p.r - 1},${o + 1}L${p.r},${u - 1}L${p.r - k - 1},${u}`, still, 130, 'fein'); };
-    const zeichen = async (z, q) => { const t = schrift(g, z); stelleText(t, ort[q].r + .65 * gr, my, gr); await schreibe(t, still, 70); };
-    for (const q of [0, 1]) { for (const [i, z] of T[q].entries()) for (const [j, t] of z.entries()) { stelleText(t, ort[q].xs[j], ort[q].y(i), gr); await schreibe(t, still, 38); } await klammer(ort[q]); await zeichen(q ? '=' : '·', q); }
-    await klammer(ort[2]);
-    const marke = k => el('rect', { class: 'marke ' + k, rx: .3 * gr, opacity: 0 }, marken), mz = marke(''), ms = marke('blau'), me = marke('mint');
-    const lege = (r, v) => { for (const [k, x] of Object.entries(v)) r.setAttribute(k, x); }, zwischen = (a, b, e) => Object.fromEntries(Object.keys(b).map(k => [k, a ? a[k] + (b[k] - a[k]) * e : b[k]]));
-    const n = f.c.length * f.c[0].length, dauer = klemme(6400 / n, 420, 1500); let vor = null, nr = 0;
-    for (let i = 0; i < f.c.length; i++) for (let j = 0; j < f.c[0].length; j++, nr++) {
-      const zeit = dauer * (nr === 0 && n > 2 ? 1.5 : 1), breite = (q, k) => sp[q][k] * gr + .5 * gr;
-      const zf = { x: ort[0].l + .34 * gr, y: ort[0].y(i) - .66 * gr, width: ort[0].r - ort[0].l - .68 * gr, height: 1.32 * gr };
-      const sf = { x: ort[1].xs[j] - breite(1, j) / 2, y: ort[1].y(0) - .66 * gr, width: breite(1, j), height: ort[1].y(f.b.length - 1) - ort[1].y(0) + 1.32 * gr };
-      const ef = { x: ort[2].xs[j] - breite(2, j) / 2, y: ort[2].y(i) - .66 * gr, width: breite(2, j), height: 1.32 * gr };
-      for (const r of [mz, ms, me]) r.setAttribute('opacity', 1);
-      const alt = vor; vor = [zf, sf, ef];
-      await ablauf(alt ? zeit * .2 : 1, still, t => { const e = 1 - (1 - t) ** 3; lege(mz, zwischen(alt && alt[0], zf, e)); lege(ms, zwischen(alt && alt[1], sf, e)); lege(me, zwischen(alt && alt[2], ef, e)); });
-      const r = el('text', { 'font-size': 40 }, g), dazu = (s, k = '') => { const q = el('tspan', { class: k }, r); q.textContent = s; };
-      f.b.forEach((_, k) => { if (k) dazu(' + '); dazu(M[0][i][k], 't-gelb'); dazu(' · '); dazu(M[1][k][j].startsWith('−') ? `(${M[1][k][j]})` : M[1][k][j], 't-blau'); }); dazu(' = '); dazu(M[2][i][j], 't-mint');
-      const rg = Math.min(gr * .82, (box.r - box.l) / breit(r)), rb = breit(r) * rg, bw = breit(T[2][i][j]) * rg, start = [(box.l + box.r) / 2 + rb / 2 - bw / 2, unten];
-      stelleText(r, (box.l + box.r) / 2, unten, rg); r.style.clipPath = 'inset(-40% 110% -40% -10%)'; await schreibe(r, still, zeit * .36);
-      const t = T[2][i][j]; t.classList.add('t-mint'); t.style.clipPath = 'none';
-      await ablauf(zeit * .3, still, p => {  // im Bogen an seinen Platz
-        const e = p < .5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2, x = start[0] + (ort[2].xs[j] - start[0]) * e, y = start[1] + (ort[2].y(i) - start[1]) * e - Math.sin(e * Math.PI) * gr * .7;
-        stelleText(t, x, y, rg + (gr - rg) * e); if (!still()) fliege(x + 40, y + 40);
+  async kasten(group, form, isInstant) {
+    if (form.schlicht) return drawTakeaway(group, form, isInstant);
+    const area = fitForm(form, group, 34);
+    await drawFrame(group, area.left, area.top, area.right, area.bottom, area.em, isInstant, 220);
+    await drawContent(
+      group,
+      form,
+      area.left,
+      area.top,
+      area.right,
+      area.bottom,
+      area.em,
+      isInstant,
+    );
+  },
+  async matrix(group, form, isInstant) {
+    const box = formBox(form),
+      rows = form.zeilen,
+      rowCount = rows.length,
+      columnCount = rows[0].length;
+    group.spots = {};
+    const name = form.text ? addText(group, form.text, 'bunt') : null,
+      cells = rows.map(row => row.map(value => addText(group, value)));
+    const columnWidths = [...Array(columnCount).keys()].map(column =>
+        Math.max(0.55, ...cells.map(row => textWidth(row[column]))),
+      ),
+      gap = 0.95,
+      padding = 0.62,
+      nameWidth = name ? textWidth(name) + 0.4 : 0;
+    const totalWidth =
+        nameWidth +
+        2 * padding +
+        columnWidths.reduce((sum, width) => sum + width, 0) +
+        gap * (columnCount - 1),
+      totalHeight = rowCount * 1.5 + 0.25;
+    const em = clamp(
+        Math.min((box.right - box.left) / totalWidth, (box.bottom - box.top) / totalHeight),
+        8,
+        form.gr ? (1.1 * form.gr) / devicePixelRatio : form.frei ? 400 : 44 * screenScale(),
+      ),
+      middleX = form.links ? box.left + (totalWidth * em) / 2 : (box.left + box.right) / 2,
+      middleY = centerY(form, box);
+    const left = middleX - (totalWidth * em) / 2 + nameWidth * em,
+      right = middleX + (totalWidth * em) / 2,
+      top = middleY - (totalHeight * em) / 2,
+      bottom = middleY + (totalHeight * em) / 2,
+      hook = 0.26 * em;
+    let x = left + padding * em;
+    const xs = columnWidths.map(width => {
+        const center = x + (width * em) / 2;
+        x += (width + gap) * em;
+        return center;
+      }),
+      rowY = i => middleY + (i - (rowCount - 1) / 2) * 1.5 * em;
+    const spotOf = (rowFrom, rowTo, columnFrom, columnTo) => [
+      xs[columnFrom] - (columnWidths[columnFrom] * em) / 2 - 0.28 * em,
+      rowY(rowFrom) - 0.66 * em,
+      xs[columnTo] + (columnWidths[columnTo] * em) / 2 + 0.28 * em,
+      rowY(rowTo) + 0.66 * em,
+    ];
+    for (let i = 0; i < rowCount; i++) {
+      rememberSpot(group, `z${i + 1}`, ...spotOf(i, i, 0, columnCount - 1));
+      for (let column = 0; column < columnCount; column++) {
+        rememberSpot(group, `s${column + 1}`, ...spotOf(0, rowCount - 1, column, column));
+        rememberSpot(group, `${i + 1},${column + 1}`, ...spotOf(i, i, column, column));
+      }
+    }
+    group.spots.diag = [...Array(Math.min(rowCount, columnCount)).keys()].map(
+      i => group.spots[`${i + 1},${i + 1}`],
+    );
+    if (name) {
+      positionText(name, left - 0.4 * em, middleY, em, 'end');
+      await writeText(name, isInstant, 110);
+    }
+    await drawStroke(
+      group,
+      `M${left + hook},${top}L${left + 1},${top + 1}L${left},${bottom - 1}L${left + hook + 1},${bottom}`,
+      isInstant,
+      110,
+      'fein',
+    );
+    for (const [i, row] of cells.entries()) {
+      row.forEach((label, column) => positionText(label, xs[column], rowY(i), em));
+      await writeTexts(row, isInstant, writingTime(columnCount, 48, 80, 190));
+    }
+    await drawStroke(
+      group,
+      `M${right - hook},${top}L${right - 1},${top + 1}L${right},${bottom - 1}L${right - hook - 1},${bottom}`,
+      isInstant,
+      110,
+      'fein',
+    );
+    const divider = form.trennung;
+    if (divider > 0 && divider < columnCount) {
+      const dividerX =
+        (xs[divider - 1] +
+          (columnWidths[divider - 1] * em) / 2 +
+          xs[divider] -
+          (columnWidths[divider] * em) / 2) /
+        2;
+      await drawStroke(
+        group,
+        `M${dividerX},${top + 3}L${dividerX + 1},${bottom - 3}`,
+        isInstant,
+        120,
+        'duenn',
+      );
+    }
+  },
+  async tabelle(group, form, isInstant) {
+    if (form.block) return drawTableAsBlocks(group, form, isInstant);
+    const area = fitForm(form, group),
+      em = area.em,
+      stretch = Math.max(
+        area.width / (form.spalten.reduce((sum, size) => sum + size, 0) * em),
+        0.1,
+      ),
+      xs = [area.x];
+    for (const size of form.spalten) xs.push(xs.at(-1) + size * em * stretch);
+    let y = await drawHeading(group, form, area, isInstant);
+    const bodyTop = y,
+      rowStretch = Math.max(
+        (area.y + area.height - y) / (form.hoehen.reduce((sum, size) => sum + size, 0) * em),
+        0.1,
+      ),
+      // hasOwnHeader: the columns are the things, the rows their properties
+      hasOwnHeader = !form.zeilen[0][0].join('').trim();
+    for (const [i, row] of form.zeilen.entries()) {
+      const height = form.hoehen[i] * em * rowStretch,
+        labels = [];
+      row.forEach((lines, column) => {
+        const isHeader = i === 0,
+          isThing = isHeader ? hasOwnHeader : !hasOwnHeader && column === 0,
+          isSubdued = isHeader ? !hasOwnHeader : hasOwnHeader && column === 0;
+        lines.forEach((line, index) => {
+          const label = addText(group, line, isThing ? 'fest' : isSubdued ? 'klein' : '');
+          positionText(
+            label,
+            xs[column],
+            y + height / 2 + (index - (lines.length - 1) / 2) * 1.22 * em,
+            isSubdued ? em * 0.92 : em,
+            'start',
+            xs[column + 1] - xs[column] - 0.35 * em,
+          );
+          labels.push(label);
+        });
+        rememberSpot(
+          group,
+          `${i + 1},${column + 1}`,
+          xs[column] - 0.35 * em,
+          y + 2,
+          xs[column + 1] - 0.5 * em,
+          y + height - 2,
+        );
       });
-      await ablauf(zeit * .14, still, () => {});
-      if (nr < n - 1) r.remove();
+      rememberSpot(
+        group,
+        `z${i + 1}`,
+        area.x - 0.35 * em,
+        y + 2,
+        area.x + area.width + 0.1 * em,
+        y + height - 2,
+      );
+      if (labels.length)
+        await writeTexts(
+          labels,
+          isInstant,
+          writingTime(
+            labels.reduce((sum, label) => sum + label.textContent.length, 0),
+            6,
+            130,
+            380,
+          ),
+        );
+      y += height;
+      if (i === 0)
+        await drawStroke(group, `M${area.x},${y}H${area.x + area.width}`, isInstant, 170, 'achse');
+      else if (i < form.zeilen.length - 1)
+        addSvg('path', { class: 'haar', d: `M${area.x},${y}H${area.x + area.width}` }, group);
     }
-    for (const r of [mz, ms, me]) { r.style.transition = 'opacity .3s'; r.style.opacity = 0; }
+    for (let column = 0; column < form.spalten.length; column++)
+      rememberSpot(
+        group,
+        `s${column + 1}`,
+        xs[column] - 0.35 * em,
+        bodyTop + 2,
+        xs[column + 1] - 0.5 * em,
+        y - 2,
+      );
   },
-  async graph(g, f, still) {
-    const box = feld(f), marken = f.marken || [], [mb, mh] = f.m || [24, 16.5], k = f.gr ? f.gr / devicePixelRatio / 20 : klemme(Math.min((box.r - box.l) / mb, (box.u - box.o) / mh) / 20, f.frei ? .5 : 1, 2.4 * gross()), gl = 16 * k, gz = 14 * k; g.stellen = {};
-    if (f.lineal) return lineal(g, f, still, box, k);
-    // -- Bereich: Die Kurve füllt ihr Feld. Null gehört dazu, wenn sie nicht weit weg ist
-    const alle = [...f.kurven.flatMap(q => q.stuecke.flat()), ...marken.map(m => [m.x, m.y])], lose = f.kurven.some(q => q.punkte && !q.linie), spanne = i => { const v = alle.map(p => p[i]); let a = Math.min(...v), b = Math.max(...v); if (b - a < Math.abs(b) * 1e-6 + 1e-9) { a -= .5; b += .5; } return [a, b]; };
-    let [x0, x1] = spanne(0), [y0, y1] = spanne(1); if (y0 > 0 && y0 < .5 * y1) y0 = 0; else if (y1 < 0 && y1 > .5 * y0) y1 = 0; else if (y0) y0 -= .06 * (y1 - y0); if (y1 && y0 < 0) y1 += .04 * (y1 - y0); if (lose) { const d = .03 * (x1 - x0); if (x0) x0 -= d; x1 += d; y1 += .05 * (y1 - y0); }
-    const ux = klemme(0, y0, y1), uy = klemme(0, x0, x1), amRand = uy - x0 < .04 * (x1 - x0), amBoden = ux - y0 < .04 * (y1 - y0);
-    // -- Welche Werte an die Achsen kommen: die der Marken, sonst ein paar runde
-    const zahl = v => { const t = String(+(+v).toPrecision(4)).replace('-', '−'); return /^−?\d{5,}/.test(t) ? t.replace(/\B(?=(\d{3})+(?!\d))/g, '’') : t; }, nennt = (t, v) => (String(t).replace(/(\d)[’'](?=\d{3})/g, '$1').replace(/−/g, '-').match(/-?\d+(?:[.,]\d+)?/g) || []).some(q => Math.abs(+q.replace(',', '.') - v) <= .06 * Math.abs(v) + 1e-9);
-    const rund = (a, b, n) => { const d = (b - a) / n, p = 10 ** Math.floor(Math.log10(d)), q = d / p, s = p * (q < 1.5 ? 1 : q < 3.5 ? 2 : q < 7.5 ? 5 : 10), aus = []; for (let i = Math.ceil(a / s - 1e-9); i * s <= b + 1e-9 * s && aus.length < 9; i++) aus.push(+(i * s).toPrecision(12)); return aus; };
-    const worte = marken.map(m => { const q = /^\s*(-?[\d.,’]+)\s*[:=]\s*(\S.*)$/.exec(m.text || ''); return q && nennt(q[1], m.x) ? q[2] : m.text || ''; }), dx = x1 - x0;  // "50: 12 m": Die 50 steht schon an der Achse
-    let xs = [...new Set(marken.filter((m, i) => !(Math.abs(m.y - ux) < 1e-9 && nennt(worte[i], m.x))).map(m => m.x))].sort((a, b) => a - b); const vieleX = marken.length > 0;
-    if (vieleX) { const runde = rund(x0, x1, 4), ist = v => runde.some(q => Math.abs(q - v) < 1e-6 * dx); if (!marken.some(m => m.x > x1 - .14 * dx) && ist(x1)) xs.push(+x1.toPrecision(6)); if (Math.abs(x0) > 1e-9 && !marken.some(m => m.x < x0 + .14 * dx) && !lose && ist(x0)) xs.unshift(+x0.toPrecision(6)); } else xs = rund(x0, x1, klemme((box.r - box.l) / (95 * k), 2, 6)).filter(v => v !== uy || amRand);
-    const ys = marken.length ? [...new Set(marken.filter((m, i) => Math.abs(m.y - ux) > 1e-9 && !nennt(worte[i], m.y)).map(m => m.y))].slice(0, 4) : rund(y0, y1, amRand ? klemme((box.u - box.o) / (90 * k), 2, 5) : 2).filter(v => v !== ux);
-    // -- Ränder: gerade so viel, wie die Zahlen brauchen
-    const lang = (t, gr) => String(t).length * .56 * gr, einheit = f.x_name && f.x_name.length <= 8 && xs.length ? f.x_name : '', unten2 = f.x_name && !einheit, kopf = f.text ? (f.haupt ? 34 : 24) * k : 0, namY = f.y_name ? 21 * k : 0;
-    const flach = marken.some(m => m.text && m.y > y1 - .1 * (y1 - y0)) && box.u - box.o < .62 * (box.r - box.l);  // dann steht der Name des höchsten Punkts über ihm
-    const l = box.l + (amRand && ys.length ? Math.max(...ys.map(v => lang(zahl(v), gz))) + .7 * gz : 2), o = box.o + kopf + namY + (flach ? 23 : 7) * k, u = box.u - (amBoden ? (unten2 ? 3.1 : 1.85) * gz : 6 * k), letzte = xs.at(-1), nachRechts = letzte === undefined ? 0 : lang(zahl(letzte), gz) / 2 + (einheit ? lang(einheit, gz) + .35 * gz : 0);
-    let r = box.r - 7 * k; if (letzte !== undefined) r = Math.min(r, l + Math.max((box.r - l - nachRechts) / Math.max((letzte - x0) / dx, .2), .7 * (r - l)));
-    const X = x => l + (x - x0) / dx * (r - l), Y = y => u - (y - y0) / (y1 - y0) * (u - o), ax = Y(ux), ay = X(uy);
-    if (f.text) { const t = schrift(g, f.text, f.haupt ? 'titel' : 'klein'), gr = f.haupt ? 24 * k : gz * 1.04; stelleText(t, box.l, box.o + (f.haupt ? 13 : 8) * k, gr, 'start', box.r - box.l); await schreibe(t, still, 220); }
-    if (f.y_name) { const t = schrift(g, f.y_name, 'klein'); stelleText(t, amRand ? box.l : klemme(ay - lang(f.y_name, gz) / 2, box.l, box.r), box.o + kopf + 8 * k, gz, 'start', box.r - box.l); await schreibe(t, still, 90); }
-    const unter = el('g', {}, g), linie = [], vergeben = [], frei = (x, y, b, h) => !vergeben.some(v => Math.abs(v[0] - x) < (v[2] + b) / 2 + 4 && Math.abs(v[1] - y) < (v[3] + h) / 2);
-    await ziehe(unter, `M${ay},${o - 5 * k}V${amBoden ? ax : u}`, still, 180, 'achse'); await ziehe(unter, `M${l},${ax}H${Math.min(r + 12 * k, box.r)}`, still, 200, 'achse');
-    if (!marken.length) for (const v of ys) el('path', { class: 'haar', d: `M${l},${Y(v)}H${r}` }, unter);
-    // -- Kurven: Die erste ist der Gedanke, sie ist mint. Was daneben zum Vergleich steht, tritt zurück, ausser Claude gab ihm eine Farbe
-    const linien = f.kurven.map(q => q.stuecke.map(s => s.map(([x, y]) => [X(x), Y(y)]))), alleP = linien.flat(2), klassen = f.kurven.map((q, i) => q.farbe || (i === 0 ? f.farbe || 'mint' : klassisch() ? ['mint', 'gelb', 'blau', 'rot'][i % 4] : i === 3 ? 'gelb' : 'neben')), warum = el('g', {}, g);
-    for (const [i, q] of f.kurven.entries()) {
-      const c = el('g', { class: 'f-' + klassen[i] }, g), p = linien[i], punkte = p.flat();
-      if (q.flaeche) for (const s of p) { const a = el('path', { class: 'grund kraeftig', d: `${s.length > 2 ? glatt(s) : `M${s[0]}L${s[1]}`}L${s.at(-1)[0]},${ax}L${s[0][0]},${ax}Z` }, c); if (!ruhig && !still()) a.animate([{ opacity: 0 }, { opacity: 0, offset: .5 }, {}], { duration: 1100 }); }
-      if (q.linie) for (const s of p) await ziehe(c, s.length > 2 && !q.punkte ? glatt(s) : 'M' + s.join('L'), still, 650 * s.length / punkte.length, i === 2 && klassen[i] === 'neben' ? 'gestrichelt' : '');
-      if (q.punkte) for (const [x, y] of punkte) { const e = aufLinie(c, x, y, (punkte.length > 40 ? 2.6 : punkte.length > 8 ? 3.6 : 4.8) * k); if (punkte.length > 8) e.setAttribute('class', 'scheibe'); fuehre(x, y, still); await ablauf(klemme(500 / punkte.length, 8, 60), still, () => {}); }
-      linie.push(c);
+  async liste(group, form, isInstant) {
+    const area = fitForm(form, group, 38),
+      em = area.em;
+    let y = await drawHeading(group, form, area, isInstant);
+    for (const [i, entry] of form.eintraege.entries()) {
+      const height = (entry.length * 1.3 + 0.55) * em,
+        middleY = y + (0.275 + 0.65) * em,
+        indent = form.art === 'punkte' ? 1.05 : form.eintraege.length > 9 ? 1.9 : 1.5,
+        x = area.x + (form.art === 'haken' ? 0.5 : 0.17) * em,
+        sign = addSvg('g', { class: 'zeichen' }, group);
+      rememberSpot(group, `z${i + 1}`, area.x - 2, y + 1, area.x + area.width + 2, y + height - 1);
+      if (form.art === 'haken')
+        await drawStroke(
+          sign,
+          `M${x - 0.38 * em},${middleY + 0.02 * em}L${x - 0.1 * em},${middleY + 0.32 * em}L${x + 0.42 * em},${middleY - 0.4 * em}`,
+          isInstant,
+          110,
+        );
+      else if (form.art === 'zahlen') {
+        const label = addText(sign, String(i + 1), 'fest t-mint');
+        positionText(label, area.x, middleY, em, 'start');
+        label.style.clipPath = 'none';
+      } else addSvg('circle', { class: 'scheibe', cx: x, cy: middleY, r: 0.16 * em }, sign);
+      const labels = entry.map((line, index) => {
+        const label = addText(group, line);
+        positionText(
+          label,
+          area.x + indent * em,
+          y + (0.275 + 0.65 + index * 1.3) * em,
+          em,
+          'start',
+          area.width - indent * em,
+        );
+        return label;
+      });
+      for (const label of labels)
+        await writeText(label, isInstant, writingTime(label.textContent.length, 8, 110, 330));
+      y += height;
     }
-    // -- Marken: ein Punkt auf der Linie, sein Name daneben, ein feines Lot zur Achse und dort sein Wert
-    const punkteAuf = marken.map(m => [X(m.x), Y(m.y)]), zahlen = el('g', {}, g), obenAuf = el('g', {}, g), steigt = ([x, y]) => { const nah = alleP.filter(p => Math.abs(p[0] - x) < .12 * (r - l) && Math.abs(p[1] - y) < .3 * (u - o)); if (nah.length < 2) return 0; const a = nah.reduce((q, p) => p[0] < q[0] ? p : q), b = nah.reduce((q, p) => p[0] > q[0] ? p : q); return Math.sign(a[1] - b[1]); };
-    // Alle Namen zusammen, bevor der erste dasteht: Jeder will nah an seinen Punkt oder seine Linie, keiner über eine Linie, und keiner so dicht zu einem anderen, dass man beide für einen hält oder ihn zur falschen Linie zählt
-    const dicht = linien.map((p, i) => f.kurven[i].linie ? p.flatMap(q => q.flatMap(([a, c], n) => { const [d, e] = q[n + 1] || [a, c], teile = Math.max(1, Math.ceil(Math.hypot(d - a, e - c) / (8 * k))); return Array.from({ length: teile }, (_, j) => [a + (d - a) * j / teile, c + (e - c) * j / teile]); })) : p.flat()).map(p => Float64Array.from(p.flat()));
-    const lote = [...punkteAuf.filter(([, y]) => Math.abs(y - ax) > 8 * k).map(([x, y]) => [x, Math.min(y, ax), x, Math.max(y, ax)]), ...marken.flatMap((m, i) => ys.includes(m.y) && Math.abs(punkteAuf[i][0] - ay) > 8 * k ? [[Math.min(punkteAuf[i][0], ay), punkteAuf[i][1], Math.max(punkteAuf[i][0], ay), punkteAuf[i][1]]] : [])];
-    const zahlenOrte = [...xs.map(v => [klemme(X(v), box.l, box.r), ax + (amBoden || ax + 1.5 * gz < box.u ? 1.05 : -.95) * gz, lang(zahl(v), gz) + (v === letzte && einheit ? 2 * lang(einheit, gz) : 0), gz]), ...ys.map(v => [ay - .6 * gz - lang(zahl(v), gz) / 2, Y(v), lang(zahl(v), gz), gz])];
-    const namen = [], abstandZu = (o, [x, y]) => Math.hypot(Math.max(Math.abs(x - o.x) - o.b / 2, 0), Math.max(Math.abs(y - o.y) - o.h / 2, 0));
-    const linienBei = o => {  // [wie viele Stellen einer Linie unter dem Namen liegen, wie weit es zu jeder Linie ist]: beim Ziehen an der Ecke tausendfach gefragt, darum so schlicht
-      let drauf = 0; const weit = dicht.map(p => { let m = 1e12; for (let j = 0; j < p.length; j += 2) { const dx = Math.max(Math.abs(p[j] - o.x) - o.b / 2, 0), dy = Math.max(Math.abs(p[j + 1] - o.y) - o.h / 2, 0), q = dx * dx + dy * dy; if (q < m) m = q; if (dx < 3 && dy < 1) drauf++; } return Math.sqrt(m); }); return [drauf, weit];
+  },
+  async balken(group, form, isInstant) {
+    const area = fitForm(form, group, 40),
+      em = area.em,
+      bars = form.werte,
+      bodyTop = await drawHeading(group, form, area, isInstant),
+      names = bars.map(bar => addText(group, (bar.symbol ? bar.symbol + ' ' : '') + bar.name)),
+      nameWidth = Math.max(form.namen, ...names.map(textWidth)),
+      left =
+        area.x +
+        ((form.oben ? 0 : nameWidth + 1.1) +
+          (form.werte.some(bar => bar.wert < 0) ? form.zahl : 0)) *
+          em,
+      perBar = Math.min((area.y + area.height - bodyTop) / bars.length / em, form.oben ? 3.9 : 3.2),
+      right = area.x + area.width - form.zahl * em;
+    const highest = Math.max(...bars.map(bar => bar.wert), 0),
+      lowest = Math.min(...bars.map(bar => bar.wert), 0),
+      toX = value => left + ((value - lowest) / (highest - lowest || 1)) * (right - left),
+      zeroX = toX(0),
+      isColored = isClassic() || form.farbe || bars.some(bar => bar.farbe),
+      // without colours from Claude one is mint: the one it is about, otherwise the largest
+      emphasized = (form.hervor || []).length
+        ? form.hervor
+        : [`z${bars.findIndex(bar => bar.wert === highest) + 1}`];
+    const formatValue = (value, digits) => {
+      const [whole, fraction] = value.toFixed(digits).split('.');
+      return (
+        whole.replace(/\B(?=(\d{3})+(?!\d))/g, '’') +
+        (fraction ? '.' + fraction : '') +
+        (form.einheit ? (form.einheit === '%' ? '%' : ' ' + form.einheit) : '')
+      );
     };
-    const name = (t, gr, h, orte, lagen, meine, linie3, vorn = 0) => {  // vorn: so viel Platz davor für ein Stück seiner Linie. orte: Anker, lagen: Richtungen, beide in der Reihenfolge der Vorliebe
-      const b = breit(t) * gr + vorn, q = { t, gr, b, h, vorn, wahl: [] }; let wenig = Infinity;
-      for (const [n, [px, py]] of orte.entries()) for (const weit of [1, 1.6, 2.3, 3.2]) for (const [m, [dx, dy]] of lagen.entries()) {
-        const wx = px + dx * (b / 2 + .62 * h * weit), wy = py + dy * h * .95 * weit, o = { x: klemme(wx, box.l + b / 2, Math.max(box.r - b / 2, box.l + b / 2)), y: klemme(wy, box.o + kopf + namY + h / 2, box.u - h / 2), b, h };
-        const quert = (l, o2, r2, u2) => r2 > o.x - b / 2 - 2 && l < o.x + b / 2 + 2 && u2 > o.y - h * .45 && o2 < o.y + h * .45;
-        let preis = n * .8 + m * .12 + (weit - 1) * 2.5 + Math.hypot(o.x - wx, o.y - wy) / gr * .5 + 5 * lote.filter(l => quert(...l)).length + (Math.abs(o.y - ax) < h * .7 ? 9 : 0) + (amBoden && o.y > ax ? 25 : 0) + (Math.abs(o.x - ay) < b / 2 + 4 ? 9 : 0)
-          + 25 * punkteAuf.filter(p => abstandZu(o, p) < 5 * k).length + 40 * zahlenOrte.filter(v => Math.abs(v[0] - o.x) < (v[2] + b) / 2 + 3 && Math.abs(v[1] - o.y) < (v[3] + h) / 2).length;
-        if (preis > wenig + 45) continue; const [drauf, wie] = linienBei(o), eigen = meine ? abstandZu(o, meine) : wie[linie3], fremd = Math.min(...meine ? punkteAuf.filter(p => p !== meine).map(p => abstandZu(o, p)) : wie.filter((_, i) => i !== linie3), 1e9), unklar = fremd < eigen * 1.15 + 2 * k;
-        preis += 6 * drauf + (!meine && Math.min(eigen, fremd) < 3 * k ? 4 : 0) + 6 * Math.max(0, eigen / h - .9) + (vorn ? 0 : unklar ? 22 : fremd < eigen * 1.8 ? 5 : 0); wenig = Math.min(wenig, preis); q.wahl.push({ ...o, unklar, preis });
+    if (lowest < 0)
+      await drawStroke(
+        group,
+        `M${zeroX},${bodyTop + 0.1 * em}V${area.y + area.height - 0.1 * em}`,
+        isInstant,
+        120,
+        'achse',
+      );
+    for (const [i, bar] of bars.entries()) {
+      const isEmphasized = isColored || emphasized.includes(`z${i + 1}`),
+        barGroup = addSvg(
+          'g',
+          {
+            class:
+              'f-' +
+              (isColored ? bar.farbe || form.farbe || 'mint' : isEmphasized ? 'mint' : 'still'),
+          },
+          group,
+        ),
+        y = bodyTop + (i * perBar + (form.oben ? perBar / 2 + 0.55 : perBar / 2)) * em,
+        endX = toX(bar.wert),
+        isRight = bar.wert >= 0;
+      rememberSpot(
+        group,
+        `z${i + 1}`,
+        area.x - 0.3 * em,
+        y - (form.oben ? 1.75 : 0.85) * em,
+        area.x + area.width + 2,
+        y + (form.oben ? 0.75 : 0.85) * em,
+      );
+      const name = names[i];
+      if (isEmphasized && !isColored) name.setAttribute('class', 'fest');
+      if (form.oben) positionText(name, area.x, y - 1.15 * em, em, 'start', area.width);
+      else positionText(name, area.x, y, em, 'start', (nameWidth + 0.6) * em);
+      const rect = addSvg(
+          'rect',
+          {
+            class: 'balken',
+            y: y - 0.3 * em,
+            height: 0.6 * em,
+            rx: 0.3 * em,
+            x: Math.min(zeroX, endX),
+            width: 0,
+          },
+          barGroup,
+        ),
+        valueLabel = addSvg(
+          'text',
+          {
+            class: 'fest',
+            'font-size': em,
+            y: y + 0.34 * em,
+            'text-anchor': isRight ? 'start' : 'end',
+          },
+          barGroup,
+        );
+      name.style.clipPath = 'none';
+      await runProgress(260, isInstant, progress => {
+        const eased = 1 - (1 - progress) ** 3,
+          x = zeroX + (endX - zeroX) * eased;
+        const width = Math.max(Math.abs(x - zeroX), 0.16 * em),
+          radius = Math.min(0.3 * em, width / 2);
+        rect.setAttribute('x', isRight ? zeroX : zeroX - width);
+        rect.setAttribute('width', width);
+        rect.setAttribute('rx', radius);
+        rect.setAttribute('ry', radius);
+        valueLabel.setAttribute('x', zeroX + (isRight ? 1 : -1) * (width + 0.5 * em));
+        valueLabel.textContent = (
+          progress < 1 ? formatValue(bar.wert * eased, bar.stellen) : bar.zeige
+        ).replace(/^-/, '−');
+        leadPen(x, y, isInstant);
+      });
+    }
+  },
+  async anteile(group, form, isInstant) {
+    const area = fitForm(form, group, 40),
+      em = area.em,
+      bodyTop = await drawHeading(group, form, area, isInstant),
+      height = area.y + area.height - bodyTop,
+      count = form.werte.length,
+      total = form.werte.reduce((sum, part) => sum + part.wert, 0),
+      labelSpace = (form.namen + 5) * em; // labelSpace: dot, name and number
+    const perRow = Math.min(1.9 * em, form.unten ? 1.75 * em : height / count),
+      outerRadius =
+        Math.min(
+          8 * em,
+          form.unten
+            ? Math.min((height - count * perRow - 1.1 * em) / 2, area.width / 2)
+            : Math.min(height / 2, (area.width - labelSpace - 2 * em) / 2),
+        ) -
+        0.1 * em,
+      centerX = area.x + outerRadius + 0.1 * em,
+      centerY = form.unten
+        ? bodyTop + outerRadius + 0.1 * em
+        : bodyTop + Math.min(height / 2, Math.max(outerRadius + 0.1 * em, (count * perRow) / 2)),
+      thickness = 0.3,
+      ringRadius = outerRadius * (1 - thickness / 2);
+    group.extraMargin = (outerRadius * thickness) / 2; // this far the ring reaches beyond its line
+    const isColored = isClassic() || form.werte.some(part => part.farbe),
+      opacityOf = i => (isColored ? 1 : ([1, 0.62, 0.4, 0.26, 0.18, 0.13, 0.1, 0.08][i] ?? 0.08)),
+      order = form.werte
+        .map((part, i) => [part.wert, i])
+        .sort((sum, b) => b[0] - sum[0])
+        .map(pair => pair[1]),
+      // without colours from Claude: one mint in steps, the largest part the strongest
+      colors = form.werte.map(part => part.farbe);
+    const used = new Map(),
+      freeInks = INKS.filter(ink => !colors.includes(ink));
+    let uncolored = 0;
+    // what Claude does not colour gets a colour that nobody has yet; only when all are used do they
+    // come again, paler
+    const styles = colors.map(given => {
+      const ink =
+          given || (freeInks.length ? freeInks : INKS)[uncolored++ % (freeInks.length || 5)],
+        uses = used.get(ink) || 0;
+      used.set(ink, uses + 1);
+      return [ink, [1, 0.55, 0.32][uses] ?? 0.2];
+    });
+    let angleFrom = -Math.PI / 2;
+    const legendX = form.unten ? area.x + 0.3 * em : centerX + outerRadius + 2.1 * em,
+      legendRight = Math.min(legendX - 0.3 * em + labelSpace + 1.5 * em, area.x + area.width),
+      percentOf = part => {
+        const percent = (part.wert / total) * 100;
+        return (percent < 1 ? '<1' : Math.round(percent)) + '%';
+      };
+    for (const [i, part] of form.werte.entries()) {
+      const color = isColored ? styles[i][0] : 'mint',
+        partGroup = addSvg('g', { class: 'f-' + color }, group),
+        angleTo = angleFrom + (part.wert / total) * Math.PI * 2,
+        gap = count > 1 ? Math.min(1.6 / ringRadius, 0.03) : 0,
+        pointAt = (angle, radius) =>
+          `${(centerX + Math.cos(angle) * radius).toFixed(2)},${(centerY + Math.sin(angle) * radius).toFixed(2)}`,
+        opacity = isColored ? styles[i][1] : opacityOf(order.indexOf(i));
+      const from = angleFrom + gap,
+        to = Math.max(angleTo - gap, from + 0.01),
+        isLargeArc = to - from > Math.PI ? 1 : 0,
+        path =
+          count === 1
+            ? `M${pointAt(-Math.PI / 2, ringRadius)}A${ringRadius},${ringRadius} 0 1 1 ${pointAt(Math.PI / 2, ringRadius)}A${ringRadius},${ringRadius} 0 1 1 ${pointAt(-Math.PI / 2, ringRadius)}`
+            : `M${pointAt(from, ringRadius)}A${ringRadius},${ringRadius} 0 ${isLargeArc} 1 ${pointAt(to, ringRadius)}`;
+      const arc = addSvg(
+          'path',
+          { class: 'ring', d: path, 'stroke-width': outerRadius * thickness, opacity },
+          partGroup,
+        ),
+        length = arc.getTotalLength(),
+        y = form.unten
+          ? centerY + outerRadius + 1.1 * em + (i + 0.5) * perRow
+          : centerY + (i - (count - 1) / 2) * perRow;
+      arc.style.strokeDasharray = length;
+      arc.style.strokeDashoffset = length;
+      rememberSpot(
+        group,
+        `z${i + 1}`,
+        legendX - 0.6 * em,
+        y - 0.85 * em,
+        legendRight + 0.3 * em,
+        y + 0.85 * em,
+      );
+      await runProgress(clamp((part.wert / total) * 900, 90, 420), isInstant, progress => {
+        arc.style.strokeDashoffset = length * (1 - progress);
+        const point = arc.getPointAtLength(length * progress);
+        leadPen(point.x, point.y, isInstant);
+      });
+      addSvg('circle', { class: 'scheibe', cx: legendX, cy: y, r: 0.3 * em, opacity }, partGroup);
+      const label = addText(group, `${part.symbol ? part.symbol + ' ' : ''}${part.name}`),
+        valueLabel = addText(partGroup, percentOf(part), 'fest'),
+        valueWidth = 2.6 * em;
+      positionText(
+        label,
+        legendX + 0.9 * em,
+        y,
+        em,
+        'start',
+        legendRight - legendX - 1 * em - valueWidth,
+      );
+      positionText(valueLabel, legendRight, y, em, 'end');
+      await writeTexts([label, valueLabel], isInstant, 130);
+      angleFrom = angleTo;
+    }
+    if (outerRadius > 3.1 * em && count > 1) {
+      // In the middle stands the largest part: that is what one should remember.
+      const part = form.werte[order[0]],
+        label = addText(group, percentOf(part), 'zahl'),
+        numberEm = Math.min(0.5 * outerRadius, (1.25 * outerRadius) / textWidth(label)),
+        nameLabel = outerRadius > 4.6 * em ? addText(group, part.name, 'klein') : null,
+        nameEm = Math.min(0.92 * em, nameLabel ? (0.98 * outerRadius) / textWidth(nameLabel) : em),
+        hasName = nameLabel && nameEm > 0.76 * em;
+      if (nameLabel && !hasName) nameLabel.remove();
+      positionText(label, centerX, centerY - (hasName ? 0.42 * em : 0), numberEm);
+      await writeText(label, isInstant, 140);
+      if (hasName) {
+        positionText(nameLabel, centerX, centerY + 0.42 * numberEm + 0.3 * em, nameEm);
+        await writeText(nameLabel, isInstant, 90);
       }
-      q.wahl = q.wahl.sort((a, b) => a.preis - b.preis).slice(0, 36); namen.push(q); return q;
-    };
-    const zuNah = (a, c) => { const dx = Math.abs(a.x - c.x) - (a.b + c.b) / 2, dy = Math.abs(a.y - c.y) - (a.h + c.h) / 2; return dx < 3 && dy < 0 ? 40 : dx < 0 && dy < .45 * a.h || dy < -.4 * a.h && dx < 1.1 * a.h ? 8 : 0; };
-    const verteile = () => { let gut = null; for (const reihe2 of [namen, [...namen].reverse()]) {  // erst einer nach dem anderen, dann weicht aus, wer besser stehen könnte; einmal von vorn, einmal von hinten
-      const ort = new Map(), preis = (q, w) => { let s = w.preis; for (const [v, o] of ort) if (v !== q) s += zuNah(w, o); return s; }, beste = q => q.wahl.reduce((a, w) => { const p = preis(q, w); return p < a.p - 1e-9 ? { p, w } : a; }, { p: Infinity, w: q.wahl[0] }).w;
-      for (const q of reihe2) ort.set(q, beste(q)); for (let i = 0, anders = true; i < 6 && anders; i++) { anders = false; for (const q of reihe2) { const w = beste(q); if (w !== ort.get(q)) { ort.set(q, w); anders = true; } } }
-      const summe = namen.reduce((s, q) => s + preis(q, ort.get(q)), 0); if (!gut || summe < gut.summe - 1e-9) gut = { summe, ort };
-    } for (const [q, o] of gut.ort) q.ort = o; };
-    const achsenzahl = async v => {  // unter der Achse, die letzte mit ihrer Einheit
-      const t = zahl(v), b = lang(t, gz), x = klemme(X(v), box.l + b / 2, box.r - b / 2), hinab = amBoden || ax + 1.5 * gz < box.u, y = ax + (hinab ? 1.05 : -.95) * gz, mit = v === letzte && einheit && x + b / 2 + .35 * gz + lang(einheit, gz) < box.r + .8 * gz; if (!frei(x, y, b * .9, gz) || (!amRand && Math.abs(x - ay) < b / 2 + 3)) return; vergeben.push([x, y, b, gz]);
-      const e = schrift(zahlen, t, 'klein hof'); stelleText(e, x, y, gz); const teile = [e]; if (mit) { const q = schrift(zahlen, einheit, 'klein'), eb = breit(q) * gz, ex = x + e.getComputedTextLength() / 2 + .3 * gz; stelleText(q, ex, y, gz, 'start'); vergeben.push([ex + eb / 2, y, eb, gz]); teile.push(q); } await schreibeAlle(teile, still, 60);
-    };
-    const markenNamen = marken.map((m, i) => { if (!worte[i]) return null; const s = steigt(punkteAuf[i]); return name(schrift(obenAuf, worte[i], 'hof fest'), gl, 1.15 * gl, [punkteAuf[i]], s > 0 ? [[-.3, -1.15], [-1, -.75], [-1, 0], [1, .8], [1, 0], [0, 1.2], [1, -.8]] : s < 0 ? [[.3, -1.15], [1, -.75], [1, 0], [-1, .8], [-1, 0], [0, 1.2], [-1, -.8]] : [[0, -1.2], [0, 1.2], [-1, -.7], [1, -.7], [1, .8], [-1, .8]], punkteAuf[i]); });
-    const texte = f.kurven.map((q, i) => q.text ? schrift(el('g', { class: linie[i].getAttribute('class') }, obenAuf), q.text, 'bunt hof fest') : null), linienName = (t, i, vorn) => { if (!t) return null; const punkte = linien[i].flat(), gr = klassen[i] === 'neben' ? gz * 1.04 : gl; return name(t, gr, 1.2 * gr, [.97, .86, .74, .6, .45, .3, .16, .04].map(z => punkte[Math.round((punkte.length - 1) * z)]), [[-1, -.1], [-1, -1], [1, -1], [1, .9], [-1, .9], [0, -1.3], [0, 1.3]], null, i, vorn); };
-    const linienNamen = texte.map((t, i) => linienName(t, i, 0)); if (namen.length) verteile();
-    // Steht einer näher bei einer fremden Linie als bei seiner, weil dort alle zusammenlaufen, und seine Farbe verrät ihn nicht: Dann steht ein Stück seiner Linie davor, ganz oder gestrichelt
-    for (let runde = 0; runde < 3; runde++) { const unklar = linienNamen.map((q, i) => q && !q.vorn && q.ort.unklar && klassen[i] === 'neben' ? i : -1).filter(i => i >= 0); if (!unklar.length) break; for (const i of unklar) { namen.splice(namen.indexOf(linienNamen[i]), 1); linienNamen[i] = linienName(linienNamen[i].t, i, 31); } verteile(); }
-    for (const { ort: o } of namen) vergeben.push([o.x, o.y, o.b, o.h]);
-    if (einheit && letzte !== undefined) await achsenzahl(letzte);
-    for (const [i, m] of marken.entries()) {
-      const [x, y] = punkteAuf[i], nah = linien.map((p, n) => [Math.min(...p.flat().map(([a, b]) => Math.hypot(a - x, b - y))), n]).sort((a, b) => a[0] - b[0])[0], c = el('g', { class: 'f-' + (nah && nah[0] < 14 * k && klassen[nah[1]] !== 'neben' ? klassen[nah[1]] : 'mint') }, obenAuf); merke(g, `m${i + 1}`, x - 9 * k, y - 9 * k, x + 9 * k, y + 9 * k);
-      if (Math.abs(y - ax) > 8 * k) await ziehe(unter, `M${x},${y}V${ax}`, still, 60, 'lot'); if (ys.includes(m.y) && Math.abs(x - ay) > 8 * k) await ziehe(unter, `M${x},${y}H${ay}`, still, 60, 'lot');
-      aufLinie(c, x, y, 5.5 * k); if (!still()) fliege(x + 40, y + 40); if (xs.includes(m.x)) await achsenzahl(m.x);
-      if (markenNamen[i]) { const { t, ort } = markenNamen[i]; obenAuf.append(t); stelleText(t, ort.x, ort.y, gl, 'middle', box.r - box.l); await schreibe(t, still, 160); }
     }
-    for (const v of xs) if (!marken.some(m => m.x === v) && v !== letzte || v === letzte && !einheit) await achsenzahl(v);
-    for (const v of ys) { const t = zahl(v), b = lang(t, gz), y = Y(v), seiten = [ay - b - .7 * gz > box.l - 2, false], ort = q => q ? ay - .6 * gz - b / 2 : ay + .6 * gz + b / 2, links = seiten.find(q => !punkteAuf.some(p => abstandZu({ x: ort(q), y, b, h: gz }, p) < 7 * k)), x = ort(links); if (links === undefined || !frei(x, y, b, gz)) continue;  // nie auf einem der Punkte
-      vergeben.push([x, y, b, gz]); const e = schrift(zahlen, t, 'klein hof'); stelleText(e, links ? ay - .6 * gz : ay + .6 * gz, y, gz, links ? 'end' : 'start'); await schreibe(e, still, 50); }
-    if (unten2) { const t = schrift(zahlen, f.x_name, 'klein'), b = lang(f.x_name, gz), y = amBoden ? ax + 2.35 * gz : box.u - .6 * gz; stelleText(t, Math.min(box.r, r + 12 * k), y, gz, 'end', (r - l) * .8); vergeben.push([box.r - b / 2, y, b, gz]); await schreibe(t, still, 90); }
-    for (const [i, q] of linienNamen.entries()) if (q) {
-      const c = q.t.parentNode; obenAuf.append(c); if (q.vorn) { const d = `M${q.ort.x - q.b / 2},${q.ort.y}h23`; el('path', { class: 'hof', d, fill: 'none' }, c); el('path', { class: 's muster' + (i === 2 ? ' gestrichelt' : ''), d }, c); }
-      stelleText(q.t, q.ort.x + q.vorn / 2, q.ort.y, q.gr); await schreibe(q.t, still, 160);
+  },
+  async zeitstrahl(group, form, isInstant) {
+    if (form.hoch) return drawTimelineDown(group, form, isInstant);
+    const area = fitForm(form, group, 38),
+      em = area.em,
+      bodyTop = await drawHeading(group, form, area, isInstant),
+      count = form.werte.length,
+      height = area.y + area.height - bodyTop,
+      slotWidth = form.feld * em,
+      y = form.wechsel ? bodyTop + height / 2 : bodyTop + 0.6 * em;
+    const isFlush = !form.wechsel,
+      xs = form.werte.map((_, i) =>
+        isFlush
+          ? area.x +
+            0.33 * em +
+            i * (count > 1 ? (area.width - slotWidth + 0.4 * em) / (count - 1) : 0)
+          : area.x + slotWidth / 2 + i * (count > 1 ? (area.width - slotWidth) / (count - 1) : 0),
+      ); // if everything is below, it starts flush under its dot
+    await drawStroke(
+      group,
+      `M${isFlush ? xs[0] : area.x},${y}H${area.x + area.width}`,
+      isInstant,
+      320,
+    );
+    for (const [i, entry] of form.werte.entries()) {
+      const isUpwards = form.wechsel && i % 2 === 1,
+        entryGroup = addSvg('g', { class: 'f-' + (entry.farbe || 'mint') }, group),
+        x = xs[i],
+        direction = isUpwards ? -1 : 1;
+      const rows = [
+          ...(entry.symbol ? ['*'] : []),
+          0,
+          ...entry.zeilen.map((_, index) => index + 1),
+        ],
+        order = isUpwards ? [...rows].reverse() : rows,
+        heightOf = row => (row === '*' ? 1.7 : 1.25);
+      dotOnLine(entryGroup, x, y, 0.33 * em);
+      leadPen(x, y, isInstant);
+      let distance = 0.95;
+      const labels = [];
+      for (const row of order) {
+        const middleY = y + direction * (distance + heightOf(row) / 2) * em;
+        distance += heightOf(row);
+        if (row === '*') {
+          popEmoji(group, entry.symbol, isFlush ? x + 0.4 * em : x, middleY, em * 1.4, isInstant);
+          continue;
+        }
+        const label = addText(
+          row ? group : entryGroup,
+          row ? entry.zeilen[row - 1] : entry.name,
+          row ? 'leiser' : 'fest',
+        );
+        positionText(
+          label,
+          isFlush ? x - 0.33 * em : x,
+          middleY,
+          row ? em * 0.95 : em * 1.05,
+          isFlush ? 'start' : 'middle',
+          slotWidth - 0.5 * em,
+        );
+        labels.push(label);
+      }
+      rememberSpot(
+        group,
+        `z${i + 1}`,
+        isFlush ? x - 0.6 * em : x - slotWidth / 2 + 2,
+        isUpwards ? y - (distance + 0.1) * em : y - 0.7 * em,
+        isFlush ? x + slotWidth - 0.9 * em : x + slotWidth / 2 - 2,
+        isUpwards ? y + 0.7 * em : y + (distance + 0.1) * em,
+      );
+      for (const label of isUpwards ? labels.reverse() : labels)
+        await writeText(label, isInstant, writingTime(label.textContent.length, 9, 70, 170));
     }
-    await quadrate(warum, f, still, { marken, worte, X, Y, l, o, r, u, k, gz, alleP, vergeben, y0 });
+  },
+  async netz(group, form, isInstant) {
+    const area = fitForm(form, group, 34),
+      em = area.em,
+      bodyTop = await drawHeading(group, form, area, isInstant),
+      drawnNodes = new Set(),
+      openWays = new Set(form.wege),
+      lineGroup = addSvg('g', {}, group),
+      wantedWidth = form.wege.length ? Math.max(area.width / em, form.b) : form.b,
+      wantedHeight = form.wege.length
+        ? Math.max((area.y + area.height - bodyTop) / em, form.h)
+        : form.h;
+    // If there is more space, the nodes move apart until they touch the edge; their writing stays.
+    // A way goes along, its bend too, and ends at the box again.
+    const spreadBy = (total, wanted, pick) =>
+        Math.max(
+          1,
+          Math.min(
+            2.6,
+            ...form.kaesten.map(node => {
+              const [start, size] = pick(node),
+                distance = Math.abs(start + size / 2 - total / 2);
+              return distance > 0.05 ? (wanted / 2 - size / 2) / distance : 99;
+            }),
+          ),
+        ),
+      spreadX = spreadBy(form.b, wantedWidth, node => [node.l, node.b]),
+      busBottom = form.faeden ? Math.max(...form.kaesten.map(node => node.o + node.h)) : 0,
+      spreadY = form.faeden
+        ? clamp((wantedHeight - busBottom) / (form.h - busBottom), 1, 1.9)
+        : spreadBy(form.h, wantedHeight, node => [node.o, node.h]);
+    const toX = value => area.x + (wantedWidth / 2 + (value - form.b / 2) * spreadX) * em,
+      toY = value =>
+        bodyTop +
+        (form.faeden
+          ? Math.min(value, busBottom) + Math.max(value - busBottom, 0) * spreadY
+          : wantedHeight / 2 + (value - form.h / 2) * spreadY) *
+          em,
+      toPoint = ([x, y]) => [toX(x), toY(y)];
+    const areDots =
+      !isClassic() &&
+      !form.faeden &&
+      form.wege.length > 1 &&
+      // S, A, B: dots on a line, the name next to them
+      form.kaesten.every(
+        node => !node.symbol && node.zeilen.length === 1 && node.zeilen[0].length <= 2,
+      );
+    const places = form.kaesten.map(node => ({
+      x: toX(node.l + node.b / 2),
+      y: toY(node.o + node.h / 2),
+      halfWidth: areDots ? 0.34 * em : (node.b * em) / 2,
+      halfHeight: areDots ? 0.34 * em : (node.h * em) / 2,
+    }));
+    const rimPoint = (place, [x, y], gap = areDots ? 0 : 0.3) => {
+        const dx = x - place.x,
+          dy = y - place.y,
+          share = areDots
+            ? (0.55 * em) / Math.max(Math.hypot(dx, dy), 1)
+            : Math.min(
+                dx ? (place.halfWidth + gap * em) / Math.abs(dx) : 9e9,
+                dy ? (place.halfHeight + gap * em) / Math.abs(dy) : 9e9,
+              );
+        return dx || dy ? [place.x + dx * share, place.y + dy * share] : [x, y];
+      },
+      curveAt = (from, control, to, share) =>
+        [0, 1].map(
+          i =>
+            (1 - share) ** 2 * from[i] +
+            2 * share * (1 - share) * control[i] +
+            share * share * to[i],
+        );
+    // Which ways are mint: those that matter (hervor names their nodes in order), otherwise all,
+    // unless everything is connected to everything.
+    const path = mainPath(form),
+      isMain = way =>
+        path.some(
+          (id, i) =>
+            i &&
+            ((id === form.kaesten[way.nach].id && path[i - 1] === form.kaesten[way.von].id) ||
+              (id === form.kaesten[way.von].id && path[i - 1] === form.kaesten[way.nach].id)),
+        ),
+      isSubdued = way =>
+        path.length ? !isMain(way) : !isClassic() && form.wege.length > form.kaesten.length + 2;
+    const occupied = places.map(place => [
+        place.x - place.halfWidth - 4,
+        place.y - place.halfHeight - 2,
+        place.x + place.halfWidth + 4,
+        place.y + place.halfHeight + 2,
+      ]),
+      center = [area.x + (wantedWidth * em) / 2, bodyTop + (wantedHeight * em) / 2],
+      wayPoints = new Map(
+        form.faeden
+          ? []
+          : form.wege.map(way => {
+              const control = toPoint(way.c),
+                from = rimPoint(places[way.von], control),
+                to = rimPoint(places[way.nach], control);
+              return [
+                way,
+                Array.from({ length: 101 }, (_, i) => curveAt(from, control, to, i / 100)),
+              ];
+            }),
+      );
+    let occupiedHere = null;
+    const nameSpot = i => {
+      const place = places[i],
+        directions = form.wege
+          .filter(way => way.von === i || way.nach === i)
+          .map(way => {
+            const [x, y] = toPoint(way.c);
+            return Math.atan2(y - place.y, x - place.x);
+          });
+      let best = 0,
+        widest = -1;
+      for (const angle of [
+        -Math.PI / 2,
+        Math.PI / 2,
+        Math.PI,
+        0,
+        -Math.PI * 0.75,
+        -Math.PI / 4,
+        Math.PI * 0.75,
+        Math.PI / 4,
+      ]) {
+        const free = Math.min(
+          9,
+          ...directions.map(direction =>
+            Math.abs(Math.atan2(Math.sin(direction - angle), Math.cos(direction - angle))),
+          ),
+        );
+        if (free > widest + 0.12) {
+          widest = free;
+          best = angle;
+        }
+      }
+      return [place.x + Math.cos(best) * 0.95 * em, place.y + Math.sin(best) * 1.05 * em];
+    };
+    for (const [i, node] of form.kaesten.entries()) {
+      const isImportant = path.includes(node.id),
+        nodeGroup = addSvg(
+          'g',
+          {
+            class:
+              'f-' +
+              (node.farbe ||
+                form.farbe ||
+                (path.length && !isImportant && areDots ? 'neben' : 'mint')),
+          },
+          group,
+        ),
+        place = places[i],
+        left = place.x - place.halfWidth,
+        top = place.y - place.halfHeight,
+        right = place.x + place.halfWidth,
+        bottom = place.y + place.halfHeight;
+      group.spots[node.id] = { left, top, right, bottom, hasMargin: true };
+      if (form.faeden) {
+        const [threadX, threadFrom, threadTo] = form.faeden[i];
+        const thread = addSvg(
+          'path',
+          { class: 'faden', d: `M${toX(threadX)},${toY(threadFrom) + 2}V${toY(threadTo)}` },
+          lineGroup,
+        );
+        if (!reducedMotion && !isInstant()) thread.animate([{ opacity: 0 }, {}], { duration: 400 });
+      }
+      if (areDots) {
+        dotOnLine(nodeGroup, place.x, place.y, (isImportant || !path.length ? 0.34 : 0.26) * em);
+        leadPen(place.x, place.y, isInstant);
+        const label = addText(group, node.zeilen[0], 'hof fest'),
+          [x, y] = nameSpot(i);
+        positionText(label, x, y, em);
+        occupied.push([x - 0.5 * em, y - 0.6 * em, x + 0.5 * em, y + 0.6 * em]);
+        await writeText(label, isInstant, 80);
+      } else {
+        await drawNodeArea(
+          nodeGroup,
+          left,
+          top,
+          right,
+          bottom,
+          em,
+          isInstant,
+          !!node.farbe || isImportant,
+        );
+        await drawContent(nodeGroup, node, left, top, right, bottom, em, isInstant);
+      }
+      drawnNodes.add(i);
+      for (const way of openWays)
+        if (drawnNodes.has(way.von) && drawnNodes.has(way.nach)) {
+          openWays.delete(way);
+          const control = toPoint(way.c),
+            from = form.faeden ? toPoint(way.a) : rimPoint(places[way.von], control),
+            to = form.faeden ? toPoint(way.b) : rimPoint(places[way.nach], control),
+            angle = Math.atan2(to[1] - control[1], to[0] - control[0]),
+            lineClass = 'weg-linie' + (isSubdued(way) ? ' leise' : '');
+          await drawStroke(lineGroup, `M${from}Q${control} ${to}`, isInstant, 120, lineClass);
+          await drawStroke(lineGroup, arrowHead(...to, angle, 0.5 * em), isInstant, 40, lineClass);
+          if (way.text) {
+            // As far next to the way as where tafel.netz found space.
+            const label = addText(group, way.text, 'klein hof'),
+              wayEm = em * 0.85,
+              labelWidth = Math.min(textWidth(label) * wayEm * 1.1, way.tb * em * 1.06),
+              labelHeight = 0.95 * wayEm;
+            let best = null,
+              lowest = 9e9;
+            for (const share of [0.5, 0.42, 0.58, 0.34, 0.66])
+              for (const side of [1, -1])
+                for (const isVertical of [0, 1]) {
+                  // Next to the way: at the side where it is steep, above or below where it is
+                  // flat.
+                  const [onX, onY] = curveAt(from, control, to, share),
+                    normal = [to[1] - from[1], from[0] - to[0]],
+                    length = Math.hypot(...normal) || 1,
+                    normalX = normal[0] / length,
+                    normalY = normal[1] / length,
+                    distance =
+                      (labelWidth / 2) * Math.abs(normalX) +
+                      (labelHeight / 2) * Math.abs(normalY) +
+                      0.45 * wayEm,
+                    slope = Math.abs(isVertical ? normalY : normalX);
+                  if (slope < 0.3) continue;
+                  const x = onX + (isVertical ? 0 : (side * Math.sign(normalX) * distance) / slope),
+                    y = onY + (isVertical ? (side * Math.sign(normalY) * distance) / slope : 0),
+                    box = [
+                      x - labelWidth / 2,
+                      y - labelHeight / 2,
+                      x + labelWidth / 2,
+                      y + labelHeight / 2,
+                    ],
+                    overlapWith = taken =>
+                      (Math.max(0, Math.min(box[2], taken[2]) - Math.max(box[0], taken[0])) *
+                        Math.max(0, Math.min(box[3], taken[3]) - Math.max(box[1], taken[1]))) /
+                      (em * em);
+                  const outside =
+                      Math.max(
+                        area.x - box[0],
+                        box[2] - area.x - wantedWidth * em,
+                        bodyTop - box[1],
+                        box[3] - bodyTop - wantedHeight * em,
+                        0,
+                      ) / em,
+                    foreign = [...wayPoints].reduce(
+                      (sum, [other, points]) =>
+                        other === way
+                          ? sum
+                          : sum +
+                            points.filter(
+                              ([pointX, pointY]) =>
+                                pointX > box[0] - 0.5 * em &&
+                                pointX < box[2] + 0.5 * em &&
+                                pointY > box[1] - 0.3 * em &&
+                                pointY < box[3] + 0.3 * em,
+                            ).length,
+                      0,
+                    ),
+                    cost =
+                      8 * occupied.reduce((sum, taken) => sum + overlapWith(taken), 0) +
+                      0.5 * foreign +
+                      12 * outside +
+                      (distance / slope / em) * 0.3 +
+                      Math.abs(share - 0.5) -
+                      (0.012 * Math.hypot(x - center[0], y - center[1])) / em +
+                      (form.faeden && side * Math.sign(normalY) > 0 && isVertical ? 5 : 0);
+                  if (cost < lowest) {
+                    lowest = cost;
+                    best = [x, y];
+                    occupiedHere = box;
+                  }
+                }
+            occupied.push(occupiedHere);
+            positionText(label, best[0], best[1], wayEm, 'middle', way.tb * em * 1.06);
+            await writeText(label, isInstant, writingTime(way.text.length, 8, 60, 140));
+          }
+        }
+    }
+  },
+  async feld(group, form, isInstant) {
+    const area = fitForm(form, group, 40),
+      em = area.em,
+      bodyTop = await drawHeading(group, form, area, isInstant),
+      cellWidth = form.zellb * em,
+      cellHeight = 2.1 * em,
+      count = form.zellen.length,
+      perRow = form.je || count,
+      rowHeight = (form.zeiger.length ? 5.7 : 3.5) * em;
+    const cellX = i => area.x + (i % perRow) * cellWidth,
+      cellY = i => bodyTop + Math.floor(i / perRow) * rowHeight;
+    for (let rowStart = 0; rowStart < count; rowStart += perRow) {
+      const top = cellY(rowStart),
+        inRow = Math.min(perRow, count - rowStart);
+      await drawNodeArea(
+        group,
+        area.x,
+        top,
+        area.x + cellWidth * inRow,
+        top + cellHeight,
+        em,
+        isInstant,
+      );
+      for (let i = 1; i < inRow; i++)
+        addSvg(
+          'path',
+          {
+            class: 'haar kraeftig',
+            d: `M${area.x + i * cellWidth},${top + 2}V${top + cellHeight - 2}`,
+          },
+          group,
+        );
+      const labels = form.zellen.slice(rowStart, rowStart + perRow).map((cell, i) => {
+        group.spots[`z${rowStart + i + 1}`] = {
+          left: area.x + i * cellWidth + 4,
+          top: top + 4,
+          right: area.x + (i + 1) * cellWidth - 4,
+          bottom: top + cellHeight - 4,
+          hasMargin: true,
+        };
+        const label = addText(group, cell);
+        positionText(
+          label,
+          area.x + (i + 0.5) * cellWidth,
+          top + cellHeight / 2,
+          em,
+          'middle',
+          cellWidth - 0.5 * em,
+        );
+        return label;
+      });
+      await writeTexts(labels, isInstant, writingTime(inRow, 50, 160, 480));
+    }
+    form.zellen.forEach((_, i) => {
+      const label = addText(group, String(i), 'klein');
+      positionText(label, cellX(i) + 0.5 * cellWidth, cellY(i) + cellHeight + 0.55 * em, em * 0.66);
+      label.style.clipPath = 'none';
+    });
+    for (const [i, pointer] of form.zeiger.entries()) {
+      const pointerGroup = addSvg('g', { class: 'f-' + ['gelb', 'blau', 'rot', 'mint'][i] }, group),
+        x =
+          cellX(pointer.index) +
+          0.5 * cellWidth +
+          form.zeiger.filter((earlier, other) => other < i && earlier.index === pointer.index)
+            .length *
+            0.5 *
+            em,
+        y = cellY(pointer.index) + cellHeight + 1.1 * em;
+      await drawStroke(pointerGroup, `M${x},${y + 1.1 * em}L${x + 0.5},${y}`, isInstant, 90);
+      await drawStroke(pointerGroup, arrowHead(x + 0.5, y, -Math.PI / 2, 0.5 * em), isInstant, 40);
+      if (pointer.text) {
+        const label = addText(pointerGroup, pointer.text, 'bunt');
+        positionText(
+          label,
+          clamp(
+            x,
+            area.x + (textWidth(label) * em) / 2,
+            area.x + area.width - (textWidth(label) * em) / 2,
+          ),
+          y + 1.65 * em,
+          em,
+        );
+        await writeText(label, isInstant, 90);
+      }
+    }
+  },
+  async abbildung(group, form, isInstant) {
+    // A part of a paper (papers.py): a bright sheet, below it where it is from; form.stelle: what
+    // matters, framed.
+    const area = fitForm(form, group, 34),
+      padding = 0.3 * area.em,
+      bottom = area.y + area.height - 1.7 * area.em,
+      sheet = addSvg('g', { class: 'papier' }, group);
+    addSvg(
+      'rect',
+      {
+        x: area.x,
+        y: area.y,
+        width: area.width,
+        height: bottom - area.y,
+        rx: Math.min(0.4 * area.em, 12),
+      },
+      sheet,
+    );
+    addSvg(
+      'image',
+      {
+        href: form.bild,
+        x: area.x + padding,
+        y: area.y + padding,
+        width: area.width - 2 * padding,
+        height: bottom - area.y - 2 * padding,
+      },
+      sheet,
+    );
+    if (!reducedMotion && !isInstant()) {
+      guidePen(area.x, area.y, area.x + area.width, bottom);
+      sheet.animate([{ opacity: 0, transform: 'translateY(10px)' }, {}], {
+        duration: 340,
+        easing: 'cubic-bezier(.2,.8,.2,1)',
+      });
+      await wait(260);
+    }
+    const label = addText(group, form.unter, 'klein');
+    positionText(
+      label,
+      area.x + padding,
+      bottom + 0.85 * area.em,
+      area.em * 0.8,
+      'start',
+      area.width - 2 * padding,
+    );
+    await writeText(label, isInstant, 160);
+    if (form.stelle) {
+      const [fromX, fromY, toX, toY] = form.stelle,
+        atX = share => area.x + padding + share * (area.width - 2 * padding),
+        atY = share => area.y + padding + share * (bottom - area.y - 2 * padding);
+      await drawStroke(
+        addSvg('g', { class: 'papier stelle' }, group),
+        roughBox(atX(fromX) - 4, atY(fromY) - 4, atX(toX) + 4, atY(toY) + 4, 9),
+        isInstant,
+        420,
+        'strich',
+      );
+    }
+  },
+  async code(group, form, isInstant) {
+    const area = fitForm(form, group, 26),
+      em = area.em,
+      lineHeight = 1.45 * em,
+      colorRules = [
+        [/^(?:\/\/|#(?!include|define|if|endif)|--).*/, 'matt'],
+        [/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/, 'gelb'],
+        [/^\d[\w.]*/, 'mint'],
+        [/^[A-Za-z_]\w*/, ''],
+        [/^\s+|^./su, ''],
+      ];
+    const keywords = new Set(
+      'if else elif for while do switch case break continue return def class import from as with in is not and or lambda None True False try except finally raise yield int long short char float double void bool unsigned signed const static struct enum typedef sizeof new delete public private protected final null nullptr true false this self let var function async await export default template typename namespace using include define match fn mut impl pub use select where group order by insert update SELECT FROM WHERE GROUP ORDER BY JOIN ON AS'.split(
+        ' ',
+      ),
+    );
+    if (isClassic())
+      await drawFrame(
+        group,
+        area.x,
+        area.y,
+        area.x + area.width,
+        area.y + area.height,
+        em,
+        isInstant,
+        200,
+      );
+    else
+      addSvg(
+        'rect',
+        { class: 'flaeche', x: area.x, y: area.y, width: area.width, height: area.height, rx: 13 },
+        group,
+      );
+    // If a line is too wide (the font for code is not equally wide on every computer), all get
+    // smaller: a single smaller line would no longer stand below its indentation.
+    const lines = form.zeilen.map(line => {
+        if (!line.trim()) return null;
+        const label = addSvg('text', { class: 'code', 'font-size': 40 }, group);
+        label.style.clipPath = 'inset(-40% 110% -40% -10%)';
+        for (let rest = line; rest; ) {
+          const [match, kind] = colorRules
+              .map(([rule, name]) => [rule.exec(rest), name])
+              .find(found => found[0]),
+            span = addSvg('tspan', {}, label);
+          span.textContent = match[0];
+          const color = kind || (keywords.has(match[0]) ? 'blau' : '');
+          if (color) span.setAttribute('class', 'c-' + color);
+          rest = rest.slice(match[0].length);
+        }
+        return label;
+      }),
+      codeEm = Math.min(
+        em,
+        (area.width - 2.8 * em) /
+          Math.max(...lines.map(label => (label ? textWidth(label) : 0)), 0.1),
+      );
+    for (const [i, line] of form.zeilen.entries()) {
+      const y = area.y + 0.55 * em + (i + 0.5) * lineHeight,
+        number = form.nummern ? form.nummern[i] : i + 1,
+        numberLabel = addText(group, number ? String(number) : '', 'code matt');
+      positionText(numberLabel, area.x + 1.5 * em, y, em * 0.8, 'end');
+      numberLabel.style.clipPath = 'none';
+      if (number)
+        rememberSpot(
+          group,
+          `z${number}`,
+          area.x + 4,
+          y - lineHeight / 2 + 1,
+          area.x + area.width - 4,
+          y + lineHeight / 2 - 1,
+        );
+      else {
+        const spotBefore = group.spots[`z${Math.max(...form.nummern.slice(0, i))}`];
+        if (spotBefore) spotBefore.bottom = y + lineHeight / 2 - 1;
+      }
+      const label = lines[i];
+      if (!label) continue;
+      positionText(label, area.x + 2.3 * em, y, codeEm, 'start');
+      await writeText(label, isInstant, writingTime(line.trim().length, 7, 60, 260));
+    }
+  },
+  async skizze(group, form, isInstant) {
+    const area = fitForm(form, group, 34),
+      em = area.em,
+      bodyTop = await drawHeading(group, form, area, isInstant),
+      [boxX, boxY, boxWidth, boxHeight] = form.box,
+      marginX = form.rand * em,
+      marginY = form.rand * 0.7 * em,
+      scale = Math.min(
+        (area.width - 2 * marginX) / boxWidth,
+        (area.y + area.height - bodyTop - 2 * marginY) / boxHeight,
+      );
+    const offsetX = area.x + (area.width - boxWidth * scale) / 2,
+      offsetY = bodyTop + (area.y + area.height - bodyTop - boxHeight * scale) / 2,
+      toPoint = ([x, y]) => [offsetX + (x - boxX) * scale, offsetY + (y - boxY) * scale],
+      toText = point => point.map(value => value.toFixed(1)).join(','),
+      ink = [],
+      words = [],
+      areas = [],
+      tipInk = [];
+    const inkLine = (from, to) => {
+      const steps = Math.max(2, Math.hypot(to[0] - from[0], to[1] - from[1]) / 9);
+      for (let i = 0; i <= steps; i++)
+        ink.push([
+          from[0] + ((to[0] - from[0]) * i) / steps,
+          from[1] + ((to[1] - from[1]) * i) / steps,
+        ]);
+    };
+    const fillShape = (partGroup, path) => {
+      const fill = addSvg('path', { class: 'grund', d: path }, partGroup);
+      if (!reducedMotion && !isInstant()) fill.animate([{ opacity: 0 }, {}], { duration: 300 });
+    };
+    const isPointing = part => /^(pfeil|punkt)$/.test(part.art),
+      hasCalmParts =
+        !isClassic() &&
+        form.teile.some(part => !part.farbe && isPointing(part)) &&
+        // without colours from Claude: mint is what points or moves, the rest is drawn quietly
+        form.teile.some(part => !isPointing(part) && part.art !== 'text');
+    for (const part of form.teile) {
+      const partGroup = addSvg(
+          'g',
+          {
+            class:
+              'f-' +
+              (part.farbe || form.farbe || (hasCalmParts && !isPointing(part) ? 'umriss' : 'mint')),
+          },
+          group,
+        ),
+        points = part.punkte.map(toPoint),
+        first = points[0],
+        last = points.at(-1),
+        radius = part.r * scale,
+        inkFrom = ink.length;
+      let center = [(first[0] + last[0]) / 2, (first[1] + last[1]) / 2],
+        innerWidth = 0;
+      const stroke = async (path, duration) => {
+        for (const stroke of await drawStroke(partGroup, path, isInstant, duration))
+          if (part.gestrichelt) {
+            stroke.classList.add('gestrichelt');
+            stroke.style.strokeDasharray = '';
+          }
+      };
+      if (part.art === 'text') {
+        words.push({ part, group: partGroup, isFree: true, spots: [first], anchors: [first] });
+        continue;
+      }
+      if (part.art === 'punkt') {
+        for (const point of points) {
+          addSvg(
+            'circle',
+            { class: 'scheibe', cx: point[0], cy: point[1], r: 0.24 * em },
+            partGroup,
+          );
+          ink.push(point);
+          leadPen(...point, isInstant);
+          await runProgress(60, isInstant, () => {});
+        }
+        center = first;
+      }
+      if (part.art === 'linie' || part.art === 'pfeil') {
+        await stroke(
+          points.length > 3 ? smoothOpen(points) : 'M' + points.map(toText).join('L'),
+          170,
+        );
+        if (points.length > 3) {
+          const curve = partGroup.querySelector('path'),
+            length = curve.getTotalLength();
+          for (let distance = 0; distance <= length; distance += 9) {
+            const point = curve.getPointAtLength(distance);
+            ink.push([point.x, point.y]);
+          }
+        } else points.slice(1).forEach((point, i) => inkLine(points[i], point));
+        if (part.art === 'pfeil') {
+          const before = points.at(-2);
+          const angle = Math.atan2(last[1] - before[1], last[0] - before[0]);
+          await drawStroke(partGroup, arrowHead(...last, angle, 0.62 * em), isInstant, 50);
+          for (const turn of [-0.48, 0, 0.48])
+            for (const share of turn ? [0.3, 0.62] : [0, 0.1, 0.2])
+              tipInk.push([
+                last[0] - Math.cos(angle + turn) * share * em,
+                last[1] - Math.sin(angle + turn) * share * em,
+              ]);
+        }
+        if (points.length > 2) center = points[Math.floor(points.length / 2)];
+      }
+      if (part.art === 'bogen') {
+        const point = points[1],
+          control = [
+            2 * point[0] - (first[0] + last[0]) / 2,
+            2 * point[1] - (first[1] + last[1]) / 2,
+          ];
+        await stroke(`M${toText(first)}Q${toText(control)} ${toText(last)}`, 170);
+        for (let i = 0; i <= 14; i++) {
+          const share = i / 14;
+          ink.push([
+            (1 - share) ** 2 * first[0] +
+              2 * share * (1 - share) * control[0] +
+              share * share * last[0],
+            (1 - share) ** 2 * first[1] +
+              2 * share * (1 - share) * control[1] +
+              share * share * last[1],
+          ]);
+        }
+        center = point;
+      }
+      if (part.art === 'kreis') {
+        const steps = 40,
+          outline = [];
+        for (let i = 0; i <= steps + 2; i++) {
+          const angle = -1.6 + (i / steps) * Math.PI * 2;
+          const ellipseX = Math.cos(angle) * radius,
+            ellipseY = Math.sin(angle) * part.r2 * scale,
+            turn = (part.winkel * Math.PI) / 180;
+          outline.push([
+            first[0] + ellipseX * Math.cos(turn) - ellipseY * Math.sin(turn),
+            first[1] + ellipseX * Math.sin(turn) + ellipseY * Math.cos(turn),
+          ]);
+        }
+        if (part.gefuellt) fillShape(partGroup, smoothOpen(outline));
+        await stroke(smoothOpen(outline), 220);
+        ink.push(...outline);
+        center = first;
+        innerWidth = Math.min(radius, part.r2 * scale) * 1.5;
+      }
+      if (part.art === 'rechteck' || part.art === 'vieleck') {
+        const corners =
+            part.art === 'vieleck'
+              ? points
+              : [first, [last[0], first[1]], last, [first[0], last[1]]],
+          path = 'M' + corners.map(toText).join('L') + 'Z';
+        if (part.gefuellt) fillShape(partGroup, path);
+        await stroke(path, 240);
+        corners.forEach((point, i) => inkLine(point, corners[(i + 1) % corners.length]));
+        center = [
+          corners.reduce((sum, point) => sum + point[0], 0) / corners.length,
+          corners.reduce((sum, point) => sum + point[1], 0) / corners.length,
+        ];
+        const xs = corners.map(point => point[0]),
+          ys = corners.map(point => point[1]);
+        innerWidth =
+          (Math.max(...xs) - Math.min(...xs)) *
+          (part.art === 'vieleck' && corners.length === 3 ? 0.5 : 0.84);
+        const box = {
+          left: Math.min(...xs),
+          top: Math.min(...ys),
+          right: Math.max(...xs),
+          bottom: Math.max(...ys),
+          isRectangle: part.art === 'rechteck',
+        };
+        areas.push(box);
+        if (part.text)
+          words.push({
+            part,
+            group: partGroup,
+            innerWidth,
+            center,
+            box,
+            inkFrom,
+            inkTo: ink.length,
+            contains: ([x, y]) =>
+              x > box.left + 2 && x < box.right - 2 && y > box.top + 2 && y < box.bottom - 2,
+            anchors: [center],
+            spots: [
+              center,
+              [(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys)],
+              [(Math.min(...xs) + Math.max(...xs)) / 2, Math.max(...ys)],
+              [Math.min(...xs), center[1]],
+              [Math.max(...xs), center[1]],
+            ],
+          });
+        continue;
+      }
+      if (part.text)
+        words.push({
+          part,
+          group: partGroup,
+          innerWidth,
+          center,
+          inkFrom,
+          inkTo: ink.length,
+          contains:
+            part.art === 'kreis' &&
+            (([x, y]) => {
+              const turn = (part.winkel * Math.PI) / 180,
+                dx = x - first[0],
+                dy = y - first[1];
+              return (
+                Math.hypot(
+                  (dx * Math.cos(turn) + dy * Math.sin(turn)) / radius,
+                  (dy * Math.cos(turn) - dx * Math.sin(turn)) / (part.r2 * scale),
+                ) < 0.97
+              );
+            }),
+          anchors:
+            part.art === 'punkt'
+              ? [first]
+              : part.art === 'kreis'
+                ? [first, ...ink.slice(inkFrom)]
+                : middlePart(ink.slice(inkFrom), center),
+          spots:
+            part.art === 'kreis'
+              ? [
+                  first,
+                  [first[0], first[1] - radius],
+                  [first[0], first[1] + radius],
+                  [first[0] + radius, first[1]],
+                  [first[0] - radius, first[1]],
+                ]
+              : [
+                  center,
+                  [center[0] * 0.5 + last[0] * 0.5, center[1] * 0.5 + last[1] * 0.5],
+                  [center[0] * 0.5 + first[0] * 0.5, center[1] * 0.5 + first[1] * 0.5],
+                ],
+        });
+    }
+    ink.push(...tipInk);
+    await labelParts(words, ink, areas, area, bodyTop, em, isInstant);
+  },
+  async matrixprodukt(group, form, isInstant) {
+    group.spots = {};
+    // Row times column to watch: the row of A and the column of B light up, the calculation stands
+    // below, the result flies to its place.
+    const box = formBox(form),
+      toText = value => String(+Number(value).toPrecision(6)).replace('-', '−'),
+      texts = [form.a, form.b, form.c].map(matrix => matrix.map(row => row.map(toText))),
+      markers = addSvg('g', {}, group);
+    const labels = texts.map(matrix => matrix.map(row => row.map(value => addText(group, value)))),
+      gap = 0.95,
+      padding = 0.62;
+    const columnWidths = labels.map(matrix =>
+        matrix[0].map((_, column) => Math.max(0.55, ...matrix.map(row => textWidth(row[column])))),
+      ),
+      matrixWidths = columnWidths.map(
+        widths =>
+          2 * padding + widths.reduce((sum, width) => sum + width, 0) + gap * (widths.length - 1),
+      ),
+      rowCount = Math.max(form.a.length, form.b.length);
+    const em = clamp(
+        Math.min(
+          (box.right - box.left) / (matrixWidths[0] + matrixWidths[1] + matrixWidths[2] + 2.6),
+          (box.bottom - box.top) / (rowCount * 1.5 + 2.4 + (form.text ? 0.9 : 0)),
+        ),
+        9,
+        form.frei ? 400 : 42 * screenScale(),
+      ),
+      headerHeight = form.text ? 0.9 * em : 0;
+    let left =
+      (box.left + box.right) / 2 -
+      ((matrixWidths[0] + matrixWidths[1] + matrixWidths[2] + 2.6) * em) / 2;
+    const middleY = box.top + headerHeight + (box.bottom - box.top - headerHeight - 2 * em) / 2,
+      lineY = box.bottom - 0.95 * em;
+    if (form.text) {
+      const label = addText(group, form.text, 'klein');
+      positionText(label, left, box.top + 0.33 * em, 0.66 * em, 'start', box.right - left);
+      await writeText(label, isInstant, 260);
+    }
+    const places = labels.map((matrix, matrixIndex) => {
+      const start = left;
+      let x = left + padding * em;
+      const xs = columnWidths[matrixIndex].map(width => {
+        const center = x + (width * em) / 2;
+        x += (width + gap) * em;
+        return center;
+      });
+      left += (matrixWidths[matrixIndex] + 1.3) * em;
+      return {
+        left: start,
+        right: start + matrixWidths[matrixIndex] * em,
+        xs,
+        y: i => middleY + (i - (matrix.length - 1) / 2) * 1.5 * em,
+        height: (matrix.length * 1.5 + 0.25) * em,
+      };
+    });
+    const drawBrackets = async place => {
+      const hook = 0.26 * em,
+        top = middleY - place.height / 2,
+        bottom = middleY + place.height / 2;
+      await drawStroke(
+        group,
+        `M${place.left + hook},${top}L${place.left + 1},${top + 1}L${place.left},${bottom - 1}L${place.left + hook + 1},${bottom}`,
+        isInstant,
+        130,
+        'fein',
+      );
+      await drawStroke(
+        group,
+        `M${place.right - hook},${top}L${place.right - 1},${top + 1}L${place.right},${bottom - 1}L${place.right - hook - 1},${bottom}`,
+        isInstant,
+        130,
+        'fein',
+      );
+    };
+    const drawSign = async (sign, index) => {
+      const label = addText(group, sign);
+      positionText(label, places[index].right + 0.65 * em, middleY, em);
+      await writeText(label, isInstant, 70);
+    };
+    for (const matrixIndex of [0, 1]) {
+      for (const [i, row] of labels[matrixIndex].entries())
+        for (const [column, label] of row.entries()) {
+          positionText(label, places[matrixIndex].xs[column], places[matrixIndex].y(i), em);
+          await writeText(label, isInstant, 38);
+        }
+      await drawBrackets(places[matrixIndex]);
+      await drawSign(matrixIndex ? '=' : '·', matrixIndex);
+    }
+    await drawBrackets(places[2]);
+    const addMarker = color =>
+        addSvg('rect', { class: 'marke ' + color, rx: 0.3 * em, opacity: 0 }, markers),
+      rowMarker = addMarker(''),
+      columnMarker = addMarker('blau'),
+      resultMarker = addMarker('mint');
+    const setAttributes = (marker, values) => {
+        for (const [name, value] of Object.entries(values)) marker.setAttribute(name, value);
+      },
+      between = (from, to, share) =>
+        Object.fromEntries(
+          Object.keys(to).map(key => [
+            key,
+            from ? from[key] + (to[key] - from[key]) * share : to[key],
+          ]),
+        );
+    const steps = form.c.length * form.c[0].length,
+      duration = clamp(6400 / steps, 420, 1500);
+    let before = null,
+      step = 0;
+    for (let i = 0; i < form.c.length; i++)
+      for (let column = 0; column < form.c[0].length; column++, step++) {
+        const stepMs = duration * (step === 0 && steps > 2 ? 1.5 : 1),
+          markerWidth = (index, column) => columnWidths[index][column] * em + 0.5 * em;
+        const rowBox = {
+          x: places[0].left + 0.34 * em,
+          y: places[0].y(i) - 0.66 * em,
+          width: places[0].right - places[0].left - 0.68 * em,
+          height: 1.32 * em,
+        };
+        const columnBox = {
+          x: places[1].xs[column] - markerWidth(1, column) / 2,
+          y: places[1].y(0) - 0.66 * em,
+          width: markerWidth(1, column),
+          height: places[1].y(form.b.length - 1) - places[1].y(0) + 1.32 * em,
+        };
+        const resultBox = {
+          x: places[2].xs[column] - markerWidth(2, column) / 2,
+          y: places[2].y(i) - 0.66 * em,
+          width: markerWidth(2, column),
+          height: 1.32 * em,
+        };
+        for (const marker of [rowMarker, columnMarker, resultMarker])
+          marker.setAttribute('opacity', 1);
+        const old = before;
+        before = [rowBox, columnBox, resultBox];
+        await runProgress(old ? stepMs * 0.2 : 1, isInstant, progress => {
+          const eased = 1 - (1 - progress) ** 3;
+          setAttributes(rowMarker, between(old && old[0], rowBox, eased));
+          setAttributes(columnMarker, between(old && old[1], columnBox, eased));
+          setAttributes(resultMarker, between(old && old[2], resultBox, eased));
+        });
+        const line = addSvg('text', { 'font-size': 40 }, group),
+          addPart = (text, className = '') => {
+            const span = addSvg('tspan', { class: className }, line);
+            span.textContent = text;
+          };
+        form.b.forEach((_, term) => {
+          if (term) addPart(' + ');
+          addPart(texts[0][i][term], 't-gelb');
+          addPart(' · ');
+          addPart(
+            texts[1][term][column].startsWith('−')
+              ? `(${texts[1][term][column]})`
+              : texts[1][term][column],
+            't-blau',
+          );
+        });
+        addPart(' = ');
+        addPart(texts[2][i][column], 't-mint');
+        const lineEm = Math.min(em * 0.82, (box.right - box.left) / textWidth(line)),
+          lineWidth = textWidth(line) * lineEm,
+          resultWidth = textWidth(labels[2][i][column]) * lineEm,
+          from = [(box.left + box.right) / 2 + lineWidth / 2 - resultWidth / 2, lineY];
+        positionText(line, (box.left + box.right) / 2, lineY, lineEm);
+        line.style.clipPath = 'inset(-40% 110% -40% -10%)';
+        await writeText(line, isInstant, stepMs * 0.36);
+        const label = labels[2][i][column];
+        label.classList.add('t-mint');
+        label.style.clipPath = 'none';
+        await runProgress(stepMs * 0.3, isInstant, progress => {
+          // In a bow to its place.
+          const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2,
+            x = from[0] + (places[2].xs[column] - from[0]) * eased,
+            y = from[1] + (places[2].y(i) - from[1]) * eased - Math.sin(eased * Math.PI) * em * 0.7;
+          positionText(label, x, y, lineEm + (em - lineEm) * eased);
+          if (!isInstant()) flyTo(x + 40, y + 40);
+        });
+        await runProgress(stepMs * 0.14, isInstant, () => {});
+        if (step < steps - 1) line.remove();
+      }
+    for (const marker of [rowMarker, columnMarker, resultMarker]) {
+      marker.style.transition = 'opacity .3s';
+      marker.style.opacity = 0;
+    }
+  },
+  async graph(group, form, isInstant) {
+    const box = formBox(form),
+      marks = form.marken || [],
+      [emWidth, emHeight] = form.m || [24, 16.5],
+      scale = form.gr
+        ? form.gr / devicePixelRatio / 20
+        : clamp(
+            Math.min((box.right - box.left) / emWidth, (box.bottom - box.top) / emHeight) / 20,
+            form.frei ? 0.5 : 1,
+            2.4 * screenScale(),
+          ),
+      largeEm = 16 * scale,
+      smallEm = 14 * scale;
+    group.spots = {};
+    if (form.lineal) return drawRuler(group, form, isInstant, box, scale);
+    // Range: the curve fills its box. Zero belongs to it if it is not far away.
+    const allPoints = [
+        ...form.kurven.flatMap(curve => curve.stuecke.flat()),
+        ...marks.map(mark => [mark.x, mark.y]),
+      ],
+      hasLooseDots = form.kurven.some(curve => curve.punkte && !curve.linie),
+      rangeOf = i => {
+        const values = allPoints.map(point => point[i]);
+        let min = Math.min(...values),
+          max = Math.max(...values);
+        if (max - min < Math.abs(max) * 1e-6 + 1e-9) {
+          min -= 0.5;
+          max += 0.5;
+        }
+        return [min, max];
+      };
+    let [minX, maxX] = rangeOf(0),
+      [minY, maxY] = rangeOf(1);
+    if (minY > 0 && minY < 0.5 * maxY) minY = 0;
+    else if (maxY < 0 && maxY > 0.5 * minY) maxY = 0;
+    else if (minY) minY -= 0.06 * (maxY - minY);
+    if (maxY && minY < 0) maxY += 0.04 * (maxY - minY);
+    if (hasLooseDots) {
+      const extra = 0.03 * (maxX - minX);
+      if (minX) minX -= extra;
+      maxX += extra;
+      maxY += 0.05 * (maxY - minY);
+    }
+    const xAxisValue = clamp(0, minY, maxY),
+      yAxisValue = clamp(0, minX, maxX),
+      isAtSide = yAxisValue - minX < 0.04 * (maxX - minX),
+      isAtBottom = xAxisValue - minY < 0.04 * (maxY - minY);
+    // Which values go to the axes: those of the marks, otherwise a few round ones.
+    const formatNumber = value => {
+        const text = String(+(+value).toPrecision(4)).replace('-', '−');
+        return /^−?\d{5,}/.test(text) ? text.replace(/\B(?=(\d{3})+(?!\d))/g, '’') : text;
+      },
+      mentions = (text, value) =>
+        (
+          String(text)
+            .replace(/(\d)[’'](?=\d{3})/g, '$1')
+            .replace(/−/g, '-')
+            .match(/-?\d+(?:[.,]\d+)?/g) || []
+        ).some(
+          found => Math.abs(+found.replace(',', '.') - value) <= 0.06 * Math.abs(value) + 1e-9,
+        );
+    const roundValues = (from, to, count) => {
+      const rawStep = (to - from) / count,
+        power = 10 ** Math.floor(Math.log10(rawStep)),
+        mantissa = rawStep / power,
+        step = power * (mantissa < 1.5 ? 1 : mantissa < 3.5 ? 2 : mantissa < 7.5 ? 5 : 10),
+        result = [];
+      for (
+        let i = Math.ceil(from / step - 1e-9);
+        i * step <= to + 1e-9 * step && result.length < 9;
+        i++
+      )
+        result.push(+(i * step).toPrecision(12));
+      return result;
+    };
+    const markTexts = marks.map(mark => {
+        const match = /^\s*(-?[\d.,’]+)\s*[:=]\s*(\S.*)$/.exec(mark.text || '');
+        return match && mentions(match[1], mark.x) ? match[2] : mark.text || '';
+      }),
+      spanX = maxX - minX; // "50: 12 m": the 50 is on the axis already
+    let xs = [
+      ...new Set(
+        marks
+          .filter(
+            (mark, i) => !(Math.abs(mark.y - xAxisValue) < 1e-9 && mentions(markTexts[i], mark.x)),
+          )
+          .map(mark => mark.x),
+      ),
+    ].sort((a, b) => a - b);
+    const hasMarks = marks.length > 0;
+    if (hasMarks) {
+      const rounded = roundValues(minX, maxX, 4),
+        isRound = value => rounded.some(candidate => Math.abs(candidate - value) < 1e-6 * spanX);
+      if (!marks.some(mark => mark.x > maxX - 0.14 * spanX) && isRound(maxX))
+        xs.push(+maxX.toPrecision(6));
+      if (
+        Math.abs(minX) > 1e-9 &&
+        !marks.some(mark => mark.x < minX + 0.14 * spanX) &&
+        !hasLooseDots &&
+        isRound(minX)
+      )
+        xs.unshift(+minX.toPrecision(6));
+    } else
+      xs = roundValues(minX, maxX, clamp((box.right - box.left) / (95 * scale), 2, 6)).filter(
+        value => value !== yAxisValue || isAtSide,
+      );
+    const ys = marks.length
+      ? [
+          ...new Set(
+            marks
+              .filter(
+                (mark, i) =>
+                  Math.abs(mark.y - xAxisValue) > 1e-9 && !mentions(markTexts[i], mark.y),
+              )
+              .map(mark => mark.y),
+          ),
+        ].slice(0, 4)
+      : roundValues(
+          minY,
+          maxY,
+          isAtSide ? clamp((box.bottom - box.top) / (90 * scale), 2, 5) : 2,
+        ).filter(value => value !== xAxisValue);
+    // Margins: just as much as the numbers need.
+    const widthOfText = (text, em) => String(text).length * 0.56 * em,
+      unit = form.x_name && form.x_name.length <= 8 && xs.length ? form.x_name : '',
+      hasNameBelow = form.x_name && !unit,
+      headerHeight = form.text ? (form.haupt ? 34 : 24) * scale : 0,
+      nameHeight = form.y_name ? 21 * scale : 0;
+    const isFlat =
+      marks.some(mark => mark.text && mark.y > maxY - 0.1 * (maxY - minY)) &&
+      box.bottom - box.top < 0.62 * (box.right - box.left); // then the name of the highest point stands above it
+    const left =
+        box.left +
+        (isAtSide && ys.length
+          ? Math.max(...ys.map(value => widthOfText(formatNumber(value), smallEm))) + 0.7 * smallEm
+          : 2),
+      top = box.top + headerHeight + nameHeight + (isFlat ? 23 : 7) * scale,
+      bottom = box.bottom - (isAtBottom ? (hasNameBelow ? 3.1 : 1.85) * smallEm : 6 * scale),
+      lastValue = xs.at(-1),
+      overhang =
+        lastValue === undefined
+          ? 0
+          : widthOfText(formatNumber(lastValue), smallEm) / 2 +
+            (unit ? widthOfText(unit, smallEm) + 0.35 * smallEm : 0);
+    let right = box.right - 7 * scale;
+    if (lastValue !== undefined)
+      right = Math.min(
+        right,
+        left +
+          Math.max(
+            (box.right - left - overhang) / Math.max((lastValue - minX) / spanX, 0.2),
+            0.7 * (right - left),
+          ),
+      );
+    const toX = x => left + ((x - minX) / spanX) * (right - left),
+      toY = y => bottom - ((y - minY) / (maxY - minY)) * (bottom - top),
+      xAxisY = toY(xAxisValue),
+      yAxisX = toX(yAxisValue);
+    if (form.text) {
+      const label = addText(group, form.text, form.haupt ? 'titel' : 'klein'),
+        em = form.haupt ? 24 * scale : smallEm * 1.04;
+      positionText(
+        label,
+        box.left,
+        box.top + (form.haupt ? 13 : 8) * scale,
+        em,
+        'start',
+        box.right - box.left,
+      );
+      await writeText(label, isInstant, 220);
+    }
+    if (form.y_name) {
+      const label = addText(group, form.y_name, 'klein');
+      positionText(
+        label,
+        isAtSide
+          ? box.left
+          : clamp(yAxisX - widthOfText(form.y_name, smallEm) / 2, box.left, box.right),
+        box.top + headerHeight + 8 * scale,
+        smallEm,
+        'start',
+        box.right - box.left,
+      );
+      await writeText(label, isInstant, 90);
+    }
+    const background = addSvg('g', {}, group),
+      curveGroups = [],
+      taken = [],
+      isFree = (x, y, width, height) =>
+        !taken.some(
+          other =>
+            Math.abs(other[0] - x) < (other[2] + width) / 2 + 4 &&
+            Math.abs(other[1] - y) < (other[3] + height) / 2,
+        );
+    await drawStroke(
+      background,
+      `M${yAxisX},${top - 5 * scale}V${isAtBottom ? xAxisY : bottom}`,
+      isInstant,
+      180,
+      'achse',
+    );
+    await drawStroke(
+      background,
+      `M${left},${xAxisY}H${Math.min(right + 12 * scale, box.right)}`,
+      isInstant,
+      200,
+      'achse',
+    );
+    if (!marks.length)
+      for (const value of ys)
+        addSvg('path', { class: 'haar', d: `M${left},${toY(value)}H${right}` }, background);
+    // Curves: the first one is the idea, it is mint. What stands next to it for comparison steps
+    // back, unless Claude gave it a colour.
+    const curveLines = form.kurven.map(curve =>
+        curve.stuecke.map(segment => segment.map(([x, y]) => [toX(x), toY(y)])),
+      ),
+      allPixels = curveLines.flat(2),
+      classes = form.kurven.map(
+        (curve, i) =>
+          curve.farbe ||
+          (i === 0
+            ? form.farbe || 'mint'
+            : isClassic()
+              ? ['mint', 'gelb', 'blau', 'rot'][i % 4]
+              : i === 3
+                ? 'gelb'
+                : 'neben'),
+      ),
+      reasonGroup = addSvg('g', {}, group);
+    for (const [i, curve] of form.kurven.entries()) {
+      const curveGroup = addSvg('g', { class: 'f-' + classes[i] }, group),
+        segments = curveLines[i],
+        points = segments.flat();
+      if (curve.flaeche)
+        for (const segment of segments) {
+          const fill = addSvg(
+            'path',
+            {
+              class: 'grund kraeftig',
+              d: `${segment.length > 2 ? smoothOpen(segment) : `M${segment[0]}L${segment[1]}`}L${segment.at(-1)[0]},${xAxisY}L${segment[0][0]},${xAxisY}Z`,
+            },
+            curveGroup,
+          );
+          if (!reducedMotion && !isInstant())
+            fill.animate([{ opacity: 0 }, { opacity: 0, offset: 0.5 }, {}], { duration: 1100 });
+        }
+      if (curve.linie)
+        for (const segment of segments)
+          await drawStroke(
+            curveGroup,
+            segment.length > 2 && !curve.punkte ? smoothOpen(segment) : 'M' + segment.join('L'),
+            isInstant,
+            (650 * segment.length) / points.length,
+            i === 2 && classes[i] === 'neben' ? 'gestrichelt' : '',
+          );
+      if (curve.punkte)
+        for (const [x, y] of points) {
+          const dot = dotOnLine(
+            curveGroup,
+            x,
+            y,
+            (points.length > 40 ? 2.6 : points.length > 8 ? 3.6 : 4.8) * scale,
+          );
+          if (points.length > 8) dot.setAttribute('class', 'scheibe');
+          leadPen(x, y, isInstant);
+          await runProgress(clamp(500 / points.length, 8, 60), isInstant, () => {});
+        }
+      curveGroups.push(curveGroup);
+    }
+    // Marks: a dot on the line, its name next to it, a fine plumb line to the axis and its value
+    // there.
+    const markPoints = marks.map(mark => [toX(mark.x), toY(mark.y)]),
+      numberGroup = addSvg('g', {}, group),
+      labelGroup = addSvg('g', {}, group),
+      slopeAt = ([x, y]) => {
+        const near = allPixels.filter(
+          point =>
+            Math.abs(point[0] - x) < 0.12 * (right - left) &&
+            Math.abs(point[1] - y) < 0.3 * (bottom - top),
+        );
+        if (near.length < 2) return 0;
+        const leftmost = near.reduce((best, point) => (point[0] < best[0] ? point : best)),
+          rightmost = near.reduce((best, point) => (point[0] > best[0] ? point : best));
+        return Math.sign(leftmost[1] - rightmost[1]);
+      };
+    // All names together before the first one is written: each wants to be close to its point or
+    // its line, none across a line, and none so close to another that both are taken for one or it
+    // is counted to the wrong line.
+    const denseLines = curveLines
+      .map((segments, i) =>
+        form.kurven[i].linie
+          ? segments.flatMap(segment =>
+              segment.flatMap(([fromX, fromY], index) => {
+                const [toX, toY] = segment[index + 1] || [fromX, fromY],
+                  parts = Math.max(
+                    1,
+                    Math.ceil(Math.hypot(toX - fromX, toY - fromY) / (8 * scale)),
+                  );
+                return Array.from({ length: parts }, (_, j) => [
+                  fromX + ((toX - fromX) * j) / parts,
+                  fromY + ((toY - fromY) * j) / parts,
+                ]);
+              }),
+            )
+          : segments.flat(),
+      )
+      .map(points => Float64Array.from(points.flat()));
+    const plumbLines = [
+      ...markPoints
+        .filter(([, y]) => Math.abs(y - xAxisY) > 8 * scale)
+        .map(([x, y]) => [x, Math.min(y, xAxisY), x, Math.max(y, xAxisY)]),
+      ...marks.flatMap((mark, i) =>
+        ys.includes(mark.y) && Math.abs(markPoints[i][0] - yAxisX) > 8 * scale
+          ? [
+              [
+                Math.min(markPoints[i][0], yAxisX),
+                markPoints[i][1],
+                Math.max(markPoints[i][0], yAxisX),
+                markPoints[i][1],
+              ],
+            ]
+          : [],
+      ),
+    ];
+    const numberBoxes = [
+      ...xs.map(value => [
+        clamp(toX(value), box.left, box.right),
+        xAxisY + (isAtBottom || xAxisY + 1.5 * smallEm < box.bottom ? 1.05 : -0.95) * smallEm,
+        widthOfText(formatNumber(value), smallEm) +
+          (value === lastValue && unit ? 2 * widthOfText(unit, smallEm) : 0),
+        smallEm,
+      ]),
+      ...ys.map(value => [
+        yAxisX - 0.6 * smallEm - widthOfText(formatNumber(value), smallEm) / 2,
+        toY(value),
+        widthOfText(formatNumber(value), smallEm),
+        smallEm,
+      ]),
+    ];
+    const placedNames = [],
+      distanceTo = (spot, [x, y]) =>
+        Math.hypot(
+          Math.max(Math.abs(x - spot.x) - spot.width / 2, 0),
+          Math.max(Math.abs(y - spot.y) - spot.height / 2, 0),
+        );
+    const linesNear = spot => {
+      // [how many points of a line lie below the name, how far it is to every line]: asked a
+      // thousand times while a corner is dragged, which is why it is so plain.
+      let hits = 0;
+      const distances = denseLines.map(points => {
+        let nearest = 1e12;
+        for (let j = 0; j < points.length; j += 2) {
+          const spanX = Math.max(Math.abs(points[j] - spot.x) - spot.width / 2, 0),
+            dy = Math.max(Math.abs(points[j + 1] - spot.y) - spot.height / 2, 0),
+            squared = spanX * spanX + dy * dy;
+          if (squared < nearest) nearest = squared;
+          if (spanX < 3 && dy < 1) hits++;
+        }
+        return Math.sqrt(nearest);
+      });
+      return [hits, distances];
+    };
+    const addName = (label, em, height, anchors, directions, ownPoint, ownLine, lead = 0) => {
+      // lead: this much space in front for a piece of its line. anchors, directions: both in order
+      // of preference.
+      const width = textWidth(label) * em + lead,
+        name = { label, em, width, height, lead, choices: [] };
+      let lowest = Infinity;
+      for (const [anchorRank, [anchorX, anchorY]] of anchors.entries())
+        for (const reach of [1, 1.6, 2.3, 3.2])
+          for (const [directionRank, [spanX, dy]] of directions.entries()) {
+            const wantedX = anchorX + spanX * (width / 2 + 0.62 * height * reach),
+              wantedY = anchorY + dy * height * 0.95 * reach,
+              spot = {
+                x: clamp(
+                  wantedX,
+                  box.left + width / 2,
+                  Math.max(box.right - width / 2, box.left + width / 2),
+                ),
+                y: clamp(
+                  wantedY,
+                  box.top + headerHeight + nameHeight + height / 2,
+                  box.bottom - height / 2,
+                ),
+                width,
+                height,
+              };
+            const crosses = (line, top, right, bottom) =>
+              right > spot.x - width / 2 - 2 &&
+              line < spot.x + width / 2 + 2 &&
+              bottom > spot.y - height * 0.45 &&
+              top < spot.y + height * 0.45;
+            let cost =
+              anchorRank * 0.8 +
+              directionRank * 0.12 +
+              (reach - 1) * 2.5 +
+              (Math.hypot(spot.x - wantedX, spot.y - wantedY) / em) * 0.5 +
+              5 * plumbLines.filter(line => crosses(...line)).length +
+              (Math.abs(spot.y - xAxisY) < height * 0.7 ? 9 : 0) +
+              (isAtBottom && spot.y > xAxisY ? 25 : 0) +
+              (Math.abs(spot.x - yAxisX) < width / 2 + 4 ? 9 : 0) +
+              25 * markPoints.filter(point => distanceTo(spot, point) < 5 * scale).length +
+              40 *
+                numberBoxes.filter(
+                  number =>
+                    Math.abs(number[0] - spot.x) < (number[2] + width) / 2 + 3 &&
+                    Math.abs(number[1] - spot.y) < (number[3] + height) / 2,
+                ).length;
+            if (cost > lowest + 45) continue;
+            const [hits, distances] = linesNear(spot),
+              ownDistance = ownPoint ? distanceTo(spot, ownPoint) : distances[ownLine],
+              foreignDistance = Math.min(
+                ...(ownPoint
+                  ? markPoints
+                      .filter(point => point !== ownPoint)
+                      .map(point => distanceTo(spot, point))
+                  : distances.filter((_, i) => i !== ownLine)),
+                1e9,
+              ),
+              isAmbiguous = foreignDistance < ownDistance * 1.15 + 2 * scale;
+            cost +=
+              6 * hits +
+              (!ownPoint && Math.min(ownDistance, foreignDistance) < 3 * scale ? 4 : 0) +
+              6 * Math.max(0, ownDistance / height - 0.9) +
+              (lead ? 0 : isAmbiguous ? 22 : foreignDistance < ownDistance * 1.8 ? 5 : 0);
+            lowest = Math.min(lowest, cost);
+            name.choices.push({ ...spot, isAmbiguous, cost });
+          }
+      name.choices = name.choices.sort((a, width) => a.cost - width.cost).slice(0, 36);
+      placedNames.push(name);
+      return name;
+    };
+    const crowdingCost = (first, second) => {
+      const spanX = Math.abs(first.x - second.x) - (first.width + second.width) / 2,
+        dy = Math.abs(first.y - second.y) - (first.height + second.height) / 2;
+      return spanX < 3 && dy < 0
+        ? 40
+        : (spanX < 0 && dy < 0.45 * first.height) ||
+            (dy < -0.4 * first.height && spanX < 1.1 * first.height)
+          ? 8
+          : 0;
+    };
+    const distribute = () => {
+      let bestSoFar = null;
+      for (const order of [placedNames, [...placedNames].reverse()]) {
+        // First one after the other, then whoever could stand better moves; once from the front,
+        // once from the back.
+        const spots = new Map(),
+          costOf = (name, choice) => {
+            let sum = choice.cost;
+            for (const [other, spot] of spots)
+              if (other !== name) sum += crowdingCost(choice, spot);
+            return sum;
+          },
+          bestChoice = name =>
+            name.choices.reduce(
+              (best, choice) => {
+                const cost = costOf(name, choice);
+                return cost < best.cost - 1e-9 ? { cost, choice } : best;
+              },
+              { cost: Infinity, choice: name.choices[0] },
+            ).choice;
+        for (const name of order) spots.set(name, bestChoice(name));
+        for (let i = 0, hasChanged = true; i < 6 && hasChanged; i++) {
+          hasChanged = false;
+          for (const name of order) {
+            const choice = bestChoice(name);
+            if (choice !== spots.get(name)) {
+              spots.set(name, choice);
+              hasChanged = true;
+            }
+          }
+        }
+        const total = placedNames.reduce((sum, name) => sum + costOf(name, spots.get(name)), 0);
+        if (!bestSoFar || total < bestSoFar.total - 1e-9) bestSoFar = { total, spots };
+      }
+      for (const [name, spot] of bestSoFar.spots) name.spot = spot;
+    };
+    const addAxisNumber = async value => {
+      // Below the axis, the last one with its unit.
+      const text = formatNumber(value),
+        width = widthOfText(text, smallEm),
+        x = clamp(toX(value), box.left + width / 2, box.right - width / 2),
+        isBelow = isAtBottom || xAxisY + 1.5 * smallEm < box.bottom,
+        y = xAxisY + (isBelow ? 1.05 : -0.95) * smallEm,
+        hasUnit =
+          value === lastValue &&
+          unit &&
+          x + width / 2 + 0.35 * smallEm + widthOfText(unit, smallEm) < box.right + 0.8 * smallEm;
+      if (
+        !isFree(x, y, width * 0.9, smallEm) ||
+        (!isAtSide && Math.abs(x - yAxisX) < width / 2 + 3)
+      )
+        return;
+      taken.push([x, y, width, smallEm]);
+      const numberLabel = addText(numberGroup, text, 'klein hof');
+      positionText(numberLabel, x, y, smallEm);
+      const labels = [numberLabel];
+      if (hasUnit) {
+        const unitLabel = addText(numberGroup, unit, 'klein'),
+          unitWidth = textWidth(unitLabel) * smallEm,
+          unitX = x + numberLabel.getComputedTextLength() / 2 + 0.3 * smallEm;
+        positionText(unitLabel, unitX, y, smallEm, 'start');
+        taken.push([unitX + unitWidth / 2, y, unitWidth, smallEm]);
+        labels.push(unitLabel);
+      }
+      await writeTexts(labels, isInstant, 60);
+    };
+    const markNames = marks.map((mark, i) => {
+      if (!markTexts[i]) return null;
+      const slope = slopeAt(markPoints[i]);
+      return addName(
+        addText(labelGroup, markTexts[i], 'hof fest'),
+        largeEm,
+        1.15 * largeEm,
+        [markPoints[i]],
+        slope > 0
+          ? [
+              [-0.3, -1.15],
+              [-1, -0.75],
+              [-1, 0],
+              [1, 0.8],
+              [1, 0],
+              [0, 1.2],
+              [1, -0.8],
+            ]
+          : slope < 0
+            ? [
+                [0.3, -1.15],
+                [1, -0.75],
+                [1, 0],
+                [-1, 0.8],
+                [-1, 0],
+                [0, 1.2],
+                [-1, -0.8],
+              ]
+            : [
+                [0, -1.2],
+                [0, 1.2],
+                [-1, -0.7],
+                [1, -0.7],
+                [1, 0.8],
+                [-1, 0.8],
+              ],
+        markPoints[i],
+      );
+    });
+    const curveTexts = form.kurven.map((curve, i) =>
+        curve.text
+          ? addText(
+              addSvg('g', { class: curveGroups[i].getAttribute('class') }, labelGroup),
+              curve.text,
+              'bunt hof fest',
+            )
+          : null,
+      ),
+      addCurveName = (label, i, lead) => {
+        if (!label) return null;
+        const points = curveLines[i].flat(),
+          em = classes[i] === 'neben' ? smallEm * 1.04 : largeEm;
+        return addName(
+          label,
+          em,
+          1.2 * em,
+          [0.97, 0.86, 0.74, 0.6, 0.45, 0.3, 0.16, 0.04].map(
+            share => points[Math.round((points.length - 1) * share)],
+          ),
+          [
+            [-1, -0.1],
+            [-1, -1],
+            [1, -1],
+            [1, 0.9],
+            [-1, 0.9],
+            [0, -1.3],
+            [0, 1.3],
+          ],
+          null,
+          i,
+          lead,
+        );
+      };
+    const curveNames = curveTexts.map((label, i) => addCurveName(label, i, 0));
+    if (placedNames.length) distribute();
+    // If one is closer to a foreign line than to its own, because all run together there, and its
+    // colour does not give it away: then a piece of its line stands in front of it, solid or
+    // dashed.
+    for (let round = 0; round < 3; round++) {
+      const ambiguous = curveNames
+        .map((name, i) =>
+          name && !name.lead && name.spot.isAmbiguous && classes[i] === 'neben' ? i : -1,
+        )
+        .filter(i => i >= 0);
+      if (!ambiguous.length) break;
+      for (const i of ambiguous) {
+        placedNames.splice(placedNames.indexOf(curveNames[i]), 1);
+        curveNames[i] = addCurveName(curveNames[i].label, i, 31);
+      }
+      distribute();
+    }
+    for (const { spot } of placedNames) taken.push([spot.x, spot.y, spot.width, spot.height]);
+    if (unit && lastValue !== undefined) await addAxisNumber(lastValue);
+    for (const [i, mark] of marks.entries()) {
+      const [x, y] = markPoints[i],
+        nearest = curveLines
+          .map((segments, index) => [
+            Math.min(
+              ...segments.flat().map(([pointX, pointY]) => Math.hypot(pointX - x, pointY - y)),
+            ),
+            index,
+          ])
+          .sort((a, b) => a[0] - b[0])[0],
+        markGroup = addSvg(
+          'g',
+          {
+            class:
+              'f-' +
+              (nearest && nearest[0] < 14 * scale && classes[nearest[1]] !== 'neben'
+                ? classes[nearest[1]]
+                : 'mint'),
+          },
+          labelGroup,
+        );
+      rememberSpot(group, `m${i + 1}`, x - 9 * scale, y - 9 * scale, x + 9 * scale, y + 9 * scale);
+      if (Math.abs(y - xAxisY) > 8 * scale)
+        await drawStroke(background, `M${x},${y}V${xAxisY}`, isInstant, 60, 'lot');
+      if (ys.includes(mark.y) && Math.abs(x - yAxisX) > 8 * scale)
+        await drawStroke(background, `M${x},${y}H${yAxisX}`, isInstant, 60, 'lot');
+      dotOnLine(markGroup, x, y, 5.5 * scale);
+      if (!isInstant()) flyTo(x + 40, y + 40);
+      if (xs.includes(mark.x)) await addAxisNumber(mark.x);
+      if (markNames[i]) {
+        const { label, spot } = markNames[i];
+        labelGroup.append(label);
+        positionText(label, spot.x, spot.y, largeEm, 'middle', box.right - box.left);
+        await writeText(label, isInstant, 160);
+      }
+    }
+    for (const value of xs)
+      if (
+        (!marks.some(mark => mark.x === value) && value !== lastValue) ||
+        (value === lastValue && !unit)
+      )
+        await addAxisNumber(value);
+    for (const value of ys) {
+      const text = formatNumber(value),
+        width = widthOfText(text, smallEm),
+        y = toY(value),
+        sides = [yAxisX - width - 0.7 * smallEm > box.left - 2, false],
+        sideX = onLeft =>
+          onLeft ? yAxisX - 0.6 * smallEm - width / 2 : yAxisX + 0.6 * smallEm + width / 2,
+        isLeft = sides.find(
+          side =>
+            !markPoints.some(
+              point => distanceTo({ x: sideX(side), y, width, height: smallEm }, point) < 7 * scale,
+            ),
+        ),
+        x = sideX(isLeft);
+      if (isLeft === undefined || !isFree(x, y, width, smallEm)) continue; // never on one of the points
+      taken.push([x, y, width, smallEm]);
+      const numberLabel = addText(numberGroup, text, 'klein hof');
+      positionText(
+        numberLabel,
+        isLeft ? yAxisX - 0.6 * smallEm : yAxisX + 0.6 * smallEm,
+        y,
+        smallEm,
+        isLeft ? 'end' : 'start',
+      );
+      await writeText(numberLabel, isInstant, 50);
+    }
+    if (hasNameBelow) {
+      const label = addText(numberGroup, form.x_name, 'klein'),
+        width = widthOfText(form.x_name, smallEm),
+        y = isAtBottom ? xAxisY + 2.35 * smallEm : box.bottom - 0.6 * smallEm;
+      positionText(
+        label,
+        Math.min(box.right, right + 12 * scale),
+        y,
+        smallEm,
+        'end',
+        (right - left) * 0.8,
+      );
+      taken.push([box.right - width / 2, y, width, smallEm]);
+      await writeText(label, isInstant, 90);
+    }
+    for (const [i, name] of curveNames.entries())
+      if (name) {
+        const nameGroup = name.label.parentNode;
+        labelGroup.append(nameGroup);
+        if (name.lead) {
+          const path = `M${name.spot.x - name.width / 2},${name.spot.y}h23`;
+          addSvg('path', { class: 'hof', d: path, fill: 'none' }, nameGroup);
+          addSvg(
+            'path',
+            { class: 's muster' + (i === 2 ? ' gestrichelt' : ''), d: path },
+            nameGroup,
+          );
+        }
+        positionText(name.label, name.spot.x + name.lead / 2, name.spot.y, name.em);
+        await writeText(name.label, isInstant, 160);
+      }
+    await drawSquares(reasonGroup, form, isInstant, {
+      marks,
+      markTexts,
+      toX,
+      toY,
+      left,
+      top,
+      right,
+      bottom,
+      scale,
+      smallEm,
+      allPixels,
+      taken,
+      y0: minY,
+    });
   },
 };
-// Steht eine Linie für einen Weg, der sich nicht zur Kurve aufrichten kann, weil der Platz fehlt: Sie liegt flach, und jede Marke sitzt so weit rechts, wie ihr Wert gross ist
-async function lineal(g, f, still, box, k) {
-  const gl = 16 * k, gz = 14 * k, farbe = f.kurven[0].farbe || f.farbe || 'mint', marken = f.marken.map((m, i) => ({ ...m, nr: i + 1 })).sort((a, b) => a.y - b.y), v = [...f.kurven[0].stuecke.flat().map(p => p[1]), ...marken.map(m => m.y)], a = Math.min(0, ...v), b = Math.max(...v), kopf = f.text ? (f.haupt ? 34 : 24) * k : 0;
-  if (f.text) { const t = schrift(g, f.text, f.haupt ? 'titel' : 'klein'); stelleText(t, box.l, box.o + (f.haupt ? 13 : 8) * k, f.haupt ? 24 * k : gz * 1.04, 'start', box.r - box.l); await schreibe(t, still, 200); }
-  const y = Math.min(box.o + kopf + 34 * k + Math.max(box.u - box.o - kopf - 92 * k, 0) * .6, box.u - 1.9 * gz), l = box.l + 1, r = box.r - 8 * k, X = w => l + (w - a) / (b - a || 1) * (r - l), c = el('g', { class: 'f-' + farbe }, g), letzte = marken.at(-1), einheit = f.x_name && f.x_name.length <= 8 ? ' ' + f.x_name : '';
-  await ziehe(c, `M${l},${y}H${r}`, still, 420);
-  for (const m of marken) {
-    const x = X(m.y), rechts = m === letzte && x > box.r - 60 * k, wort = (/^\s*-?[\d.,’]+\s*[:=]\s*(\S.*)$/.exec(m.text) || [0, m.text])[1], w = String(+(+m.x).toPrecision(4)); merke(g, `m${m.nr}`, x - 9 * k, y - 9 * k, x + 9 * k, y + 9 * k); aufLinie(c, x, y, 5.5 * k); fuehre(x, y, still);
-    const t = schrift(g, wort, 'fest'), n = schrift(g, w + (m === letzte ? einheit : ''), 'klein'), aussen = (e, gr) => Math.max(x, box.l + breit(e) * gr / 2); stelleText(t, rechts ? box.r : aussen(t, gl), y - 1.3 * gl, gl, rechts ? 'end' : 'middle'); stelleText(n, rechts ? box.r : aussen(n, gz), y + 1.45 * gz, gz, rechts ? 'end' : 'middle'); await schreibeAlle([t, n], still, 140);
+// If a line stands for a path that cannot rise to a curve because there is no space: it lies flat,
+// and every mark sits as far to the right as its value is large.
+async function drawRuler(group, form, isInstant, box, scale) {
+  const largeEm = 16 * scale,
+    smallEm = 14 * scale,
+    color = form.kurven[0].farbe || form.farbe || 'mint',
+    marks = form.marken
+      .map((mark, i) => ({ ...mark, number: i + 1 }))
+      .sort((first, second) => first.y - second.y),
+    values = [
+      ...form.kurven[0].stuecke.flat().map(point => point[1]),
+      ...marks.map(mark => mark.y),
+    ],
+    min = Math.min(0, ...values),
+    max = Math.max(...values),
+    headerHeight = form.text ? (form.haupt ? 34 : 24) * scale : 0;
+  if (form.text) {
+    const label = addText(group, form.text, form.haupt ? 'titel' : 'klein');
+    positionText(
+      label,
+      box.left,
+      box.top + (form.haupt ? 13 : 8) * scale,
+      form.haupt ? 24 * scale : smallEm * 1.04,
+      'start',
+      box.right - box.left,
+    );
+    await writeText(label, isInstant, 200);
+  }
+  const y = Math.min(
+      box.top +
+        headerHeight +
+        34 * scale +
+        Math.max(box.bottom - box.top - headerHeight - 92 * scale, 0) * 0.6,
+      box.bottom - 1.9 * smallEm,
+    ),
+    left = box.left + 1,
+    right = box.right - 8 * scale,
+    toX = value => left + ((value - min) / (max - min || 1)) * (right - left),
+    lineGroup = addSvg('g', { class: 'f-' + color }, group),
+    last = marks.at(-1),
+    unit = form.x_name && form.x_name.length <= 8 ? ' ' + form.x_name : '';
+  await drawStroke(lineGroup, `M${left},${y}H${right}`, isInstant, 420);
+  for (const mark of marks) {
+    const x = toX(mark.y),
+      isRight = mark === last && x > box.right - 60 * scale,
+      name = (/^\s*-?[\d.,’]+\s*[:=]\s*(\S.*)$/.exec(mark.text) || [0, mark.text])[1],
+      valueText = String(+(+mark.x).toPrecision(4));
+    rememberSpot(
+      group,
+      `m${mark.number}`,
+      x - 9 * scale,
+      y - 9 * scale,
+      x + 9 * scale,
+      y + 9 * scale,
+    );
+    dotOnLine(lineGroup, x, y, 5.5 * scale);
+    leadPen(x, y, isInstant);
+    const label = addText(group, name, 'fest'),
+      valueLabel = addText(group, valueText + (mark === last ? unit : ''), 'klein'),
+      insideX = (label, em) => Math.max(x, box.left + (textWidth(label) * em) / 2);
+    positionText(
+      label,
+      isRight ? box.right : insideX(label, largeEm),
+      y - 1.3 * largeEm,
+      largeEm,
+      isRight ? 'end' : 'middle',
+    );
+    positionText(
+      valueLabel,
+      isRight ? box.right : insideX(valueLabel, smallEm),
+      y + 1.45 * smallEm,
+      smallEm,
+      isRight ? 'end' : 'middle',
+    );
+    await writeTexts([label, valueLabel], isInstant, 140);
   }
 }
-// Das Warum als kleines zweites Bild: Wächst etwas genau mit dem Quadrat, liegen neben der Kurve die Quadrate. Doppelt so weit rechts, vier Häuschen statt einem. Nur, wenn es wirklich so ist und dort Platz hat
-async function quadrate(g, f, still, { marken, worte, X, Y, l, o, r, u, k, gz, alleP, vergeben }) {
-  if (klassisch() || marken.length < 2 || !f.kurven[0].linie || f.kurven[0].punkte) return; const p = f.kurven[0].stuecke.flat().filter(q => q[0] > 0), c = p.length ? p.at(-1)[1] / p.at(-1)[0] ** 2 : 0; if (!(c > 0) || f.kurven[0].stuecke.flat().some(q => q[0] < -1e-9) || p.some(q => Math.abs(q[1] - c * q[0] ** 2) > .01 * p.at(-1)[1])) return;
-  const m = marken.map((q, i) => ({ ...q, wort: worte[i] })).filter(q => q.x > 0 && Math.abs(q.y - c * q.x ** 2) < .06 * c * q.x ** 2).sort((a, b) => a.x - b.x), mal = m.map(q => q.x / m[0].x); if (m.length < 2 || m.length > 4 || mal.at(-1) > 5 || mal.at(-1) < 1.9 || mal.some(q => Math.abs(q - Math.round(q)) > .02)) return;
-  const n = Math.round(mal.at(-1)), wert = /^[≈~]?\s*\d/.test(m[0].wort) ? m[0].wort : String(+(+m[0].y).toPrecision(2)), x0 = Math.max(l, X(0)) + 26 * k, y0 = o + 2 * k, passt = s => { const b = Math.max(n * s, 84 * k) + 10 * k, h = n * s + 1.9 * gz; return y0 + h < u - 20 * k && !alleP.some(([a, z]) => a < x0 + b && z < y0 + h) && !vergeben.some(v => v[0] - v[2] / 2 < x0 + b && v[1] - v[3] / 2 < y0 + h && v[0] + v[2] / 2 > x0 - 4 && v[1] + v[3] / 2 > y0 - 4); };
-  const s = [34, 31, 28, 25, 22, 19, 16].map(q => q * k).find(passt); if (!s) return; const farbe = el('g', { class: 'f-' + (f.kurven[0].farbe || f.farbe || 'mint') }, g);
-  for (const [i, q] of [...mal].reverse().entries()) { const a = Math.round(q) * s, y = y0 + n * s - a, e = el('rect', { class: 'haeuschen', x: x0, y, width: a, height: a, 'fill-opacity': i === mal.length - 1 ? .5 : [.1, .16, .24][i] }, farbe); if (!ruhig && !still()) e.animate([{ opacity: 0 }, {}], { duration: 360 }); if (i < mal.length - 1) await ziehe(farbe, `M${x0},${y}H${x0 + a}V${y0 + n * s}`, still, 110, 'fein2'); }
-  const t = schrift(g, '= ' + wert, 'klein'), ty = y0 + n * s + 1.25 * gz; el('rect', { class: 'haeuschen', x: x0, y: ty - .36 * gz, width: .72 * gz, height: .72 * gz, 'fill-opacity': .5 }, farbe); stelleText(t, x0 + 1.1 * gz, ty, gz, 'start'); await schreibe(t, still, 120);
-}
-function legeBrett(r, still) {
-  // Morph macht seinem Namen Ehre: Die Tafel wächst aus dem Tropfen heraus, schwingt kurz über und steht
-  // Umblättern: Liegt dort noch die alte, die eben geht, übernimmt die neue ihren Platz. Wüchse sie auch dann aus dem Tropfen, frässe für einen Augenblick ein dunkles Rechteck die alte
-  // Zeichnung auf, und daneben schiene das Fenster darunter durch. Die alte Tinte verblasst auf der neuen Tafel
-  const alt = [...document.querySelectorAll('.brett.weg:not(.fremd)')].filter(e => { const d = e.dataset, b = Math.min(r.r, d.r) - Math.max(r.l, d.l), h = Math.min(r.u, d.u) - Math.max(r.o, d.o); return b > 0 && h > 0 && b * h > .5 * Math.min((d.r - d.l) * (d.u - d.o), (r.r - r.l) * (r.u - r.o)); }), v = alt.length ? alt.at(-1).dataset : null;
-  const k = document.createElement('div'), von = v ? [+v.l, +v.o, v.r - v.l, v.u - v.o] : [sanft.x - 34, sanft.y - 24, 68, 58], bis = [r.l, r.o, r.r - r.l, r.u - r.o]; k.className = 'brett'; k.ab = performance.now() + 520; tafel.before(k);
-  Object.assign(k.dataset, { l: r.l, o: r.o, r: r.r, u: r.u });
-  const setzen = e => ['left', 'top', 'width', 'height'].forEach((n, i) => { k.style[n] = Math.max(von[i] + (bis[i] - von[i]) * e, i > 1 ? 1 : -1e4).toFixed(1) + 'px'; });
-  setzen(ruhig || still() ? 1 : 0); for (const e of alt) e.remove();
-  schichte(); const fertig = ablauf(520, still, t => setzen(t < 1 ? 1 - Math.exp(-7.5 * t) * (Math.cos(8 * t) + .75 * Math.sin(8 * t)) : 1));
-  return [k, fertig];
-}
-async function waechst(k, r, still) {  // ein stehendes Brett wird grösser, wenn das Geänderte darauf mehr Platz braucht
-  const von = [+k.dataset.l, +k.dataset.o, +k.dataset.r, +k.dataset.u], bis = [Math.min(von[0], Math.max(r.l - 16, 4)), Math.min(von[1], Math.max(r.o - 16, 4)), Math.max(von[2], Math.min(r.r + 16, innerWidth - 4)), Math.max(von[3], Math.min(r.u + 16, innerHeight - 4))];
-  if (k.classList.contains('weg') || bis.every((v, i) => Math.abs(v - von[i]) < 1)) return;
-  ['l', 'o', 'r', 'u'].forEach((n, i) => { k.dataset[n] = bis[i]; });
-  await ablauf(260, still, t => { const e = 1 - (1 - t) ** 3, [l, o, re, u] = von.map((v, i) => v + (bis[i] - v) * e); Object.assign(k.style, { left: l + 'px', top: o + 'px', width: re - l + 'px', height: u - o + 'px' }); });
-}
-// -- Eine stehende Tafel bewegen: Auf Zuruf gleitet sie, an der Maus folgt sie (bedienung.js). Was darauf steht, geht mit und wächst mit. Schrift und Linien sind Vektoren und bleiben dabei
-// scharf, ein 3D-Modell zeichnet sich in der neuen Grösse neu. lage: wo eine Zeichnung jetzt ist, gemessen an der Stelle, an der sie entstand, [Faktor, dx, dy] in Seitenpixeln ----------
-const LAGE0 = [1, 0, 0], danach3 = (u, v) => [u[0] * v[0], u[0] * v[1] + u[1], u[0] * v[2] + u[2]];  // zuerst v, dann u
-const aufBrett = k => gezeichnete().filter(e => e.brett === k);
-// Wechselt etwas seinen Platz und zöge dabei quer über das, was stehen bleibt, taucht es unterwegs ab: Am alten Platz verblasst es, am neuen ist es wieder ganz da. Sonst läse man für einen Augenblick zwei Dinge übereinander
-const taucht = p => p >= 1 ? 1 : 1 - .92 * Math.sin(Math.PI * Math.max(p, 0)) ** .3, WEIT = 48;
-const blass = (e, v) => { e.classList.toggle('taucht', v < 1); e.style.opacity = v < 1 ? v.toFixed(3) : ''; };
-function setzeLage(e, T) {
-  e.lage = T; if (e.parentNode === tafel) { e.setAttribute('transform', `matrix(${T[0]},0,0,${T[0]},${T[1]},${T[2]})`); return; }
-  const x = parseFloat(e.style.left) || 0, y = parseFloat(e.style.top) || 0; e.style.transformOrigin = '0 0'; e.style.transform = `translate(${T[1] + (T[0] - 1) * x}px,${T[2] + (T[0] - 1) * y}px) scale(${T[0]})`;  // ein Schild
-}
-function setzeBrett(k, l, o, r, u) { Object.assign(k.style, { left: l + 'px', top: o + 'px', width: Math.max(r - l, 1) + 'px', height: Math.max(u - o, 1) + 'px' }); }
-async function angelangt(k) {  // angekommen: scharf machen, was gerechnete Bilder sind, und den Satz wieder daruntersetzen
-  for (const g of aufBrett(k)) if (g.modell && g.lage && Math.abs(g.lage[0] - 1) > .01) {
-    const T = g.lage, mit = g.form && g.form.notizen; await g.modell.neueGroesse(T); if (g.form) g.form = inEcht(g.form, T); if (mit) mitNotizen(g, g.form, stehtBei(g.form));
+// The why as a small second picture: if something grows exactly with the square, the squares lie
+// next to the curve. Twice as far to the right, four little boxes instead of one. Only if it really
+// is so and there is space.
+async function drawSquares(
+  group,
+  form,
+  isInstant,
+  { marks, markTexts, toX, toY, left, top, right, bottom, scale, smallEm, allPixels, taken },
+) {
+  if (isClassic() || marks.length < 2 || !form.kurven[0].linie || form.kurven[0].punkte) return;
+  const points = form.kurven[0].stuecke.flat().filter(point => point[0] > 0),
+    factor = points.length ? points.at(-1)[1] / points.at(-1)[0] ** 2 : 0;
+  if (
+    !(factor > 0) ||
+    form.kurven[0].stuecke.flat().some(point => point[0] < -1e-9) ||
+    points.some(point => Math.abs(point[1] - factor * point[0] ** 2) > 0.01 * points.at(-1)[1])
+  )
+    return;
+  const squares = marks
+      .map((mark, i) => ({ ...mark, label: markTexts[i] }))
+      .filter(
+        mark => mark.x > 0 && Math.abs(mark.y - factor * mark.x ** 2) < 0.06 * factor * mark.x ** 2,
+      )
+      .sort((first, second) => first.x - second.x),
+    multiples = squares.map(mark => mark.x / squares[0].x);
+  if (
+    squares.length < 2 ||
+    squares.length > 4 ||
+    multiples.at(-1) > 5 ||
+    multiples.at(-1) < 1.9 ||
+    multiples.some(multiple => Math.abs(multiple - Math.round(multiple)) > 0.02)
+  )
+    return;
+  const largest = Math.round(multiples.at(-1)),
+    valueText = /^[≈~]?\s*\d/.test(squares[0].label)
+      ? squares[0].label
+      : String(+(+squares[0].y).toPrecision(2)),
+    startX = Math.max(left, toX(0)) + 26 * scale,
+    startY = top + 2 * scale,
+    fits = size => {
+      const width = Math.max(largest * size, 84 * scale) + 10 * scale,
+        height = largest * size + 1.9 * smallEm;
+      return (
+        startY + height < bottom - 20 * scale &&
+        !allPixels.some(
+          ([pointX, pointY]) => pointX < startX + width && pointY < startY + height,
+        ) &&
+        !taken.some(
+          other =>
+            other[0] - other[2] / 2 < startX + width &&
+            other[1] - other[3] / 2 < startY + height &&
+            other[0] + other[2] / 2 > startX - 4 &&
+            other[1] + other[3] / 2 > startY - 4,
+        )
+      );
+    };
+  const size = [34, 31, 28, 25, 22, 19, 16].map(candidate => candidate * scale).find(fits);
+  if (!size) return;
+  const colorGroup = addSvg(
+    'g',
+    { class: 'f-' + (form.kurven[0].farbe || form.farbe || 'mint') },
+    group,
+  );
+  for (const [i, multiple] of [...multiples].reverse().entries()) {
+    const side = Math.round(multiple) * size,
+      y = startY + largest * size - side,
+      square = addSvg(
+        'rect',
+        {
+          class: 'haeuschen',
+          x: startX,
+          y,
+          width: side,
+          height: side,
+          'fill-opacity': i === multiples.length - 1 ? 0.5 : [0.1, 0.16, 0.24][i],
+        },
+        colorGroup,
+      );
+    if (!reducedMotion && !isInstant()) square.animate([{ opacity: 0 }, {}], { duration: 360 });
+    if (i < multiples.length - 1)
+      await drawStroke(
+        colorGroup,
+        `M${startX},${y}H${startX + side}V${startY + largest * size}`,
+        isInstant,
+        110,
+        'fein2',
+      );
   }
-  schichte(); if (blase.classList.contains('da')) legeDaneben(blase);
+  const label = addText(group, '= ' + valueText, 'klein'),
+    labelY = startY + largest * size + 1.25 * smallEm;
+  addSvg(
+    'rect',
+    {
+      class: 'haeuschen',
+      x: startX,
+      y: labelY - 0.36 * smallEm,
+      width: 0.72 * smallEm,
+      height: 0.72 * smallEm,
+      'fill-opacity': 0.5,
+    },
+    colorGroup,
+  );
+  positionText(label, startX + 1.1 * smallEm, labelY, smallEm, 'start');
+  await writeText(label, isInstant, 120);
 }
-async function tafelGleitet(k, ziel, wege, neu = new Map()) {  // ziel: Feld der Tafel danach (null: im Verhältnis); wege: Zeichnung -> u; neu: Zeichnung -> dieselbe Form in anderer Fassung an ihrem Platz
-  for (const [e, f] of neu) await neuGefasst(e, f); k.teilung = null;
-  const von = ['l', 'o', 'r', 'u'].map(n => +k.dataset[n]), bis = [ziel.l, ziel.o, ziel.r, ziel.u], start = new Map([...wege.keys()].map(e => [e, e.lage || LAGE0])), ende = new Map([...wege].map(([e, u]) => [e, danach3(u, start.get(e))]));
-  if (bis.every((v, i) => Math.abs(v - von[i]) < 1) && [...ende].every(([e, T]) => { const S = start.get(e); return Math.abs(T[0] - S[0]) < .004 && Math.hypot(T[1] - S[1], T[2] - S[2]) < 1; })) return neu.size ? angelangt(k) : undefined;  // alles steht schon, wo es hingehört: Was dazukommt, wartet nicht darauf
-  nachVorn(k); ['l', 'o', 'r', 'u'].forEach((n, i) => { k.dataset[n] = bis[i]; }); k.gleitet = true; tafelBewegt();
-  // Rückt alles gemeinsam (die Tafel wandert oder wächst), gleitet es sichtbar. Nur wer gegenüber den anderen die Stelle wechselt, taucht ab
-  const mit = (von[2] - von[0]) > 0 ? (bis[2] - bis[0]) / (von[2] - von[0]) : 1, quer = new Set(ruhig ? [] : [...ende].filter(([g, T]) => { if (g.parentNode !== tafel) return false; const q = g.getBoundingClientRect(), S = start.get(g), x = (q.left - S[1]) / S[0], y = (q.top - S[2]) / S[0]; return Math.hypot(T[0] * x + T[1] - (bis[0] + (q.left - von[0]) * mit), T[0] * y + T[2] - (bis[1] + (q.top - von[1]) * mit)) > WEIT; }).map(([g]) => g));
-  await ablauf(420, () => false, t => {
-    const e = 1 - (1 - t) ** 3, mix = (a, b) => a.map((v, i) => v + (b[i] - v) * e); setzeBrett(k, ...mix(von, bis)); for (const [g, T] of ende) { setzeLage(g, mix(start.get(g), T)); if (quer.has(g)) blass(g, taucht(t / .8)); }
+function addBoard(area, isInstant) {
+  // The board grows out of the drop, swings over briefly and stands.
+  // Turning the page: if the old one is still there and just leaving, the new one takes its place.
+  // If it grew out of the drop then as well, a dark rectangle would eat the old drawing for a
+  // moment, and the window below would shine through next to it. The old ink fades on the new
+  // board.
+  const old = [...document.querySelectorAll('.brett.weg:not(.fremd)')].filter(element => {
+      const box = element.dataset,
+        width = Math.min(area.right, box.r) - Math.max(area.left, box.l),
+        height = Math.min(area.bottom, box.u) - Math.max(area.top, box.o);
+      return (
+        width > 0 &&
+        height > 0 &&
+        width * height >
+          0.5 *
+            Math.min(
+              (box.r - box.l) * (box.u - box.o),
+              (area.right - area.left) * (area.bottom - area.top),
+            )
+      );
+    }),
+    oldBox = old.length ? old.at(-1).dataset : null;
+  const board = document.createElement('div'),
+    from = oldBox
+      ? [+oldBox.l, +oldBox.o, oldBox.r - oldBox.l, oldBox.u - oldBox.o]
+      : [figureAt.x - 34, figureAt.y - 24, 68, 58],
+    to = [area.left, area.top, area.right - area.left, area.bottom - area.top];
+  board.className = 'brett';
+  board.restingSince = performance.now() + 520;
+  drawings.before(board);
+  Object.assign(board.dataset, { l: area.left, o: area.top, r: area.right, u: area.bottom });
+  const setSize = share =>
+    ['left', 'top', 'width', 'height'].forEach((name, i) => {
+      board.style[name] =
+        Math.max(from[i] + (to[i] - from[i]) * share, i > 1 ? 1 : -1e4).toFixed(1) + 'px';
+    });
+  setSize(reducedMotion || isInstant() ? 1 : 0);
+  for (const element of old) element.remove();
+  layerBoards();
+  const done = runProgress(520, isInstant, progress =>
+    setSize(
+      progress < 1
+        ? 1 - Math.exp(-7.5 * progress) * (Math.cos(8 * progress) + 0.75 * Math.sin(8 * progress))
+        : 1,
+    ),
+  );
+  return [board, done];
+}
+async function growBoard(board, area, isInstant) {
+  // A standing board gets larger if what changed on it needs more space.
+  const from = [+board.dataset.l, +board.dataset.o, +board.dataset.r, +board.dataset.u],
+    to = [
+      Math.min(from[0], Math.max(area.left - 16, 4)),
+      Math.min(from[1], Math.max(area.top - 16, 4)),
+      Math.max(from[2], Math.min(area.right + 16, innerWidth - 4)),
+      Math.max(from[3], Math.min(area.bottom + 16, innerHeight - 4)),
+    ];
+  if (board.classList.contains('weg') || to.every((value, i) => Math.abs(value - from[i]) < 1))
+    return;
+  ['l', 'o', 'r', 'u'].forEach((name, i) => {
+    board.dataset[name] = to[i];
   });
-  k.ab = performance.now(); k.gleitet = false; k.gefragt = 0; tafelBewegt(); await angelangt(k);
-}
-// Liegen zwei Tafeln übereinander, gehört die Tinte der unteren unter die obere: Alle Tinte steht in einem einzigen Bild über den Brettern, darum wird sie dort ausgeschnitten
-const ausschnitte = el('svg', { width: 0, height: 0, style: 'position:absolute' }, document.body);
-function nachVorn(k) { if (tafel.previousElementSibling !== k && bretter().length > 1) { tafel.before(k); schichte(); } }
-function schichte() {
-  const alle = bretter(); ausschnitte.replaceChildren();
-  alle.forEach((b, i) => {
-    const drueber = alle.slice(i + 1).filter(c => c.l < b.r && b.l < c.r && c.o < b.u && b.o < c.u);
-    aufBrett(b.k).filter(g => g.parentNode === tafel).forEach((g, n) => {
-      if (!drueber.length) { if (g.hasAttribute('clip-path')) g.removeAttribute('clip-path'); return; }
-      const [s, dx, dy] = g.lage || LAGE0, X = v => (v - dx) / s, Y = v => (v - dy) / s, c = el('clipPath', { id: `aus${i}_${n}` }, ausschnitte), feld4 = (l, o, r, u) => `M${X(l)},${Y(o)}H${X(r)}V${Y(u)}H${X(l)}Z`;
-      el('path', { 'clip-rule': 'evenodd', d: feld4(-9e3, -9e3, 2e4, 2e4) + drueber.map(c => feld4(c.l, c.o, c.r, c.u)).join('') }, c); g.setAttribute('clip-path', `url(#aus${i}_${n})`);
+  await runProgress(260, isInstant, progress => {
+    const eased = 1 - (1 - progress) ** 3,
+      [left, top, right, bottom] = from.map((value, i) => value + (to[i] - value) * eased);
+    Object.assign(board.style, {
+      left: left + 'px',
+      top: top + 'px',
+      width: right - left + 'px',
+      height: bottom - top + 'px',
     });
   });
 }
-const bretter = () => [...document.querySelectorAll('.brett:not(.weg):not(.fremd)')].map(k => ({ k, l: +k.dataset.l, o: +k.dataset.o, r: +k.dataset.r, u: +k.dataset.u }));
-function platten(formen) {
-  // Eine Platte je Gruppe naher Tafel-Formen; was sie berührt (ein Pfeil zwischen zwei Kästen), gehört dazu. Liegt schon eine
-  // Tafel darunter, braucht es keine zweite.
-  const mit = (r, p) => ({ l: r.l - p, o: r.o - p, r: r.r + p, u: r.u + p }), trifft = (a, b) => a.l < b.r && b.l < a.r && a.o < b.u && b.o < a.u;
-  const dazu = (a, b) => ({ l: Math.min(a.l, b.l), o: Math.min(a.o, b.o), r: Math.max(a.r, b.r), u: Math.max(a.u, b.u) }), um = (a, b) => a.l <= b.l && a.o <= b.o && a.r >= b.r && a.u >= b.u;
-  const schon = bretter();
-  const boeden = formen.filter(f => f.form === 'tafel').map(feld);
-  let gruppen = formen.filter(f => TAFEL[f.form] && f.form !== 'tafel').map(f => mit(feld(f), 16)).filter(r => ![...schon, ...boeden].some(b => um(mit(b, 20), r)));
-  const andere = formen.filter(f => !TAFEL[f.form] && f.x2 !== undefined).map(f => mit(feld(f), 16));
-  for (let neu = true; neu;) {
-    neu = false;
-    for (let i = 0; i < gruppen.length; i++) {
-      for (let j = i + 1; j < gruppen.length; j++) if (trifft(mit(gruppen[i], 40), gruppen[j])) { gruppen[i] = dazu(gruppen[i], gruppen.splice(j--, 1)[0]); neu = true; }
-      for (let j = 0; j < andere.length; j++) if (trifft(gruppen[i], andere[j])) { gruppen[i] = dazu(gruppen[i], andere.splice(j--, 1)[0]); neu = true; }
+// Moving a standing board: on request it glides, at the mouse it follows (bedienung.js). What is on
+// it goes and grows along. Writing and lines are vectors and stay sharp, a 3D model draws itself
+// anew at the new size.
+// placement: where a drawing is now, measured from the place where it was made, [factor, dx, dy] in
+// page pixels.
+const ORIGINAL_PLACEMENT = [1, 0, 0],
+  // first the first, then the second
+  compose = (second, first) => [
+    second[0] * first[0],
+    second[0] * first[1] + second[1],
+    second[0] * first[2] + second[2],
+  ];
+const elementsOn = board => drawnElements().filter(element => element.board === board);
+// If something changes its place and would move right across what stays, it dives on the way: at
+// the old place it fades, at the new one it is fully there again. Otherwise one would read two
+// things on top of each other for a moment.
+const dipOpacity = progress =>
+    progress >= 1 ? 1 : 1 - 0.92 * Math.sin(Math.PI * Math.max(progress, 0)) ** 0.3,
+  FAR_PX = 48;
+const setFaded = (element, opacity) => {
+  element.classList.toggle('taucht', opacity < 1);
+  element.style.opacity = opacity < 1 ? opacity.toFixed(3) : '';
+};
+function setPlacement(element, placement) {
+  element.placement = placement;
+  if (element.parentNode === drawings) {
+    element.setAttribute(
+      'transform',
+      `matrix(${placement[0]},0,0,${placement[0]},${placement[1]},${placement[2]})`,
+    );
+    return;
+  }
+  const x = parseFloat(element.style.left) || 0,
+    y = parseFloat(element.style.top) || 0;
+  element.style.transformOrigin = '0 0';
+  // a label
+  element.style.transform = `translate(${placement[1] + (placement[0] - 1) * x}px,${placement[2] + (placement[0] - 1) * y}px) scale(${placement[0]})`;
+}
+function setBoardBox(board, left, top, right, bottom) {
+  Object.assign(board.style, {
+    left: left + 'px',
+    top: top + 'px',
+    width: Math.max(right - left, 1) + 'px',
+    height: Math.max(bottom - top, 1) + 'px',
+  });
+}
+async function finishBoardMove(board) {
+  // Arrived: sharpen what is a computed image, and put the sentence below it again.
+  for (const group of elementsOn(board))
+    if (group.model && group.placement && Math.abs(group.placement[0] - 1) > 0.01) {
+      const placement = group.placement,
+        hadNotes = group.form && group.form.notizen;
+      await group.model.resizeTo(placement);
+      if (group.form) group.form = toRealPixels(group.form, placement);
+      if (hadNotes) updateNotes(group, group.form, formOrigin(group.form));
+    }
+  layerBoards();
+  if (bubble.classList.contains('da')) placeBeside(bubble);
+}
+async function glideBoard(board, target, moves, replaced = new Map()) {
+  // target: box of the board afterwards (null: in proportion); moves: drawing -> move; replaced:
+  // drawing -> the same form in another version at its place.
+  for (const [element, form] of replaced) await redrawForm(element, form);
+  board.layout = null;
+  const from = ['l', 'o', 'r', 'u'].map(name => +board.dataset[name]),
+    to = [target.left, target.top, target.right, target.bottom],
+    start = new Map(
+      [...moves.keys()].map(element => [element, element.placement || ORIGINAL_PLACEMENT]),
+    ),
+    end = new Map(
+      [...moves].map(([element, move]) => [element, compose(move, start.get(element))]),
+    );
+  if (
+    to.every((value, i) => Math.abs(value - from[i]) < 1) &&
+    [...end].every(([element, placement]) => {
+      const startPlacement = start.get(element);
+      return (
+        Math.abs(placement[0] - startPlacement[0]) < 0.004 &&
+        Math.hypot(placement[1] - startPlacement[1], placement[2] - startPlacement[2]) < 1
+      );
+    })
+  )
+    // everything is where it belongs already: what is added does not wait for it
+    return replaced.size ? finishBoardMove(board) : undefined;
+  bringToFront(board);
+  ['l', 'o', 'r', 'u'].forEach((name, i) => {
+    board.dataset[name] = to[i];
+  });
+  board.isGliding = true;
+  onBoardSettled();
+  // If everything moves together (the board travels or grows), it glides visibly. Only what changes
+  // its place among the others dives.
+  const stretch = from[2] - from[0] > 0 ? (to[2] - to[0]) / (from[2] - from[0]) : 1,
+    crossing = new Set(
+      reducedMotion
+        ? []
+        : [...end]
+            .filter(([group, placement]) => {
+              if (group.parentNode !== drawings) return false;
+              const box = group.getBoundingClientRect(),
+                startPlacement = start.get(group),
+                x = (box.left - startPlacement[1]) / startPlacement[0],
+                y = (box.top - startPlacement[2]) / startPlacement[0];
+              return (
+                Math.hypot(
+                  placement[0] * x + placement[1] - (to[0] + (box.left - from[0]) * stretch),
+                  placement[0] * y + placement[2] - (to[1] + (box.top - from[1]) * stretch),
+                ) > FAR_PX
+              );
+            })
+            .map(([group]) => group),
+    );
+  await runProgress(
+    420,
+    () => false,
+    progress => {
+      const eased = 1 - (1 - progress) ** 3,
+        mix = (from, to) => from.map((value, i) => value + (to[i] - value) * eased);
+      setBoardBox(board, ...mix(from, to));
+      for (const [group, placement] of end) {
+        setPlacement(group, mix(start.get(group), placement));
+        if (crossing.has(group)) setFaded(group, dipOpacity(progress / 0.8));
+      }
+    },
+  );
+  board.restingSince = performance.now();
+  board.isGliding = false;
+  board.askedAt = 0;
+  onBoardSettled();
+  await finishBoardMove(board);
+}
+// If two boards lie on top of each other, the ink of the lower one belongs below the upper one: all
+// ink is in one single image above the boards, which is why it is cut out there.
+const clipDefs = addSvg('svg', { width: 0, height: 0, style: 'position:absolute' }, document.body);
+function bringToFront(board) {
+  if (drawings.previousElementSibling !== board && listBoards().length > 1) {
+    drawings.before(board);
+    layerBoards();
+  }
+}
+function layerBoards() {
+  const boards = listBoards();
+  clipDefs.replaceChildren();
+  boards.forEach((board, i) => {
+    const above = boards
+      .slice(i + 1)
+      .filter(
+        other =>
+          other.left < board.right &&
+          board.left < other.right &&
+          other.top < board.bottom &&
+          board.top < other.bottom,
+      );
+    elementsOn(board.board)
+      .filter(group => group.parentNode === drawings)
+      .forEach((group, index) => {
+        if (!above.length) {
+          if (group.hasAttribute('clip-path')) group.removeAttribute('clip-path');
+          return;
+        }
+        const [scale, dx, dy] = group.placement || ORIGINAL_PLACEMENT,
+          toLocalX = value => (value - dx) / scale,
+          toLocalY = value => (value - dy) / scale,
+          clip = addSvg('clipPath', { id: `aus${i}_${index}` }, clipDefs),
+          rectPath = (left, top, right, bottom) =>
+            `M${toLocalX(left)},${toLocalY(top)}H${toLocalX(right)}V${toLocalY(bottom)}H${toLocalX(left)}Z`;
+        addSvg(
+          'path',
+          {
+            'clip-rule': 'evenodd',
+            d:
+              rectPath(-9e3, -9e3, 2e4, 2e4) +
+              above
+                .map(other => rectPath(other.left, other.top, other.right, other.bottom))
+                .join(''),
+          },
+          clip,
+        );
+        group.setAttribute('clip-path', `url(#aus${i}_${index})`);
+      });
+  });
+}
+const listBoards = () =>
+  [...document.querySelectorAll('.brett:not(.weg):not(.fremd)')].map(board => ({
+    board,
+    left: +board.dataset.l,
+    top: +board.dataset.o,
+    right: +board.dataset.r,
+    bottom: +board.dataset.u,
+  }));
+function boardAreas(forms) {
+  // One board per group of close board forms; what touches it (an arrow between two boxes) belongs
+  // to it. If there is a board below already, no second one is needed.
+  const grow = (area, padding) => ({
+      left: area.left - padding,
+      top: area.top - padding,
+      right: area.right + padding,
+      bottom: area.bottom + padding,
+    }),
+    overlaps = (a, other) =>
+      a.left < other.right && other.left < a.right && a.top < other.bottom && other.top < a.bottom;
+  const merge = (a, other) => ({
+      left: Math.min(a.left, other.left),
+      top: Math.min(a.top, other.top),
+      right: Math.max(a.right, other.right),
+      bottom: Math.max(a.bottom, other.bottom),
+    }),
+    contains = (a, other) =>
+      a.left <= other.left &&
+      a.top <= other.top &&
+      a.right >= other.right &&
+      a.bottom >= other.bottom;
+  const present = listBoards();
+  const given = forms.filter(form => form.form === 'tafel').map(formBox);
+  let groups = forms
+    .filter(form => BOARD_FORMS[form.form] && form.form !== 'tafel')
+    .map(form => grow(formBox(form), 16))
+    .filter(area => ![...present, ...given].some(other => contains(grow(other, 20), area)));
+  const others = forms
+    .filter(form => !BOARD_FORMS[form.form] && form.x2 !== undefined)
+    .map(form => grow(formBox(form), 16));
+  for (let hasChanged = true; hasChanged; ) {
+    hasChanged = false;
+    for (let i = 0; i < groups.length; i++) {
+      for (let j = i + 1; j < groups.length; j++)
+        if (overlaps(grow(groups[i], 40), groups[j])) {
+          groups[i] = merge(groups[i], groups.splice(j--, 1)[0]);
+          hasChanged = true;
+        }
+      for (let j = 0; j < others.length; j++)
+        if (overlaps(groups[i], others[j])) {
+          groups[i] = merge(groups[i], others.splice(j--, 1)[0]);
+          hasChanged = true;
+        }
     }
   }
-  return [...boeden, ...gruppen].map(r => ({ l: Math.max(r.l, 4), o: Math.max(r.o, 4), r: Math.min(r.r, innerWidth - 4), u: Math.min(r.u, innerHeight - 4) }));
+  return [...given, ...groups].map(area => ({
+    left: Math.max(area.left, 4),
+    top: Math.max(area.top, 4),
+    right: Math.min(area.right, innerWidth - 4),
+    bottom: Math.min(area.bottom, innerHeight - 4),
+  }));
 }
 
-// -- Hervorheben und Unterricht ------------------------------------------------------------------------------------------------
-async function leuchte(g, liste, still, art = '', nah = false) {  // z2, s1, "2,1", diag oder die id eines Knotens: alles, was sich die Form gemerkt hat
-  if (g.modell) return g.modell.hebe(liste, nah);
-  for (const h of liste) for (const r of [g.stellen && g.stellen[h]].flat()) {
-    if (!r) continue;
-    const w = r.rand ? 5 : 0, q = el('rect', { class: `marke ${art}${r.rand ? ' rand' : ''}`, x: r.l - w, y: r.o - w, width: r.r - r.l + 2 * w, height: r.u - r.o + 2 * w, rx: Math.min((r.u - r.o) * .24, 12) + w }); if (r.rand) g.append(q); else g.prepend(q); q.style.transformBox = 'fill-box'; q.style.transformOrigin = 'center';
-    if (!ruhig && !still()) q.animate([{ opacity: 0, transform: 'scale(1.08)' }, {}], { duration: 240, easing: 'cubic-bezier(.34,1.3,.64,1)' });
-    await ablauf(90, still, () => {});
+// Highlighting and teaching.
+async function highlight(group, keys, isInstant, kind = '', isClose = false) {
+  // z2, s1, "2,1", diag or the id of a node: everything the form has remembered.
+  if (group.model) return group.model.highlight(keys, isClose);
+  for (const key of keys)
+    for (const spot of [group.spots && group.spots[key]].flat()) {
+      if (!spot) continue;
+      const margin = spot.hasMargin ? 5 : 0,
+        marker = addSvg('rect', {
+          class: `marke ${kind}${spot.hasMargin ? ' rand' : ''}`,
+          x: spot.left - margin,
+          y: spot.top - margin,
+          width: spot.right - spot.left + 2 * margin,
+          height: spot.bottom - spot.top + 2 * margin,
+          rx: Math.min((spot.bottom - spot.top) * 0.24, 12) + margin,
+        });
+      if (spot.hasMargin) group.append(marker);
+      else group.prepend(marker);
+      marker.style.transformBox = 'fill-box';
+      marker.style.transformOrigin = 'center';
+      if (!reducedMotion && !isInstant())
+        marker.animate([{ opacity: 0, transform: 'scale(1.08)' }, {}], {
+          duration: 240,
+          easing: 'cubic-bezier(.34,1.3,.64,1)',
+        });
+      await runProgress(90, isInstant, () => {});
+    }
+}
+let lessonStep = { number: 0, total: 0 };
+function setFocus(isOn) {
+  // What is being talked about is bright; what has been discussed steps back.
+  for (const group of drawings.querySelectorAll(':scope > g.lektion:not(.weg)'))
+    group.classList.toggle('ruht', isOn && !group.classList.contains('kopf'));
+}
+function showStepDots(board) {
+  // How far the explanation is: small dots at the top right of the board.
+  board =
+    board ||
+    document.querySelectorAll('.brett.lektion:not(.weg)')[
+      document.querySelectorAll('.brett.lektion:not(.weg)').length - 1
+    ];
+  if (!board) return;
+  let row = board.querySelector('.schritte');
+  if (!row) {
+    row = document.createElement('div');
+    row.className = 'schritte';
+    board.append(row);
   }
+  if (row.children.length !== lessonStep.total)
+    row.replaceChildren(
+      ...Array.from({ length: lessonStep.total > 1 ? lessonStep.total : 0 }, () =>
+        document.createElement('i'),
+      ),
+    );
+  [...row.children].forEach((dot, i) => {
+    dot.className =
+      i + 1 < lessonStep.number ? 'vorbei' : i + 1 === lessonStep.number ? 'jetzt' : '';
+  });
 }
-let schrittNr = { n: 0, von: 0 };
-function fokus(an) {  // wovon er gerade spricht, ist hell; was schon besprochen ist, tritt zurück
-  for (const g of tafel.querySelectorAll(':scope > g.lektion:not(.weg)')) g.classList.toggle('ruht', an && !g.classList.contains('kopf'));
-}
-function punkteReihe(k) {  // wie weit ist die Erklärung: kleine Punkte oben rechts auf dem Brett
-  k = k || document.querySelectorAll('.brett.lektion:not(.weg)')[document.querySelectorAll('.brett.lektion:not(.weg)').length - 1]; if (!k) return;
-  let r = k.querySelector('.schritte'); if (!r) { r = document.createElement('div'); r.className = 'schritte'; k.append(r); }
-  if (r.children.length !== schrittNr.von) r.replaceChildren(...Array.from({ length: schrittNr.von > 1 ? schrittNr.von : 0 }, () => document.createElement('i')));
-  [...r.children].forEach((p, i) => { p.className = i + 1 < schrittNr.n ? 'vorbei' : i + 1 === schrittNr.n ? 'jetzt' : ''; });
-}
-async function hebe(ziele, k) {
-  // Der Lehrer zeigt, wovon er gerade redet: Die Stelle leuchtet, die vorige verblasst
-  const l0 = geleert, u0 = lektionGeleert, still = () => k !== kapitel || l0 !== geleert || u0 !== lektionGeleert;
-  for (const e of tafel.querySelectorAll('.gehoben')) { e.classList.add('weg'); setTimeout(() => e.remove(), 240); }
-  for (const g of tafel.children) if (g.modell && !(ziele || []).some(z => z.zoom && z.name === g.dataset.name)) g.modell.hebe([]);  // von einem Teil zum nächsten fliegt er direkt
-  for (const z of ziele || []) {
-    if (l0 !== geleert || u0 !== lektionGeleert) return;
-    const g = [...tafel.children].findLast(e => e.dataset.name === z.name && !e.classList.contains('weg')); if (!g) continue;
-    g.classList.remove('ruht'); const r = g.getBBox(), wo = g.getBoundingClientRect(); if (!still()) fliege(wo.right + 70, (wo.top + wo.bottom) / 2);
-    if (z.hervor && z.hervor.length) await leuchte(g, z.hervor, still, 'gehoben', !!z.zoom);
+async function pointOut(targets, startChapter) {
+  // The teacher shows what is being talked about: the place lights up, the previous one fades.
+  const wipesBefore = wipeCount,
+    lessonWipesBefore = lessonWipeCount,
+    isInstant = () =>
+      startChapter !== chapter ||
+      wipesBefore !== wipeCount ||
+      lessonWipesBefore !== lessonWipeCount;
+  for (const element of drawings.querySelectorAll('.gehoben')) {
+    element.classList.add('weg');
+    setTimeout(() => element.remove(), 240);
+  }
+  for (const group of drawings.children)
+    if (
+      group.model &&
+      !(targets || []).some(target => target.zoom && target.name === group.dataset.name)
+    )
+      group.model.highlight([]); // from one part to the next it flies directly
+  for (const target of targets || []) {
+    if (wipesBefore !== wipeCount || lessonWipesBefore !== lessonWipeCount) return;
+    const group = [...drawings.children].findLast(
+      element => element.dataset.name === target.name && !element.classList.contains('weg'),
+    );
+    if (!group) continue;
+    group.classList.remove('ruht');
+    const box = group.getBBox(),
+      onScreen = group.getBoundingClientRect();
+    if (!isInstant()) flyTo(onScreen.right + 70, (onScreen.top + onScreen.bottom) / 2);
+    if (target.hervor && target.hervor.length)
+      await highlight(group, target.hervor, isInstant, 'gehoben', !!target.zoom);
     else {
-      const ring = el('g', { class: 'gehoben ring' }, g), d = g.mehr || 0;
-      await ziehe(ring, rund(r.x - 7 - d, r.y - 6 - d, r.x + r.width + 7 + d / 3, r.y + r.height + 6 + d, 13), still, 320);
+      const ring = addSvg('g', { class: 'gehoben ring' }, group),
+        margin = group.extraMargin || 0;
+      await drawStroke(
+        ring,
+        roughBox(
+          box.x - 7 - margin,
+          box.y - 6 - margin,
+          box.x + box.width + 7 + margin / 3,
+          box.y + box.height + 6 + margin,
+          13,
+        ),
+        isInstant,
+        320,
+      );
     }
-    if (!still()) nebenZeichnung([g]);
+    if (!isInstant()) moveBesideDrawing([group]);
   }
-  stift();
+  movePen();
 }
 
-// -- Einteilung: Der Inhalt ordnet sich nach dem Platz. Fassungen und Pläne schickt das Hauptprogramm (einteilung.py), sobald die Maus auf der Tafel ist; hier wird für jedes Bild gerechnet,
-// welcher Plan gilt und wo alles steht. Dieselbe Rechnung wie dort, Zeile für Zeile; tests/test_einteilung.py vergleicht die beiden -----------------------------------------------------
-const EINTEILUNG = (() => {
-  const RX = 28, RO = 26, RU = 26, LX = 34, LY = 24, UT = 12, VOLL = 893, KLEIN = .2, GROSS = 4.6, HALB = 15, MEHR = 480000, BLEIB = 1.06, ANFANG = 1.4, RUHE = 1.05, RUHE_BEI = 274400, MERK = 2, SCHIEF = .04, zw = (v, a, b) => Math.min(Math.max(v, a), b);
-  const faktor = (c, p, d) => c === 0 ? Math.min(Math.max(1.1 * Math.min(p, d[1]), .8), d[0]) : Math.min(p, d[c]);
-  const deckel = (w, h, gemischt, zuerst) => { let text = RUHE * (Math.min(w * h, zuerst) / RUHE_BEI) ** .175 * Math.max(w * h / zuerst, 1) ** .25; const oben = Math.min(ANFANG * (w * h / zuerst) ** .45, 1.2 + 2.2 * Math.min(h / VOLL, 1), Math.max(1.3, 1.22 * text)); text = Math.min(text, oben); return [1.7, gemischt ? text : Math.min(1.2 * text, oben), gemischt ? Math.min(1.2 * text, oben) : oben, gemischt ? text : Math.min(1.15 * text, oben)]; };
-  function messe([kopf, quer, gruppen, v], T, p, d) {
-    const q = zw(p, .6, 1.3), lx = LX * q, ly = LY * q; let b = 0, h = 0, tb = 0, th = 0; if (kopf) { const m = faktor(0, p, d); tb = T[0].f[v[0]][0] * m; th = T[0].f[v[0]][1] * m; }
-    gruppen.forEach((g, n) => {
-      let gb = 0, gh = 0; for (const i of g) { const m = faktor(T[i].c, p, d), ib = T[i].f[v[i]][0] * m, ih = T[i].f[v[i]][1] * m; if (quer) { gb = Math.max(gb, ib); gh += ih; } else { gb += ib; gh = Math.max(gh, ih); } }
-      if (quer) { gh += ly * (g.length - 1); if (kopf === 2 && n === 0) { gb = Math.max(gb, tb); gh += th + UT; } b += gb; h = Math.max(h, gh); } else { b = Math.max(b, gb + lx * (g.length - 1)); h += gh; }
-    });
-    if (quer) b += lx * (gruppen.length - 1); else h += ly * (gruppen.length - 1); return kopf === 1 ? [Math.max(b, tb), h + th + UT] : [b, h];
-  }
-  function groesse(plan, T, w, h, d) {
-    const b = w - 2 * RX; h -= RO + RU; let u = KLEIN, o = Math.min(GROSS, Math.max(...T.slice(1).map(t => d[t.c]))), [x, y] = messe(plan, T, o, d); if (x <= b && y <= h) return o;
-    for (let n = 0; n < HALB; n++) { const m = (u + o) / 2; [x, y] = messe(plan, T, m, d); if (x <= b && y <= h) u = m; else o = m; } return u;
-  }
-  const lesbar = (plan, T, p, d) => Math.min(...plan[2].flat().map(i => faktor(T[i].c, p, d) / T[i].f[plan[3][i]][2]));
-  function bester(plaene, T, w, h, d, jetzt = -1) {
-    let wahl = -1, punkte = -1, bp = 0; for (const mit of [1, 0]) {
-      if (mit && w * h < MEHR * (jetzt >= 0 && plaene[jetzt][5] ? .92 : 1)) continue;
-      plaene.forEach((plan, i) => { if (plan[5] !== mit) return; const muss = punkte / plan[4] / (i === jetzt ? BLEIB : 1); if (wahl >= 0) { if (muss >= GROSS) return; const [b, u] = messe(plan, T, muss, d); if (b > w - 2 * RX || u > h - RO - RU) return; } const p = groesse(plan, T, w, h, d), q = lesbar(plan, T, p, d); if (mit && (q < 1 || p < 1)) return; const [x, y] = messe(plan, T, p, d), schief = Math.min(Math.abs(Math.log(Math.max(x, 1) * (h - RO - RU) / Math.max(y, 1) / (w - 2 * RX))), 1.5), s = p * plan[4] * (1 - SCHIEF * schief) * (q < 1 ? q * q : 1) * (i === jetzt ? BLEIB : 1); if (s > punkte + 1e-9) { wahl = i; punkte = s; bp = p; } });
-      if (wahl >= 0) break;
-    } return [wahl, bp];
-  }
-  function dehne(t, b, h, ib, ih) {
-    if (!t.d) return [ib, ih]; const [dx, dy, eng, weit] = t.d; b = Math.min(Math.max(b, ib), dx * ib); h = Math.min(Math.max(h, ih), dy * ih); if (eng) h = Math.max(Math.min(h, b / eng), ih); return [Math.max(Math.min(b, weit * h), ib), h];
-  }
-  function spalte(aus, g, T, v, p, d, x, y, b, h, ly, mitte, fuss) {
-    const m = g.map(i => faktor(T[i].c, p, d)), bs = g.map((i, n) => T[i].f[v[i]][0] * m[n]), hs = g.map((i, n) => T[i].f[v[i]][1] * m[n]), summe = () => hs.reduce((a, q) => a + q, 0), dehnt = g.map((i, n) => T[i].d ? n : -1).filter(n => n >= 0);
-    let rest = h - summe() - ly * (g.length - 1), k = g.length; for (const n of dehnt) [bs[n], hs[n]] = dehne(T[g[n]], b, hs[n] + Math.max(rest, 0) / dehnt.length, bs[n], hs[n]);
-    rest = h - summe() - ly * (g.length - 1); while (fuss && k && T[g[k - 1]].r === MERK) k--;
-    const luft = k < g.length ? ly : ly + Math.max(Math.min(rest / Math.max(g.length - 1, 1), .6 * ly), 0); if (mitte || g.every(i => T[i].m)) y += Math.max(h - summe() - luft * (g.length - 1), 0) / 2;
-    g.forEach((i, n) => { if (n === k) y += Math.max(rest, 0); const l = !(mitte || T[i].m); aus[i] = [l ? x : x + (b - bs[n]) / 2, y, bs[n], hs[n], m[n], l]; y += hs[n] + luft; });
-  }
-  function setze(plan, T, w, h, p, d) {
-    const [kopf, quer, gruppen, v] = plan, q = zw(p, .6, 1.3), ly = LY * q, aus = {}, b = w - 2 * RX, mass = i => { const m = faktor(T[i].c, p, d); return [T[i].f[v[i]][0] * m, T[i].f[v[i]][1] * m, m]; }; let lx = LX * q, y = RO, th = 0;
-    if (kopf) { const [tb, t, m] = mass(0); th = t; aus[0] = [RX, RO, tb, th, m, true]; } if (kopf === 1) y += th + UT; const raum = h - y - RU, summe = l => l.reduce((a, q) => a + q, 0);
-    if (quer && gruppen.length > 1) {
-      let breiten = gruppen.map(g => Math.max(...g.map(i => mass(i)[0]))); if (kopf === 2) breiten[0] = Math.max(breiten[0], aus[0][2]);
-      const rest = b - summe(breiten) - lx * (gruppen.length - 1), bilder = gruppen.map(g => g.some(i => T[i].b)), wie = bilder.filter(Boolean).length; let x = RX;
-      if (wie) breiten = breiten.map((s, j) => s + (bilder[j] ? rest / wie : 0)); else lx += Math.min(Math.max(rest, 0) / gruppen.length, lx);
-      gruppen.forEach((g, n) => { const oben = kopf === 2 && n === 0 ? th + UT : 0; spalte(aus, g, T, v, p, d, x, y + oben, breiten[n], raum - oben, ly, false, n === 0 && wie > 0 && !bilder[0]); x += breiten[n] + lx; }); return aus;
+// Layout: the content arranges itself by the space. Versions and plans are sent by the main program
+// (board_arrangement.py) as soon as the mouse is on the board; here is computed for every image which plan
+// counts and where everything stands. The same calculation as there, line by line;
+// tests/test_einteilung.py compares the two.
+const LAYOUT = (() => {
+  const MARGIN_X = 28,
+    MARGIN_TOP = 26,
+    MARGIN_BOTTOM = 26,
+    GAP_X = 34,
+    GAP_Y = 24,
+    TITLE_GAP = 12,
+    FULL_HEIGHT = 893,
+    MIN_SCALE = 0.2,
+    MAX_SCALE = 4.6,
+    HALVINGS = 15,
+    DETAILS_FROM = 480000,
+    STAY_BONUS = 1.06,
+    START_SCALE = 1.4,
+    CALM_SCALE = 1.05,
+    CALM_AREA = 274400,
+    TAKEAWAY = 2,
+    SKEW_COST = 0.04,
+    limit = (value, min, max) => Math.min(Math.max(value, min), max);
+  const factorOf = (kind, scale, caps) =>
+    kind === 0
+      ? Math.min(Math.max(1.1 * Math.min(scale, caps[1]), 0.8), caps[0])
+      : Math.min(scale, caps[kind]);
+  const capsFor = (width, height, isMixed, firstArea) => {
+    let text =
+      CALM_SCALE *
+      (Math.min(width * height, firstArea) / CALM_AREA) ** 0.175 *
+      Math.max((width * height) / firstArea, 1) ** 0.25;
+    const top = Math.min(
+      START_SCALE * ((width * height) / firstArea) ** 0.45,
+      1.2 + 2.2 * Math.min(height / FULL_HEIGHT, 1),
+      Math.max(1.3, 1.22 * text),
+    );
+    text = Math.min(text, top);
+    return [
+      1.7,
+      isMixed ? text : Math.min(1.2 * text, top),
+      isMixed ? Math.min(1.2 * text, top) : top,
+      isMixed ? text : Math.min(1.15 * text, top),
+    ];
+  };
+  function measure([header, isAcross, groups, versions], parts, scale, caps) {
+    const gapScale = limit(scale, 0.6, 1.3),
+      gapX = GAP_X * gapScale,
+      gapY = GAP_Y * gapScale;
+    let width = 0,
+      height = 0,
+      titleWidth = 0,
+      titleHeight = 0;
+    if (header) {
+      const factor = factorOf(0, scale, caps);
+      titleWidth = parts[0].f[versions[0]][0] * factor;
+      titleHeight = parts[0].f[versions[0]][1] * factor;
     }
-    if (quer || gruppen.every(g => g.length === 1)) { const g = gruppen.flat(); spalte(aus, g, T, v, p, d, RX, y, b, raum, ly, !kopf && !g.some(i => T[i].k), false); return aus; }
-    let hoehen = gruppen.map(g => Math.max(...g.map(i => mass(i)[1]))); const breiten = gruppen.map(g => summe(g.map(i => mass(i)[0])) + lx * (g.length - 1)), dehnt = gruppen.map(g => g.some(i => T[i].d)), wie = dehnt.filter(Boolean).length;
-    let rest = raum - summe(hoehen) - ly * (gruppen.length - 1); if (wie && rest > 0) { hoehen = hoehen.map((s, j) => s + (dehnt[j] ? Math.min(rest / wie, .8 * s) : 0)); rest = raum - summe(hoehen) - ly * (gruppen.length - 1); }
-    const luft = ly + Math.max(Math.min(rest / Math.max(gruppen.length - 1, 1), .6 * ly), 0);
-    gruppen.forEach((g, n) => {
-      const weit = g.map(i => !!T[i].d), viele = weit.filter(Boolean).length, uebrig = Math.max(b - breiten[n], 0), abstand = g.length > 1 && !viele ? lx + Math.min(uebrig / (g.length + 1), .8 * lx) : lx; let x = RX;
-      g.forEach((i, j) => { let [ib, ih, m] = mass(i); if (weit[j]) [ib, ih] = dehne(T[i], ib + uebrig / viele, hoehen[n], ib, ih); aus[i] = [x, T[i].r === MERK || T[i].m ? y + (hoehen[n] - ih) / 2 : y, ib, ih, m, !T[i].m]; x += ib + abstand; }); y += hoehen[n] + luft;
+    groups.forEach((members, index) => {
+      let groupWidth = 0,
+        groupHeight = 0;
+      for (const i of members) {
+        const factor = factorOf(parts[i].c, scale, caps),
+          partWidth = parts[i].f[versions[i]][0] * factor,
+          partHeight = parts[i].f[versions[i]][1] * factor;
+        if (isAcross) {
+          groupWidth = Math.max(groupWidth, partWidth);
+          groupHeight += partHeight;
+        } else {
+          groupWidth += partWidth;
+          groupHeight = Math.max(groupHeight, partHeight);
+        }
+      }
+      if (isAcross) {
+        groupHeight += gapY * (members.length - 1);
+        if (header === 2 && index === 0) {
+          groupWidth = Math.max(groupWidth, titleWidth);
+          groupHeight += titleHeight + TITLE_GAP;
+        }
+        width += groupWidth;
+        height = Math.max(height, groupHeight);
+      } else {
+        width = Math.max(width, groupWidth + gapX * (members.length - 1));
+        height += groupHeight;
+      }
     });
-    return aus;
+    if (isAcross) width += gapX * (groups.length - 1);
+    else height += gapY * (groups.length - 1);
+    return header === 1
+      ? [Math.max(width, titleWidth), height + titleHeight + TITLE_GAP]
+      : [width, height];
   }
-  return { deckel, messe, groesse, lesbar, bester, setze };
+  function scaleFor(plan, parts, width, height, caps) {
+    const innerWidth = width - 2 * MARGIN_X;
+    height -= MARGIN_TOP + MARGIN_BOTTOM;
+    let low = MIN_SCALE,
+      high = Math.min(MAX_SCALE, Math.max(...parts.slice(1).map(part => caps[part.c]))),
+      [usedWidth, usedHeight] = measure(plan, parts, high, caps);
+    if (usedWidth <= innerWidth && usedHeight <= height) return high;
+    for (let n = 0; n < HALVINGS; n++) {
+      const middle = (low + high) / 2;
+      [usedWidth, usedHeight] = measure(plan, parts, middle, caps);
+      if (usedWidth <= innerWidth && usedHeight <= height) low = middle;
+      else high = middle;
+    }
+    return low;
+  }
+  const legibility = (plan, parts, scale, caps) =>
+    Math.min(
+      ...plan[2].flat().map(i => factorOf(parts[i].c, scale, caps) / parts[i].f[plan[3][i]][2]),
+    );
+  function bestPlan(plans, parts, width, height, caps, current = -1) {
+    let choice = -1,
+      score = -1,
+      bestScale = 0;
+    for (const withDetails of [1, 0]) {
+      if (
+        withDetails &&
+        width * height < DETAILS_FROM * (current >= 0 && plans[current][5] ? 0.92 : 1)
+      )
+        continue;
+      plans.forEach((plan, i) => {
+        if (plan[5] !== withDetails) return;
+        const needed = score / plan[4] / (i === current ? STAY_BONUS : 1);
+        if (choice >= 0) {
+          if (needed >= MAX_SCALE) return;
+          const [usedWidth, usedHeight] = measure(plan, parts, needed, caps);
+          if (usedWidth > width - 2 * MARGIN_X || usedHeight > height - MARGIN_TOP - MARGIN_BOTTOM)
+            return;
+        }
+        const scale = scaleFor(plan, parts, width, height, caps),
+          readable = legibility(plan, parts, scale, caps);
+        if (withDetails && (readable < 1 || scale < 1)) return;
+        const [usedWidth, usedHeight] = measure(plan, parts, scale, caps),
+          skew = Math.min(
+            Math.abs(
+              Math.log(
+                (Math.max(usedWidth, 1) * (height - MARGIN_TOP - MARGIN_BOTTOM)) /
+                  Math.max(usedHeight, 1) /
+                  (width - 2 * MARGIN_X),
+              ),
+            ),
+            1.5,
+          ),
+          points =
+            scale *
+            plan[4] *
+            (1 - SKEW_COST * skew) *
+            (readable < 1 ? readable * readable : 1) *
+            (i === current ? STAY_BONUS : 1);
+        if (points > score + 1e-9) {
+          choice = i;
+          score = points;
+          bestScale = scale;
+        }
+      });
+      if (choice >= 0) break;
+    }
+    return [choice, bestScale];
+  }
+  function stretch(part, width, height, partWidth, partHeight) {
+    if (!part.d) return [partWidth, partHeight];
+    const [maxStretchX, maxStretchY, minRatio, maxRatio] = part.d;
+    width = Math.min(Math.max(width, partWidth), maxStretchX * partWidth);
+    height = Math.min(Math.max(height, partHeight), maxStretchY * partHeight);
+    if (minRatio) height = Math.max(Math.min(height, width / minRatio), partHeight);
+    return [Math.max(Math.min(width, maxRatio * height), partWidth), height];
+  }
+  function placeColumn(
+    result,
+    members,
+    parts,
+    versions,
+    scale,
+    caps,
+    x,
+    y,
+    width,
+    height,
+    gapY,
+    isCentered,
+    hasFooter,
+  ) {
+    const factors = members.map(i => factorOf(parts[i].c, scale, caps)),
+      widths = members.map((i, index) => parts[i].f[versions[i]][0] * factors[index]),
+      heights = members.map((i, index) => parts[i].f[versions[i]][1] * factors[index]),
+      sumOfHeights = () => heights.reduce((sum, height) => sum + height, 0),
+      stretchable = members
+        .map((i, index) => (parts[i].d ? index : -1))
+        .filter(index => index >= 0);
+    let rest = height - sumOfHeights() - gapY * (members.length - 1),
+      fixed = members.length;
+    for (const index of stretchable)
+      [widths[index], heights[index]] = stretch(
+        parts[members[index]],
+        width,
+        heights[index] + Math.max(rest, 0) / stretchable.length,
+        widths[index],
+        heights[index],
+      );
+    rest = height - sumOfHeights() - gapY * (members.length - 1);
+    while (hasFooter && fixed && parts[members[fixed - 1]].r === TAKEAWAY) fixed--;
+    const gap =
+      fixed < members.length
+        ? gapY
+        : gapY + Math.max(Math.min(rest / Math.max(members.length - 1, 1), 0.6 * gapY), 0);
+    if (isCentered || members.every(i => parts[i].m))
+      y += Math.max(height - sumOfHeights() - gap * (members.length - 1), 0) / 2;
+    members.forEach((i, index) => {
+      if (index === fixed) y += Math.max(rest, 0);
+      const isLeft = !(isCentered || parts[i].m);
+      result[i] = [
+        isLeft ? x : x + (width - widths[index]) / 2,
+        y,
+        widths[index],
+        heights[index],
+        factors[index],
+        isLeft,
+      ];
+      y += heights[index] + gap;
+    });
+  }
+  function arrange(plan, parts, width, height, scale, caps) {
+    const [header, isAcross, groups, versions] = plan,
+      gapScale = limit(scale, 0.6, 1.3),
+      gapY = GAP_Y * gapScale,
+      result = {},
+      innerWidth = width - 2 * MARGIN_X,
+      sizeOf = i => {
+        const factor = factorOf(parts[i].c, scale, caps);
+        return [parts[i].f[versions[i]][0] * factor, parts[i].f[versions[i]][1] * factor, factor];
+      };
+    let gapX = GAP_X * gapScale,
+      y = MARGIN_TOP,
+      titleHeight = 0;
+    if (header) {
+      const [titleWidth, measured, factor] = sizeOf(0);
+      titleHeight = measured;
+      result[0] = [MARGIN_X, MARGIN_TOP, titleWidth, titleHeight, factor, true];
+    }
+    if (header === 1) y += titleHeight + TITLE_GAP;
+    const space = height - y - MARGIN_BOTTOM,
+      sumOf = list => list.reduce((sum, value) => sum + value, 0);
+    if (isAcross && groups.length > 1) {
+      let widths = groups.map(members => Math.max(...members.map(i => sizeOf(i)[0])));
+      if (header === 2) widths[0] = Math.max(widths[0], result[0][2]);
+      const rest = innerWidth - sumOf(widths) - gapX * (groups.length - 1),
+        hasPicture = groups.map(members => members.some(i => parts[i].b)),
+        stretchCount = hasPicture.filter(Boolean).length;
+      let x = MARGIN_X;
+      if (stretchCount)
+        widths = widths.map((size, index) => size + (hasPicture[index] ? rest / stretchCount : 0));
+      else gapX += Math.min(Math.max(rest, 0) / groups.length, gapX);
+      groups.forEach((members, index) => {
+        const offset = header === 2 && index === 0 ? titleHeight + TITLE_GAP : 0;
+        placeColumn(
+          result,
+          members,
+          parts,
+          versions,
+          scale,
+          caps,
+          x,
+          y + offset,
+          widths[index],
+          space - offset,
+          gapY,
+          false,
+          index === 0 && stretchCount > 0 && !hasPicture[0],
+        );
+        x += widths[index] + gapX;
+      });
+      return result;
+    }
+    if (isAcross || groups.every(members => members.length === 1)) {
+      const members = groups.flat();
+      placeColumn(
+        result,
+        members,
+        parts,
+        versions,
+        scale,
+        caps,
+        MARGIN_X,
+        y,
+        innerWidth,
+        space,
+        gapY,
+        !header && !members.some(i => parts[i].k),
+        false,
+      );
+      return result;
+    }
+    let heights = groups.map(members => Math.max(...members.map(i => sizeOf(i)[1])));
+    const widths = groups.map(
+        members => sumOf(members.map(i => sizeOf(i)[0])) + gapX * (members.length - 1),
+      ),
+      stretches = groups.map(members => members.some(i => parts[i].d)),
+      stretchCount = stretches.filter(Boolean).length;
+    let rest = space - sumOf(heights) - gapY * (groups.length - 1);
+    if (stretchCount && rest > 0) {
+      heights = heights.map(
+        (size, index) => size + (stretches[index] ? Math.min(rest / stretchCount, 0.8 * size) : 0),
+      );
+      rest = space - sumOf(heights) - gapY * (groups.length - 1);
+    }
+    const gap = gapY + Math.max(Math.min(rest / Math.max(groups.length - 1, 1), 0.6 * gapY), 0);
+    groups.forEach((members, index) => {
+      const isStretchable = members.map(i => !!parts[i].d),
+        count = isStretchable.filter(Boolean).length,
+        leftOver = Math.max(innerWidth - widths[index], 0),
+        spacing =
+          members.length > 1 && !count
+            ? gapX + Math.min(leftOver / (members.length + 1), 0.8 * gapX)
+            : gapX;
+      let x = MARGIN_X;
+      members.forEach((i, position) => {
+        let [partWidth, partHeight, factor] = sizeOf(i);
+        if (isStretchable[position])
+          [partWidth, partHeight] = stretch(
+            parts[i],
+            partWidth + leftOver / count,
+            heights[index],
+            partWidth,
+            partHeight,
+          );
+        result[i] = [
+          x,
+          parts[i].r === TAKEAWAY || parts[i].m ? y + (heights[index] - partHeight) / 2 : y,
+          partWidth,
+          partHeight,
+          factor,
+          !parts[i].m,
+        ];
+        x += partWidth + spacing;
+      });
+      y += heights[index] + gap;
+    });
+    return result;
+  }
+  return { capsFor, measure, scaleFor, legibility, bestPlan, arrange };
 })();
-// Wie eine Form auf der Tafel steht, ohne ihre Einzelheiten, in Seitenpixeln: [links, oben, Schriftgrösse]
-function stehtBei(f) {
-  const n = f.notizen, b = feld(f), gr = f.gr ? f.gr / devicePixelRatio : Math.min((b.r - b.l) / f.m[0], (b.u - b.o) / f.m[1]), l = f.links ? b.l : (b.l + b.r) / 2 - f.m[0] * gr / 2, o = f.links ? b.o : (b.o + b.u) / 2 - f.m[1] * gr / 2;
-  return !n ? [l, o, gr] : n.wo === 'neben' ? [l, f.links ? o : o + (f.m[1] - n.h) * gr / 2, gr] : [f.links ? l : l + (f.m[0] - n.b) * gr / 2, o, gr];
+// How a form stands on the board, without its details, in page pixels: [left, top, font size].
+function formOrigin(form) {
+  const notes = form.notizen,
+    box = formBox(form),
+    em = form.gr
+      ? form.gr / devicePixelRatio
+      : Math.min((box.right - box.left) / form.m[0], (box.bottom - box.top) / form.m[1]),
+    left = form.links ? box.left : (box.left + box.right) / 2 - (form.m[0] * em) / 2,
+    top = form.links ? box.top : (box.top + box.bottom) / 2 - (form.m[1] * em) / 2;
+  return !notes
+    ? [left, top, em]
+    : notes.wo === 'neben'
+      ? [left, form.links ? top : top + ((form.m[1] - notes.h) * em) / 2, em]
+      : [form.links ? left : left + ((form.m[0] - notes.b) * em) / 2, top, em];
 }
-const inEcht = (f, T) => { const d = devicePixelRatio, x = v => T[0] * (v - schirm.links) + T[1] * d + schirm.links, y = v => T[0] * (v - schirm.oben) + T[2] * d + schirm.oben; return { ...f, x: x(f.x), y: y(f.y), x2: x(f.x2), y2: y(f.y2), ...(f.gr ? { gr: f.gr * T[0] } : {}) }; };
-const WORTE = 140;  // mehr Wörter fliegen nicht einzeln: Dann blendet das Neue ein
-function merkmale(g) {  // wo jedes Wort und jeder Strich jetzt zu sehen ist, auch mitten in der Bewegung: Von dort geht es weiter
-  const T = g.lage || LAGE0, worte = [], rest = new Map(), dort = ([x, y, gr]) => [T[0] * x + T[1], T[0] * y + T[2], T[0] * gr];
-  if (g.flug) for (const q of g.flug.zuege) for (const w of q.worte) { const [s, , , , x, y] = q.jetzt; worte.push([w.wort, ...dort([s * w.x + x, s * w.y + y, s * w.gr])]); }
-  else for (const t of g.querySelectorAll('text:not(.emoji)')) for (const w of woerter(t)) worte.push([w.wort, ...dort([w.x, w.y, w.gr])]);
-  const unterwegs = new Map(g.flug ? g.flug.striche.map(q => [q.e, q.jetzt]) : []);
-  for (const e of g.querySelectorAll('path,rect,circle')) { if (e.closest('.flug,.gehoben')) continue; const art = e.tagName + '.' + (e.getAttribute('class') || ''), b = e.getBBox(), [sx, , , sy, x, y] = unterwegs.get(e) || [1, 0, 0, 1, 0, 0]; if (!rest.has(art)) rest.set(art, []); rest.get(art).push([T[0] * (sx * b.x + x) + T[1], T[0] * (sy * b.y + y) + T[2], T[0] * sx * b.width, T[0] * sy * b.height]); }
-  return { worte, rest };
+const toRealPixels = (form, placement) => {
+  const ratio = devicePixelRatio,
+    toX = value =>
+      placement[0] * (value - currentScreen.links) + placement[1] * ratio + currentScreen.links,
+    toY = value =>
+      placement[0] * (value - currentScreen.oben) + placement[2] * ratio + currentScreen.oben;
+  return {
+    ...form,
+    x: toX(form.x),
+    y: toY(form.y),
+    x2: toX(form.x2),
+    y2: toY(form.y2),
+    ...(form.gr ? { gr: form.gr * placement[0] } : {}),
+  };
+};
+const MAX_FLYING_WORDS = 140; // more words do not fly one by one: then the new version fades in
+function captureParts(group) {
+  // Where every word and every stroke can be seen right now, even in the middle of a movement: it
+  // goes on from there.
+  const placement = group.placement || ORIGINAL_PLACEMENT,
+    words = [],
+    shapes = new Map(),
+    toScreen = ([x, y, em]) => [
+      placement[0] * x + placement[1],
+      placement[0] * y + placement[2],
+      placement[0] * em,
+    ];
+  if (group.glide)
+    for (const run of group.glide.runs)
+      for (const word of run.words) {
+        const [scale, , , , x, y] = run.current;
+        words.push([
+          word.word,
+          ...toScreen([scale * word.x + x, scale * word.y + y, scale * word.em]),
+        ]);
+      }
+  else
+    for (const label of group.querySelectorAll('text:not(.emoji)'))
+      for (const word of wordsOf(label))
+        words.push([word.word, ...toScreen([word.x, word.y, word.em])]);
+  const moving = new Map(
+    group.glide ? group.glide.strokes.map(stroke => [stroke.element, stroke.current]) : [],
+  );
+  for (const element of group.querySelectorAll('path,rect,circle')) {
+    if (element.closest('.flug,.gehoben')) continue;
+    const kind = element.tagName + '.' + (element.getAttribute('class') || ''),
+      box = element.getBBox(),
+      [scaleX, , , scaleY, x, y] = moving.get(element) || [1, 0, 0, 1, 0, 0];
+    if (!shapes.has(kind)) shapes.set(kind, []);
+    shapes
+      .get(kind)
+      .push([
+        placement[0] * (scaleX * box.x + x) + placement[1],
+        placement[0] * (scaleY * box.y + y) + placement[2],
+        placement[0] * scaleX * box.width,
+        placement[0] * scaleY * box.height,
+      ]);
+  }
+  return { words, shapes };
 }
-function woerter(t) {  // die Wörter einer Zeile, jedes mit seiner Stelle; mit Hoch- oder Tiefgestelltem oder als Code die ganze Zeile
-  const gr = +t.getAttribute('font-size'), y = +t.getAttribute('y'), text = t.textContent, ganz = t.children.length > 1 || t.classList.contains('code'), aus = []; if (!text.trim()) return aus;
-  for (const m of ganz ? [{ 0: text, index: 0 }] : text.matchAll(/\S+/g)) { let x; try { x = t.getStartPositionOfChar(m.index).x; } catch { continue; } aus.push({ wort: m[0], von: m.index, x, y, gr, t }); } return aus;
-}
-// Bewegt wird hier von Hand, Bild für Bild, nicht mit animate(): Chromium gäbe sonst jedem Wort eine eigene Ebene, und bei hundert davon stockt das Bild (gemessen: bis zu 0.7 s)
-const FLUG_MS = 360, FLIEGER = new Set();
-function stelleFlug(g, p) {
-  const F = g.flug, q = 1 - (1 - p) ** 3, r = 1 - q; for (const w of F.bewegt) { if (!w.weg) continue; const [a, b, x, y] = w.weg; w.jetzt = [q + a * r, 0, 0, q + b * r, x * r, y * r]; w.e.setAttribute('transform', `matrix(${w.jetzt.map(v => v.toFixed(4)).join()})`); if (w.quer) w.e.style.opacity = taucht(p / .9).toFixed(3); }
-  const da = klemme(p * 1.5 - .3, 0, 1); for (const [e, o] of F.ein) e.setAttribute('opacity', (da * o).toFixed(3));
-}
-function landet(g) {
-  const F = g.flug; FLIEGER.delete(g); g.flug = null; if (!F) return; for (const q of F.bewegt) { q.e.removeAttribute('transform'); if (q.quer) q.e.style.opacity = ''; } for (const [e, o] of F.ein) if (o === 1) e.removeAttribute('opacity'); else e.setAttribute('opacity', o); for (const t of F.versteckt) t.style.opacity = ''; F.schicht.remove();
-}
-function flugTakt(jetzt) { for (const g of FLIEGER) { const p = klemme((jetzt - g.flug.ab) / FLUG_MS, 0, 1); if (p >= 1 || !g.isConnected) landet(g); else stelleFlug(g, p); } if (FLIEGER.size) requestAnimationFrame(flugTakt); }
-function gleiteUm(g, alt) {  // jedes Wort und jeder Strich vom alten Platz an den neuen; was neu ist, blendet ein
-  if (ruhig) return; const neu = [...g.querySelectorAll('text:not(.emoji)')].flatMap(woerter), vorrat = new Map(), ein = [], striche = [], worte = [], schicht = el('g', { class: 'flug' }), versteckt = new Set();
-  for (const [w, ...wo] of alt.worte) { if (!vorrat.has(w)) vorrat.set(w, []); vorrat.get(w).push(wo); } const blende = e => ein.push([e, +(e.getAttribute('opacity') ?? 1)]);
-  if (neu.length <= WORTE) for (const t of new Set(neu.map(w => w.t))) {
-    const l = neu.filter(w => w.t === t), hier = [];  // was in einer Zeile beisammen blieb, gleitet am Stück; erst wo sie anders bricht, trennen sich die Wörter
-    for (const w of l) {
-      const von = (vorrat.get(w.wort) || []).shift(), q = hier.at(-1), s = von ? von[2] / w.gr : 1, weg = von ? [s, s, von[0] - s * w.x, von[1] - s * w.y] : null;
-      if (q && !q.weg === !weg && (!weg || Math.abs(q.weg[0] - s) < .01 && Math.abs(q.weg[2] - weg[2]) < .12 * von[2] && Math.abs(q.weg[3] - weg[3]) < .12 * von[2])) q.worte.push(w); else hier.push({ worte: [w], weg, jetzt: [1, 0, 0, 1, 0, 0] });
+function wordsOf(label) {
+  // The words of a line, each with its place; with superscript or subscript, or as code, the whole
+  // line.
+  const em = +label.getAttribute('font-size'),
+    y = +label.getAttribute('y'),
+    text = label.textContent,
+    isWhole = label.children.length > 1 || label.classList.contains('code'),
+    result = [];
+  if (!text.trim()) return result;
+  for (const match of isWhole ? [{ 0: text, index: 0 }] : text.matchAll(/\S+/g)) {
+    let x;
+    try {
+      x = label.getStartPositionOfChar(match.index).x;
+    } catch {
+      continue;
     }
-    if (hier.length === 1) hier[0].e = t; else {
-      versteckt.add(t); const farbe = t.closest('[class^=f-]'), c = farbe && farbe !== g ? el('g', { class: farbe.getAttribute('class') }, schicht) : schicht;
-      for (const q of hier) { const w = q.worte[0], z = q.worte.at(-1); q.e = el('text', { class: t.getAttribute('class') || '', x: w.x, y: w.y, 'font-size': w.gr }, c); q.e.textContent = t.textContent.slice(w.von, z.von + z.wort.length); }
-    }
-    for (const q of hier) if (!q.weg) blende(q.e); worte.push(...hier);
-  } else for (const t of g.querySelectorAll('text:not(.emoji)')) blende(t);
-  const je = new Map(); for (const e of g.querySelectorAll('path,rect,circle')) { if (e.closest('.gehoben')) continue; const art = e.tagName + '.' + (e.getAttribute('class') || ''); if (!je.has(art)) je.set(art, []); je.get(art).push(e); }
-  for (const [art, liste] of je) { const war = alt.rest.get(art) || []; liste.forEach((e, i) => {
-    const a = war.length === liste.length && war[i], b = e.getBBox(); if (!a || a[2] + a[3] < 1 || b.width + b.height < 1) return blende(e);
-    const sx = b.width > 1 && a[2] > 1 ? a[2] / b.width : 1, sy = b.height > 1 && a[3] > 1 ? a[3] / b.height : 1; if (Math.abs(sx - 1) + Math.abs(sy - 1) < .002 && Math.hypot(a[0] - b.x, a[1] - b.y) < .5) return; striche.push({ e, jetzt: [1, 0, 0, 1, 0, 0], weg: [sx, sy, a[0] - sx * b.x, a[1] - sy * b.y] }); }); }
-  for (const e of g.querySelectorAll('.emoji')) blende(e);
-  for (const q of worte) if (q.weg) { const w = q.worte[0]; q.quer = Math.hypot(q.weg[0] * w.x + q.weg[2] - w.x, q.weg[1] * w.y + q.weg[3] - w.y) > .8 * w.gr; }
-  for (const t of versteckt) t.style.opacity = 0; g.append(schicht); g.flug = { zuege: worte, striche, bewegt: [...worte, ...striche].filter(q => q.weg && (Math.abs(q.weg[0] - 1) + Math.abs(q.weg[1] - 1) > .002 || Math.hypot(q.weg[2], q.weg[3]) > .5)), ein, versteckt, schicht, ab: performance.now() }; stelleFlug(g, 0); if (!FLIEGER.size) requestAnimationFrame(flugTakt); FLIEGER.add(g);
+    result.push({ word: match[0], from: match.index, x, y, em, label });
+  }
+  return result;
 }
-async function neuGefasst(g, f, weich = true) {  // dieselbe Form in anderer Fassung oder in einem Feld mit anderer Form: neu gesetzt, und alles gleitet dorthin. Zwischen zwei Bildern, man sieht nie eine leere Stelle
-  const alt = weich && !ruhig ? merkmale(g) : null; if (g.flug) landet(g); g.replaceChildren(); g.removeAttribute('transform'); if (g.classList.contains('taucht')) blass(g, 1); g.lage = null; g.stellen = {}; await maleForm(g, f, () => true); if (alt && g.isConnected) gleiteUm(g, alt);
+// The movement is made by hand, image by image, not with animate(): otherwise Chromium would give
+// every word a layer of its own, and with a hundred of them the picture falters (measured: up to
+// 0.7 s).
+const GLIDE_MS = 360,
+  gliders = new Set();
+function placeGlide(group, progress) {
+  const glide = group.glide,
+    eased = 1 - (1 - progress) ** 3,
+    rest = 1 - eased;
+  for (const run of glide.moving) {
+    if (!run.move) continue;
+    const [scaleX, scaleY, x, y] = run.move;
+    run.current = [eased + scaleX * rest, 0, 0, eased + scaleY * rest, x * rest, y * rest];
+    run.element.setAttribute(
+      'transform',
+      `matrix(${run.current.map(value => value.toFixed(4)).join()})`,
+    );
+    if (run.isCrossing) run.element.style.opacity = dipOpacity(progress / 0.9).toFixed(3);
+  }
+  const opacity = clamp(progress * 1.5 - 0.3, 0, 1);
+  for (const [element, ownOpacity] of glide.fadingIn)
+    element.setAttribute('opacity', (opacity * ownOpacity).toFixed(3));
+}
+function endGlide(group) {
+  const glide = group.glide;
+  gliders.delete(group);
+  group.glide = null;
+  if (!glide) return;
+  for (const run of glide.moving) {
+    run.element.removeAttribute('transform');
+    if (run.isCrossing) run.element.style.opacity = '';
+  }
+  for (const [element, ownOpacity] of glide.fadingIn)
+    if (ownOpacity === 1) element.removeAttribute('opacity');
+    else element.setAttribute('opacity', ownOpacity);
+  for (const label of glide.hidden) label.style.opacity = '';
+  glide.layer.remove();
+}
+function glideStep(now) {
+  for (const group of gliders) {
+    const progress = clamp((now - group.glide.startedAt) / GLIDE_MS, 0, 1);
+    if (progress >= 1 || !group.isConnected) endGlide(group);
+    else placeGlide(group, progress);
+  }
+  if (gliders.size) requestAnimationFrame(glideStep);
+}
+function startGlide(group, before) {
+  // Every word and every stroke from its old place to the new one; what is new fades in.
+  if (reducedMotion) return;
+  const words = [...group.querySelectorAll('text:not(.emoji)')].flatMap(wordsOf),
+    stock = new Map(),
+    fadingIn = [],
+    strokes = [],
+    runs = [],
+    layer = addSvg('g', { class: 'flug' }),
+    hidden = new Set();
+  for (const [word, ...place] of before.words) {
+    if (!stock.has(word)) stock.set(word, []);
+    stock.get(word).push(place);
+  }
+  const fadeIn = element => fadingIn.push([element, +(element.getAttribute('opacity') ?? 1)]);
+  if (words.length <= MAX_FLYING_WORDS)
+    for (const label of new Set(words.map(word => word.label))) {
+      const lineWords = words.filter(word => word.label === label),
+        // what stayed together in a line glides as one piece; only where it breaks differently do
+        // the words part
+        lineRuns = [];
+      for (const word of lineWords) {
+        const from = (stock.get(word.word) || []).shift(),
+          run = lineRuns.at(-1),
+          scale = from ? from[2] / word.em : 1,
+          move = from ? [scale, scale, from[0] - scale * word.x, from[1] - scale * word.y] : null;
+        if (
+          run &&
+          !run.move === !move &&
+          (!move ||
+            (Math.abs(run.move[0] - scale) < 0.01 &&
+              Math.abs(run.move[2] - move[2]) < 0.12 * from[2] &&
+              Math.abs(run.move[3] - move[3]) < 0.12 * from[2]))
+        )
+          run.words.push(word);
+        else lineRuns.push({ words: [word], move, current: [1, 0, 0, 1, 0, 0] });
+      }
+      if (lineRuns.length === 1) lineRuns[0].element = label;
+      else {
+        hidden.add(label);
+        const colorGroup = label.closest('[class^=f-]'),
+          parent =
+            colorGroup && colorGroup !== group
+              ? addSvg('g', { class: colorGroup.getAttribute('class') }, layer)
+              : layer;
+        for (const run of lineRuns) {
+          const word = run.words[0],
+            lastWord = run.words.at(-1);
+          run.element = addSvg(
+            'text',
+            {
+              class: label.getAttribute('class') || '',
+              x: word.x,
+              y: word.y,
+              'font-size': word.em,
+            },
+            parent,
+          );
+          run.element.textContent = label.textContent.slice(
+            word.from,
+            lastWord.from + lastWord.word.length,
+          );
+        }
+      }
+      for (const run of lineRuns) if (!run.move) fadeIn(run.element);
+      runs.push(...lineRuns);
+    }
+  else for (const label of group.querySelectorAll('text:not(.emoji)')) fadeIn(label);
+  const byKind = new Map();
+  for (const element of group.querySelectorAll('path,rect,circle')) {
+    if (element.closest('.gehoben')) continue;
+    const kind = element.tagName + '.' + (element.getAttribute('class') || '');
+    if (!byKind.has(kind)) byKind.set(kind, []);
+    byKind.get(kind).push(element);
+  }
+  for (const [kind, list] of byKind) {
+    const previous = before.shapes.get(kind) || [];
+    list.forEach((element, i) => {
+      const old = previous.length === list.length && previous[i],
+        box = element.getBBox();
+      if (!old || old[2] + old[3] < 1 || box.width + box.height < 1) return fadeIn(element);
+      const scaleX = box.width > 1 && old[2] > 1 ? old[2] / box.width : 1,
+        scaleY = box.height > 1 && old[3] > 1 ? old[3] / box.height : 1;
+      if (
+        Math.abs(scaleX - 1) + Math.abs(scaleY - 1) < 0.002 &&
+        Math.hypot(old[0] - box.x, old[1] - box.y) < 0.5
+      )
+        return;
+      strokes.push({
+        element,
+        current: [1, 0, 0, 1, 0, 0],
+        move: [scaleX, scaleY, old[0] - scaleX * box.x, old[1] - scaleY * box.y],
+      });
+    });
+  }
+  for (const element of group.querySelectorAll('.emoji')) fadeIn(element);
+  for (const run of runs)
+    if (run.move) {
+      const word = run.words[0];
+      run.isCrossing =
+        Math.hypot(
+          run.move[0] * word.x + run.move[2] - word.x,
+          run.move[1] * word.y + run.move[3] - word.y,
+        ) >
+        0.8 * word.em;
+    }
+  for (const label of hidden) label.style.opacity = 0;
+  group.append(layer);
+  group.glide = {
+    runs,
+    strokes,
+    moving: [...runs, ...strokes].filter(
+      run =>
+        run.move &&
+        (Math.abs(run.move[0] - 1) + Math.abs(run.move[1] - 1) > 0.002 ||
+          Math.hypot(run.move[2], run.move[3]) > 0.5),
+    ),
+    fadingIn,
+    hidden,
+    layer,
+    startedAt: performance.now(),
+  };
+  placeGlide(group, 0);
+  if (!gliders.size) requestAnimationFrame(glideStep);
+  gliders.add(group);
+}
+async function redrawForm(group, form, isSoft = true) {
+  // The same form in another version or in a box of another shape: set anew, and everything glides
+  // there. Between two images, one never sees an empty place.
+  const before = isSoft && !reducedMotion ? captureParts(group) : null;
+  if (group.glide) endGlide(group);
+  group.replaceChildren();
+  group.removeAttribute('transform');
+  if (group.classList.contains('taucht')) setFaded(group, 1);
+  group.placement = null;
+  group.spots = {};
+  await drawForm(group, form, () => true);
+  if (before && group.isConnected) startGlide(group, before);
 }
 
-// -- Dieselbe Tafel in einem anderen Feld: an der Maus (bedienung.js) ---------------------------------------------------------------------------------------------------------------
-const formNrn = k => aufBrett(k).filter(e => e.dataset.nr && !e.classList.contains('kopf')).map(e => e.dataset.nr).sort().join();
-const teilungVon = k => k.teilung && k.teilung.nrn === formNrn(k) && !k.classList.contains('weg') ? k.teilung : null;
-function holeTeilung(k) {  // Fassungen und Pläne dieser Tafel, bevor er sie anfasst. Kommen sie nicht, wird sie wie früher im Ganzen grösser oder kleiner
-  if (teilungVon(k) || performance.now() - (k.gefragt || -1e9) < 900) return; const kopf = aufBrett(k).find(e => e.dataset.nr && e.classList.contains('kopf')); if (!kopf) return; k.gefragt = performance.now(); console.log('EINTEILUNG:' + JSON.stringify({ nr: kopf.dataset.nr }));
+// The same board in another box: at the mouse (bedienung.js).
+const formNumbers = board =>
+  elementsOn(board)
+    .filter(element => element.dataset.nr && !element.classList.contains('kopf'))
+    .map(element => element.dataset.nr)
+    .sort()
+    .join();
+const layoutOf = board =>
+  board.layout &&
+  board.layout.formNumbers === formNumbers(board) &&
+  !board.classList.contains('weg')
+    ? board.layout
+    : null;
+function requestLayout(board) {
+  // Versions and plans of this board, before it is grabbed. If they do not arrive, it grows or
+  // shrinks as a whole.
+  if (layoutOf(board) || performance.now() - (board.askedAt || -1e9) < 900) return;
+  const header = elementsOn(board).find(
+    element => element.dataset.nr && element.classList.contains('kopf'),
+  );
+  if (!header) return;
+  board.askedAt = performance.now();
+  console.log('EINTEILUNG:' + JSON.stringify({ nr: header.dataset.nr }));
 }
-function setzeTeilung(d) {
-  const kopf = vonNr([d.nr])[0], k = kopf && kopf.brett; if (!k) return; if (!d.formen) { k.teilung = null; return; }
-  d.mass /= devicePixelRatio; d.nrn = d.formen.slice(1).map(q => q.nr).filter(n => n[0] !== '+').sort().join(); d.je = d.formen.map((q, i) => i ? vonNr([q.nr])[0] : kopf); d.je.forEach((e, i) => { if (e) e.fass = d.formen[i].jetzt; }); k.teilung = d;
-}
-const eng = (t, w, h) => { const d = EINTEILUNG.deckel(w, h, t.gemischt, t.zuerst), [nr, p] = EINTEILUNG.bester(t.plaene, t.teile, w, h, d, t.jetzt); return EINTEILUNG.lesbar(t.plaene[nr], t.teile, p, d); };
-function genugPlatz(t, w, h, [w0, h0], [w1, h1]) {  // kleiner, als man lesen kann, wird sie nicht: Zieht er sie schmal, wird sie dafür höher, zieht er sie flach, breiter. w0, h0: wie sie war, als er sie nahm; w1, h1: mehr Bildschirm gibt es dort nicht
-  if (!t) return [w, h]; const M = t.mass, soll = t.grenze ?? 1; w /= M; h /= M; if (eng(t, w, h) >= soll) return [w * M, h * M];
-  const weg = [.2 + Math.abs(Math.log(w * M / w0)), .2 + Math.abs(Math.log(h * M / h0))]; let best = null, preis = Infinity, wie = 0;  // was er ändert, will er so haben
-  [[1, 0], [0, 1], [1, 1]].forEach(([a, b], n) => { let u = 1, o = 5; const bei = s => [a ? w * s : w, b ? h * s : h]; if (eng(t, ...bei(o)) < soll) return; for (let i = 0; i < 9; i++) { const m = (u + o) / 2; if (eng(t, ...bei(m)) >= soll) o = m; else u = m; } const q = bei(o), k = (weg[0] * Math.log(q[0] / w) + weg[1] * Math.log(q[1] / h)) * (t.eng === n ? .7 : 1) + (q[0] * M > w1 || q[1] * M > h1 ? 9 : 0); if (k < preis) { preis = k; best = q; wie = n; } });
-  t.eng = wie;
-  return best ? [Math.min(best[0] * M, w1), Math.min(best[1] * M, h1)] : [w * M, h * M];
-}
-const RUHE = .5;  // Sekunden, bis alles an seinem neuen Platz ist
-function stelleTeilung(k, [l, o, r, u], fertig = false) {  // alles auf der Tafel an seinen Platz in diesem Feld; true: Etwas gleitet noch. Beim Ziehen wächst die Schrift in kleinen Stufen: Für jede Grösse vermisst Chromium jeden Text neu
-  if (!k.teilung) { setzeBrett(k, l, o, r, u); return false; }  // inzwischen steht etwas darauf, das an seiner Stelle bleiben muss: Das Hauptprogramm rückt es nach dem Loslassen zurecht
-  const t = k.teilung, M = t.mass, w = (r - l) / M, h = (u - o) / M, d = EINTEILUNG.deckel(w, h, t.gemischt, t.zuerst), [nr, p0] = EINTEILUNG.bester(t.plaene, t.teile, w, h, d, t.jetzt), p = fertig ? p0 : Math.floor(p0 * 60) / 60, plan = t.plaene[nr], ort = EINTEILUNG.setze(plan, t.teile, w, h, p, d), jetzt = performance.now(), anders = nr !== t.jetzt, dpr = devicePixelRatio; let wach = false;
-  t.jetzt = nr; t.wahl = [nr, p]; setzeBrett(k, l, o, r, u);
-  t.je.forEach((e, i) => {
-    if (!e || !e.isConnected || e.classList.contains('weg') || !ort[i]) return; const F = t.formen[i], v = plan[3][i], [x, y, b, hoch, m, links] = ort[i], X = l + x * M, Y = o + y * M, echt = (q, s) => q * dpr + s;
-    if (!i) {  // der Titel: in Zeilen, wo der Plan ihn will
-      const gr = F.gr * m * M, z = F.f[v].titelzeilen, war = e.form && e.form.titel, ziel = { form: 'tafel', text: F.text, nr: t.nr, x: echt(l, schirm.links), y: echt(o, schirm.oben), x2: echt(r, schirm.links), y2: echt(u, schirm.oben), titel: { z, gr: gr * dpr, x: x * M * dpr, y: y * M * dpr, b: b * M * dpr * 1.12 } };
-      if (e.fass !== v || !war) { e.fass = v; neuGefasst(e, ziel); return; } const f0 = seite(e.form.x, e.form.y), s = gr * dpr / war.gr; wach = lege(e, [s, X - s * (f0[0] + war.x / dpr), Y - s * (f0[1] + war.y / dpr)], anders, jetzt, fertig) || wach; return;
-    }
-    const q = F.f[v].form ? F.f[v] : { ...e.form, notizen: null, ...F.f[v] }, gr = t.teile[i].f[v][0] / q.m[0] * m * M, ziel = { ...q, nr: F.nr, x: echt(X, schirm.links), y: echt(Y, schirm.oben), x2: echt(X + b * M, schirm.links), y2: echt(Y + hoch * M, schirm.oben), gr: gr * dpr, frei: true, links }, grund = n => n >= F.ab ? n - F.ab : n;
-    if (t.teile[i].d) {  // ein Graph füllt sein Feld, seine Schrift bleibt: Er entsteht in jeder Grösse neu
-      const a = feld(e.form), T = e.lage || LAGE0, passt = Math.abs((a.r - a.l) * T[0] - b * M) < .6 && Math.abs((a.u - a.o) * T[0] - hoch * M) < .6 && Math.abs(e.form.gr * T[0] - ziel.gr) < .2 && !!e.form.notizen === !!q.notizen; e.fass = v;
-      if (!passt && (fertig || anders || jetzt - (e.zuletzt || 0) > (e.kostet || 0) * 2.5)) { e.zuletzt = jetzt; neuGefasst(e, ziel, anders).then(() => { e.kostet = performance.now() - jetzt; }); return; }
-      const s = Math.min(b * M / (a.r - a.l), hoch * M / (a.u - a.o)); wach = lege(e, [s, X + b * M / 2 - s * (a.l + a.r) / 2, Y + hoch * M / 2 - s * (a.o + a.u) / 2], anders, jetzt, fertig) || wach; if (!passt) wach = true; return;
-    }
-    if (grund(e.fass) !== grund(v) || (F.form === 'formel' || F.form === 'matrix') && !!e.form.links !== !!links) { e.fass = v; neuGefasst(e, ziel); return; }
-    const alt = stehtBei(e.form); if (e.fass !== v) { e.fass = v; mitNotizen(e, q, alt); }  // nur die Einzelheiten kommen dazu oder gehen
-    const neu = stehtBei(ziel), s = neu[2] / alt[2]; wach = lege(e, [s, neu[0] - s * alt[0], neu[1] - s * alt[1]], anders, jetzt, fertig) || wach;
+function setLayout(message) {
+  const header = byNumber([message.nr])[0],
+    board = header && header.board;
+  if (!board) return;
+  if (!message.formen) {
+    board.layout = null;
+    return;
+  }
+  message.mass /= devicePixelRatio;
+  message.formNumbers = message.formen
+    .slice(1)
+    .map(form => form.nr)
+    .filter(number => number[0] !== '+')
+    .sort()
+    .join();
+  message.elements = message.formen.map((form, i) => (i ? byNumber([form.nr])[0] : header));
+  message.elements.forEach((element, i) => {
+    if (element) element.version = message.formen[i].jetzt;
   });
-  return wach;
+  board.layout = message;
 }
-function mitNotizen(e, q, [l, o, gr]) {  // die Form selbst bleibt, wie sie gezeichnet ist
-  for (const c of e.querySelectorAll(':scope > .notizen')) c.remove(); const n = q.notizen, d = devicePixelRatio, b = n ? n.b : q.m[0], h = n ? n.h : q.m[1], links = e.form.links, tl = n && n.wo !== 'neben' && !links ? l - (q.m[0] - n.b) * gr / 2 : l, to = n && n.wo === 'neben' && !links ? o - (q.m[1] - n.h) * gr / 2 : o;
-  const f = e.form = { ...e.form, notizen: n || null, m: q.m, gr: gr * d, x: tl * d + schirm.links, y: to * d + schirm.oben, x2: (tl + q.m[0] * gr) * d + schirm.links, y2: (to + q.m[1] * gr) * d + schirm.oben };
-  if (n) notizen(e, { ...f, notizen: { ...n, gr, k: { l, o, r: l + b * gr, u: o + h * gr }, l: tl, o: to, r: tl + q.m[0] * gr, u: to + q.m[1] * gr } }, () => false);
+const readability = (layout, width, height) => {
+  const caps = LAYOUT.capsFor(width, height, layout.gemischt, layout.zuerst),
+    [planIndex, scale] = LAYOUT.bestPlan(
+      layout.plaene,
+      layout.teile,
+      width,
+      height,
+      caps,
+      layout.jetzt,
+    );
+  return LAYOUT.legibility(layout.plaene[planIndex], layout.teile, scale, caps);
+};
+function readableSize(layout, width, height, [widthBefore, heightBefore], [maxWidth, maxHeight]) {
+  // It does not get smaller than one can read: made narrow, it gets higher instead, made flat,
+  // wider. widthBefore, heightBefore: how it was when it was grabbed; maxWidth, maxHeight: there is
+  // no more screen there.
+  if (!layout) return [width, height];
+  const unit = layout.mass,
+    wanted = layout.limit ?? 1;
+  width /= unit;
+  height /= unit;
+  if (readability(layout, width, height) >= wanted) return [width * unit, height * unit];
+  const change = [
+    0.2 + Math.abs(Math.log((width * unit) / widthBefore)),
+    0.2 + Math.abs(Math.log((height * unit) / heightBefore)),
+  ];
+  let best = null,
+    lowest = Infinity,
+    direction = 0; // what the user changes is meant that way
+  [
+    [1, 0],
+    [0, 1],
+    [1, 1],
+  ].forEach(([isWide, isHigh], index) => {
+    let low = 1,
+      high = 5;
+    const sizeAt = scale => [isWide ? width * scale : width, isHigh ? height * scale : height];
+    if (readability(layout, ...sizeAt(high)) < wanted) return;
+    for (let i = 0; i < 9; i++) {
+      const middle = (low + high) / 2;
+      if (readability(layout, ...sizeAt(middle)) >= wanted) high = middle;
+      else low = middle;
+    }
+    const size = sizeAt(high),
+      cost =
+        (change[0] * Math.log(size[0] / width) + change[1] * Math.log(size[1] / height)) *
+          (layout.direction === index ? 0.7 : 1) +
+        (size[0] * unit > maxWidth || size[1] * unit > maxHeight ? 9 : 0);
+    if (cost < lowest) {
+      lowest = cost;
+      best = size;
+      direction = index;
+    }
+  });
+  layout.direction = direction;
+  return best
+    ? [Math.min(best[0] * unit, maxWidth), Math.min(best[1] * unit, maxHeight)]
+    : [width * unit, height * unit];
 }
-function lege(e, T, anders, jetzt, fertig) {  // an seinen Platz; wechselte der Plan, gleitet es von dort, wo es eben war
-  if (anders && !ruhig) { const war = e.lage || LAGE0; e.rest = { v: war.map((v, i) => v - T[i]), ab: jetzt }; const q = e.getBBox(), mx = q.x + q.width / 2, my = q.y + q.height / 2; e.rest.quer = Math.hypot(e.rest.v[0] * mx + e.rest.v[1], e.rest.v[0] * my + e.rest.v[2]) > WEIT; }
-  if (e.rest) { if (e.rest.quer || e.classList.contains('taucht')) blass(e, !e.rest.quer || fertig && ruhig ? 1 : taucht((jetzt - e.rest.ab) / 340)); const s = (jetzt - e.rest.ab) / 1000, f = s >= RUHE || fertig && ruhig ? 0 : (1 + 13 * s) * Math.exp(-13 * s) * (1 - s / RUHE); if (f <= 0) e.rest = null; else T = T.map((v, i) => v + e.rest.v[i] * f); }
-  setzeLage(e, T); return !!e.rest;
+const SETTLE_S = 0.5; // seconds until everything is at its new place
+function applyLayout(board, [left, top, right, bottom], isFinal = false) {
+  // Everything on the board to its place in this box; true: something is still gliding. While
+  // dragging, the writing grows in small steps: Chromium measures every text anew for every size.
+  // Meanwhile something is on it that has to stay in its place: the main program puts it right
+  // after it is released.
+  if (!board.layout) {
+    setBoardBox(board, left, top, right, bottom);
+    return false;
+  }
+  const layout = board.layout,
+    unit = layout.mass,
+    width = (right - left) / unit,
+    height = (bottom - top) / unit,
+    caps = LAYOUT.capsFor(width, height, layout.gemischt, layout.zuerst),
+    [planIndex, exactScale] = LAYOUT.bestPlan(
+      layout.plaene,
+      layout.teile,
+      width,
+      height,
+      caps,
+      layout.jetzt,
+    ),
+    scale = isFinal ? exactScale : Math.floor(exactScale * 60) / 60,
+    plan = layout.plaene[planIndex],
+    places = LAYOUT.arrange(plan, layout.teile, width, height, scale, caps),
+    now = performance.now(),
+    hasChanged = planIndex !== layout.jetzt,
+    ratio = devicePixelRatio;
+  let isLively = false;
+  layout.jetzt = planIndex;
+  layout.choice = [planIndex, scale];
+  setBoardBox(board, left, top, right, bottom);
+  layout.elements.forEach((element, i) => {
+    if (!element || !element.isConnected || element.classList.contains('weg') || !places[i]) return;
+    const part = layout.formen[i],
+      version = plan[3][i],
+      [x, y, partWidth, partHeight, factor, isLeft] = places[i],
+      pageX = left + x * unit,
+      pageY = top + y * unit,
+      toReal = (value, offset) => value * ratio + offset;
+    if (!i) {
+      // The title: in lines where the plan wants it.
+      const em = part.gr * factor * unit,
+        lines = part.f[version].titelzeilen,
+        before = element.form && element.form.titel,
+        target = {
+          form: 'tafel',
+          text: part.text,
+          nr: layout.nr,
+          x: toReal(left, currentScreen.links),
+          y: toReal(top, currentScreen.oben),
+          x2: toReal(right, currentScreen.links),
+          y2: toReal(bottom, currentScreen.oben),
+          titel: {
+            z: lines,
+            gr: em * ratio,
+            x: x * unit * ratio,
+            y: y * unit * ratio,
+            b: partWidth * unit * ratio * 1.12,
+          },
+        };
+      if (element.version !== version || !before) {
+        element.version = version;
+        redrawForm(element, target);
+        return;
+      }
+      const origin = toPage(element.form.x, element.form.y),
+        resize = (em * ratio) / before.gr;
+      isLively =
+        settle(
+          element,
+          [
+            resize,
+            pageX - resize * (origin[0] + before.x / ratio),
+            pageY - resize * (origin[1] + before.y / ratio),
+          ],
+          hasChanged,
+          now,
+          isFinal,
+        ) || isLively;
+      return;
+    }
+    const variant = part.f[version].form
+        ? part.f[version]
+        : { ...element.form, notizen: null, ...part.f[version] },
+      em = (layout.teile[i].f[version][0] / variant.m[0]) * factor * unit,
+      target = {
+        ...variant,
+        nr: part.nr,
+        x: toReal(pageX, currentScreen.links),
+        y: toReal(pageY, currentScreen.oben),
+        x2: toReal(pageX + partWidth * unit, currentScreen.links),
+        y2: toReal(pageY + partHeight * unit, currentScreen.oben),
+        gr: em * ratio,
+        frei: true,
+        links: isLeft,
+      },
+      baseOf = version => (version >= part.ab ? version - part.ab : version);
+    if (layout.teile[i].d) {
+      // A graph fills its box, its writing stays: it is made anew at every size.
+      const oldBox = formBox(element.form),
+        placement = element.placement || ORIGINAL_PLACEMENT,
+        fits =
+          Math.abs((oldBox.right - oldBox.left) * placement[0] - partWidth * unit) < 0.6 &&
+          Math.abs((oldBox.bottom - oldBox.top) * placement[0] - partHeight * unit) < 0.6 &&
+          Math.abs(element.form.gr * placement[0] - target.gr) < 0.2 &&
+          !!element.form.notizen === !!variant.notizen;
+      element.version = version;
+      if (
+        !fits &&
+        (isFinal || hasChanged || now - (element.lastRedraw || 0) > (element.redrawMs || 0) * 2.5)
+      ) {
+        element.lastRedraw = now;
+        redrawForm(element, target, hasChanged).then(() => {
+          element.redrawMs = performance.now() - now;
+        });
+        return;
+      }
+      const resize = Math.min(
+        (partWidth * unit) / (oldBox.right - oldBox.left),
+        (partHeight * unit) / (oldBox.bottom - oldBox.top),
+      );
+      isLively =
+        settle(
+          element,
+          [
+            resize,
+            pageX + (partWidth * unit) / 2 - (resize * (oldBox.left + oldBox.right)) / 2,
+            pageY + (partHeight * unit) / 2 - (resize * (oldBox.top + oldBox.bottom)) / 2,
+          ],
+          hasChanged,
+          now,
+          isFinal,
+        ) || isLively;
+      if (!fits) isLively = true;
+      return;
+    }
+    if (
+      baseOf(element.version) !== baseOf(version) ||
+      ((part.form === 'formel' || part.form === 'matrix') && !!element.form.links !== !!isLeft)
+    ) {
+      element.version = version;
+      redrawForm(element, target);
+      return;
+    }
+    const oldOrigin = formOrigin(element.form);
+    // Only the details come or go.
+    if (element.version !== version) {
+      element.version = version;
+      updateNotes(element, variant, oldOrigin);
+    }
+    const newOrigin = formOrigin(target),
+      resize = newOrigin[2] / oldOrigin[2];
+    isLively =
+      settle(
+        element,
+        [resize, newOrigin[0] - resize * oldOrigin[0], newOrigin[1] - resize * oldOrigin[1]],
+        hasChanged,
+        now,
+        isFinal,
+      ) || isLively;
+  });
+  return isLively;
 }
-function ziehprobe(d) {  // "Prüf dich": dieselbe Rechnung wie an der Maus, hin und zurück durch alle Einteilungen, solange buehne.py die Bilder zählt
-  const b = bretter().findLast(b => teilungVon(b.k)); if (!b) return melde({ art: 'ziehprobe', nr: d.nr, ok: false, grund: 'keine Tafel' }); const ab = performance.now(), dauer = klemme(+d.ms || 2000, 200, 8000), plaene = new Set();
-  const takt = () => {
-    if (!teilungVon(b.k)) return; const t = (performance.now() - ab) / dauer, w = Math.min(b.r - b.l, 1500), h = b.u - b.o, s = t >= 1 ? 1 : .72 + .28 * Math.cos(t * 4 * Math.PI) + .12 * Math.sin(t * 6 * Math.PI); stelleTeilung(b.k, t >= 1 ? [b.l, b.o, b.r, b.u] : [b.l, b.o, b.l + w * s, b.o + h * (1.5 - .5 * s) * .8]);
-    plaene.add(b.k.teilung.jetzt); if (t < 1) requestAnimationFrame(takt); else { vollende(b.k); melde({ art: 'ziehprobe', nr: d.nr, ok: true, plaene: plaene.size }); }
-  }; requestAnimationFrame(takt);
+function updateNotes(element, variant, [left, top, em]) {
+  // The form itself stays as it is drawn.
+  for (const child of element.querySelectorAll(':scope > .notizen')) child.remove();
+  const notes = variant.notizen,
+    ratio = devicePixelRatio,
+    width = notes ? notes.b : variant.m[0],
+    height = notes ? notes.h : variant.m[1],
+    isLeft = element.form.links,
+    fullLeft =
+      notes && notes.wo !== 'neben' && !isLeft ? left - ((variant.m[0] - notes.b) * em) / 2 : left,
+    fullTop =
+      notes && notes.wo === 'neben' && !isLeft ? top - ((variant.m[1] - notes.h) * em) / 2 : top;
+  const form = (element.form = {
+    ...element.form,
+    notizen: notes || null,
+    m: variant.m,
+    gr: em * ratio,
+    x: fullLeft * ratio + currentScreen.links,
+    y: fullTop * ratio + currentScreen.oben,
+    x2: (fullLeft + variant.m[0] * em) * ratio + currentScreen.links,
+    y2: (fullTop + variant.m[1] * em) * ratio + currentScreen.oben,
+  });
+  if (notes)
+    drawNotes(
+      element,
+      {
+        ...form,
+        notizen: {
+          ...notes,
+          em,
+          core: { left, top, right: left + width * em, bottom: top + height * em },
+          left: fullLeft,
+          top: fullTop,
+          right: fullLeft + variant.m[0] * em,
+          bottom: fullTop + variant.m[1] * em,
+        },
+      },
+      () => false,
+    );
 }
-async function vollende(k) {  // losgelassen: Was noch gleitet, kommt an
-  while (k.teilung && k.isConnected && !k.classList.contains('weg') && aufBrett(k).some(e => e.rest)) { await new Promise(requestAnimationFrame); const d = k.dataset; if (stelleTeilung(k, [+d.l, +d.o, +d.r, +d.u]) === false) break; }
+function settle(element, placement, hasChanged, now, isFinal) {
+  // To its place; if the plan changed, it glides from where it just was.
+  if (hasChanged && !reducedMotion) {
+    const before = element.placement || ORIGINAL_PLACEMENT;
+    element.settling = { offset: before.map((value, i) => value - placement[i]), startedAt: now };
+    const box = element.getBBox(),
+      middleX = box.x + box.width / 2,
+      middleY = box.y + box.height / 2;
+    element.settling.isCrossing =
+      Math.hypot(
+        element.settling.offset[0] * middleX + element.settling.offset[1],
+        element.settling.offset[0] * middleY + element.settling.offset[2],
+      ) > FAR_PX;
+  }
+  if (element.settling) {
+    if (element.settling.isCrossing || element.classList.contains('taucht'))
+      setFaded(
+        element,
+        !element.settling.isCrossing || (isFinal && reducedMotion)
+          ? 1
+          : dipOpacity((now - element.settling.startedAt) / 340),
+      );
+    const seconds = (now - element.settling.startedAt) / 1000,
+      share =
+        seconds >= SETTLE_S || (isFinal && reducedMotion)
+          ? 0
+          : (1 + 13 * seconds) * Math.exp(-13 * seconds) * (1 - seconds / SETTLE_S);
+    if (share <= 0) element.settling = null;
+    else placement = placement.map((value, i) => value + element.settling.offset[i] * share);
+  }
+  setPlacement(element, placement);
+  return !!element.settling;
+}
+function dragTrial(message) {
+  // "Check yourself": the same calculation as at the mouse, back and forth through all layouts
+  // while stage.py counts the images.
+  const board = listBoards().findLast(board => layoutOf(board.board));
+  if (!board) return answer({ art: 'ziehprobe', nr: message.nr, ok: false, grund: 'keine Tafel' });
+  const startedAt = performance.now(),
+    duration = clamp(+message.ms || 2000, 200, 8000),
+    plans = new Set();
+  const step = () => {
+    if (!layoutOf(board.board)) return;
+    const progress = (performance.now() - startedAt) / duration,
+      width = Math.min(board.right - board.left, 1500),
+      height = board.bottom - board.top,
+      share =
+        progress >= 1
+          ? 1
+          : 0.72 +
+            0.28 * Math.cos(progress * 4 * Math.PI) +
+            0.12 * Math.sin(progress * 6 * Math.PI);
+    applyLayout(
+      board.board,
+      progress >= 1
+        ? [board.left, board.top, board.right, board.bottom]
+        : [
+            board.left,
+            board.top,
+            board.left + width * share,
+            board.top + height * (1.5 - 0.5 * share) * 0.8,
+          ],
+    );
+    plans.add(board.board.layout.jetzt);
+    if (progress < 1) requestAnimationFrame(step);
+    else {
+      finishGlide(board.board);
+      answer({ art: 'ziehprobe', nr: message.nr, ok: true, plaene: plans.size });
+    }
+  };
+  requestAnimationFrame(step);
+}
+async function finishGlide(board) {
+  // Released: what is still gliding arrives.
+  while (
+    board.layout &&
+    board.isConnected &&
+    !board.classList.contains('weg') &&
+    elementsOn(board).some(element => element.settling)
+  ) {
+    await new Promise(requestAnimationFrame);
+    const box = board.dataset;
+    if (applyLayout(board, [+box.l, +box.o, +box.r, +box.u]) === false) break;
+  }
 }

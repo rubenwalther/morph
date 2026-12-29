@@ -8,8 +8,8 @@ from types import SimpleNamespace as N
 import numpy as np
 import pytest
 
-from dirigent import ohr
-from dirigent.figur import Figur
+from dirigent import hearing
+from dirigent.figure import Figure
 from test_schnellstart import mini_dirigent
 
 ERKENNT_S = 0.25
@@ -21,18 +21,18 @@ class Szene:
         self.t, self.woerter, self.erkannt = 1000.0, woerter, erkannt
         monkeypatch.setattr(time, "monotonic", lambda: self.t)
         d = self.d = mini_dirigent(modus)
-        d.figur = Figur(d.buehne.sende, taste=lambda: False, auftrag=d.beschaeftigt, toent=d.mund.toent.is_set, karte=lambda: d.freigabe.offen, bereitet=lambda: d._satz_kommt(), uhr=lambda: self.t)
-        d.figur.gemeint = d.spricht_ihn_an
-        d.arbeit = N(is_alive=lambda: True) if beschaeftigt else None
-        d.auftrag = lambda text, *a, **kw: (d.auftraege.append(text), setattr(d, "arbeit", N(is_alive=lambda: True)))
-        d.voraus, self.voraus = lambda nr=None: self.voraus.append(self.t - 1000) or True, []
+        d.figure = Figure(d.stage.send, key=lambda: False, task=d.is_busy, sounding=d.voice.sounding.is_set, card=lambda: d.approval_card.open, preparing=lambda: d._sentence_is_coming(), clock=lambda: self.t)
+        d.figure.is_meant = d.is_talking_to_it
+        d.work = N(is_alive=lambda: True) if beschaeftigt else None
+        d.run_task = lambda text, *a, **kw: (d.auftraege.append(text), setattr(d, "work", N(is_alive=lambda: True)))
+        d.think_ahead, self.voraus = lambda number=None: self.voraus.append(self.t - 1000) or True, []
         self.pegel = []
         k = {"immer_zuhoeren": True, "mikrofon": "", "sprache": "de", "weckwoerter": ["morph", "dirigent"]}
-        d.k["ohr"].update(k)
-        o = self.o = d.ohr = ohr.Ohr(None, k, lambda: False, pegel=self.pegel.append, spricht=d.mund.spricht, toent=d.mund.toent, teilstueck=d.teilstueck, pause=d.pause_im_satz, satzende=d.satz_zu_ende, leer=d.kein_satz)
-        o._uhr, o.mitschreiben, o.lohnt_frueh = (lambda: self.t), mitschreiben, lambda: not d.beschaeftigt()
-        o.horcht, o.gerufen, o.gemeint = (lambda: d.mund.spricht.is_set() or d.beschaeftigt()), d.gerufen, d.spricht_ihn_an
-        o._verschriftlichen = lambda ton, nur_eine=False: self.hoert(ton)
+        d.config["ohr"].update(k)
+        o = self.o = d.ear = hearing.Ear(None, k, lambda: False, on_level=self.pegel.append, speaking=d.voice.speaking, sounding=d.voice.sounding, on_part=d.partial_sentence, on_pause=d.pause_in_sentence, on_end=d.sentence_ended, on_nothing=d.no_sentence)
+        o._clock, o.transcribes_along, o.worth_early = (lambda: self.t), mitschreiben, lambda: not d.is_busy()
+        o.may_interrupt, o.on_name, o.is_meant = (lambda: d.voice.speaking.is_set() or d.is_busy()), d.called, d.is_talking_to_it
+        o._transcribe = lambda ton, only_one=False: self.hoert(ton)
         self.stand, self.zeigt, self.jobs, self.dran = (0.004, [], 0.0, False, 0.0, False), [], [], None
 
     def hoert(self, ton):
@@ -48,24 +48,24 @@ class Szene:
             s = self.t - 1000
             block = np.full(480, 0.05 if any(a <= s < b for a, b, _ in self.woerter) else 0.0, np.float32)
             block[1] = s / 1e4  # leiser als jedes Rauschen
-            o.letzter_block = self.t
-            self.stand = o._block(block, *self.stand)
+            o.last_block = self.t
+            self.stand = o._take_block(block, *self.stand)
             if self.dran and self.t >= self.dran[0]:
                 (_, art, job), self.dran = self.dran, None
-                {"ende": o._ende_erkennen, "teil": o._teil_erkennen, "weck": o._weck_erkennen}[art](job)
+                {"ende": o._recognise_end, "teil": o._recognise_part, "weck": o._recognise_name}[art](job)
                 if art == "ende":
-                    o._zaehle(job, -1)
+                    o._count(job, -1)
                 self.jobs.append((round(s, 2), art))
-            if self.dran is None and (o._weck_job or o._teil_job or not o._erkennen.empty()):
-                art, job = o._naechster()
+            if self.dran is None and (o._name_job or o._part_job or not o._to_recognise.empty()):
+                art, job = o._next_job()
                 self.dran = (self.t + ERKENNT_S, art, job)
             try:
-                text, mit, sek, eigen, ende, wie, nr = o.saetze.get_nowait()
-                d.satz(text, mit, sek, eigen, ende, wie, nr)
-                o.saetze.task_done()
+                text, mit, sek, eigen, ende, wie, nr = o.sentences.get_nowait()
+                d.take_sentence(text, mit, sek, eigen, ende, wie, nr)
+                o.sentences.task_done()
             except queue.Empty:
                 pass
-            z = d.figur.pruefe()
+            z = d.figure.check()
             if not self.zeigt or self.zeigt[-1][1] != z:
                 self.zeigt.append((round(s, 2), z))
         return self
@@ -101,7 +101,7 @@ def test_fremder_ton_ohne_seinen_namen_vorn_laesst_sie_ruhig(monkeypatch, worte)
 @pytest.mark.parametrize("vorlauf", [2, 3, 5])
 def test_ein_nachgeplapperter_vorlauf_ist_nicht_sein_name(monkeypatch, vorlauf):
     """Bei Rauschen wiederholt Whisper seinen Vorlauf, und der beginnt mit "Morph"."""
-    s = Szene(monkeypatch, [(0.0, 3.0, "x")], erkannt=lambda worte, bis: ", ".join(ohr.Ohr.WOERTER.split(", ")[:vorlauf]))
+    s = Szene(monkeypatch, [(0.0, 3.0, "x")], erkannt=lambda worte, bis: ", ".join(hearing.Ear.PROMPT.split(", ")[:vorlauf]))
     s.spiele(1.0)
     assert s.folge() == ["idle"]
     if vorlauf >= 3:
@@ -117,8 +117,8 @@ def test_war_es_doch_nicht_sein_name_hoert_sie_gleich_wieder_auf(monkeypatch):
 def test_war_der_name_verhoert_nennt_das_protokoll_genau_das(monkeypatch):
     """Dass er verhört war, merkt das Ohr schon, während der Satz noch läuft, also bevor er verteilt wird: Ein "ohne_zeichen" hiesse, Morph habe einen Satz an ihn verschluckt."""
     s = Szene(monkeypatch, SATZ, erkannt=lambda worte, bis: "Morph" if bis < 1.0 else "Service öffnet den Kalender").spiele(5)
-    was = [z["ereignis"] for z in s.d.protokoll.zeilen]
-    assert was.index("verhoert_name") < was.index("satz") and [z["grund"] for z in s.d.protokoll.zeilen if z["ereignis"] == "ruf_ohne_folge"] == ["verhoert"]
+    was = [z["ereignis"] for z in s.d.log.lines]
+    assert was.index("verhoert_name") < was.index("satz") and [z["grund"] for z in s.d.log.lines if z["ereignis"] == "ruf_ohne_folge"] == ["verhoert"]
 
 
 def test_wer_nach_dem_namen_lange_redet_wird_zu_ende_gehoert(monkeypatch):
@@ -130,21 +130,21 @@ def test_wer_nach_dem_namen_lange_redet_wird_zu_ende_gehoert(monkeypatch):
 
 def test_das_mikrofon_faellt_mitten_im_satz_aus(monkeypatch):
     s = Szene(monkeypatch, SATZ).spiele(1.2)
-    assert s.d.figur.pruefe() == "listening"
-    s.t += ohr.TAUB_S + 0.1  # kein Block mehr
-    assert s.d.figur.pruefe() == "idle"
+    assert s.d.figure.check() == "listening"
+    s.t += hearing.DEAF_S + 0.1  # kein Block mehr
+    assert s.d.figure.check() == "idle"
 
 
 def test_dauerton_haelt_sie_nie_laenger_als_eine_aufnahme(monkeypatch):
     s = Szene(monkeypatch, [(0.0, 0.45, "Morph,"), *((0.5 + i * 0.5, 0.95 + i * 0.5, "Musik") for i in range(100))]).spiele(40)
-    s.d.arbeit = None
+    s.d.work = None
     s.spiele(65)
-    assert s.zeigt[-1][1] == "idle" and next(t for t, z in s.zeigt if z == "thinking") <= ohr.FREI_MAX_S + 0.5
+    assert s.zeigt[-1][1] == "idle" and next(t for t, z in s.zeigt if z == "thinking") <= hearing.WITHOUT_KEY_MAX_S + 0.5
 
 
 def test_auch_waehrend_er_arbeitet(monkeypatch):
     s = Szene(monkeypatch, SATZ, beschaeftigt=True)
-    s.d.satz = lambda *a, **kw: None
+    s.d.take_sentence = lambda *a, **kw: None
     s.spiele(5)
     assert s.folge() == ["thinking", "listening", "thinking"] and s.ab("listening") < 1.0
 
@@ -156,4 +156,4 @@ def test_auf_dem_prozessor_bleibt_es_beim_namen_allein(monkeypatch):
 
 @pytest.mark.parametrize("text, noch", [("", True), ("Jar", True), ("Hey", True), ("Hey Jar", True), ("Und dann", False), ("Hey du da", False)])
 def test_wann_noch_ein_name_kommen_kann(text, noch):
-    assert ohr.kommt_der_name_noch(text) is noch
+    assert hearing.name_could_still_come(text) is noch

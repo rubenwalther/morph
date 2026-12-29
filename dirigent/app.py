@@ -1,17 +1,21 @@
-"""Morph als Windows-App: Symbol in der Taskleiste, ein Menü und ein Fenster (appfenster.py) statt PowerShell.
+"""Morph as a Windows app: a tray icon, a menu and a window (app_window.py) instead of PowerShell.
 
-Die App startet den eigentlichen Morph (`python -m dirigent start`) als Kindprozess ohne Konsolenfenster, reicht
-Menübefehle als Textzeilen an seine Standardeingabe weiter (wie im Morph-Fenster getippt) und zeigt seine Ausgaben im
-Fenster unter Protokoll. Das Fenster lädt erst, wenn man es braucht oder wenn er bereit ist: Der Start wartet nie darauf.
-Geht es nicht auf (Qt WebEngine fehlt oder stürzt ab), steht alles Nötige im Menü.
+The app starts the actual program (`python -m dirigent start`) as a child process without a console
+window, passes menu commands on as lines of text to its standard input (as if typed into the
+console) and shows its output in the window under "Protokoll". The window is only loaded when it is
+needed or when Morph is ready, so starting never waits for it. If it cannot be opened (Qt WebEngine
+is missing or crashes), the menu offers everything necessary.
 
-  uv run python -m dirigent.app                 App starten
-  uv run python -m dirigent.app verknuepfung    Verknüpfung auf dem Desktop und im Startmenü anlegen
+  uv run python -m dirigent.app                 start the app
+  uv run python -m dirigent.app verknuepfung    create shortcuts on the desktop and in the start
+  menu
 
-Am PC unter Windows gelaufen (Stand 21.12.2026); geschrieben unter Linux. Die reine Logik oben ist ohne Qt testbar.
+Everything above the Qt part is plain logic and testable without Qt.
 """
+
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -23,256 +27,423 @@ import subprocess
 import sys
 import threading
 import time
-import tomllib
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-from . import appfenster, einstellungen, leitung, namen
-from . import konfig as konfigmodul
-from .einrichten import EXIT_EINRICHTEN, EXIT_GRUND
-from .texte import TEXTE, T, uebersetze
-from .texte import setze as texte_setzen
+from . import app_link, app_window, naming, settings_catalog
+from . import configuration as config
+from .installation import EXIT_REASON, EXIT_SETUP
+from .texts import TEXTS, T, translate
+from .texts import set_language as set_language
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from PySide6.QtGui import QAction, QIcon, QImage
 
 CREATE_NO_WINDOW = 0x08000000
 NAME = "Morph"
-LEBT_MS = 8000  # lief das Fenster so lange, nimmt es die App nicht mit
-NACHFOLGER = "nachfolger"  # so startet eine neue Fassung ihre App neben der alten (wechsle)
-WECHSEL_S, GEHT_S = 45.0, 15.0  # so lange darf die neue App brauchen, bis sie sich meldet; so lange wartet sie danach, bis die alte zu ist
-KENNT_MS = 4000  # hat sich das Hauptprogramm so lange nach "Bereit" nicht gemeldet, kennt es die Nachrichten des Fensters nicht
-FRUEHER: tuple[str, ...] = ("Dirigent",)  # so hiessen die eigenen Verknüpfungen früher: Die neuen treten an ihre Stelle, nie daneben
+SURVIVED_MS = 8000  # once the window has been up this long, it is not taking the app down with it
+SUCCESSOR = "nachfolger"  # how a new version starts its app next to the old one (switch_app)
+# how long the new app may take to report; how long it then waits for the old one to close
+SWITCH_S, CLOSING_S = 45.0, 15.0
+# if the main program has not introduced itself this long after "Ready", it does not know the
+# messages of the window
+INTRODUCTION_MS = 4000
+# former names of our shortcuts: new ones replace them instead of appearing next to them
+FORMER_NAMES: tuple[str, ...] = ("Dirigent",)
 
-# -- Menübefehle: genau die Sätze, die die Weiche als feste Befehle versteht, aus der Liste aller Einstellungen --------------------
-UNTERMENUES = einstellungen.menue()
-MODELLE, WEGE, KONTEN, ZUHOEREN, VIDEO, AUSSEHEN, SCHIRME, KARTEN, ZAHLWOERTER, PERSISTENT = (eintraege for _, eintraege in UNTERMENUES)
-NOTSTOPP = "stopp"
-BEENDEN = "Morph beenden"  # so beendet er sich sauber (Claude-Prozesse, Helfer, Bühne), statt hart abgeschossen zu werden
-PRUEF_DICH = "Prüf dich"  # der Selbsttest (selbsttest.py)
-EXIT_SELBST, EXIT_ALLES = 10, 11  # wie dirigent.__main__: "Morph beenden" und "Alles beenden"
-EXIT_NEU = 14  # "Starte dich neu"
-# EXIT_EINRICHTEN (12, einrichten.py): Schlüssel oder Claude Code fehlen; die App fragt mit einem Dialog statt neu zu starten
+# -- Menu commands: sentences understood as fixed commands, from the list of all settings ---------
+SUBMENUS = settings_catalog.submenus()
+MODELS, WAYS, ACCOUNTS, LISTENING, VIDEO, APPEARANCE, SCREENS, CARDS, NUMBER_WORDS, PERSISTENT = (
+    entries for _, entries in SUBMENUS
+)
+EMERGENCY_STOP = "stopp"
+# shuts down cleanly (Claude processes, helpers, stage) instead of being killed
+QUIT = "Morph beenden"
+SELF_TEST = "Prüf dich"  # the self-test (self_test.py)
+EXIT_MORPH, EXIT_ALL = 10, 11  # as in core/exit_codes.py: "Morph beenden" and "Alles beenden"
+EXIT_RESTART = 14  # "Starte dich neu"
+# EXIT_SETUP (12, installation.py): the key or Claude Code is missing; the app shows a dialog
+# instead of restarting
 
-# -- Zustand aus den Ausgaben von Morph ----------------------------------------------------------------------------
-FARBEN = {"ruht": "#3FE3CC", "hoert": "#4DA3FF", "denkt": "#4DA3FF", "karte": "#FFB23F", "fehler": "#FF4B5C",
-          "gestoppt": "#FF4B5C", "aus": "#6B7480"}
-# Die Konsole von Morph folgt [ohr] sprache: Zeilen und Kennwörter kommen deutsch oder englisch (texte, "kon.")
-FEHLER = re.compile(r"Traceback|^\s*Fehler\b|^Fehler:|Error\b|Exception\b|^\s*!\s|^Einstellungen:|^Settings:|nicht bestanden"
-                    r"|^Step \S+ failed", re.I)
-BEREIT = ("Bereit.", "Ready.")
+# -- State, derived from the output of the main program -------------------------------------------
+STATE_COLORS = {
+    "ruht": "#3FE3CC",
+    "hoert": "#4DA3FF",
+    "denkt": "#4DA3FF",
+    "karte": "#FFB23F",
+    "fehler": "#FF4B5C",
+    "gestoppt": "#FF4B5C",
+    "aus": "#6B7480",
+}
+# The console follows [ohr] sprache: lines and keywords are German or English (texts, "kon.")
+ERROR_LINE = re.compile(
+    r"Traceback|^\s*Fehler\b|^Fehler:|Error\b|Exception\b|^\s*!\s|^Einstellungen:|^Settings:|"
+    r"nicht bestanden"
+    r"|^Step \S+ failed",
+    re.I,
+)
+READY = ("Bereit.", "Ready.")
 
 
-def klasse(zeile: str) -> str:
-    """'fehler', 'hinweis' oder 'normal', für die Farbe im Protokoll."""
-    z = zeile.rstrip()
-    if re.match(r"\s*\[(fehler|grenze|abgelehnt|gestoppt|error|limit|refused|stopped)\b", z) or FEHLER.search(z):
+def line_kind(line: str) -> str:
+    """'fehler', 'hinweis' or 'normal': the colour in the log."""
+    stripped = line.rstrip()
+    if re.match(
+        r"\s*\[(fehler|grenze|abgelehnt|gestoppt|error|limit|refused|stopped)\b", stripped
+    ) or ERROR_LINE.search(stripped):
         return "fehler"
-    if z.lstrip().startswith(("·", ">", "---", "(getippt)")):
+    if stripped.lstrip().startswith(("·", ">", "---", "(getippt)")):
         return "hinweis"
     return "normal"
 
 
-def zustand(zeile: str) -> str | None:
-    """Welcher Zustand aus einer Ausgabezeile folgt, oder None, wenn sie nichts ändert."""
-    z = zeile.strip()
-    if z.startswith(BEREIT):
+def state_from_line(line: str) -> str | None:
+    """The state that follows from a line of output, or None if it does not change anything."""
+    stripped = line.strip()
+    if stripped.startswith(READY):
         return "ruht"
-    if z.startswith(">"):
+    if stripped.startswith(">"):
         return "denkt"
-    if m := re.match(r"\[(\w+)", z):
-        return {"fertig": "ruht", "fest": "ruht", "gestoppt": "gestoppt", "done": "ruht", "command": "ruht",
-                "stopped": "gestoppt"}.get(m[1], "fehler")
-    if z.startswith(("? Karte", "? Card")) or ("art=fragen" in z and "pfoertner" in z):  # eine Karte ist offen
+    if match := re.match(r"\[(\w+)", stripped):
+        return {
+            "fertig": "ruht",
+            "fest": "ruht",
+            "gestoppt": "gestoppt",
+            "done": "ruht",
+            "command": "ruht",
+            "stopped": "gestoppt",
+        }.get(match[1], "fehler")
+    # a card is open
+    if stripped.startswith(("? Karte", "? Card")) or (
+        "art=fragen" in stripped and "pfoertner" in stripped
+    ):
         return "karte"
-    if "freigabe_antwort" in z:
+    if "freigabe_antwort" in stripped:
         return "denkt"
-    if z.startswith(("Traceback", "Fehler:", "Error:")):
+    if stripped.startswith(("Traceback", "Fehler:", "Error:")):
         return "fehler"
     return None
 
 
-# -- Kindprozess und Befehle ----------------------------------------------------------------------------------------------
-def beendet_wie(code) -> str | None:
-    """Hat sich Morph auf Befehl des Nutzers beendet? 'dirigent' (App bleibt), 'alles' (App geht auch zu), 'einrichten'
-    (Schlüssel oder Claude Code fehlen), 'grund' (kann hier nicht laufen: Mikrofon gesperrt, Administrator; kein Neustart, der
-    Grund steht im Protokoll), 'neu' ("Starte dich neu"), 'fassung' (zuerst eine neue Fassung) oder None (Absturz oder anderes Ende: dann gilt wie bisher der Neustart)."""
-    return {EXIT_SELBST: "dirigent", EXIT_ALLES: "alles", EXIT_EINRICHTEN: "einrichten", EXIT_GRUND: "grund", EXIT_NEU: "neu"}.get(code)
+# -- Child process and commands -------------------------------------------------------------------
+def ending_for(code: object) -> str | None:
+    """Did Morph end on purpose?
+
+    'dirigent' (the app stays), 'alles' (the app closes too), 'einrichten' (key or Claude Code
+    missing), 'grund' (cannot run here: microphone blocked, administrator; no restart, the log says
+    why), 'neu' ("Starte dich neu"), 'fassung' (fetch a new version first) or None (crash or
+    anything else: restart as usual).
+    """
+    if not isinstance(code, int):
+        return None
+    return {
+        EXIT_MORPH: "dirigent",
+        EXIT_ALL: "alles",
+        EXIT_SETUP: "einrichten",
+        EXIT_REASON: "grund",
+        EXIT_RESTART: "neu",
+    }.get(code)
 
 
-def nach_ende(code, gewollt_aus: bool, neustarts: int, einrichtungen: int = 0) -> str:
-    """Was die App tut, wenn Morph endet: 'app_zu' ("Alles beenden"), 'aus' (gewollt, kein Neustart), 'einrichten'
-    (Code 12: Dialog zeigen, nie neu starten; nach zwei Dialogen ohne "Bereit" nur noch 'aus'), 'neustart' (Absturz, einmal
-    von selbst), 'fehler' (Absturz, schon einmal neu gestartet), 'neu' oder 'fassung' (der Nutzer hat es gesagt)."""
-    wie = beendet_wie(code)
-    if wie in ("neu", "fassung") and not gewollt_aus:
-        return wie
-    if wie == "alles":
+def next_step(code: object, was_requested: bool, restarts: int, setups: int = 0) -> str:
+    """What the app does when the main program ends: 'app_zu' ("Alles beenden"), 'aus' (on purpose,
+    no restart), 'einrichten' (code 12: show the dialog, never restart; after two dialogs without
+    "Ready" only 'aus'), 'neustart' (crash, once by itself), 'fehler' (crash, already restarted
+    once), 'neu' or 'fassung' (the user asked for it).
+    """
+    ending = ending_for(code)
+    if ending in ("neu", "fassung") and not was_requested:
+        return ending
+    if ending == "alles":
         return "app_zu"
-    if wie == "einrichten":
-        return "einrichten" if einrichtungen < 2 else "aus"
-    if gewollt_aus or wie is not None:
+    if ending == "einrichten":
+        return "einrichten" if setups < 2 else "aus"
+    if was_requested or ending is not None:
         return "aus"
-    return "neustart" if neustarts < 1 else "fehler"
+    return "neustart" if restarts < 1 else "fehler"
 
 
-class DialogFragen:
-    """Die Fragen von einrichten.ablauf als Dialoge der App (Qt). Jede Qt-Funktion kommt herein, damit sich der Ablauf ohne
-    PySide6 prüfen lässt: waehlen(titel, frage, optionen) -> (text, ok), geheim(titel, frage) -> (text, ok) mit verdecktem Text,
-    melden(titel, text). Meldungen gehen zusätzlich ins Protokoll (schreibe) und am Ende gesammelt in einen Hinweis."""
+class DialogPrompts:
+    """The questions of installation.run_setup as dialogs of the app (Qt).
 
-    def __init__(self, waehlen, geheim, melden, schreibe=None):
-        self._waehlen, self._geheim, self._melden, self._schreibe = waehlen, geheim, melden, schreibe or (lambda t: None)
-        self.meldungen: list[str] = []
+    All Qt functions are passed in, so the flow can be tested without PySide6: choose(title,
+    question, options) -> (text, ok), ask_secret(title, question) -> (text, ok) with hidden text,
+    notify(title, text). Messages also go to the log and are collected into one notice at the end.
+    """
 
-    def sage(self, text: str) -> None:
-        self.meldungen.append(text)
-        self._schreibe(text)
+    def __init__(
+        self,
+        choose: Callable[[str, str, list[str]], tuple[str, bool]],
+        ask_secret: Callable[[str, str], tuple[str, bool]],
+        notify: Callable[[str, str], object],
+        log: Callable[[str], object] | None = None,
+    ) -> None:
+        self._choose, self._ask_secret, self._notify, self._log = (
+            choose,
+            ask_secret,
+            notify,
+            log or (lambda text: None),
+        )
+        self.messages: list[str] = []
 
-    def waehle(self, frage: str, optionen: list[str]) -> str | None:
-        kopf = "\n".join([*self.meldungen, frage]) if self.meldungen else frage
-        self.meldungen = []
-        text, ok = self._waehlen(T("kon.ein.titel"), kopf, list(optionen))
-        if not ok or text not in optionen:
+    def say(self, text: str) -> None:
+        self.messages.append(text)
+        self._log(text)
+
+    def choose(self, question: str, options: list[str]) -> str | None:
+        heading = "\n".join([*self.messages, question]) if self.messages else question
+        self.messages = []
+        text, ok = self._choose(T("kon.ein.titel"), heading, list(options))
+        if not ok or text not in options:
             return None
-        return str(optionen.index(text) + 1)
+        return str(options.index(text) + 1)
 
-    def geheim(self, frage: str) -> str | None:
-        kopf = "\n\n".join([*self.meldungen, frage])  # "Das sieht nicht nach einem Schlüssel aus" gleich hier, nicht erst am Schluss
-        self.meldungen = []
-        text, ok = self._geheim(T("kon.ein.titel"), kopf)
+    def ask_secret(self, question: str) -> str | None:
+        # "That does not look like a key" right here, not only at the end
+        heading = "\n\n".join([*self.messages, question])
+        self.messages = []
+        text, ok = self._ask_secret(T("kon.ein.titel"), heading)
         return text if ok else None
 
-    def frage(self, text: str) -> str | None:  # wird im Dialog nicht gebraucht
+    def ask(self, text: str) -> str | None:  # not needed in the dialog
         return None
 
-    def zeige(self) -> None:
-        """Was sich angesammelt hat (Anleitung, Bestätigung), in einem Hinweis."""
-        if self.meldungen:
-            self._melden(T("kon.ein.titel"), "\n\n".join(self.meldungen))
-            self.meldungen = []
+    def show_messages(self) -> None:
+        """Shows the collected messages (instructions, confirmation) in one notice."""
+        if self.messages:
+            self._notify(T("kon.ein.titel"), "\n\n".join(self.messages))
+            self.messages = []
 
 
-def vorauswahl(optionen: list[str]) -> int:
-    """Welche Zeile schon gewählt ist: Claude Code, wenn es auf diesem PC liegt, sonst die erste."""
-    return next((i for i, o in enumerate(optionen) if o.endswith(T("kon.ein.2_da"))), 0)
+def preselected_index(options: list[str]) -> int:
+    """The preselected row: Claude Code if it is installed on this PC, otherwise the first."""
+    return next(
+        (index for index, option in enumerate(options) if option.endswith(T("kon.ein.2_da"))), 0
+    )
 
 
-def einrichten_dialog(fragen: DialogFragen, werte: dict, holen=None, setzen=None, claude=None) -> str | None:
-    """Der Dialog der App nach Code 12: dieselbe Wahl wie in der Konsole (einrichten.ablauf). Gibt den Weg, mit dem die App
-    Morph jetzt startet, oder None (nichts eingerichtet: aus bleiben)."""
-    from . import einrichten
-    grund = einrichten.fehlt(werte, holen or einrichten.tresor_holen, claude)  # None (aus dem Menü, alles da): ohne Grund
-    g = werte.get("gehirn")
-    modell = str((g if isinstance(g, dict) else {}).get("lokal_modell") or "qwen2.5vl:3b")
-    weg = einrichten.ablauf(fragen, grund, setzen=setzen or einrichten.tresor_setzen, claude=claude, modell=modell,
-                            name=einrichten.schluessel_name(werte))
-    fragen.zeige()
-    return weg
+def run_setup_dialog(
+    prompts: DialogPrompts,
+    values: dict,
+    read: Callable[[str], str | None] | None = None,
+    store: Callable[[str, str], object] | None = None,
+    claude: Callable[[], Any] | None = None,
+) -> str | None:
+    """The dialog after code 12: the same choice as in the console (installation.run_setup).
+
+    Returns the way the app starts Morph with now, or None (nothing set up: stay off).
+    """
+    from . import installation
+
+    # None (opened from the menu, nothing missing): no reason given
+    reason = installation.missing_setup(values, read or installation.read_key, claude)
+    brain = values.get("gehirn")
+    model = str((brain if isinstance(brain, dict) else {}).get("lokal_modell") or "qwen2.5vl:3b")
+    way = installation.run_setup(
+        prompts,
+        reason,
+        store=store or installation.store_key,
+        claude=claude,
+        model=model,
+        name=installation.key_name(values),
+    )
+    prompts.show_messages()
+    return way
 
 
-def weg_einrichten(fragen: DialogFragen, weg: str, werte: dict, merken=None, setzen=None, claude=None) -> bool:
-    """Ein einzelner Weg: der Schlüssel, Claude Code oder Ollama, mit denselben Fragen wie beim ersten Start. merken: was mit dem Weg geschieht, sonst steht er in der Datei."""
-    from . import einrichten
-    merken = merken or einrichten.weg_merken
-    if weg == "api":
-        return einrichten.api_einrichten(fragen, setzen or einrichten.tresor_setzen, merken, einrichten.schluessel_name(werte))
-    if weg == "abo":
-        return einrichten.abo_einrichten(fragen, claude, merken)
-    return einrichten.lokal_einrichten(fragen, merken, str(_teil(werte, "gehirn").get("lokal_modell") or ""))
+def set_up_way(
+    prompts: DialogPrompts,
+    way: str,
+    values: dict,
+    save: Callable[..., object] | None = None,
+    store: Callable[[str, str], object] | None = None,
+    claude: Callable[[], Any] | None = None,
+) -> bool:
+    """A single way: the key, Claude Code or Ollama, with the same questions as at the first start.
+
+    save: what to do with the way; by default it is written to the file.
+    """
+    from . import installation
+
+    save = save or installation.save_way
+    if way == "api":
+        return installation.set_up_api(
+            prompts, store or installation.store_key, save, installation.key_name(values)
+        )
+    if way == "abo":
+        return installation.set_up_subscription(prompts, claude, save)
+    return installation.set_up_local(
+        prompts, save, str(_section(values, "gehirn").get("lokal_modell") or "")
+    )
 
 
-def kind_befehl(debug: bool, python: str = sys.executable) -> list[str]:
+def child_command(debug: bool, python: str = sys.executable) -> list[str]:
     return [python, "-m", "dirigent", "start"] + (["--debug"] if debug else [])
 
 
-def kind_umgebung(basis: dict | None = None) -> dict:
-    """UTF-8 und ungepufferte Ausgabe, damit jede Zeile sofort und mit Umlauten ankommt."""
-    env = dict(os.environ if basis is None else basis)
+def child_environment(base: dict | None = None) -> dict:
+    """UTF-8 and unbuffered output, so that every line arrives at once and with umlauts."""
+    env = dict(os.environ if base is None else base)
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
     return env
 
 
-def menue_bei_der_maus(menue, ort, nach_vorn=None) -> None:
-    """Das Menü, ohne dass gerade ein Fenster der App vorn ist. Zuerst holt es sich den Vordergrund, wie Qt es beim Symbol in der Taskleiste selbst tut: Ein Menü im Hintergrund
-    erfährt von Windows nichts über einen Klick daneben und bekommt auch kein Escape, es bliebe also offen. Lehnt Windows ab, geht es trotzdem auf."""
-    if nach_vorn is None and sys.platform == "win32":
-        from .windows import nach_vorn
-    if nach_vorn is not None:
-        try:
-            nach_vorn(int(menue.winId()))
-        except OSError:
-            pass
-    menue.popup(ort)
+def popup_at_cursor(
+    menu: Any, position: Any, bring_to_front: Callable[[int], object] | None = None
+) -> None:
+    """Opens the menu while no window of the app is in front.
+
+    It first takes the foreground, as Qt does itself for the tray icon: Windows tells a menu in the
+    background nothing about clicks next to it and does not send it Escape, so it would stay open.
+    If Windows refuses, the menu opens anyway.
+    """
+    if bring_to_front is None and sys.platform == "win32":
+        from .windows import bring_to_front
+    if bring_to_front is not None:
+        with contextlib.suppress(OSError):
+            bring_to_front(int(menu.winId()))
+    menu.popup(position)
 
 
-# Was die App beim Start lädt und dann behält. Die Sätze (texte.py) fehlen hier mit Absicht: Sie ändern sich mit jeder Fassung, und veraltet ist dann nur ein Wortlaut
-IM_SPEICHER = ("app.py", "appfenster.py", "fensterfarbe.py", "leitung.py", "einstellungen.py", "konfig.py", "namen.py", "einrichten.py")
+# What the app loads at the start and keeps. The sentences (texts.py) are left out on purpose: they
+# change with every version, and only their wording would be outdated.
+LOADED_FILES = (
+    "app.py",
+    "app_window.py",
+    "window_colour.py",
+    "app_link.py",
+    "settings_catalog.py",
+    "configuration.py",
+    "naming.py",
+    "installation.py",
+)
 
 
-def fassung() -> str:
-    """Woran man erkennt, ob die laufende App noch die ist, die jetzt im Ordner liegt: Eine neue Fassung startet nur Morph neu, nie die App selbst. Die Seite gehört dazu:
-    Sie kommt bei jedem Laden frisch von der Platte und redete sonst mit einer App, die sie nicht kennt."""
-    ordner, summe = Path(__file__).parent, hashlib.sha256()
+def installed_version() -> str:
+    """Tells whether the running app is still the one in the folder: a new version only restarts the
+    main program, never the app itself. The page is included because it is read from disk on
+    every load and would otherwise talk to an app that does not know it.
+    """
+    folder, digest = Path(__file__).parent, hashlib.sha256()
     try:
-        for datei in [*(ordner / n for n in IM_SPEICHER), *sorted(p for p in (ordner / "web" / "app").iterdir() if p.is_file())]:
-            summe.update(datei.read_bytes())
-        return summe.hexdigest()[:16]
+        for file in [
+            *(folder / name for name in LOADED_FILES),
+            *sorted(path for path in (folder / "web" / "app").iterdir() if path.is_file()),
+        ]:
+            digest.update(file.read_bytes())
+        return digest.hexdigest()[:16]
     except OSError:
         return ""
 
 
-# -- Eine neue Fassung tauscht auch die App aus -----------------------------------------------------------------------------
-# Früher startete danach nur das Hauptprogramm neu, und der Nutzer musste die App von Hand ganz beenden und neu öffnen (24.12.2026). Jetzt merkt das neue Hauptprogramm gleich beim Start, dass die
-# App noch die alte ist, und startet die neue daneben. Erst wenn die sich meldet (sie schreibt einen Zettel), nimmt es den Zettel weg und endet mit "Alles beenden": Das versteht auch
-# jede alte App und geht zu. Ist sie zu, übernimmt die neue. Kommt die neue nicht hoch, bleibt alles, wie es war. NOCH NIE UNTER WINDOWS GELAUFEN.
-def muss_wechseln(umgebung, hier: str) -> bool:
-    """Läuft in der Taskleiste eine App, die nicht zu diesem Ordner passt? hier: fassung(). DIRIGENT_APP_FUER: Für genau diesen Stand ist schon gewechselt worden, dann nie nochmals."""
-    return bool(hier) and umgebung.get("DIRIGENT_APP_PID", "").isdigit() and hier not in (umgebung.get("DIRIGENT_APP_FASSUNG"), umgebung.get("DIRIGENT_APP_FUER"))
+# -- A new version replaces the app as well -------------------------------------------------------
+# After an update only the main program used to restart; the app had to be quit and reopened by
+# hand. Now the new main program notices at the start that the app is outdated and starts the new
+# one next to it. Only once that one has reported (by writing a note) does the main program remove
+# the note and end with "Alles beenden", which every old app understands. When the old app is gone
+# the new one takes over. If the new one does not come up, everything stays as it was. NEVER RUN ON
+# WINDOWS YET.
+def must_switch(environment: Mapping[str, str], version_here: str) -> bool:
+    """Is the app in the tray one that does not belong to this folder?
+
+    version_here: installed_version(). DIRIGENT_APP_FUER: already switched for exactly this version,
+    so never again.
+    """
+    return (
+        bool(version_here)
+        and environment.get("DIRIGENT_APP_PID", "").isdigit()
+        and version_here
+        not in (environment.get("DIRIGENT_APP_FASSUNG"), environment.get("DIRIGENT_APP_FUER"))
+    )
 
 
-def _starte_app(befehl: list[str]):
-    """Losgelöst: Sie überlebt dieses Programm und die alte App. Lässt Windows das nicht zu (OSError), ginge sie mit der alten zu, dann lieber gar nicht."""
-    umgebung = {n: w for n, w in os.environ.items() if not n.startswith("DIRIGENT_APP_")}
-    return subprocess.Popen(befehl, cwd=str(konfigmodul.WURZEL), env=umgebung, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                            **({"creationflags": CREATE_NO_WINDOW | 0x01000000} if sys.platform == "win32" else {"start_new_session": True}))  # 0x01000000: CREATE_BREAKAWAY_FROM_JOB
+def _launch_app(command: list[str]) -> subprocess.Popen:
+    """Detached: it outlives this program and the old app.
+
+    If Windows does not allow that (OSError), it would close together with the old one, so rather
+    not at all.
+    """
+    environment = {
+        name: value for name, value in os.environ.items() if not name.startswith("DIRIGENT_APP_")
+    }
+    return subprocess.Popen(
+        command,
+        cwd=str(config.ROOT),
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        # 0x01000000: CREATE_BREAKAWAY_FROM_JOB
+        **(
+            {"creationflags": CREATE_NO_WINDOW | 0x01000000}
+            if sys.platform == "win32"
+            else {"start_new_session": True}
+        ),
+    )
 
 
-def wechsle(daten: Path, alt: str, hier: str, starte=_starte_app, uhr=time.monotonic, schlafe=time.sleep) -> bool:
-    """Vom Hauptprogramm, bevor es etwas lädt. True: Die neue App steht bereit und wartet nur noch, dass die alte zugeht. False: Sie kam nicht hoch, es geht mit der alten weiter."""
-    zettel, nein = daten / f"app_neu_{os.getpid()}.txt", daten / "app_nein.txt"
+def switch_app(
+    data_folder: Path,
+    old_pid: str,
+    version_here: str,
+    launch: Callable[[list[str]], Any] = _launch_app,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], object] = time.sleep,
+) -> bool:
+    """Called by the main program before it loads anything.
+
+    True: the new app is ready and only waits for the old one to close. False: it did not come up,
+    carry on with the old one.
+    """
+    note, refusal = data_folder / f"app_neu_{os.getpid()}.txt", data_folder / "app_nein.txt"
     try:
-        if nein.is_file() and nein.read_text(encoding="utf-8") == hier:  # bei diesem Stand ging es schon einmal nicht: nicht bei jedem Start wieder warten
+        # it already failed for this version: do not wait again at every start
+        if refusal.is_file() and refusal.read_text(encoding="utf-8") == version_here:
             return False
-        zettel.unlink(missing_ok=True)
-        neue = starte([sys.executable, "-m", "dirigent.app", NACHFOLGER, str(zettel), alt, hier])
+        note.unlink(missing_ok=True)
+        successor = launch(
+            [sys.executable, "-m", "dirigent.app", SUCCESSOR, str(note), old_pid, version_here]
+        )
     except OSError:
         return False
-    ende = uhr() + WECHSEL_S
-    while uhr() < ende and neue.poll() is None:
+    deadline = clock() + SWITCH_S
+    while clock() < deadline and successor.poll() is None:
         try:
-            zettel.unlink()
+            note.unlink()
             return True
-        except OSError:  # noch nicht da, oder ein Virenscanner liest ihn gerade
-            schlafe(0.1)
+        except OSError:  # not there yet, or a virus scanner is reading it
+            sleep(0.1)
     try:
-        if neue.poll() is None:
-            neue.kill()
-            neue.wait(5)
-        zettel.unlink(missing_ok=True)  # erst, wenn sie sicher weg ist: Der weggenommene Zettel heisst für sie "du bist dran"
-        nein.write_text(hier, encoding="utf-8")
+        if successor.poll() is None:
+            successor.kill()
+            successor.wait(5)
+        # only when it is certainly gone: to the new app, a removed note means "your turn"
+        note.unlink(missing_ok=True)
+        refusal.write_text(version_here, encoding="utf-8")
     except (OSError, subprocess.TimeoutExpired):
         pass
     return False
 
 
-def nachfolge(zettel_da: bool, alte_lebt: bool, wartet_s: float, dran_s: float) -> str:
-    """Was die neue App gerade tun soll: "warte", "los" oder "geh" (niemand rief sie). dran_s: seit wann der Zettel weg ist."""
-    if zettel_da:
-        return "geh" if wartet_s > WECHSEL_S + GEHT_S else "warte"
-    return "warte" if alte_lebt and dran_s < GEHT_S else "los"
+def successor_step(has_note: bool, is_old_alive: bool, waiting_s: float, note_gone_s: float) -> str:
+    """What the new app should do now: "warte" (wait), "los" (go) or "geh" (leave, nobody called
+    it). note_gone_s: how long the note has been gone.
+    """
+    if has_note:
+        return "geh" if waiting_s > SWITCH_S + CLOSING_S else "warte"
+    return "warte" if is_old_alive and note_gone_s < CLOSING_S else "los"
 
 
-def lebt(pid: int) -> bool:
+def is_running(pid: int) -> bool:
     if sys.platform == "win32":
-        from .windows import lebt
-        return lebt(pid)
+        from .windows import is_running
+
+        return is_running(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -282,1070 +453,1543 @@ def lebt(pid: int) -> bool:
     return True
 
 
-def finde_uv(name: str = "uv") -> str:
-    """uv oder uvw: zuerst im PATH, sonst am Standardort des Installers."""
-    pfad = shutil.which(name)
-    if pfad:
-        return pfad
-    return str(Path.home() / ".local" / "bin" / (name + (".exe" if sys.platform == "win32" else "")))
+def find_uv(name: str = "uv") -> str:
+    """uv or uvw: from the PATH, otherwise the default location of the installer."""
+    path = shutil.which(name)
+    if path:
+        return path
+    return str(
+        Path.home() / ".local" / "bin" / (name + (".exe" if sys.platform == "win32" else ""))
+    )
 
 
-def starter() -> str:
-    """Womit die Verknüpfung startet: uvw (ohne Konsolenfenster); fehlt es (ältere uv-Fassung, anderer Installer), uv mit
-    Konsolenfenster. Nie ein Pfad, den es nicht gibt: Das gäbe eine tote Verknüpfung."""
+def launcher() -> str:
+    """What the shortcut starts: uvw (no console window); if it is missing (older uv, other
+    installer), uv with a console window. Never a path that does not exist: that would be a dead
+    shortcut.
+    """
     for name in ("uvw", "uv"):
-        pfad = finde_uv(name)
-        neben = Path(shutil.which("uv") or "uv").with_name(Path(pfad).name)
-        for kandidat in (pfad, str(neben)):
-            if shutil.which(kandidat) or Path(kandidat).is_file():
-                return kandidat
+        path = find_uv(name)
+        sibling = Path(shutil.which("uv") or "uv").with_name(Path(path).name)
+        for candidate in (path, str(sibling)):
+            if shutil.which(candidate) or Path(candidate).is_file():
+                return candidate
     raise OSError("uv nicht gefunden (https://docs.astral.sh/uv/)")
 
 
-def mit_grafikkarte() -> bool:
-    """Sind die NVIDIA-Pakete installiert? Dann muss auch uv sync sie behalten."""
+def has_gpu_packages() -> bool:
+    """Are the NVIDIA packages installed? Then uv sync has to keep them."""
     return importlib.util.find_spec("nvidia") is not None
 
 
-def installierte_extras() -> list[str]:
-    """Welche Extras sind da? uv sync ohne sie würde sie wieder entfernen."""
-    extras = ["gpu"] if mit_grafikkarte() else []
-    try:
+def installed_extras() -> list[str]:
+    """Which extras are installed? uv sync would remove them if they were not named."""
+    extras = ["gpu"] if has_gpu_packages() else []
+    with contextlib.suppress(ImportError, ValueError):
         if importlib.util.find_spec("google.genai") is not None:
             extras.append("gemini")
-    except (ImportError, ValueError):
-        pass
     return extras
 
 
-def sync_befehl(uv: str, extras) -> list[str]:
-    return [uv, "sync"] + [t for e in extras for t in ("--extra", e)]
+def sync_command(uv: str, extras: Any) -> list[str]:
+    return [uv, "sync"] + [part for extra in extras for part in ("--extra", extra)]
 
 
+# -- Status in the menu, always read from einstellungen.toml: voice, Claude and menu write to it --
+WAY_NAMES = {"api": "API", "abo": "Abo", "lokal": "lokal"}
 
 
-# -- Stand im Menü: frisch aus einstellungen.toml (Stimme, Claude und Menü schreiben jede Umstellung dorthin) --------------
-WEG_NAMEN = {"api": "API", "abo": "Abo", "lokal": "lokal"}
+def read_settings(root: Path | None = None) -> dict:
+    """einstellungen.toml with the private additions, as the main program reads it at the start, but
+    lenient: whatever is missing or broken stays empty, because the menu always has to open.
+    """
+    return config.read_leniently(root)
 
 
-def stand_lesen(wurzel: Path | None = None) -> dict:
-    """einstellungen.toml samt eigener Ergänzung, wie Morph sie beim Start liest; nachsichtig: Was fehlt oder kaputt
-    ist, bleibt leer (das Menü soll immer aufgehen)."""
-    return konfigmodul.lies_nachsichtig(wurzel)
+def _section(values: dict, name: str) -> dict:
+    section = values.get(name)
+    return section if isinstance(section, dict) else {}
 
 
-def _teil(werte: dict, name: str) -> dict:
-    t = werte.get(name)
-    return t if isinstance(t, dict) else {}
-
-
-def _modellname(modell) -> str:
-    """"claude-opus-5-5" -> "opus55", "claude-haiku-5-5" -> "haiku"; Unbekanntes so, wie es dasteht."""
-    m = str(modell or "").lower()
-    if opus := re.search(r"opus-5-([56])", m):
+def _model_name(model: object) -> str:
+    """ "claude-opus-5-5" -> "opus55", "claude-haiku-5-5" -> "haiku"; anything unknown stays as it
+    is.
+    """
+    lowered = str(model or "").lower()
+    if opus := re.search(r"opus-5-([56])", lowered):
         return "opus5" + opus[1]
-    return next((n for n in (e.split()[0].lower() for e in MODELLE) if n in m), m)
+    return next(
+        (name for name in (entry.split()[0].lower() for entry in MODELS) if name in lowered),
+        lowered,
+    )
 
 
-def stand_text(werte: dict, laeuft: bool) -> str:
-    """Die oberste Zeile des Menüs, etwa "Läuft: Abo, Opus, privates Konto, hört auf Morph"."""
-    g, o, b = _teil(werte, "gehirn"), _teil(werte, "ohr"), _teil(werte, "buehne")
-    weg = str(g.get("weg") or "api")
-    if weg == "lokal":
-        modell = str(g.get("lokal_modell") or "Ollama")
+def status_text(values: dict, is_running: bool) -> str:
+    """The top line of the menu, for example "Läuft: Abo, Opus, privates Konto, hört auf Morph"."""
+    brain, ear, stage = (
+        _section(values, "gehirn"),
+        _section(values, "ohr"),
+        _section(values, "buehne"),
+    )
+    way = str(brain.get("weg") or "api")
+    if way == "lokal":
+        model = str(brain.get("lokal_modell") or "Ollama")
     else:
-        modell = {"opus55": "Opus 5.5", "opus56": "Opus 5.6"}.get(n := _modellname(g.get("modell")), n.capitalize()) or "?"
-    konto = str(g.get("konto") or "privat")
-    konto = "privates Konto" if konto == "privat" else konfigmodul.ZWEITKONTO_NAME if konto == konfigmodul.ZWEITKONTO else konto
-    weck = namen.rufname(werte)
-    if o.get("modus") == "immer":
-        ohr = "hört immer zu"
-    elif o.get("modus") == "frei":
-        ohr = "hört frei zu"
-    elif o.get("immer_zuhoeren") is False:
-        ohr = "nur mit Sprechtaste"
+        model = {"opus55": "Opus 5.5", "opus56": "Opus 5.6"}.get(
+            name := _model_name(brain.get("modell")), name.capitalize()
+        ) or "?"
+    account = str(brain.get("konto") or "privat")
+    account = (
+        "privates Konto"
+        if account == "privat"
+        else config.SECOND_ACCOUNT_NAME
+        if account == config.SECOND_ACCOUNT
+        else account
+    )
+    wake_word = naming.call_name(values)
+    if ear.get("modus") == "immer":
+        listening = "hört immer zu"
+    elif ear.get("modus") == "frei":
+        listening = "hört frei zu"
+    elif ear.get("immer_zuhoeren") is False:
+        listening = "nur mit Sprechtaste"
     else:
-        ohr = f"hört auf {weck}" if weck else "hört auf das Weckwort"
-    schirm = konfigmodul.arbeitsschirm(werte)
-    schirm = ([] if schirm == "maus" else [f"arbeitet auf Bildschirm {schirm}"] if schirm.isdigit() else
-              ["arbeitet " + {"haupt": "auf dem Hauptbildschirm", "mitte": "in der Mitte"}.get(schirm, schirm)])
-    teile = [WEG_NAMEN.get(weg, weg), modell, konto, ohr] + (["Videomodus an"] if b.get("videomodus") is True else []) \
-        + (["Persistent-Modus an"] if konfigmodul.persistent(werte) else []) \
-        + schirm + ([] if konfigmodul.zahlwoerter_sperre(werte) else ["Zahlwörter frei"])
-    return ("Läuft: " if laeuft else "Aus, beim Start: ") + ", ".join(teile)
+        listening = f"hört auf {wake_word}" if wake_word else "hört auf das Weckwort"
+    screen = config.work_screen(values)
+    where: list[str] = (
+        []
+        if screen == "maus"
+        else [f"arbeitet auf Bildschirm {screen}"]
+        if screen.isdigit()
+        else [
+            "arbeitet "
+            + {"haupt": "auf dem Hauptbildschirm", "mitte": "in der Mitte"}.get(screen, screen)
+        ]
+    )
+    parts = (
+        [WAY_NAMES.get(way, way), model, account, listening]
+        + (["Videomodus an"] if stage.get("videomodus") is True else [])
+        + (["Persistent-Modus an"] if config.is_persistent(values) else [])
+        + where
+        + ([] if config.blocks_number_words(values) else ["Zahlwörter frei"])
+    )
+    return ("Läuft: " if is_running else "Aus, beim Start: ") + ", ".join(parts)
 
 
-def aktive_eintraege(werte: dict) -> dict[str, str]:
-    """Je Untermenü der Eintrag, der zum Stand passt (Häkchen). Die Einträge werden über die Weiche gelesen, genau wie der
-    Morph den Satz versteht; so stimmt das Häkchen auch, wenn ein Menüsatz einmal geändert wird."""
-    from . import weiche
-    g, o, b = _teil(werte, "gehirn"), _teil(werte, "ohr"), _teil(werte, "buehne")
-    jetzt = {"modell": _modellname(g.get("modell")), "weg": str(g.get("weg") or "api"), "konto": str(g.get("konto") or "privat"),
-             "videomodus": "an" if b.get("videomodus") is True else "aus",
-             "aussehen": konfigmodul.aussehen(werte),
-             "persistent": "an" if konfigmodul.persistent(werte) else "aus",
-             "karten": konfigmodul.karten(werte),
-             "zahlwoerter": "an" if konfigmodul.zahlwoerter_sperre(werte) else "aus",
-             "arbeitsschirm": konfigmodul.arbeitsschirm(werte)}
-    aus: dict[str, str] = {}
-    for titel, befehle in UNTERMENUES:
-        for text, satz in befehle.items():
-            bef = weiche.verstehe(satz, lambda n: False)
-            if not bef.teile:
+def checked_entries(values: dict) -> dict[str, str]:
+    """Per submenu the entry that matches the current settings (check mark).
+
+    The entries are parsed exactly like spoken sentences, so the check mark stays right even if the
+    wording of an entry changes.
+    """
+    from . import understanding
+
+    brain, ear, stage = (
+        _section(values, "gehirn"),
+        _section(values, "ohr"),
+        _section(values, "buehne"),
+    )
+    current = {
+        "modell": _model_name(brain.get("modell")),
+        "weg": str(brain.get("weg") or "api"),
+        "konto": str(brain.get("konto") or "privat"),
+        "videomodus": "an" if stage.get("videomodus") is True else "aus",
+        "aussehen": config.appearance(values),
+        "persistent": "an" if config.is_persistent(values) else "aus",
+        "karten": config.card_mode(values),
+        "zahlwoerter": "an" if config.blocks_number_words(values) else "aus",
+        "arbeitsschirm": config.work_screen(values),
+    }
+    checked: dict[str, str] = {}
+    for title, commands in SUBMENUS:
+        for text, sentence in commands.items():
+            understood = understanding.understand(sentence, lambda name: False)
+            if not understood.parts:
                 continue
-            if bef.art == "ohr":
-                passt = bef.teile[0] == (o.get("modus") if o.get("modus") in ("immer", "frei") else "morph")
+            if understood.kind == "ohr":
+                matches = understood.parts[0] == (
+                    ear.get("modus") if ear.get("modus") in ("immer", "frei") else "morph"
+                )
             else:
-                passt = jetzt.get(bef.art) == bef.teile[0]
-            if passt:
-                aus[titel] = text
+                matches = current.get(understood.kind) == understood.parts[0]
+            if matches:
+                checked[title] = text
                 break
-    return aus
+    return checked
 
 
-def stand_anzeige(werte: dict, laeuft: bool) -> str:
-    """stand_text in der Sprache aus [ohr] sprache. Die App ist ein eigener Prozess und liest die Sprache bei jedem Öffnen des
-    Menüs aus einstellungen.toml; stand_text selbst bleibt deutsch, übersetzt wird Teil für Teil (texte.uebersetze)."""
-    text = stand_text(werte, laeuft)
-    if konfigmodul.sprache(werte) != "en":
+def localized_status(values: dict, is_running: bool) -> str:
+    """status_text in the language of [ohr] sprache.
+
+    The app is a process of its own and reads the language from einstellungen.toml whenever the menu
+    opens; status_text itself stays German and is translated part by part (texts.translate).
+    """
+    text = status_text(values, is_running)
+    if config.language(values) != "en":
         return text
-    for vorn in ("Läuft: ", "Aus, beim Start: "):
-        if text.startswith(vorn):
-            teile = [uebersetze(t, "en") for t in text[len(vorn):].split(", ")]
-            return uebersetze(vorn, "en") + ", ".join(teile)
+    for prefix in ("Läuft: ", "Aus, beim Start: "):
+        if text.startswith(prefix):
+            parts = [translate(part, "en") for part in text[len(prefix) :].split(", ")]
+            return translate(prefix, "en") + ", ".join(parts)
     return text
 
 
-def menue_text(text: str, sprache: str) -> str:
-    """Ein Menüeintrag in der Sprache der App (die Einträge sind deutsch geschrieben, englisch über texte.py)."""
-    return uebersetze(text, sprache) if sprache == "en" else text
+def menu_text(text: str, language: str) -> str:
+    """A menu entry in the language of the app (written in German, English through texts.py)."""
+    return translate(text, language) if language == "en" else text
 
 
-def bericht_befehl(python: str = sys.executable, anzahl: int = 3) -> list[str]:
-    return [python, "-m", "dirigent", "bericht", str(anzahl)]
+def report_command(python: str = sys.executable, count: int = 3) -> list[str]:
+    return [python, "-m", "dirigent", "bericht", str(count)]
 
 
-# -- Verknüpfung --------------------------------------------------------------------------------------------------------
-def verknuepfung_ziel(uvw: str, projekt: Path) -> tuple[str, str]:
-    """(Ziel, Argumente) für die .lnk: uvw startet ohne Konsolenfenster (siehe starter)."""
-    return uvw, f'run --project "{projekt}" python -m dirigent.app'
+# -- Shortcuts ------------------------------------------------------------------------------------
+def shortcut_target(uvw: str, project: Path) -> tuple[str, str]:
+    """(target, arguments) for the .lnk: uvw starts without a console window (see launcher)."""
+    return uvw, f'run --project "{project}" python -m dirigent.app'
 
 
-def ps_text(wert: str) -> str:
-    """Für PowerShell in einfachen Anführungszeichen: ' wird ''. Auch die typografischen beenden dort einen Text ("D:\\O\u2019Brien")."""
-    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(wert)) + "'"
+def ps_quote(value: str) -> str:
+    r"""For PowerShell in single quotes: ' becomes ''.
+
+    Typographic quotes also end a string there ("D:\\O\u2019Brien").
+    """
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(value)) + "'"
 
 
-def ps_verknuepfung(ordner: str, ziel: str, argumente: str, arbeitsordner: str, symbol: str, name: str = NAME) -> str:
-    """PowerShell-Befehl, der im Windows-Ordner `ordner` (Desktop, Programs, Startup) eine Verknüpfung anlegt."""
-    if ordner not in ("Desktop", "Programs", "Startup"):
-        raise ValueError(ordner)
-    return ("$p = Join-Path ([Environment]::GetFolderPath(" + ps_text(ordner) + ")) " + ps_text(name + ".lnk") + "; "
-            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($p); "
-            f"$s.TargetPath = {ps_text(ziel)}; $s.Arguments = {ps_text(argumente)}; "
-            f"$s.WorkingDirectory = {ps_text(arbeitsordner)}; $s.IconLocation = {ps_text(symbol + ',0')}; "
-            f"$s.Description = {ps_text('Morph: PC per Stimme')}; $s.Save(); "
-            + ("if (Test-Path -LiteralPath $p) { " + ps_frueher_weg(ordner) + "}; " if FRUEHER else "") + "Write-Output $p")
+def ps_create_shortcut(
+    folder: str, target: str, arguments: str, working_folder: str, icon: str, name: str = NAME
+) -> str:
+    """PowerShell that creates a shortcut in a Windows folder (Desktop, Programs, Startup)."""
+    if folder not in ("Desktop", "Programs", "Startup"):
+        raise ValueError(folder)
+    return (
+        "$p = Join-Path ([Environment]::GetFolderPath("
+        + ps_quote(folder)
+        + ")) "
+        + ps_quote(name + ".lnk")
+        + "; "
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($p); "
+        f"$s.TargetPath = {ps_quote(target)}; $s.Arguments = {ps_quote(arguments)}; "
+        f"$s.WorkingDirectory = {ps_quote(working_folder)}; $s.IconLocation = "
+        f"{ps_quote(icon + ',0')}; "
+        f"$s.Description = {ps_quote('Morph: PC per Stimme')}; $s.Save(); "
+        + (
+            "if (Test-Path -LiteralPath $p) { " + ps_remove_former(folder) + "}; "
+            if FORMER_NAMES
+            else ""
+        )
+        + "Write-Output $p"
+    )
 
 
-def ps_frueher(ordner: str) -> list[str]:
-    """Je früheren Namen eine Bedingung: Liegt in diesem Windows-Ordner eine Verknüpfung $a, die so heisst und wirklich diese App startet?"""
-    return ["(($a = Join-Path ([Environment]::GetFolderPath(" + ps_text(ordner) + ")) " + ps_text(n + ".lnk") + ") -and (Test-Path -LiteralPath $a) -and "
-            "((New-Object -ComObject WScript.Shell).CreateShortcut($a).Arguments -like '*dirigent.app*'))" for n in FRUEHER]
+def ps_former_shortcuts(folder: str) -> list[str]:
+    """One condition per former name: is there a shortcut $a in this Windows folder that has the
+    name and really starts this app?
+    """
+    return [
+        "(($a = Join-Path ([Environment]::GetFolderPath("
+        + ps_quote(folder)
+        + ")) "
+        + ps_quote(former + ".lnk")
+        + ") -and (Test-Path -LiteralPath $a) -and "
+        "((New-Object -ComObject WScript.Shell).CreateShortcut($a).Arguments -like "
+        "'*dirigent.app*'))"
+        for former in FORMER_NAMES
+    ]
 
 
-def ps_frueher_weg(ordner: str) -> str:
-    return "".join(f"if ({da}) {{ Remove-Item -LiteralPath $a; $alt = $true }}; " for da in ps_frueher(ordner))
+def ps_remove_former(folder: str) -> str:
+    return "".join(
+        f"if ({condition}) {{ Remove-Item -LiteralPath $a; $alt = $true }}; "
+        for condition in ps_former_shortcuts(folder)
+    )
 
 
-def ps_verknuepfung_weg(ordner: str, name: str = NAME) -> str:
-    """Entfernt nur die eigene Verknüpfung (Morph.lnk) aus dem Windows-Ordner `ordner` (Desktop, Programs, Startup)."""
-    if ordner not in ("Desktop", "Programs", "Startup"):
-        raise ValueError(ordner)
-    return (ps_frueher_weg(ordner) + "$p = Join-Path ([Environment]::GetFolderPath(" + ps_text(ordner) + ")) " + ps_text(name + ".lnk") + "; "
-            "if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p; Write-Output 'entfernt' } "
-            + ("elseif ($alt) { Write-Output 'entfernt' } " if FRUEHER else "") + "else { Write-Output 'war nicht da' }")
+def ps_remove_shortcut(folder: str, name: str = NAME) -> str:
+    """Removes only our own shortcut (Morph.lnk) from a Windows folder (Desktop, Programs,
+    Startup).
+    """
+    if folder not in ("Desktop", "Programs", "Startup"):
+        raise ValueError(folder)
+    return (
+        ps_remove_former(folder)
+        + "$p = Join-Path ([Environment]::GetFolderPath("
+        + ps_quote(folder)
+        + ")) "
+        + ps_quote(name + ".lnk")
+        + "; "
+        "if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p; Write-Output 'entfernt' } "
+        + ("elseif ($alt) { Write-Output 'entfernt' } " if FORMER_NAMES else "")
+        + "else { Write-Output 'war nicht da' }"
+    )
 
 
-def ps_autostart_weg(name: str = NAME) -> str:
-    """Entfernt nur die eigene Verknüpfung aus dem Autostart-Ordner."""
-    return ps_verknuepfung_weg("Startup", name)
+def ps_disable_autostart(name: str = NAME) -> str:
+    """Removes only our own shortcut from the startup folder."""
+    return ps_remove_shortcut("Startup", name)
 
 
-def ps_autostart_da(name: str = NAME) -> str:
-    da = "Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Startup')) " + ps_text(name + ".lnk") + ")"
-    return " -or ".join([f"({da})", *ps_frueher("Startup")]) if FRUEHER else da
+def ps_has_autostart(name: str = NAME) -> str:
+    condition = (
+        "Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Startup')) "
+        + ps_quote(name + ".lnk")
+        + ")"
+    )
+    return (
+        " -or ".join([f"({condition})", *ps_former_shortcuts("Startup")])
+        if FORMER_NAMES
+        else condition
+    )
 
 
-def powershell(skript: str, zeitgrenze: int = 30) -> subprocess.CompletedProcess:
-    return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", skript], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=zeitgrenze,
-                          creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+def powershell(script: str, timeout_s: int = 30) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout_s,
+        creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
 
 
-# -- Einstellungen der App ------------------------------------------------------------------------------------------------
-def app_einstellungen(datei: Path) -> dict:
+# -- State of the app itself ----------------------------------------------------------------------
+def read_app_state(file: Path) -> dict:
     try:
-        d = json.loads(datei.read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
+        state = json.loads(file.read_text(encoding="utf-8"))
+        return state if isinstance(state, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def app_merken(datei: Path, **werte) -> None:
-    """None nimmt den Eintrag weg."""
-    d = {n: w for n, w in (app_einstellungen(datei) | werte).items() if w is not None}
-    neu = datei.with_suffix(".neu")
-    neu.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    neu.replace(datei)
+def save_app_state(file: Path, **values: Any) -> None:
+    """None removes the entry."""
+    state = {
+        name: value for name, value in (read_app_state(file) | values).items() if value is not None
+    }
+    temporary = file.with_suffix(".neu")
+    temporary.write_text(json.dumps(state, indent=1), encoding="utf-8")
+    temporary.replace(file)
 
 
-# ========================================================================================================================
-# Ab hier Qt (nur unter Windows mit PySide6)
-# ========================================================================================================================
-def male_symbol(groesse: int, farbe: str | None = None):
-    """Der Morph-Tropfen: Grafit mit Mintlicht, Glanzkante oben links, dazu ein farbiger Punkt für den Zustand."""
+# -- Qt from here on (only on Windows with PySide6) -----------------------------------------------
+def draw_icon(size: int, color: str | None = None) -> QImage:
+    """The Morph drop: graphite with a mint glow, a highlight at the top left, and a coloured dot
+    for the state.
+    """
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QRadialGradient
 
-    bild = QImage(groesse, groesse, QImage.Format.Format_ARGB32_Premultiplied)
-    bild.fill(Qt.GlobalColor.transparent)
-    p = QPainter(bild)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    s = groesse / 64.0  # gezeichnet auf 64 Einheiten
-    tropfen = QPainterPath()
-    tropfen.moveTo(32 * s, 6 * s)
-    tropfen.cubicTo(44 * s, 6 * s, 57 * s, 22 * s, 57 * s, 37 * s)
-    tropfen.cubicTo(57 * s, 51 * s, 46 * s, 59 * s, 32 * s, 59 * s)
-    tropfen.cubicTo(18 * s, 59 * s, 7 * s, 51 * s, 7 * s, 37 * s)
-    tropfen.cubicTo(7 * s, 22 * s, 20 * s, 6 * s, 32 * s, 6 * s)
-    koerper = QRadialGradient(QPointF(24 * s, 22 * s), 40 * s)
-    koerper.setColorAt(0, QColor("#232A34"))
-    koerper.setColorAt(1, QColor("#0D1015"))
-    p.fillPath(tropfen, QBrush(koerper))
-    licht = QRadialGradient(QPointF(32 * s, 46 * s), 18 * s)  # das Mintlicht im Inneren
-    licht.setColorAt(0, QColor(63, 227, 204, 230))
-    licht.setColorAt(0.55, QColor(63, 227, 204, 90))
-    licht.setColorAt(1, QColor(63, 227, 204, 0))
-    p.save()
-    p.setClipPath(tropfen)
-    p.fillRect(QRectF(0, 0, groesse, groesse), QBrush(licht))
-    p.restore()
-    p.setPen(QPen(QColor(143, 216, 255, 150), max(1.0, 1.6 * s)))  # feiner Rand, damit er auf Weiss sichtbar bleibt
-    p.drawPath(tropfen)
-    glanz = QPainterPath()  # Glanzkante oben links
-    glanz.moveTo(17 * s, 27 * s)
-    glanz.cubicTo(19 * s, 17 * s, 26 * s, 11 * s, 33 * s, 10 * s)
-    p.setPen(QPen(QColor(255, 255, 255, 210), max(1.2, 2.4 * s), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    p.drawPath(glanz)
-    if farbe:
-        r = max(3.5, 9 * s)
-        mitte = QPointF(groesse - r - max(0.5, s), groesse - r - max(0.5, s))
-        p.setPen(QPen(QColor("#0D1015"), max(1.0, 1.8 * s)))
-        p.setBrush(QColor(farbe))
-        p.drawEllipse(mitte, r, r)
-    p.end()
-    return bild
+    image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    unit = size / 64.0  # drawn on 64 units
+    drop = QPainterPath()
+    drop.moveTo(32 * unit, 6 * unit)
+    drop.cubicTo(44 * unit, 6 * unit, 57 * unit, 22 * unit, 57 * unit, 37 * unit)
+    drop.cubicTo(57 * unit, 51 * unit, 46 * unit, 59 * unit, 32 * unit, 59 * unit)
+    drop.cubicTo(18 * unit, 59 * unit, 7 * unit, 51 * unit, 7 * unit, 37 * unit)
+    drop.cubicTo(7 * unit, 22 * unit, 20 * unit, 6 * unit, 32 * unit, 6 * unit)
+    body = QRadialGradient(QPointF(24 * unit, 22 * unit), 40 * unit)
+    body.setColorAt(0, QColor("#232A34"))
+    body.setColorAt(1, QColor("#0D1015"))
+    painter.fillPath(drop, QBrush(body))
+    light = QRadialGradient(QPointF(32 * unit, 46 * unit), 18 * unit)  # the mint glow inside
+    light.setColorAt(0, QColor(63, 227, 204, 230))
+    light.setColorAt(0.55, QColor(63, 227, 204, 90))
+    light.setColorAt(1, QColor(63, 227, 204, 0))
+    painter.save()
+    painter.setClipPath(drop)
+    painter.fillRect(QRectF(0, 0, size, size), QBrush(light))
+    painter.restore()
+    # a thin rim, so that it stays visible on white
+    painter.setPen(QPen(QColor(143, 216, 255, 150), max(1.0, 1.6 * unit)))
+    painter.drawPath(drop)
+    shine = QPainterPath()  # highlight at the top left
+    shine.moveTo(17 * unit, 27 * unit)
+    shine.cubicTo(19 * unit, 17 * unit, 26 * unit, 11 * unit, 33 * unit, 10 * unit)
+    painter.setPen(
+        QPen(
+            QColor(255, 255, 255, 210),
+            max(1.2, 2.4 * unit),
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+        )
+    )
+    painter.drawPath(shine)
+    if color:
+        radius = max(3.5, 9 * unit)
+        center = QPointF(size - radius - max(0.5, unit), size - radius - max(0.5, unit))
+        painter.setPen(QPen(QColor("#0D1015"), max(1.0, 1.8 * unit)))
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(center, radius, radius)
+    painter.end()
+    return image
 
 
-def symbol(farbe: str | None = None):
+def app_icon(color: str | None = None) -> QIcon:
     from PySide6.QtGui import QIcon, QPixmap
+
     icon = QIcon()
-    for g in (16, 20, 24, 32, 40, 48, 64, 256):
-        icon.addPixmap(QPixmap.fromImage(male_symbol(g, farbe)))
+    for size in (16, 20, 24, 32, 40, 48, 64, 256):
+        icon.addPixmap(QPixmap.fromImage(draw_icon(size, color)))
     return icon
 
 
-def ico_schreiben(ziel: Path) -> Path:
-    """Symbol als .ico mit mehreren Grössen, für die Verknüpfung."""
+def write_ico(target: Path) -> Path:
+    """The icon as .ico in several sizes, for the shortcut."""
     from PIL import Image
-    png = ziel.with_suffix(".png")
-    male_symbol(256).save(str(png))
-    Image.open(png).save(ziel, format="ICO", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    return ziel
+
+    png = target.with_suffix(".png")
+    draw_icon(256).save(str(png))
+    Image.open(png).save(
+        target,
+        format="ICO",
+        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+    )
+    return target
 
 
-def verknuepfungen_anlegen(autostart: bool = False) -> list[str]:
-    """Desktop und Startmenü, auf Wunsch Autostart. Gibt die angelegten Pfade zurück."""
+def create_shortcuts(autostart: bool = False) -> list[str]:
+    """Desktop and start menu, on request also autostart. Returns the paths created."""
     from PySide6.QtGui import QGuiApplication
+
     QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
-    ico = ico_schreiben(konfigmodul.datenordner() / "dirigent.ico")
-    ziel, argumente = verknuepfung_ziel(starter(), konfigmodul.WURZEL)
-    pfade = []
-    if FRUEHER and not autostart:  # startet er schon mit Windows, nur noch unter dem früheren Namen, zieht auch das um
-        autostart = powershell(" -or ".join(ps_frueher("Startup"))).stdout.strip().lower() == "true"
-    for ordner in ("Desktop", "Programs") + (("Startup",) if autostart else ()):
-        r = powershell(ps_verknuepfung(ordner, ziel, argumente, str(konfigmodul.WURZEL), str(ico)))
-        if r.returncode != 0:
-            raise OSError(f"Verknüpfung in {ordner} scheiterte: {r.stderr.strip()[:300]}")
-        pfade.append(r.stdout.strip())
-    return pfade
+    ico = write_ico(config.data_folder() / "dirigent.ico")
+    target, arguments = shortcut_target(launcher(), config.ROOT)
+    paths = []
+    # if it already starts with Windows, only under its former name, move that along too
+    if FORMER_NAMES and not autostart:
+        autostart = (
+            powershell(" -or ".join(ps_former_shortcuts("Startup"))).stdout.strip().lower()
+            == "true"
+        )
+    for folder in ("Desktop", "Programs") + (("Startup",) if autostart else ()):
+        result = powershell(
+            ps_create_shortcut(folder, target, arguments, str(config.ROOT), str(ico))
+        )
+        if result.returncode != 0:
+            raise OSError(f"Verknüpfung in {folder} scheiterte: {result.stderr.strip()[:300]}")
+        paths.append(result.stdout.strip())
+    return paths
 
 
-def haupt(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    stand = stand_lesen()
-    texte_setzen(konfigmodul.sprache(stand))  # Protokoll und Meldungen der App in der Sprache aus [ohr] sprache
-    namen.anwenden(stand)
+    settings = read_settings()
+    # log and notifications of the app in the language of [ohr] sprache
+    set_language(config.language(settings))
+    naming.apply(settings)
     if argv[:1] == ["verknuepfung"]:
-        for pfad in verknuepfungen_anlegen("--autostart" in argv):
-            print(T("kon.app.angelegt", pfad=pfad))
+        for path in create_shortcuts("--autostart" in argv):
+            print(T("kon.app.angelegt", pfad=path))
         print(T("kon.app.symbol"))
         return 0
 
     from PySide6.QtCore import QObject, Qt, QTimer, Signal
     from PySide6.QtGui import QAction, QCursor
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
-    from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMenu, QMessageBox, QSystemTrayIcon
+    from PySide6.QtWidgets import (
+        QApplication,
+        QInputDialog,
+        QLineEdit,
+        QMenu,
+        QMessageBox,
+        QSystemTrayIcon,
+    )
 
-    eigene_fassung = fassung()  # jetzt schon: Später liegt hier vielleicht eine neue
-    zettel, alte, fuer = (Path(argv[1]), int(argv[2]), argv[3]) if argv[:1] == [NACHFOLGER] and len(argv) == 4 and argv[2].isdigit() else (None, 0, "")  # wechsle()
-    kennwort = secrets.token_hex(8)  # damit beginnt jede Nachricht des Hauptprogramms: Was Claude dort schreibt, ist nie eine (leitung.py)
-    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)  # sonst liesse sich das Fenster (Qt WebEngine) später nicht mehr öffnen
+    own_version = installed_version()  # now, because a new version may be in the folder later
+    # switch_app()
+    note, old_pid, switched_for = (
+        (Path(argv[1]), int(argv[2]), argv[3])
+        if argv[:1] == [SUCCESSOR] and len(argv) == 4 and argv[2].isdigit()
+        else (None, 0, "")
+    )
+    # every message of the main program starts with this, so nothing Claude writes there can pass as
+    # one (app_link.py)
+    token = secrets.token_hex(8)
+    # otherwise the window (Qt WebEngine) could not be opened later
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName(NAME)
 
-    # Nur eine App zur Zeit: eine zweite bittet die erste, ihr Fenster zu zeigen, und endet
+    # Only one app at a time: a second one asks the first to show its window and ends
     probe = QLocalSocket()
-    if zettel is None:  # die Nachfolgerin wartet, bis die alte zu ist
+    if note is None:  # the successor waits until the old one is gone
         probe.connectToServer("dirigent-app")
-    if zettel is None and probe.waitForConnected(300):
+    if note is None and probe.waitForConnected(300):
         probe.write(b"zeigen")
         probe.waitForBytesWritten(300)
         return 0
-    einzig = QLocalServer()
+    single_server = QLocalServer()
 
-    def nur_eine():
+    def claim_single_instance() -> None:
         QLocalServer.removeServer("dirigent-app")
-        einzig.listen("dirigent-app")
-    if zettel is None:
-        nur_eine()
+        single_server.listen("dirigent-app")
 
-    daten = konfigmodul.datenordner()
-    app_datei = daten / "app.json"
-    from .buehne import absturzspur
-    if zettel is None:
-        absturzspur("absturz_app.txt")  # seit das Fenster (Qt WebEngine) hier läuft, kann es die App mitreissen
+    if note is None:
+        claim_single_instance()
 
-    class Post(QObject):
-        zeile = Signal(str)
-        ende = Signal(object)  # (Prozess, Code): nur das Ende des aktuellen Prozesses zählt
-        aufruf = Signal(object)  # aus Hintergrundfäden etwas im Qt-Faden ausführen
+    data_folder = config.data_folder()
+    state_file = data_folder / "app.json"
+    from .stage import crash_trace
 
-    class Steuerung(QObject):
-        def __init__(self):
+    if note is None:
+        # since the window (Qt WebEngine) runs in here, it can take the app down with it
+        crash_trace("absturz_app.txt")
+
+    class Signals(QObject):
+        line = Signal(str)
+        exited = Signal(object)  # (process, code): only the end of the current process counts
+        call = Signal(object)  # runs something in the Qt thread, called from background threads
+
+    class TrayApp(QObject):
+        def __init__(self) -> None:
             super().__init__()
-            self.post = Post()
-            self.post.zeile.connect(self._zeile)
-            self.post.ende.connect(self._ende)
-            self.post.aufruf.connect(lambda f: f())
-            self.vermittler = appfenster.Vermittler(self.schicke, self._hier, stand_lesen, QTimer.singleShot, lambda: namen.rufname(stand_lesen()))
-            self.fenster = None  # appfenster.baue, beim ersten Gebrauch; False: Es geht hier nicht, dann steht alles Nötige im Menü
-            self._war_bereit, self._stand = False, None
-            self._riss_mit = bool(app_einstellungen(app_datei).get("fenster_laedt"))  # steht es beim Start noch da, ging die App das letzte Mal aus, als das Fenster aufging (_baue)
-            self._kennt: bool | None = None  # kennt das Hauptprogramm die Nachrichten des Fensters? None: Es hat sich noch nicht gemeldet (schicke)
-            self._wartet: list[str] = []
-            self.kind: subprocess.Popen | None = None
-            self.neustarts = 0
-            self.einrichtungen = 0  # Dialoge nach Code 12 seit dem letzten "Bereit": höchstens zwei, dann nur noch aus
-            self._sag_es = False
-            self._einrichten_offen = False
-            self.letzter_fehler = ""
-            self.debug = bool(app_einstellungen(app_datei).get("debug"))
-            self.tray = QSystemTrayIcon(symbol(FARBEN["aus"]))
+            self.signals = Signals()
+            self.signals.line.connect(self._on_line)
+            self.signals.exited.connect(self._on_exit)
+            self.signals.call.connect(lambda action: action())
+            self.mediator = app_window.Mediator(
+                self.send_message,
+                self._here,
+                read_settings,
+                QTimer.singleShot,
+                lambda: naming.call_name(read_settings()),
+            )
+            # app_window.build_window, on first use; False: it does not work here, the menu offers
+            # everything necessary
+            self.window: Any = None
+            self._was_ready = False
+            self._shown_identity: tuple | None = None
+            # if this is still set at the start, the app died last time while the window was opening
+            # (_build_window)
+            self._window_crashed_app = bool(read_app_state(state_file).get("fenster_laedt"))
+            # does the main program know the messages of the window? None: it has not introduced
+            # itself yet (send_message)
+            self._core_understands: bool | None = None
+            self._waiting: list[str] = []
+            self.child: Any = None  # subprocess.Popen, with stop_requested
+            self.restarts = 0
+            # dialogs after code 12 since the last "Ready": two at most, then stay off
+            self.setups = 0
+            self._announce_result = False
+            self._is_setup_open = False
+            self.last_error = ""
+            self.debug = bool(read_app_state(state_file).get("debug"))
+            self.tray = QSystemTrayIcon(app_icon(STATE_COLORS["aus"]))
             self.tray.setToolTip(self._name())
-            self.tray.activated.connect(self._geklickt)
-            self.tray.messageClicked.connect(lambda: menue_bei_der_maus(self.menue, QCursor.pos()) if self._nur_auf_wunsch() else self.oeffne())
-            self.menue = self._menue()
-            self.tray.setContextMenu(self.menue)
+            self.tray.activated.connect(self._on_tray_click)
+            self.tray.messageClicked.connect(
+                lambda: (
+                    popup_at_cursor(self.menu, QCursor.pos())
+                    if self._only_on_request()
+                    else self.open_window()
+                )
+            )
+            self.menu: QMenu = self._build_menu()
+            self.tray.setContextMenu(self.menu)
             self.tray.show()
-            einzig.newConnection.connect(lambda: (einzig.nextPendingConnection(), self.oeffne()))
+            single_server.newConnection.connect(self._on_second_app)
 
-        def nachgelesen(self):
-            """Die alte App ist zu und hat aufgeschrieben, was sie wusste: Erst jetzt stimmt es."""
-            self._riss_mit = bool(app_einstellungen(app_datei).get("fenster_laedt"))
-            self._menue_ersatz(self._riss_mit)
+        def _on_second_app(self) -> None:
+            single_server.nextPendingConnection()
+            self.open_window()
 
-        # -- Menü ----------------------------------------------------------------------------------------------------
-        def _menue(self) -> QMenu:
-            m = QMenu()
+        def reload_state(self) -> None:
+            """The old app is gone and has written down what it knew: only now is it right."""
+            self._window_crashed_app = bool(read_app_state(state_file).get("fenster_laedt"))
+            self._show_fallback_entries(self._window_crashed_app)
 
-            self._beschriftet: list = []  # (Eintrag oder Untermenü, deutscher Text): neu beschriftet, wenn die Sprache wechselt
-            self._sprache = ""
-            self._ersatz: list = []  # was das Fenster besser zeigt: im Menü nur, wenn es nicht aufgeht
+        # -- Menu ---------------------------------------------------------------------------------
+        def _build_menu(self) -> QMenu:
+            menu = QMenu()
 
-            def eintrag(menue, text, wenn, ersatz: bool = False):
-                a = QAction(text, menue)
-                a.triggered.connect(lambda _=False: wenn())
-                menue.addAction(a)
-                self._beschriftet.append((a, text))
-                if ersatz:
-                    self._ersatz.append(a)
-                return a
-            self.a_stand = QAction(T("kon.app.stand_lesen"), m)  # nicht klickbar; frisch bei jedem Öffnen (_menue_auffrischen)
-            self.a_stand.setEnabled(False)
-            m.addAction(self.a_stand)
-            m.addSeparator()
-            self.a_oeffnen = [eintrag(m, "Fenster öffnen", self.oeffne), eintrag(m, "Einstellungen", lambda: self.oeffne("einstellungen"))]
-            eintrag(m, "Eintippen …", self.eintippen, ersatz=True)
-            m.addSeparator()
-            self.a_start = eintrag(m, "Starten", self.starten_von_hand)
-            eintrag(m, "Anhalten (Notstopp)", lambda: self.senden(NOTSTOPP))
-            eintrag(m, "Neu starten", self.neu_starten)
-            self.a_aus = eintrag(m, "Ausschalten", self.ausschalten)
-            m.addSeparator()
-            eintrag(m, "Protokoll zeigen", lambda: self.oeffne("protokoll"))
-            eintrag(m, "Bericht (letzte 3 Aufträge)", self.bericht, ersatz=True)
-            eintrag(m, "Prüf dich (rund eine Minute)", lambda: self.senden(PRUEF_DICH))
-            eintrag(m, "Andere Stimmen anhören", lambda: self.senden("Lass mich andere Stimmen hören"), ersatz=True)
-            self.a_debug = eintrag(m, "Debug-Modus", self.debug_umschalten)
-            self.a_debug.setCheckable(True)
-            self.a_debug.setChecked(self.debug)
-            m.addSeparator()
-            self.a_unter: dict[str, dict[str, QAction]] = {}
-            for titel, befehle in UNTERMENUES:
-                unter = m.addMenu(titel)
-                self._ersatz.append(unter.menuAction())
-                self._beschriftet.append((unter, titel))
-                self.a_unter[titel] = {}
-                for text, satz in befehle.items():
-                    a = eintrag(unter, text, lambda s=satz: self.senden(s))
-                    a.setCheckable(True)  # Häkchen beim aktiven Eintrag, gesetzt in _menue_auffrischen
-                    self.a_unter[titel][text] = a
-            m.addSeparator()
-            eintrag(m, "Einrichten …", self.einrichten)
-            self.a_autostart = eintrag(m, "Mit Windows starten", lambda: self.autostart(self.a_autostart.isChecked()), ersatz=True)
-            self.a_autostart.setCheckable(True)
-            m.aboutToShow.connect(self._menue_auffrischen)
-            m.addSeparator()
-            eintrag(m, "Beenden", self.beenden)
-            self._menue_ersatz(self._riss_mit)
-            self._beschriften(konfigmodul.sprache(stand_lesen()))
-            return m
+            # (entry or submenu, German text): relabelled when the language changes
+            self._labelled: list = []
+            self._language = ""
+            # what the window shows better: only in the menu when the window does not open
+            self._fallback_entries: list = []
 
-        def _menue_ersatz(self, an: bool):
-            """Das Menü ist kurz, solange das Fenster dasselbe besser zeigt. Geht es nicht auf, steht wieder alles da."""
-            for a in self._ersatz:
-                a.setVisible(an)
-            for a in self.a_oeffnen:
-                a.setVisible(not an or self._riss_mit)  # nahm es die App mit, darf er es trotzdem nochmals versuchen
+            def add_entry(
+                parent: Any, text: str, on_click: Callable[[], object], is_fallback: bool = False
+            ) -> QAction:
+                action = QAction(text, parent)
+                action.triggered.connect(lambda _=False: on_click())
+                parent.addAction(action)
+                self._labelled.append((action, text))
+                if is_fallback:
+                    self._fallback_entries.append(action)
+                return action
 
-        def _beschriften(self, sprache: str):
-            """Alle Einträge in der Sprache aus [ohr] sprache."""
-            if sprache == self._sprache:
+            # not clickable; updated whenever the menu opens (_refresh_menu)
+            self.status_action = QAction(T("kon.app.stand_lesen"), menu)
+            self.status_action.setEnabled(False)
+            menu.addAction(self.status_action)
+            menu.addSeparator()
+            self.open_actions = [
+                add_entry(menu, "Fenster öffnen", self.open_window),
+                add_entry(menu, "Einstellungen", lambda: self.open_window("einstellungen")),
+            ]
+            add_entry(menu, "Eintippen …", self.type_command, is_fallback=True)
+            menu.addSeparator()
+            self.start_action = add_entry(menu, "Starten", self.start_by_user)
+            add_entry(menu, "Anhalten (Notstopp)", lambda: self.send_command(EMERGENCY_STOP))
+            add_entry(menu, "Neu starten", self.restart)
+            self.stop_action = add_entry(menu, "Ausschalten", self.stop)
+            menu.addSeparator()
+            add_entry(menu, "Protokoll zeigen", lambda: self.open_window("protokoll"))
+            add_entry(menu, "Bericht (letzte 3 Aufträge)", self.show_report, is_fallback=True)
+            add_entry(menu, "Prüf dich (rund eine Minute)", lambda: self.send_command(SELF_TEST))
+            add_entry(
+                menu,
+                "Andere Stimmen anhören",
+                lambda: self.send_command("Lass mich andere Stimmen hören"),
+                is_fallback=True,
+            )
+            self.debug_action = add_entry(menu, "Debug-Modus", self.toggle_debug)
+            self.debug_action.setCheckable(True)
+            self.debug_action.setChecked(self.debug)
+            menu.addSeparator()
+            self.submenu_actions: dict[str, dict[str, QAction]] = {}
+            for title, commands in SUBMENUS:
+                submenu = menu.addMenu(title)
+                self._fallback_entries.append(submenu.menuAction())
+                self._labelled.append((submenu, title))
+                self.submenu_actions[title] = {}
+                for text, sentence in commands.items():
+                    action = add_entry(submenu, text, partial(self.send_command, sentence))
+                    # check mark on the active entry, set in _refresh_menu
+                    action.setCheckable(True)
+                    self.submenu_actions[title][text] = action
+            menu.addSeparator()
+            add_entry(menu, "Einrichten …", self.set_up)
+            self.autostart_action = add_entry(
+                menu,
+                "Mit Windows starten",
+                lambda: self.set_autostart(self.autostart_action.isChecked()),
+                is_fallback=True,
+            )
+            self.autostart_action.setCheckable(True)
+            menu.aboutToShow.connect(self._refresh_menu)
+            menu.addSeparator()
+            add_entry(menu, "Beenden", self.quit)
+            self._show_fallback_entries(self._window_crashed_app)
+            self._apply_language(config.language(read_settings()))
+            return menu
+
+        def _show_fallback_entries(self, is_on: bool) -> None:
+            """The menu is short while the window shows the same things better.
+
+            If the window does not open, everything is listed again.
+            """
+            for action in self._fallback_entries:
+                action.setVisible(is_on)
+            for action in self.open_actions:
+                # if it took the app down last time, trying again is still allowed
+                action.setVisible(not is_on or self._window_crashed_app)
+
+        def _apply_language(self, language: str) -> None:
+            """All entries in the language of [ohr] sprache."""
+            if language == self._language:
                 return
-            self._sprache = sprache
-            texte_setzen(sprache)  # auch für T() im Protokoll und in den Dialogen
-            for ding, text in self._beschriftet:
-                (ding.setTitle if isinstance(ding, QMenu) else ding.setText)(menue_text(text, sprache))
+            self._language = language
+            set_language(language)  # also for T() in the log and the dialogs
+            for item, text in self._labelled:
+                (item.setTitle if isinstance(item, QMenu) else item.setText)(
+                    menu_text(text, language)
+                )
 
-        def _menue_auffrischen(self):
-            laeuft = self.kind is not None and self.kind.poll() is None
-            self.a_start.setEnabled(not laeuft)
-            self.a_aus.setEnabled(laeuft)
-            # Stand und Häkchen frisch aus einstellungen.toml: auch nach Umstellen per Stimme oder durch Claude richtig
-            werte = stand_lesen()
-            namen.anwenden(werte)  # heisst er inzwischen anders, heisst er auch hier so
-            self._beschriften(konfigmodul.sprache(werte))
-            self.a_stand.setText(stand_anzeige(werte, laeuft))
-            aktiv = aktive_eintraege(werte)
-            schirme, wo = leitung.schirme_hier(), {w.name[0]: w.wert for w in einstellungen.NACH_ID["augen.bildschirm"].werte}
-            for titel, eintraege in self.a_unter.items():
-                for text, a in eintraege.items():
-                    a.setChecked(aktiv.get(titel) == text)
-                    if titel == "Bildschirm":  # steht hier kein oberer, bietet er ihn nicht an
-                        a.setVisible(einstellungen.hier_wahr(wo[text], schirme) or a.isChecked())
+        def _refresh_menu(self) -> None:
+            is_running = self.child is not None and self.child.poll() is None
+            self.start_action.setEnabled(not is_running)
+            self.stop_action.setEnabled(is_running)
+            # Status and check marks come fresh from einstellungen.toml, so they are right after
+            # changes by voice or by Claude
+            values = read_settings()
+            naming.apply(values)  # a new name applies here too
+            self._apply_language(config.language(values))
+            self.status_action.setText(localized_status(values, is_running))
+            checked = checked_entries(values)
+            screens, where = (
+                app_link.screens_here(),
+                {
+                    choice.name[0]: choice.value
+                    for choice in settings_catalog.SETTINGS_BY_ID["augen.bildschirm"].choices
+                },
+            )
+            for title, entries in self.submenu_actions.items():
+                for text, action in entries.items():
+                    action.setChecked(checked.get(title) == text)
+                    if title == "Bildschirm":  # do not offer an upper screen where there is none
+                        action.setVisible(
+                            settings_catalog.is_screen_here(str(where[text]), screens)
+                            or action.isChecked()
+                        )
 
-        def _neuer_stand(self):
-            """Heisst er anders oder spricht er anders, gilt das auch für Menü, Titel und Meldungen der App."""
-            jetzt = tuple(self.vermittler.werte.get(n) for n in ("name", "sprache", "anrede", "buehne.schrift"))
-            if jetzt != self._stand:
-                self._stand = jetzt
-                werte = stand_lesen()
-                namen.anwenden(werte)
-                self._beschriften(konfigmodul.sprache(werte))
+        def _on_settings_changed(self) -> None:
+            """Applies a new name or language to the menu, title and notifications of the app."""
+            current = tuple(
+                self.mediator.values.get(setting_id)
+                for setting_id in ("name", "sprache", "anrede", "buehne.schrift")
+            )
+            if current != self._shown_identity:
+                self._shown_identity = current
+                values = read_settings()
+                naming.apply(values)
+                self._apply_language(config.language(values))
                 self.tray.setToolTip(self._name())
-                if self.fenster:
-                    self.fenster.setWindowTitle(self._titel())
-                    self.fenster.masse(self.vermittler.seite)  # die Schriftgrösse
+                if self.window:
+                    self.window.setWindowTitle(self._title())
+                    self.window.fit_to_page(self.mediator.page)  # the font size
 
-        def _geklickt(self, grund):
-            if grund in (QSystemTrayIcon.ActivationReason.DoubleClick, QSystemTrayIcon.ActivationReason.Trigger):
-                self.oeffne()
+        def _on_tray_click(self, reason: Any) -> None:
+            if reason in (
+                QSystemTrayIcon.ActivationReason.DoubleClick,
+                QSystemTrayIcon.ActivationReason.Trigger,
+            ):
+                self.open_window()
 
-        # -- Das Fenster ----------------------------------------------------------------------------------------------
-        def schreibe(self, zeile: str, art: str | None = None):
-            """Eine Zeile ins Protokoll. Es wächst auch, solange das Fenster noch nie offen war."""
-            self.vermittler.zeile(zeile, art or klasse(zeile))
+        # -- The window ---------------------------------------------------------------------------
+        def log(self, line: str, kind: str | None = None) -> None:
+            """Adds a line to the log, which also grows while the window has never been open."""
+            self.mediator.add_line(line, kind or line_kind(line))
 
-        def _titel(self) -> str:
-            """Am Titel mit dem Protokoll darin erkennt ihn auch ein Hauptprogramm, das diese App nicht gestartet hat, und schwärzt es."""
-            return T("kon.app.titel") if self.vermittler.seite == "protokoll" else self._name()
+        def _title(self) -> str:
+            """The title with the log in it also tells a main program that was not started by this
+            app what it is looking at, so that it blacks it out.
+            """
+            return T("kon.app.titel") if self.mediator.page == "protokoll" else self._name()
 
-        def _baue(self) -> bool:
-            """Das Fenster, noch unsichtbar. False: Es geht hier nicht."""
-            if self.fenster is None:
-                self._merke(fenster_laedt="laedt")  # reisst Qt WebEngine die App jetzt mit, steht das beim nächsten Start noch da
-                QTimer.singleShot(LEBT_MS, self._lebt)
+        def _build_window(self) -> bool:
+            """Builds the window, still invisible. False: it does not work here."""
+            if self.window is None:
+                # if Qt WebEngine takes the app down now, this is still there at the next start
+                self._save(fenster_laedt="laedt")
+                QTimer.singleShot(SURVIVED_MS, self._on_window_survived)
                 try:
-                    self.fenster = appfenster.baue(self.vermittler, self._titel, symbol(), self._seite_kaputt, lambda: self._merke_fenster(False))
-                except Exception as e:  # Qt WebEngine fehlt oder startet nicht
-                    self._seite_kaputt(repr(e)[:160])
+                    self.window = app_window.build_window(
+                        self.mediator,
+                        self._title,
+                        app_icon(),
+                        self._on_page_failed,
+                        lambda: self._remember_window(False),
+                    )
+                except Exception as error:  # Qt WebEngine is missing or does not start
+                    self._on_page_failed(repr(error)[:160])
                 else:
-                    self._frag_autostart()
-            return bool(self.fenster)
+                    self._query_autostart()
+            return bool(self.window)
 
-        def _lebt(self):
-            """Eine Weile nach dem Bauen: Läuft die Seite, darf das Fenster beim nächsten Start wieder von selbst aufgehen."""
-            if self.fenster and not self.vermittler.bereit:  # sie lädt noch
-                QTimer.singleShot(LEBT_MS, self._lebt)
-            elif self.fenster:
-                self._merke(fenster_laedt=None)
-                self._riss_mit = False
-                self._menue_ersatz(False)
+        def _on_window_survived(self) -> None:
+            """A while after building: if the page is running, the window may open by itself again
+            at the next start.
+            """
+            if self.window and not self.mediator.is_ready:  # still loading
+                QTimer.singleShot(SURVIVED_MS, self._on_window_survived)
+            elif self.window:
+                self._save(fenster_laedt=None)
+                self._window_crashed_app = False
+                self._show_fallback_entries(False)
 
-        def _nur_auf_wunsch(self) -> bool:
-            """Das Fenster nahm die App das letzte Mal mit, und seither war es nicht offen: Dann geht es nur auf, wenn der Nutzer es selbst öffnet."""
-            return self._riss_mit and self.fenster is None
+        def _only_on_request(self) -> bool:
+            """The window took the app down last time and has not been open since: only open it when
+            the user does so.
+            """
+            return self._window_crashed_app and self.window is None
 
-        def _seite_kaputt(self, grund: str):
-            self.fenster, self._riss_mit = False, False  # es ging nicht auf, aber die App lebt
-            self._merke(fenster_laedt=None)
-            self._menue_ersatz(True)
-            self.schreibe(T("kon.app.seite_fehlt", fehler=grund), "fehler")
-            self.tray.showMessage(self._name(), T("kon.app.seite_fehlt_kurz"), QSystemTrayIcon.MessageIcon.Warning, 8000)
-            self._frag_autostart()
+        def _on_page_failed(self, reason: str) -> None:
+            # it did not open, but the app is alive
+            self.window, self._window_crashed_app = False, False
+            self._save(fenster_laedt=None)
+            self._show_fallback_entries(True)
+            self.log(T("kon.app.seite_fehlt", fehler=reason), "fehler")
+            self.tray.showMessage(
+                self._name(),
+                T("kon.app.seite_fehlt_kurz"),
+                QSystemTrayIcon.MessageIcon.Warning,
+                8000,
+            )
+            self._query_autostart()
 
-        def oeffne(self, seite: str = "", still: bool = False):
-            """Das Fenster zeigen, auf dieser Seite oder wo es war. still: ohne dem Programm davor die Tastatur wegzunehmen. Geht es nicht auf, kommt der Ersatz."""
-            ohne = self._nur_auf_wunsch() and (still or seite == "protokoll")
-            if seite and self.fenster is None and not ohne:
-                self.vermittler.zeige(seite)  # vor dem Laden: Die Seite beginnt gleich dort und nicht zuerst auf der Startseite
-            if ohne or not self._baue():
-                if seite == "protokoll":
-                    self._protokoll_ohne_fenster()
-                elif not still:
-                    menue_bei_der_maus(self.menue, QCursor.pos())
+        def open_window(self, page: str = "", quietly: bool = False) -> None:
+            """Shows the window, on this page or where it was.
+
+            quietly: without taking the keyboard from the program in front. If it does not open, the
+            replacement is shown.
+            """
+            needs_replacement = self._only_on_request() and (quietly or page == "protokoll")
+            if page and self.window is None and not needs_replacement:
+                # before loading, so that the page starts there and not on the start page
+                self.mediator.show(page)
+            if needs_replacement or not self._build_window():
+                if page == "protokoll":
+                    self._show_log_box()
+                elif not quietly:
+                    popup_at_cursor(self.menu, QCursor.pos())
                 return
-            if seite and (seite != self.vermittler.seite or not self.vermittler.bereit):
-                self.vermittler.zeige(seite)
-            self.fenster.zeigen(still)
-            if not still:
-                self._merke_fenster(True)
+            if page and (page != self.mediator.page or not self.mediator.is_ready):
+                self.mediator.show(page)
+            self.window.present(quietly)
+            if not quietly:
+                self._remember_window(True)
 
-        def _merke_fenster(self, offen: bool):
-            """Wer das Fenster schliesst, will es beim nächsten Start nicht wiedersehen; wer es öffnet, schon."""
-            if app_einstellungen(app_datei).get("fenster", True) != offen:
-                self._merke(fenster=offen)
+        def _remember_window(self, is_open: bool) -> None:
+            """If the user closes the window it stays closed at the next start; if they open it, it
+            opens again.
+            """
+            if read_app_state(state_file).get("fenster", True) != is_open:
+                self._save(fenster=is_open)
 
-        def _merke(self, **werte):
-            try:
-                app_merken(app_datei, **werte)
-            except OSError:
-                pass
+        def _save(self, **values: Any) -> None:
+            with contextlib.suppress(OSError):
+                save_app_state(state_file, **values)
 
-        def _protokoll_ohne_fenster(self):
-            kasten = QMessageBox(QMessageBox.Icon.Information, T("kon.app.titel"), T("kon.app.protokoll_kurz"))
-            kasten.setDetailedText(self.vermittler.protokoll_text(hoechstens=400))
-            kasten.exec()
+        def _show_log_box(self) -> None:
+            box = QMessageBox(
+                QMessageBox.Icon.Information, T("kon.app.titel"), T("kon.app.protokoll_kurz")
+            )
+            box.setDetailedText(self.mediator.log_text(limit=400))
+            box.exec()
 
-        def _protokoll_daneben(self) -> bool:
-            """Das Protokoll zeigen, weil gleich etwas darin steht. False: Ohne Fenster wäre es ein Kasten, und bis man ihn wegklickt, geschähe nichts."""
-            if self._nur_auf_wunsch() or not self._baue():
+        def _show_log_page(self) -> bool:
+            """Shows the log because something is about to appear in it.
+
+            False: without the window it would be a message box, and nothing would happen until it
+            is dismissed.
+            """
+            if self._only_on_request() or not self._build_window():
                 return False
-            self.oeffne("protokoll")
+            self.open_window("protokoll")
             return True
 
-        def _hier(self, was: str, n: dict):
-            """Was auf der Seite geschah und die App selbst tut."""
-            f = self.fenster
-            if was == "seite":
-                f.setWindowTitle(self._titel())
-                f.masse(n["seite"])
-            elif was == "einschalten":
-                self.starten_von_hand()
-            elif was == "neustart":
-                self.neu_starten()
-            elif was == "autostart":
-                self.autostart(n["an"])
-            elif was == "verbinden":
-                QTimer.singleShot(0, lambda: self.verbinden(n["weg"]))  # nicht aus der Nachricht heraus: Ein Dialog hielte die Seite an
-            elif was == "bericht":
-                self.vermittler.an_seite("meldung", text=T("kon.app.bericht"))
-                self.bericht()
-            elif was == "protokoll_ordner":
-                self._ordner_zeigen()
-            elif was == "datei":
-                self._datei_oeffnen()
-            elif was == "kopieren":
-                QApplication.clipboard().setText(self.vermittler.protokoll_text(n["nur"] == "fehler"))
-                self.vermittler.an_seite("meldung", text=T("kon.app.kopiert"))
-            elif was == "vorfuehrung":
-                self._macht_platz(n)
-            elif was in ("klein", "gross", "zu", "ziehen"):  # nur mit eigener Titelleiste
-                {"klein": f.showMinimized, "gross": lambda: (f.showNormal if f.isMaximized() else f.showMaximized)(), "zu": f.close, "ziehen": lambda: f.windowHandle().startSystemMove()}[was]()
+        def _here(self, what: str, message: dict) -> None:
+            """What happened on the page and the app handles itself."""
+            window = self.window
+            if what == "seite":
+                window.setWindowTitle(self._title())
+                window.fit_to_page(message["seite"])
+            elif what == "einschalten":
+                self.start_by_user()
+            elif what == "neustart":
+                self.restart()
+            elif what == "autostart":
+                self.set_autostart(message["an"])
+            elif what == "verbinden":
+                # not from inside the message: a dialog would block the page
+                QTimer.singleShot(0, lambda: self.connect_way(message["weg"]))
+            elif what == "bericht":
+                self.mediator.send_to_page("meldung", text=T("kon.app.bericht"))
+                self.show_report()
+            elif what == "protokoll_ordner":
+                self._open_data_folder()
+            elif what == "datei":
+                self._open_settings_file()
+            elif what == "kopieren":
+                QApplication.clipboard().setText(self.mediator.log_text(message["nur"] == "fehler"))
+                self.mediator.send_to_page("meldung", text=T("kon.app.kopiert"))
+            elif what == "vorfuehrung":
+                self._make_room(message)
+            elif what in ("klein", "gross", "zu", "ziehen"):  # only with a title bar of our own
+                {
+                    "klein": window.showMinimized,
+                    "gross": lambda: (
+                        window.showNormal if window.isMaximized() else window.showMaximized
+                    )(),
+                    "zu": window.close,
+                    "ziehen": lambda: window.windowHandle().startSystemMove(),
+                }[what]()
 
-        def _macht_platz(self, n: dict):
-            """"Ansehen" bei einem Add-on: Liegt das Fenster auf demselben Bildschirm, geht es so lange in die Taskleiste und kommt danach von selbst wieder. Holt der Nutzer es vorher, heisst das "genug".
-            UNTER WINDOWS NOCH NIE GELAUFEN."""
-            f, uhr = self.fenster, getattr(self, "_platz_uhr", None)
-            if n["id"]:
-                if f and f.isVisible() and not f.isMinimized() and (n["schirm"] is None or [f.screen().geometry().x(), f.screen().geometry().y()] == n["schirm"]):
-                    f.showMinimized()
-                    if uhr is None:
-                        uhr = self._platz_uhr = QTimer(self)
-                        uhr.setInterval(300)
-                        uhr.timeout.connect(self._platz_genug)
-                    uhr.start()
+        def _make_room(self, message: dict) -> None:
+            """ "Preview" of an add-on: if the window is on the same screen it is minimized for that
+            time and comes back by itself. If the user restores it earlier, that means "enough".
+            NEVER RUN ON WINDOWS YET.
+            """
+            window, timer = self.window, getattr(self, "_room_timer", None)
+            if message["id"]:
+                if (
+                    window
+                    and window.isVisible()
+                    and not window.isMinimized()
+                    and (
+                        message["schirm"] is None
+                        or [window.screen().geometry().x(), window.screen().geometry().y()]
+                        == message["schirm"]
+                    )
+                ):
+                    window.showMinimized()
+                    if timer is None:
+                        timer = self._room_timer = QTimer(self)
+                        timer.setInterval(300)
+                        timer.timeout.connect(self._check_room)
+                    timer.start()
                 return
-            if uhr is not None and uhr.isActive():
-                uhr.stop()
-                if f and f.isMinimized():
-                    f.zeigen(still=True)
+            if timer is not None and timer.isActive():
+                timer.stop()
+                if window and window.isMinimized():
+                    window.present(quietly=True)
 
-        def _platz_genug(self):
-            f, id_ = self.fenster, self.vermittler.laeuft
-            if not f or not id_ or not f.isMinimized():
-                self._platz_uhr.stop()
-                if f and id_:
-                    self.schicke("tu", {"was": "addon", "id": id_, "tat": "stopp", "regler": "", "wert": 0})
+        def _check_room(self) -> None:
+            window, id_ = self.window, self.mediator.running_addon
+            if not window or not id_ or not window.isMinimized():
+                self._room_timer.stop()
+                if window and id_:
+                    self.send_message(
+                        "tu", {"was": "addon", "id": id_, "tat": "stopp", "regler": "", "wert": 0}
+                    )
 
-        def _ordner_zeigen(self):
+        def _open_data_folder(self) -> None:
             try:
-                os.startfile(str(daten))  # noqa: S606, der eigene Datenordner
-            except (AttributeError, OSError) as e:
-                self.schreibe(T("kon.fehler", fehler=e), "fehler")
+                os.startfile(str(data_folder))  # noqa: S606, our own data folder
+            except (AttributeError, OSError) as error:
+                self.log(T("kon.fehler", fehler=error), "fehler")
 
-        def _datei_oeffnen(self):
-            """Die Einstellungsdatei, an der er beim Start scheitert. Welche, sagt nie die Seite; und immer im Editor, denn für .toml kennt Windows meist kein Programm."""
-            if name := konfigmodul.kaputt():
+        def _open_settings_file(self) -> None:
+            """Opens the settings file that prevents the start or contains an invalid line.
+
+            The page never says which one, and it always opens in the editor because Windows usually
+            has no program for .toml.
+            """
+            if name := config.broken_file(include_wrong_lines=True):
                 try:
-                    subprocess.Popen(["notepad.exe", str(konfigmodul.WURZEL / name)])
-                except OSError as e:
-                    self.schreibe(T("kon.fehler", fehler=e), "fehler")
+                    subprocess.Popen(["notepad.exe", str(config.ROOT / name)])
+                except OSError as error:
+                    self.log(T("kon.fehler", fehler=error), "fehler")
 
-        def _probe(self):
-            """"Prüf dich" fragt, ob das Fenster aufgeht: laden, kurz zeigen, wenn es zu ist, und einmal hin und zurück."""
-            seit, da = time.monotonic(), bool(self.fenster) and self.vermittler.bereit
-            if self._nur_auf_wunsch():  # sonst wäre mitten in der Prüfung alles weg
-                self.schicke("probe", {"ok": False, "ms": 0, "grund": T("kon.app.riss_mit_kurz")})
+        def _probe_window(self) -> None:
+            """The self-test asks whether the window opens: load it, show it briefly if it is
+            closed, and send one message there and back.
+            """
+            since, was_loaded = time.monotonic(), bool(self.window) and self.mediator.is_ready
+            if self._only_on_request():  # otherwise the app could die in the middle of the test
+                self.send_message(
+                    "probe", {"ok": False, "ms": 0, "grund": T("kon.app.riss_mit_kurz")}
+                )
                 return
-            self._baue()
+            self._build_window()
 
-            def schau():
-                ms = round((time.monotonic() - seit) * 1000)
-                if self.vermittler.bereit:
-                    zu = not self.fenster.isVisible()
-                    if zu:
-                        self.fenster.zeigen()
-                    QTimer.singleShot(600 if zu else 0, lambda: frage(ms, zu))  # so lange braucht Windows, bis es vorn ist
-                elif self.fenster is False:
-                    letzter = next((z["text"] for z in reversed(self.vermittler.zeilen) if z["klasse"] == "fehler"), "-")
-                    self.schicke("probe", {"ok": False, "ms": ms, "grund": letzter[:200]})
-                elif ms < appfenster.LADEN_S * 1000 + 2000:
-                    self.fenster.wecke()
-                    QTimer.singleShot(100, schau)
+            def check() -> None:
+                ms = round((time.monotonic() - since) * 1000)
+                if self.mediator.is_ready:
+                    was_closed = not self.window.isVisible()
+                    if was_closed:
+                        self.window.present()
+                    # how long Windows takes to bring it to the front
+                    QTimer.singleShot(600 if was_closed else 0, lambda: send_result(ms, was_closed))
+                elif self.window is False:
+                    last_error = next(
+                        (
+                            entry["text"]
+                            for entry in reversed(self.mediator.lines)
+                            if entry["klasse"] == "fehler"
+                        ),
+                        "-",
+                    )
+                    self.send_message("probe", {"ok": False, "ms": ms, "grund": last_error[:200]})
+                elif ms < app_window.LOAD_TIMEOUT_S * 1000 + 2000:
+                    self.window.wake()
+                    QTimer.singleShot(100, check)
 
-            def frage(ms: int, war_zu: bool):
-                if not (f := self.fenster):  # eben abgestürzt
-                    self.schicke("probe", {"ok": False, "ms": ms, "grund": "-"})
+            def send_result(ms: int, was_closed: bool) -> None:
+                if not (window := self.window):  # just crashed
+                    self.send_message("probe", {"ok": False, "ms": ms, "grund": "-"})
                     return
-                wo = {"liegt": f.isMinimized() or f.isMaximized() or f.greifbar(), "vorn": not war_zu or f.isActiveWindow()}
-                if war_zu:
-                    f.hide()
-                    f.ruhe.start()  # nur zum Nachsehen geladen: Der Speicher geht bald wieder weg
-                f.blatt.runJavaScript("window.bereit === true", 0, lambda ok: self.schicke("probe", {"ok": ok is True, "ms": ms, "schon_da": da, "grund": "" if ok is True else "-", **wo}))
-            schau()
+                placement = {
+                    "liegt": window.isMinimized() or window.isMaximized() or window.is_reachable(),
+                    "vorn": not was_closed or window.isActiveWindow(),
+                }
+                if was_closed:
+                    window.hide()
+                    # only loaded for this check: free the memory again soon
+                    window.idle_timer.start()
+                window.page.runJavaScript(
+                    "window.bereit === true",
+                    0,
+                    lambda ok: self.send_message(
+                        "probe",
+                        {
+                            "ok": ok is True,
+                            "ms": ms,
+                            "schon_da": was_loaded,
+                            "grund": "" if ok is True else "-",
+                            **placement,
+                        },
+                    ),
+                )
 
-        # -- Kindprozess ---------------------------------------------------------------------------------------------
-        def starten_von_hand(self):
-            """Menü "Starten": zählt neu. Sonst bliebe die App nach zwei Einrichtungs-Dialogen für immer beim Hinweis."""
-            self.neustarts = self.einrichtungen = 0
-            self.starten()
+            check()
 
-        def starten(self):
-            if self.kind is not None and self.kind.poll() is None:
+        # -- Child process ------------------------------------------------------------------------
+        def start_by_user(self) -> None:
+            """Menu "Start": resets the counters.
+
+            Otherwise the app would stay stuck on the notice after two setup dialogs.
+            """
+            self.restarts = self.setups = 0
+            self.start()
+
+        def start(self) -> None:
+            if self.child is not None and self.child.poll() is None:
                 return
-            befehl = kind_befehl(self.debug)
-            self.schreibe(f"--- Start: {' '.join(befehl[1:])}", "hinweis")
+            command = child_command(self.debug)
+            self.log(f"--- Start: {' '.join(command[1:])}", "hinweis")
             try:
-                umgebung = kind_umgebung() | {"DIRIGENT_APP_PID": str(os.getpid()),  # dort darf Claude nie klicken
-                                              "DIRIGENT_APP_FASSUNG": eigene_fassung, "DIRIGENT_APP_FUER": fuer, leitung.KENNT: kennwort}
-                self.kind = subprocess.Popen(befehl, cwd=str(konfigmodul.WURZEL), env=umgebung, stdin=subprocess.PIPE,
-                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                             errors="replace", bufsize=1,
-                                             creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
-            except OSError as e:
-                self._zustand("fehler")
-                self.schreibe(T("kon.app.start_fehler", fehler=e), "fehler")
+                # Claude must never click in there
+                environment = child_environment() | {
+                    "DIRIGENT_APP_PID": str(os.getpid()),
+                    "DIRIGENT_APP_FASSUNG": own_version,
+                    "DIRIGENT_APP_FUER": switched_for,
+                    app_link.TOKEN_VARIABLE: token,
+                }
+                self.child = subprocess.Popen(
+                    command,
+                    cwd=str(config.ROOT),
+                    env=environment,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                )
+            except OSError as error:
+                self._set_state("fehler")
+                self.log(T("kon.app.start_fehler", fehler=error), "fehler")
                 return
-            self.kind.gewollt_aus = False
-            self._kennt, self._wartet = None, []
-            self._zustand("denkt")
-            self.vermittler.kern_an()
-            threading.Thread(target=self._lesen, args=(self.kind,), daemon=True).start()
+            self.child.stop_requested = False
+            self._core_understands, self._waiting = None, []
+            self._set_state("denkt")
+            self.mediator.core_started()
+            threading.Thread(target=self._read_output, args=(self.child,), daemon=True).start()
 
-        def _lesen(self, kind):
-            for zeile in kind.stdout:
-                self.post.zeile.emit(zeile)
-            self.post.ende.emit((kind, kind.wait()))
+        def _read_output(self, child: Any) -> None:
+            for line in child.stdout:
+                self.signals.line.emit(line)
+            self.signals.exited.emit((child, child.wait()))
 
-        def _zeile(self, zeile: str):
-            if (nachricht := leitung.lies(zeile, leitung.ruf(kennwort))) is not None:  # für das Fenster, nicht fürs Protokoll
-                art, daten = nachricht
-                if art in ("lage", "einrichten", "probe") and self._kennt is None:  # das schickt nur eine Fassung, die auch unsere Nachrichten kennt
-                    self._kennt, wartet, self._wartet = True, self._wartet, []
-                    for z in wartet:
-                        self._sag_ihm(z)
-                if art in ("protokoll", "einstellungen"):  # "Zeig mir dein Protokoll", der Knopf an der Figur
-                    self.oeffne("einrichten" if art == "einstellungen" and self.vermittler.richtet_ein else art)
-                elif art == "probe":
-                    self._probe()
-                elif art == "app":  # gesagt statt im Menü angeklickt
-                    QTimer.singleShot(0, lambda: self._gesagt(str(daten.get("was"))))
-                elif self.vermittler.vom_kern(art, daten):  # der erste Start beginnt
-                    self.oeffne("einrichten", still=True)
-                elif art in ("stand", "gesetzt"):
-                    self._neuer_stand()
+        def _on_line(self, line: str) -> None:
+            # for the window, not for the log
+            if (message := app_link.parse_message(line, app_link.prefix_for(token))) is not None:
+                kind, data = message
+                # only sent by a version that also knows our messages
+                if kind in ("lage", "einrichten", "probe") and self._core_understands is None:
+                    self._core_understands, waiting, self._waiting = True, self._waiting, []
+                    for pending in waiting:
+                        self._write_message(pending)
+                # "Show me your log", the button on the figure
+                if kind in ("protokoll", "einstellungen"):
+                    self.open_window(
+                        self.mediator.first_start_page or kind if kind == "einstellungen" else kind
+                    )
+                elif kind == "probe":
+                    self._probe_window()
+                elif kind == "app":  # said instead of clicked in the menu
+                    QTimer.singleShot(0, lambda: self._on_spoken_request(str(data.get("was"))))
+                elif self.mediator.from_core(kind, data):  # the first start begins
+                    self.open_window(self.mediator.first_start_page, quietly=True)
+                elif kind in ("stand", "gesetzt"):
+                    self._on_settings_changed()
                 return
-            self.schreibe(zeile)
-            if klasse(zeile) == "fehler" and zeile.strip():
-                self.letzter_fehler = zeile.strip()[:250]
-            if (z := zustand(zeile)) is not None:
-                self._zustand(z)
-            if zeile.startswith(BEREIT):
-                self.neustarts = 0
-                self.einrichtungen = 0
-                QTimer.singleShot(KENNT_MS, lambda kind=self.kind: self._andere_fassung(kind))
-                if not self._war_bereit:  # jetzt erst: Vorher bräuchte es dieselben Kerne, mit denen er die Spracherkennung lädt
-                    self._war_bereit = True
-                    if self._nur_auf_wunsch():
-                        self._frag_autostart()  # im Menü steht jetzt auch der Haken dafür
-                        if app_einstellungen(app_datei).get("fenster_laedt") == "laedt":  # einmal sagen genügt
-                            self._merke(fenster_laedt="gesagt")
-                            self.schreibe(T("kon.app.riss_mit"), "fehler")
-                            self.tray.showMessage(self._name(), T("kon.app.riss_mit"), QSystemTrayIcon.MessageIcon.Warning, 12000)
-                    elif self.fenster is None and app_einstellungen(app_datei).get("fenster", True):
-                        QTimer.singleShot(1500, lambda: self.fenster is None and self.oeffne(still=True))
+            self.log(line)
+            if line_kind(line) == "fehler" and line.strip():
+                self.last_error = line.strip()[:250]
+            if (new_state := state_from_line(line)) is not None:
+                self._set_state(new_state)
+            if line.startswith(READY):
+                self.restarts = 0
+                self.setups = 0
+                QTimer.singleShot(
+                    INTRODUCTION_MS, lambda child=self.child: self._on_older_core(child)
+                )
+                # only now: earlier it would compete for the cores that load the speech recognition
+                if not self._was_ready:
+                    self._was_ready = True
+                    if self._only_on_request():
+                        self._query_autostart()  # the menu now also shows the check mark for it
+                        # saying it once is enough
+                        if read_app_state(state_file).get("fenster_laedt") == "laedt":
+                            self._save(fenster_laedt="gesagt")
+                            self.log(T("kon.app.riss_mit"), "fehler")
+                            self.tray.showMessage(
+                                self._name(),
+                                T("kon.app.riss_mit"),
+                                QSystemTrayIcon.MessageIcon.Warning,
+                                12000,
+                            )
+                    elif self.window is None and read_app_state(state_file).get("fenster", True):
+                        QTimer.singleShot(1500, self._open_if_never_built)
 
-        def schicke(self, art: str, daten: dict) -> bool:
-            """Eine Nachricht ans Hauptprogramm (leitung.py). False: Es läuft nicht, oder es kennt sie nicht. Bis es sich selbst gemeldet hat, wartet sie hier: Eine Fassung von früher
-            hielte jede für einen Satz des Nutzers und schickte sie samt Bildschirmfoto an Claude."""
-            if self.kind is None or self.kind.poll() is not None or self._kennt is False:
+        def _open_if_never_built(self) -> None:
+            if self.window is None:
+                self.open_window(quietly=True)
+
+        def send_message(self, kind: str, data: dict) -> bool:
+            """Sends a message to the main program (app_link.py).
+
+            False: it is not running or does not know them. Until it has introduced itself, messages
+            wait here: an older version would take each of them for a sentence of the user and send
+            it to Claude together with a screenshot.
+            """
+            if (
+                self.child is None
+                or self.child.poll() is not None
+                or self._core_understands is False
+            ):
                 return False
-            if self._kennt is None:
-                self._wartet.append(leitung.zeile(art, daten))
+            if self._core_understands is None:
+                self._waiting.append(app_link.format_message(kind, data))
                 return True
-            return self._sag_ihm(leitung.zeile(art, daten))
+            return self._write_message(app_link.format_message(kind, data))
 
-        def _andere_fassung(self, kind):
-            """Er ist bereit und hat sich noch nie gemeldet: Im Ordner liegt wieder eine Fassung von früher, und diese App ist die neuere."""
-            if kind is self.kind and self._kennt is None:
-                self._kennt, self._wartet = False, []
-                self.vermittler.kern_weg(T("kon.app.andere_fassung"), "fehler")
-                self.schreibe(T("kon.app.andere_fassung"), "fehler")
-                self.tray.showMessage(self._name(), T("kon.app.andere_fassung"), QSystemTrayIcon.MessageIcon.Warning, 12000)
+        def _on_older_core(self, child: Any) -> None:
+            """It is ready but never introduced itself: the folder contains an older version again,
+            and this app is the newer one.
+            """
+            if child is self.child and self._core_understands is None:
+                self._core_understands, self._waiting = False, []
+                self.mediator.core_stopped(T("kon.app.andere_fassung"), "fehler")
+                self.log(T("kon.app.andere_fassung"), "fehler")
+                self.tray.showMessage(
+                    self._name(),
+                    T("kon.app.andere_fassung"),
+                    QSystemTrayIcon.MessageIcon.Warning,
+                    12000,
+                )
 
-        def _sag_ihm(self, zeile: str) -> bool:
+        def _write_message(self, line: str) -> bool:
             try:
-                self.kind.stdin.write(zeile + "\n")
-                self.kind.stdin.flush()
+                self.child.stdin.write(line + "\n")
+                self.child.stdin.flush()
                 return True
-            except (OSError, ValueError) as e:  # ValueError: Seine Eingabe ist schon zu
-                self.schreibe(T("kon.app.senden_fehler", fehler=e), "fehler")
+            except (OSError, ValueError) as error:  # ValueError: its input is already closed
+                self.log(T("kon.app.senden_fehler", fehler=error), "fehler")
                 return False
 
-        def _ende(self, daten):
-            kind, code = daten
-            wie = beendet_wie(code)
-            folge = nach_ende(code, getattr(kind, "gewollt_aus", False), self.neustarts, self.einrichtungen)
-            zusatz = T("kon.app.auf_befehl") if wie in ("dirigent", "alles", "neu", "fassung") else T("kon.app.einrichtung") if wie == "einrichten" else \
-                T("kon.app.grund") if wie == "grund" else ""
-            self.schreibe(T("kon.app.beendet", code=code) + zusatz, "fehler" if folge in ("neustart", "fehler") else "hinweis")
-            if kind is not self.kind:
-                return  # ein älterer Prozess; inzwischen läuft schon der neue
-            self.kind = None
-            self.vermittler.kern_weg(self.letzter_fehler.lstrip("! ") if wie == "grund" or folge in ("fehler", "neustart") else "", datei=konfigmodul.kaputt() if wie == "grund" else "")
-            if folge == "app_zu":  # "Alles beenden": auch die App geht zu
-                self.beenden()
+        def _on_exit(self, finished: tuple[Any, int]) -> None:
+            child, code = finished
+            ending = ending_for(code)
+            step = next_step(
+                code, getattr(child, "stop_requested", False), self.restarts, self.setups
+            )
+            suffix = (
+                T("kon.app.auf_befehl")
+                if ending in ("dirigent", "alles", "neu", "fassung")
+                else T("kon.app.einrichtung")
+                if ending == "einrichten"
+                else T("kon.app.grund")
+                if ending == "grund"
+                else ""
+            )
+            self.log(
+                T("kon.app.beendet", code=code) + suffix,
+                "fehler" if step in ("neustart", "fehler") else "hinweis",
+            )
+            if child is not self.child:
+                return  # an older process; the new one is already running
+            self.child = None
+            self.mediator.core_stopped(
+                self.last_error.lstrip("! ")
+                if ending == "grund" or step in ("fehler", "neustart")
+                else "",
+                file=config.broken_file() if ending == "grund" else "",
+            )
+            if step == "app_zu":  # "Alles beenden": the app closes too
+                self.quit()
                 return
-            if folge == "neu":
-                self.neustarts = 0
-                self._zustand("denkt")
-                QTimer.singleShot(500, self.starten)
+            if step == "neu":
+                self.restarts = 0
+                self._set_state("denkt")
+                QTimer.singleShot(500, self.start)
                 return
-            if folge == "einrichten":  # Schlüssel oder Claude Code fehlen: fragen, nie einfach neu starten
-                self._zustand("aus")
-                self.einrichtungen += 1
-                QTimer.singleShot(0, self.einrichten)
+            if step == "einrichten":  # key or Claude Code missing: ask, never simply restart
+                self._set_state("aus")
+                self.setups += 1
+                QTimer.singleShot(0, self.set_up)
                 return
-            if folge == "aus":  # nie ein Neustart wie nach einem Absturz
-                self._zustand("aus")
-                if wie == "einrichten":
-                    self.tray.showMessage(self._name(), T("kon.app.nicht_eingerichtet"), QSystemTrayIcon.MessageIcon.Warning, 6000)
-                if wie == "grund":
-                    self.tray.showMessage(self._name(), self.letzter_fehler.lstrip("! "), QSystemTrayIcon.MessageIcon.Warning, 12000)
-                    self.oeffne("start", still=True)  # dort steht der Grund
+            if step == "aus":  # never a restart as after a crash
+                self._set_state("aus")
+                if ending == "einrichten":
+                    self.tray.showMessage(
+                        self._name(),
+                        T("kon.app.nicht_eingerichtet"),
+                        QSystemTrayIcon.MessageIcon.Warning,
+                        6000,
+                    )
+                if ending == "grund":
+                    self.tray.showMessage(
+                        self._name(),
+                        self.last_error.lstrip("! "),
+                        QSystemTrayIcon.MessageIcon.Warning,
+                        12000,
+                    )
+                    self.open_window("start", quietly=True)  # the reason is shown there
                 return
-            self._zustand("fehler")
-            self.tray.showMessage(T("app.abgestuerzt", getattr(self, "_sprache", None) or None), self.letzter_fehler or f"Code {code}",
-                                  QSystemTrayIcon.MessageIcon.Critical, 8000)
-            if folge == "neustart":  # einmal von selbst neu starten, dann den Nutzer entscheiden lassen
-                self.neustarts += 1
-                QTimer.singleShot(2000, self.starten)
+            self._set_state("fehler")
+            self.tray.showMessage(
+                T("app.abgestuerzt", getattr(self, "_language", None) or None),
+                self.last_error or f"Code {code}",
+                QSystemTrayIcon.MessageIcon.Critical,
+                8000,
+            )
+            if step == "neustart":  # restart once by itself, then let the user decide
+                self.restarts += 1
+                QTimer.singleShot(2000, self.start)
             else:
-                self.oeffne("start", still=True)
+                self.open_window("start", quietly=True)
 
-        def einrichten(self):
-            """Womit er denkt: dieselbe Wahl wie beim ersten Start in der Konsole, als Dialog (nach Code 12 und im Menü).
-            Startet Morph danach nur, wenn etwas eingerichtet wurde."""
-            if self._einrichten_offen:
+        def set_up(self) -> None:
+            """Which AI to use: the same choice as at the first start in the console, as a dialog
+            (after code 12 and from the menu). Starts Morph afterwards only if something was set
+            up.
+            """
+            if self._is_setup_open:
                 return
-            if self.kind is not None and self.kind.poll() is None:  # er läuft: der erste Start nochmals, im Fenster. Womit er denkt, steht dort unter den Einstellungen
-                self.schicke("kennenlernen", {"tat": "neu"})
-                self.oeffne("einrichten")
+            # it is running: show the first start again, in the window; there this choice is part of
+            # the settings
+            if self.child is not None and self.child.poll() is None:
+                self.send_message("kennenlernen", {"tat": "neu"})
+                self.open_window("einrichten")
                 return
-            self._einrichten_offen = True
+            self._is_setup_open = True
             try:
-                weg = einrichten_dialog(self._fragen(), stand_lesen())
-            except Exception as e:  # der Tresor oder Qt: die App bleibt, der Grund steht im Protokoll
-                self.schreibe(T("kon.fehler", fehler=repr(e)[:200]), "fehler")
-                weg = None
+                way = run_setup_dialog(self._prompts(), read_settings())
+            except Exception as error:  # the keyring or Qt: the app stays, the log says why
+                self.log(T("kon.fehler", fehler=repr(error)[:200]), "fehler")
+                way = None
             finally:
-                self._einrichten_offen = False
-            if weg:
-                self.starten()
+                self._is_setup_open = False
+            if way:
+                self.start()
             else:
-                self.tray.showMessage(self._name(), T("kon.app.nicht_eingerichtet"), QSystemTrayIcon.MessageIcon.Warning, 6000)
+                self.tray.showMessage(
+                    self._name(),
+                    T("kon.app.nicht_eingerichtet"),
+                    QSystemTrayIcon.MessageIcon.Warning,
+                    6000,
+                )
 
-        def _fragen(self) -> DialogFragen:
-            ueber = self.fenster or None  # der Dialog liegt vor dem Fenster
-            return DialogFragen(
-                lambda titel, frage, optionen: QInputDialog.getItem(ueber, titel, frage, optionen, vorauswahl(optionen), False),
-                lambda titel, frage: QInputDialog.getText(ueber, titel, frage, QLineEdit.EchoMode.Password),
-                lambda titel, text: QMessageBox.information(ueber, titel, text),
-                lambda text: self.schreibe(text, "hinweis"))
+        def _prompts(self) -> DialogPrompts:
+            ueber = self.window or None  # the dialog lies in front of the window
+            return DialogPrompts(
+                lambda title, question, options: QInputDialog.getItem(
+                    ueber, title, question, options, preselected_index(options), False
+                ),
+                lambda title, question: QInputDialog.getText(
+                    ueber, title, question, QLineEdit.EchoMode.Password
+                ),
+                lambda title, text: QMessageBox.information(ueber, title, text),
+                lambda text: self.log(text, "hinweis"),
+            )
 
-        def verbinden(self, weg: str):
-            """"Einrichten" neben einem Weg in den Einstellungen. Ein Schlüssel wird nur in diesem Dialog eingegeben, nie auf der Seite."""
-            if self._einrichten_offen:
+        def connect_way(self, way: str) -> None:
+            """ "Set up" next to a way in the settings.
+
+            A key is only ever entered in this dialog, never on the page.
+            """
+            if self._is_setup_open:
                 return
-            self._einrichten_offen = True
-            laeuft = self.kind is not None and self.kind.poll() is None
+            self._is_setup_open = True
+            is_running = self.child is not None and self.child.poll() is None
             try:
-                fragen = self._fragen()
-                ging = weg_einrichten(fragen, weg, stand_lesen(), merken=(lambda w: None) if laeuft else None)
-                fragen.zeige()
-            except Exception as e:
-                self.schreibe(T("kon.fehler", fehler=repr(e)[:200]), "fehler")
-                ging = False
+                prompts = self._prompts()
+                succeeded = set_up_way(
+                    prompts,
+                    way,
+                    read_settings(),
+                    save=(lambda chosen: None) if is_running else None,
+                )
+                prompts.show_messages()
+            except Exception as error:
+                self.log(T("kon.fehler", fehler=repr(error)[:200]), "fehler")
+                succeeded = False
             finally:
-                self._einrichten_offen = False
-            if ging and laeuft:
-                self.schicke("setze", {"id": "gehirn.weg", "wert": weg})
-                self.schicke("stand", {})
-            elif ging:
-                self.vermittler.aus_datei()
+                self._is_setup_open = False
+            if succeeded and is_running:
+                self.send_message("setze", {"id": "gehirn.weg", "wert": way})
+                self.send_message("stand", {})
+            elif succeeded:
+                self.mediator.load_from_file()
 
         def _name(self) -> str:
-            """Wie er heisst, für Meldungen und die Taskleiste."""
-            return namen.heisst(stand_lesen()) or NAME
+            """Its name, for notifications and the taskbar."""
+            return naming.own_name(read_settings()) or NAME
 
-        def _zustand(self, z: str):
-            self.tray.setIcon(symbol(FARBEN.get(z)))
-            schluessel = f"app.zustand.{z}"
-            self.tray.setToolTip(T(schluessel, getattr(self, "_sprache", None) or None) if schluessel in TEXTE else self._name())
+        def _set_state(self, new_state: str) -> None:
+            self.tray.setIcon(app_icon(STATE_COLORS.get(new_state)))
+            key = f"app.zustand.{new_state}"
+            self.tray.setToolTip(
+                T(key, getattr(self, "_language", None) or None) if key in TEXTS else self._name()
+            )
 
-        def senden(self, zeile: str):
-            if self.kind is None or self.kind.poll() is not None:
-                self.tray.showMessage(self._name(), T("app.laeuft_nicht", getattr(self, "_sprache", None) or None),
-                                      QSystemTrayIcon.MessageIcon.Warning, 4000)
+        def send_command(self, line: str) -> None:
+            if self.child is None or self.child.poll() is not None:
+                self.tray.showMessage(
+                    self._name(),
+                    T("app.laeuft_nicht", getattr(self, "_language", None) or None),
+                    QSystemTrayIcon.MessageIcon.Warning,
+                    4000,
+                )
                 return
             try:
-                self.kind.stdin.write(zeile.strip() + "\n")
-                self.kind.stdin.flush()
-                self.schreibe(f"(getippt) {zeile.strip()}", "hinweis")
-            except OSError as e:
-                self.schreibe(T("kon.app.senden_fehler", fehler=e), "fehler")
+                self.child.stdin.write(line.strip() + "\n")
+                self.child.stdin.flush()
+                self.log(f"(getippt) {line.strip()}", "hinweis")
+            except OSError as error:
+                self.log(T("kon.app.senden_fehler", fehler=error), "fehler")
 
-        def eintippen(self):
-            text, ok = QInputDialog.getText(None, self._name(), T("app.eintippen_frage", getattr(self, "_sprache", None) or None))
+        def type_command(self) -> None:
+            text, ok = QInputDialog.getText(
+                None,
+                self._name(),
+                T("app.eintippen_frage", getattr(self, "_language", None) or None),
+            )
             if ok and text.strip():
-                self.senden(text)
+                self.send_command(text)
 
-        def ausschalten(self, warten: bool = True):
-            if self.kind is None:
+        def stop(self, wait: bool = True) -> None:
+            if self.child is None:
                 return
-            kind = self.kind
-            kind.gewollt_aus = True
-            try:  # zuerst bitten: so schliesst er Claude-Prozesse, Helfer und Bühne selbst (terminate räumt nichts auf)
-                kind.stdin.write(BEENDEN + "\n")
-                kind.stdin.flush()
-                kind.wait(timeout=6 if warten else 0.5)
+            child = self.child
+            child.stop_requested = True
+            # ask first, so that it closes Claude processes, helpers and the stage itself (terminate
+            # cleans up nothing)
+            try:
+                child.stdin.write(QUIT + "\n")
+                child.stdin.flush()
+                child.wait(timeout=6 if wait else 0.5)
             except (OSError, ValueError, subprocess.TimeoutExpired):
                 pass
-            if kind.poll() is not None:
+            if child.poll() is not None:
                 return
-            try:
-                kind.stdin.close()  # die Bühne beendet sich selbst, wenn ihr Eingang zugeht
-            except OSError:
-                pass
-            kind.terminate()
-            if warten:
+            with contextlib.suppress(OSError):
+                child.stdin.close()  # the stage ends by itself when its input closes
+            child.terminate()
+            if wait:
                 try:
-                    kind.wait(timeout=5)
+                    child.wait(timeout=5)
                 except subprocess.TimeoutExpired:
-                    kind.kill()
+                    child.kill()
 
-        def neu_starten(self):
-            self.ausschalten()
-            QTimer.singleShot(500, self.starten)
+        def restart(self) -> None:
+            self.stop()
+            QTimer.singleShot(500, self.start)
 
-        def debug_umschalten(self):
-            self.debug = self.a_debug.isChecked()
-            app_merken(app_datei, debug=self.debug)
-            if self.kind is not None:
-                self.neu_starten()
+        def toggle_debug(self) -> None:
+            self.debug = self.debug_action.isChecked()
+            save_app_state(state_file, debug=self.debug)
+            if self.child is not None:
+                self.restart()
 
-        def _gesagt(self, was: str):
-            """Was es im Menü und im Fenster gibt, hat der Nutzer gesagt (ohnemodi.APP). Ein Schlüssel wird auch dann nur in den Dialog getippt."""
-            art, _, wert = was.partition(":")
-            if art == "fenster":
-                self.oeffne(wert if wert in appfenster.SEITEN else "")
-            elif art == "bericht":
-                self.bericht()
-            elif art == "ordner":
-                self._ordner_zeigen()
-            elif art == "kopieren":
-                self._hier("kopieren", {"nur": wert})
-            elif art == "autostart":
-                self._sag_es = True
-                self.autostart(wert == "an")
-            elif art == "verbinden":
-                self.verbinden(wert)
-            elif art == "debug" and self.debug != (wert == "an"):
-                self.a_debug.setChecked(wert == "an")
-                self.debug_umschalten()
+        def _on_spoken_request(self, what: str) -> None:
+            """The user said something that is in the menu or the window (no_modes.APP_REQUESTS).
 
-        # -- Nebenaufgaben in Fäden, Ausgabe ins Protokoll -----------------------------------------------------------
-        def _im_hintergrund(self, befehle: list[list[str]], danach=None, auch_bei_fehler: bool = False, fertig=lambda ging: None):
-            """danach: wenn alles ging, mit auch_bei_fehler immer. fertig(ging): in jedem Fall, davor."""
-            def alles() -> bool:
-                for b in befehle:
-                    self.post.zeile.emit(f"--- {' '.join(Path(b[0]).name if i == 0 else x for i, x in enumerate(b))}")
+            Even then a key is only typed into the dialog.
+            """
+            kind, _, value = what.partition(":")
+            if kind == "fenster":
+                self.open_window(value if value in app_window.PAGES else "")
+            elif kind == "bericht":
+                self.show_report()
+            elif kind == "ordner":
+                self._open_data_folder()
+            elif kind == "kopieren":
+                self._here("kopieren", {"nur": value})
+            elif kind == "autostart":
+                self._announce_result = True
+                self.set_autostart(value == "an")
+            elif kind == "verbinden":
+                self.connect_way(value)
+            elif kind == "debug" and self.debug != (value == "an"):
+                self.debug_action.setChecked(value == "an")
+                self.toggle_debug()
+
+        # -- Side tasks in threads, output goes to the log ----------------------------------------
+        def _run_in_background(
+            self,
+            commands: list[list[str]],
+            then: Callable[[], object] | None = None,
+            even_on_failure: bool = False,
+            finished: Callable[[bool], object] = lambda ging: None,
+        ) -> None:
+            """then: if everything worked, or always with even_on_failure.
+
+            finished(succeeded): in any case, before that.
+            """
+
+            def run_all() -> bool:
+                for command in commands:
+                    self.signals.line.emit(f"--- {' '.join([Path(command[0]).name, *command[1:]])}")
                     try:
-                        r = subprocess.run(b, cwd=str(konfigmodul.WURZEL), env=kind_umgebung(), stdin=subprocess.DEVNULL,
-                                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
-                                           creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0)
-                    except (OSError, subprocess.TimeoutExpired) as e:
-                        self.post.zeile.emit(T("kon.fehler", fehler=e))
+                        result = subprocess.run(
+                            command,
+                            cwd=str(config.ROOT),
+                            env=child_environment(),
+                            stdin=subprocess.DEVNULL,
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=600,
+                            creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                        )
+                    except (OSError, subprocess.TimeoutExpired) as error:
+                        self.signals.line.emit(T("kon.fehler", fehler=error))
                         return False
-                    for z in (r.stdout + r.stderr).splitlines():
-                        self.post.zeile.emit(z)
-                    if r.returncode != 0:
-                        self.post.zeile.emit(T("kon.app.fehler_code", code=r.returncode))
+                    for output_line in (result.stdout + result.stderr).splitlines():
+                        self.signals.line.emit(output_line)
+                    if result.returncode != 0:
+                        self.signals.line.emit(T("kon.app.fehler_code", code=result.returncode))
                         return False
                 return True
 
-            def lauf():
-                ging = alles()
-                self.post.aufruf.emit(lambda: fertig(ging))  # QTimer aus einem fremden Faden würde nie feuern
-                if danach and (ging or auch_bei_fehler):
-                    self.post.aufruf.emit(danach)
-            threading.Thread(target=lauf, daemon=True).start()
+            def work() -> None:
+                succeeded = run_all()
+                # a QTimer from another thread would never fire
+                self.signals.call.emit(lambda: finished(succeeded))
+                if then and (succeeded or even_on_failure):
+                    self.signals.call.emit(then)
 
-        def bericht(self):
-            daneben = self._protokoll_daneben()
-            self._im_hintergrund([bericht_befehl()], None if daneben else self._protokoll_ohne_fenster, True)
+            threading.Thread(target=work, daemon=True).start()
 
+        def show_report(self) -> None:
+            has_window = self._show_log_page()
+            self._run_in_background(
+                [report_command()], None if has_window else self._show_log_box, True
+            )
 
-        def _autostart_ist(self, an: bool | None, zeile: str = "", grund: str = ""):
-            if zeile:
-                self.schreibe(zeile, "fehler" if grund else "hinweis")
-            self.vermittler.autostart_ist(an, grund)
-            if zeile and self._sag_es:  # verlangt hat er es mit der Stimme: Er hört auch, ob es ging
-                self._sag_es = False
-                self.schicke("sag", {"satz": "eigene.autostart." + ("nein" if an is None else "an" if an else "aus")})
-            if an is not None or self.vermittler.autostart is not None:
-                self.a_autostart.setChecked(bool(self.vermittler.autostart if an is None else an))
+        def _on_autostart_known(self, is_on: bool | None, line: str = "", reason: str = "") -> None:
+            if line:
+                self.log(line, "fehler" if reason else "hinweis")
+            self.mediator.report_autostart(is_on, reason)
+            # the user asked by voice, so they also hear whether it worked
+            if line and self._announce_result:
+                self._announce_result = False
+                self.send_message(
+                    "sag",
+                    {
+                        "satz": "eigene.autostart."
+                        + ("nein" if is_on is None else "an" if is_on else "aus")
+                    },
+                )
+            if is_on is not None or self.mediator.autostart is not None:
+                self.autostart_action.setChecked(
+                    bool(self.mediator.autostart if is_on is None else is_on)
+                )
 
-        def _frag_autostart(self):
-            """Startet er mit Windows? PowerShell braucht dafür bis zu einer Sekunde: in einem eigenen Faden, und erst, wenn es jemand sieht."""
-            def lauf():
+        def _query_autostart(self) -> None:
+            """Does it start with Windows?
+
+            PowerShell takes up to a second for this: in a thread of its own, and only when someone
+            sees it.
+            """
+
+            def work() -> None:
                 try:
-                    an = powershell(ps_autostart_da(), 10).stdout.strip().lower() == "true"
+                    is_on = powershell(ps_has_autostart(), 10).stdout.strip().lower() == "true"
                 except (OSError, subprocess.SubprocessError):
                     return
-                self.post.aufruf.emit(lambda: self._autostart_ist(an))
-            threading.Thread(target=lauf, daemon=True).start()
+                self.signals.call.emit(lambda: self._on_autostart_known(is_on))
 
-        def autostart(self, an: bool):
-            """Mit Windows starten oder nicht: eine Verknüpfung im Autostart-Ordner."""
+            threading.Thread(target=work, daemon=True).start()
+
+        def set_autostart(self, is_on: bool) -> None:
+            """Start with Windows or not: a shortcut in the startup folder."""
             ico = None
-            try:
-                ico = ico_schreiben(daten / "dirigent.ico") if an else None
-            except (OSError, ImportError):  # dann eben ohne eigenes Bild
-                pass
+            # then without an icon of our own
+            with contextlib.suppress(OSError, ImportError):
+                ico = write_ico(data_folder / "dirigent.ico") if is_on else None
 
-            def lauf():
+            def work() -> None:
                 try:
-                    if an:
-                        ziel, argumente = verknuepfung_ziel(starter(), konfigmodul.WURZEL)
-                        r = powershell(ps_verknuepfung("Startup", ziel, argumente, str(konfigmodul.WURZEL), str(ico or ziel)))
+                    if is_on:
+                        target, arguments = shortcut_target(launcher(), config.ROOT)
+                        result = powershell(
+                            ps_create_shortcut(
+                                "Startup", target, arguments, str(config.ROOT), str(ico or target)
+                            )
+                        )
                     else:
-                        r = powershell(ps_autostart_weg())
-                    ging, zeile = r.returncode == 0, f"Autostart: {(r.stdout or r.stderr).strip()}"
-                except (OSError, subprocess.SubprocessError) as e:
-                    ging, zeile = False, T("kon.app.autostart_fehler", fehler=e)
-                self.post.aufruf.emit(lambda: self._autostart_ist(an if ging else None, zeile, "" if ging else T("kon.app.nein.autostart")))
-            threading.Thread(target=lauf, daemon=True).start()
+                        result = powershell(ps_disable_autostart())
+                    succeeded, line = (
+                        result.returncode == 0,
+                        f"Autostart: {(result.stdout or result.stderr).strip()}",
+                    )
+                except (OSError, subprocess.SubprocessError) as error:
+                    succeeded, line = False, T("kon.app.autostart_fehler", fehler=error)
+                self.signals.call.emit(
+                    lambda: self._on_autostart_known(
+                        is_on if succeeded else None,
+                        line,
+                        "" if succeeded else T("kon.app.nein.autostart"),
+                    )
+                )
 
-        def geht_zu(self):
-            """Die App endet, weil er es will oder weil Windows herunterfährt. Qt schliesst dabei jedes Fenster: Das war dann nicht er, und beim nächsten Start geht es wieder auf."""
-            if self.fenster:
-                self.fenster.endet = True
-                self._merke(fenster_laedt=None)
+            threading.Thread(target=work, daemon=True).start()
 
-        def beenden(self):
-            self.geht_zu()
-            if self.kind is not None:
-                self.ausschalten()
+        def prepare_quit(self) -> None:
+            """The app ends because the user wants it or because Windows shuts down.
+
+            Qt closes every window then; that was not the user, so it opens again at the next start.
+            """
+            if self.window:
+                self.window.is_quitting = True
+                self._save(fenster_laedt=None)
+
+        def quit(self) -> None:
+            self.prepare_quit()
+            if self.child is not None:
+                self.stop()
             self.tray.hide()
             app.quit()
 
-    steuerung = Steuerung()
-    app.aboutToQuit.connect(steuerung.geht_zu)  # fährt Windows herunter, kommt das vor dem Schliessen
-    if zettel is None:
-        steuerung.starten()  # das Fenster kommt, sobald er bereit ist (_zeile): Bis dahin zeigt die Figur, dass er lädt
-        return app.exec()
+    tray_app = TrayApp()
+    # when Windows shuts down, this comes before the windows close
+    app.aboutToQuit.connect(tray_app.prepare_quit)
+    if note is None:
+        # the window opens as soon as Morph is ready (_on_line); until then the figure shows that it
+        # is loading
+        tray_app.start()
+        return int(app.exec())
 
-    seit, dran = time.monotonic(), []
+    since = time.monotonic()
+    note_gone: list[float] = []
 
-    def schau():
-        """Bis hierher kam sie, also läuft sie. Ab jetzt wartet sie, bis das Hauptprogramm den Zettel nimmt und die alte App zu ist."""
-        jetzt = time.monotonic()
-        if not (da := zettel.exists()) and not dran:
-            dran.append(jetzt)
-        was = nachfolge(da, lebt(alte), jetzt - seit, jetzt - dran[0] if dran else 0.0)
-        if was == "warte":
-            QTimer.singleShot(100, schau)
-        elif was == "geh":
-            zettel.unlink(missing_ok=True)
-            steuerung.beenden()
+    def wait_for_turn() -> None:
+        """The new app got this far, so it works.
+
+        From here on it waits until the main program takes the note away and the old app is gone.
+        """
+        now = time.monotonic()
+        if not (is_there := note.exists()) and not note_gone:
+            note_gone.append(now)
+        what = successor_step(
+            is_there, is_running(old_pid), now - since, now - note_gone[0] if note_gone else 0.0
+        )
+        if what == "warte":
+            QTimer.singleShot(100, wait_for_turn)
+        elif what == "geh":
+            note.unlink(missing_ok=True)
+            tray_app.quit()
         else:
-            nur_eine()
-            absturzspur("absturz_app.txt")
-            steuerung.nachgelesen()
-            steuerung.starten()
+            claim_single_instance()
+            crash_trace("absturz_app.txt")
+            tray_app.reload_state()
+            tray_app.start()
+
     try:
-        zettel.with_suffix(".neu").write_text("da", encoding="utf-8")
-        zettel.with_suffix(".neu").replace(zettel)
-    except OSError:  # ohne Zettel ruft sie niemand
+        note.with_suffix(".neu").write_text("da", encoding="utf-8")
+        note.with_suffix(".neu").replace(note)
+    except OSError:  # without a note nobody called it
         return 1
-    QTimer.singleShot(100, schau)
-    return app.exec()
+    QTimer.singleShot(100, wait_for_turn)
+    return int(app.exec())
 
 
 if __name__ == "__main__":
-    sys.exit(haupt())
+    sys.exit(main())

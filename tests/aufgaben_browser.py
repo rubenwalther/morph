@@ -15,7 +15,7 @@ import numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import aufgabenwelt as aw  # noqa: E402
 import webgrid as wg  # noqa: E402
-from dirigent import reflexe as R  # noqa: E402
+from dirigent import reflexes as R  # noqa: E402
 
 BREITE, HOEHE = 1000, 860
 SEITE = """<!doctype html><meta charset=utf-8><title>Aufgabe</title><style>html,body{margin:0;background:#fff;overflow:hidden}canvas{position:absolute;left:40px;top:40px;display:block}</style><canvas id=c width=900 height=640></canvas><script>
@@ -72,11 +72,11 @@ class Boden(wg.XBoden):
         for f, arg, res in ((self.x.XStringToKeysym, [C.c_char_p], C.c_ulong), (self.x.XKeysymToKeycode, [C.c_void_p, C.c_ulong], C.c_ubyte), (self.t.XTestFakeKeyEvent, [C.c_void_p, C.c_uint, C.c_int, C.c_ulong], C.c_int)):
             f.argtypes, f.restype = arg, res
 
-    def foto(self, *wo):
+    def photo(self, *wo):
         ab = time.perf_counter()
         if self.foto_s:
             time.sleep(self.foto_s / 2)
-        bild = super().foto(*wo)
+        bild = super().photo(*wo)
         if (rest := self.foto_s - (time.perf_counter() - ab)) > 0:
             time.sleep(rest)
         return bild
@@ -85,21 +85,21 @@ class Boden(wg.XBoden):
         self.t.XTestFakeKeyEvent(self.d, self.x.XKeysymToKeycode(self.d, self.x.XStringToKeysym(k.encode())), unten, 0)
         self.x.XFlush(self.d)
 
-    def runter(self, k): self._taste(k, 1)
-    def hoch(self, k): self._taste(k, 0)
+    def press(self, k): self._taste(k, 1)
+    def release(self, k): self._taste(k, 0)
 
 
 def lauf(seite, name: str, programm: str, sekunden: float, foto_s: float):
-    from dirigent.koordinaten import Abbild
-    from dirigent.reflexsprache import Programm
+    from dirigent.coordinates import ScreenView
+    from dirigent.reflex_language import Program
     seite.evaluate("n => window.beginne(n)", name)
     time.sleep(0.4)
     b = Boden(foto_s)
     dx, dy = seite.evaluate("() => [window.screenX, window.screenY + window.outerHeight - window.innerHeight]")
     roh = [d | {"x": d["x"] + dx, "y": d["y"] + dy, "x2": d["x2"] + dx, "y2": d["y2"] + dy} for d in aw.AUFGABEN[name]().felder()]
-    felder = R.Reflexe(None, lambda: b).felder_von(roh, b.fenster(7), Abbild(0, 0, BREITE, HOEHE, BREITE, HOEHE))
-    R.Reflexe._bilder_merken({"felder": felder}, b, b.fenster(7))
-    bogen = R.Lauf(b, b.fenster(7), felder, Programm(programm, R.KANN, felder), b.regeln, lambda: False, sekunden, lernt=False).laufe()
+    felder = R.Reflexes(None, lambda: b).fields_from(roh, b.window(7), ScreenView(0, 0, BREITE, HOEHE, BREITE, HOEHE))
+    R.Reflexes._remember_images({"felder": felder}, b, b.window(7))
+    bogen = R.Run(b, b.window(7), felder, Program(programm, R.ABILITIES, felder), b.rules, lambda: False, sekunden, learns=False).execute()
     time.sleep(0.15)
     st = seite.evaluate("() => window.stand")
     return bogen, st | {"ms": round(float(np.median(st["zeiten"]))) if st["zeiten"] else None}

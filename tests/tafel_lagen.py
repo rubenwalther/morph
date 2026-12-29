@@ -1,4 +1,4 @@
-"""Acht Bildschirme, wie sie im Alltag aussehen, für die Wahl des Platzes einer Tafel (tafelwahl.py). Gemalt wird mit HTML unter die Bühne; was dort zählt, liest er aus dem Foto davon, wie am PC.
+"""Acht Bildschirme, wie sie im Alltag aussehen, für die Wahl des Platzes einer Tafel (board_spot.py). Gemalt wird mit HTML unter die Bühne; was dort zählt, liest er aus dem Foto davon, wie am PC.
 Für tests/test_tafelwahl_seite.py und die Bilder in den Belegen."""
 import base64
 import json
@@ -9,7 +9,7 @@ from types import SimpleNamespace as N
 import numpy as np
 
 import attrappen as at
-from dirigent.tafelwahl import Blick, gefuellt
+from dirigent.board_spot import LastLook, filled_cells
 from tafel_im_browser import TafelImBrowser
 
 SATZ = "Die Zelle gewinnt Energie, indem sie Zucker in kleinen Schritten abbaut und dabei Elektronen weiterreicht. "
@@ -27,7 +27,7 @@ def text(l, o, b, h, gr=17):
 
 
 def fenster(l, o, r, u, titel, prozess="chrome.exe", innen="", grund="#fff"):
-    return N(hwnd=abs(hash((l, o, titel))) % 9999, links=l, oben=o, rechts=r, unten=u, titel=titel, prozess=prozess, klein=False,
+    return N(hwnd=abs(hash((l, o, titel))) % 9999, left=l, top=o, right=r, bottom=u, title=titel, process=prozess, minimized=False,
              html=f'<div style="position:absolute;left:{l}px;top:{o}px;width:{r - l}px;height:{u - o}px;background:{grund};overflow:hidden;box-shadow:0 0 0 1px #0004,0 12px 40px #0006"><div style="height:38px;background:#dfe3e7;'
                   f'font:14px/38px sans-serif;padding-left:16px;color:#333">{titel}</div><div style="position:absolute;inset:38px 0 0 0">{innen}</div></div>')
 
@@ -53,33 +53,33 @@ GRAU = """async d => { const b = new Image(); b.src = 'data:image/png;base64,' +
 
 
 class Augen(at.Augen):
-    blick = None
+    last_look = None
 
-    def alle(self): return list(self.schirme)
-    def schirm(self): return self.schirme[self.nr]
+    def all_screens(self): return list(self.schirme)
+    def screen(self): return self.schirme[self.nr]
 
 
 class Lage:
     """Eine davon auf der echten Seite. frueher: wie bis 0.9.2, am festen Platz."""
 
     def __init__(self, browser, name, frueher=False, schirme=None, video=True, **mehr):
-        self.breite, self.hoehe, self.fenster, self.ruf, self.soll = LAGEN[name]
-        self.t = t = TafelImBrowser(browser, breite=self.breite, hoehe=self.hoehe, **mehr)
+        self.width, self.height, self.fenster, self.ruf, self.soll = LAGEN[name]
+        self.t = t = TafelImBrowser(browser, breite=self.width, hoehe=self.height, **mehr)
         self.w = w = t.w
-        hier = [f for f in self.fenster if f.links < self.breite]
+        hier = [f for f in self.fenster if f.left < self.width]
         t.pg.evaluate("h => { const e = document.createElement('div'); e.id = 'pc'; e.style.cssText = 'position:fixed;inset:0;z-index:-1'; e.innerHTML = h; document.body.prepend(e); document.body.style.isolation = 'isolate'; }",
                       "".join(f.html for f in reversed(hier)) + '<div style="position:absolute;left:0;right:0;bottom:0;height:40px;background:#1b1f24"></div>')
-        w.augen = Augen(schirme or (((0, 0, self.breite, self.hoehe),) if all(f.links < self.breite for f in self.fenster) else ((0, 0, self.breite, self.hoehe), (1920, 0, 1920, 1080))))
-        w.haende.offen, w.haende.maus, w.haende.monitore_liste = self.fenster, (self.breite // 4, self.hoehe // 2), [{"bereich": (l, o, l + b, o + h), "arbeit": (l, o, l + b, o + h - 40)} for l, o, b, h in w.augen.schirme]
-        w.neues_bild()
-        w.wie_immer, w.video_laeuft = (lambda: frueher), (lambda: video)
+        w.eyes = Augen(schirme or (((0, 0, self.width, self.height),) if all(f.left < self.width for f in self.fenster) else ((0, 0, self.width, self.height), (1920, 0, 1920, 1080))))
+        w.hands.open, w.hands.mouse, w.hands.monitore_liste = self.fenster, (self.width // 4, self.height // 2), [{"bereich": (l, o, l + b, o + h), "arbeit": (l, o, l + b, o + h - 40)} for l, o, b, h in w.eyes.schirme]
+        w.new_image()
+        w.figure.board_is_fixed, w.figure.video_plays = (lambda: frueher), (lambda: video)
         self.zeilen = []
-        w.protokoll = N(schreibe=lambda art, **f: self.zeilen.append((art, f)))
-        a = w.abbild
+        w.log = N(write=lambda art, **f: self.zeilen.append((art, f)))
+        a = w.view
         foto = base64.b64encode(self._nur_pc()).decode()
-        halb = (a.bild_breite + 1) // 2, (a.bild_hoehe + 1) // 2
+        halb = (a.image_width + 1) // 2, (a.image_height + 1) // 2
         self.grau = np.array(t.pg.evaluate(GRAU, [foto, *halb]), np.int16).reshape(halb[1], halb[0])
-        w.augen.blick = Blick(a, self.fenster, gefuellt(self.grau))
+        w.eyes.last_look = LastLook(a, self.fenster, filled_cells(self.grau))
 
     def _nur_pc(self) -> bytes:
         """Der Bildschirm ohne die Bühne, wie ihn eine Aufnahme sieht."""
@@ -93,12 +93,12 @@ class Lage:
     def zeichne(self, **anders):
         r = {k: v for k, v in json.loads(json.dumps({**self.ruf, **anders})).items() if v is not None}
         if r.get("bei"):
-            r["bei"] = [*self.w.abbild.zum_bild(*r["bei"][:2]), *self.w.abbild.zum_bild(*r["bei"][2:])]
+            r["bei"] = [*self.w.view.to_image(*r["bei"][:2]), *self.w.view.to_image(*r["bei"][2:])]
         text_ = self.w._w_zeichne(r.pop("formen"), dauer_s=3000, **r)[0]
         self.t.fertig()
         return text_
 
-    def figur(self):
+    def figure(self):
         """(Feld, das ihr Körper bedeckt, in Seitenpixeln; ist sie klein?)"""
         x, y, klein = self.t.pg.evaluate("(() => { const m = document.getElementById('figur').getBoundingClientRect(); return [m.left + m.width / 2, m.top + m.height / 2, document.getElementById('figur').classList.contains('klein')]; })()")
         v = 0.62 if klein else 1.0
@@ -106,11 +106,11 @@ class Lage:
 
     def text_unter(self, r) -> float:
         """Wie viel davon über Text liegt, in irgendeinem Fenster (0 bis rund 1)."""
-        a = self.w.abbild
-        return self.w._sicht(a, maus=False).stoert([*a.zum_bild(*r[:2]), *a.zum_bild(*r[2:])])
+        a = self.w.view
+        return self.w._screen_weight(a, with_mouse=False).disturbs([*a.to_image(*r[:2]), *a.to_image(*r[2:])])
 
     def tafel(self):
         """(Feld in echten Pixeln, Bildschirm)."""
-        f = next(f for f in reversed(self.w._stehen_da()) if f["form"] == "tafel")
-        a = self.w._abbild_von(f["schirm"])
-        return [*a.zum_schirm(f["x"], f["y"]), *a.zum_schirm(f["x2"], f["y2"])], f["schirm"]
+        f = next(f for f in reversed(self.w._standing_on_screen()) if f["form"] == "tafel")
+        a = self.w._mapping_of(f["schirm"])
+        return [*a.to_screen(f["x"], f["y"]), *a.to_screen(f["x2"], f["y2"])], f["schirm"]
