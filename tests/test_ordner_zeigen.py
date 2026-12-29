@@ -1,6 +1,7 @@
 """"Er hat Background Information, dass er Dinge sieht, die ich nicht sehe, zum Beispiel über den Dateibrowser", "ich glaube, er sieht auch nur zu Users". Arbeitet er in einem Ordner, geht
 der im Explorer auf; und er sieht jeden Ordner auf den festen Platten, ausser den gesperrten. Ausserhalb der sechs Orte ordnet er nur nach einer Sammelkarte. Ohne Taste, mit Namen, wie auf seinem PC."""
 import os
+import re
 import time
 from pathlib import Path
 
@@ -21,8 +22,12 @@ from platform_support import link_folder  # noqa: E402
 
 
 @pytest.fixture
-def pc(mit_namen, tmp_path):  # noqa: F811
+def pc(mit_namen, tmp_path, monkeypatch):  # noqa: F811
     """Sein PC mit einer zweiten Platte. d.gezeigt: welche Ordner im Explorer aufgingen."""
+    # On Windows the folder of the tests can lie in AppData. That belongs to programs, and there he never tidies: only the
+    # folders above the second disk do not count here, every other one does
+    above, belongs = "|".join(re.escape(part) for part in tmp_path.parts), files._PROGRAM_FOLDER.pattern
+    monkeypatch.setattr(files, "_PROGRAM_FOLDER", re.compile(rf"(?!(?:{above})$){belongs}", re.I))
     d = mit_namen()
     platte = da.Nachgebaut(tmp_path / "heim")
     x = d.tools.files = Files(d.tools, platte, Journal(tmp_path / "dateien.jsonl"))

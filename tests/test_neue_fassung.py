@@ -88,6 +88,7 @@ def test_das_hauptprogramm_macht_platz_oder_laeuft_weiter(tmp_path, monkeypatch,
     monkeypatch.setenv("DIRIGENT_APP_FASSUNG", "alt")
     monkeypatch.setattr(app, "switch_app", lambda daten, alt, hier: (daten, alt, hier) == (tmp_path, "4242", app.installed_version()) and ging)
     monkeypatch.setattr(haupt, "setup_before_start", lambda k: 77)  # so weit käme er sonst
+    monkeypatch.setattr(haupt, "runs_as_admin", lambda: False)  # the machine of GitHub does
     assert haupt.main(["start"]) == (exit_codes.EXIT_ALL if ging else 77) and app.next_step(exit_codes.EXIT_ALL, False, 0) == "app_zu"
 
 

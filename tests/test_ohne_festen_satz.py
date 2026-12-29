@@ -5,7 +5,7 @@ import re
 import pytest
 
 import attrappen as at
-from dirigent import texts
+from dirigent import documents, texts
 from test_alltag import antwort, bau, fertig, karten  # noqa: F401
 from test_karten_wichtig import VIDEO, rufe, sprich, wie_am_pc
 from test_ohnemodi import explorer_zeigt, hoere_mit, morph, uni  # noqa: F401
@@ -45,7 +45,9 @@ def ruft(d, satz, *rufe_, sagt="OK", morph="Morph, "):
 
 
 # -- 1. Ordner: Claude lädt, wechselt, legt weg und vergisst ---------------------------------------------------------------------------------------------------
-def test_claude_laedt_den_ordner_den_er_nennt_und_antwortet_gleich_daraus(pc, uni):  # noqa: F811
+def test_claude_laedt_den_ordner_den_er_nennt_und_antwortet_gleich_daraus(pc, uni, monkeypatch):  # noqa: F811
+    # on Windows the folder of the tests can lie in AppData, and from there nothing is ever loaded
+    monkeypatch.setattr(documents, "NEVER_ROOTS", documents.NEVER_ROOTS - {part.lower() for part in uni.parts})
     d = pc()
     zurueck = ruft(d, "zieh dir mal das ganze Zeug von Physik rein und sag mir, was mit dem Drehimpuls ist", at.ruf("ordner", tu="laden", name="Physik", suche="Drehimpuls"), sagt="Er bleibt erhalten.")
     assert d.folder.name == "Physik" and "Der Drehimpuls bleibt erhalten." in zurueck and d.voice.said == ["Er bleibt erhalten."] and d.everyday.offer is None
@@ -78,7 +80,6 @@ def test_was_claude_lud_legt_er_weg_wenn_es_lange_um_anderes_geht_und_weiss_noch
 
 
 def test_ohne_namen_nimmt_er_den_im_explorer(pc, uni, monkeypatch):  # noqa: F811
-    from dirigent import documents
     monkeypatch.setattr(documents, "NEVER_ROOTS", set())
     d = pc()
     explorer_zeigt(d, uni / "Physik")

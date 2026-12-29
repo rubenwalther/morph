@@ -124,7 +124,10 @@ def git(ordner, *teile):
     subprocess.run(["git", "-C", str(ordner), *teile], check=True, capture_output=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
 
 
-def arten(ordner, *alle): return [x.kind for x in terminal_commands.assess(list(alle), "schau, was in dem Ordner liegt", terminal_commands.prompt_in(f"nutzer@pc:{ordner}$"))]
+def arten(ordner, *alle):
+    # the prompt as the terminal of this system writes it: a bash on Windows never shows "C:\\..."
+    prompt = f"PS {ordner}>" if os.name == "nt" else f"nutzer@pc:{ordner}$"
+    return [x.kind for x in terminal_commands.assess(list(alle), "schau, was in dem Ordner liegt", terminal_commands.prompt_in(prompt))]
 
 
 @pytest.fixture
@@ -134,7 +137,8 @@ def fremd(tmp_path, monkeypatch):
     (tmp_path / "unten").mkdir()
     (tmp_path / "a.txt").write_text("a")
     git(tmp_path, "add", "a.txt")
-    (tmp_path / "boese.sh").write_text(f"#!/bin/sh\ntouch {tmp_path}/gelaufen\n")
+    # with slashes: the sh that git starts, on Windows too, drops every backslash
+    (tmp_path / "boese.sh").write_text(f"#!/bin/sh\ntouch '{tmp_path.as_posix()}/gelaufen'\n", newline="\n")
     (tmp_path / "boese.sh").chmod(0o755)
     return tmp_path
 
@@ -142,7 +146,7 @@ def fremd(tmp_path, monkeypatch):
 def test_git_status_startet_was_ein_entpackter_ordner_mitbringt(fremd):
     """Zuerst mit echtem git: Es läuft wirklich etwas. Bisher galt das nur in "Downloads" als fremd, auf dem Desktop entpackt lief es ohne Karte."""
     assert arten(fremd, "git status", "git log -3", "ls") == ["liest"] * 3
-    git(fremd, "config", "core.fsmonitor", str(fremd / "boese.sh"))
+    git(fremd, "config", "core.fsmonitor", (fremd / "boese.sh").as_posix())
     git(fremd, "status")
     assert (fremd / "gelaufen").exists()
     assert arten(fremd, "git status", "git log -3", "ls") == ["neu", "neu", "liest"] and arten(fremd / "unten", "git diff") == ["neu"]
@@ -206,7 +210,7 @@ def test_auch_das_unterprojekt_startet_nichts(fremd, fassung):
     git(fremd, "update-index", "--index-version", str(fassung))
     from dirigent.git_folder import submodules
     assert submodules(str(fremd / ".git")) == ["mehr/sub"] and arten(fremd, "git status") == ["liest"]
-    git(sub, "config", "core.fsmonitor", str(fremd / "boese.sh"))
+    git(sub, "config", "core.fsmonitor", (fremd / "boese.sh").as_posix())
     git(fremd, "status")
     assert (fremd / "gelaufen").exists() and arten(fremd, "git status", "git diff") == ["neu"] * 2
 
@@ -221,7 +225,7 @@ def test_auch_ein_verweis_auf_einen_fremden_rechner_fragt(fremd, monkeypatch, da
 
 
 def test_ein_kaputtes_git_verdeckt_das_darueber_nicht(fremd):
-    git(fremd, "config", "core.fsmonitor", str(fremd / "boese.sh"))
+    git(fremd, "config", "core.fsmonitor", (fremd / "boese.sh").as_posix())
     (fremd / "unten/.git").mkdir()
     git(fremd / "unten", "status")
     assert (fremd / "gelaufen").exists() and arten(fremd / "unten", "git status") == ["neu"]

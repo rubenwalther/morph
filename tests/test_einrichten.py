@@ -193,6 +193,7 @@ def test_start_ohne_schluessel_kommt_nicht_mehr_bis_zum_dirigenten(ordner, monke
     replace_in_main(monkeypatch, "read_key", lambda name: None)
     monkeypatch.setattr(installation, "is_interactive", lambda: False)
     replace_in_main(monkeypatch, "Dirigent", lambda *a, **kw: pytest.fail("darf nicht starten"))
+    monkeypatch.setattr(haupt, "runs_as_admin", lambda: False)  # the machine of GitHub does
     assert haupt.main(["start"]) == 12
 
 
