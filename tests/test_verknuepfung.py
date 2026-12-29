@@ -7,8 +7,9 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import app, configuration  # noqa: E402
-from dirigent.gatekeeper import why_blocked  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.safety.gatekeeper import why_blocked  # noqa: E402
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def frueher(monkeypatch):
 def test_anlegen_nimmt_die_alte_erst_weg_wenn_die_neue_da_ist(frueher):
     s = app.ps_create_shortcut("Desktop", "uvw", "run", "C:/x", "C:/x.ico")
     assert s.index("$s.Save()") < s.index("if (Test-Path -LiteralPath $p)") < s.index("Remove-Item -LiteralPath $a") < s.index("Write-Output $p")
-    assert "'Alter Name.lnk'" in s and ".Arguments -like '*dirigent.app*'" in s  # nur eine, die wirklich diese App startet
+    assert "'Alter Name.lnk'" in s and ".Arguments -match '(dirigent|morph)\\.app'" in s  # nur eine, die wirklich diese App startet
     assert s.count("{") == s.count("}") and s.count("(") == s.count(")")
 
 

@@ -4,15 +4,16 @@ import threading
 import pytest
 
 import attrappen as at
-from dirigent import long_task, configuration, texts
-from dirigent.long_task import MAX_REFUSALS, LongTask
-from dirigent.api_brain import TaskResult
-from dirigent.gatekeeper import Target
-from dirigent.event_log import EventLog
-from dirigent.understanding import only_with_key, understand
-from dirigent.tools.approval import OPUS
-from dirigent.toolbox import Toolbox
-from dirigent.sticky_notes import StickyNotes
+from morph.tasks import long_task
+from morph.common import configuration, texts
+from morph.tasks.long_task import MAX_REFUSALS, LongTask
+from morph.brain.api_brain import TaskResult
+from morph.safety.gatekeeper import Target
+from morph.common.event_log import EventLog
+from morph.language.understanding import only_with_key, understand
+from morph.tools.approval import OPUS
+from morph.tools.toolbox import Toolbox
+from morph.overlay.sticky_notes import StickyNotes
 from test_weckwort_countdown import dirigent
 
 
@@ -276,7 +277,7 @@ def test_was_helfer_kosten_zaehlt_mit():
 
 
 def test_lokal_gibt_es_ihn_nicht_und_der_startsatz_enthaelt_kein_stopp():
-    from dirigent.texts import TEXTS
+    from morph.common.texts import TEXTS
     d = dirigent()
     d.way, d.long_task = "lokal", LongTask(None, threading.Event())
     d._long_task_command("Langer Auftrag: x", "x", False)
@@ -340,7 +341,7 @@ def test_helfer_aus_vier_faeden_verlieren_kein_nein(tmp_path):
 @pytest.mark.parametrize("was, grund", [("nichts", "zeit"), ("nein", "nein"), ("stopp", "stopp")])
 def test_die_karte_sagt_warum_kein_ja_kam(was, grund):
     import queue
-    from dirigent.approval_card import ApprovalCard
+    from morph.safety.approval_card import ApprovalCard
     stopp, post = threading.Event(), queue.Queue()
 
     class Buehne(at.Buehne):

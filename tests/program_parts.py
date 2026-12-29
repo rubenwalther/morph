@@ -7,10 +7,10 @@ import pkgutil
 from pathlib import Path
 from types import ModuleType
 
-from dirigent import __main__, core, toolbox, tools
-from dirigent.core.orchestrator import Dirigent
-from dirigent.core.shared import Shared
-from dirigent.tools import connections
+from morph import __main__, core, tools
+from morph.core.orchestrator import Morph
+from morph.core.shared import Shared
+from morph.tools import connections, toolbox
 
 
 def tool_groups() -> dict[str, object]:
@@ -70,5 +70,5 @@ def main_class_sources() -> dict[str, str]:
 
     Without Shared, which only holds declarations for the type checker.
     """
-    parts = [part for part in Dirigent.__mro__[:-1] if part is not Shared]
+    parts = [part for part in Morph.__mro__[:-1] if part is not Shared]
     return {part.__name__: inspect.getsource(part) for part in parts}

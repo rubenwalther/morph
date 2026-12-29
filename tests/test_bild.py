@@ -11,14 +11,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import images, configuration  # noqa: E402
-from dirigent.images import SvgError, dib_from_bmp, target_size, check_svg  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
-from dirigent.tools.tool_list import OWN_TOOLS  # noqa: E402
-from dirigent.tools.validation import check_schema  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.desktop import images  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.desktop.images import SvgError, dib_from_bmp, target_size, check_svg  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
+from morph.tools.tool_list import OWN_TOOLS  # noqa: E402
+from morph.tools.validation import check_schema  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import as_python, main_code  # noqa: E402
 
 K = configuration.read()
@@ -178,7 +179,7 @@ def test_rendern_prueft_vor_dem_start(kind):
 
 
 def test_echter_rechenprozess_prueft_selbst_nochmals():
-    r = subprocess.run([sys.executable, "-m", "dirigent.images", "-", "-"], input=svg("<script>x</script>").encode(), capture_output=True,
+    r = subprocess.run([sys.executable, "-m", "morph.desktop.images", "-", "-"], input=svg("<script>x</script>").encode(), capture_output=True,
                        cwd=WURZEL, timeout=60)
     assert r.returncode == 4 and b"SVG abgelehnt" in r.stderr and r.stdout == b""
 
@@ -297,7 +298,7 @@ def test_schema_und_dienst():
     for falsch in ({}, {"svg": GUT, "url": "http://x"}, {"svg": GUT, "breite": "gross"}, {"svg": 5}):
         with pytest.raises(Exception):
             check_schema(falsch, schema)
-    from dirigent.tool_service import tool_descriptions
+    from morph.brain.tool_service import tool_descriptions
     assert "bild_einfuegen" in {t["name"] for t in tool_descriptions()}
 
 

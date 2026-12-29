@@ -9,14 +9,17 @@ from types import SimpleNamespace as N
 import pytest
 
 import qt_attrappe
-from dirigent import app_window as f, stage, window_colour as ff, configuration, windows
-from dirigent.underneath import Underneath
-from dirigent.app_feed import AppFeed
-from dirigent.video_mode import IS_MOVING
+from morph.app import app_window as f, window_colour as ff
+from morph.overlay import stage
+from morph.common import configuration
+from morph.desktop import windows
+from morph.desktop.underneath import Underneath
+from morph.app.app_feed import AppFeed
+from morph.desktop.video_mode import IS_MOVING
 from test_appfenster import v, zeile  # noqa: F401
 from test_ausschnitt import buehnenfenster
 
-WEB = configuration.ROOT / "dirigent" / "web"
+WEB = configuration.ROOT / "morph" / "web"
 
 
 def css(name): return (WEB / name).read_text(encoding="utf-8")

@@ -10,8 +10,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import settings_catalog as e, api_brain, configuration, tool_service, experiments, understanding  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
+from morph.common import settings_catalog as e, configuration, experiments  # noqa: E402
+from morph.brain import api_brain, tool_service  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
 from test_alltag import bau, fertig, karten  # noqa: E402,F401
 from test_einstellungen import vorlage  # noqa: E402
 from page_source import read_page  # noqa: E402
@@ -158,7 +160,7 @@ def test_ein_klick_genuegt_und_ein_nein_wird_nicht_nochmals_gefragt(morph):
 
 
 def test_ein_fester_befehl_bietet_es_an_statt_ihn_zu_tun(morph, monkeypatch):
-    from dirigent import phone_calls
+    from morph.desktop import phone_calls
     angerufen = []
     monkeypatch.setattr(phone_calls, "at_once", lambda d, art, *wert: angerufen.append(wert[:2]) or True)
     d = morph(anrufe=False)
@@ -237,7 +239,7 @@ def test_ein_ja_in_eigenen_worten_vergisst_den_auftrag_nicht(morph, weg):
     d = bitte(morph(austausch=False), satz, "versuche.austausch")
     d.tools.brain.change_setting = d.claude_changes
     if weg == "einstellung":
-        from dirigent.self_adjusting import SelfAdjusting
+        from morph.tasks.self_adjusting import SelfAdjusting
         tool_list.extend_settings(True)
         d.self_adjusting = d.tools.features.self_adjusting = SelfAdjusting(d)
     ruf = at.ruf(experiments.TOOL_NAME, was="versuche.austausch", will="einschalten") if weg == "noch_aus" else at.ruf("einstellung", was="wert", name="versuche.austausch", neu="an")
@@ -305,7 +307,7 @@ def test_die_seite_kennt_genau_diese():
     js = read_page("app/nochaus.js")
     hier = re.findall(r"\{ id: '([\w.]+)'", js)
     assert [i if i != e.LISTENING else "ohr.modus" for i in hier] == [x.id for x in experiments.EXPERIMENTS]
-    texte = json.loads(subprocess.run(["node", "-e", "globalThis.window=globalThis;require(process.argv[1]);console.log(JSON.stringify(APP.TEXTS))", str(configuration.ROOT / "dirigent/web/app/texte.js")], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    texte = json.loads(subprocess.run(["node", "-e", "globalThis.window=globalThis;require(process.argv[1]);console.log(JSON.stringify(APP.TEXTS))", str(configuration.ROOT / "morph/web/app/texte.js")], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     for i in hier:
         for t in ("s", "lief", "probe"):
             assert f"x.{i}.{t}" in texte["de"] and f"x.{i}.{t}" in texte["en"], (i, t)

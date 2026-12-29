@@ -8,8 +8,11 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import recording_frame, controls, underneath, configuration, understanding  # noqa: E402
-from dirigent.video_mode import IS_MOVING, NoReplacementError  # noqa: E402
+from morph.desktop import recording_frame, underneath  # noqa: E402
+from morph.overlay import controls  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.desktop.video_mode import IS_MOVING, NoReplacementError  # noqa: E402
 from test_videomodus import dirigent  # noqa: E402
 
 
@@ -88,7 +91,7 @@ def test_lieber_kein_rand_als_einer_im_video_oder_im_weg():
 
 
 def test_die_buehne_stellt_ihn_mit_dem_videomodus_und_bei_jedem_umzug():
-    quelle = (configuration.ROOT / "dirigent" / "stage.py").read_text(encoding="utf-8")
+    quelle = (configuration.ROOT / "morph" / "overlay" / "stage.py").read_text(encoding="utf-8")
     baum = {f.name: ast.get_source_segment(quelle, f) for f in ast.walk(ast.parse(quelle)) if isinstance(f, ast.FunctionDef)}
     assert "rand=place_frame()" in baum["curtain"] and "place_frame()" in baum["put"] and "recording_frame.check()" in baum["mouse"] and "if visibility.video else None" in baum["place_frame"]
     assert controls.keep_click_through  # derselbe Wächter wie bei der Bühne
@@ -96,8 +99,8 @@ def test_die_buehne_stellt_ihn_mit_dem_videomodus_und_bei_jedem_umzug():
 
 # -- Reden im Video --------------------------------------------------------------------------------------------------------------
 def test_er_darf_auch_im_video_reden_und_bleibt_dabei(tmp_path, monkeypatch):
-    from dirigent import settings_catalog
-    from dirigent.everyday import Everyday
+    from morph.common import settings_catalog
+    from morph.tasks.everyday import Everyday
     d = dirigent(tmp_path, monkeypatch)
     d.run_fixed(understanding.understand("Videomodus an", lambda n: False))
     d.voice.muted = True  # nach dem Satz dazu

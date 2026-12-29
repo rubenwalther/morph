@@ -5,9 +5,9 @@ import time
 import pytest
 
 import attrappen as at
-from dirigent import texts
-from dirigent.gatekeeper import Target
-from dirigent.understanding import understand
+from morph.common import texts
+from morph.safety.gatekeeper import Target
+from morph.language.understanding import understand
 from test_alltag import bau as buero  # noqa: F401
 from test_alltag import fertig, sagen
 from test_bildschirme import UNTEN, an_der_karte, maus, zwei  # noqa: F401

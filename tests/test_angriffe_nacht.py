@@ -9,14 +9,15 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import tool_service, self_test
-from dirigent.open_document import hide_secrets
-from dirigent.documents import DocumentFolder
-from dirigent.gatekeeper import Target
-from dirigent.event_log import EventLog
-from dirigent.deeds import Deeds
-from dirigent.known_folders import KnownFolders
-from dirigent.sticky_notes import StickyNotes
+from morph.brain import tool_service
+from morph.self_checks import self_test
+from morph.content.open_document import hide_secrets
+from morph.content.documents import DocumentFolder
+from morph.safety.gatekeeper import Target
+from morph.common.event_log import EventLog
+from morph.common.deeds import Deeds
+from morph.desktop.known_folders import KnownFolders
+from morph.overlay.sticky_notes import StickyNotes
 import test_dokument as td
 import test_folge as tf
 import test_ja as tj

@@ -4,7 +4,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import board_spot as tw
+from morph.overlay import board_spot as tw
 from tafel_lagen import LAGEN, Lage
 from test_einteilung_seite import browser  # noqa: F401
 from test_zeigen_seite import marke

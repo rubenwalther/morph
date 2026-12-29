@@ -10,11 +10,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import web_lookup, papers, self_adjusting  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.learned_routines import LearnedRoutines  # noqa: E402
-from dirigent.habits import Habits  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.brain import web_lookup  # noqa: E402
+from morph.content import papers  # noqa: E402
+from morph.tasks import self_adjusting  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.tasks.learned_routines import LearnedRoutines  # noqa: E402
+from morph.tasks.habits import Habits  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 from test_alltag import bau, fertig  # noqa: E402,F401
 from test_karten_wichtig import VIDEO, sprich, wie_am_pc  # noqa: E402
 from test_nachlesen import ANTWORT, FALSCH, SEITE, SUCHE  # noqa: E402

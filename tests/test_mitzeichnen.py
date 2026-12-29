@@ -1,4 +1,4 @@
-"""Zeichnen, während Claude noch schreibt (dirigent/live_drawing.py). Der Strom ist nachgebaut, so wie ihn Claude Code 2.1.353 weiterreicht
+"""Zeichnen, während Claude noch schreibt (morph/brain/live_drawing.py). Der Strom ist nachgebaut, so wie ihn Claude Code 2.1.353 weiterreicht
 (input_json_delta). Der Test schreibt ihn Stück für Stück und wartet dazwischen auf das, was erscheinen soll, nie auf die Uhr."""
 import copy
 import json
@@ -13,12 +13,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import subscription_brain, configuration, toolbox  # noqa: E402
-from dirigent.tools import errors, tool_list  # noqa: E402
-from dirigent.live_drawing import MODEL_INTERVAL_S, JsonStream, LiveDrawer  # noqa: E402
-from dirigent.saved_models import SavedModels  # noqa: E402
-from dirigent.board_placement import Flow, inner_area  # noqa: E402
-from dirigent.board import BOARD_FORMS, prepare_shape  # noqa: E402
+from morph.brain import subscription_brain  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.tools import toolbox  # noqa: E402
+from morph.tools import errors, tool_list  # noqa: E402
+from morph.brain.live_drawing import MODEL_INTERVAL_S, JsonStream, LiveDrawer  # noqa: E402
+from morph.graphics.saved_models import SavedModels  # noqa: E402
+from morph.overlay.board_placement import Flow, inner_area  # noqa: E402
+from morph.overlay.board import BOARD_FORMS, prepare_shape  # noqa: E402
 from test_tafel_aendern import LISTE, MERKE, NETZ, da, feld, gesendet  # noqa: E402
 from test_tor import bau as tor  # noqa: E402
 from test_voraus import KLICK, Claude, auftrag, ereignisse, fertig, gib  # noqa: E402
@@ -579,7 +581,7 @@ def test_aus_dem_strom_laeuft_nie_eine_folge(monkeypatch):
 
 
 def test_der_faden_spricht_in_der_sprache_des_satzes(monkeypatch):
-    from dirigent import texts
+    from morph.common import texts
     gerufen = []
     monkeypatch.setattr(texts, "keeping_language", lambda ruf: gerufen.append(ruf) or ruf, raising=False)
     s = Schreiber(LEKTION, "erklaere").schreibt()
@@ -746,6 +748,6 @@ def test_schalter_in_den_einstellungen(bau_abo):
 
 
 def test_die_buehne_laesst_die_tafel_mitwachsen():
-    js = (Path(toolbox.__file__).parent / "web" / "buehne.js").read_text(encoding="utf-8")
+    js = (Path(toolbox.__file__).parent.parent / "web" / "buehne.js").read_text(encoding="utf-8")
     assert "verlege: message => {" in js and "glideBoard( board," in " ".join(js.split())
     assert BOARD_FORMS  # die Formen, die auf ihr stehen dürfen

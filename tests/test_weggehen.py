@@ -4,9 +4,9 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import going_away
-from dirigent.going_away import GoingAway, outer_edges, is_free
-from dirigent.understanding import understand
+from morph.overlay import going_away
+from morph.overlay.going_away import GoingAway, outer_edges, is_free
+from morph.language.understanding import understand
 from test_alltag import bau as buero  # noqa: F401
 from test_alltag import sagen
 from test_bildschirme import UNTEN, maus, zwei  # noqa: F401
@@ -199,7 +199,7 @@ def test_das_meint_nicht_ihn(satz):
 # -- Er weiss, wo er steht, und lernt, wo er stört (24.12.: Jedes Mal beim Film musste man ihn neu wegschicken) ------------------------------------------------
 @pytest.fixture
 def film(d, monkeypatch):
-    from dirigent import screens
+    from morph.desktop import screens
     w, d.jetzt, d.laeuft = d.tools, [5000.0], [False]
     monkeypatch.setattr(screens, "time", N(monotonic=lambda: d.jetzt[0]))
     w.figure.user_is_watching = lambda: d.laeuft[0]

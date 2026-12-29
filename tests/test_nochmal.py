@@ -10,11 +10,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import once_more, toolbox  # noqa: E402
-from dirigent.tools import errors, tool_list  # noqa: E402
-from dirigent.once_more import OnceMore, interpret, sequence_from  # noqa: E402
-from dirigent.gatekeeper import Verdict, Target  # noqa: E402
-from dirigent.deeds import Deed, Deeds  # noqa: E402
+from morph.language import once_more  # noqa: E402
+from morph.tools import toolbox  # noqa: E402
+from morph.tools import errors, tool_list  # noqa: E402
+from morph.language.once_more import OnceMore, interpret, sequence_from  # noqa: E402
+from morph.safety.gatekeeper import Verdict, Target  # noqa: E402
+from morph.common.deeds import Deed, Deeds  # noqa: E402
 from test_alltag import antwort, fertig, sagen  # noqa: E402
 from test_alltag import bau as alltag_bau  # noqa: E402,F401  eine Vorrichtung
 from platform_support import next_clock_step  # noqa: E402
@@ -521,7 +522,7 @@ def test_ein_ziel_das_nie_zur_handlung_wurde_klebt_nicht_an_der_naechsten():
 # -- mit den echten Folgen, sobald v9-plan dabei ist ----------------------------------------------------------------------------------------
 @pytest.mark.skipif(not ECHT, reason="ohne Folgen")
 def test_echt_abgespielt_und_echt_uebernommen(bau):
-    from dirigent.uia import Element
+    from morph.desktop.uia import Element
     d = bau()
     d.hands.vorn = Target("word.exe", "Bericht - Word")
     d.claude.antworten = [at.antwort(klick_auf(d, "Fett"), at.ruf("key", True, text="Page_Down")), antwort("OK")]
@@ -540,7 +541,7 @@ def test_echt_abgespielt_und_echt_uebernommen(bau):
 @pytest.mark.parametrize("knopf, beginnt", [("Senden", False), ("Anmelden", True)])
 def test_echt_was_der_pfoertner_anhaelt_macht_claude_und_die_karte_wartet(bau, knopf, beginnt):
     """«Senden» fängt gar nicht erst blind an. Bei «Anmelden» merkt es erst der Pförtner, und die Folge hält genau davor an."""
-    from dirigent.uia import Element
+    from morph.desktop.uia import Element
     d = bau(opus=True)
     d.tools.card_policy.may_look_away, d.tools.card_policy.with_talk_key = lambda: False, lambda: True
     d.approval_card = d.tools.approval_card = at.Freigabe(True)

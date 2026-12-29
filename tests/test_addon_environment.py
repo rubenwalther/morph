@@ -8,8 +8,8 @@ import sys
 import pytest
 from test_addons import bis, halter  # noqa: F401
 
-from dirigent import addons
-from dirigent.app_link import TOKEN_VARIABLE
+from morph.addon_host import addons
+from morph.app.app_link import TOKEN_VARIABLE
 
 UNKNOWN = {
     "ANTHROPIC_API_KEY": "a key",

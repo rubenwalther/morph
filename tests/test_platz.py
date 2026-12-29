@@ -5,9 +5,9 @@ import random
 
 import pytest
 
-from dirigent.board_arrangement import calm
-from dirigent.board_placement import BOARD_FORMS, MARGIN, TASKBAR, place_shapes, label_box, wanted_size
-from dirigent.board import prepare_shape
+from morph.overlay.board_arrangement import calm
+from morph.overlay.board_placement import BOARD_FORMS, MARGIN, TASKBAR, place_shapes, label_box, wanted_size
+from morph.overlay.board import prepare_shape
 
 B, H = 1708, 715
 M = {"form": "matrix", "zeilen": [["1", "2"], ["3", "4"]]}

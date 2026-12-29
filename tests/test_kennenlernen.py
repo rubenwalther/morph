@@ -13,13 +13,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import introduction, configuration, app_link, naming, voices, texts  # noqa: E402
-from dirigent import api_brain as hirnmodul  # noqa: E402
-from dirigent import hearing as ohrmodul  # noqa: E402
+from morph.app import introduction, app_link  # noqa: E402
+from morph.common import configuration, naming, texts  # noqa: E402
+from morph.audio import voices  # noqa: E402
+from morph.brain import api_brain as hirnmodul  # noqa: E402
+from morph.audio import hearing as ohrmodul  # noqa: E402
 from test_alltag import bau, blasen, fertig  # noqa: E402,F401
 
-import dirigent.__main__ as haupt  # noqa: E402
-from dirigent import audio_inputs  # noqa: E402
+import morph.__main__ as haupt  # noqa: E402
+from morph.audio import audio_inputs  # noqa: E402
 from program_parts import replace_in_main  # noqa: E402
 
 pytestmark = pytest.mark.kennenlernen
@@ -300,7 +302,7 @@ def test_er_lernt_wie_die_erkennung_seinen_namen_schreibt(los):
     assert lies()["ohr"]["weckwoerter"].variants == {"hebler"} and "«Hebler»" in " ".join(d.voice.said)
     d.take_sentence("Hebler, zurück", False)  # und beim nächsten Ruf ist er sicher: Der alte geht nicht mehr
     assert schritt(d) == "name" and not lies()["ohr"]["weckwoerter"].is_new
-    from dirigent.understanding import without_wake_word
+    from morph.language.understanding import without_wake_word
     assert without_wake_word("Hebler, öffne Word", lies()["ohr"]["weckwoerter"]) == "öffne Word"
 
 
@@ -700,7 +702,7 @@ def ohne(los, monkeypatch):
 
 @pytest.mark.parametrize("satz, weg", [("Mit meinem Claude-Abo", "abo"), ("Claude Code", "abo"), ("Ganz auf diesem PC", "lokal"), ("Lokal", "lokal")])
 def test_womit_er_denkt_mit_der_stimme(ohne, monkeypatch, satz, weg):
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: ["claude"])
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: ["claude"])
     d = bis(ohne(), "denken")
     assert "Womit soll ich denken?" in d.voice.said[-1] and bild(d)["rest"] == 3
     d.take_sentence(satz, True)
@@ -718,8 +720,8 @@ ABGEMELDET = "Claude Code ist nicht angemeldet. Im Terminal claude starten und /
 @pytest.fixture
 def claude_code(ohne, monkeypatch):
     """Ein Claude Code, das sich als abgemeldet meldet, bis d.angemeldet gilt. "claude --version" geht immer. neu(missing_connection): None, wenn es schon beim Start gefunden wurde."""
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: ["claude"])
-    monkeypatch.setattr("dirigent.installation.claude_starts", lambda befehl: True)
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: ["claude"])
+    monkeypatch.setattr("morph.app.installation.claude_starts", lambda befehl: True)
 
     def neu(ohne_weg="api"):
         d = ohne(starten=False)
@@ -809,7 +811,7 @@ def test_wer_laengst_mit_ihm_arbeitet_wird_um_nichts_gebeten(claude_code):
 
 @pytest.mark.parametrize("sprache", ["de", "en"])
 def test_das_beispiel_das_er_selbst_nennt_braucht_claude(claude_code, sprache):
-    from dirigent.understanding import understand
+    from morph.language.understanding import understand
     d = claude_code(ohne_weg=None)
     d.config["ohr"]["sprache"] = sprache
     texts.set_language(sprache)
@@ -853,7 +855,7 @@ def test_nach_dem_kennenlernen_fuehrt_die_erste_absage_auch_dorthin(claude_code)
 @pytest.mark.parametrize("satz, gilt", [(ABGEMELDET, True), ("Claude Code ist mit diesem Konto nicht angemeldet: Please run /login", True), ("Das Abo-Kontingent ist gerade aufgebraucht.", False),
                                          ("Im Fenster steht, dass Tim nicht angemeldet ist.", False)])
 def test_woran_er_eine_fehlende_anmeldung_erkennt(satz, gilt):
-    from dirigent import installation
+    from morph.app import installation
     assert installation.is_signed_out({}, satz) is gilt and not installation.is_signed_out({"gehirn": {"konto": configuration.SECOND_ACCOUNT}}, satz)
 
 
@@ -908,19 +910,19 @@ def test_ein_schluessel_kommt_hier_nie_vorbei(ohne, capsys, monkeypatch):
 
 
 def test_fehlt_claude_code_sagt_er_was_fehlt(ohne, monkeypatch):
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: None)
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: None)
     d = bis(ohne(), "denken")
     klick(d, "wahl", "abo")
     b = bild(d)
     assert schritt(d) == "denken" and b["stand"] == "problem" and "Claude Code" in b["satz"] and b["satz"] == d.voice.said[-1] and b["mehr"].startswith("Windows-Taste, powershell tippen, Enter. In diesem Fenster:\nirm https://claude.ai/install") and "2 wählen" not in b["mehr"] and b["phase"] == "" and d.missing_connection
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: ["claude"])  # inzwischen installiert
-    monkeypatch.setattr("dirigent.installation.claude_starts", lambda befehl: False)
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: ["claude"])  # inzwischen installiert
+    monkeypatch.setattr("morph.app.installation.claude_starts", lambda befehl: False)
     klick(d, "wahl", "abo")
     assert "startet aber nicht" in d.voice.said[-1] and "warum" in bild(d)["mehr"]
-    monkeypatch.setattr("dirigent.installation.ollama_status", lambda modell, url="": "modell")
+    monkeypatch.setattr("morph.app.installation.ollama_status", lambda modell, url="": "modell")
     klick(d, "wahl", "lokal")
     assert "Ollama" in d.voice.said[-1] and bild(d)["mehr"] == "Windows-Taste, powershell tippen, Enter. In diesem Fenster:\nollama pull qwen2.5vl:3b"
-    monkeypatch.setattr("dirigent.installation.claude_starts", lambda befehl: True)
+    monkeypatch.setattr("morph.app.installation.claude_starts", lambda befehl: True)
     klick(d, "wahl", "abo")
     d.warte(1)
     assert schritt(d) == "auftrag"
@@ -974,7 +976,7 @@ def test_nach_spaeter_waehrend_er_laedt_beginnt_es_nachher_richtig(los):
 
 
 def test_wer_ihn_kennt_wird_nur_nach_der_verbindung_gefragt(ohne, tmp_path, monkeypatch):
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: ["claude"])
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: ["claude"])
     (tmp_path / "kennenlernen.json").write_text('{"fertig": "2026-12-01"}')
     d = ohne(starten=False)
     assert d.introduction.at_startup() and schritt(d) == "denken" and bild(d)["rest"] == 0 and bild(d)["erster"]
@@ -1036,8 +1038,8 @@ def test_ohne_stimme_bleibt_jeder_satz_lange_genug_stehen(los):
 
 
 def test_die_uebungskarte_sieht_aus_wie_die_echte(los):
-    from dirigent.controls import buttons_of
-    from dirigent.texts import T
+    from morph.overlay.controls import buttons_of
+    from morph.common.texts import T
     d = bis(los(), "nie")
     d.warte(2)
     warte_bis(lambda: [p for p in d.stage.post if p["art"] == "karte"])
@@ -1086,7 +1088,7 @@ def test_ein_auftrag_der_nicht_ging_ist_kein_erfolg(los):
 
 
 def test_das_alte_fenster_benutzt_niemand_mehr():
-    for p in (configuration.ROOT / "dirigent").rglob("*.py"):
+    for p in (configuration.ROOT / "morph").rglob("*.py"):
         assert "kennenfenster" not in p.read_text(encoding="utf-8"), p.name
 
 

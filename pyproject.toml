@@ -1,6 +1,6 @@
 [project]
-name = "dirigent"
-version = "0.9.2"
+name = "morph"
+version = "0.9.2.1"
 description = "Morph: a voice-controlled desktop agent for Windows that sees the screen and acts with Claude."
 readme = "README.md"
 license = "MIT"
@@ -41,15 +41,15 @@ Issues = "https://github.com/rubenwalther/morph/issues"
 dev = ["pytest>=8"]
 
 [project.scripts]
-morph = "dirigent.__main__:main"
-dirigent = "dirigent.__main__:main"  # the former name still works
+morph = "morph.__main__:main"
+dirigent = "morph.__main__:main"  # the former name still works
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["dirigent"]
+packages = ["morph", "dirigent"]
 
 # Checks, all from this folder: "ruff check", "ruff format --check" and "mypy". They cover the whole
 # program. The list below names the older tests and tools, which are still written in German: take a
@@ -165,122 +165,122 @@ ignore = ["SIM905"]  # "one two three".split() reads better than a list of a hun
 # Translated, but not yet taken apart: shorter functions are a step of their own, area by area
 # BLE001: a call into another program can fail in ways only Windows knows, and then nothing is known
 [tool.ruff.lint.per-file-ignores]
-"dirigent/windows.py" = ["BLE001"]
-"dirigent/uia.py" = ["BLE001", "C901"]
-"dirigent/app.py" = ["BLE001", "C901"]
-"dirigent/app_feed.py" = ["BLE001"]
-"dirigent/addons.py" = ["BLE001", "C901"]
-"dirigent/assembly.py" = ["B023", "C901"]
-"dirigent/board.py" = ["B023", "C901"]
-"dirigent/building_together.py" = ["BLE001"]
-"dirigent/sticky_notes.py" = ["C901"]
-"dirigent/board_arrangement.py" = ["B023", "C901"]
-"dirigent/board_placement.py" = ["C901"]
-"dirigent/board_spot.py" = ["BLE001"]
-"dirigent/curves.py" = ["B023"]
-"dirigent/formula.py" = ["B023", "C901"]
-"dirigent/pointing.py" = ["BLE001"]
-"dirigent/saved_models.py" = ["C901"]
-"dirigent/chat_bridge.py" = ["BLE001"]
-"dirigent/chat_connection.py" = ["BLE001"]
-"dirigent/open_document.py" = ["BLE001", "C901"]
-"dirigent/papers.py" = ["BLE001", "C901"]
-"dirigent/text_changes.py" = ["B023", "C901"]
-"dirigent/api_brain.py" = ["BLE001", "C901"]
-"dirigent/live_drawing.py" = ["B023", "BLE001", "C901"]
-"dirigent/local_brain.py" = ["BLE001", "C901"]
-"dirigent/subscription_brain.py" = ["BLE001", "C901"]
-"dirigent/tool_service.py" = ["BLE001", "C901"]
-"dirigent/documents.py" = ["BLE001", "C901"]
-"dirigent/everyday.py" = ["BLE001", "C901"]
-"dirigent/everyday_reflexes.py" = ["BLE001"]
-"dirigent/files.py" = ["BLE001", "C901"]
-"dirigent/git_folder.py" = ["C901"]
-"dirigent/safe_file_commands.py" = ["C901"]
-"dirigent/deeds.py" = ["BLE001"]
-"dirigent/guide.py" = ["C901"]
-"dirigent/learned_routines.py" = ["BLE001"]
-"dirigent/long_task.py" = ["C901"]
-"dirigent/once_more.py" = ["BLE001", "C901"]
-"dirigent/sequence.py" = ["BLE001", "C901"]
-"dirigent/head_start.py" = ["BLE001"]
-"dirigent/no_modes.py" = ["BLE001", "C901"]
-"dirigent/offers.py" = ["BLE001"]
-"dirigent/self_adjusting.py" = ["C901"]
-"dirigent/config_repair.py" = ["C901"]
-"dirigent/settings_catalog.py" = ["C901"]
-"dirigent/first_try.py" = ["BLE001", "C901"]
-"dirigent/introduction.py" = ["BLE001", "C901"]
-"dirigent/app_link.py" = ["BLE001"]
-"dirigent/app_window.py" = ["C901"]
-"dirigent/installation.py" = ["BLE001"]
-"dirigent/report.py" = ["C901"]
-"dirigent/texts.py" = ["C901"]
-"dirigent/hearing.py" = ["BLE001", "C901"]
-"dirigent/voice.py" = ["BLE001", "C901"]
-"dirigent/understanding.py" = ["C901"]
-"dirigent/quick_actions.py" = ["C901"]
-"dirigent/controls.py" = ["C901", "N812"]
-"dirigent/figure.py" = ["BLE001"]
-"dirigent/pointer_shape.py" = ["N812"]
-"dirigent/reading_bar.py" = ["C901"]
-"dirigent/recording_frame.py" = ["BLE001"]
-"dirigent/screens.py" = ["BLE001", "C901"]
-"dirigent/stage.py" = ["B023", "BLE001", "C901", "N812"]
-"dirigent/video_mode.py" = ["BLE001"]
-"dirigent/watching.py" = ["BLE001", "C901"]
-"dirigent/voices.py" = ["BLE001", "C901"]
-"dirigent/other_sounds.py" = ["BLE001", "N806"]
-"dirigent/audio_inputs.py" = ["BLE001"]
-"dirigent/free_talk.py" = ["BLE001", "C901"]
-"dirigent/sticky_marks.py" = ["BLE001", "C901"]
-"dirigent/underneath.py" = ["BLE001", "C901"]
-"dirigent/pages.py" = ["BLE001"]
-"dirigent/images.py" = ["C901"]
-"dirigent/self_test_window.py" = ["C901"]
+"morph/desktop/windows.py" = ["BLE001"]
+"morph/desktop/uia.py" = ["BLE001", "C901"]
+"morph/app/app.py" = ["BLE001", "C901"]
+"morph/app/app_feed.py" = ["BLE001"]
+"morph/addon_host/addons.py" = ["BLE001", "C901"]
+"morph/graphics/assembly.py" = ["B023", "C901"]
+"morph/overlay/board.py" = ["B023", "C901"]
+"morph/tasks/building_together.py" = ["BLE001"]
+"morph/overlay/sticky_notes.py" = ["C901"]
+"morph/overlay/board_arrangement.py" = ["B023", "C901"]
+"morph/overlay/board_placement.py" = ["C901"]
+"morph/overlay/board_spot.py" = ["BLE001"]
+"morph/graphics/curves.py" = ["B023"]
+"morph/graphics/formula.py" = ["B023", "C901"]
+"morph/overlay/pointing.py" = ["BLE001"]
+"morph/graphics/saved_models.py" = ["C901"]
+"morph/chats/chat_bridge.py" = ["BLE001"]
+"morph/chats/chat_connection.py" = ["BLE001"]
+"morph/content/open_document.py" = ["BLE001", "C901"]
+"morph/content/papers.py" = ["BLE001", "C901"]
+"morph/desktop/text_changes.py" = ["B023", "C901"]
+"morph/brain/api_brain.py" = ["BLE001", "C901"]
+"morph/brain/live_drawing.py" = ["B023", "BLE001", "C901"]
+"morph/brain/local_brain.py" = ["BLE001", "C901"]
+"morph/brain/subscription_brain.py" = ["BLE001", "C901"]
+"morph/brain/tool_service.py" = ["BLE001", "C901"]
+"morph/content/documents.py" = ["BLE001", "C901"]
+"morph/tasks/everyday.py" = ["BLE001", "C901"]
+"morph/reflex/everyday_reflexes.py" = ["BLE001"]
+"morph/content/files.py" = ["BLE001", "C901"]
+"morph/safety/git_folder.py" = ["C901"]
+"morph/safety/safe_file_commands.py" = ["C901"]
+"morph/common/deeds.py" = ["BLE001"]
+"morph/overlay/guide.py" = ["C901"]
+"morph/tasks/learned_routines.py" = ["BLE001"]
+"morph/tasks/long_task.py" = ["C901"]
+"morph/language/once_more.py" = ["BLE001", "C901"]
+"morph/desktop/sequence.py" = ["BLE001", "C901"]
+"morph/brain/head_start.py" = ["BLE001"]
+"morph/language/no_modes.py" = ["BLE001", "C901"]
+"morph/language/offers.py" = ["BLE001"]
+"morph/tasks/self_adjusting.py" = ["C901"]
+"morph/common/config_repair.py" = ["C901"]
+"morph/common/settings_catalog.py" = ["C901"]
+"morph/app/first_try.py" = ["BLE001", "C901"]
+"morph/app/introduction.py" = ["BLE001", "C901"]
+"morph/app/app_link.py" = ["BLE001"]
+"morph/app/app_window.py" = ["C901"]
+"morph/app/installation.py" = ["BLE001"]
+"morph/tasks/report.py" = ["C901"]
+"morph/common/texts.py" = ["C901"]
+"morph/audio/hearing.py" = ["BLE001", "C901"]
+"morph/audio/voice.py" = ["BLE001", "C901"]
+"morph/language/understanding.py" = ["C901"]
+"morph/language/quick_actions.py" = ["C901"]
+"morph/overlay/controls.py" = ["C901", "N812"]
+"morph/overlay/figure.py" = ["BLE001"]
+"morph/desktop/pointer_shape.py" = ["N812"]
+"morph/overlay/reading_bar.py" = ["C901"]
+"morph/desktop/recording_frame.py" = ["BLE001"]
+"morph/desktop/screens.py" = ["BLE001", "C901"]
+"morph/overlay/stage.py" = ["B023", "BLE001", "C901", "N812"]
+"morph/desktop/video_mode.py" = ["BLE001"]
+"morph/tasks/watching.py" = ["BLE001", "C901"]
+"morph/audio/voices.py" = ["BLE001", "C901"]
+"morph/audio/other_sounds.py" = ["BLE001", "N806"]
+"morph/audio/audio_inputs.py" = ["BLE001"]
+"morph/audio/free_talk.py" = ["BLE001", "C901"]
+"morph/overlay/sticky_marks.py" = ["BLE001", "C901"]
+"morph/desktop/underneath.py" = ["BLE001", "C901"]
+"morph/content/pages.py" = ["BLE001"]
+"morph/desktop/images.py" = ["C901"]
+"morph/self_checks/self_test_window.py" = ["C901"]
 # COM asks for these names, and for all of them in one place
-"dirigent/recycle_bin.py" = ["BLE001", "C901", "N802", "N806"]
-"dirigent/uia_text.py" = ["BLE001"]
-"dirigent/uia_scroll.py" = ["BLE001"]
-"dirigent/eyes.py" = ["BLE001", "C901"]
-"dirigent/approval_card.py" = ["C901"]
-"dirigent/core/checks.py" = ["C901"]
-"dirigent/core/fixed_commands.py" = ["C901"]
-"dirigent/core/key_loop.py" = ["C901"]
-"dirigent/core/routines.py" = ["C901"]
-"dirigent/core/sentences.py" = ["C901"]
-"dirigent/core/task_run.py" = ["C901"]
-"dirigent/free_hand.py" = ["C901"]
-"dirigent/motion.py" = ["B023", "C901"]
-"dirigent/memory_watch.py" = ["BLE001", "N812"]
-"dirigent/phone_calls.py" = ["C901"]
-"dirigent/reading_along.py" = ["BLE001"]
-"dirigent/reflex_effect.py" = ["C901"]
-"dirigent/reflex_language.py" = ["B020", "BLE001", "C901"]
-"dirigent/reflex_outline.py" = ["BLE001"]
-"dirigent/reflex_reading.py" = ["B023", "C901"]
-"dirigent/reflex_steering.py" = ["C901"]
-"dirigent/reflex_tracks.py" = ["C901"]
-"dirigent/reflexes.py" = ["BLE001", "C901"]
-"dirigent/self_test.py" = ["BLE001", "C901", "N801", "N806", "N812", "N818"]
-"dirigent/stress_test.py" = ["BLE001"]
-"dirigent/swarm.py" = ["B023", "BLE001", "C901", "E501"]
-"dirigent/swarm_cli.py" = ["BLE001", "C901", "E501"]
-"dirigent/swarm_gemini.py" = ["C901"]
-"dirigent/terrain.py" = ["C901"]
-"dirigent/toolbox.py" = ["C901"]
-"dirigent/tools/approval.py" = ["C901"]
-"dirigent/tools/delegated_tools.py" = ["C901"]
-"dirigent/tools/drawing.py" = ["C901"]
-"dirigent/tools/lessons.py" = ["C901"]
-"dirigent/tools/mouse_keyboard.py" = ["C901"]
-"dirigent/tools/text_entry.py" = ["C901"]
+"morph/desktop/recycle_bin.py" = ["BLE001", "C901", "N802", "N806"]
+"morph/desktop/uia_text.py" = ["BLE001"]
+"morph/desktop/uia_scroll.py" = ["BLE001"]
+"morph/desktop/eyes.py" = ["BLE001", "C901"]
+"morph/safety/approval_card.py" = ["C901"]
+"morph/core/checks.py" = ["C901"]
+"morph/core/fixed_commands.py" = ["C901"]
+"morph/core/key_loop.py" = ["C901"]
+"morph/core/routines.py" = ["C901"]
+"morph/core/sentences.py" = ["C901"]
+"morph/core/task_run.py" = ["C901"]
+"morph/safety/free_hand.py" = ["C901"]
+"morph/graphics/motion.py" = ["B023", "C901"]
+"morph/self_checks/memory_watch.py" = ["BLE001", "N812"]
+"morph/desktop/phone_calls.py" = ["C901"]
+"morph/reflex/reading_along.py" = ["BLE001"]
+"morph/reflex/reflex_effect.py" = ["C901"]
+"morph/reflex/reflex_language.py" = ["B020", "BLE001", "C901"]
+"morph/reflex/reflex_outline.py" = ["BLE001"]
+"morph/reflex/reflex_reading.py" = ["B023", "C901"]
+"morph/reflex/reflex_steering.py" = ["C901"]
+"morph/reflex/reflex_tracks.py" = ["C901"]
+"morph/reflex/reflexes.py" = ["BLE001", "C901"]
+"morph/self_checks/self_test.py" = ["BLE001", "C901", "N801", "N806", "N812", "N818"]
+"morph/self_checks/stress_test.py" = ["BLE001"]
+"morph/helpers/swarm.py" = ["B023", "BLE001", "C901", "E501"]
+"morph/helpers/swarm_cli.py" = ["BLE001", "C901", "E501"]
+"morph/helpers/swarm_gemini.py" = ["C901"]
+"morph/graphics/terrain.py" = ["C901"]
+"morph/tools/toolbox.py" = ["C901"]
+"morph/tools/approval.py" = ["C901"]
+"morph/tools/delegated_tools.py" = ["C901"]
+"morph/tools/drawing.py" = ["C901"]
+"morph/tools/lessons.py" = ["C901"]
+"morph/tools/mouse_keyboard.py" = ["C901"]
+"morph/tools/text_entry.py" = ["C901"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
 
 [tool.mypy]
-files = ["dirigent"]
+files = ["morph", "dirigent"]
 python_version = "3.12"
 platform = "win32"  # Morph runs on Windows, also when it is checked on Linux
 disallow_untyped_defs = true
@@ -294,39 +294,39 @@ no_implicit_optional = true
 disable_error_code = ["attr-defined", "has-type", "assignment", "misc", "var-annotated"]
 warn_return_any = false
 module = [
-    "dirigent.board_changes", "dirigent.board_spot", "dirigent.screens",
-    "dirigent.core.after_update", "dirigent.core.appearance", "dirigent.core.being_addressed",
-    "dirigent.core.brain_connection", "dirigent.core.browser_helpers",
-    "dirigent.core.built_on_demand", "dirigent.core.card_rights", "dirigent.core.early_start",
-    "dirigent.core.feature_switches", "dirigent.core.fixed_commands", "dirigent.core.folders",
-    "dirigent.core.guided_talk", "dirigent.core.key_loop", "dirigent.core.listening_modes",
-    "dirigent.core.long_tasks", "dirigent.core.memory_messages", "dirigent.core.microphones",
-    "dirigent.core.orchestrator", "dirigent.core.quiet_mode", "dirigent.core.reflex_runs",
-    "dirigent.core.routines", "dirigent.core.sentences", "dirigent.core.settings_by_claude",
-    "dirigent.core.settings_changes", "dirigent.core.shutdown", "dirigent.core.speaking",
-    "dirigent.core.stage_presence", "dirigent.core.stopping", "dirigent.core.stopwatch",
-    "dirigent.core.surroundings", "dirigent.core.task_run", "dirigent.core.thinking_depth",
-    "dirigent.core.window_commands",
-    "dirigent.toolbox",
-    "dirigent.tools.approval", "dirigent.tools.approval_cards", "dirigent.tools.board_contents",
-    "dirigent.tools.board_layout", "dirigent.tools.board_models", "dirigent.tools.coaching",
-    "dirigent.tools.delegated_tools", "dirigent.tools.drawing", "dirigent.tools.drawing_ahead",
-    "dirigent.tools.drawing_updates", "dirigent.tools.image_export", "dirigent.tools.lessons",
-    "dirigent.tools.mouse_keyboard", "dirigent.tools.screen_elements",
-    "dirigent.tools.screen_images", "dirigent.tools.shared_mouse", "dirigent.tools.target_checks",
-    "dirigent.tools.task_context", "dirigent.tools.task_rights", "dirigent.tools.terminal_approval",
-    "dirigent.tools.text_entry", "dirigent.tools.window_layout", "dirigent.tools.window_marks",
-    "dirigent.tools.windows_and_pages",
+    "morph.overlay.board_changes", "morph.overlay.board_spot", "morph.desktop.screens",
+    "morph.core.after_update", "morph.core.appearance", "morph.core.being_addressed",
+    "morph.core.brain_connection", "morph.core.browser_helpers",
+    "morph.core.built_on_demand", "morph.core.card_rights", "morph.core.early_start",
+    "morph.core.feature_switches", "morph.core.fixed_commands", "morph.core.folders",
+    "morph.core.guided_talk", "morph.core.key_loop", "morph.core.listening_modes",
+    "morph.core.long_tasks", "morph.core.memory_messages", "morph.core.microphones",
+    "morph.core.orchestrator", "morph.core.quiet_mode", "morph.core.reflex_runs",
+    "morph.core.routines", "morph.core.sentences", "morph.core.settings_by_claude",
+    "morph.core.settings_changes", "morph.core.shutdown", "morph.core.speaking",
+    "morph.core.stage_presence", "morph.core.stopping", "morph.core.stopwatch",
+    "morph.core.surroundings", "morph.core.task_run", "morph.core.thinking_depth",
+    "morph.core.window_commands",
+    "morph.tools.toolbox",
+    "morph.tools.approval", "morph.tools.approval_cards", "morph.tools.board_contents",
+    "morph.tools.board_layout", "morph.tools.board_models", "morph.tools.coaching",
+    "morph.tools.delegated_tools", "morph.tools.drawing", "morph.tools.drawing_ahead",
+    "morph.tools.drawing_updates", "morph.tools.image_export", "morph.tools.lessons",
+    "morph.tools.mouse_keyboard", "morph.tools.screen_elements",
+    "morph.tools.screen_images", "morph.tools.shared_mouse", "morph.tools.target_checks",
+    "morph.tools.task_context", "morph.tools.task_rights", "morph.tools.terminal_approval",
+    "morph.tools.text_entry", "morph.tools.window_layout", "morph.tools.window_marks",
+    "morph.tools.windows_and_pages",
 ]
 
 # What Windows, COM and the speech recognition hand out has no types
 [[tool.mypy.overrides]]
 warn_return_any = false
 module = [
-    "dirigent.clipboard", "dirigent.eyes", "dirigent.free_talk", "dirigent.hearing", "dirigent.images", "dirigent.recycle_bin",
-    "dirigent.other_sounds", "dirigent.self_test_window", "dirigent.spoken_language",
-    "dirigent.sticky_marks", "dirigent.voice", "dirigent.voices", "dirigent.uia", "dirigent.uia_scroll", "dirigent.uia_text",
-    "dirigent.underneath", "dirigent.window_layouts", "dirigent.windows", "dirigent.stage", "dirigent.controls",
+    "morph.desktop.clipboard", "morph.desktop.eyes", "morph.audio.free_talk", "morph.audio.hearing", "morph.desktop.images", "morph.desktop.recycle_bin",
+    "morph.audio.other_sounds", "morph.self_checks.self_test_window", "morph.audio.spoken_language",
+    "morph.overlay.sticky_marks", "morph.audio.voice", "morph.audio.voices", "morph.desktop.uia", "morph.desktop.uia_scroll", "morph.desktop.uia_text",
+    "morph.desktop.underneath", "morph.desktop.window_layouts", "morph.desktop.windows", "morph.overlay.stage", "morph.overlay.controls",
 ]
 
 # Packages that are not installed where the checks run

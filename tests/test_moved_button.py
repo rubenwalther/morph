@@ -8,11 +8,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as stand_ins  # noqa: E402
 
-from dirigent import configuration  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
-from dirigent.uia import Element  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.uia import Element  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 BEFORE, AFTER = (400, 300), (400, 380)
 

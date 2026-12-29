@@ -9,8 +9,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import voice  # noqa: E402
-from dirigent.understanding import means_stop, only_wants_to_stop  # noqa: E402
+from morph.audio import voice  # noqa: E402
+from morph.language.understanding import means_stop, only_wants_to_stop  # noqa: E402
 from test_alltag import bau, fertig  # noqa: E402,F401
 from test_wettlauf import bis  # noqa: E402
 
@@ -24,7 +24,7 @@ KEINE = ["Halt das Fenster fest", "Stoppuhr an", "Stopp Buch aus", "Nein, das pa
 
 @pytest.mark.parametrize("satz", STOPPS)
 def test_so_ruft_man_wenn_etwas_schieflaeuft(satz):
-    from dirigent.understanding import without_wake_word
+    from morph.language.understanding import without_wake_word
     assert means_stop(without_wake_word(satz, ["morph"]) or satz)
 
 

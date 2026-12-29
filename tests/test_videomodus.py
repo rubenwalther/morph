@@ -11,12 +11,16 @@ import pytest
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
 import attrappen as at  # noqa: E402
-from dirigent import app, eyes, stage, configuration, understanding  # noqa: E402
-from dirigent.coordinates import ScreenView  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.video_mode import StageVisibleError, Curtain  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.desktop import eyes  # noqa: E402
+from morph.overlay import stage  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.desktop.coordinates import ScreenView  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.video_mode import StageVisibleError, Curtain  # noqa: E402
 
-from dirigent.core import orchestrator  # noqa: E402
+from morph.core import orchestrator  # noqa: E402
 from program_parts import replace_in_main  # noqa: E402
 
 
@@ -364,7 +368,7 @@ def test_umkreis_geht_weiter_an_den_rueckruf():
 
 
 def test_bühnenseite_kennt_den_videomodus():
-    quelle = (configuration.ROOT / "dirigent" / "stage.py").read_text(encoding="utf-8")
+    quelle = (configuration.ROOT / "morph" / "overlay" / "stage.py").read_text(encoding="utf-8")
     assert "value = visibility.value" in quelle and 'command.get("art") in ("videomodus", "verbergen", "zeigen", "foto")' in quelle and "DwmFlush" in quelle
     s = stage.Visibility()
     assert s.value == 0x11
@@ -402,7 +406,7 @@ def dirigent(tmp_path, monkeypatch, antworte=lambda b: {"ok": True}):
     for name in ("einstellungen.toml", "regeln.toml"):
         (tmp_path / name).write_text((configuration.ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
-    d = object.__new__(orchestrator.Dirigent)
+    d = object.__new__(orchestrator.Morph)
     d.config, d.log, d.stage, d.voice = configuration.read(tmp_path), EventLog(None), at.Buehne(), at.Mund()
     d.figure = at.figur(d.stage)
     d.curtain = Curtain(BuehneAttrappe(antworte), d.log, gone=d._video_mode_off)

@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexes as R
-from dirigent.gatekeeper import Target
-from dirigent.event_log import EventLog
-from dirigent.tools.errors import Stopped
+from morph.reflex import reflexes as R
+from morph.safety.gatekeeper import Target
+from morph.common.event_log import EventLog
+from morph.tools.errors import Stopped
 
 BRETT = [{"name": "brett", "art": "raster", "x": 460, "y": 140, "x2": 720, "y2": 660, "spalten": 10, "zeilen": 20}]
 KNOEPFE = [{"name": n.lower(), "art": "stelle", "x": 100 + l, "y": 50 + o, "x2": 100 + l + b, "y2": 50 + o + h} for n, l, o, b, h in sw.Klickfolge.KNOEPFE]
@@ -392,7 +392,7 @@ def test_reflexe_aus_aelteren_fassungen_bleiben_und_laufen(datei, tmp_path):
 
 
 def test_neue_woerter_der_sprache_machen_alte_programme_nicht_unbrauchbar():
-    from dirigent.reflex_language import COMMANDS, Program
+    from morph.reflex.reflex_language import COMMANDS, Program
     for wort in sorted({*R.ABILITIES, *COMMANDS, "print", "sleep"}):
         aus = []
         Program(f"def {wort}(a):\n    return a + 1\nnotiz_({wort}(2))", {**R.ABILITIES, "notiz_": ("wert",)}).execute({"notiz_": aus.append})

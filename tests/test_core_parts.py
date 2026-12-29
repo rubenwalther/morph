@@ -4,8 +4,8 @@ import ast
 import inspect
 from pathlib import Path
 
-from dirigent.core import shared
-from dirigent.core.orchestrator import Dirigent
+from morph.core import shared
+from morph.core.orchestrator import Morph
 
 
 def _declared_methods() -> dict[str, list[str]]:
@@ -19,7 +19,7 @@ def test_every_declared_method_exists_with_these_parameters():
     declared = _declared_methods()
     real = {}
     for name in declared:
-        found = getattr(Dirigent, name)
+        found = getattr(Morph, name)
         method = found.fget if isinstance(found, property) else found
         real[name] = list(inspect.signature(method).parameters)
     assert len(declared) > 10 and declared == real

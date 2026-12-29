@@ -7,12 +7,13 @@ from pathlib import Path
 import pytest
 
 import attrappen as at
-from dirigent import stage, sticky_marks, configuration
-from dirigent.sticky_marks import HIDDEN_AT_MOST_S, MAX_TRACES, MarkedElement, Marks, WindowState, InputCounts, overlap, moved_along, steady_title, target_points
-from dirigent.event_log import EventLog
-from dirigent.toolbox import Toolbox
+from morph.overlay import stage, sticky_marks
+from morph.common import configuration
+from morph.overlay.sticky_marks import HIDDEN_AT_MOST_S, MAX_TRACES, MarkedElement, Marks, WindowState, InputCounts, overlap, moved_along, steady_title, target_points
+from morph.common.event_log import EventLog
+from morph.tools.toolbox import Toolbox
 
-WEB = configuration.ROOT / "dirigent" / "web"
+WEB = configuration.ROOT / "morph" / "web"
 KREIS = {"form": "kreis", "x": 300, "y": 200, "x2": 400, "y2": 240}
 
 
@@ -457,7 +458,7 @@ def test_welle_beim_klick_und_spur_beim_ziehen_erst_nach_dem_pfoertner():
     w.run_round([at.ruf("left_click_drag", True, start_coordinate=[100, 100], coordinate=[200, 200])])
     assert [p["art"] for p in w.stage.post].count("zug") == 1
     w.stage.post.clear()
-    from dirigent.gatekeeper import Target
+    from morph.safety.gatekeeper import Target
     w.hands.unter[w.view.to_screen(300, 300)] = Target("chrome.exe", "PostFinance", "Weiter", "button")
     assert w.run_round([at.ruf("left_click", True, coordinate=[300, 300])])[0]["is_error"]
     assert "tippe" not in [p["art"] for p in w.stage.post]

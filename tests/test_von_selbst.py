@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import settings_catalog, configuration  # noqa: E402
+from morph.common import settings_catalog, configuration  # noqa: E402
 from test_alltag import bau, sagen  # noqa: E402,F401
 
 
@@ -17,9 +17,9 @@ def test_bei_ihm_an_oeffentlich_aus():
 def test_der_schalter_gilt_ab_dem_naechsten_auftrag_und_aus_kostet_nichts(bau, monkeypatch):  # noqa: F811
     d = bau()
     d.config.values.setdefault("versuche", {})["von_selbst"] = False
-    monkeypatch.delitem(sys.modules, "dirigent.one_step_further", raising=False)
+    monkeypatch.delitem(sys.modules, "morph.language.one_step_further", raising=False)
     d.set_up_one_step_further()
-    assert "Schritt weiter" not in d.tools.knowledge_text() and "dirigent.one_step_further" not in sys.modules
+    assert "Schritt weiter" not in d.tools.knowledge_text() and "morph.language.one_step_further" not in sys.modules
     settings_catalog.change(d, "versuche.von_selbst", True)
     text = d.tools.knowledge_text()
     assert "abspielen" not in text and "es läuft" in text and "Vollbild" not in text and len(text) < 1000

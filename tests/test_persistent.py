@@ -5,13 +5,14 @@ import types
 import pytest
 
 import attrappen as at
-from dirigent import long_task, configuration
-from dirigent.long_task import LongTask, gives_up
-from dirigent.api_brain import TaskResult
-from dirigent.gatekeeper import ALLOWED, ASK, Target, check
-from dirigent.event_log import EventLog
-from dirigent.understanding import only_with_key, understand
-from dirigent.sticky_notes import StickyNotes
+from morph.tasks import long_task
+from morph.common import configuration
+from morph.tasks.long_task import LongTask, gives_up
+from morph.brain.api_brain import TaskResult
+from morph.safety.gatekeeper import ALLOWED, ASK, Target, check
+from morph.common.event_log import EventLog
+from morph.language.understanding import only_with_key, understand
+from morph.overlay.sticky_notes import StickyNotes
 from test_dauer import bau, erg
 from test_kern import bau as werk
 from test_weckwort_countdown import dirigent
@@ -182,7 +183,7 @@ def test_schalter_wird_gemerkt(tmp_path, monkeypatch):
     assert "ist an" in d.persistent_mode(True) and configuration.is_persistent(configuration.read(tmp_path)) and d.is_persistent()
     d.persistent_mode(False)
     assert not configuration.is_persistent(configuration.read(tmp_path)) and not configuration.is_persistent({"dauer": {"immer": "ja"}})
-    from dirigent import app
+    from morph.app import app
     assert app.checked_entries({"dauer": {"immer": True}})["Persistent-Modus"].startswith("An") and "Persistent-Modus an" in app.status_text({"dauer": {"immer": True}}, True)
 
 
@@ -271,7 +272,7 @@ def test_ein_satz_vom_fernseher_zaehlt_nicht_als_anwesend():
 
 def test_nein_im_countdown_bleibt_ein_nein():
     import queue
-    from dirigent.approval_card import ApprovalCard
+    from morph.safety.approval_card import ApprovalCard
     f = ApprovalCard(at.Buehne(), at.Mund(), queue.Queue(), lambda: False, threading.Event(), 0.1, 1, EventLog(None), esc=lambda: True)
     f.reason = "stopp"  # von der Karte davor
     assert f.countdown("Senden", "x", "y") is False and f.reason == "nein"
@@ -312,7 +313,7 @@ def test_eine_frage_zwischendurch_laesst_den_angehaltenen_auftrag_stehen(tmp_pat
 # -- Zweite Gegenprüfung vom 22.12. ------------------------------------------------------------------------------------------------
 def test_nur_ein_eigener_gewoehnlicher_ordner_ist_harmlos(tmp_path, monkeypatch):
     """Windows zeigt "Google Chrome" ohne .lnk und "Abgaben" ohne den Hinweis, dass der Ordner geteilt ist."""
-    from dirigent.gatekeeper import moves_within_own_folders
+    from morph.safety.gatekeeper import moves_within_own_folders
     set_home(monkeypatch, tmp_path / "ich")
     dl = tmp_path / "ich" / "Downloads"
     for o in (dl / "Analysis", dl / "Setup", tmp_path / "ich" / "polybox" / "Abgaben", tmp_path / "ich" / "OneDrive" / "Team", tmp_path / "usb" / "x"):
@@ -364,7 +365,7 @@ def test_eine_kartennummer_ueber_mehrere_felder_wird_nie_getippt():
 
 
 def test_stopp_gilt_auch_zwischen_zwei_feldern():
-    from dirigent.tools.errors import Stopped
+    from morph.tools.errors import Stopped
     w = werk()
     w.brain.is_persistent = lambda: True
     felder(w, *(Target("excel.exe", "Mappe1", z, "edit") for z in ("A1", "B1")))

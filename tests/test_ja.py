@@ -13,14 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import test_weckwort_countdown as twc  # noqa: E402
-from dirigent import approval_card as freigabemodul  # noqa: E402
-from dirigent import configuration, texts, uia  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.user_request import Piece, goes_to_ai, how_dictated, is_requested  # noqa: E402
-from dirigent.understanding import is_easy_yes  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.safety import approval_card as freigabemodul  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.desktop import uia  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.language.user_request import Piece, goes_to_ai, how_dictated, is_requested  # noqa: E402
+from morph.language.understanding import is_easy_yes  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import main_source  # noqa: E402
 
 R = configuration.read_rules(configuration.ROOT / "regeln.toml")
@@ -287,7 +288,7 @@ def test_er_sagt_ihm_das_ja_nie_vor():
 @pytest.mark.parametrize("sprache", ["de", "en"])
 def test_kein_letztes_wort_seiner_frage_waere_ein_ja(sprache):
     """Drückt der Nutzer die Taste, während er noch fragt, steht das Ende der Frage am Anfang der Aufnahme."""
-    from dirigent.understanding import approval_word
+    from morph.language.understanding import approval_word
     texts.set_language(sprache)
     arten = [k.removeprefix("karte.frage.") for k in texts.TEXTS if k.startswith("karte.frage.") and k != "karte.frage.klick_auf"]
     aktionen = [texts.T(f"aktion.{a}") for a in arten] + [texts.T("aktion.klick_auf", name=n) for n in ("Senden", "Abschicken", "OK", "Ja", "Yes", "Send", "Commit changes")]
@@ -523,7 +524,7 @@ def test_ein_zaehler_im_titel_ist_kein_anderes_ziel(vorher, nachher, gleich):
 def test_dieselbe_stelle_ist_dasselbe_bild(monkeypatch):
     """eyes.py selbst: ein Schimmer ja, ein anderes Symbol nein, und am Rand des Bildschirms lieber "weiss nicht"."""
     np = pytest.importorskip("numpy")
-    from dirigent.eyes import Eyes
+    from morph.desktop.eyes import Eyes
     bild = np.zeros((40, 40, 4), np.uint8)
     bild[10:30, 18:22] = 220
     schimmer, anders = bild + 6, np.zeros((40, 40, 4), np.uint8)

@@ -9,7 +9,7 @@ from types import SimpleNamespace as N
 import numpy as np
 
 import attrappen as at
-from dirigent.board_spot import LastLook, filled_cells
+from morph.overlay.board_spot import LastLook, filled_cells
 from tafel_im_browser import TafelImBrowser
 
 SATZ = "Die Zelle gewinnt Energie, indem sie Zucker in kleinen Schritten abbaut und dabei Elektronen weiterreicht. "

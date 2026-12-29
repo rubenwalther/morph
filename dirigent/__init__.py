@@ -1,3 +1,1 @@
-"""Morph: the PC by voice."""
-
-__version__ = "0.9.2"
+"""The former name of morph. Shortcuts, connected chats and older versions still use it."""

@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import addons  # noqa: E402
+from morph.addon_host import addons  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 print(json.dumps({"art": "pid", "pid": os.getpid()}), flush=True)

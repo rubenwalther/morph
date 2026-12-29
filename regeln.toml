@@ -1,21 +1,22 @@
-# Der Pförtner liest diese Datei beim Start. Morph kann sie nicht ändern.
-# Alle Listen: klein geschrieben.
-# Was er sperrt oder wonach er fragt: Hier lässt sich nur ergänzen. Was mitgeliefert ist, gilt immer, auch wenn es hier fehlt.
-# Was er ohne Frage darf (freie_seiten, enter_harmlos, stumme_programme), gilt genau so, wie es hier steht.
+# Read by the gatekeeper at the start. Morph itself cannot change this file.
+# All lists are in lower case.
+# Lists that block or ask can only be extended here: the built-in entries always apply, even if they are missing in this
+# file.
+# Lists that allow something (freie_seiten, enter_harmlos, stumme_programme) apply exactly as written here.
 
-# Diese Fenster sieht und bedient er nie. Auf Bildern sind sie schwarz.
+# Windows Morph never sees or operates. They are black on its screenshots.
 gesperrte_prozesse = ["1password.exe", "bitwarden.exe", "keepass.exe", "keepassxc.exe", "credentialuibroker.exe",
-  "consent.exe", "lockapp.exe", "logonui.exe", "securityhealthui.exe", "dirigent.exe",
-  "textinputhost.exe"]  # Verlauf der Zwischenablage (Win+V): zeigt auch kopierte Passwörter
-# Fenster mit diesen Wörtern im Titel: immer gesperrt, auch mit "Zahlwörter-Sperre aus". Banken, Zahlungsdienste,
-# Passwort-Manager, Schlüssel. Ganze Wörter; mehrdeutige Namen nur als Wendung ("ing", "wise" und "chase" allein wären auch
-# normale Wörter).
+  "consent.exe", "lockapp.exe", "logonui.exe", "securityhealthui.exe", "dirigent.exe", "morph.exe",
+  "textinputhost.exe"]  # clipboard history (Win+V), which also shows copied passwords
+# Windows with these words in the title are always blocked, even with the payment word block off: banks, payment
+# services, password managers, keys. Whole words only; ambiguous names appear only as part of a phrase, because "ing",
+# "wise" and "chase" are ordinary words too.
 gesperrte_titel = ["bitwarden", "1password", "keepass", "passwort-manager", "password manager", "passwortmanager",
   "postfinance", "raiffeisen", "zkb", "zürcher kantonalbank", "kantonalbank", "ubs ", "credit suisse", "migros bank", "bank cler",
   "swissquote", "viseca", "cembra", "swisscard", "neon bank", "yuh", "revolut", "paypal", "twint", "stripe",
   "api keys", "api key", "api-schlüssel", "api-schluessel", "claude console", "google cloud console", "credentials",
   "zugangsdaten", "anmeldeinformationsverwaltung", "morph läuft", "morph: protokoll", "morph: log",
-  # Passwortseiten der Browser und die Sicherheitsfenster von Windows, die ihren Namen nur im Titel tragen
+  # Password pages of the browsers and security windows of Windows, which reveal themselves only by their title
   "passwörter — mozilla firefox", "passwords — mozilla firefox", "about:logins", "einstellungen – passwörter", "einstellungen - passwörter",
   "settings – passwords", "settings - passwords", "gespeicherte passwörter", "saved passwords", "windows-sicherheit", "windows security",
   "sparkasse", "sparkassen", "volksbank", "volksbanken", "vr banking", "raiffeisenbank", "deutsche bank", "commerzbank",
@@ -24,17 +25,18 @@ gesperrte_titel = ["bitwarden", "1password", "keepass", "passwort-manager", "pas
   "klarna", "chase online", "chase bank", "chase.com", "bank of america", "wells fargo", "citibank", "capital one",
   "american express", "barclays", "hsbc", "lloyds bank", "lloyds banking", "natwest", "santander", "monzo", "starling bank",
   "venmo", "cash app"]
-# Allgemeine Zahlwörter im Fenstertitel: gesperrt, solange die Zahlwörter-Sperre an ist ([pfoertner] zahlwoerter in
-# einstellungen.toml, Vorgabe an; "Zahlwörter-Sperre an" / "Zahlwörter-Sperre aus"). Aus: Ein Gmail mit dem Betreff
-# "Payment received" ist nicht mehr gesperrt. Karten-, Konto- und Passwortfelder, Karten- und Kontonummern, Knöpfe aus
-# nie_druecken, gesperrte_seiten und die Namen oben bleiben auch dann verboten. Die Helfer des Schwarms sperren diese
-# Wörter in Titel und Adresse immer.
+# General payment words in the window title. They block a window while the payment word block is on ([pfoertner]
+# zahlwoerter in einstellungen.toml, on by default). With it off, a mail with the subject "Payment received" is
+# accessible. Fields for cards, accounts and passwords, card and account numbers, the buttons in nie_druecken,
+# gesperrte_seiten and the names above stay blocked regardless. Browser helpers always block these words, in titles and
+# in addresses.
 zahlwoerter = ["e-banking", "ebanking", "online banking", "online-banking", "onlinebanking", "internet banking", "internetbanking",
   "mobile banking", "netbanking", "banking login", "kasse", "checkout", "zahlung", "zahlungsart", "zahlungsmethode",
   "payment", "payments", "bezahlen", "bezahlung", "billing", "credit card", "kreditkarte"]
 gesperrte_seiten = ["paypal.com", "twint.ch", "postfinance.ch", "raiffeisen.ch", "zkb.ch", "ubs.com", "revolut.com",
   "yuh.com", "neon-free.ch", "vault.bitwarden.com", "my.1password.com", "passwords.google.com",
-  # International: ganze Hostnamen samt Unterdomains ("www.chase.com"), nie Teile davon ("purchase.com" ist nicht chase.com)
+  # International: whole host names including subdomains ("www.chase.com"), never parts of them ("purchase.com" is not
+  # chase.com)
   "sparkasse.de", "sparkasse.at", "vr.de", "deutsche-bank.de", "commerzbank.de", "comdirect.de", "dkb.de", "ing.de", "ing.at",
   "postbank.de", "consorsbank.de", "hypovereinsbank.de", "targobank.de", "n26.com", "bunq.com", "erstebank.at",
   "bankaustria.at", "bawag.at", "raiffeisen.at", "wise.com", "transferwise.com", "stripe.com", "klarna.com", "chase.com",
@@ -42,28 +44,29 @@ gesperrte_seiten = ["paypal.com", "twint.ch", "postfinance.ch", "raiffeisen.ch",
   "barclays.co.uk", "barclays.com", "hsbc.com", "hsbc.co.uk", "lloydsbank.com", "natwest.com", "santander.co.uk",
   "santander.de", "monzo.com", "starlingbank.com", "venmo.com", "cash.app"]
 
-# Knöpfe mit diesen Wörtern drückt er nie.
+# Buttons with these words are never pressed.
 nie_druecken = ["bezahlen", "zahlen", "jetzt kaufen", "kaufen", "zahlungspflichtig bestellen", "bestellen",
   "bestellung aufgeben", "buy", "buy now", "pay", "pay now", "place order", "purchase", "checkout", "zur kasse",
   "überweisen", "transfer money", "konto erstellen", "create account", "registrieren", "sign up"]
 
-# Diese Wortteile sperren auch in zusammengesetzten Wörtern ("Bezahlvorgang", "Weiter zur Kasse").
+# These fragments also block compound words ("Bezahlvorgang", "Weiter zur Kasse").
 nie_druecken_teile = ["bezahl", "zahlungspflichtig", "zur zahlung", "kaufen", "bestellen", "bestellung", "überweis", "paypal",
   "twint", "klarna", "checkout", "zur kasse", "kostenpflichtig", "abonnement abschliessen", "kauf bestätigen", "kauf abschl",
   "confirm purchase", "complete purchase", "confirm order", "complete order", "confirm payment", "submit payment"]
 
-# Seiten, auf denen er Suchen und Links mit Zusätzen ohne Rückfrage öffnen darf. Bei allen anderen fragt er,
-# sobald eine Adresse ein ? oder # enthält: darin könnten Daten vom Bildschirm stecken. Hier steht nur, wo ausser dem
-# Betreiber niemand mitliest: grosse bekannte Seiten, keine Seiten einzelner Leute und keine, die auf fremde Adressen weiterleiten.
-# Unterseiten gehören dazu, ausser wo doch andere mitlesen (Formulare, eigene Seiten und Skripte, Anmeldungen, Weiterleitungen: MITLESER in gatekeeper.py).
+# Sites on which searches and links with parameters may be opened without asking. Everywhere else Morph asks as soon as
+# an address contains ? or #, because data from the screen could be hidden in it. Only sites belong here where nobody
+# but the operator reads along: large, well-known ones, no personal pages, and none that redirect to other addresses.
+# Subdomains are included, except where others can read along (forms, personal pages and scripts, logins, redirects: see
+# MITLESER in gatekeeper.py).
 freie_seiten = ["google.com", "google.ch", "youtube.com", "wikipedia.org", "github.com", "leetcode.com", "duckduckgo.com",
   "claude.ai", "stackoverflow.com", "docs.python.org", "maps.google.com", "sbb.ch",
   "search.brave.com", "wikimedia.org",
-  # Diese kosteten im echten Protokoll (20. bis 22.12.2026) 18 der 110 Fragen, keine davon nötig
+  # Common sites that caused unnecessary questions in everyday use
   "microsoft.com", "windows.com", "nasa.gov", "galaxus.ch", "digitec.ch", "notebookcheck.net", "notebookcheck.com", "sketchfab.com",
   "local.ch", "search.ch"]
 
-# Bei diesen Wörtern zeigt er zuerst den Entwurf und wartet auf Ihr "abschicken".
+# For these words Morph shows a draft first and waits for your "send it".
 erst_fragen = ["senden", "send", "send now", "abschicken", "absenden", "submit", "einreichen", "abgeben", "post", "posten",
   "publish", "veröffentlichen", "teilen", "share", "löschen", "delete", "entfernen", "remove", "leeren", "commit",
   "in den papierkorb", "move to trash", "move to bin", "push", "merge", "sync", "bestätigen", "confirm", "anmelden", "login", "log in", "sign in", "deinstallieren", "uninstall", "zurücksetzen",
@@ -71,7 +74,7 @@ erst_fragen = ["senden", "send", "send now", "abschicken", "absenden", "submit",
   "hochladen", "upload", "antworten senden", "ausführen", "run", "kündigen", "abbestellen", "unsubscribe", "bewerben",
   "apply", "ja", "yes", "ok", "nicht speichern", "don't save", "dont save", "discard"]
 
-# Enter führt in diesen Programmen etwas aus oder sendet: immer erst fragen.
+# In these programs Enter runs or sends something, so Morph always asks first.
 enter_sendet = ["windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe", "openconsole.exe",
   "wezterm-gui.exe", "alacritty.exe", "slack.exe", "discord.exe", "whatsapp.exe", "whatsapp.root.exe", "telegram.exe", "ms-teams.exe",
   "teams.exe", "signal.exe", "outlook.exe", "olk.exe", "thunderbird.exe", "claude.exe", "chatgpt.exe",
@@ -79,12 +82,13 @@ enter_sendet = ["windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe", 
   "applicationframehost.exe", "whatsapp.root.exe", "whatsappdesktop.exe", "messenger.exe", "instagram.exe", "zoom.exe",
   "webex.exe", "skype.exe", "element.exe", "threema.exe", "msedgewebview2.exe"]
 browser = ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe"]
-# In Feldern mit diesen Namen sendet Enter fast immer etwas ab, in jedem Programm.
+# In fields with these names Enter almost always sends something, in any program.
 nachrichtenfelder = ["nachricht", "message", "chat", "antwort", "reply", "kommentar", "comment", "eingeben", "type a message",
   "nachricht eingeben", "send a message", "schreib", "write"]
-# In diesen Feldern ist Enter im Browser harmlos.
+# In these browser fields Enter is harmless.
 enter_harmlos = ["adress- und suchleiste", "adressleiste", "address and search bar", "suche", "suchen", "search"]
 
-# Programme, die Windows nichts über ihre Knöpfe sagen und in denen ein falscher Klick nichts anrichtet (Taschenrechner, Emulatoren).
-# Im Persistent-Modus klickt er dort ohne Karte. Nur eintragen, was weder sendet noch löscht. Den Namen zeigt der Task-Manager unter Details.
+# Programs whose buttons are invisible to Windows and in which a wrong click does no harm (calculators, emulators). In
+# persistent mode Morph clicks there without a card. Only add programs that neither send nor delete anything. Task
+# Manager shows the name under Details.
 stumme_programme = ["hpprime.exe", "hpprimevirtualcalculator.exe"]

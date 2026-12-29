@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 
 import attrappen as at
-from dirigent import board_spot as tw
-from dirigent.coordinates import ScreenView
-from dirigent.board_placement import place_shapes
-from dirigent.board import prepare_shape
-from dirigent.tools.tool_list import OWN_SCHEMAS
+from morph.overlay import board_spot as tw
+from morph.desktop.coordinates import ScreenView
+from morph.overlay.board_placement import place_shapes
+from morph.overlay.board import prepare_shape
+from morph.tools.tool_list import OWN_SCHEMAS
 from test_kern import bau
 
 LISTE = {"form": "liste", "text": "Merke", "eintraege": ["eins", "zwei", "drei"]}
@@ -127,8 +127,8 @@ MODELL = {"form": "modell", "text": "Haus", "teile": [{"art": "quader", "text": 
 @pytest.mark.parametrize("formen", [(KREISLAUF,), (GRAPH, LISTE), (TABELLE,), (KREISLAUF, {"form": "anteile", "text": "Woher die Heizwärme kommt", "werte": [{"name": "Umwelt", "wert": 70}, {"name": "Strom", "wert": 30}]}), (NETZ, TABELLE, LISTE), (MODELL, LISTE)], ids=lambda f: "+".join(q["form"] for q in f))
 def test_neben_video_karte_und_schreibstelle_ist_sie_schmal_und_trotzdem_lesbar(formen):
     """Ein grosser Inhalt, und frei ist nur ein Streifen: Sie ordnet sich um und schreibt nicht kleiner, als man lesen kann. Darüber geht sie nie."""
-    from dirigent.board_arrangement import Arrangement
-    from dirigent.board_placement import FULL_HD_HEIGHT, usable_height
+    from morph.overlay.board_arrangement import Arrangement
+    from morph.overlay.board_placement import FULL_HD_HEIGHT, usable_height
     film, karte = fenster(0, 0, 1920, 1040, "Konzert, YouTube", "chrome.exe"), [B * 0.68, H * 0.55, B, H]
     lagen = ((tw.ScreenWeight.of(A, [film], dicht((0, 60, 1900, 1000)), video=True), (0, 0, 0.72 * 1920, 0.82 * 1040)), (tw.ScreenWeight.of(A, [GANZ], dicht((0, 0, 1920, 1080)), card=karte), [v * 1920 / B for v in karte]),
              (tw.ScreenWeight.of(A, [GANZ], dicht(VOLL), writes_at=(820, 500, 822, 524)), (700, 500, 960, 540)))
@@ -409,7 +409,7 @@ def test_claude_kennt_sinn_und_bei_und_sie_stehen_vor_den_formen():
 
 @pytest.mark.parametrize("sinn, schirm", [("", (1920, 0)), ("haupt", (0, 0))])
 def test_auch_was_er_schon_beim_schreiben_zeichnet_sucht_sich_den_platz_und_bleibt_dort(sinn, schirm):
-    from dirigent.live_drawing import PartialInput
+    from morph.brain.live_drawing import PartialInput
     w = werk([GANZ], schirme=ZWEI)
     e = PartialInput("zeichne", "k", time.monotonic)
     e.stream.feed(f'{{"sinn": "{sinn}", "formen": [' if sinn else '{"formen": [')

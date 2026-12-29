@@ -10,8 +10,12 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import subscription_brain, everyday, help_topics, api_brain, configuration, local_brain, hearing, texts, understanding  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
+from morph.brain import subscription_brain, api_brain, local_brain  # noqa: E402
+from morph.tasks import everyday  # noqa: E402
+from morph.language import help_topics, understanding  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.audio import hearing  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
 
 # deutsch, englisch, auf Deutsch nie, auf Englisch nie
 BEGRIFFE = [
@@ -103,7 +107,7 @@ def test_die_schalter_heissen_in_beiden_sprachen_gleich():
 def test_kein_schluessel_steht_zweimal_in_der_tabelle():
     """War ein Fehler: Der zweite gewann still, und «GPU» hiess an einer Stelle «graphics card»."""
     import ast
-    baum = ast.parse((configuration.ROOT / "dirigent" / "texts.py").read_text(encoding="utf-8"))
+    baum = ast.parse((configuration.ROOT / "morph" / "common" / "texts.py").read_text(encoding="utf-8"))
     for d in (n for n in ast.walk(baum) if isinstance(n, ast.Dict)):
         namen = [k.value for k in d.keys if isinstance(k, ast.Constant)]
         assert len(namen) == len(set(namen)), {n for n in namen if namen.count(n) > 1}

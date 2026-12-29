@@ -4,8 +4,8 @@ import random
 import pytest
 
 import steuerwelt as st
-from dirigent import reflex_chance as Z
-from dirigent.reflexes import Outcome, Reflexes
+from morph.reflex import reflex_chance as Z
+from morph.reflex.reflexes import Outcome, Reflexes
 from test_reflex_partien import feld, werkzeug
 from test_reflex_steuern import AUSWEICHEN, SAMMELN
 

@@ -9,9 +9,9 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import configuration
-from dirigent.long_task import LongTask
-from dirigent.sticky_notes import OWN_NOTE, NoteAction, StickyNotes
+from morph.common import configuration
+from morph.tasks.long_task import LongTask
+from morph.overlay.sticky_notes import OWN_NOTE, NoteAction, StickyNotes
 from test_alltag import bau, blasen, fertig, sagen  # noqa: F401 (bau ist eine Fixture)
 from test_zettel import bau as werkzeuge
 from test_zettel import stand
@@ -330,7 +330,7 @@ def test_ist_alles_getan_raeumt_er_seinen_zettel_beim_naechsten_auftrag_weg():
 
 # -- 5. Er steht der Tafel nicht im Weg ----------------------------------------------------------------------------------------------------------------
 def test_die_tafel_weicht_dem_platz_aus_den_die_buehne_meldet():
-    from dirigent.coordinates import ScreenView
+    from morph.desktop.coordinates import ScreenView
     z = zettel()
     a = ScreenView.of(0, 0, 3440, 1440, max_tokens=1600)
     geschaetzt = z.boxes(a.image_width, a.image_height)[0]
@@ -346,7 +346,7 @@ def test_die_tafel_weicht_dem_platz_aus_den_die_buehne_meldet():
     assert z.boxes(a.image_width, a.image_height)[0][0] > 1300  # bis die Bühne neu gemessen hat, gilt die Schätzung
 
 
-BUEHNE = (configuration.ROOT / "dirigent" / "web" / "buehne.js").read_text(encoding="utf-8")
+BUEHNE = (configuration.ROOT / "morph" / "web" / "buehne.js").read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
@@ -379,7 +379,7 @@ def test_er_geht_der_tafel_und_der_maus_aus_dem_weg():
 
 def test_arbeite_den_zettel_ab_von_anfang_bis_ende(bau):  # noqa: F811
     """Mit dem, was lange Aufträge selbst erkennt (long_work.py): Der Satz genügt, die Haken setzt das Programm, und es gibt nur diesen einen Zettel."""
-    pytest.importorskip("dirigent.long_work")
+    pytest.importorskip("morph.tasks.long_work")
     d = bau()
     d.notes.connect(d.stage, d.tools, d.long_task)
     d.long_task.activity, d.tools.activity.send = d.tools.activity, d.stage.send

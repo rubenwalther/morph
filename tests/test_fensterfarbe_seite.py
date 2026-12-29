@@ -3,7 +3,8 @@ Ohne Browser übersprungen. Die Ebenen darunter (Fenster, Rahmen): test_fensterf
 import pytest
 
 import qt_attrappe
-from dirigent import app_window as f, window_colour as ff, configuration, texts
+from morph.app import app_window as f, window_colour as ff
+from morph.common import configuration, texts
 from test_app_seiten import browser, seite  # noqa: F401
 
 GRUND = "(()=>{const z=e=>getComputedStyle(e).backgroundColor;return [z(document.documentElement),z(document.body)]})()"

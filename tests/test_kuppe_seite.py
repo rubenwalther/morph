@@ -354,7 +354,7 @@ def test_im_rand_guckt_er_kurz_hervor_und_schreibt(k):
     assert k.steckt() == "weg" and k.covers() == 0
 
 
-# -- Verliehen: Ein Reflex läuft auf dem anderen Bildschirm, und die Bühne liegt so lange dort. Er steckt nicht in dessen Kante und kommt nicht mit (dirigent/screens.py, zeichen_bei) ------------------------------
+# -- Verliehen: Ein Reflex läuft auf dem anderen Bildschirm, und die Bühne liegt so lange dort. Er steckt nicht in dessen Kante und kommt nicht mit (morph/desktop/screens.py, zeichen_bei) ------------------------------
 def leihe(k, links=B):
     """Wie es das Hauptprogramm schickt: zuerst, dass er nicht mitkommt, dann der Umzug."""
     k.send(art="leihe", an=True)

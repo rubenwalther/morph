@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexes as R
-from dirigent.gatekeeper import Target
+from morph.reflex import reflexes as R
+from morph.safety.gatekeeper import Target
 from test_reflex_ueben import GANZ, Figur, baue as _baue, ueb
 
 
@@ -76,7 +76,7 @@ def test_in_ein_textfeld_tippt_er_dabei_nichts():
 
 
 def test_stopp_und_ein_gesperrter_ort_halten_auch_das_ausprobieren_an():
-    from dirigent.tools.errors import Stopped
+    from morph.tools.errors import Stopped
     w = Teilt()
     r, wz, _ = baue(w)
     wz.tools.stop.is_set = lambda: len([g for g in w.done if g[0] == "runter"]) >= 3
@@ -106,5 +106,5 @@ def test_rollt_eine_taste_die_ganze_seite_hoert_er_auf_und_sagt_es():
 
 
 def test_die_tasten_sind_harmlos():
-    from dirigent import reflex_exploring as E
+    from morph.reflex import reflex_exploring as E
     assert not {"enter", "tab", "esc", "delete", "backspace"} & set(E.INPUTS) and not [t for t in E.INPUTS if "+" in t or t.startswith("f") and t != "f"]

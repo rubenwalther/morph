@@ -8,10 +8,12 @@ import numpy as np
 import pytest
 
 import attrappen as at
-from dirigent import controls as b
-from dirigent import stage, configuration, screens
-from dirigent import board_spot as tw
-from dirigent.coordinates import ScreenView
+from morph.overlay import controls as b
+from morph.overlay import stage
+from morph.common import configuration
+from morph.desktop import screens
+from morph.overlay import board_spot as tw
+from morph.desktop.coordinates import ScreenView
 from test_schirme import HAUPT, LINKS, MAUS_HAUPT, MAUS_LINKS, TABELLE, auftrag, bau, liegt, orte, zeichne
 from test_tafelwahl import GANZ, VOLL, fenster, werk
 
@@ -152,7 +154,7 @@ def test_mit_nur_noch_einem_bildschirm_gilt_wo_er_sie_jetzt_hinstellt(x):
 
 
 def test_auf_der_zweiten_buehne_eines_reflexes_gezogen(x):
-    from dirigent.reflex_card import ReflexCard
+    from morph.reflex.reflex_card import ReflexCard
     e, n = x(), []
     r = ReflexCard(N(log=e.w.log, stage=e.w.stage, tools=e.w, controls=N(take=n.append)))
     r._there = DRUEBEN
@@ -298,7 +300,7 @@ def test_beim_film_geht_er_auch_von_zuhause_von_selbst_nur_wenn_er_dort_laeuft(x
 
 # -- Stammplatz -----------------------------------------------------------------------------------------------------------------------------------
 def test_der_stammplatz_ist_ein_schalter_und_aus(x, tmp_path):
-    from dirigent.configuration import read
+    from morph.common.configuration import read
     assert read()["buehne"].get("stammplatz") is False and "stamm" not in b.size_of({"buehne": {}}) and "stamm" not in b.size_of({"buehne": {"stammplatz": "ja"}})
     e = x()
     zieh(e, MAUS_LINKS, (.1, .1))
@@ -491,5 +493,5 @@ def test_dafuer_schaut_niemand_hin_gesperrtes_zaehlt_als_voll_und_im_videomodus_
 
 # -- die Bühne ----------------------------------------------------------------------------------------------------------------------------------------
 def test_die_buehne_sagt_wo_die_maus_ist_bevor_sie_zeigt_was_hierher_gehoert():
-    quelle = (stage.WEB.parent / "stage.py").read_text(encoding="utf-8")
+    quelle = (stage.WEB.parent / "overlay" / "stage.py").read_text(encoding="utf-8")
     assert "move = Move( put, is_there, arrival," in " ".join(quelle.split()) and '**({"bei": read_mouse()} if move.is_moving else {})' in quelle

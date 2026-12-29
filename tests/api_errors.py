@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from dirigent.api_brain import anthropic
+from morph.brain.api_brain import anthropic
 
 STATUS_CODES = {
     "BadRequestError": 400,

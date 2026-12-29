@@ -1,7 +1,7 @@
 """Tippen in der klassischen Konsole (conhost.exe). "Prüf dich" meldete es am 23.12.2026 zweimal rot: Der Befehl kam nicht an, "ein Zeichen nein, eine Taste ja". Im Windows Terminal ging es."""
 import pytest
 
-from dirigent import windows
+from morph.desktop import windows
 from tastatur import Tastatur
 
 BEFEHLE = ["Get-Date", "git --version", 'Get-ChildItem "D:\\Fotos\\Zoë" | Where-Object { $_.Length -gt 5MB }', "ls ~/Downloads/*.pdf", "$a = @(1..5); $a[0] ^ 3 `", "echo 'Grüsse für Müller, 5 %' > a_b.txt && dir", "[math]::Round(3.5) # ~n ^e `e ´a €", "a\tb\nc"]

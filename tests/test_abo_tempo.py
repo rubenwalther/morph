@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import subscription_brain  # noqa: E402
+from morph.brain import subscription_brain  # noqa: E402
 
 from test_voraus import Claude, auftrag, bau, bis, ereignisse, fertig, gib  # noqa: E402,F401
 

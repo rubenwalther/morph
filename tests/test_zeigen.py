@@ -11,15 +11,19 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import open_document, settings_catalog, api_brain, configuration, uia, uia_text, uia_scroll, pointing  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.sticky_marks import InputCounts  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.sentence_stream import SentenceStream  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
-from dirigent.pointing import Found, find_text, spoken_sentences, magnifier  # noqa: E402
+from morph.content import open_document  # noqa: E402
+from morph.common import settings_catalog, configuration  # noqa: E402
+from morph.brain import api_brain  # noqa: E402
+from morph.desktop import uia, uia_text, uia_scroll  # noqa: E402
+from morph.overlay import pointing  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.overlay.sticky_marks import InputCounts  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.brain.sentence_stream import SentenceStream  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
+from morph.overlay.pointing import Found, find_text, spoken_sentences, magnifier  # noqa: E402
 from test_dokument import Liste  # noqa: E402
 from test_lesen_ganz import Schirm  # noqa: E402
 from test_textaendern import Stueck_  # noqa: E402
@@ -559,7 +563,7 @@ def test_stuecke_auf_gleicher_hoehe_sind_eine_zeile():
 
 
 def test_reicht_der_umbruch_ueber_die_ganze_seite_zeigt_das_bild_die_laengere_zeile(pc):
-    from dirigent.pointing import Walk
+    from morph.overlay.pointing import Walk
     w = pc(Seite(ZEILEN))
     g = Walk.__new__(Walk)
     g.tools, g.times_before = w, 0
@@ -754,8 +758,8 @@ def test_das_bild_der_lupe_hat_die_richtige_groesse():
     import base64
     import io
     Image = pytest.importorskip("PIL.Image")
-    from dirigent.eyes import Eyes
-    from dirigent.coordinates import ScreenView
+    from morph.desktop.eyes import Eyes
+    from morph.desktop.coordinates import ScreenView
     foto = Image.new("RGB", (400, 300), "white")
     a = Eyes.__new__(Eyes)
     a._full_resolution = lambda abbild: foto
@@ -838,8 +842,8 @@ def test_mit_fertig_endet_der_auftrag_und_nichts_kommt_doppelt():
 
 
 def test_beide_wege_enden_ohne_weitere_runde(pc, tmp_path):
-    from dirigent.subscription_brain import Reply
-    from dirigent.costs import CostBook
+    from morph.brain.subscription_brain import Reply
+    from morph.common.costs import CostBook
     a = Reply()
     a.calls, a.is_complete, a._reply_of = [("t1", "zeige")], True, {"t1": 1}
     assert a.closing_sentence("t1", "zeige", {"stellen": [PREIS], "fertig": True}, True) == PREIS["satz"]
@@ -870,7 +874,7 @@ def stehen(w): return [z for z in w.drawings if "marke" in z[2]]
 
 def test_die_marke_bleibt_solange_der_naechste_satz_von_ihr_handelt(pc, monkeypatch):
     """24.12.: "Übersetz mir das", und die Markierung war weg, bevor er antwortete."""
-    from dirigent import board_lifetime
+    from morph.overlay import board_lifetime
     w = pc(Seite(ZEILEN))
     zeig(w, PREIS)
     assert stehen(w)
@@ -950,7 +954,7 @@ def test_wie_bisher_geht_zeige_auch(pc):
 def test_ist_ein_teil_der_lupe_schwarz_steht_im_protokoll_wo():
     """Beim Nutzer war die rechte Hälfte der Lupe schwarz, und das Protokoll sagte nicht, ob schon das Foto so war."""
     import numpy as np
-    from dirigent.eyes import _black_share
+    from morph.desktop.eyes import _black_share
     b = np.full((20, 100, 3), 250, np.uint8)
     bild = types.SimpleNamespace(convert=lambda art: b)
     assert _black_share(bild)["ganz"] == 0

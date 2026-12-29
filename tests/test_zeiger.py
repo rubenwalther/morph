@@ -7,11 +7,13 @@ import subprocess
 import pytest
 
 import attrappen as at
-from dirigent import stage, configuration, pointer_shape
+from morph.overlay import stage
+from morph.common import configuration
+from morph.desktop import pointer_shape
 from test_zettel import bau
 from program_parts import as_python, main_code  # noqa: E402
 
-WEB = configuration.ROOT / "dirigent" / "web"
+WEB = configuration.ROOT / "morph" / "web"
 JS = (WEB / "zeiger.js").read_text(encoding="utf-8")
 
 
@@ -24,7 +26,7 @@ def test_eine_zeile_schaltet_ihn_aus_und_vorgabe_ist_an():
 
 def test_der_mauszeiger_von_windows_bleibt_wie_er_ist():
     """Systemweit umgestellt bliebe er nach einem Absturz falsch stehen."""
-    for p in (configuration.ROOT / "dirigent").rglob("*.py"):
+    for p in (configuration.ROOT / "morph").rglob("*.py"):
         assert not any(w in p.read_text(encoding="utf-8") for w in ("SetSystemCursor", "SPI_SETCURSORS", "ShowCursor")), p.name
 
 

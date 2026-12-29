@@ -8,11 +8,12 @@ from test_alltag import bau as build  # noqa: F401
 from test_countdown import SONNET
 from test_countdown import bau as tools_with
 
-from dirigent import configuration, unanswered_calls
-from dirigent.collection_card import Collection, Item
-from dirigent.gatekeeper import Target
-from dirigent.tools import errors
-from dirigent.tools.card_policy import CardPolicy
+from morph.audio import unanswered_calls
+from morph.common import configuration
+from morph.safety.collection_card import Collection, Item
+from morph.safety.gatekeeper import Target
+from morph.tools import errors
+from morph.tools.card_policy import CardPolicy
 
 
 def fail(*args, **kwargs):

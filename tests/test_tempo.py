@@ -10,13 +10,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import report, configuration, costs  # noqa: E402
-from dirigent import api_brain as hirnmodul  # noqa: E402
-from dirigent.coordinates import ScreenView, image_tokens, resized_size  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.text_entry import paste_parts  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.tasks import report  # noqa: E402
+from morph.common import configuration, costs  # noqa: E402
+from morph.brain import api_brain as hirnmodul  # noqa: E402
+from morph.desktop.coordinates import ScreenView, image_tokens, resized_size  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.text_entry import paste_parts  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import main_source  # noqa: E402
 
 K = configuration.read()
@@ -526,7 +527,7 @@ def test_warte_bis_fenster_braucht_titel():
 
 
 def test_anweisungen_nennen_warte_bis():
-    from dirigent import subscription_brain, tool_service
+    from morph.brain import subscription_brain, tool_service
     assert "warte_bis" in hirnmodul.SYSTEM and "nie blind mit `wait`" in hirnmodul.SYSTEM
     assert "warte_bis" not in subscription_brain.SUBSCRIPTION_ADDITION and "1.5" in tool_service.DESCRIPTIONS["wait"]
     assert "warte_bis" in {t["name"] for t in tool_service.tool_descriptions()}
@@ -541,6 +542,6 @@ def test_tempo_zaehlt_warten_extra():
 @pytest.mark.parametrize("uhr, text", [((21, 19), "21:19, bis 22:00 noch 41 Minuten"), ((23, 48), "23:48, bis 00:00 noch 12 Minuten"), ((22, 0), "22:00")])
 def test_der_schritt_zur_vollen_stunde_steht_schon_da(uhr, text):
     import datetime as dt
-    from dirigent import api_brain as h
+    from morph.brain import api_brain as h
     zeile = h.time_line(dt.datetime(2026, 12, 24, *uhr))
     assert text in zeile and zeile.startswith("Zeit: ") and ("Minuten" in zeile) == (uhr[1] > 0)

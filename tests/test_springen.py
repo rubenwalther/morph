@@ -6,7 +6,8 @@ import json
 import pytest
 
 import attrappen as at
-from dirigent import __main__ as haupt, configuration
+from morph import __main__ as haupt
+from morph.common import configuration
 from test_alltag import bau  # noqa: F401
 from test_bildschirme import OBEN, UNTEN, beginne, fenster, zwei  # noqa: F401
 from test_ohne_festen_satz import deutsch, pc, ruft  # noqa: F401

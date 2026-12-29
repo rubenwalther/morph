@@ -5,13 +5,14 @@ import types
 import pytest
 
 import attrappen as at
-from dirigent import routine_permission as er
-from dirigent import texts, understanding
-from dirigent.learned_routines import LearnedRoutines
-from dirigent.routine_permission import Permission, Plan, PlanError, rule_from
-from dirigent.api_brain import TaskResult
-from dirigent.gatekeeper import Target
-from dirigent.tools.errors import Stopped
+from morph.safety import routine_permission as er
+from morph.common import texts
+from morph.language import understanding
+from morph.tasks.learned_routines import LearnedRoutines
+from morph.safety.routine_permission import Permission, Plan, PlanError, rule_from
+from morph.brain.api_brain import TaskResult
+from morph.safety.gatekeeper import Target
+from morph.tools.errors import Stopped
 from test_kern import bau
 from test_weckwort_countdown import dirigent
 from platform_support import try_link_file  # noqa: E402
@@ -383,7 +384,7 @@ def test_ja_zum_plan(satz, ja):
 
 
 def test_explorer_auswahl(monkeypatch):
-    from dirigent import windows as win
+    from morph.desktop import windows as win
     from test_befunde_b import _com
 
     def fenster(hwnd, *pfade):

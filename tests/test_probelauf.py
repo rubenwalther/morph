@@ -12,10 +12,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import subscription_brain, app, eyes as augenmodul, api_brain, configuration, hearing, window_layouts, texts, understanding  # noqa: E402
-from dirigent.figure import Figure  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.brain import subscription_brain, api_brain  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.desktop import eyes as augenmodul, window_layouts  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.audio import hearing  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.overlay.figure import Figure  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 QUELLE = Path(__file__).resolve().parent.parent
 WECK = ["morph", "dirigent"]
@@ -70,19 +75,19 @@ class Mund:
     def __init__(self):
         self.said, self.gezeigt, self.speaking, self.sounding, self.muted = [], [], threading.Event(), threading.Event(), False
 
-    def say(self, t):  # wie dirigent.voice.Voice: stumm zählt beim Einreihen
+    def say(self, t):  # wie morph.audio.voice.Voice: stumm zählt beim Einreihen
         (self.gezeigt if self.muted else self.said).append(t)
 
     def silence(self): self.speaking.clear()
 
 
 def dirigent(tmp_path, monkeypatch):
-    from dirigent.core.orchestrator import Dirigent
+    from morph.core.orchestrator import Morph
     tmp_path.mkdir(parents=True, exist_ok=True)
     for name in ("einstellungen.toml", "regeln.toml"):
         (tmp_path / name).write_text((QUELLE / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
-    d = object.__new__(Dirigent)
+    d = object.__new__(Morph)
     d.config = configuration.read(tmp_path)
     d.log, d.way, d.stage, d.voice = EventLog(None), "api", at.Buehne(), Mund()
     d.ways = {"api": N(client=None, history=[])}

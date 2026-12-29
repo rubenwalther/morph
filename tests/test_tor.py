@@ -9,13 +9,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration  # noqa: E402
-from dirigent.configuration import Rules  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, why_blocked, blocked_site_in, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.tool_list import OWN_SCHEMAS  # noqa: E402
-from dirigent.tools.validation import MEMBERS  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.common.configuration import Rules  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, why_blocked, blocked_site_in, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.tool_list import OWN_SCHEMAS  # noqa: E402
+from morph.tools.validation import MEMBERS  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 R = configuration.read_rules(configuration.ROOT / "regeln.toml")
 CHROME = Target("chrome.exe", "Neuer Tab", "Adress- und Suchleiste", "edit")
@@ -112,7 +112,7 @@ def test_ordne_haelt_vor_dem_ersten_schritt_an():
     w.hands.monitore_liste = [{"arbeit": (0, 0, 2560, 1400), "bereich": (0, 0, 2560, 1440)}]
     gesetzt = []
     w.hands.set_rect = lambda f, ziel: gesetzt.append(f.title) or ziel
-    from dirigent.tools.errors import WrongInput
+    from morph.tools.errors import WrongInput
     with pytest.raises(WrongInput):
         w.arrange_windows(list(w.hands.open), "nebeneinander", 0, w.hands.monitore_liste)
     assert gesetzt == []  # nichts halb angeordnet

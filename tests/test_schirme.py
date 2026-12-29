@@ -7,13 +7,15 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import stage, sticky_marks, configuration, screens, texts
-from dirigent.coordinates import ScreenView
-from dirigent.gatekeeper import Target
-from dirigent.event_log import EventLog
-from dirigent.understanding import only_with_key, understand
-from dirigent.board_changes import frame_of
-from dirigent.toolbox import Toolbox
+from morph.overlay import stage, sticky_marks
+from morph.common import configuration, texts
+from morph.desktop import screens
+from morph.desktop.coordinates import ScreenView
+from morph.safety.gatekeeper import Target
+from morph.common.event_log import EventLog
+from morph.language.understanding import only_with_key, understand
+from morph.overlay.board_changes import frame_of
+from morph.tools.toolbox import Toolbox
 from test_ausschnitt import BEREIT, SCHIRM_DA, buehnenfenster
 from page_source import read_page
 
@@ -61,9 +63,9 @@ def bau(orte=(HAUPT, LINKS)):
 
 
 def auftrag(w, satz, maus):
-    """Der Anfang jedes Auftrags, wie Dirigent.run_task."""
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    """Der Anfang jedes Auftrags, wie Morph.run_task."""
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.tools, d.eyes, d.stage = w, w.eyes, w.stage
     w.eyes.mouse = w.hands.mouse = maus
     w.wipe_passing(satz)
@@ -167,7 +169,7 @@ def test_holt_er_es_her_ist_es_am_alten_ort_weg():
 
 
 def test_unterbrochene_erklaerung_laesst_auch_nichts_doppelt_zurueck(w, monkeypatch):
-    from dirigent.tools.errors import Stopped
+    from morph.tools.errors import Stopped
     w.drawings = [(s, d, {**f, "bleibt": True, "lektion": True}) for s, d, f in w.drawings]
     auftrag(w, "Erklär mir die Mitose", MAUS_HAUPT)
 
@@ -322,7 +324,7 @@ def test_marke_bleibt_beim_fenster_auch_auf_dem_anderen_bildschirm(tafel):
 
 def test_umkreisen_gilt_auf_dem_bildschirm_auf_dem_er_umkreist(w):
     """Vorher: Der letzte Auftrag war links, er umkreist etwas auf dem Hauptbildschirm, und der Kreis ging still verloren."""
-    from dirigent import circled_area
+    from morph.overlay import circled_area
     strich = [(800, 300), (1200, 300), (1200, 600), (800, 600)]
     auftrag(w, "Und warum?", MAUS_LINKS)
     assert circled_area.rectangle([strich], w.eyes.screen()) is None
@@ -401,7 +403,7 @@ def test_fenster_auf_den_anderen_bildschirm():
 
 def test_ein_minimiertes_fenster_liegt_nicht_links():
     """Windows legt Minimiertes nach (-32000, -32000). Für ihn war das der linke Bildschirm: "Schieb Brave nach links" tat nichts, und "Leg Word und Excel nebeneinander" kam links."""
-    from dirigent import window_layouts
+    from morph.desktop import window_layouts
     h = Haende()
     klein = N(process="brave.exe", title="Heise - Brave", hwnd=3, left=-32000, top=-32000, right=-31840, bottom=-31972, minimized=True)
     offen = N(process="brave.exe", title="Heise - Brave", hwnd=3, left=100, top=100, right=900, bottom=700, minimized=False)
@@ -524,7 +526,7 @@ PROFILE = {"echt": lambda f: f, "satter": lambda f: (max(f[0] - 63, 0), min(f[1]
 
 def foto(profil, grund, darunter, gemalt=True, b=120, h=90):
     """Ein Foto der Tafel: 3 Pixel Linie, die äusserste nur halb deckend, darin der Grund. Nicht gemalt: nur der Bildschirm darunter."""
-    from dirigent.eyes import PHOTO_LINE
+    from morph.desktop.eyes import PHOTO_LINE
     aus = bytearray()
     for y in range(h):
         for x in range(b):
@@ -538,13 +540,13 @@ def foto(profil, grund, darunter, gemalt=True, b=120, h=90):
 @pytest.mark.parametrize("grund", [(20, 20, 20), (255, 255, 255), (29, 30, 34)], ids=["dunkel", "hell", "klassisch"])
 @pytest.mark.parametrize("profil", PROFILE)
 def test_linie_ums_foto_auch_mit_farbprofil_oder_hdr(profil, grund):
-    from dirigent.eyes import background_is_there
+    from morph.desktop.eyes import background_is_there
     for darunter in ((200, 212, 224), (0, 128, 128), (63, 227, 204)):  # grau, türkis und genau die Farbe der Linie
         assert background_is_there(*foto(profil, grund, darunter)) and not background_is_there(*foto(profil, grund, darunter, gemalt=False))
 
 
 def test_ein_fremder_rahmen_ist_keine_linie():
-    from dirigent.eyes import background_is_there
+    from morph.desktop.eyes import background_is_there
     bild, b, h, rand = foto("echt", (20, 20, 20), (0, 0, 0))
     rot, halb = bytearray(bild), bytearray(bild)
     for i in range(0, len(rot), 4):

@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from dirigent import reflex_tuning as D, reflexes as R
+from morph.reflex import reflex_tuning as D, reflexes as R
 from test_reflex_mass import FELD_OBEN, Waechst
 from test_reflex_ueben import FELD, Punkte, baue, ueb
 
@@ -77,7 +77,7 @@ def test_ohne_mass_dreht_er_nicht_und_sagt_was_fehlt():
 
 
 def test_stopp_mitten_im_drehen_haelt_alles_an_und_das_beste_bis_dahin_bleibt():
-    from dirigent.tools.errors import Stopped
+    from morph.tools.errors import Stopped
     w = Punkte()
     r, wz, _ = baue(w)
     ab = w.clock()

@@ -7,10 +7,12 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import settings_catalog, configuration, app_link, screens, texts
-from dirigent.window_layouts import neighbour, screen_names, screen_by_word
-from dirigent.gatekeeper import Target
-from dirigent.understanding import understand
+from morph.common import settings_catalog, configuration, texts
+from morph.app import app_link
+from morph.desktop import screens
+from morph.desktop.window_layouts import neighbour, screen_names, screen_by_word
+from morph.safety.gatekeeper import Target
+from morph.language.understanding import understand
 from test_alltag import bau as buero  # noqa: F401
 from test_alltag import blasen, fertig, sagen
 from test_schirme import HAUPT, LINKS, MAUS_HAUPT, MAUS_LINKS, TABELLE, Augen, auftrag, bau, liegt, orte, zeichne
@@ -190,8 +192,8 @@ def fenster(name, ecke, hwnd):
 
 @pytest.fixture
 def zwei():
-    from dirigent.event_log import EventLog
-    from dirigent.toolbox import Toolbox
+    from morph.common.event_log import EventLog
+    from morph.tools.toolbox import Toolbox
     a = Zwei((UNTEN, OBEN))
     w = Toolbox(Hand(a, UEBEREINANDER), a, at.Buehne(), at.Mund(), at.Freigabe(True), configuration.read().rules, EventLog(None), at.stoppknopf())
     a.stays_on = w.stays_on
@@ -504,7 +506,7 @@ def test_mitten_im_interview_geht_er_weg_und_fragt_weiter(d, monkeypatch):
     """Es ist keine Antwort an den Interviewer."""
     import threading
 
-    from dirigent import practice_talk as iv
+    from morph.tasks import practice_talk as iv
     monkeypatch.setattr(iv, "QUIET_S", {"gespraech": 0.15, "abfragen": 0.1})
     monkeypatch.setattr(iv, "QUIET_KEY_S", 0.05)
     d.ear.spoken_over, d.ear.recognising_key, d.ear.talking, d.ear.running_sentence, d.ear.began_at = [], threading.Event(), lambda: False, lambda without_own=False: None, {}
@@ -544,6 +546,6 @@ def test_aus_der_ecke_gezogen_ist_er_zurueck(d, monkeypatch, tmp_path):
 
 def test_die_seite_kennt_den_platz_am_rand():
     """Auch eine neu gestartete Bühne weiss, dass er weggeschickt ist."""
-    from dirigent import stage
-    seite = (configuration.ROOT / "dirigent" / "web" / "buehne.js").read_text(encoding="utf-8")
+    from morph.overlay import stage
+    seite = (configuration.ROOT / "morph" / "web" / "buehne.js").read_text(encoding="utf-8")
     assert stage.REMEMBERED["abseits"] == "an" and re.search(r"^  abseits: message => ", seite, re.M)

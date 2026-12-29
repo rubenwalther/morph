@@ -10,12 +10,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import api_brain, configuration, local_brain, tool_service, texts  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, goes_in_one_piece, field_id, check, shift_enter_is_newline  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.mouse_keyboard import TEXT_IS_THERE  # noqa: E402
-from dirigent.tools.text_entry import paste_parts  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.brain import api_brain, local_brain, tool_service  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, goes_in_one_piece, field_id, check, shift_enter_is_newline  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.mouse_keyboard import TEXT_IS_THERE  # noqa: E402
+from morph.tools.text_entry import paste_parts  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 R = configuration.read().rules
 KURZ = "Hallo Tim\nkommst du?\n\nGruss"
@@ -150,7 +151,7 @@ def test_die_karte_zeigt_nie_einen_text_der_vielleicht_nicht_mehr_stimmt(dazwisc
 
 
 def test_loesch_das_auf_der_enter_karte_meint_den_entwurf():
-    from dirigent.approval_card import HAND_ACTION
+    from morph.safety.approval_card import HAND_ACTION
     assert not any(HAND_ACTION.search(t) for t in texts.TEXTS["aktion.abschicken"])  # sonst läse er den Text der Nachricht als Namen eines Knopfs
 
 

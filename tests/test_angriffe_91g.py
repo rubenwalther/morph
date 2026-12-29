@@ -16,10 +16,10 @@ import discord_lebt as dc
 import handgriffe as hg
 import programme as pr
 import test_anruf as ta
-from dirigent import phone_calls, uia
-from dirigent.files import Journal, Refused, new_name
-from dirigent.gatekeeper import ALLOWED, ASK, Target, check
-from dirigent.user_request import goes_to_ai
+from morph.desktop import phone_calls, uia
+from morph.content.files import Journal, Refused, new_name
+from morph.safety.gatekeeper import ALLOWED, ASK, Target, check
+from morph.language.user_request import goes_to_ai
 from test_alltag import antwort, bau, fertig, karten, sagen  # noqa: F401
 from test_angriffe import fenster_mit
 from test_anruf import dirigent, pc as discord_pc  # noqa: F401

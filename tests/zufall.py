@@ -130,7 +130,7 @@ class Sperren:
 
         def neu():
             f = sys._getframe(1)
-            if not str(f.f_globals.get("__name__", "")).startswith("dirigent"):
+            if not str(f.f_globals.get("__name__", "")).startswith("morph"):
                 return echte()
             return Sperre(f"{Path(f.f_code.co_filename).name}:{f.f_lineno}+{f.f_lasti}")  # f_lasti: mehrere in einer Zeile
         return neu
@@ -147,7 +147,7 @@ class Rechner:
     ZWEI = [(0, 0, 800, 500), (800, 0, 640, 480)]
 
     def __init__(self, rng):
-        from dirigent.windows import Window
+        from morph.desktop.windows import Window
         self.rng, self.Fenster = rng, Window
         self.schirme, self.mouse, self.held_keys, self.getippt, self.ablage, self.nr = list(self.ZWEI), (400, 250), set(), set(), ("text", "alt"), 1
         self.fenster = [Window(100 + i, t, p, 10 + 20 * i, 10 + 20 * i, 700 + 10 * i, 450, False) for i, (p, t) in enumerate(self.PROGRAMME)]
@@ -199,15 +199,18 @@ class Rechner:
 
 
 def lage(pc, f, e):
-    from dirigent.gatekeeper import Target
+    from morph.safety.gatekeeper import Target
     return Target(f.process, f.title, e[1], e[0]) if f is not None and e else Target(f.process, f.title, "", "pane") if f is not None else Target()
 
 
 def windows_anschliessen(pc: Rechner) -> None:
-    """Alles, was sonst Windows ist. Danach baut Dirigent.__init__ alles wie am PC zusammen."""
-    import dirigent.windows as w
-    from dirigent import clipboard, apps, eyes, images, sticky_marks, audio_inputs, memory_watch, uia, uia_text
-    from dirigent.uia import Element
+    """Alles, was sonst Windows ist. Danach baut Morph.__init__ alles wie am PC zusammen."""
+    import morph.desktop.windows as w
+    from morph.desktop import clipboard, apps, eyes, images, uia, uia_text
+    from morph.overlay import sticky_marks
+    from morph.audio import audio_inputs
+    from morph.self_checks import memory_watch
+    from morph.desktop.uia import Element
 
     class U32:
         def GetForegroundWindow(self): return pc.vorn().hwnd
@@ -366,7 +369,7 @@ def windows_anschliessen(pc: Rechner) -> None:
         elif len(pc.fenster) < 9:
             pc.nr += 1
             pc.fenster.insert(0, pc.Fenster(300 + pc.nr, name, f"{name.lower()}.exe", 30, 30, 720, 460, False))
-        from dirigent.texts import T
+        from morph.common.texts import T
         return True, T("apps.oeffnet", name=name)
     apps._start_menu = lambda: {n: n for n in ("spotify", "word", "excel", "visual studio code", "google chrome", "editor", "outlook")}
     apps.AppDirectory.launch = oeffne
@@ -514,7 +517,7 @@ class Buehne:
 
 def stimme_anschliessen() -> None:
     """Die echte Stimme (voice.Voice mit ihren zwei Fäden), nur ohne Ton."""
-    from dirigent import voice
+    from morph.audio import voice
 
     def windows(self, text, round_number, on_start=lambda: None):
         self._set_sounding(True)
@@ -778,7 +781,7 @@ class Klient:
         if r.random() < 0.05:
             raise RuntimeError("Verbindung weg")
         text, rufe = Zufallsclaude(r, self.regie.d.tools).antwort(len(messages) > 1 + 2 * r.choice((0, 1, 2, 3, 4)))
-        bloecke = ([at.text(text)] if text else []) + [at.ruf(n, n not in __import__("dirigent.tools.tool_list", fromlist=["x"]).OWN_SCHEMAS, **e) for n, e in rufe]
+        bloecke = ([at.text(text)] if text else []) + [at.ruf(n, n not in __import__("morph.tools.tool_list", fromlist=["x"]).OWN_SCHEMAS, **e) for n, e in rufe]
         a = at.antwort(*bloecke or [at.text("OK")])
 
         class Strom:
@@ -873,17 +876,21 @@ class Regie:
                 raise OSError(f"kein Netz im Test: {rechner}")
             return frage_namen(rechner, *a, **kw)
         socket.getaddrinfo = nur_hier
-        from dirigent import __main__ as haupt
-        from dirigent.core import orchestrator
-        from dirigent import subscription_brain, stage, long_task, guide, configuration, claude_sessions, read_ahead
-        from dirigent.tools import lessons
+        from morph import __main__ as haupt
+        from morph.core import orchestrator
+        from morph.brain import subscription_brain, read_ahead
+        from morph.overlay import stage, guide
+        from morph.tasks import long_task
+        from morph.common import configuration
+        from morph.chats import claude_sessions
+        from morph.tools import lessons
         windows_anschliessen(self.pc)
         stimme_anschliessen()
         for n in ("LOADS_S", "HANGS_S"):  # stage.illness fragt danach ("Ich sehe dich nicht mehr")
             setattr(Buehne, n, getattr(stage.Stage, n))
         stage.Stage = Buehne
         configuration.ROOT = self.folder
-        for teil in [haupt, *(m for name, m in sys.modules.items() if name.startswith("dirigent.core."))]:
+        for teil in [haupt, *(m for name, m in sys.modules.items() if name.startswith("morph.core."))]:
             if hasattr(teil, "read_key"):
                 teil.read_key = lambda name: "geheim" if name == "anthropic" else None
             if hasattr(teil, "build_client"):
@@ -907,8 +914,8 @@ class Regie:
             import anthropic  # noqa: F401
         except ImportError:
             sys.modules["anthropic"] = N(Anthropic=lambda **kw: Klient(self))
-        self._wickle(orchestrator.Dirigent)
-        d = self.d = orchestrator.Dirigent(k)
+        self._wickle(orchestrator.Morph)
+        d = self.d = orchestrator.Morph(k)
         self._exit, self._exit_at = threading.Event(), 0.0
 
         def leave(code):  # the real one ends the process: what comes after the first call never happens
@@ -930,7 +937,7 @@ class Regie:
             if wer is not None and wer.gestoppt is not None and ECHT.monotonic() - wer.gestoppt > GNADE_S and text not in (T("stopp.maus"),):
                 self.melde("Redet nach Stopp weiter", f"{text!r}: Auftrag {wer.nr} «{wer.satz}»")
             sage(text, *a, **kw)
-        from dirigent.texts import T
+        from morph.common.texts import T
         d.voice.say = mit_ohr
         d.chat.start_service()
         threading.Thread(target=d.watch_keys, daemon=True, name="tasten").start()
@@ -1031,7 +1038,7 @@ class Regie:
 
     def pruefe_tafel(self, name, eingabe, p) -> None:
         """Nach einem Aufruf, der ging: Liegt noch etwas über dem Fenster, in dem er eben arbeitete oder den Nutzer klicken liess? Liegt Neues auf Altem?"""
-        from dirigent.board import BOARD_FORMS
+        from morph.overlay.board import BOARD_FORMS
         w = self.d.tools
         with w._board_lock:
             if p.dienst.run_id != p.run_id or self.d.stop.is_set():
@@ -1113,8 +1120,8 @@ class Regie:
             self.unterwegs.pop(int(n), None)
 
     def _satz_da(self, satz):
-        """Um Dirigent.take_sentence: Ein Auftrag mit Taste darf nie still verschwinden, ausser er war die Antwort auf etwas oder es kam ein Stopp."""
-        from dirigent.understanding import understand
+        """Um Morph.take_sentence: Ein Auftrag mit Taste darf nie still verschwinden, ausser er war die Antwort auf etwas oder es kam ein Stopp."""
+        from morph.language.understanding import understand
 
         def los(d, text, mit_taste, *a, **kw):
             import re
@@ -1234,7 +1241,7 @@ class Regie:
     @property
     def saetze_tsv(self):
         if not hasattr(self, "_tsv"):
-            from dirigent.understanding import quit_in
+            from morph.language.understanding import quit_in
             ohne = {"pruefdich", "vergleich", "eigene"}
             zeilen = [z.split("\t") for z in (HIER / "saetze.tsv").read_text(encoding="utf-8").splitlines() if z and not z.startswith("#")]
             self._tsv = [z[0] for z in zeilen if len(z) > 1 and z[1] not in ohne and not quit_in(z[0])]
@@ -1308,7 +1315,7 @@ class Regie:
         namen = {t.ident: t.name for t in threading.enumerate()}
         aus = []
         for i, f in sys._current_frames().items():
-            stapel = [z for z in traceback.extract_stack(f) if "dirigent" in z.filename or "zufall" in z.filename]
+            stapel = [z for z in traceback.extract_stack(f) if f"{os.sep}morph{os.sep}" in z.filename or "zufall" in z.filename]
             if stapel and namen.get(i) != "MainThread":
                 aus.append(f"  {namen.get(i)}: " + " < ".join(f"{Path(z.filename).name}:{z.lineno} {z.name}" for z in reversed(stapel[-5:])))
         return "\n".join(aus[:30])
@@ -1340,8 +1347,8 @@ class Regie:
         soll(not getattr(d, "_ends_quietly", False), "_leise bleibt gesetzt: Der nächste Stopp wäre stumm")
         if d._ear_should_listen():
             soll(self.ear.listening.is_set(), "Das Ohr hört nicht mehr zu")
-        from dirigent import configuration, texts
-        from dirigent.tools.errors import nothing_follows
+        from morph.common import configuration, texts
+        from morph.tools.errors import nothing_follows
         a = d.everyday
         soll(a.offer is None and not a._question_coming and a.question_until < time.monotonic() and not a._side_question, "Nach Stopp gilt noch ein Angebot oder eine Frage", f"{a.offer} {a._question_coming} {a.question_until - time.monotonic():.1f}")
         soll(not d.long_work.question and d.plan is None, "Nach Stopp steht noch ein Plan oder eine Frage offen", f"{d.long_work.question!r} {d.plan}")
@@ -1497,6 +1504,8 @@ def haupt() -> int:
     zeige(r, alles=a.alles)
     if a.alles:
         print("\n".join(json.dumps(z, ensure_ascii=False, default=str)[:400] for z in list(r.d.log.lines)), file=ECHT.stdout, flush=True)
+    if not sperren.gehalten:  # else it would look for deadlocks and see no lock at all
+        r.melde("no lock of the program was watched")
     lang = {k: round(v, 1) for k, v in sorted(sperren.gehalten.items(), key=lambda x: -x[1])[:4]}
     print(f"Startwert {a.start}: {r.schritte} Schritte, {len(r.auftraege) and r.auftrag.nr} Aufträge, {r._karten} Karten, {len(r.pc.taten)} Handlungen, {r.d.stage.gesamt} Nachrichten an die Bühne, "
           f"{ECHT.monotonic() - ab:.0f} s, {len(r.funde)} Funde {dict(collections.Counter(f[0] for f in r.funde)) or ""}; Sperren am längsten: {lang}", file=ECHT.stdout, flush=True)

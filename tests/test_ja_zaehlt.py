@@ -12,8 +12,9 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import voice, texts  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
+from morph.audio import voice  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
 from test_hoerzustand import Szene  # noqa: E402
 
 JA = "Morph, mach es trotzdem."

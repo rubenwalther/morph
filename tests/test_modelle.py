@@ -6,10 +6,11 @@ from pathlib import Path
 import pytest
 
 import attrappen as at
-from dirigent import board, understanding
-from dirigent.saved_models import MAX_MODELS, SavedModels, describe_parts, find_name, is_about, part_index
-from dirigent.board import MAX_MODEL_PARTS, BoardError
-from dirigent.tools.errors import WrongInput
+from morph.overlay import board
+from morph.language import understanding
+from morph.graphics.saved_models import MAX_MODELS, SavedModels, describe_parts, find_name, is_about, part_index
+from morph.overlay.board import MAX_MODEL_PARTS, BoardError
+from morph.tools.errors import WrongInput
 from test_tor import bau
 from page_source import read_page
 
@@ -337,7 +338,7 @@ TURBOFANS = ["Turbofan, ganz", "Turbofan, zerlegt", "Turbofan in Betrieb", "Turb
     ("Raketentriebwerk", TURBOFANS, None), ("Turbojet", TURBOFANS, None), ("Triebwerk einer Rakete", TURBOFANS, None), ("Triebwerk", ["Turbofan", "Turbojet"], None), ("Triebwerk", ["Halterung für den Turbofan"], None),
     ("Triebwerk mit Nachbrenner", TURBOFANS, None), ("Dieselmotor", ["Ottomotor"], None), ("Auto", ["Automat"], None), ("Raketentriebwerk", ["Triebwerk"], None), ("Uhrwerk", ["Turbofan"], None), ("Wärmepumpe", ["Kreiselpumpe"], None), ("", TURBOFANS, None)])
 def test_verwandte_woerter_finden_das_gemerkte_modell(wort, titel, soll):
-    from dirigent.saved_models import find_title
+    from morph.graphics.saved_models import find_title
     assert find_title(wort, titel) == soll
 
 

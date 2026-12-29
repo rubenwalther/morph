@@ -153,7 +153,7 @@ Struktur = None
 def windows(user32):
     """Das echte Modul windows mit dieser Attrappe darunter: Hand.klick ist also der Code, der am PC läuft."""
     global Struktur
-    spec = importlib.util.spec_from_file_location("dirigent.windows_maus", WURZEL / "dirigent" / "windows.py", submodule_search_locations=None)
+    spec = importlib.util.spec_from_file_location("dirigent.windows_maus", WURZEL / "morph" / "desktop" / "windows.py", submodule_search_locations=None)
     w = importlib.util.module_from_spec(spec)
     import sys
     sys.modules[spec.name] = w  # für dataclass

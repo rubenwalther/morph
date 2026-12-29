@@ -1,4 +1,4 @@
-"""Discord, WhatsApp, Paint und Explorer, wie Windows UI Automation sie zeigt: nachgebaut bis hinunter zu den Aufrufen von IUIAutomation, damit dirigent/uia.py selbst läuft.
+"""Discord, WhatsApp, Paint und Explorer, wie Windows UI Automation sie zeigt: nachgebaut bis hinunter zu den Aufrufen von IUIAutomation, damit morph/desktop/uia.py selbst läuft.
 
 Was davon belegt ist (Protokoll vom PC des Nutzers, 20. bis 22.12.2026, und Chromium 155 hier unter Linux):
 - Discord nennt beim ersten Fragen an einer Stelle eine "group" ohne Namen, drei Sekunden später dort das Feld "Nachricht an ...". Das ist nicht nur beim allerersten Fragen so (23.12., 11:51:12 und
@@ -15,7 +15,7 @@ import threading
 import time
 from types import SimpleNamespace as N
 
-from dirigent import uia
+from morph.desktop import uia
 
 NUMMER = {name: nr for nr, name in uia.CONTROL_TYPES.items()}
 

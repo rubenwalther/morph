@@ -1,4 +1,4 @@
-"""Zustand der Figur. Eine Regel in dirigent/figure.py, Uhr ersetzt."""
+"""Zustand der Figur. Eine Regel in morph/overlay/figure.py, Uhr ersetzt."""
 import sys
 import threading
 import time
@@ -8,11 +8,11 @@ from types import SimpleNamespace as N
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration  # noqa: E402
-from dirigent.figure import Figure  # noqa: E402
-from dirigent.api_brain import TaskResult  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.overlay.figure import Figure  # noqa: E402
+from morph.brain.api_brain import TaskResult  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import main_class_sources  # noqa: E402
 
 
@@ -140,8 +140,8 @@ class Mund:
 
 
 def dirigent(uhr=None):
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.config, d.log, d.way, d.stage, d.voice = configuration.read(), EventLog(None), "api", at.Buehne(), Mund()
     d.approval_card, d.ear, d.work, d.stop = N(open=False), None, None, threading.Event()
     d.apps, d.hands = N(find=lambda n: None), N(find_window=lambda n: None)
@@ -211,5 +211,5 @@ def test_pfoertner_sperre_geht_ueber_die_figur():
 def test_niemand_setzt_den_zustand_von_hand():
     quelle = "\n".join(main_class_sources().values())  # die Prüfleiter (Stufe buehne) darf Zustände direkt zeigen
     assert '"art": "zustand"' not in quelle and "self.zustand(" not in quelle
-    js = (configuration.ROOT / "dirigent" / "web" / "buehne.js").read_text(encoding="utf-8")
+    js = (configuration.ROOT / "morph" / "web" / "buehne.js").read_text(encoding="utf-8")
     assert "function setState(" in js and "setState('thinking')" not in js and "setState('idle'), 800" not in js

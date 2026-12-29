@@ -8,14 +8,16 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import app, installation, settings_catalog, configuration, app_link, hearing as ohrmodul, voices
-from dirigent.understanding import understand
+from morph.app import app, installation, app_link
+from morph.common import settings_catalog, configuration
+from morph.audio import hearing as ohrmodul, voices
+from morph.language.understanding import understand
 from test_alltag import bau  # noqa: F401
 from test_bedienung import warte
 from test_kennenlernen import Leitung, haupt, los, schritt  # noqa: F401
 from program_parts import replace_in_main  # noqa: E402
-from dirigent import audio_inputs  # noqa: E402
-from dirigent.core import console  # noqa: E402
+from morph.audio import audio_inputs  # noqa: E402
+from morph.core import console  # noqa: E402
 
 
 # -- Das Menü der App an der Figur ------------------------------------------------------------------------------------------------------------------------
@@ -37,7 +39,7 @@ def test_das_menue_holt_sich_zuerst_den_vordergrund(fehler):
 KIND = """
 import sys, threading
 sys.path.insert(0, sys.argv[1])
-from dirigent import app_link
+from morph.app import app_link
 if sys.argv[2] == "ganz":
     app_link.write_whole_lines()
 faeden = [threading.Thread(target=lambda: [app_link.send("kennenlernen", {"nr": i, "text": "ü" * 200}) for i in range(600)]),
@@ -63,8 +65,8 @@ def test_auch_eine_lange_nachricht_kommt_ganz_an():
     """Ab rund 8 KB schreibt print Text und Zeilenende trotzdem einzeln. So lang wird "zuletzt" mit dreissig Aufträgen, die nicht gingen."""
     kind = """
 import sys, threading
-from dirigent import app_link
-from dirigent.__main__ import say
+from morph.app import app_link
+from morph.__main__ import say
 app_link.write_whole_lines()
 lang = [{"nr": i, "text": "x" * 120, "wie": "fehler", "mehr": "y" * 160, "wann": "12:00", "tag": "heute"} for i in range(30)]
 def viele():
@@ -87,8 +89,8 @@ def test_der_notstopp_wartet_nicht_auf_eine_app_die_nicht_liest():
     kind = """
 import sys, time
 from types import SimpleNamespace as N
-from dirigent import app_link
-from dirigent.app_feed import AppFeed
+from morph.app import app_link
+from morph.app.app_feed import AppFeed
 app_link.write_whole_lines()
 a, n = AppFeed(N(log=N(write=lambda *x, **k: None))), 0
 a.status = lambda: {"zustand": "denkt", "tut": "Räum meinen Downloads-Ordner auf", "schritt": f"Schritt {n}: Ich sehe nach, welche Dateien es gibt"}

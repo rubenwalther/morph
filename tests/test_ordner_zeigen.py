@@ -9,9 +9,10 @@ import pytest
 
 import attrappen as at
 import dateien_attrappe as da
-from dirigent import files, windows as w
-from dirigent.files import Journal, Files
-from dirigent.gatekeeper import Target
+from morph.content import files
+from morph.desktop import windows as w
+from morph.content.files import Journal, Files
+from morph.safety.gatekeeper import Target
 from test_alltag import bau, karten  # noqa: F401
 from test_dateien import geht_nicht
 from test_ohne_festen_satz import deutsch, ruft  # noqa: F401

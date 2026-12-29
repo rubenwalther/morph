@@ -5,10 +5,10 @@ import types
 import pytest
 
 import attrappen as at
-from dirigent import configuration
-from dirigent.learned_routines import MAX_ROUTINES, LearnedRoutines, RoutineError, Recording, WindowsPC, learning_task, remembering_task
-from dirigent.gatekeeper import Target
-from dirigent.understanding import only_with_key, understand
+from morph.common import configuration
+from morph.tasks.learned_routines import MAX_ROUTINES, LearnedRoutines, RoutineError, Recording, WindowsPC, learning_task, remembering_task
+from morph.safety.gatekeeper import Target
+from morph.language.understanding import only_with_key, understand
 from test_kern import bau
 from test_weckwort_countdown import dirigent
 
@@ -198,15 +198,15 @@ def _d():
 
 
 def at_ergebnis():
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
     return TaskResult("fertig", "Gelernt.")
 
 
 def test_vom_vormachen_bis_zum_lernen(monkeypatch):
     d = _d()
     pc = PC()
-    monkeypatch.setattr("dirigent.learned_routines.WindowsPC", lambda w, uia, taste: pc)
-    monkeypatch.setitem(__import__("sys").modules, "dirigent.uia", types.SimpleNamespace())
+    monkeypatch.setattr("morph.tasks.learned_routines.WindowsPC", lambda w, uia, taste: pc)
+    monkeypatch.setitem(__import__("sys").modules, "morph.desktop.uia", types.SimpleNamespace())
     d.windows = None
     d._handle_sentence("Schau zu: Rechnung ablegen", True)
     assert d.recording is not None and d.stage.post[-1]["art"] != "x" and any(p.get("art") == "aufnahme" and p["an"] for p in d.stage.post)
@@ -223,8 +223,8 @@ def test_vom_vormachen_bis_zum_lernen(monkeypatch):
 
 def test_stopp_beim_vormachen_lernt_nichts(monkeypatch):
     d = _d()
-    monkeypatch.setattr("dirigent.learned_routines.WindowsPC", lambda w, uia, taste: PC())
-    monkeypatch.setitem(__import__("sys").modules, "dirigent.uia", types.SimpleNamespace())
+    monkeypatch.setattr("morph.tasks.learned_routines.WindowsPC", lambda w, uia, taste: PC())
+    monkeypatch.setitem(__import__("sys").modules, "morph.desktop.uia", types.SimpleNamespace())
     d.windows = None
     d._handle_sentence("Schau zu: x", True)
     d._handle_sentence("Stopp", True)
@@ -269,8 +269,8 @@ def test_was_er_getan_hat_bleibt_bis_zum_naechsten_auftrag():
 
 def test_fertig_genuegt_mit_weckwort_erklaerungen_brauchen_die_taste(monkeypatch):
     d = _d()
-    monkeypatch.setattr("dirigent.learned_routines.WindowsPC", lambda w, uia, taste: PC())
-    monkeypatch.setitem(__import__("sys").modules, "dirigent.uia", types.SimpleNamespace())
+    monkeypatch.setattr("morph.tasks.learned_routines.WindowsPC", lambda w, uia, taste: PC())
+    monkeypatch.setitem(__import__("sys").modules, "morph.desktop.uia", types.SimpleNamespace())
     d.windows = None
     d.recording = None
     d._handle_sentence("Schau zu: x", True)
@@ -284,7 +284,7 @@ def test_fertig_genuegt_mit_weckwort_erklaerungen_brauchen_die_taste(monkeypatch
 
 def test_aufnahme_endet_auch_wenn_nichts_mehr_geschieht(monkeypatch):
     import time
-    from dirigent import learned_routines
+    from morph.tasks import learned_routines
     monkeypatch.setattr(learned_routines, "LONGEST_RECORDING_S", 0.2)
     gemeldet = []
     a = Recording("x", PC(), REGELN, report=gemeldet.append)
@@ -356,7 +356,7 @@ def test_ein_video_redet_nicht_in_den_ablauf_hinein():
 
 @pytest.mark.parametrize("feld", ["Geheimzahl", "Verifizierungscode", "Zugangscode", "Code", "Enter code", "One-time code", "PUK", "Zugangsdaten", "Backup-Code", "Private key", "Sicherheitsfrage", "AHV-Nummer"])
 def test_geheime_felder(feld):
-    from dirigent.learned_routines import SECRET
+    from morph.tasks.learned_routines import SECRET
     assert SECRET.search(feld) and not any(SECRET.search(f) for f in ("Postcode", "Barcode", "QR-Code", "Quellcode", "Betreff", "Kostenstelle", "Typ", "Pinnwand"))
 
 

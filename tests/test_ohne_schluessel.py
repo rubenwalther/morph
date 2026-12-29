@@ -8,13 +8,14 @@ import pytest
 sys.path.insert(0, __import__("os").path.dirname(__file__))
 import attrappen as at  # noqa: E402
 import test_schwarm as ts  # noqa: E402
-from dirigent import configuration, understanding  # noqa: E402
-from dirigent import swarm as sw  # noqa: E402
-from dirigent.api_brain import ApiBrain, MissingKeyError  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.helpers import swarm as sw  # noqa: E402
+from morph.brain.api_brain import ApiBrain, MissingKeyError  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
-import dirigent.__main__ as haupt  # noqa: E402
-from dirigent.core import api_keys, checks, orchestrator  # noqa: E402
+import morph.__main__ as haupt  # noqa: E402
+from morph.core import api_keys, checks, orchestrator  # noqa: E402
 from program_parts import replace_in_main  # noqa: E402
 
 
@@ -57,7 +58,7 @@ def dirigent_ohne_schluessel(tmp_path, monkeypatch, weg="abo"):
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
     configuration.save_value(tmp_path / "einstellungen.toml", "gehirn", "weg", weg)
     replace_in_main(monkeypatch, "read_key", lambda name: None)
-    d = object.__new__(orchestrator.Dirigent)
+    d = object.__new__(orchestrator.Morph)
     d.config, d.log, d.stage, d.voice = configuration.read(tmp_path), EventLog(None), at.Buehne(), at.Mund()
     d.figure = at.figur(d.stage)
     d.way, d.client, d._swarm_leader = weg, None, ts.LeiterAttrappe()
@@ -95,7 +96,7 @@ def test_tresor_fehler_zaehlt_als_kein_schluessel(tmp_path, monkeypatch):
 
 def test_schwarm_ueber_die_api_ohne_schluessel_startet_keinen_helfer(tmp_path, monkeypatch):
     d = dirigent_ohne_schluessel(tmp_path, monkeypatch)
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: None)  # sonst nähme er das Abo
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: None)  # sonst nähme er das Abo
     assert d.config.values["schwarm"]["weg"] == "api"
     satz = d.run_helpers("Vergleiche", 2)
     assert "fehlt der Schlüssel" in satz and "Schwarm übers Abo" in satz and d._swarm_leader.auftraege == []
@@ -133,7 +134,7 @@ def test_anfrager_ohne_klient_ist_ein_schwarmfehler():
 
 
 def test_pruefstufe_schluessel_geht_ohne_schluessel_auf_dem_abo(monkeypatch, tmp_path, anthropic_attrappe):
-    from dirigent import windows as w
+    from morph.desktop import windows as w
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(w, "use_real_pixels", lambda: None)
     monkeypatch.setenv("DIRIGENT_DATEN", str(tmp_path))
@@ -149,7 +150,7 @@ def test_pruefstufe_schluessel_geht_ohne_schluessel_auf_dem_abo(monkeypatch, tmp
 
 def test_schwarm_ohne_schluessel_nimmt_das_abo_mit_dem_er_ohnehin_arbeitet(tmp_path, monkeypatch):
     """22.12.: Der Schwarm startete nicht, weil der API-Schlüssel fehlte, obwohl Morph selbst über das Abo lief."""
-    from dirigent import subscription_brain
+    from morph.brain import subscription_brain
     d = dirigent_ohne_schluessel(tmp_path, monkeypatch)
     monkeypatch.setattr(subscription_brain, "find_claude", lambda: ["claude"])
     assert d._helpers_without_key() is None and d.config.values["schwarm"]["weg"] == "abo"

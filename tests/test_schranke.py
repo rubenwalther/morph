@@ -73,7 +73,7 @@ def test_im_eigenen_ordner_darf_windows_kopieren(spiel):
 def test_jede_funktion_von_windows_im_code_ist_eingeteilt():
     """Alles, was Morph aus einer DLL holt, liest nur, oder es ist zu. Kommt etwas Neues dazu, das nach Lesen aussieht, steht es hier: Dann einmal nachsehen, ob es wirklich nur liest."""
     namen = set()
-    for p in sorted((HIER.parent / "dirigent").rglob("*.py")):
+    for p in sorted((HIER.parent / "morph").rglob("*.py")):
         for k in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
             if isinstance(k, ast.Attribute) and isinstance(k.value, (ast.Name, ast.Attribute)) and (k.value.id if isinstance(k.value, ast.Name) else k.value.attr) in (
                     "user32", "u32", "kernel32", "k32", "dwmapi", "shell32", "shell", "ole32", "ole", "gdi32", "gdi", "winmm", "k", "u", "dwm") and k.attr[:1].isupper():

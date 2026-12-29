@@ -10,12 +10,13 @@ import test_bedienung as tb
 import test_folge as tf
 import test_ja as tj
 import test_weckwort_countdown as twc
-from dirigent import api_brain, naming, texts
-from dirigent.controls import ClickCatcher, Area
-from dirigent.practice_talk import wants_to_practise
-from dirigent.free_hand import is_harmless_draft
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check
-from dirigent.uia import Element
+from morph.brain import api_brain
+from morph.common import naming, texts
+from morph.overlay.controls import ClickCatcher, Area
+from morph.tasks.practice_talk import wants_to_practise
+from morph.safety.free_hand import is_harmless_draft
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check
+from morph.desktop.uia import Element
 from test_alltag import antwort, bau, fertig, sagen  # noqa: F401
 from test_interview import bis, d as im_gespraech, fragt  # noqa: F401
 from test_kennenlernen import los  # noqa: F401

@@ -9,8 +9,9 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import stage, configuration, texts
-from dirigent.stage import Stage, is_model, illness
+from morph.overlay import stage
+from morph.common import configuration, texts
+from morph.overlay.stage import Stage, is_model, illness
 
 ECHT = subprocess.Popen
 MODELL = {"art": "zeichne", "formen": [{"form": "modell", "text": "Triebwerk"}], "dauer_ms": 1000}
@@ -205,7 +206,7 @@ def test_gewollt_einfacher_gilt_nicht_als_absturz_nach_3d(bau):
 def test_solange_die_anzeige_fehlt_laeuft_kein_countdown_ab():
     """Sonst geschähe etwas, das niemand kommen sah: Dann braucht es sein Ja."""
     import queue
-    from dirigent.approval_card import ApprovalCard
+    from morph.safety.approval_card import ApprovalCard
     b, fehlt = at.Buehne(), [False]
     b.is_missing = lambda: fehlt[0]
     f = ApprovalCard(b, at.Mund(), queue.Queue(), lambda: False, threading.Event(), 0.3, 1, Protokoll())
@@ -245,9 +246,9 @@ def test_die_seite_kennt_die_stufe():
 
 # -- "Ich sehe dich nicht mehr" ------------------------------------------------------------------------------------------------------------------
 def dirigent(gesund=True):
-    from dirigent.core.orchestrator import Dirigent
+    from morph.core.orchestrator import Morph
     texts.set_language("de")
-    d = object.__new__(Dirigent)
+    d = object.__new__(Morph)
     d.config, d.said = configuration.read(), []
     d.reply = d.said.append
     b = d.stage = at.Buehne()
@@ -276,7 +277,7 @@ def test_nach_dem_neustart_holt_das_hauptprogramm_nach_was_fehlt(capsys):
     d.stage.pid, d.stage.model_mode = {4711}, "schlicht"
     d.tools.wipe_everything, d.curtain, d.bubble = lambda: weg.append(1), N(is_on=True, switch=video.append), d.said.append
     d._stage_restarted("Prozess beendet, Code 5")
-    from dirigent import uia
+    from morph.desktop import uia
     assert weg == [1] and video == [True] and 4711 in uia.OWN_PIDS and "wieder da" in d.said[-1]
     aus = capsys.readouterr().out
     assert "Code 5" in aus and "einfacher" in aus

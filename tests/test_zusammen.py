@@ -7,12 +7,12 @@ import time
 
 import pytest
 
-from dirigent.saved_models import SavedModels, describe_parts, part_indexes
-from dirigent.board import BODIES, MAX_MODEL_PARTS, BoardError, prepare_shape, has_place
-from dirigent.tools.errors import WrongInput
-from dirigent.tools.tool_list import OWN_SCHEMAS
-from dirigent.tools.validation import check_schema
-from dirigent.assembly import _Build, _gap, assemble
+from morph.graphics.saved_models import SavedModels, describe_parts, part_indexes
+from morph.overlay.board import BODIES, MAX_MODEL_PARTS, BoardError, prepare_shape, has_place
+from morph.tools.errors import WrongInput
+from morph.tools.tool_list import OWN_SCHEMAS
+from morph.tools.validation import check_schema
+from morph.graphics.assembly import _Build, _gap, assemble
 from test_modell import JS, mit_node, rechne
 from test_tor import bau
 

@@ -14,9 +14,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import dateien_attrappe as da  # noqa: E402
-from dirigent import controls, files, texts  # noqa: E402
-from dirigent.files import Journal, Files  # noqa: E402
-from dirigent.gatekeeper import ASK, Target, check  # noqa: E402
+from morph.overlay import controls  # noqa: E402
+from morph.content import files  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.content.files import Journal, Files  # noqa: E402
+from morph.safety.gatekeeper import ASK, Target, check  # noqa: E402
 
 from test_alltag import bau, fertig, karten  # noqa: E402,F401
 from test_karten_wichtig import VIDEO, sprich, warte_auf_karte, wie_am_pc, zeilen  # noqa: E402
@@ -367,7 +369,7 @@ def test_ohne_papierkorb_loescht_er_nie(raum):
 
 
 def test_im_netz_und_auf_dem_stick_nie(raum):
-    from dirigent.tools.errors import WrongInput
+    from morph.tools.errors import WrongInput
     raum.fuelle("a.txt")
     raum.platte.netz = {str(raum.folder)}
     with pytest.raises(WrongInput, match="Netz oder auf einem Stick"):
@@ -376,7 +378,7 @@ def test_im_netz_und_auf_dem_stick_nie(raum):
 
 @pytest.mark.parametrize("ort", ["C:\\Windows", "/etc", "AppData", "Desktop/../..", "Papierkorb", ""])
 def test_nur_in_den_eigenen_ordnern(raum, ort):
-    from dirigent.tools.errors import WrongInput
+    from morph.tools.errors import WrongInput
     with pytest.raises(WrongInput):
         raum.neu().run(ort, weg=[{"gruppe": "x", "was": ["*"]}])
 
@@ -483,8 +485,8 @@ def chat(name): return Target("WhatsApp.Root.exe", "WhatsApp", f"Nachricht an {n
 
 @pytest.fixture
 def wa(bau):  # noqa: F811
-    from dirigent.gatekeeper import field_id
-    from dirigent.user_request import Piece
+    from morph.safety.gatekeeper import field_id
+    from morph.language.user_request import Piece
 
     def neu(ja=True):
         d = wie_am_pc(bau(), "immer")
@@ -555,5 +557,5 @@ def test_was_nicht_ganz_auf_die_karte_passt_kommt_gar_nicht_darauf(wa, nachricht
 
 # -- 5. Die Anweisung ------------------------------------------------------------------------------------------------------------------------------
 def test_in_programmen_zuerst_alles_markieren():
-    from dirigent.api_brain import SYSTEM
+    from morph.brain.api_brain import SYSTEM
     assert len(SYSTEM) < 11900 and re.search(r"zuerst alle markieren, dann einmal löschen", SYSTEM) and "löschen: `dateien`" in SYSTEM

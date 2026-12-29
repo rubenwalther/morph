@@ -48,7 +48,7 @@ What it leaves alone:
 
 Quit Morph first: right-click its icon next to the clock, Quit. Windows 11 may hide the icon behind the small arrow there. Then run the install line again. Extras you added yourself (Piper, Gemini) stay.
 
-The shortcuts are called "Morph" since version 0.9.0. The installer replaces the older ones named "Dirigent", also in autostart. If you update with git, run `uv run python -m dirigent.app verknuepfung` once for that. The command `dirigent` still works.
+The shortcuts are called "Morph" since version 0.9.0. The installer replaces the older ones named "Dirigent", also in autostart. If you update with git, run `uv run python -m morph.app verknuepfung` once for that. The command `dirigent` still works.
 
 Your `einstellungen.toml` stays as it is, so settings that are new in a version are not in it. The defaults in [Configuration](configuration.md) then apply. Since version 0.9.0 this includes [`vorausdenken`](privacy.md#while-you-speak): through Claude Code, a screenshot goes to Claude while you are still speaking. To change that, use the switch "Think along while you speak" in the app window.
 
@@ -102,7 +102,7 @@ In PowerShell:
 5. **Choose how it thinks**, or let the first start ask.
 6. **Check step by step:** `uv run morph check`. It stops at the first failing step and tells you why.
 7. **Start:** `uv run morph start`, or without microphone `uv run morph start --type`. Then say or type "Check yourself": it tests everything on your PC in about a minute and writes a report ([details](usage.md#check-yourself)).
-8. **Desktop shortcut and tray app:** `uv run python -m dirigent.app verknuepfung`.
+8. **Desktop shortcut and tray app:** `uv run python -m morph.app verknuepfung`.
 
 Extras for step 3. Combine them in one command, for example `uv sync --extra gpu --extra piper`:
 

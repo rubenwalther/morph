@@ -8,17 +8,19 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import sequence, configuration, tool_service  # noqa: E402
-from dirigent.terminal_commands import prompt_in  # noqa: E402
-from dirigent.sequence import output_of, error_in, matches_name, without_duplicates  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.uia import Element  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
-from dirigent.tools.results import EARLIER_ERROR  # noqa: E402
-from dirigent.tools.tool_kinds import WITHOUT_EFFECT  # noqa: E402
-from dirigent.tools.tool_list import ONLY_MORPH  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.desktop import sequence  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.brain import tool_service  # noqa: E402
+from morph.safety.terminal_commands import prompt_in  # noqa: E402
+from morph.desktop.sequence import output_of, error_in, matches_name, without_duplicates  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.uia import Element  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
+from morph.tools.results import EARLIER_ERROR  # noqa: E402
+from morph.tools.tool_kinds import WITHOUT_EFFECT  # noqa: E402
+from morph.tools.tool_list import ONLY_MORPH  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 R = configuration.read().rules
 WORD = Target("winword.exe", "Dokument1 - Word")
@@ -254,7 +256,7 @@ def test_ein_gesperrtes_fenster_nennt_er_nicht_und_liest_nichts_darin():
 
 def test_der_nutzer_nimmt_mitten_in_der_folge_die_maus(monkeypatch):
     """Er lässt los und wartet; Claude erfährt, welche Schritte schon getan sind, und der Auftrag geht weiter."""
-    from dirigent.tools import shared_mouse
+    from morph.tools import shared_mouse
     for name, s in (("MOUSE_REST_S", 0.1), ("MOUSE_WAIT_S", 0.3)):
         monkeypatch.setattr(shared_mouse, name, s)
     welt = Welt(("button", "Weiter"), ("button", "Fertig"))
@@ -606,7 +608,7 @@ def test_enter_kommt_erst_wenn_der_ganze_befehl_dasteht():
 
 
 def test_auch_einzeln_getippt_und_enter_wartet_auf_das_getippte(monkeypatch):
-    monkeypatch.setattr("dirigent.git_folder.starts_more", lambda ordner, shell="": False)  # den Ordner im Prompt gibt es hier nicht
+    monkeypatch.setattr("morph.safety.git_folder.starts_more", lambda ordner, shell="": False)  # den Ordner im Prompt gibt es hier nicht
     welt = Langsam({"git status": ("clean", 1)})
     welt.ERSTES_S = 0.6
     w = im_terminal(welt, "Führ git status aus")
@@ -787,7 +789,7 @@ def test_steht_es_da_liest_er_nichts_anderes():
     ("Rechnung.pdf hochgeladen", "Upload abgeschlossen", False, False), ("Rechnung.pdf hochgeladen", "Rechnung.pdf: Upload abgeschlossen", True, False), ("Download abgeschlossen", "Upload abgeschlossen", False, False),
     ("Upload abgeschlossen", "Nach dem Upload ist alles fertig", False, False), ("Willkommen", "Willkommen zurück", False, False)])
 def test_ob_eine_meldung_dasselbe_heisst(gesucht, da, gleich, daneben):
-    from dirigent.message_meaning import has_failed, means_the_same
+    from morph.language.message_meaning import has_failed, means_the_same
     assert means_the_same(gesucht, da) is gleich and has_failed(gesucht, da) is daneben
 
 

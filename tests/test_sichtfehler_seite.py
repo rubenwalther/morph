@@ -108,7 +108,7 @@ def test_kein_wort_liegt_auf_einer_pfeilspitze_oder_einem_fremden_weg(tafel):
 @pytest.fixture
 def gestellt(browser, monkeypatch, tmp_path):  # noqa: F811
     """Eine Tafel mit gestellter Uhr, Bild für Bild."""
-    from dirigent import stage
+    from morph.overlay import stage
     monkeypatch.setenv("DIRIGENT_DATEN", str(tmp_path))
     echt = stage.page
     monkeypatch.setattr(stage, "page", lambda *a: echt(*a).replace('<script type="module">', f'<script>{UHR}</script><script type="module">', 1))

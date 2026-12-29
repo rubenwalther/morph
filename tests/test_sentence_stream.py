@@ -7,7 +7,7 @@ import pytest
 from test_alltag import bau  # noqa: F401
 from test_stimme import reden
 
-from dirigent.sentence_stream import SentenceStream, says_the_same
+from morph.brain.sentence_stream import SentenceStream, says_the_same
 
 DELETED = "Ich habe die Datei {}gelöscht, sie liegt jetzt im Papierkorb und lässt sich zurückholen."
 SENT = "Ich habe die Mail an {} geschickt, sie ging gerade eben ohne Anhang hinaus."

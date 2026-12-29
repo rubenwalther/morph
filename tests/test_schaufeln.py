@@ -6,8 +6,8 @@ import random
 
 import pytest
 
-from dirigent import motion
-from dirigent.board import prepare_shape
+from morph.graphics import motion
+from morph.overlay.board import prepare_shape
 from test_modell import mit_node, rechne
 
 
@@ -125,8 +125,8 @@ def test_was_schon_passt_bleibt_genau_so():
 # -- Claude nennt nur, was darin ist ---------------------------------------------------------------------------------------------------------------
 @mit_node
 def test_ein_gehaeuse_das_nur_nennt_was_darin_ist_umschliesst_es():
-    from dirigent.saved_models import SavedModels
-    from dirigent.board import BoardError
+    from morph.graphics.saved_models import SavedModels
+    from morph.overlay.board import BoardError
     kern, aussen, pylon = {"art": "zylinder", "text": "Kerngehäuse", "umschliesst": ["Kompressor", "Turbine"]}, {"art": "zylinder", "text": "Gehäuse", "umschliesst": ["Fan", "Kerngehäuse"]}, {"art": "quader", "punkte": [[-4, 30, -3], [8, 40, 3]], "text": "Pylon", "an": "Gehäuse", "seite": "oben"}
     m = SavedModels()
     f = {"form": "modell", "text": "Triebwerk", "teile": [WELLE, *WERK[3:6], aussen, kern, pylon]}

@@ -13,11 +13,13 @@ import pytest
 import attrappen as at
 import test_befehle as tb
 import test_ja as tj
-from dirigent import controls, configuration, texts, other_sounds
-from dirigent.gatekeeper import Target
-from dirigent.texts import T
-from dirigent.uia import Element
-from dirigent.card_exemptions import wants_to_be_asked
+from morph.overlay import controls
+from morph.common import configuration, texts
+from morph.audio import other_sounds
+from morph.safety.gatekeeper import Target
+from morph.common.texts import T
+from morph.desktop.uia import Element
+from morph.safety.card_exemptions import wants_to_be_asked
 from test_alltag import antwort, bau, blasen, fertig, sagen  # noqa: F401
 from test_ja_zu_allem import DORT, HEIM, PC, PS_NIE, Term
 from test_karten_wichtig import MUSIK, STILL, UNBEKANNT, VIDEO, rufe, sprich, warte_auf_karte, wie_am_pc
@@ -441,7 +443,7 @@ def test_die_angaben_von_windows_liest_er_richtig(monkeypatch):
     ((False, G("Mikrofon (Jabra)", "{4}", 4), G("Lautsprecher (Jabra)", "{4}", 1)), ("aber kein Kopfhörer",)), ((None, MIKRO, G("Lautsprecher", "", 1)), ("Windows sagt es nicht", "Gerätekennung fehlt")),
     ((None, None, HOERER), ("Windows sagt es nicht", "Mikrofon (Contoso PRO 7 Wirele", "nicht zuordnen"))])
 def test_pruef_dich_sagt_was_er_darueber_weiss(monkeypatch, fund, worte):
-    from dirigent import self_test
+    from morph.self_checks import self_test
     monkeypatch.setattr(other_sounds, "windows_headset", lambda name: fund)
     satz = self_test._headset(N(morph=N(ear=N(device_name=lambda: "Mikrofon (Contoso PRO 7 Wirele"))))
     assert all(w in satz for w in worte), satz

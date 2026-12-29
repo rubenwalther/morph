@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexes as R, reflex_outline as L
+from morph.reflex import reflexes as R, reflex_outline as L
 from test_reflex_ueben import LANGSAM, baue
 
 GROSS = {"raster": (600, 480), "flaeche": (600, 480), "knopf": (120, 40)}
@@ -157,7 +157,7 @@ def test_zieht_die_ganze_welt_unter_der_figur_durch_heisst_das_nicht_verrutscht(
     import numpy as np
 
     import spielwelt as sw
-    from dirigent import reflexes as R
+    from morph.reflex import reflexes as R
 
     class Wandert(sw.Welt):
         titel_ = "Spiel - Google Chrome"

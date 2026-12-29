@@ -8,10 +8,13 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import app, api_brain, configuration, naming, texts, understanding  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.hearing import prompt_words  # noqa: E402
-from dirigent.texts_informal import INFORMAL  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.brain import api_brain  # noqa: E402
+from morph.common import configuration, naming, texts  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.audio.hearing import prompt_words  # noqa: E402
+from morph.common.texts_informal import INFORMAL  # noqa: E402
 from test_alltag import bau, fertig, sagen  # noqa: E402,F401
 
 VORGABE = configuration.read()["ohr"]["weckwoerter"]
@@ -156,7 +159,7 @@ def test_der_name_steht_in_jedem_satz_des_programms(bau):  # noqa: F811
 
 def test_nur_der_name_wird_ersetzt():
     assert naming.with_name("Das Fenster von Morph, der Dirigent und dem Dirigenten", "Nova") == "Das Fenster von Nova, Nova und Nova"
-    assert naming.with_name("uv run morph taste, Morph-Datei, dirigent.app", "Nova") == "uv run morph taste, Morph-Datei, dirigent.app"
+    assert naming.with_name("uv run morph taste, Morph-Datei, morph.app", "Nova") == "uv run morph taste, Morph-Datei, morph.app"
 
 
 def test_claude_weiss_wie_er_heisst_und_wen_er_vor_sich_hat():

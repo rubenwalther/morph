@@ -7,13 +7,15 @@ import pytest
 
 import attrappen as at
 import test_ja as tj
-from dirigent import app, once_more, texts
-from dirigent import swarm as sw
-from dirigent.gatekeeper import ALLOWED, ASK
-from dirigent.deeds import Deeds
-from dirigent.uia import Element
-from dirigent.claude_sessions import Session, session_hint
-from dirigent.understanding import approval_word, is_easy_yes, without_uhm
+from morph.app import app
+from morph.language import once_more
+from morph.common import texts
+from morph.helpers import swarm as sw
+from morph.safety.gatekeeper import ALLOWED, ASK
+from morph.common.deeds import Deeds
+from morph.desktop.uia import Element
+from morph.chats.claude_sessions import Session, session_hint
+from morph.language.understanding import approval_word, is_easy_yes, without_uhm
 from test_alltag import antwort, bau, sagen  # noqa: F401
 from test_lokal import FalschesOllama, aktion, hirn
 from test_lokal import bau as bau_lokal

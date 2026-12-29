@@ -14,9 +14,9 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import aufgaben_browser as ab  # noqa: E402
 import steuerwelt as st  # noqa: E402
-from dirigent import reflexes as R  # noqa: E402
-from dirigent.coordinates import ScreenView  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.reflex import reflexes as R  # noqa: E402
+from morph.desktop.coordinates import ScreenView  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 
 BREITE, HOEHE, FELD = 1000, 860, (40, 90, 900, 600)
 SEITE = """<!doctype html><html lang=de><meta charset=utf-8><title>Spiel</title><style>html,body{margin:0;background:#f4f5f8;font:18px Arial;overflow:hidden}#kopf{position:absolute;left:40px;top:18px;font-size:30px;font-weight:700}#stand{position:absolute;left:560px;top:14px;font-size:38px;font-weight:700}
@@ -187,7 +187,7 @@ KARTEN = {"name": "karten", "art": "raster", "x": 210, "y": 110, "x2": 770, "y2"
 
 
 def lauf(schirm: Schirm, name: str, programm: str, sekunden=30.0, saat=1, foto_s=0.028, mehr=(), gelenk=None):
-    from dirigent.reflex_language import Program
+    from morph.reflex.reflex_language import Program
     schirm.seite.evaluate("([n, s]) => window.beginne(n, s)", [name, saat])
     time.sleep(0.4)
     b = Boden(schirm.seite, foto_s)

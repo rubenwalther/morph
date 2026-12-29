@@ -8,11 +8,12 @@ import pytest
 
 import spielwelt as sw
 import webgrid as wg
-from dirigent import subscription_brain, texts
-from dirigent import reflexes as R
-from dirigent.tools import tool_list
-from dirigent.live_drawing import ReflexPreview
-from dirigent.tools.errors import MouseTaken
+from morph.brain import subscription_brain
+from morph.common import texts
+from morph.reflex import reflexes as R
+from morph.tools import tool_list
+from morph.brain.live_drawing import ReflexPreview
+from morph.tools.errors import MouseTaken
 from test_alltag import antwort, bau, blasen, fertig  # noqa: F401
 from test_webgrid import FELD, Gitter
 

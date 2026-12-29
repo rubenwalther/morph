@@ -1,4 +1,4 @@
-"""Verbinden, Weg 3 (dirigent/chat_bridge.py, bridge_registration.py): das Tor mit seinen Karten, der Dienst, die Brücke über stdio und das Eintragen bei Claude.
+"""Verbinden, Weg 3 (morph/chats/chat_bridge.py, bridge_registration.py): das Tor mit seinen Karten, der Dienst, die Brücke über stdio und das Eintragen bei Claude.
 Mit Attrappen für Karte und Claude Code; kein Konto, kein Netz ausser 127.0.0.1."""
 import http.client
 import io
@@ -17,9 +17,11 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import bridge_registration, configuration, tool_service  # noqa: E402
-from dirigent import chat_bridge as br  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.chats import bridge_registration  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.brain import tool_service  # noqa: E402
+from morph.chats import chat_bridge as br  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 from test_einrichten import Fragen  # noqa: E402
 
 WURZEL = Path(__file__).resolve().parent.parent
@@ -313,7 +315,7 @@ def test_lange_nichts_gehoert_beendet_die_schleife(monkeypatch):
 # -- Dienst und Brücke ---------------------------------------------------------------------------------------------------------------
 @pytest.mark.skipif(sys.platform == "win32", reason="Unter Windows wird sie wortlos beendet, dafür gibt es das Lebenszeichen")
 def test_beim_beenden_durch_claude_sagt_sie_noch_bescheid(dienst):
-    los = f"import sys; sys.path.append({str(WURZEL)!r}); from dirigent.__main__ import main; sys.exit(main(['bruecke', {str(dienst.datei)!r}]))"
+    los = f"import sys; sys.path.append({str(WURZEL)!r}); from morph.__main__ import main; sys.exit(main(['bruecke', {str(dienst.datei)!r}]))"
     p = subprocess.Popen([sys.executable, "-I", "-c", los], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     p.stdin.write((rpc(1, "tools/call", name="hoere", arguments={"warte_s": 100}) + "\n").encode())
     p.stdin.flush()
@@ -425,7 +427,7 @@ def test_neues_token_bei_jedem_start_und_nur_fuer_mich(dienst, tmp_path):
 
 def test_als_eigener_prozess_nur_mcp_auf_der_ausgabe(dienst, tmp_path):
     (tmp_path / "json.py").write_text("raise SystemExit('fremder Code')")
-    los = f"import sys; sys.path.append({str(WURZEL)!r}); from dirigent.__main__ import main; sys.exit(main(['bruecke', {str(dienst.datei)!r}]))"
+    los = f"import sys; sys.path.append({str(WURZEL)!r}); from morph.__main__ import main; sys.exit(main(['bruecke', {str(dienst.datei)!r}]))"
     r = subprocess.run([sys.executable, "-I", "-c", los], input=(rpc(1, "initialize", clientInfo={"title": "Claude Ü"}) + "\n" + rpc(2, "tools/call", name="sprich", arguments={"text": "Grüezi"}) + "\n").encode(),
                        capture_output=True, cwd=tmp_path, timeout=60)
     zeilen = r.stdout.split(b"\n")
@@ -457,9 +459,9 @@ def richte_ein(tmp_path, *antworten, lauf=None, dateien=(), claude=lambda: ["cla
 
 def test_zeigt_genau_was_es_ausfuehrt_und_schaltet_ein(tmp_path):
     e = richte_ein(tmp_path, "ja")
-    start = ["py thon", "-I", "-m", "dirigent", "bruecke", str(br.connection_file(tmp_path))]
+    start = ["py thon", "-I", "-m", "morph", "bruecke", str(br.connection_file(tmp_path))]
     assert e.lauf.befehle == [start, ["claude", "mcp", "add", "--scope", "user", "morph", "--", *start]]
-    assert "claude mcp add --scope user morph -- \"py thon\" -I -m dirigent bruecke" in e.ui.alles() and (e.code, e.gemerkt) == (0, [True])
+    assert "claude mcp add --scope user morph -- \"py thon\" -I -m morph bruecke" in e.ui.alles() and (e.code, e.gemerkt) == (0, [True])
 
 
 @pytest.mark.parametrize("antworten", [("nein",), ("",), (), ("vielleicht",)])
@@ -477,7 +479,7 @@ def test_ohne_konsole_oder_wenn_die_bruecke_nicht_startet(tmp_path):
 
 def test_schon_eingetragen(tmp_path):
     datei = str(br.connection_file(tmp_path))
-    e = richte_ein(tmp_path, "ja", lauf=Lauf(da=f"Command: py thon\n Args: -I -m dirigent bruecke {datei}"))
+    e = richte_ein(tmp_path, "ja", lauf=Lauf(da=f"Command: py thon\n Args: -I -m morph bruecke {datei}"))
     assert (e.code, e.gemerkt) == (0, [True]) and "schon eingetragen" in e.ui.alles()
     e = richte_ein(tmp_path, "ja", lauf=Lauf(da="Command: anderes"))
     assert (e.code, e.gemerkt) == (1, []) and "claude mcp remove --scope user morph" in e.ui.alles()
@@ -509,7 +511,7 @@ def test_was_er_nicht_versteht_fasst_er_nicht_an(tmp_path, inhalt):
 
 def test_eigener_alter_eintrag_wird_ersetzt_nein_laesst_alles(tmp_path):
     datei = tmp_path / "claude_desktop_config.json"
-    alt = {"mcpServers": {"morph": {"command": "alt", "args": ["-m", "dirigent", "bruecke", "weg.json"]}}}
+    alt = {"mcpServers": {"morph": {"command": "alt", "args": ["-m", "morph", "bruecke", "weg.json"]}}}
     datei.write_text(json.dumps(alt))
     assert richte_ein(tmp_path, "nein", "nein", dateien=[datei]).code == 1 and json.loads(datei.read_text()) == alt
     assert richte_ein(tmp_path, "nein", "ja", dateien=[datei]).code == 0 and json.loads(datei.read_text())["mcpServers"]["morph"]["command"] == "py thon"
@@ -532,7 +534,7 @@ def test_vorgabe_ist_aus_und_der_befehl_merkt_es(tmp_path, monkeypatch):
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
     bridge_registration._save_enabled(True)
     assert configuration.connection_on(configuration.read_leniently(tmp_path))
-    import dirigent.__main__ as haupt
+    import morph.__main__ as haupt
     from program_parts import replace_in_main
     gesagt = []
     replace_in_main(monkeypatch, "say", gesagt.append)

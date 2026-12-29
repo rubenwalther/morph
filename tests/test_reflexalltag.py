@@ -11,11 +11,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import addons, everyday_reflexes as ra  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.everyday_reflexes import Attempt, Pattern, Recurring, Collection, norm_with_slots, words_of  # noqa: E402
-from dirigent.deeds import Deed  # noqa: E402
-from dirigent.uia import Element  # noqa: E402
+from morph.addon_host import addons  # noqa: E402
+from morph.reflex import everyday_reflexes as ra  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.reflex.everyday_reflexes import Attempt, Pattern, Recurring, Collection, norm_with_slots, words_of  # noqa: E402
+from morph.common.deeds import Deed  # noqa: E402
+from morph.desktop.uia import Element  # noqa: E402
 from test_alltag import antwort, blasen, fertig, sagen  # noqa: E402
 from test_alltag import bau as alltag_bau  # noqa: E402,F401  eine Vorrichtung
 from videoseite import Browser  # noqa: E402
@@ -430,7 +431,7 @@ def test_sei_mal_fertig_behaelt_den_besten(bau, satz):
 
 
 def test_ausgeschaltet_kostet_er_nichts(bau):
-    from dirigent.tools import tool_list
+    from morph.tools import tool_list
     d = bau(kann=True)
     d.everyday_reflexes = ra.set_up(d, False)
     assert not any(w["name"] == "reflex" for w in tool_list.OWN_TOOLS) and "Reflexe" not in d.tools.knowledge_text()
@@ -459,7 +460,7 @@ def test_was_er_dabei_noch_sagt_kommt_gleich_danach_dran(bau):
 
 def test_beide_arten_von_reflex_reden_nicht_durcheinander():
     """Ein gemeinsames Werkzeug: vorhaben ist der halbe Satz des Kerns für den Nutzer, ob ein Reflex im Alltag etwas anderes tun soll, heisst dort statt_bisher."""
-    from dirigent import reflexes
+    from morph.reflex import reflexes
     hier, dort = ra.TOOL["input_schema"]["properties"], reflexes.TOOL["input_schema"]["properties"]
     beide = ra.tool(reflexes.TOOL)["input_schema"]["properties"]
     assert beide["vorhaben"] == dort["vorhaben"] and dort["vorhaben"]["type"] == "string" and beide["statt_bisher"] == {"type": "boolean"}
@@ -468,8 +469,9 @@ def test_beide_arten_von_reflex_reden_nicht_durcheinander():
 
 def test_fehlt_alles_zum_ueben_sagt_die_absage_was_es_braucht():
     """Im Lauf der Prüfspiele gab Claude nach «schritte: 1 bis 12» auf und spielte von Hand."""
-    from dirigent import own_manual, reflex_patterns
-    from dirigent.everyday_reflexes import MAX_STEPS, ReflexError, check_steps
+    from morph.brain import own_manual
+    from morph.reflex import reflex_patterns
+    from morph.reflex.everyday_reflexes import MAX_STEPS, ReflexError, check_steps
     for leer in (None, []):
         with pytest.raises(ReflexError) as e:
             check_steps(leer)

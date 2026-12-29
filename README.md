@@ -52,7 +52,7 @@ You do not need an NVIDIA GPU. Without one, a smaller speech model runs on the p
 
 ## How it is tested
 
-- **The suite.** More than 17,600 automated checks in 277 files, each file in a process of its own. They run the real program against stand-ins for Windows, the microphone and Claude; the pages of the overlay run in a real Chromium. `ruff` and `mypy` check the whole program on every push.
+- **The suite.** More than 17,000 automated checks in 280 files, each file in a process of its own. They run the real program against stand-ins for Windows, the microphone and Claude; the pages of the overlay run in a real Chromium. `ruff` and `mypy` check the whole program on every push.
 - **On Windows.** The same suite runs on a Windows machine at GitHub on every push (the badge at the top). A fence around the tests blocks everything that would reach outside: a test that forgot its stand-in fails, instead of moving the mouse or closing a window. Before the suite starts, the fence has to prove that it holds.
 - **Random tests.** `tests/zufall.py` starts the real main program and throws random events at it, at bad moments: sentences, clicks, stops, crashes of Claude, windows that vanish. The clock runs faster. After every burst it checks what must always hold: it comes to rest, nothing happens after "stop", no lock stays taken, no sentence is lost, the clipboard is back, the overlay shows what the program believes, and the next sentence is accepted. It also records the order in which locks are taken, and reports two threads that could block each other even if they did not this time.
 - **On your PC.** "Check yourself" tests more than 25 things with the real microphone, screen and keyboard and writes a report.
@@ -94,28 +94,33 @@ One Python process listens, thinks and acts. A second one draws the transparent 
 flowchart LR
   you([You]) -->|"voice, or typed"| hearing
   subgraph pc [Your PC]
-    hearing["hearing.py<br>talk key, wake word, Whisper"] --> understanding["understanding.py<br>stop, approval, fixed commands"]
+    hearing["audio/hearing.py<br>talk key, wake word, Whisper"] --> understanding["language/understanding.py<br>stop, approval, fixed commands"]
     understanding --> orchestrator["core/orchestrator.py<br>connects everything"]
-    orchestrator --> brain["api_brain.py, subscription_brain.py<br>or local_brain.py"]
-    brain -->|tool calls| toolbox["toolbox.py, tools/<br>carries them out"]
-    toolbox --> gatekeeper{"gatekeeper.py<br>allowed, ask, forbidden"}
-    gatekeeper -->|ask| card["approval_card.py<br>shows it to you"]
-    gatekeeper -->|allowed| hands["windows.py, uia.py<br>mouse, keyboard, windows"]
+    orchestrator --> brain["brain/<br>Claude or a local model"]
+    brain -->|tool calls| toolbox["tools/<br>carries them out"]
+    toolbox --> gatekeeper{"safety/gatekeeper.py<br>allowed, ask, forbidden"}
+    gatekeeper -->|ask| card["safety/approval_card.py<br>shows it to you"]
+    gatekeeper -->|allowed| hands["desktop/<br>mouse, keyboard, windows"]
     card -->|your yes| hands
-    hands --> eyes["eyes.py<br>screenshot after the action"]
+    hands --> eyes["desktop/eyes.py<br>screenshot after the action"]
     eyes --> brain
-    orchestrator --> stage["stage.py, web/<br>figure, board, cards"]
-    orchestrator --> voice["voice.py<br>speech"]
+    orchestrator --> stage["overlay/, web/<br>figure, board, cards"]
+    orchestrator --> voice["audio/voice.py<br>speech"]
   end
   brain <-->|"text and screenshots"| claude[(Claude)]
 ```
 
 | Folder | What is in it |
 |---|---|
-| `dirigent/` | one module per ability: files, reflexes, watching, swarm, notes, phone calls and so on |
-| `dirigent/core/` | the main program, split by topic: starting a task, speaking, stopping, settings |
-| `dirigent/tools/` | the tools Claude can call, and the checks before each of them |
-| `dirigent/web/` | the overlay and the app window: plain JavaScript and CSS, no framework, no build step |
+| `morph/safety/` | the gatekeeper, the approval card, and what a yes covers |
+| `morph/brain/` | Claude, over the API or Claude Code, and the local model |
+| `morph/audio/`, `morph/language/` | hearing and speaking; what a sentence means, decided without a model |
+| `morph/desktop/` | windows, mouse, keyboard, screenshots, and what Windows says about a program |
+| `morph/overlay/`, `morph/graphics/` | figure, board and notes; 3D models, formulas and curves |
+| `morph/reflex/`, `morph/tasks/`, `morph/helpers/` | reflexes; workflows, watching and long tasks; browser helpers |
+| `morph/core/` | the main program, split by topic: starting a task, speaking, stopping, settings |
+| `morph/tools/` | the tools Claude can call, and the checks before each of them |
+| `morph/web/` | the overlay and the app window: plain JavaScript and CSS, no framework, no build step |
 | `tests/` | the test suite, with the stand-ins for Windows, the microphone and Claude |
 
 Fixed commands ("Chrome left", "stop") run without a model; only if one of them breaks does Claude get the sentence. The Windows calls are plain `ctypes` with declared argument types.
@@ -165,7 +170,7 @@ There is more in it that has not proven itself yet: things it tries, learns or d
 | [What is new](docs/changelog.md) | the versions and what they brought |
 | [Third-party licenses](docs/licenses.md) | packages and models |
 
-Here and there you will still read "dirigent", the old working name: the Python package and the data folder keep it ([all names](docs/configuration.md#names)).
+Here and there you will still read "dirigent", the old working name: the data folder and your stored keys keep it ([all names](docs/configuration.md#names)).
 
 ## How it was made
 

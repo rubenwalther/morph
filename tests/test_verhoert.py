@@ -2,8 +2,9 @@
 import pytest
 from test_alltag import QUELLE, bau, fertig, sagen  # noqa: F401
 
-from dirigent import misheard, understanding
-from dirigent.understanding import understand
+from morph.audio import misheard
+from morph.language import understanding
+from morph.language.understanding import understand
 
 
 @pytest.mark.parametrize(("gehoert", "gemeint"), [

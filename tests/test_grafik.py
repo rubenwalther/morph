@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from dirigent import stage
+from morph.overlay import stage
 
 LINKS, RECHTS = (0, 0, 1920, 1080), (1920, 0, 3440, 1440)
 SCHUTZ = 0x11
@@ -119,9 +119,9 @@ class Welt:
         w = N(user32=u, H=lambda x: x, POINT=POINT, RECT=RECT, ctypes=ctypes, dwmapi=N(DwmSetWindowAttribute=huelle), is_dragging_window=lambda: self.zieht, fills=lambda h, bereich: self.voll.get(h) == bereich,
               visible_frame=lambda h: N(**dict(zip(("left", "top", "right", "bottom"), self.voll.get(h, (0, 0, 10, 10))))),
               monitors=lambda: [{"bereich": (l, o, l + b, o + h), "arbeit": (l, o, l + b, o + h - 48)} for l, o, b, h in self.schirme])
-        import dirigent
-        monkeypatch.setitem(sys.modules, "dirigent.windows", w)
-        monkeypatch.setattr(dirigent, "windows", w, raising=False)
+        import morph.desktop
+        monkeypatch.setitem(sys.modules, "morph.desktop.windows", w)
+        monkeypatch.setattr(morph.desktop, "windows", w, raising=False)
         monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kw: N(DwmFlush=lambda: self.routine.append("bild") or 0), raising=False)
         aus = N(write=lambda z: self.zeilen.append(json.loads(z)), flush=lambda: None, reconfigure=lambda **kw: None)
         ein = N(reconfigure=lambda **kw: None, __iter__=None)

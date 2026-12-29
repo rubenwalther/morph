@@ -7,8 +7,8 @@ import tracemalloc
 
 import pytest
 
-from dirigent import reflex_language as rs
-from dirigent.reflex_language import ProgramError, Program
+from morph.reflex import reflex_language as rs
+from morph.reflex.reflex_language import ProgramError, Program
 
 EIGENE = {"gib": ("wert",), "warte": ("sekunden?",), "raster": ("feld",), "klick": ("x", "y?")}
 

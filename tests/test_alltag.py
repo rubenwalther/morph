@@ -14,16 +14,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 from api_errors import connection_error, status_error  # noqa: E402
-from dirigent import motion, help_topics, api_brain, configuration, costs, texts, understanding  # noqa: E402
-from dirigent.core.orchestrator import Dirigent  # noqa: E402
-from dirigent.apps import AppDirectory  # noqa: E402
-from dirigent.long_task import LongTask  # noqa: E402
-from dirigent.figure import Figure  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
-from dirigent.sticky_notes import StickyNotes  # noqa: E402
+from morph.graphics import motion  # noqa: E402
+from morph.language import help_topics, understanding  # noqa: E402
+from morph.brain import api_brain  # noqa: E402
+from morph.common import configuration, costs, texts  # noqa: E402
+from morph.core.orchestrator import Morph  # noqa: E402
+from morph.desktop.apps import AppDirectory  # noqa: E402
+from morph.tasks.long_task import LongTask  # noqa: E402
+from morph.overlay.figure import Figure  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
+from morph.overlay.sticky_notes import StickyNotes  # noqa: E402
 
 QUELLE, R = configuration.ROOT, configuration.read().rules
 KENNT = {"spotify", "word", "chrome", "vs code", "excel", "editor"}.__contains__
@@ -74,7 +77,7 @@ def bau(tmp_path, monkeypatch):
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
 
     def neu(modus="morph", opus=False):
-        d = object.__new__(Dirigent)
+        d = object.__new__(Morph)
         k = d.config = configuration.read()
         k["ohr"]["modus"], k["ohr"]["sprache"] = modus, "de"
         k["gehirn"]["modell"] = "claude-opus-5-5" if opus else "claude-sonnet-5-5"
@@ -366,7 +369,7 @@ def test_ein_fehler_nach_einem_gestoppten_auftrag_verwirft_nicht_was_er_sagte(ba
 
 
 def test_vorgemerktes_sendet_nie_mit_countdown(bau, monkeypatch):
-    monkeypatch.setattr("dirigent.everyday.JUST_SAID_S", -1.0)  # als hätte der Nutzer lange gewartet
+    monkeypatch.setattr("morph.tasks.everyday.JUST_SAID_S", -1.0)  # als hätte der Nutzer lange gewartet
     d = bau(opus=True)
     d.hands.target_at = lambda x, y: SENDEN
     d.claude.antworten = [antwort("Fertig."), at.antwort(at.ruf("left_click", True, coordinate=[50, 50])), antwort("Der Entwurf ist noch da.")]
@@ -375,7 +378,7 @@ def test_vorgemerktes_sendet_nie_mit_countdown(bau, monkeypatch):
 
 
 def test_nach_langer_zeit_fragt_er_zuerst(bau, monkeypatch):
-    monkeypatch.setattr("dirigent.everyday.STALE_S", -1.0)
+    monkeypatch.setattr("morph.tasks.everyday.STALE_S", -1.0)
     d = bau()
     waehrend(d, "Such das Skript")
     assert len(d.claude.auftraege) == 1 and "Soll ich das jetzt machen?" in d.voice.said[-1]
@@ -575,7 +578,7 @@ def test_stoerungen_sagen_was_jetzt_geht(bau, fehler, sagt):
 
 @pytest.mark.parametrize("sekunden, taste, meldet", [(1.5, True, 1), (0.5, True, 0), (1.5, False, 0)])
 def test_gesprochen_aber_nichts_erkannt_ist_nie_still(sekunden, taste, meldet):
-    from dirigent import hearing
+    from morph.audio import hearing
     o, gemeldet = hearing.Ear(None, {"immer_zuhoeren": True, "mikrofon": "", "sprache": "de"}, lambda: False), []
     o._transcribe, o.on_not_understood = lambda ton: "", lambda: gemeldet.append(1)
     o._recognise_end({"ton": [0.0] * int(sekunden * hearing.RATE), "mit_taste": taste, "eigen": False, "satzende": 0.0, "nr": 1, "uebernehmen_n": None})

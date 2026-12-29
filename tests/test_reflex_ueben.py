@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexes as R
-from dirigent.reflex_effect import Effect
+from morph.reflex import reflexes as R
+from morph.reflex.reflex_effect import Effect
 
 
 class Punkte(sw.Welt):
@@ -187,7 +187,7 @@ def test_wer_vorher_schon_hinsah_braucht_keine_gegenprobe():
 def test_nach_stopp_weiss_claude_was_war_und_muss_nicht_raten():
     w = Punkte()
     r, wz, _ = baue(w)
-    from dirigent.tools.errors import Stopped
+    from morph.tools.errors import Stopped
     wz.tools.stop.is_set = lambda: w.treffer >= 5
     with pytest.raises(Stopped):
         ueb(wz, LANGSAM.format(w=0.1))
@@ -308,7 +308,7 @@ def test_was_nur_zu_schritten_gehoert_stoert_ein_programm_nicht():
     """Das echte Opus gab beim ersten Üben auch saetze an (24.12.2026): Es endete mit einem Programmfehler, zweimal, und er übte gar nicht."""
     from types import SimpleNamespace as N
     from contextlib import nullcontext
-    from dirigent import everyday_reflexes as ra
+    from morph.reflex import everyday_reflexes as ra
     w = Punkte()
     r, wz, runden = baue(w)
     wz.tools._outside_time = nullcontext
@@ -513,8 +513,8 @@ def test_greift_er_nach_jeder_farbe_steht_das_im_bericht():
 def test_hat_ein_neuer_reflex_noch_luft_soll_claude_das_ueben_anbieten_und_nach_einem_nein_nie_mehr(monkeypatch):
     from types import SimpleNamespace as N
 
-    from dirigent import offers
-    from dirigent.tools import tool_list
+    from morph.language import offers
+    from morph.tools import tool_list
     monkeypatch.setattr(tool_list, "OWN_SCHEMAS", {**tool_list.OWN_SCHEMAS, "reflex": {}})
     w = Punkte()
     r, wz, _ = baue(w)

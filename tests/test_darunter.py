@@ -10,9 +10,10 @@ import pytest
 np = pytest.importorskip("numpy")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import eyes, underneath as du, configuration  # noqa: E402
-from dirigent.coordinates import ScreenView  # noqa: E402
-from dirigent.video_mode import NoReplacementError, Curtain  # noqa: E402
+from morph.desktop import eyes, underneath as du  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.desktop.coordinates import ScreenView  # noqa: E402
+from morph.desktop.video_mode import NoReplacementError, Curtain  # noqa: E402
 
 B, H = 900, 600
 MINT = (201, 217, 95)  # BGR: so malt die Bühne
@@ -277,7 +278,7 @@ def test_umschalten_wartet_auch_hier_auf_das_foto(monkeypatch):
 def test_die_antwort_der_seite_gilt_ganz_oder_gar_nicht():
     """Fehlte eine Stelle, stünde sie auf Claudes Bild: Eine kaputte Zeile macht die ganze Antwort ungültig, und er blendet sich aus wie bisher."""
     import json
-    from dirigent import stage
+    from morph.overlay import stage
     lies = lambda decke: stage.read_page_answer(json.dumps({"art": "decke", "nr": 3, "ok": True, "decke": decke, "ruhig": True}), -1680, 50)  # noqa: E731
     assert lies([["figur", 10, 20, 30, 40]])["decke"] == [["figur", -1670, 70, -1650, 90]] and lies([])["decke"] == [] and lies([])["ok"]
     for kaputt in ([["figur", 10, 20, 30]], [["figur", 10, "20", 30, 40]], [["figur", 10, 20, 30, 40], None], [[5, 1, 2, 3, 4]], [["figur", 1e9, 2, 3, 4]]):

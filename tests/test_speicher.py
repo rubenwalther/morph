@@ -6,11 +6,11 @@ import types
 import pytest
 
 import attrappen as at
-from dirigent import memory_watch as sp
-from dirigent import stress_test as st
-from dirigent.event_log import EventLog
-from dirigent.memory_watch import GOOD, LOW, FULL, Measured, MemoryWatch, helpers_that_fit, model_fits
-from dirigent.understanding import understand
+from morph.self_checks import memory_watch as sp
+from morph.self_checks import stress_test as st
+from morph.common.event_log import EventLog
+from morph.self_checks.memory_watch import GOOD, LOW, FULL, Measured, MemoryWatch, helpers_that_fit, model_fits
+from morph.language.understanding import understand
 
 N = types.SimpleNamespace
 
@@ -60,8 +60,8 @@ def test_volle_karte_allein_beunruhigt_niemanden():
 
 
 def _dirigent(weg="abo", beschaeftigt=False):
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.rufe = []
     d.way, d.is_busy = weg, lambda: beschaeftigt
     d.ways = {"lokal": N(unload=lambda: d.rufe.append("lokal")), "abo": N(discard=lambda: d.rufe.append("abo"))}
@@ -81,7 +81,7 @@ def test_entlasten_nimmt_zuerst_was_niemand_braucht():
 
 
 def test_helfer_einzeln_anhalten():
-    from dirigent.swarm import OwnStop, Leader
+    from morph.helpers.swarm import OwnStop, Leader
     alle = threading.Event()
     lt = object.__new__(Leader)
     lt.log, lt._own_stops = EventLog(None), {1: OwnStop(alle), 2: OwnStop(alle)}
@@ -96,7 +96,7 @@ def test_helfer_einzeln_anhalten():
 
 
 def test_lokales_modell_wird_vorher_geprueft_und_nachher_entladen(monkeypatch):
-    from dirigent.local_brain import LocalBrain, OllamaError
+    from morph.brain.local_brain import LocalBrain, OllamaError
     h = LocalBrain(N(halt=lambda: None), {"gehirn": {"lokal_modell": "gross:7b"}}, EventLog(None))
     gerufen = []
 
@@ -117,7 +117,7 @@ def test_volle_karte_beim_start_heisst_prozessor(monkeypatch):
 
 
 def test_schwarm_startet_nicht_ohne_platz(monkeypatch):
-    from dirigent import swarm
+    from morph.helpers import swarm
     monkeypatch.setattr(swarm, "measure", lambda: Measured(1.0, 16))
     lt = object.__new__(swarm.Leader)
     lt.config, lt.log, lt._house, lt._chips, lt._run, lt._cleared, lt._own_stops = N(values={}), EventLog(None), None, {}, 0, 0, {}
@@ -141,7 +141,7 @@ def test_belastung_hoert_auf_bevor_es_knapp_wird():
 
 
 def test_leck_faellt_auf_und_fehler_halten_nicht_auf(tmp_path):
-    from dirigent import texts
+    from morph.common import texts
     texts.set_language("de")
     menge = iter([0.5, 0.6, 0.9])
     e = st.put_under_load(st.Load("buehne", lambda i: None, 10), lambda: Measured(8, 16), lambda: next(menge))
@@ -161,7 +161,7 @@ def test_werkzeuge_wachsen_nicht():
     """600 Tafeln, Umzüge und Merkzettel nacheinander: Danach liegt nichts mehr herum."""
     import gc
     import tracemalloc
-    from dirigent.sticky_notes import StickyNotes
+    from morph.overlay.sticky_notes import StickyNotes
     from test_kern import bau
     w = bau()
     w.features.notes = StickyNotes(None)

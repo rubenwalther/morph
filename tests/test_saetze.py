@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from dirigent.guide import guide_word
-from dirigent.understanding import understand, wants_to_keep_going
+from morph.overlay.guide import guide_word
+from morph.language.understanding import understand, wants_to_keep_going
 
 PROGRAMME = {"spotify", "chrome", "paint", "word", "excel", "rechner", "editor", "vs code", "outlook"}
 SAETZE = [z.rstrip("\n").split("\t") for z in (Path(__file__).parent / "saetze.tsv").read_text(encoding="utf-8").splitlines() if z and not z.startswith("#")]

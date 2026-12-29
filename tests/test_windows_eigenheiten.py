@@ -5,9 +5,11 @@ import types
 
 import pytest
 
-from dirigent import documents, uia, sticky_notes
-from dirigent.routine_matching import RepeatedTasks
-from dirigent.known_folders import KnownFolders
+from morph.content import documents
+from morph.desktop import uia
+from morph.overlay import sticky_notes
+from morph.tasks.routine_matching import RepeatedTasks
+from morph.desktop.known_folders import KnownFolders
 
 
 @pytest.mark.parametrize("roh, text", [

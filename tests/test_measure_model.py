@@ -9,7 +9,7 @@ import pytest
 from test_bedienung_seite import browser  # noqa: F401
 from test_grafik_seite import neu, zeichne  # noqa: F401
 
-from dirigent import stage
+from morph.overlay import stage
 
 
 @pytest.fixture

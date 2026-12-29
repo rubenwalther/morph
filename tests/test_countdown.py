@@ -10,12 +10,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import main_source  # noqa: E402
 
 K = configuration.read()
@@ -259,8 +259,9 @@ def test_konto_wechsel_stoert_den_countdown_nicht():
 
 
 def test_jedes_hirn_beginnt_mit_neuem_auftrag(tmp_path, monkeypatch):
-    from dirigent import subscription_brain, api_brain as hirnmodul, costs
-    from dirigent.local_brain import LocalBrain
+    from morph.brain import subscription_brain, api_brain as hirnmodul
+    from morph.common import costs
+    from morph.brain.local_brain import LocalBrain
     w = bau(OPUS)
     w.switched_model = True
     hirnmodul.ApiBrain(at.Klient(at.antwort(at.text("Fertig."))), w, K, costs.CostBook(tmp_path / "k.json", 1, 5, 40), w.log).run_task("x")
@@ -316,7 +317,7 @@ def test_nein_in_der_bedenkzeit_nach_dem_abschicken():
 
 
 def test_schliess_den_tab_meint_nie_ein_fenster_dieses_namens():
-    from dirigent import understanding
+    from morph.language import understanding
     assert {"tab", "seite", "datei"} <= understanding.WINDOW_PARTS and "excel" not in understanding.WINDOW_PARTS
     assert understanding.understand("Schliess den Tab", lambda n: n not in understanding.WINDOW_PARTS).kind == "frei"
 
@@ -324,7 +325,7 @@ def test_schliess_den_tab_meint_nie_ein_fenster_dieses_namens():
 @pytest.mark.parametrize("satz", ["Ja, schick das an Tom", "schick das an Tom", "Abschicken an Tom", "Send it to Tom"])
 def test_ein_anderer_empfaenger_ist_nie_ein_ja(satz):
     """Bis v5 galt das als Hörfehler von "schick das ab", und die Mail ging an den alten Empfänger."""
-    from dirigent.understanding import approval_word
+    from morph.language.understanding import approval_word
     assert approval_word(satz) != "ja" and approval_word("schick das ap") == "ja"
 
 
@@ -359,7 +360,7 @@ def test_kam_nur_rauschen_an_geht_es_danach_weiter():
 
 
 def test_hoert_das_reden_nie_auf_wartet_er_auf_ein_ja(monkeypatch):
-    from dirigent import approval_card
+    from morph.safety import approval_card
     monkeypatch.setattr(approval_card, "TALK_MAX_S", 0.5)
     ja, _, f, _ = karte(redet=lambda: True)
     assert ja is False and f.had_to_wait and f.reason == "zeit"
@@ -389,7 +390,7 @@ def test_auch_die_bedenkzeit_wartet_auf_den_satz():
 
 def test_das_ohr_meldet_reden_bis_der_satz_da_ist(monkeypatch):
     import numpy as np
-    from dirigent import hearing
+    from morph.audio import hearing
     k = {**K["ohr"], "immer_zuhoeren": True}
     frei = threading.Event()
     monkeypatch.setattr(hearing, "transcribe", lambda *a: frei.wait(3) and "warte")
@@ -421,7 +422,7 @@ def test_das_ohr_meldet_reden_bis_der_satz_da_ist(monkeypatch):
 @pytest.mark.parametrize("satz", ["Abschicken?", "Send it?", "Passt das?", "Gut so?", "Okay?", "Ja?", "Löschen?", "Und das geht an Tom?", "Schick das ab? Oder"])
 def test_eine_frage_ist_nie_ein_ja_und_haelt_alles_an(satz):
     """War ein Fehler: "Abschicken?" galt als Ja, und "Passt das?" liess den Countdown weiterlaufen."""
-    from dirigent.understanding import approval_word, is_yes_to_offer
+    from morph.language.understanding import approval_word, is_yes_to_offer
     assert approval_word(satz, "Datei löschen") != "ja" and not is_yes_to_offer(satz)
     ja, _, f, _ = karte([(0.1, satz, False)])
     assert ja is False and f.had_to_wait  # die Karte steht jetzt und wartet auf ein Ja

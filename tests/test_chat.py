@@ -1,4 +1,4 @@
-"""Verbinden im Hauptprogramm (dirigent/chat_connection.py): Sätze, "Welcher Chat?", Vorlesen, Karten, der Auftrag aus einem Chat. Mit Attrappen für Claude Code."""
+"""Verbinden im Hauptprogramm (morph/chats/chat_connection.py): Sätze, "Welcher Chat?", Vorlesen, Karten, der Auftrag aus einem Chat. Mit Attrappen für Claude Code."""
 import json
 import sys
 import threading
@@ -9,12 +9,13 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import subscription_brain, configuration, texts  # noqa: E402
-from dirigent import chat_bridge as br  # noqa: E402
-from dirigent import claude_sessions as v  # noqa: E402
-from dirigent.api_brain import TaskResult  # noqa: E402
-from dirigent.understanding import chat_command, only_with_key, without_wake_words, understand  # noqa: E402
-from dirigent.sticky_notes import StickyNotes  # noqa: E402
+from morph.brain import subscription_brain  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.chats import chat_bridge as br  # noqa: E402
+from morph.chats import claude_sessions as v  # noqa: E402
+from morph.brain.api_brain import TaskResult  # noqa: E402
+from morph.language.understanding import chat_command, only_with_key, without_wake_words, understand  # noqa: E402
+from morph.overlay.sticky_notes import StickyNotes  # noqa: E402
 from test_englisch import dirigent as mit_dateien  # noqa: E402
 from program_parts import replace_in_main  # noqa: E402
 
@@ -437,8 +438,8 @@ def test_wortlaut_bleibt_und_eigene_weckwoerter():
 def test_zwei_karten_nie_zugleich():
     import queue
     import attrappen as at
-    from dirigent.approval_card import ApprovalCard as Echt
-    from dirigent.event_log import EventLog
+    from morph.safety.approval_card import ApprovalCard as Echt
+    from morph.common.event_log import EventLog
     post, taste = queue.Queue(), lambda: False
     f = Echt(at.Buehne(), at.Mund(), post, taste, threading.Event(), 0.4, 0, EventLog(None))
     offen = []
@@ -479,14 +480,14 @@ def test_ueber_das_weckwort_bietet_er_das_verbinden_nur_an(d):
 
 
 def test_er_weiss_dass_er_sich_verbinden_kann(d):
-    from dirigent.understanding import understand
+    from morph.language.understanding import understand
     assert understand("Kannst du dich mit einem Claude-Chat verbinden").kind in ("hilfe", "chat")
 
 
 # -- Ein Chat, der nicht mehr zuhört (22.12.) ----------------------------------------------------------------------------------------
 def nach_einem_satz(d, monkeypatch, zustand):
     """Der Chat hat einen Satz geholt und seither nichts mehr von sich hören lassen. zustand: was `claude agents` von ihm sagt."""
-    from dirigent import chat_connection as c
+    from morph.chats import chat_connection as c
     monkeypatch.setattr(c, "AT_ONCE_S", 0.1)
     monkeypatch.setattr(c, "LOOK_AGAIN_S", 0.2)
     monkeypatch.setattr(c, "PICK_UP_S", 0.3)

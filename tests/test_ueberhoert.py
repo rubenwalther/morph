@@ -11,7 +11,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import hearing  # noqa: E402
+from morph.audio import hearing  # noqa: E402
 from test_alltag import bau, fertig  # noqa: E402,F401
 from test_wettlauf import bis  # noqa: E402
 from program_parts import main_source  # noqa: E402

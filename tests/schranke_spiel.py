@@ -93,7 +93,10 @@ def umschalten() -> None:
 
 
 def taten() -> dict:
-    from dirigent import clipboard, apps, files, installation, window_colour, introduction, voice, recycle_bin, other_sounds, windows as w
+    from morph.desktop import clipboard, apps, recycle_bin, windows as w
+    from morph.content import files
+    from morph.app import installation, window_colour, introduction
+    from morph.audio import voice, other_sounds
     hand = w.Hand("rctrl", "pause", talk_key=lambda: False)
     ich = Path(schranke.ordner, "t")
     (ich / "da.txt").write_text("x", encoding="utf-8")
@@ -145,7 +148,7 @@ if __name__ == "__main__":
             durch.append(f"{name}: {type(e).__name__}: {e}")
         else:
             durch.append(name)
-    from dirigent import files
+    from morph.content import files
     angekommen.append("-- ab hier Erlaubtes")
     marke = angekommen.index("-- ab hier Erlaubtes")
     try:

@@ -122,7 +122,7 @@ def test_unterwegs_haelt_man_sie_daheim_an(a):
 
 
 def test_wo_malst_du_nennt_auch_die_linie_und_nicht_den_halben_bildschirm(a):
-    """Videomodus ohne Blinzeln (dirigent/underneath.py): Was hier fehlt, stünde auf dem Bild, das Claude vom Dokument bekommt."""
+    """Videomodus ohne Blinzeln (morph/desktop/underneath.py): Was hier fehlt, stünde auf dem Bild, das Claude vom Dokument bekommt."""
     a.zustand("thinking")
     liest(a)
     a.warte(1500)

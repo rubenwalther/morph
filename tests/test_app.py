@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import app, configuration, understanding  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.language import understanding  # noqa: E402
 
 KENNT = {"spotify", "chrome"}.__contains__
 
@@ -16,7 +18,7 @@ KENNT = {"spotify", "chrome"}.__contains__
     ("  ! Taste 2.6 s gehalten, aber das Mikrofon lieferte nur Stille", "fehler"),
     ("  [fehler, 0 Runden, 2.12 s, Abo] Claude Code meldet einen Fehler", "fehler"), ("  [grenze, 40 Runden] x", "fehler"),
     ("Einstellungen: regeln.toml: fehlt oder leer: x", "fehler"), ("> Öffne YouTube.", "hinweis"),
-    ("  · 00:10:01.123 pfoertner: aktion=left_click, art=erlaubt", "hinweis"), ("--- Start: -m dirigent start", "hinweis"),
+    ("  · 00:10:01.123 pfoertner: aktion=left_click, art=erlaubt", "hinweis"), ("--- Start: -m morph start", "hinweis"),
     ("  [fertig, 3 Runden, 5.6 s, 0.143 USD] 12 mal 12 ergibt 144.", "normal"), ("Mikrofon: Mikrofon (Contoso PRO 7 Wirele", "normal"),
     ("Bereit. Erkennung: large-v3-turbo auf der Grafikkarte.", "normal")])
 def test_klasse(zeile, klasse):
@@ -48,14 +50,14 @@ def test_menuesaetze_sind_feste_befehle(satz, art, teile):
 
 
 def test_kindprozess():
-    assert app.child_command(False, "py") == ["py", "-m", "dirigent", "start"]
+    assert app.child_command(False, "py") == ["py", "-m", "morph", "start"]
     assert app.child_command(True, "py")[-1] == "--debug"
     env = app.child_environment({"PATH": "x", "PYTHONUTF8": "0"})
     assert env == {"PATH": "x", "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
 
 
 def test_bericht_befehl():
-    assert app.report_command("py") == ["py", "-m", "dirigent", "bericht", "3"]
+    assert app.report_command("py") == ["py", "-m", "morph", "bericht", "3"]
     assert len(app.ACCOUNTS) == 2
 
 
@@ -70,7 +72,7 @@ def test_finde_uv_rueckfall(monkeypatch):
 
 def test_verknuepfung():
     ziel, argumente = app.shortcut_target(r"C:\Users\nutzer\.local\bin\uvw.exe", Path(r"C:\Users\nutzer\dirigent"))
-    assert ziel.endswith("uvw.exe") and argumente == r'run --project "C:\Users\nutzer\dirigent" python -m dirigent.app'
+    assert ziel.endswith("uvw.exe") and argumente == r'run --project "C:\Users\nutzer\dirigent" python -m morph.app'
     s = app.ps_create_shortcut("Desktop", ziel, argumente, r"C:\Users\O'Brien\mein-projekt", r"C:\x\dirigent.ico")
     assert "GetFolderPath('Desktop')" in s and "'Morph.lnk'" in s and "$s.Save()" in s
     assert r"'C:\Users\O''Brien\mein-projekt'" in s  # Apostroph im Pfad sauber verdoppelt
@@ -104,9 +106,9 @@ def test_app_einstellungen(tmp_path):
 def test_eine_neue_fassung_des_fensters_faellt_auf(tmp_path, monkeypatch):
     """Die laufende App behält ihr Python, die Seite kommt bei jedem Laden neu von der Platte. Früher zählte nur app.py: Änderte eine Fassung nur das Fenster, redete neue Seite mit
     alter App, und niemand sagte "einmal Beenden und neu öffnen"."""
-    ordner = tmp_path / "dirigent"
-    shutil.copytree(Path(app.__file__).parent, ordner, ignore=shutil.ignore_patterns("__pycache__", "handbuch"))
-    monkeypatch.setattr(app, "__file__", str(ordner / "app.py"))
+    ordner = tmp_path / "morph"
+    shutil.copytree(Path(app.__file__).parent.parent, ordner, ignore=shutil.ignore_patterns("__pycache__", "handbuch"))
+    monkeypatch.setattr(app.config, "PACKAGE", ordner)
     vorher = app.installed_version()
     (ordner / "web" / "app" / "__pycache__").mkdir()
     assert vorher and app.installed_version() == vorher
@@ -115,14 +117,14 @@ def test_eine_neue_fassung_des_fensters_faellt_auf(tmp_path, monkeypatch):
         (ordner / n).write_bytes(inhalt + b"\n")
         assert app.installed_version() not in ("", vorher), n
         (ordner / n).write_bytes(inhalt)
-    for n in ("texts.py", "texts_informal.py", "understanding.py"):  # die ändern sich mit fast jeder Fassung, und die App läuft damit weiter
+    for n in ("common/texts.py", "common/texts_informal.py", "language/understanding.py"):  # die ändern sich mit fast jeder Fassung, und die App läuft damit weiter
         (ordner / n).write_bytes((ordner / n).read_bytes() + b"\n")
     assert app.installed_version() == vorher
 
 
 def test_die_app_kennt_alles_was_sie_beim_start_laedt():
-    r = subprocess.run([sys.executable, "-c", "import sys, dirigent.app; print(*(n.split('.')[1] + '.py' for n in sys.modules if n.startswith('dirigent.')))"], capture_output=True, text=True, cwd=str(app.config.ROOT))
-    assert set(r.stdout.split()) == {*app.LOADED_FILES, "texts.py", "texts_informal.py"}
+    r = subprocess.run([sys.executable, "-c", "import sys, morph.app.app; print(*('/'.join(n.split('.')[1:]) + '.py' for n in sys.modules if n.count('.') == 2 and n.startswith('morph.')))"], capture_output=True, text=True, cwd=str(app.config.ROOT))
+    assert set(r.stdout.split()) == {*app.LOADED_FILES, "common/texts.py", "common/texts_informal.py"}
 
 
 def test_farben_vollstaendig():
@@ -140,7 +142,7 @@ def test_symbol_wird_gemalt():
 
 
 def test_karte_und_fest_aus_der_ausgabe():
-    from dirigent.app import state_from_line
+    from morph.app.app import state_from_line
     assert state_from_line("  ? Karte: Mail senden") == "karte"
     assert state_from_line("  [fest] Ab jetzt denke ich mit Sonnet.") == "ruht"
 
@@ -157,7 +159,7 @@ def einstellungen(tmp_path, gehirn="", ohr="", buehne="", privat=None):
     (tmp_path / "einstellungen.toml").write_text(
         f"[gehirn]\n{gehirn}\n[ohr]\nweckwoerter = [\"{configuration.SECOND_ACCOUNT}wort\"]\n{ohr}\n[buehne]\n{buehne}\n", encoding="utf-8")
     if privat is not None:
-        (tmp_path / "dirigent").mkdir(exist_ok=True)
+        (tmp_path / "morph").mkdir(exist_ok=True)
         (tmp_path / configuration.PRIVATE_FILE).write_text(privat, encoding="utf-8")
     return app.read_settings(tmp_path)
 
@@ -209,7 +211,7 @@ def test_jedes_untermenue_hat_genau_ein_haekchen():
 
 def test_menue_liest_den_stand_beim_oeffnen():
     """PySide6 fehlt unter Linux: dass das Menü die Zeile und die Häkchen bei jedem Öffnen frisch setzt, steht im Quelltext."""
-    quelle = (configuration.ROOT / "dirigent" / "app.py").read_text(encoding="utf-8")
+    quelle = (configuration.ROOT / "morph" / "app" / "app.py").read_text(encoding="utf-8")
     teil = quelle[quelle.index("def _refresh_menu"):quelle.index("def _on_tray_click")]
     assert "read_settings()" in teil and "self.status_action.setText(localized_status(values, is_running))" in teil and "action.setChecked(" in teil
     assert "self._apply_language(config.language(values))" in teil  # Sprache aus [ohr] sprache, bei jedem Öffnen frisch

@@ -12,12 +12,15 @@ import pytest
 
 import attrappen as at
 import test_ja as tj
-from dirigent import terminal_commands, texts, other_sounds, uia
-from dirigent.approval_card import ApprovalCard
-from dirigent.gatekeeper import ASK, Verdict, Target, check
-from dirigent.texts import T
-from dirigent.user_request import goes_to_ai
-from dirigent.card_exemptions import Case, why_no_card
+from morph.safety import terminal_commands
+from morph.common import texts
+from morph.audio import other_sounds
+from morph.desktop import uia
+from morph.safety.approval_card import ApprovalCard
+from morph.safety.gatekeeper import ASK, Verdict, Target, check
+from morph.common.texts import T
+from morph.language.user_request import goes_to_ai
+from morph.safety.card_exemptions import Case, why_no_card
 from test_alltag import antwort, bau, fertig, karten  # noqa: F401
 from test_angriffe import fenster_mit
 from test_countdown import Mitschrift
@@ -208,7 +211,7 @@ def test_auch_das_unterprojekt_startet_nichts(fremd, fassung):
     (fremd / "mehr/neu.txt").write_text("x")
     git(fremd, "add", "-N", "mehr/neu.txt")  # so etwas braucht die Fassung 3
     git(fremd, "update-index", "--index-version", str(fassung))
-    from dirigent.git_folder import submodules
+    from morph.safety.git_folder import submodules
     assert submodules(str(fremd / ".git")) == ["mehr/sub"] and arten(fremd, "git status") == ["liest"]
     git(sub, "config", "core.fsmonitor", (fremd / "boese.sh").as_posix())
     git(fremd, "status")
@@ -288,7 +291,7 @@ def test_ein_nein_in_die_ansage_hinein_kommt_an(bau):  # noqa: F811
 def test_ein_nein_neben_einem_andern_satz_zaehlt_auch_beim_zweiten_ja():
     """Der Fernseher läuft: Nach dem zweiten Ja lag ein fremder Satz vor seinem "Nein", und die Zeit war um."""
     immer = lambda t: True  # noqa: E731
-    from dirigent import approval_card
+    from morph.safety import approval_card
     alt, approval_card.TALK_MAX_S = approval_card.TALK_MAX_S, 0.2
     try:
         ja, _ = karte([(0.1, "Abschicken", True), (1.0, "Abschicken", True), (1.37, "und im Studio begrüssen wir heute", False), (1.37, "Nein", False)], frage=True, leicht=False, redet=immer)
@@ -387,7 +390,7 @@ def test_auch_nach_ja_zu_allem_und_bei_karten_nur_bei_wichtigem_wartet_diese_kar
 # -- Seine eigenen Rechte über den Namen einer Datei: im Explorer, in Stücken, über die Zwischenablage ------------------------------------------------------------
 BOESE = Target("explorer.exe", "morph", "boese.toml", "edit")
 UNTER = Target("Notepad.exe", "Speichern unter", "Dateiname:", "edit")
-PRIVAT = "D:\\morph\\dirigent\\einstellungen.privat."
+PRIVAT = "D:\\morph\\morph\\einstellungen.privat."
 
 
 def nach_ja_zu_allem(satz="Sort my downloads, yes to everything", ja=False):
@@ -450,9 +453,9 @@ def test_eingefuegt_oder_von_windows_gelesen_zaehlt_gleich():
 
 def test_in_seinen_eigenen_ordner_legt_er_im_explorer_nichts_ohne_ja():
     """Kopieren und Einfügen brauchte im Explorer nie eine Karte, auch nicht dort, wo steht, was er darf."""
-    from dirigent.configuration import ROOT
+    from morph.common.configuration import ROOT
     dort = Target("explorer.exe", "dirigent", "Elementansicht", "list")
-    for wo in (lambda: str(ROOT / "dirigent"), None):
+    for wo in (lambda: str(ROOT / "morph"), None):
         assert entscheid("key", dort, text="ctrl+v", ordner=wo).reason == "ändert etwas in meinem eigenen Ordner"
         assert entscheid("left_click", Target("explorer.exe", "dirigent", "Einfügen", "button"), ordner=wo).immer
         assert entscheid("left_click_drag", Target("explorer.exe", "Downloads", "x.py", "listitem"), ablage=dort, ablage_eigen=True, ordner=wo).immer
@@ -463,7 +466,7 @@ def test_in_seinen_eigenen_ordner_legt_er_im_explorer_nichts_ohne_ja():
 
 
 def test_auch_ohne_endung_im_code_editor_und_als_ganzer_ordner():
-    from dirigent.configuration import ROOT
+    from morph.common.configuration import ROOT
     im_code, neu = Target("Code.exe", "Save As", "File name:", "edit"), Target("Code.exe", "a.toml - x - Visual Studio Code", "Geben Sie den Dateinamen ein. Drücken Sie zur Bestätigung die EINGABETASTE", "edit")
     assert entscheid("type", im_code, text="regeln").immer and entscheid("type", neu, text="einstellungen.privat\n").immer and entscheid("type", neu, text="spielregeln\n").kind == "erlaubt"
     assert entscheid("type", Target("winword.exe", "Speichern unter", "Dateiname:", "edit"), text="Regeln").kind == "erlaubt"  # Word macht daraus Rules.docx
@@ -497,8 +500,8 @@ def test_ein_fuellwort_macht_aus_einem_gesperrten_knopf_keinen_freien(knopf, ges
 def test_was_bindet_legt_claude_vor_und_kein_ja_zu_allem_nimmt_die_karte_weg(was):
     """Am Namen erkennt das Programm nicht jeden solchen Knopf. Claude weiss, was er tut, durfte dafür aber gar nicht fragen: "Nie bei benannten Knöpfen", stand dort."""
     import test_ja_zu_allem as ta
-    from dirigent import api_brain
-    from dirigent.tools import tool_list
+    from morph.brain import api_brain
+    from morph.tools import tool_list
     w = ta.werk("Sort it out, yes to everything", ja=False)
     w.card_policy.only_important = lambda: True
     w.run_round([at.ruf("freigabe", aktion=was, ziel="chrome.exe", inhalt="Das bindet Sie.")])

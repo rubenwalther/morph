@@ -5,7 +5,8 @@ import re
 import pytest
 
 import attrappen as at
-from dirigent import documents, texts
+from morph.content import documents
+from morph.common import texts
 from test_alltag import antwort, bau, fertig, karten  # noqa: F401
 from test_karten_wichtig import VIDEO, rufe, sprich, wie_am_pc
 from test_ohnemodi import explorer_zeigt, hoere_mit, morph, uni  # noqa: F401
@@ -59,7 +60,7 @@ def test_claude_laedt_den_ordner_den_er_nennt_und_antwortet_gleich_daraus(pc, un
 
 def test_was_claude_lud_legt_er_weg_wenn_es_lange_um_anderes_geht_und_weiss_noch_davon(pc, uni):  # noqa: F811
     """Sonst stünde bei jeder Fachfrage bis zum Beenden, es gelte nur, was in diesem Ordner steht. Solange Claude darin nachsieht, bleibt er."""
-    from dirigent.known_folders import LET_GO_AFTER_S, STILL_KNOWS_S
+    from morph.desktop.known_folders import LET_GO_AFTER_S, STILL_KNOWS_S
     d = pc()
     u, uhr = d.no_modes.documents, [1000.0]
     u.clock = lambda: uhr[0]
@@ -201,8 +202,8 @@ def test_beenden_loest_claude_nur_als_frage_aus(pc):
 
 
 def test_beim_vormachen_genuegt_jedes_wort_dafuer_dass_er_fertig_ist():
-    from dirigent.learned_routines import says_done
-    from dirigent.understanding import norm
+    from morph.tasks.learned_routines import says_done
+    from morph.language.understanding import norm
     assert all(says_done(norm(s)) for s in ("Fertig", "So, das wars jetzt", "Ich bin durch", "Okay, fertig jetzt", "Ja, das wars.", "I'm done now", "That's it", "Schluss jetzt"))
     assert not any(says_done(norm(s)) for s in ("Noch nicht fertig", "Warte, bis es fertig ist", "Wenn das fertig ist, speichern", "Hier klicke ich auf Speichern", "Ich gehe zuerst die ganze Liste der Rechnungen durch"))
 
@@ -262,7 +263,7 @@ def test_eine_wirkliche_karte_geht_vor(pc):
 
 def test_ein_klick_auf_der_frage_gibt_nie_eine_karte_der_freigabe_frei():
     """Die Bühne weiss je Karte, wem sie gehört: in einem Zug mit ihrer Nummer."""
-    from dirigent.stage import Stage
+    from morph.overlay.stage import Stage
     b, geklickt = object.__new__(Stage), []
     b.__dict__.update(_card_count=0, _open_card=0, _card_lock=__import__("threading").Lock())
     frage = b._give_number({"art": "karte", "aktion": "Soll ich?", "tut": geklickt.append})
@@ -280,8 +281,8 @@ VERLANGT = re.compile(r"(?:nur|erst|muss|müssen|bitte)[^.!?]*(?:Sprechtaste|geh
 
 def test_kein_text_verlangt_einen_bestimmten_satz_oder_die_taste():
     """Beispiele in der Hilfe ("Zum Beispiel ...") sind erlaubt: hilfe.*. Alles andere tut er, oder er fragt "Soll ich?"."""
-    from dirigent.texts import TEXTS
-    from dirigent.texts_informal import INFORMAL
+    from morph.common.texts import TEXTS
+    from morph.common.texts_informal import INFORMAL
     schuld = [(k, s) for k, paar in TEXTS.items() if k not in ERLAUBT and not k.startswith(("hilfe.", "kennen.", "kon.", "bedien.", "karte.hinweis")) for s in (*paar, *([INFORMAL[k]] if k in INFORMAL else [])) if VERLANGT.search(s)]
     assert schuld == []
 
@@ -289,7 +290,7 @@ def test_kein_text_verlangt_einen_bestimmten_satz_oder_die_taste():
 def test_kein_werkzeug_sagt_claude_er_solle_einen_satz_verlangen():
     from pathlib import Path
     muster = re.compile(r"Das tut nur der Nutzer|mit einem Satz wie|«[^»\n]{3,60}» sagen (?:kann|soll|muss)|nennen Sie ihm (?:genau )?den Satz|dass er dafür die Sprechtaste")
-    schuld = [(p.name, i) for p in Path(texts.__file__).parent.rglob("*.py") for i, z in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if muster.search(z) and '"""' not in z and not z.lstrip().startswith("#")]
+    schuld = [(p.name, i) for p in Path(texts.__file__).parent.parent.rglob("*.py") for i, z in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if muster.search(z) and '"""' not in z and not z.lstrip().startswith("#")]
     assert schuld == []
 
 

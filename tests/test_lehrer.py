@@ -5,10 +5,11 @@ import time
 import pytest
 
 import attrappen as at
-from dirigent import configuration, toolbox
-from dirigent.tools import errors
-from dirigent.event_log import EventLog
-from dirigent.toolbox import Toolbox
+from morph.common import configuration
+from morph.tools import toolbox
+from morph.tools import errors
+from morph.common.event_log import EventLog
+from morph.tools.toolbox import Toolbox
 from test_kern import hirn
 
 A = {"form": "matrix", "name": "A", "text": "A =", "zeilen": [["1", "2"], ["3", "4"]]}

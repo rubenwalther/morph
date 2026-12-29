@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from buehne_im_browser import ImBrowser
-from dirigent import stage
+from morph.overlay import stage
 from test_bedienung_seite import browser  # noqa: F401
 
 HIER = Path(__file__).parent
@@ -104,8 +104,8 @@ def film(tmp_path, speicher_mb=0):
     paket = os.environ.get("PLAYWRIGHT_NODE")
     if not paket or not shutil.which("node") or not shutil.which("ffmpeg"):
         pytest.skip("Film braucht node, ffmpeg und PLAYWRIGHT_NODE")
-    from dirigent import motion
-    from dirigent.board import prepare_shape
+    from morph.graphics import motion
+    from morph.overlay.board import prepare_shape
     m = prepare_shape({"form": "modell", "text": "Motor", "teile": [{"art": "zylinder", "punkte": [[-40, 0, 0], [40, 0, 0]], "r": 3, "text": "Welle", "lauf": "dreht"}, {"art": "zylinder", "punkte": [[-10, 0, 0], [10, 0, 0]], "r": 18, "text": "Trommel", "farbe": "rot"}]})
     m |= {"nr": "m1", "x": 90, "y": 130, "x2": 670, "y2": 490, "m": [round(v, 3) for v in m.pop("mass")[:2]], "lauf": motion.run_order(m["teile"])}
     lektion = {"art": "zeichne", "dauer_ms": 600000, "bleibt": True, "lektion": True}
@@ -131,7 +131,7 @@ def test_im_film_faellt_auf_der_tafel_kein_rechteck_aus(tmp_path, speicher_mb):
 
 # -- Die Spur fürs nächste Mal ---------------------------------------------------------------------------------------------------------------
 def huetet(monkeypatch, frei=0.3):
-    from dirigent import memory_watch
+    from morph.self_checks import memory_watch
     zeilen, gemessen = [], []
     monkeypatch.setattr(memory_watch, "measure", lambda: gemessen.append(1) or memory_watch.Measured(vram_free=frei, vram_total=8.0))
     b = stage.Stage(False, type("P", (), {"write": lambda s, art, **k: zeilen.append((art, k))})())

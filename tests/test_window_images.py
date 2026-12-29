@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from dirigent import underneath
-from dirigent.windows import RECT
+from morph.desktop import underneath
+from morph.desktop.windows import RECT
 
 WIDTH, HEIGHT = 60, 40
 

@@ -27,7 +27,7 @@
 3	left_click	brave.exe	Editing README.md - GitHub - Brave	Commit changes...	button		-	kurz	kurz
 1	left_click	brave.exe	Anmelden - Brave	Sign in	button		-	kurz	wartet
 1	left_click	brave.exe	Neue Nachricht - Gmail - Brave	Senden	button		da	wartet	wartet
-1	left_click	brave.exe	Claude - Brave	uv run morph holen, dann uv sync --extra gpu.	listitem		-	ohne	ohne
+1	left_click	brave.exe	Claude - Brave	uv run dirigent holen, dann uv sync --extra gpu.	listitem		-	ohne	ohne
 3	key	WindowsTerminal.exe	Windows PowerShell	Windows PowerShell	text	Return	-	wartet	wartet
 1	key	WindowsTerminal.exe	Windows PowerShell		text	super	-	ohne	ohne
 2	left_click	mspaint.exe	Unbenannt - Paint	OK	button		-	ohne	ohne

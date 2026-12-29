@@ -14,9 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import test_schwarm as ts  # noqa: E402
 from test_schwarm_wege import ersatz  # noqa: E402,F401  (Fixture: nachgebautes Claude Code)
-from dirigent import configuration, costs, understanding  # noqa: E402
-from dirigent import swarm as sw  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.common import configuration, costs  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.helpers import swarm as sw  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
 K = configuration.read()
 R = K.rules
@@ -267,11 +268,11 @@ def test_sprachbefehl_schwarm_modell_nur_als_ganzer_satz(satz, art):
 
 
 def test_fester_befehl_merkt_das_helfermodell(tmp_path, monkeypatch):
-    from dirigent.core import orchestrator
+    from morph.core import orchestrator
     for name in ("einstellungen.toml", "regeln.toml"):
         (tmp_path / name).write_text((configuration.ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
-    d = object.__new__(orchestrator.Dirigent)
+    d = object.__new__(orchestrator.Morph)
     d.config, d.log, d.stage, d.voice, d._swarm_leader = configuration.read(tmp_path), EventLog(None), at.Buehne(), at.Mund(), None
     d.figure = at.figur(d.stage)
     gehirn = d.config["gehirn"]["modell"]

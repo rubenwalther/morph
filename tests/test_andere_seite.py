@@ -8,8 +8,8 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import uia
-from dirigent.gatekeeper import Target
+from morph.desktop import uia
+from morph.safety.gatekeeper import Target
 from test_alltag import antwort, bau, fertig  # noqa: F401
 from test_ja import El
 from test_karten_wichtig import sprich, warte_auf_karte, wie_am_pc, zeilen
@@ -199,7 +199,7 @@ def test_schick_es_ab_meint_nicht_den_knopf_in_einem_anderen_tab(bau, browser): 
     w.run_round([im_feld(), tippen("Hallo Lea")])
     browser.an = "spiel"
     lage = browser.target_at(900, 300)
-    from dirigent.gatekeeper import check
+    from morph.safety.gatekeeper import check
     w.pages.new_action((900, 300))
     assert w._how_to_ask("left_click", {}, lage, check("left_click", {}, lage, w.rules))[0] == "frage"
     browser.an = "chat"
@@ -227,7 +227,9 @@ def test_senden_auf_einer_seite_vergisst_den_text_auf_der_anderen_nicht(bau, bro
 
 
 def test_pruef_dich_sagt_ob_windows_die_seite_nennt_aber_nie_welche(browser, monkeypatch):
-    from dirigent import configuration, self_test as st, other_sounds
+    from morph.common import configuration
+    from morph.self_checks import self_test as st
+    from morph.audio import other_sounds
     fenster = N(hwnd=1, title=browser.title(), process="brave.exe", left=400, top=0, right=2000, bottom=900, minimized=False)
     w = N(all_windows=lambda: [fenster], root=lambda h: h, user32=N(WindowFromPoint=lambda p: 1), POINT=lambda x, y: (x, y))
     monkeypatch.setattr(other_sounds, "windows_page", lambda f: N(address=browser.front_address()))

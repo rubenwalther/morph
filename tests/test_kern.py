@@ -10,17 +10,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 from api_errors import connection_error, status_error  # noqa: E402
-from dirigent import api_brain as hirnmodul  # noqa: E402
-from dirigent import configuration, costs, understanding  # noqa: E402
-from dirigent.coordinates import ScreenView, resized_size  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check, has_payment_data  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.uia import Element  # noqa: E402
-from dirigent.tools.errors import WrongInput, Stopped  # noqa: E402
-from dirigent.tools.results import EARLIER_ERROR  # noqa: E402
-from dirigent.tools.tool_list import OWN_TOOLS  # noqa: E402
-from dirigent.tools.validation import check_schema  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.brain import api_brain as hirnmodul  # noqa: E402
+from morph.common import configuration, costs  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.desktop.coordinates import ScreenView, resized_size  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check, has_payment_data  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.uia import Element  # noqa: E402
+from morph.tools.errors import WrongInput, Stopped  # noqa: E402
+from morph.tools.results import EARLIER_ERROR  # noqa: E402
+from morph.tools.tool_list import OWN_TOOLS  # noqa: E402
+from morph.tools.validation import check_schema  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import main_class_sources  # noqa: E402
 
 K = configuration.read()
@@ -429,7 +430,7 @@ def test_bildschirmwechsel_verschiebt_buehne():
 def test_ohr_schneidet_und_trennt_taste(monkeypatch):
     import queue as q
     import numpy as np
-    from dirigent import hearing
+    from morph.audio import hearing
     k = {"immer_zuhoeren": True, "mikrofon": "", "sprache": "de"}
     taste = {"an": False}
     o = hearing.Ear(None, k, lambda: taste["an"])
@@ -452,7 +453,7 @@ def test_ohr_schneidet_und_trennt_taste(monkeypatch):
 
 
 def test_apps_deutsch_und_englisch():
-    from dirigent.apps import AppDirectory
+    from morph.desktop.apps import AppDirectory
     de = AppDirectory({}, {"rechner": "shell:AppsFolder\\Microsoft.WindowsCalculator!App", "editor": "e", "einstellungen": "s",
                           "visual studio code": "c", "google chrome": "g"})
     en = AppDirectory({"leetcode": "https://leetcode.com/"}, {"calculator": "x", "notepad": "n", "settings": "s"})
@@ -470,7 +471,7 @@ def test_tastennamen_fehler_hilft_statt_sperre():
 
 
 def test_rechner_ohne_startmenue_und_store_liste():
-    from dirigent.apps import AppDirectory
+    from morph.desktop.apps import AppDirectory
     leer = AppDirectory({}, {})  # Store-Liste fehlt, wie am 20.12. am PC
     assert leer.find("Rechner") == ("app", "calc.exe") and leer.find("Editor") == ("app", "notepad.exe")
     assert leer.find("Einstellungen") == ("app", "ms-settings:") and leer.find("Spotify") is None
@@ -479,12 +480,12 @@ def test_rechner_ohne_startmenue_und_store_liste():
 @pytest.mark.parametrize("roh,kurz", [("Mikrofon (2- Webcam-HD-20X1 Audi", "Webcam-HD-20X1"), ("Mikrofon (Contoso PRO 7 Wirele", "Contoso"),
                                       ("Mikrofon (Steam Streaming Micro", "Steam Streaming"), ("Headset \"x\" \\ y", "Headset")])
 def test_mikrofon_kurzname(roh, kurz):
-    from dirigent.hearing import short_name
+    from morph.audio.hearing import short_name
     assert short_name(roh) == kurz
 
 
 def test_mikrofon_merken(tmp_path):
-    from dirigent.hearing import remember_microphone
+    from morph.audio.hearing import remember_microphone
     (tmp_path / "einstellungen.toml").write_text((configuration.ROOT / "einstellungen.toml").read_text(encoding="utf-8"), encoding="utf-8")
     (tmp_path / "regeln.toml").write_text((configuration.ROOT / "regeln.toml").read_text(encoding="utf-8"), encoding="utf-8")
     assert remember_microphone(tmp_path / "einstellungen.toml", 'Webcam"-HD')
@@ -499,13 +500,13 @@ def test_fenster_mit_schluesseln_und_eigene_konsole_gesperrt():
 
 
 def test_piper_adresse():
-    from dirigent.voice import piper_address
+    from morph.audio.voice import piper_address
     assert piper_address("de_DE-thorsten-high") == "de/de_DE/thorsten/high/de_DE-thorsten-high"
     assert piper_address("de_DE-karlsson-low") == "de/de_DE/karlsson/low/de_DE-karlsson-low"
 
 
 def test_bericht(tmp_path):
-    from dirigent import report
+    from morph.tasks import report
     p = EventLog(tmp_path / "p.jsonl")
     p.write("satz", taste=True, laenge=10)
     p.write("ende", art="fertig", runden=1, usd=0.01, sekunden=2)
@@ -584,7 +585,7 @@ def test_anweisungen_im_zwischenspeicher_und_abbruch_im_verlauf(tmp_path):
 
 
 def test_bericht_mehrere(tmp_path):
-    from dirigent import report
+    from morph.tasks import report
     p = EventLog(tmp_path / "p.jsonl")
     for i in range(3):
         p.write("satz", taste=True, laenge=i)
@@ -615,7 +616,7 @@ def test_zusaetze_folgen_dem_modell(tmp_path):
 
 def test_klemmende_sprechtaste():
     import time as t
-    from dirigent.windows import TalkKey, TALK_KEYS
+    from morph.desktop.windows import TalkKey, TALK_KEYS
     zustand = {"an": True}
     s = TalkKey("rshift", stuck_after=0.05, read=lambda n: zustand["an"])
     assert s() is True
@@ -639,7 +640,7 @@ def test_schliessen(satz, art, teile):
 
 def test_ohr_verwirft_aufnahme_einer_klemmenden_taste():
     import numpy as np
-    from dirigent import hearing
+    from morph.audio import hearing
     taste = {"an": True}
     o = hearing.Ear(None, {"immer_zuhoeren": False, "mikrofon": "", "sprache": "de"}, lambda: taste["an"])
     gesehen = []
@@ -664,7 +665,7 @@ def test_freigabe_duldet_hoerfehler(satz, soll):
 
 
 def test_bericht_zeigt_erlaubte_klicks(tmp_path):
-    from dirigent import report
+    from morph.tasks import report
     p = EventLog(tmp_path / "p.jsonl")
     p.write("satz", taste=False, laenge=5)
     p.write("pfoertner", aktion="left_click", art="erlaubt", grund="", prozess="WhatsApp.Root.exe", typ="button", ziel="", lesbar=True)
@@ -674,7 +675,7 @@ def test_bericht_zeigt_erlaubte_klicks(tmp_path):
 
 def test_ohr_meldet_stilles_mikrofon():
     import numpy as np
-    from dirigent import hearing
+    from morph.audio import hearing
     taste = {"an": True}
     hinweise, gesehen = [], []
     o = hearing.Ear(None, {"immer_zuhoeren": False, "mikrofon": "", "sprache": "de"}, lambda: taste["an"], on_hint=hinweise.append)
@@ -796,7 +797,7 @@ def test_auftrag_mit_markierung_hat_ausschnitt(tmp_path):
 
 
 def test_mausweg_logik():
-    from dirigent.windows import MousePath
+    from morph.desktop.windows import MousePath
     m = MousePath()
     assert m.on_event(m.DOWN, 10, 10, False) is False  # aus: alles geht an die Programme
     m.active = True
@@ -840,7 +841,7 @@ def test_werkzeug_einstellung_konto():
 
 
 def test_abo_zweitkonto_eigener_ordner(monkeypatch):
-    from dirigent.subscription_brain import environment
+    from morph.brain.subscription_brain import environment
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x" * 30)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/irgendwo")
     assert "ANTHROPIC_API_KEY" not in environment() and "CLAUDE_CONFIG_DIR" not in environment()
@@ -902,11 +903,11 @@ def test_denken_befehl(satz, art, teile):
 
 @pytest.mark.parametrize("satz,wert,weg", [("Denk ab jetzt immer gründlich", "high", "abo"), ("Denk schnell", "low", "api"), ("Denk immer gründlich", "high", "lokal")])
 def test_denken_stellt_um_und_merkt(tmp_path, monkeypatch, satz, wert, weg):
-    from dirigent.core.orchestrator import Dirigent
+    from morph.core.orchestrator import Morph
     for name in ("einstellungen.toml", "regeln.toml"):
         (tmp_path / name).write_text((configuration.ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
-    d = object.__new__(Dirigent)  # ohne Windows: nur was fest() und einstellen() brauchen
+    d = object.__new__(Morph)  # ohne Windows: nur was fest() und einstellen() brauchen
     d.config, d.log, d.way, d.stage, d.voice = configuration.read(tmp_path), EventLog(None), weg, at.Buehne(), at.Mund()
     d.figure = at.figur(d.stage)
     assert d.run_fixed(understanding.understand(satz, KENNT)) is True
@@ -917,7 +918,7 @@ def test_denken_stellt_um_und_merkt(tmp_path, monkeypatch, satz, wert, weg):
 
 
 def test_merke_legt_fehlende_tabelle_an(tmp_path):
-    from dirigent import configuration as km
+    from morph.common import configuration as km
     import tomllib
     d = tmp_path / "einstellungen.toml"
     d.write_text('[ohr]\nmodell = "x"   # Kommentar\n', encoding="utf-8")
@@ -933,14 +934,14 @@ def test_merke_legt_fehlende_tabelle_an(tmp_path):
     ("Schalte auf Abo und nimm Opus", [("weg", "abo"), ("modell", "opus")]),
 ])
 def test_mehrere_einstellungen_in_einem_satz(satz, soll):
-    from dirigent import understanding as w
+    from morph.language import understanding as w
     b = w.understand(satz, lambda n: False)
     assert b.kind == "mehrere" and [(t.kind, t.parts[0]) for t in b.parts] == soll
 
 
 @pytest.mark.parametrize("satz", ["Bitte auf das Privatkonto schalten.", "Schalte aufs Privatkonto", "zurück aufs private Konto"])
 def test_privatkonto_als_ein_wort(satz):
-    from dirigent import understanding as w
+    from morph.language import understanding as w
     b = w.understand(satz, lambda n: False)
     assert b.kind == "konto" and b.parts == ("privat",)
 
@@ -948,6 +949,6 @@ def test_privatkonto_als_ein_wort(satz):
 @pytest.mark.parametrize("satz", ["Öffne Paint und mal ein Haus", "Such Opus und Sonnet auf YouTube und spiel das erste Video",
                                   "Schreib im Editor Opus und Sonnet"])
 def test_und_ohne_reine_einstellungen_bleibt_auftrag(satz):
-    from dirigent import understanding as w
+    from morph.language import understanding as w
     assert w.understand(satz, lambda n: False).kind != "mehrere"
 

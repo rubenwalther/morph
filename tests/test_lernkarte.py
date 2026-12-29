@@ -8,7 +8,9 @@ from types import SimpleNamespace as N
 import numpy as np
 import pytest
 
-from dirigent import stage, configuration, reflex_card, reflex_signs
+from morph.overlay import stage
+from morph.common import configuration
+from morph.reflex import reflex_card, reflex_signs
 
 HIER, DORT = (0, 0, 1920, 1080), (1920, 0, 1920, 1080)
 VOLL = [0, 0, 1920, 1040]
@@ -201,7 +203,7 @@ def test_die_buehne_reicht_weiter_was_die_seite_meldet():
 
 def test_was_die_figur_zeigt_geht_dorthin_wo_sie_steht():
     """Stand die Figur bei der Karte auf dem anderen Bildschirm, dachte und redete trotzdem die erste: zwei Figuren zugleich."""
-    from dirigent.stage import Stage
+    from morph.overlay.stage import Stage
     b, dort = Stage(False), []
     b.send({"art": "zustand", "zustand": "listening"})
     b.on_figure = dort.append

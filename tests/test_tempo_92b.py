@@ -10,10 +10,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import dateien_attrappe as da  # noqa: E402
-from dirigent import files, effort  # noqa: E402
-from dirigent.tools import errors, tool_list, validation  # noqa: E402
-from dirigent.files import Journal, Files, Refused  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.content import files  # noqa: E402
+from morph.brain import effort  # noqa: E402
+from morph.tools import errors, tool_list, validation  # noqa: E402
+from morph.content.files import Journal, Files, Refused  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 
 from test_abo_tempo import antwortet, beginne, bilder, buendel, ruft, zu_ende  # noqa: E402
 from test_alltag import bau, karten, sagen  # noqa: E402,F401

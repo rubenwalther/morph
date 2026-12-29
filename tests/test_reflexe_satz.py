@@ -10,8 +10,11 @@ import pytest
 
 import attrappen as at
 import spielwelt as sw
-from dirigent import settings_catalog, app_feed, api_brain, configuration, reflexes as R, texts
-from dirigent.tools import errors, tool_list
+from morph.common import settings_catalog, configuration, texts
+from morph.app import app_feed
+from morph.brain import api_brain
+from morph.reflex import reflexes as R
+from morph.tools import errors, tool_list
 from test_alltag import antwort, bau, blasen, fertig  # noqa: F401
 from test_reflexe import gelernt
 
@@ -158,7 +161,7 @@ def test_ausgeschaltet_kostet_es_nichts():
     """Kein Import, kein Werkzeug, kein Wort an Claude."""
     k = configuration.read()
     assert configuration.reflexes_on(k) and settings_catalog.current_value(settings_catalog.SETTINGS_BY_ID["versuche.reflexe"], {"versuche": {"reflexe": False}}) is False
-    code = "import sys; from dirigent import api_brain, __main__; from dirigent.tools import tool_list; tool_list.switch_reflexes(False); print(sorted(m for m in sys.modules if m.startswith('dirigent.reflex')), 'reflex' in api_brain.system_prompt('de'), 'reflex' in str([w.get('name') for w in tool_list.OWN_TOOLS]))"
+    code = "import sys; from morph.brain import api_brain; from morph import __main__; from morph.tools import tool_list; tool_list.switch_reflexes(False); print(sorted(m for m in sys.modules if m.startswith('morph.reflex')), 'reflex' in api_brain.system_prompt('de'), 'reflex' in str([w.get('name') for w in tool_list.OWN_TOOLS]))"
     aus = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=configuration.ROOT)
     assert aus.stdout.strip() == "[] False False", aus.stderr
     ohne = api_brain.system_prompt("de")
@@ -211,8 +214,8 @@ def test_das_fenster_der_app_zeigt_und_aendert_die_sammlung(nutzer, monkeypatch)
 
 def test_die_pruefung_fuer_windows_misst_und_faellt_auf():
     """self_test._reflex an einem nachgebauten Testfenster: Sie geht durch, und ein kaputtes Windows fällt auf."""
-    from dirigent import self_test as st, self_test_window as tf
-    from dirigent.gatekeeper import Target
+    from morph.self_checks import self_test as st, self_test_window as tf
+    from morph.safety.gatekeeper import Target
     orte = {"ziel": (500, 300), "knopf": (300, 400), "passwort": (300, 200)}
 
     class Fenster(sw.Welt):

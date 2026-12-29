@@ -7,10 +7,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import buttons as kn  # noqa: E402
-from dirigent import configuration  # noqa: E402
-from dirigent.gatekeeper import ASK, Target, check, key_steps  # noqa: E402
-from dirigent.uia import Element  # noqa: E402
+from morph.desktop import buttons as kn  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.safety.gatekeeper import ASK, Target, check, key_steps  # noqa: E402
+from morph.desktop.uia import Element  # noqa: E402
 from test_folge import WORD, Welt, bau, k, mach  # noqa: E402
 
 R = configuration.read().rules

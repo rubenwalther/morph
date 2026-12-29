@@ -10,12 +10,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import chat_bridge as br  # noqa: E402
-from dirigent import configuration, understanding  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.api_brain import TaskResult  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, Target, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.chats import chat_bridge as br  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.brain.api_brain import TaskResult  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, Target, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 from test_alltag import SENDEN, antwort, bau, blasen, fertig, karte, karten, sagen, waehrend  # noqa: E402, F401
 from test_chat import chat, d, sage, warte  # noqa: E402, F401
 
@@ -188,7 +189,7 @@ def test_ist_die_frage_beantwortet_geht_kein_antwortfenster_mehr_auf(bau):
 @pytest.mark.parametrize("satz", ["Sag dem Chat, er soll die Mail an alle schicken", "Verbinde dich mit dem Chat und schreib Tim eine Mail"])
 def test_stopp_gilt_auch_solange_er_den_chat_noch_sucht(d, monkeypatch, satz):
     """`claude agents` braucht Sekunden. "Stopp" in dieser Zeit wurde vergessen: Die Nachricht ging hinaus, der Auftrag lief los."""
-    from dirigent import claude_sessions as v
+    from morph.chats import claude_sessions as v
     los, weiter = threading.Event(), threading.Event()
     monkeypatch.setattr(v, "sessions", lambda basis, laufend=None: (los.set(), weiter.wait(5), list(d.liste))[-1])
     d.take_sentence(satz, True)
@@ -339,7 +340,7 @@ def test_kein_chat_fragt_waehrend_der_nutzer_gerade_spricht(chat, was):
 
 def test_getrennt_waehrend_er_noch_verbindet(d, monkeypatch):
     """"Trenn dich vom Chat", solange `claude agents` noch läuft: Er sagte "mit keinem Chat verbunden" und verband sich danach doch."""
-    from dirigent import claude_sessions as v
+    from morph.chats import claude_sessions as v
     los, weiter = threading.Event(), threading.Event()
     monkeypatch.setattr(v, "sessions", lambda basis, laufend=None: (los.set(), weiter.wait(5), list(d.liste))[-1])
     d.take_sentence("Verbinde dich mit dem Chat", True)

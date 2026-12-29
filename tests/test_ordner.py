@@ -5,9 +5,9 @@ import zipfile
 import pytest
 
 import attrappen as at
-from dirigent import documents as om
-from dirigent.documents import DocumentFolder, FolderError, files_in, find
-from dirigent.understanding import only_with_key, understand
+from morph.content import documents as om
+from morph.content.documents import DocumentFolder, FolderError, files_in, find
+from morph.language.understanding import only_with_key, understand
 from test_kern import bau
 from pdf_file import write_pdf
 
@@ -175,7 +175,7 @@ def test_stopp_beendet_das_einlesen(uni):
 
 @pytest.mark.parametrize("name", ["Zugangsdaten.txt", "logins.csv", "TAN-Liste.txt", "Backup-Codes.txt", "2FA.txt", "PIN Bankkarte.txt", "API Key.txt", "keepass export.csv", "Kreditkarten.txt", "Schlu\u0308ssel.txt"])
 def test_dateien_mit_geheimem_werden_nie_gelesen(name):
-    from dirigent.documents import NEVER_FILES
+    from morph.content.documents import NEVER_FILES
     assert NEVER_FILES.search(name) and not any(NEVER_FILES.search(n) for n in ("Serie 3.pdf", "Pinguine.txt", "Tangente.md", "Login­seite Entwurf.docx".replace("\u00ad", "n"), "Spinor.tex", "Kapitel 4.pdf"))
 
 

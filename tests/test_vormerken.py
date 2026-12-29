@@ -1,5 +1,5 @@
 """Die Tafel verschwindet nicht mehr, bloss weil er etwas dazu sagt: Ein Satz merkt nur vor, gewischt wird erst, wenn Claude etwas anderes zeichnet
-oder in einem Fenster arbeitet, das sie verdeckt. Alles durch Dirigent.take_sentence."""
+oder in einem Fenster arbeitet, das sie verdeckt. Alles durch Morph.take_sentence."""
 import json
 import time
 from types import SimpleNamespace as N
@@ -7,7 +7,7 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent.live_drawing import LiveDrawer
+from morph.brain.live_drawing import LiveDrawer
 from test_alltag import antwort, bau, sagen  # noqa: F401
 
 WINDRAD = {"form": "modell", "text": "Windrad", "teile": [{"art": "zylinder", "punkte": [[0, -30, 0], [0, 10, 0]], "r": 2, "text": "Turm"}, {"art": "schaufeln", "punkte": [[0, 10, 3], [0, 10, 5]], "r": 1, "r2": 14, "anzahl": 3, "text": "Rotor"}]}
@@ -124,7 +124,7 @@ WETTER = {"form": "tabelle", "text": "Wetter", "name": "t", "zeilen": [["Tag", "
 
 def test_geaendertes_und_neues_liegen_nie_uebereinander(bau):  # noqa: F811
     """Das Geänderte blieb an seiner Stelle, auch wenn daneben kein Platz mehr war: Das neue Modell lag dann darauf."""
-    from dirigent.toolbox import Toolbox
+    from morph.tools.toolbox import Toolbox
     d, neu = mit(bau(), NETZ, WETTER), [WERK, {"form": "kasten", "text": "Regen", "name": "b"}, NETZ]
     d.claude.antworten = zeichnet(*neu)
     sagen(d, "Das stimmt nicht")
@@ -300,7 +300,7 @@ def test_was_dazugehoert_wartet_wie_bisher_auf_den_ganzen_aufruf():
 
 
 def test_beim_vorausdenken_kommt_die_liste_erst_mit_dem_satz(bau):  # noqa: F811
-    from dirigent.subscription_brain import SubscriptionBrain
+    from morph.brain.subscription_brain import SubscriptionBrain
     d = mit(bau(), WINDRAD)
     a = object.__new__(SubscriptionBrain)
     a.tools, a.history, a.session, a.config = d.tools, [], None, d.config

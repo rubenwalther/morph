@@ -8,12 +8,17 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import addons, app_window, controls, stage, settings_catalog as e, configuration, reflex_card, windows  # noqa: E402
+from morph.addon_host import addons  # noqa: E402
+from morph.app import app_window  # noqa: E402
+from morph.overlay import controls, stage  # noqa: E402
+from morph.common import settings_catalog as e, configuration  # noqa: E402
+from morph.reflex import reflex_card  # noqa: E402
+from morph.desktop import windows  # noqa: E402
 from test_alltag import bau, fertig  # noqa: E402,F401
 from test_lernen_umstellen import bitte, datei, morph, stelle  # noqa: E402,F401
 from page_source import read_page  # noqa: E402
 
-WEB = configuration.ROOT / "dirigent" / "web"
+WEB = configuration.ROOT / "morph" / "web"
 AURORA, MORPH, LEBT = map(read_page, ("aurora.js", "morph.js", "aurora_buehne.js"))
 
 
@@ -208,6 +213,6 @@ def test_die_addons_bekommen_ihren_umriss():
 
 @pytest.mark.parametrize("name", ["goldnaht", "reflex", "arbeitsplatz", "loesung"])
 def test_diese_vier_richten_sich_danach(name):
-    seite = (configuration.ROOT / "dirigent" / "addons" / name / "index.html").read_text(encoding="utf-8")
+    seite = (configuration.ROOT / "morph" / "addons" / name / "index.html").read_text(encoding="utf-8")
     assert "window.FIG?.umriss?.(Array.isArray(a.lage.figur?.umriss) ? a.lage.figur.umriss : null)" in seite and "umriss(P) { P = P || ALT;" in seite and "FIG.nr++" in seite
     assert seite.count("FIG.nr") >= 2  # und rechnen neu, was sie sich gemerkt hatten

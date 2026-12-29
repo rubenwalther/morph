@@ -9,8 +9,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
 
 def lauf(saetze, taste=lambda: False, warten=1, bedenk=0.3, stopp_nach=None):

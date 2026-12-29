@@ -6,10 +6,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration, understanding  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.tool_list import OWN_SCHEMAS  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.tool_list import OWN_SCHEMAS  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import main_source  # noqa: E402
 
 K = configuration.read()
@@ -101,8 +102,8 @@ def test_anderer_bildschirm_wird_genannt():
 
 
 def test_fester_befehl_wisch_weg_im_hauptprogramm():
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.tools = bau()
     d.stage, d.figure = d.tools.stage, type("Figur", (), {"check": lambda self: None})()
     zeichne(d.tools, bleiben=True)

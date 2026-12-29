@@ -3,9 +3,11 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import app, costs, texts, understanding
-from dirigent.tools.approval import OPUS
-from dirigent.tools.tool_list import OWN_SCHEMAS
+from morph.app import app
+from morph.common import costs, texts
+from morph.language import understanding
+from morph.tools.approval import OPUS
+from morph.tools.tool_list import OWN_SCHEMAS
 
 
 @pytest.mark.parametrize("satz", ["Nimm Fable", "Nimm Fabel", "Wechsel bitte auf Fable", "Use Fable", "Switch to Fable", "Use Fable please"])

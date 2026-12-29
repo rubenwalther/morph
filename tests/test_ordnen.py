@@ -11,10 +11,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration, window_layouts, understanding  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.windows import Window  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.desktop import window_layouts  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.windows import Window  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 K = configuration.read()
 ZWEI = [{"bereich": (0, 0, 3440, 1440), "arbeit": (0, 0, 3440, 1392)},
@@ -164,8 +166,8 @@ def test_weiche_kein_ordnen(satz):
 
 
 def dirigent(fenster, leiter=None):
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.config, d.log, d.stage, d.voice = K, EventLog(None), at.Buehne(), at.Mund()
     d.tools = bau(fenster)
     d.hands, d.hand, d._swarm_leader = d.tools.hands, d.tools.hands, leiter

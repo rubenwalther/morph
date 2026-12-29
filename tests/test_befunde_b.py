@@ -5,12 +5,12 @@ import types
 import pytest
 
 import attrappen as at
-from dirigent import documents as om
-from dirigent import uia
-from dirigent import windows as win
-from dirigent.learned_routines import LearnedRoutines, RoutineError, Recording, WindowsPC, remembering_task
-from dirigent.gatekeeper import Target
-from dirigent.sticky_notes import StickyNotes
+from morph.content import documents as om
+from morph.desktop import uia
+from morph.desktop import windows as win
+from morph.tasks.learned_routines import LearnedRoutines, RoutineError, Recording, WindowsPC, remembering_task
+from morph.safety.gatekeeper import Target
+from morph.overlay.sticky_notes import StickyNotes
 from test_ablaeufe import PC, REGELN, aufnahme, druecke
 from test_kern import bau
 

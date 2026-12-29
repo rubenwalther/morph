@@ -12,10 +12,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration, audio_inputs, voice, hearing  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.understanding import understand  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.audio import audio_inputs, voice, hearing  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.language.understanding import understand  # noqa: E402
 from test_countdown import karte  # noqa: E402
 from test_mikrofon import LAPTOP, RODE, blasen, d  # noqa: E402, F401
 from test_weckwort_countdown import dirigent  # noqa: E402
@@ -263,7 +264,7 @@ def test_die_bedenkzeit_laesst_ein_ja_weiter_durch():
 
 # -- Chat, Schlüssel ------------------------------------------------------------------------------------------------------------------
 def test_beim_vormachen_bekommt_kein_chat_eine_karte():
-    from dirigent.chat_bridge import RefusedError
+    from morph.chats.chat_bridge import RefusedError
     d = dirigent()
     d.approval_card = N(open=False, ask=lambda *a: pytest.fail("Karte mitten im Vormachen"))
     d.recording = N(name="Rechnung")

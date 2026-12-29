@@ -11,11 +11,12 @@ import pytest
 import attrappen as at
 import test_befehle as tb
 import test_ja_zu_allem as tz
-from dirigent import app_link, texts
-from dirigent import documents as om
-from dirigent.safe_file_commands import Disk, tidy_command
-from dirigent.figure import Figure
-from dirigent.app_feed import PAGE_STATES
+from morph.app import app_link
+from morph.common import texts
+from morph.content import documents as om
+from morph.safety.safe_file_commands import Disk, tidy_command
+from morph.overlay.figure import Figure
+from morph.app.app_feed import PAGE_STATES
 from test_alltag import SENDEN, antwort, bau, fertig, sagen  # noqa: F401
 from test_appfenster import d, v, warte, zeile  # noqa: F401
 from test_kennenlernen import bis, los  # noqa: F401

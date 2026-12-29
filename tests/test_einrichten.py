@@ -10,11 +10,13 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import app, report, installation, configuration, texts  # noqa: E402
-from dirigent import swarm as sw  # noqa: E402
+from morph.app import app, installation  # noqa: E402
+from morph.tasks import report  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.helpers import swarm as sw  # noqa: E402
 
-import dirigent.__main__ as haupt  # noqa: E402
-from dirigent.core import api_keys, checks, console, exit_codes  # noqa: E402
+import morph.__main__ as haupt  # noqa: E402
+from morph.core import api_keys, checks, console, exit_codes  # noqa: E402
 from program_parts import main_source, replace_in_main  # noqa: E402
 
 SCHLUESSEL = "x" * 24  # sieht wie ein Schlüssel aus (Länge), ist keiner
@@ -192,7 +194,7 @@ def test_start_ohne_schluessel_kommt_nicht_mehr_bis_zum_dirigenten(ordner, monke
     """haupt(["start"]) ohne Schlüssel und ohne Konsole: Rückgabe 12, bevor Windows, Bühne oder Ohr anfangen."""
     replace_in_main(monkeypatch, "read_key", lambda name: None)
     monkeypatch.setattr(installation, "is_interactive", lambda: False)
-    replace_in_main(monkeypatch, "Dirigent", lambda *a, **kw: pytest.fail("darf nicht starten"))
+    replace_in_main(monkeypatch, "Morph", lambda *a, **kw: pytest.fail("darf nicht starten"))
     monkeypatch.setattr(haupt, "runs_as_admin", lambda: False)  # the machine of GitHub does
     assert haupt.main(["start"]) == 12
 
@@ -203,9 +205,9 @@ def test_setup_aus_install_ps1(ordner, monkeypatch):
     replace_in_main(monkeypatch, "read_key", lambda name: SCHLUESSEL if name == "anthropic" else None)
     assert haupt.main(["setup", "local"]) == 0 and weg_in(ordner) == "lokal"
     assert haupt.main(["einrichten", "api"]) == 0 and weg_in(ordner) == "api"  # Schlüssel schon da
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: None)
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: None)
     assert haupt.main(["setup", "claude-code"]) == 1 and weg_in(ordner) == "api"  # ohne claude: nichts geändert
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: ["claude"])
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: ["claude"])
     assert haupt.main(["einrichten", "abo"]) == 0 and weg_in(ordner) == "abo"
 
 
@@ -385,7 +387,7 @@ def test_app_liest_beide_sprachen():
 
 
 def test_karte_und_erkennung_englisch(capsys):
-    from dirigent import hearing
+    from morph.audio import hearing
     texts.set_language("en")
     assert texts.translate("large-v3-turbo auf der Grafikkarte") == "large-v3-turbo on the GPU"
     assert texts.translate("Taste 2.6 s gehalten, aber das Mikrofon lieferte nur Stille (Spitze 0.0010). Ist das Headset an, und dürfen "

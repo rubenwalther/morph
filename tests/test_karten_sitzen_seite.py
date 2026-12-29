@@ -7,10 +7,10 @@ import re
 import pytest
 
 import buehne_im_browser as bb
-from dirigent import texts
-from dirigent.reflexes import Reflexes
-from dirigent.reflex_signs import ReflexSigns
-from dirigent.collection_card import Item, Collection
+from morph.common import texts
+from morph.reflex.reflexes import Reflexes
+from morph.reflex.reflex_signs import ReflexSigns
+from morph.safety.collection_card import Item, Collection
 from test_bedienung_seite import browser  # noqa: F401
 from test_uebergaenge_seite import Gestellt
 
@@ -255,7 +255,7 @@ def test_geht_eine_liste_ist_die_andere_wieder_ganz_da(auf):
 
 
 def frage(s, inhalt=""):
-    from dirigent import texts as t
+    from morph.common import texts as t
     taste = t.key_name("rshift")
     k = s.karten._give_number({"art": "karte", "rest": t.T("karte.rest"), "aktion": t.T("karte.frage.abschicken_an", name="Hausverwaltung Sonnenhalde, Frau Oberholzer"), "ziel": t.T("karte.unklar"), "inhalt": inhalt or GRENZE[s.sprache], "hinweis": t.T("karte.hinweis_stimme", taste=taste), "fest": False, "tasten": [taste, "Escape"]})
     s._sende(k)

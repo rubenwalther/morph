@@ -8,11 +8,12 @@ from types import SimpleNamespace as N
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import stage, configuration  # noqa: E402
-from dirigent.api_brain import TaskResult  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.overlay import stage  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.brain.api_brain import TaskResult  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 K = configuration.read()
 
@@ -99,10 +100,10 @@ def test_fehler_beim_fragen_bricht_nichts():
 
 
 def test_nach_dem_auftrag_weg():
-    from dirigent.core.orchestrator import Dirigent
-    from dirigent.figure import Figure
+    from morph.core.orchestrator import Morph
+    from morph.overlay.figure import Figure
     import queue
-    d = object.__new__(Dirigent)
+    d = object.__new__(Morph)
     d.config, d.log, d.way, d.ways, d.stage = configuration.read(), EventLog(None), "api", {}, at.Buehne()
     d.voice = N(said=[], say=lambda t: None, silence=lambda: None, speaking=threading.Event(), sounding=threading.Event())
     d.approval_card, d.card_mail, d.ear, d.work, d.stop = N(open=False), queue.Queue(), None, None, threading.Event()
@@ -125,6 +126,6 @@ def test_nach_dem_auftrag_weg():
 def test_buehne_kennt_den_befehl_und_faengt_keine_klicks():
     seite = stage.page()
     assert 'id="arbeit"' in seite and "Morph arbeitet hier" in seite and "arbeit: setWork" in seite
-    css = (configuration.ROOT / "dirigent" / "web" / "buehne.css").read_text(encoding="utf-8")
+    css = (configuration.ROOT / "morph" / "web" / "buehne.css").read_text(encoding="utf-8")
     regel = css[css.index("#arbeit{"):css.index("}", css.index("#arbeit{"))]
     assert "pointer-events:none" in regel and "var(--mint" in regel and "animation" not in regel and "transition" not in regel

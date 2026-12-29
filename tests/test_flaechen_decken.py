@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from dirigent import controls as b
+from morph.overlay import controls as b
 from test_bedienung_seite import browser  # noqa: F401
 from test_karte_zuoberst import B, H, auf, da, gemeldet, trifft  # noqa: F401
 from test_sammelkarte_seite import viele

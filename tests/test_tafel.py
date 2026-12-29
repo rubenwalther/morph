@@ -4,12 +4,12 @@ import time
 import pytest
 
 import attrappen as at
-from dirigent import configuration
-from dirigent.event_log import EventLog
-from dirigent.board import BOARD_FORMS, prepare_shape, has_place, box_lines, clean, number_texts
-from dirigent.board import COLOURS
-from dirigent.tools.tool_list import SHAPES
-from dirigent.toolbox import Toolbox
+from morph.common import configuration
+from morph.common.event_log import EventLog
+from morph.overlay.board import BOARD_FORMS, prepare_shape, has_place, box_lines, clean, number_texts
+from morph.overlay.board import COLOURS
+from morph.tools.tool_list import SHAPES
+from morph.tools.toolbox import Toolbox
 from page_source import read_page
 
 FELD = {"x": 10, "y": 10, "x2": 400, "y2": 200}
@@ -92,7 +92,7 @@ def test_wisch_weg_gilt_auch_fuer_das_was_noch_entsteht():
 
 
 def test_buehne_kennt_jede_form_und_farbe():
-    web = configuration.ROOT / "dirigent" / "web"
+    web = configuration.ROOT / "morph" / "web"
     js, js2, css = ((web / n).read_text(encoding="utf-8") for n in ("tafel.js", "buehne.js", "buehne.css"))
     assert all(f"async {f}(group, form, isInstant" in js + (web / "modell.js").read_text(encoding="utf-8") for f in ("tafel", *BOARD_FORMS)) and {*SHAPES, "abbildung"} > set(BOARD_FORMS)  # abbildung nur mit einem Paper (papers.py)
     assert all(f"#tafel .f-{f} " in css for f in COLOURS) and "innerHTML" not in js + js2
@@ -194,10 +194,10 @@ def test_was_sich_hervorheben_laesst(form, ja, nein):
 
 
 def test_die_buehne_bringt_ihre_schrift_mit():
-    from dirigent.stage import page
+    from morph.overlay.stage import page
     s = page()
     assert s.count("data:font/woff2;base64,") == 2 and "{{HAND" not in s and "font-src data:" in s and "/*TAFEL*/" not in s and "https://fonts" not in s
-    assert (configuration.ROOT / "dirigent" / "web" / "PatrickHand-OFL.txt").read_text(encoding="utf-8").count("SIL Open Font License")
+    assert (configuration.ROOT / "morph" / "web" / "PatrickHand-OFL.txt").read_text(encoding="utf-8").count("SIL Open Font License")
 
 
 TABELLE = {"form": "tabelle", "zeilen": [["Posten", "Januar"], ["Miete", "900"], ["Strom", "84"], ["Essen", "84"]]}
@@ -215,7 +215,7 @@ def test_eine_zeile_beim_text_genannt_trifft_immer_die_richtige(form, genannt, s
                          "Ei-gen-schwin-gun-gen Bild-un-ter-schrif-ten Ent-wick-ler-werk-zeug Ver-wen-dungs-zweck Kon-fi-gu-ra-ti-ons-da-tei-en Grup-pen-nach-rich-ten Ab-was-ser-sys-tem Win-ter-rei-fen-wech-sel".split())
 def test_getrennt_wird_nur_zwischen_silben(wort):
     """Vorher stand "Programmiersch-" über "nittstelle" und "haftp-" über "flicht": Von mehreren Mitlauten galt jeder zweite als Anfang einer Silbe."""
-    from dirigent.board import _hyphen_position
+    from morph.overlay.board import _hyphen_position
     ganz, silben = wort.replace("-", ""), [len(wort[:i].replace("-", "")) for i, z in enumerate(wort) if z == "-"]
     for breite in range(9, len(ganz)):
         assert _hyphen_position(ganz, breite) in silben, (breite, ganz[:_hyphen_position(ganz, breite)])
@@ -223,7 +223,7 @@ def test_getrennt_wird_nur_zwischen_silben(wort):
 
 def test_ein_langes_wort_wird_getrennt_statt_zerschnitten():
     """Vorher stand "Zertifizierungsst" über "elle", ohne Strich."""
-    from dirigent.board import HYPHEN, wrap, joined_lines
+    from morph.overlay.board import HYPHEN, wrap, joined_lines
     assert wrap("Zertifizierungsstelle", 17, 3) == ["Zertifizierungs" + HYPHEN, "stelle"]
     for wort, breite in (("Krankenversicherungsgesetz", 15), ("Unterhaltungselektronik", 14), ("Aufmerksamkeitsdefizitstörung", 12), ("Internationalization", 12)):
         z = wrap(wort, breite, 6)

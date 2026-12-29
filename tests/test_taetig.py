@@ -9,8 +9,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.uia_text import WindowText  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.desktop.uia_text import WindowText  # noqa: E402
 from test_dokument import bau  # noqa: E402
 from program_parts import main_source  # noqa: E402
 

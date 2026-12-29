@@ -6,9 +6,9 @@ from types import SimpleNamespace as N
 
 import numpy as np
 
-from dirigent.configuration import ROOT, read_rules
-from dirigent.gatekeeper import Target
-from dirigent.reflexes import Window
+from morph.common.configuration import ROOT, read_rules
+from morph.safety.gatekeeper import Target
+from morph.reflex.reflexes import Window
 from program_parts import tool_groups
 
 REGELN = read_rules(ROOT / "regeln.toml")
@@ -223,7 +223,7 @@ class Klickfolge(Welt):
 
 def abbild(welt):
     """Das Bild, wie Claude es sähe: hier so gross wie der Schirm."""
-    from dirigent.coordinates import ScreenView
+    from morph.desktop.coordinates import ScreenView
     return ScreenView(0, 0, 1484, 835, 1484, 835)
 
 

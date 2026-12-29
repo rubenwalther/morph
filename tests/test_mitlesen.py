@@ -14,13 +14,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import everyday_reflexes as ra  # noqa: E402
-from dirigent import app_feed, reflexes  # noqa: E402
-from dirigent.coordinates import ScreenView  # noqa: E402
+from morph.reflex import everyday_reflexes as ra  # noqa: E402
+from morph.app import app_feed  # noqa: E402
+from morph.reflex import reflexes  # noqa: E402
+from morph.desktop.coordinates import ScreenView  # noqa: E402
 from spielwelt import Klickfolge, Welt  # noqa: E402
 from test_alltag import antwort, blasen, fertig, sagen  # noqa: E402
 from test_alltag import bau as alltag_bau  # noqa: E402,F401  eine Vorrichtung
-from dirigent.deeds import Deed  # noqa: E402
+from morph.common.deeds import Deed  # noqa: E402
 from test_reflexalltag import SAETZE, SCHRITTE  # noqa: E402
 from videoseite import Browser, Uhr  # noqa: E402
 

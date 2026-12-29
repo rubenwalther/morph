@@ -15,12 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import test_schwarm as ts  # noqa: E402
-from dirigent import configuration, costs, understanding  # noqa: E402
-from dirigent import swarm as sw  # noqa: E402
-from dirigent import swarm_cli as cli  # noqa: E402
-from dirigent import swarm_gemini as gm  # noqa: E402
-from dirigent.tool_service import ToolService  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.common import configuration, costs  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.helpers import swarm as sw  # noqa: E402
+from morph.helpers import swarm_cli as cli  # noqa: E402
+from morph.helpers import swarm_gemini as gm  # noqa: E402
+from morph.brain.tool_service import ToolService  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
 K = configuration.read()
 R = K.rules
@@ -402,11 +403,11 @@ def test_merke_mit_kommentar_hinter_der_tabelle(tmp_path):
 
 
 def dirigent(tmp_path, monkeypatch):
-    from dirigent.core.orchestrator import Dirigent
+    from morph.core.orchestrator import Morph
     for name in ("einstellungen.toml", "regeln.toml"):
         (tmp_path / name).write_text((configuration.ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
-    d = object.__new__(Dirigent)
+    d = object.__new__(Morph)
     d.config, d.log, d.stage, d.voice = configuration.read(tmp_path), EventLog(None), at.Buehne(), at.Mund()
     d.figure = at.figur(d.stage)
     d.client = object()  # API-Schlüssel da (ohne Schlüssel: tests/test_ohne_schluessel.py)
@@ -414,7 +415,7 @@ def dirigent(tmp_path, monkeypatch):
 
 
 def test_umschalten_abo_und_zurueck(tmp_path, monkeypatch):
-    from dirigent import subscription_brain
+    from morph.brain import subscription_brain
     d = dirigent(tmp_path, monkeypatch)
     monkeypatch.setattr(subscription_brain, "find_claude", lambda: ["claude"])
     assert d.run_fixed(understanding.understand("Schwarm übers Abo", lambda n: False)) is True
@@ -424,7 +425,7 @@ def test_umschalten_abo_und_zurueck(tmp_path, monkeypatch):
 
 
 def test_umschalten_geht_nicht_ohne_claude_oder_gemini_und_nie_auf_agy(tmp_path, monkeypatch):
-    from dirigent import subscription_brain
+    from morph.brain import subscription_brain
     from program_parts import replace_in_main
     d = dirigent(tmp_path, monkeypatch)
     monkeypatch.setattr(subscription_brain, "find_claude", lambda: None)
@@ -439,7 +440,7 @@ def test_umschalten_geht_nicht_ohne_claude_oder_gemini_und_nie_auf_agy(tmp_path,
 
 
 def test_schluessel_gemini_zugelassen():
-    from dirigent.core.api_keys import KEYS
+    from morph.core.api_keys import KEYS
     assert "gemini" in KEYS and "google" in KEYS
 
 

@@ -8,9 +8,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import app, settings_catalog as e, configuration, app_link, texts, windows  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.understanding import only_with_key, understand  # noqa: E402
+from morph.app import app, app_link  # noqa: E402
+from morph.common import settings_catalog as e, configuration, texts  # noqa: E402
+from morph.desktop import windows  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.language.understanding import only_with_key, understand  # noqa: E402
 from test_alltag import bau, sagen  # noqa: E402,F401
 
 pytestmark = pytest.mark.schlank  # hier geht es um die Vorlage
@@ -35,7 +37,7 @@ def test_auch_was_nur_im_kommentar_steht_ist_dabei():
     genannt = set(re.findall(r"(?m)^# (?:\[\w+\] )?(\w+): (?:Vorgabe|Fenster)", text))
     assert not DATEIEN[1:] or len(genannt) >= 4
     assert genannt <= {x.key for x in e.SETTINGS}
-    quelle = "\n".join(p.read_text(encoding="utf-8") for p in (configuration.ROOT / "dirigent").rglob("*.py") if p.name not in ("settings_catalog.py", "texts.py"))
+    quelle = "\n".join(p.read_text(encoding="utf-8") for p in (configuration.ROOT / "morph").rglob("*.py") if p.name not in ("settings_catalog.py", "texts.py"))
     for tabelle in ("gehirn", "ohr", "mund", "freigabe", "tasten", "kosten"):
         for name in set(re.findall(rf'(?:\.k|\bk)(?:\.werte)?\["{tabelle}"\](?:\["|\.get\(")(\w+)"', quelle)):
             assert f"{tabelle}.{name}" in {**e.SETTINGS_BY_ID, **e.NOT_SETTINGS}, f"[{tabelle}] {name}"
@@ -175,7 +177,7 @@ def test_aus_heisst_aus_auch_ohne_taste(bau):  # noqa: F811
 
 @pytest.mark.parametrize("ident, wert, grund", [("gehirn.weg", "abo", "Claude Code"), ("gehirn.weg", "api", "Schlüssel")])
 def test_was_noch_fehlt_ist_ein_nein_mit_grund(bau, monkeypatch, ident, wert, grund):  # noqa: F811
-    from dirigent import subscription_brain
+    from morph.brain import subscription_brain
     d = bau()
     monkeypatch.setattr(subscription_brain, "find_claude", lambda: None)
     d.api_is_ready, d.way = lambda: False, "lokal"

@@ -6,10 +6,11 @@ import tomllib
 
 import pytest
 
-from dirigent import configuration, understanding
-from dirigent.guide import guide_word, should_do_it
-from dirigent.free_hand import yes_to_everything
-from dirigent.effort import wants_care
+from morph.common import configuration
+from morph.language import understanding
+from morph.overlay.guide import guide_word, should_do_it
+from morph.safety.free_hand import yes_to_everything
+from morph.brain.effort import wants_care
 
 pytestmark = pytest.mark.schlank  # hier geht es um die Vorlage
 VORLAGEN = configuration.ROOT / "werkbank" / "oeffentlich"
@@ -72,7 +73,7 @@ def test_jede_einstellung_steht_mit_ihrer_vorgabe_in_der_doku():
 
 
 def test_die_doku_nennt_keine_einstellung_die_das_programm_nicht_liest():
-    code = "\n".join(p.read_text(encoding="utf-8") for p in (configuration.ROOT / "dirigent").rglob("*.py"))
+    code = "\n".join(p.read_text(encoding="utf-8") for p in (configuration.ROOT / "morph").rglob("*.py"))
     fehlt = [f"[{teil}] {name}" for teil, namen in tabellen(SEITEN["docs/configuration.md"]).items() for name in namen if not re.search(rf"[\"'](?:{teil}\.)?{name}[\"']", code)
              and not re.search(rf"[\"']{re.sub('_(?:de|en)$', '_', name)}{{", code)]  # je Sprache zusammengesetzt: f"stimme_{{sprache}}"
     assert not fehlt
@@ -131,7 +132,8 @@ def test_die_festen_befehle_in_der_doku(satz, art):
 
 def test_was_nur_in_seiner_lage_gilt():
     """Sätze aus README, usage.md und changelog.md, die nicht understanding.understand erkennt, sondern die Datei, die dafür da ist."""
-    from dirigent import intents, routine_matching, once_more
+    from morph.language import intents, once_more
+    from morph.tasks import routine_matching
     alles = "".join(SEITEN[s] for s in ("README.md", "docs/usage.md", "docs/changelog.md"))
     for satz in ("Do that again", "The same, but with Chrome"):
         assert f'"{satz}' in alles and once_more.interpret(satz), satz
@@ -141,8 +143,8 @@ def test_was_nur_in_seiner_lage_gilt():
 
 
 def test_pruef_dich_prueft_so_viel_wie_es_heisst():
-    from dirigent import self_test
-    zahl = len(re.findall(r"(?m)^@check\(", (configuration.ROOT / "dirigent" / "self_test.py").read_text(encoding="utf-8")))
+    from morph.self_checks import self_test
+    zahl = len(re.findall(r"(?m)^@check\(", (configuration.ROOT / "morph" / "self_checks" / "self_test.py").read_text(encoding="utf-8")))
     assert self_test.check and zahl > 25 and all("more than 25 things" in SEITEN[s] for s in ("README.md", "docs/usage.md", "docs/changelog.md"))
 
 
@@ -166,7 +168,8 @@ def test_die_saetze_in_safety_gehen():
 
 def test_wer_vorausdenken_verschweigt_verschweigt_zu_viel():
     """Das erste Bild geht hinaus, bevor der Satz fertig ist. Das steht im README, in privacy.md und in der Einstellung, samt Schalter."""
-    from dirigent import app_window, settings_catalog
+    from morph.app import app_window
+    from morph.common import settings_catalog
     assert "gehirn.vorausdenken" in app_window.SHOWN_SETTINGS and settings_catalog.SETTINGS_BY_ID["gehirn.vorausdenken"].name[1] == "Think along while you speak"  # den Schalter, auf den sie zeigen, gibt es
     assert '"Think along while you speak"' in SEITEN["README.md"] and '"Think along while you speak"' in SEITEN["docs/privacy.md"] and "[One switch](privacy.md#while-you-speak)" in SEITEN["docs/changelog.md"]
     for seite in ("README.md", "docs/privacy.md", "docs/changelog.md"):
@@ -222,7 +225,7 @@ def test_fehlt_eine_zeile_gilt_dasselbe_wie_in_der_mitgelieferten_datei():
     """Beim Aktualisieren bleibt seine einstellungen.toml, und was neu ist, fehlt darin. Er bekommt dann dasselbe wie jemand, der heute frisch installiert."""
     import copy
 
-    from dirigent import settings_catalog
+    from morph.common import settings_catalog
     voll = tomllib.loads(lies(WO / "einstellungen.toml"))
     soll, anders, geprueft = settings_catalog.current_values(voll), [], 0
     for teil, name in [(t, n) for t, d in voll.items() if isinstance(d, dict) for n in d if n not in configuration.REQUIRED.get(t, {}) and (t, n) != ("versuche", "schlank")]:  # ohne diese eine Zeile ist es eine Datei aus 0.9.x (test_nochaus.py)
@@ -235,7 +238,7 @@ def test_fehlt_eine_zeile_gilt_dasselbe_wie_in_der_mitgelieferten_datei():
 
 def test_die_eigene_anleitung_wird_nirgends_abgeschnitten():
     """own_manual.py liest je Abschnitt höchstens HOECHSTENS Zeichen: Was darüber geht, wüsste er nicht. Im Changelog dürfen nur die alten Versionen fehlen."""
-    from dirigent import own_manual
+    from morph.brain import own_manual
     alle = own_manual.sections()
     assert not [k for k, t in alle.items() if len(t) >= own_manual.MAX_CHARACTERS and k != "What is new"]
     assert "## Version 8" in alle["What is new"]

@@ -7,9 +7,9 @@ import pytest
 
 import attrappen as at
 import test_ja as tj
-from dirigent import texts
-from dirigent.gatekeeper import Target
-from dirigent.uia import Element
+from morph.common import texts
+from morph.safety.gatekeeper import Target
+from morph.desktop.uia import Element
 from test_alltag import antwort, bau, fertig  # noqa: F401
 from test_ja_zaehlt import Karte
 from test_ja_zu_allem import PC, Term

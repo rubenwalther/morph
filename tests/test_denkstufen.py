@@ -4,9 +4,9 @@ import types
 import pytest
 from api_errors import status_error
 
-from dirigent import hearing as ohrmodul
-from dirigent.understanding import LEVELS, understand
-from dirigent.sticky_notes import StickyNotes
+from morph.audio import hearing as ohrmodul
+from morph.language.understanding import LEVELS, understand
+from morph.overlay.sticky_notes import StickyNotes
 
 
 @pytest.mark.parametrize("satz, stufe", [
@@ -94,7 +94,7 @@ def test_andere_fehler_wechseln_nicht(monkeypatch):
 
 
 def test_stufen_wie_bei_claude():
-    from dirigent.subscription_brain import EFFORT
+    from morph.brain.subscription_brain import EFFORT
     assert LEVELS == EFFORT
 
 
@@ -124,7 +124,7 @@ def test_unbekannter_zettel_geht_an_claude():
 
 
 def test_mehr_geht_je_eine_stufe_weniger_zurueck_auf_sonst(tmp_path, monkeypatch):
-    from dirigent import configuration
+    from morph.common import configuration
     from test_englisch import dirigent
     d = dirigent(tmp_path, monkeypatch)
     d.warm_up = lambda: None
@@ -142,7 +142,7 @@ def test_mehr_geht_je_eine_stufe_weniger_zurueck_auf_sonst(tmp_path, monkeypatch
 
 
 def test_modell_ohne_max_denkt_gruendlich_statt_gar_nicht(tmp_path):
-    from dirigent import api_brain as hirnmodul
+    from morph.brain import api_brain as hirnmodul
     import attrappen as at
     from test_kern import bau, hirn
     k = at.Klient(status_error("BadRequestError", "output_config.effort: 'max' is not supported on this model"), at.antwort(at.text("Fertig.")))

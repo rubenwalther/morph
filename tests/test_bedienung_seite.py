@@ -8,11 +8,12 @@ import pytest
 
 import attrappen as at
 from buehne_im_browser import ImBrowser
-from dirigent import controls as b
-from dirigent import stage, configuration, texts
-from dirigent.texts import T
+from morph.overlay import controls as b
+from morph.overlay import stage
+from morph.common import configuration, texts
+from morph.common.texts import T
 
-WEB = configuration.ROOT / "dirigent" / "web"
+WEB = configuration.ROOT / "morph" / "web"
 
 
 # -- Ohne Browser ----------------------------------------------------------------------------------------------------------------------
@@ -288,8 +289,8 @@ def test_aus_der_ecke_laesst_er_sich_holen_und_wohnt_nie_dort(auf):
 
 def test_hergeholt_steht_er_neben_der_maus_und_bleibt_dort(auf):
     """"Move here" (screens._beside_the_mouse schickt genau diese zwei Befehle): Er ruht neben der Maus, bis man ihm etwas anderes sagt, dann wieder dort, wo er wohnte."""
-    from dirigent.coordinates import ScreenView
-    from dirigent.screens import BoardPlace
+    from morph.desktop.coordinates import ScreenView
+    from morph.desktop.screens import BoardPlace
     s = auf(platz=(.9, .4))
     t = BoardPlace()
     t.stage, t.hands, t.figure.usual_spot = s.d.stage, N(cursor=lambda: (420, 300)), lambda: (.9, .4)

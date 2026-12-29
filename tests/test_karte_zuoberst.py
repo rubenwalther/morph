@@ -5,14 +5,16 @@ import re
 import pytest
 
 from buehne_im_browser import ImBrowser
-from dirigent import addons, stage, configuration
+from morph.addon_host import addons
+from morph.overlay import stage
+from morph.common import configuration
 from test_addons import bis, halter  # noqa: F401
 from test_bedienung_seite import browser  # noqa: F401
 from test_lernkarte import DORT, HIER, h, uebt  # noqa: F401
 from test_reflex_zeichen_seite import UEBEN
 from test_sammelkarte_seite import viele
 
-WEB = configuration.ROOT / "dirigent" / "web"
+WEB = configuration.ROOT / "morph" / "web"
 W = UEBEN | {"bisher": "bisher {wert}", "stopp": "Stopp"}
 B, H = 1280, 760
 FELDER = {"links": [60, 60, 760, 700], "rechts": [520, 60, 1220, 700], "mitte": [330, 160, 950, 600], "alles": [0, 36, 1280, 720]}

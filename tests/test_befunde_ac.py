@@ -8,11 +8,12 @@ import numpy as np
 import pytest
 
 import attrappen as at
-from dirigent import long_task as dauermodul
-from dirigent import configuration, hearing
-from dirigent.approval_card import ApprovalCard
-from dirigent.gatekeeper import Target
-from dirigent.event_log import EventLog
+from morph.tasks import long_task as dauermodul
+from morph.common import configuration
+from morph.audio import hearing
+from morph.safety.approval_card import ApprovalCard
+from morph.safety.gatekeeper import Target
+from morph.common.event_log import EventLog
 from test_countdown import karte, redet_von_bis
 from test_dauer import bau, erg
 from test_kern import bau as werk
@@ -36,7 +37,7 @@ def test_falsch_gebeugt_bricht_ab(satz):
 
 
 def test_die_bedenkzeit_endet_nie_mitten_im_reden(monkeypatch):
-    from dirigent import approval_card
+    from morph.safety import approval_card
     monkeypatch.setattr(approval_card, "TALK_MAX_S", 0.4)
     ja, _, f, _ = karte([(0.1, "abschicken", True)], redet=lambda: True, warten_s=0.6, bedenkzeit=True)
     assert ja is False and f.had_to_wait and f.reason == "zeit"
@@ -182,14 +183,14 @@ AUTOSTART = "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup"
     ("Downloads", "Documents/.claude", False), ("Downloads", "Projekte", False), ("Projekte", "Downloads", False), ("../usb", "Downloads", False),
     ("Dropbox/Abgabe", "Downloads", False), ("Downloads", "Documents/Freigabe", False), ("Downloads", ".", False)])
 def test_ohne_karte_nur_zwischen_nutzerordnern(heim, von, nach, geht):
-    from dirigent.gatekeeper import moves_within_own_folders
+    from morph.safety.gatekeeper import moves_within_own_folders
     for o in (von, nach):
         (heim / o).mkdir(parents=True, exist_ok=True)
     assert moves_within_own_folders(str(heim / von), str(heim / nach), FLAECHE) is geht
 
 
 def test_verknuepfte_und_der_eigene_ordner_nie(heim, monkeypatch):
-    from dirigent import gatekeeper
+    from morph.safety import gatekeeper
     for o in ("Downloads", AUTOSTART, "Documents/morph/dirigent"):
         (heim / o).mkdir(parents=True)
     link_folder(heim / AUTOSTART, heim / "Documents" / "Ablage")
@@ -231,7 +232,7 @@ def test_ein_spaet_gemeldetes_passwortfeld_bekommt_nichts():
 
 
 def test_bleibt_der_fokus_unklar_tippt_er_nicht_blind(monkeypatch):
-    from dirigent.tools import text_entry
+    from morph.tools import text_entry
     monkeypatch.setattr(text_entry, "FOCUS_MAX_S", 0.2)
     e, getippt, w = tippt("Anna\tgeheim")
     assert e["is_error"] and "Nach Tab" in e["content"] and "geheim" in e["content"] and getippt == ["Anna"] and w.approval_card.fragen == []
@@ -240,7 +241,7 @@ def test_bleibt_der_fokus_unklar_tippt_er_nicht_blind(monkeypatch):
 @pytest.mark.parametrize("nach, kommt", [(4, True), (10**6, False)])
 def test_nach_alt_tab_wartet_er_auf_das_andere_fenster(monkeypatch, nach, kommt):
     """Bis v7 sah er nach 30 ms einmal hin: Der nächste Text wurde am alten Feld geprüft und landete im neuen Fenster."""
-    from dirigent.tools import text_entry
+    from morph.tools import text_entry
     monkeypatch.setattr(text_entry, "SWITCH_MAX_S", 0.3)
     w, blicke, neu = werk(), [0], Target("winword.exe", "Brief 2 - Word", "Seite", "document")
     alt = Target("winword.exe", "Brief 1 - Word", "Seite", "document")  # heisst gleich, nur das Fenster ist ein anderes
@@ -378,7 +379,7 @@ def test_ohne_taste_gilt_das_ausschalten_nur_fuer_den_laufenden_auftrag(d_mit_da
     d = d_mit_datei
     d.persistent_mode(True)
     d._task_with_key, d._with_key_now = True, False
-    from dirigent.understanding import understand
+    from morph.language.understanding import understand
     d.reply = d.voice.say
     d.run_fixed(understand("Persistent-Modus aus"))
     assert not d._without_limits() and d.gemerkt() and "Für diesen Auftrag ist er aus" in d.voice.said[-1]
@@ -412,8 +413,8 @@ def test_ausschalten_beendet_auch_das_warten(monkeypatch):
 
 # -- C5, C6 --------------------------------------------------------------------------------------------------------------------------------
 def test_eine_spaete_ordnersuche_gilt_nicht_mehr(monkeypatch, tmp_path):
-    from dirigent import documents
-    from dirigent.understanding import understand
+    from morph.content import documents
+    from morph.language.understanding import understand
     d, frei, an = dirigent(), threading.Event(), []
     d.folder = N(open=lambda path, **_: an.append(path), close=lambda: an.append("aus"), is_open=True, name="x")
     d.reply = d.voice.say
@@ -441,7 +442,7 @@ def test_korrekturen_merkt_er_sich_nur_mit_taste(tmp_path):
 
 
 def test_weniger_helfer_wenn_der_letzte_eben_fertig_wurde():
-    from dirigent.swarm import Leader
+    from morph.helpers.swarm import Leader
 
     class Weg(dict):  # nach dem Nachsehen ist er schon weg
         def __getitem__(self, nr): raise KeyError(nr)
@@ -510,7 +511,7 @@ def test_die_sperre_des_pfoertners_kommt_dort_an():
 
 
 def test_nach_einem_nachgelesenen_ablauf_darf_er_fragen():
-    from dirigent.learned_routines import LearnedRoutines
+    from morph.tasks.learned_routines import LearnedRoutines
     w = werk()
     w.features.routines = LearnedRoutines(None)
     w.features.routines.store("Rechnung", steps=["x"], details=["Monat"])

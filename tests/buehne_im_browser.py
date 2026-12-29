@@ -6,9 +6,9 @@ import time
 from types import SimpleNamespace as N
 
 import maus_attrappe as m
-from dirigent import controls as b
-from dirigent import stage
-from dirigent.event_log import EventLog
+from morph.overlay import controls as b
+from morph.overlay import stage
+from morph.common.event_log import EventLog
 
 # Was sich überlappt oder über den Rand ragt: alles, was gerade zu sehen ist, jedes mit jedem. Ein Tropfen und die Figur sind rund. Erlaubt ist nur, was zusammengehört:
 # das Kreuz an seiner Ecke, die Marke am Körper. Ein Pixel zählt noch nicht
@@ -65,7 +65,7 @@ class ImBrowser:
         self.send(art="zustand", zustand="stopped" if an else "idle")
 
     def karte(self, aktion="Soll ich das abschicken?", ziel="An: Hausverwaltung", inhalt="Guten Tag\n\nDie Heizung im dritten Stock ist seit gestern kalt. Können Sie diese Woche jemanden schicken?", **mehr):
-        from dirigent.texts import T
+        from morph.common.texts import T
         h = T("karte.hinweis", taste="rechte Umschalttaste")
         k = self.karten._give_number({"art": "karte", "rest": T("karte.rest"), "aktion": aktion, "ziel": ziel, "inhalt": inhalt, "hinweis": h, "fest": False, "tasten": ["rechte Umschalttaste", "Escape"], **mehr})
         self._sende(k)

@@ -9,9 +9,11 @@ import time
 import pytest
 
 import attrappen as at
-from dirigent import __main__ as haupt, app, app_window, settings_catalog, configuration, app_link, texts
-from dirigent.core import exit_codes
-from dirigent.understanding import only_real_key, only_with_key, understand
+from morph import __main__ as haupt
+from morph.app import app, app_window, app_link
+from morph.common import settings_catalog, configuration, texts
+from morph.core import exit_codes
+from morph.language.understanding import only_real_key, only_with_key, understand
 from test_alltag import bau, karten  # noqa: F401
 from test_app_anfang_ende import bereit, merkt, spiele  # noqa: F401
 from test_karten_wichtig import sprich
@@ -57,7 +59,7 @@ def test_erst_wenn_die_neue_dasteht_ist_sie_dran(tmp_path):
     def starte(b):
         befehle.append(b)
         return subprocess.Popen([sys.executable, "-c", NEUE.format(davor=""), b[4]])
-    assert app.switch_app(tmp_path, "4242", "neu", starte) and befehle[0][1:4] == ["-m", "dirigent.app", app.SUCCESSOR] and befehle[0][5:] == ["4242", "neu"]
+    assert app.switch_app(tmp_path, "4242", "neu", starte) and befehle[0][1:4] == ["-m", "morph.app", app.SUCCESSOR] and befehle[0][5:] == ["4242", "neu"]
     ende = time.monotonic() + 5
     while not (tmp_path / "uebernommen").exists() and time.monotonic() < ende:
         time.sleep(0.01)

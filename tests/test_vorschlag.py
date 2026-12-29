@@ -10,9 +10,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import subscription_brain, settings_catalog, configuration  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.offers import PAUSE_S, Offers  # noqa: E402
+from morph.brain import subscription_brain  # noqa: E402
+from morph.common import settings_catalog, configuration  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.language.offers import PAUSE_S, Offers  # noqa: E402
 from test_alltag import bau, blasen, fertig, sagen  # noqa: E402,F401
 
 WAS, FRAGE = "zuschauen:download", "Soll ich Bescheid geben, wenn er fertig ist?"

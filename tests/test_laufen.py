@@ -6,10 +6,10 @@ import time
 
 import pytest
 
-from dirigent import motion
-from dirigent.saved_models import SavedModels, means_board
-from dirigent.board import prepare_shape, body
-from dirigent.understanding import colour_command, norm, understand
+from morph.graphics import motion
+from morph.graphics.saved_models import SavedModels, means_board
+from morph.overlay.board import prepare_shape, body
+from morph.language.understanding import colour_command, norm, understand
 from test_alltag import bau  # noqa: F401
 from test_modell import JS, mit_node, rechne
 from test_tafel_aendern import da, tafel
@@ -482,7 +482,7 @@ def test_es_laeuft_nur_von_selbst_wenn_er_das_wollte(satz, laeuft):
 
 
 def test_claude_kennt_lauf_und_der_prompt_bleibt_kurz():
-    from dirigent.tools.tool_list import _SHAPE, BOARD_TEXT
+    from morph.tools.tool_list import _SHAPE, BOARD_TEXT
     felder = _SHAPE["properties"]["teile"]["items"]["properties"]
     assert felder["lauf"]["enum"] == list(motion.KINDS) and "tempo" in felder and BOARD_TEXT.count("lauf bei Teilen") == 1
 
@@ -497,9 +497,9 @@ def test_die_buehne_ruht_wieder_und_springt_nicht():
 
 def test_ein_feld_zu_viel_an_einem_modellteil_kostet_keine_runde():
     """Haiku schrieb in 2 von 7 Aufrufen `symbol` in Modellteile."""
-    from dirigent.tools.errors import WrongInput
-    from dirigent.tools.tool_list import OWN_SCHEMAS
-    from dirigent.tools.validation import check_schema
+    from morph.tools.errors import WrongInput
+    from morph.tools.tool_list import OWN_SCHEMAS
+    from morph.tools.validation import check_schema
     body = {"art": "kugel", "punkte": [[0, 0, 0]], "r": 1, "symbol": "sonne"}
     daten = {"formen": [{"form": "modell", "text": "Sonne", "teile": [body]}]}
     check_schema(daten, OWN_SCHEMAS["zeichne"])
@@ -510,14 +510,14 @@ def test_ein_feld_zu_viel_an_einem_modellteil_kostet_keine_runde():
 
 def test_was_modelle_wirklich_schreiben_kostet_keine_runde():
     """Aus echten Aufrufen vom 23.12.: Opus nennt eine vorlage, die es nicht gibt, Haiku gibt einen titel und nennt die Teile name statt text."""
-    from dirigent.tools.tool_list import OWN_SCHEMAS
-    from dirigent.tools.validation import check_schema, title_as_shape
+    from morph.tools.tool_list import OWN_SCHEMAS
+    from morph.tools.validation import check_schema, title_as_shape
     teile = [{"art": "kugel", "punkte": [[k * 10, 0, 0]], "r": 2, "name": f"Teil {k}"} for k in range(3)]
     daten = {"titel": "Motor", "formen": [{"form": "modell", "vorlage": "kolbenmotor", "teile": teile}]}
     title_as_shape("zeichne", daten)
     check_schema(daten, OWN_SCHEMAS["zeichne"])
     assert daten["formen"][0] == {"form": "tafel", "text": "Motor"} and [t["text"] for t in teile] == ["Teil 0", "Teil 1", "Teil 2"]
     assert len(SavedModels().resolve(daten["formen"][1])[1]["teile"]) == 3
-    from dirigent.board import BoardError
+    from morph.overlay.board import BoardError
     with pytest.raises(BoardError):  # ohne ganzes Modell muss es die Vorlage geben
         SavedModels().resolve({"form": "modell", "text": "Motor", "vorlage": "kolbenmotor", "teile": teile[:1]})

@@ -6,9 +6,9 @@ import pytest
 import aufgabenwelt as aw
 import spielwelt as sw
 import steuerwelt as st
-from dirigent import reflexes as R
-from dirigent import reflex_patterns as M
-from dirigent.reflex_tracks import Tracker
+from morph.reflex import reflexes as R
+from morph.reflex import reflex_patterns as M
+from morph.reflex.reflex_tracks import Tracker
 
 GLEICH = lambda a, b: max(abs(p - q) for p, q in zip(a, b)) <= 32  # noqa: E731
 GELB = (250, 200, 30)

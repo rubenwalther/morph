@@ -14,14 +14,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import qt_attrappe  # noqa: E402
-from dirigent import app_window as f, settings_catalog, configuration, app_link, voices, texts, uia  # noqa: E402
-from dirigent.app_feed import AppFeed, shorten  # noqa: E402
+from morph.app import app_window as f, app_link  # noqa: E402
+from morph.common import settings_catalog, configuration, texts  # noqa: E402
+from morph.audio import voices  # noqa: E402
+from morph.desktop import uia  # noqa: E402
+from morph.app.app_feed import AppFeed, shorten  # noqa: E402
 from test_alltag import bau, fertig, sagen  # noqa: E402,F401
 from test_kennenlernen import STIMMEN, Mund  # noqa: E402
 from page_source import read_page  # noqa: E402
 from program_parts import as_python, main_code  # noqa: E402
 
-APP = configuration.ROOT / "dirigent" / "web" / "app"
+APP = configuration.ROOT / "morph" / "web" / "app"
 
 
 def zeile(**d): return "APP:" + json.dumps(d)
@@ -381,7 +384,7 @@ def test_ein_ruf_zur_probe_ist_kein_auftrag(d):
 
 
 def test_die_probe_laesst_das_mikrofon_wie_es_war(d, monkeypatch):
-    from dirigent import app_feed
+    from morph.app import app_feed
     monkeypatch.setattr(app_feed, "CALL_TEST_S", 0.05)
     d.ear.listening.clear()
     d.click(was="rufprobe", an=True)
@@ -432,7 +435,7 @@ def test_die_neue_taste_gilt_erst_nach_dem_loslassen(d):
 
 
 def test_eine_stimme_hoeren_und_laden(d, monkeypatch, tmp_path):
-    from dirigent import voice
+    from morph.audio import voice
     d.click(was="anhoeren", stimme="windows:Katja")
     assert warte(lambda: [n["stimme"] for a, n in d.kam if a == "stimme_spielt"] == ["windows:Katja", ""]) and d.voice.said == [texts.T("kon.app.hoerprobe")]
     d.voice.piper_model, geholt = tmp_path / "piper" / "x.onnx", []
@@ -454,7 +457,8 @@ def test_auch_ein_programmfehler_ist_eine_antwort(d, monkeypatch):
 
 def test_die_auswahl_faellt_nie_ganz_aus(d, monkeypatch):
     """Antwortet Windows auf eine Frage nicht, fehlt nur diese Liste."""
-    from dirigent import subscription_brain, audio_inputs
+    from morph.brain import subscription_brain
+    from morph.audio import audio_inputs
     monkeypatch.setattr(audio_inputs, "connected_inputs", lambda: 1 / 0)
     monkeypatch.setattr(subscription_brain, "find_claude", lambda: ["claude"])
     d.api_is_ready, d.eyes = lambda: True, at.Augen()
@@ -517,7 +521,7 @@ def test_die_probe_antwortet_oder_nicht(d):
 @pytest.mark.parametrize("antwort, geht", [({"ok": True, "ms": 900}, True), ({"ok": True, "ms": 20, "schon_da": True, "liegt": True, "vorn": True}, True), ({"ok": False, "grund": "ImportError"}, "ImportError"), ({}, "antwortet nicht"),
                                            ({"ok": True, "ms": 9, "liegt": False, "vorn": True}, "auf keinem Bildschirm"), ({"ok": True, "ms": 9, "liegt": True, "vorn": False}, "nicht nach vorn")])
 def test_pruef_dich_schaut_nach_dem_fenster(monkeypatch, antwort, geht):
-    from dirigent import self_test as st
+    from morph.self_checks import self_test as st
     tut = next(p for p in st.CHECKS if p.name == "app").does
 
     def soll(stimmt, grund):
@@ -537,7 +541,7 @@ def test_pruef_dich_schaut_nach_dem_fenster(monkeypatch, antwort, geht):
 
 # -- Das Fenster der App auf seinen Bildern und unter seiner Hand ----------------------------------------------------------------------------------------------------------
 def test_das_fenster_ist_auf_seinen_bildern_schwarz_wie_es_auch_heisst():
-    from dirigent.gatekeeper import why_blocked
+    from morph.safety.gatekeeper import why_blocked
     assert as_python("replace(window, title=configuration.OWN_TITLES[1]) if uia.pid_of(window.hwnd) in uia.APP_PIDS else window") in main_code()
     assert why_blocked("pythonw.exe", configuration.OWN_TITLES[1], configuration.read().rules) and why_blocked("pythonw.exe", texts.T("kon.app.titel"), configuration.read().rules)
 

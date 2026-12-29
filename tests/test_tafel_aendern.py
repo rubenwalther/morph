@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 
 import attrappen as at
-from dirigent import board as tafel_modul
-from dirigent.saved_models import means_board
-from dirigent.board import in_place_of
-from dirigent.tools.errors import WrongInput
-from dirigent.tools.tool_list import OWN_TOOLS
-from dirigent.toolbox import Toolbox
+from morph.overlay import board as tafel_modul
+from morph.graphics.saved_models import means_board
+from morph.overlay.board import in_place_of
+from morph.tools.errors import WrongInput
+from morph.tools.tool_list import OWN_TOOLS
+from morph.tools.toolbox import Toolbox
 from test_tor import bau
 from page_source import read_page
 
@@ -260,7 +260,7 @@ def test_die_werkzeuge_sagen_dass_aendern_der_normalfall_ist():
 
 
 # -- Die Bühne: dieselben Funktionen in node, mit einer Tafel aus Attrappen ------------------------------------------------------------------
-WEB = Path(tafel_modul.__file__).parent / "web"
+WEB = Path(tafel_modul.__file__).parent.parent / "web"
 BUEHNE = (WEB / "buehne.js").read_text(encoding="utf-8")
 
 

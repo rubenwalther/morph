@@ -14,12 +14,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import test_ja as tj  # noqa: E402
 import test_marken as tm  # noqa: E402
-from dirigent import motion, practice_talk, naming, understanding, windows  # noqa: E402
-from dirigent.controls import Controls  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.free_hand import do_it_yourself  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.understanding import without_wake_word, understand  # noqa: E402
+from morph.graphics import motion  # noqa: E402
+from morph.tasks import practice_talk  # noqa: E402
+from morph.common import naming  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.desktop import windows  # noqa: E402
+from morph.overlay.controls import Controls  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.safety.free_hand import do_it_yourself  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.language.understanding import without_wake_word, understand  # noqa: E402
 from test_alltag import bau, blasen, fertig, waehrend  # noqa: E402,F401
 from test_kennenlernen import bis, los, schritt  # noqa: E402,F401
 from test_laufen import TRIEBWERK  # noqa: E402
@@ -129,7 +133,7 @@ def test_stopp_die_musik_meint_nicht_das_modell(modell):
 
 
 def test_die_buehne_haelt_mit_dem_lauf_auch_die_runde_an():  # wie sie ausläuft: tests/test_uhrwerk.py
-    js = (Path(windows.__file__).parent / "web" / "modell.js").read_text(encoding="utf-8")
+    js = (Path(windows.__file__).parent.parent / "web" / "modell.js").read_text(encoding="utf-8")
     assert "if (message.an === false && !message.nur) stop();" in js and f"TURN_MS = {motion.TURN_S * 1000:g}" in js
 
 

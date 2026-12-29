@@ -1,4 +1,4 @@
-"""Vorausdenken (dirigent/read_ahead.py): Claude liest schon, während der Nutzer noch spricht, und wartet an der Schranke auf den Satz.
+"""Vorausdenken (morph/brain/read_ahead.py): Claude liest schon, während der Nutzer noch spricht, und wartet an der Schranke auf den Satz.
 
 Claude Code ist hier ein Faden, den der Test Schritt für Schritt führt: Er schreibt Zeilen in dieselbe Schlange und ruft denselben
 Werkzeug-Dienst auf wie der echte. Kein Test hofft auf die Uhr; wo gewartet wird, dann auf ein Ereignis. Einmal läuft das Ganze auch mit
@@ -18,11 +18,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import subscription_brain, report, configuration, hearing, read_ahead  # noqa: E402
-from dirigent.coordinates import ScreenView  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.sentence_stream import SentenceStream  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.brain import subscription_brain, read_ahead  # noqa: E402
+from morph.tasks import report  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.audio import hearing  # noqa: E402
+from morph.desktop.coordinates import ScreenView  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.brain.sentence_stream import SentenceStream  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 from test_alltag import bau as bau_alltag  # noqa: E402,F401
 from test_alltag import fertig as ruhig  # noqa: E402
@@ -756,7 +759,7 @@ def test_ein_leichter_satz_nimmt_wer_schon_alles_gelesen_hat(bau, monkeypatch):
 
 @pytest.mark.parametrize("sprache", ["de", "en"])
 def test_die_antwortsprache_kommt_erst_mit_dem_satz(bau, monkeypatch, sprache):
-    from dirigent import texts as texte_
+    from morph.common import texts as texte_
     monkeypatch.setattr(subscription_brain, "language_line", lambda sp: [f"Antwortsprache: {sp}"])
     h, w, p = bau()
     h.think_ahead()
@@ -1030,7 +1033,7 @@ class Hirn:
     def drop_attempt(self, reason): self.weg.append(reason)
 
     def run_task(self, text, marking=None):
-        from dirigent.api_brain import TaskResult
+        from morph.brain.api_brain import TaskResult
         self.auftraege.append(text)
         self.history.append((time.monotonic(), text, "OK"))
         return TaskResult("fertig", "OK", 1, 0.0, 0.1)
@@ -1222,7 +1225,7 @@ def test_bericht_vergleicht_mit_und_ohne_vorsprung():
 
 # -- der ganze Ordner (documents.py) ----------------------------------------------------------------------------------------------------------------
 def mit_ordner(w, tmp_path, weiter=True):
-    from dirigent.documents import DocumentFolder
+    from morph.content.documents import DocumentFolder
     d = tmp_path / "Physik"
     d.mkdir(exist_ok=True)
     (d / "dreh.md").write_text("Der Drehimpuls bleibt erhalten.", encoding="utf-8")

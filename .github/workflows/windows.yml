@@ -32,7 +32,7 @@ jobs:
           python -m pip install --quiet uv
           uv sync --locked
       - name: Every module loads
-        run: uv run python -c "import importlib, pathlib; [importlib.import_module('.'.join(p.with_suffix('').parts)) for p in sorted(pathlib.Path('dirigent').rglob('*.py')) if p.stem != '__main__']; import dirigent.__main__, faster_whisper, PySide6.QtWebEngineWidgets; print('ok')"
+        run: uv run python -c "import importlib, pathlib; [importlib.import_module('.'.join(p.with_suffix('').parts)) for p in sorted(pathlib.Path('morph').rglob('*.py')) if p.stem != '__main__']; import morph.__main__, faster_whisper, PySide6.QtWebEngineWidgets; print('ok')"
       - name: The overlay opens and answers
         run: uv run python .github/windows_probe.py
       - name: The fence around the tests holds

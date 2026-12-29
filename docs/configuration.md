@@ -6,14 +6,15 @@ Most settings can be changed by voice or in the app window. Everything else is i
 
 ## Names
 
-Morph is the name of the project. "Dirigent" (German for "conductor") was the working name. The package and the data folder keep it, so that an update finds your settings and notes.
+Morph is the name of the project. "Dirigent" (German for "conductor") was the working name. The data folder and your stored keys keep it, so that an update finds your settings and notes.
 
 | Name | What it is |
 |---|---|
 | Morph | the project, the figure and the wake word, unless you [give it another name](usage.md#names) |
 | "Morph" | the desktop shortcut and the tray app |
 | `morph` | the command, as in `uv run morph start`; the earlier name `dirigent` works, too |
-| `dirigent` | the Python package, and the name your keys have in the Windows Credential Manager |
+| `morph` | the Python package. The small folder `dirigent` beside it only forwards, for shortcuts and connected chats made before 0.9.2.1 |
+| `dirigent` | the name your keys have in the Windows Credential Manager |
 | `einstellungen.toml` | your settings (German for "settings") |
 | `regeln.toml` | the safety lists (German for "rules"): blocked windows, programs and sites, and `stumme_programme`, the programs in which [persistent mode](safety.md#persistent-mode) may click without knowing the buttons |
 | `%USERPROFILE%\morph` | the program folder |
@@ -25,7 +26,7 @@ API keys are in none of these files. They are in the Windows Credential Manager.
 
 - By voice, for example "Use Opus" or "Video mode on" ([all commands](usage.md)). Morph writes the new value into `einstellungen.toml` itself.
 - With the mouse: in the app window, under Settings ([the app](usage.md#tray-app)). Every change there applies at once, or it says why not.
-- In the file: a few technical settings are only here. The section names and comments are German, the tables below explain every key.
+- In the file: a few technical settings are only here. The names are still German, the comments and the tables below explain every key.
 - Experiments are commented out in the file (`# reflexe = false`). Such a line shows the default of the version you installed; what counts is the default of the version you are running, and a later one may change it. What you switch in the app, or write there without the `#`, is your choice and stays through every update.
 - The program cannot change `regeln.toml`. You can, for example to add your bank. What ships as blocked stays blocked, even if your file is older or you delete it there. Only the lists that allow something (`freie_seiten`, `enter_harmlos`, `stumme_programme`) apply exactly as they are in your file.
 - Updating with the install line never overwrites either file.

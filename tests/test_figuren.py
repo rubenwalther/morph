@@ -8,15 +8,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent.core import task_run  # noqa: E402
-from dirigent import stage  # noqa: E402
-from dirigent.api_brain import TaskResult  # noqa: E402
+from morph.core import task_run  # noqa: E402
+from morph.overlay import stage  # noqa: E402
+from morph.brain.api_brain import TaskResult  # noqa: E402
 from test_fuehrung import haupt as bau  # noqa: E402
 from program_parts import as_python, main_code, main_source  # noqa: E402
 from page_source import read_page  # noqa: E402
 
-WEB = Path(stage.__file__).parent / "web"
-JS, MORPH, BLOB, STAGE = map(read_page, ("figuren.js", "morph.js", "dirigent-blob.js", "buehne.js"))
+WEB = Path(stage.__file__).parent.parent / "web"
+JS, MORPH, BLOB, STAGE = map(read_page, ("figuren.js", "morph.js", "morph-blob.js", "buehne.js"))
 CSS = (WEB / "figuren.css").read_text(encoding="utf-8")
 
 
@@ -145,7 +145,7 @@ def test_die_spitze_wird_beim_zeichnen_nicht_gekuerzt():
 
 def test_purzelbaum_nur_beim_ueberlegen():
     """Er schlug ihn auch, während er klickte, zeichnete oder zwischen zwei Sätzen Luft holte."""
-    from dirigent.activity import Activity
+    from morph.common.activity import Activity
     post = []
     g = Activity(post.append)
     denkt = lambda: [p["an"] for p in post if p["art"] == "denkt"]  # noqa: E731

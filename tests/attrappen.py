@@ -4,8 +4,8 @@ from __future__ import annotations
 import threading
 from types import SimpleNamespace as N
 
-from dirigent.coordinates import ScreenView
-from dirigent.gatekeeper import Target
+from morph.desktop.coordinates import ScreenView
+from morph.safety.gatekeeper import Target
 
 
 class Haende:
@@ -158,5 +158,5 @@ def stoppknopf(): return threading.Event()
 
 
 def figur(buehne, **quellen):
-    from dirigent.figure import Figure
+    from morph.overlay.figure import Figure
     return Figure(buehne.send, **quellen)

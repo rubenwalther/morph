@@ -1,4 +1,4 @@
-"""Die Seiten der App (0.9.1, dirigent/web/app): Texte, Farben, keine Verbindung nach aussen, und einmal von Hand durchgeklickt, wenn ein Browser da ist.
+"""Die Seiten der App (0.9.1, morph/web/app): Texte, Farben, keine Verbindung nach aussen, und einmal von Hand durchgeklickt, wenn ein Browser da ist.
 Der Kern dazu ist erfunden (beispiel.js); er zeigt auch, welche Nachricht worauf antwortet. Die Bedienung an der Figur steht in test_bedienung_seite.py."""
 import json
 import os
@@ -8,11 +8,11 @@ import subprocess
 
 import pytest
 
-from dirigent import configuration
+from morph.common import configuration
 from page_source import flat
-from dirigent.app_window import window_size
+from morph.app.app_window import window_size
 
-APP = configuration.ROOT / "dirigent" / "web" / "app"
+APP = configuration.ROOT / "morph" / "web" / "app"
 DATEI = {p.name: p.read_text(encoding="utf-8") for p in APP.iterdir() if p.suffix in (".html", ".css", ".js")}
 SKRIPTE = {n: flat(t) for n, t in DATEI.items() if n.endswith(".js")}
 node = pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
@@ -64,7 +64,7 @@ def test_nichts_geht_ins_netz_und_nichts_kommt_als_markup_herein():
 @node
 def test_was_man_nachsprechen_kann_versteht_er():
     """Unter jeder Rubrik steht ein Satz dazu. Er heisst wie der Schalter: "Zahlwörter-Sperre an" unter "Kassen und Rechnungen sperren" suchte man vergebens."""
-    from dirigent.understanding import understand
+    from morph.language.understanding import understand
     for sprache, t in texte().items():
         saetze = {k: w if isinstance(w, str) else w[0] for k, w in t.items() if re.fullmatch(r"r\.\w+\.sag", k) and k != "r.addons.sag"}  # Add-ons startet Claude, in jedem Wortlaut
         assert len(saetze) >= 8 and not [s for s in saetze.values() if understand(s, wake_words=["morph"]).kind == "frei"], sprache
@@ -80,11 +80,11 @@ def test_kein_fester_name():
 def test_die_umrisse_sind_dieselben_wie_auf_der_buehne():
     """formen.js ist eine Kopie, weil der Browser ein Modul nicht von der Festplatte lädt. Ändert sich die Quelle, fällt es hier auf."""
     app = json.loads(subprocess.run(["node", "-e", "let k;globalThis.HTMLElement=class{};globalThis.customElements={get:()=>k,define:(n,c)=>{k=c}};require(process.argv[1]);console.log(JSON.stringify(k.outlines))", str(APP / "formen.js")], capture_output=True, text=True, check=True).stdout)
-    quelle = (configuration.ROOT / "dirigent" / "web" / "dirigent-blob.js").as_uri()
+    quelle = (configuration.ROOT / "morph" / "web" / "morph-blob.js").as_uri()
     skript = f"let k;globalThis.HTMLElement=class{{}};globalThis.customElements={{get:()=>k,define:(n,c)=>{{k=c}}}};globalThis.matchMedia=()=>({{matches:false,addEventListener(){{}}}});const t=(await import('node:fs')).readFileSync(new URL({json.dumps(quelle)}),'utf8');const m=await import('data:text/javascript;base64,'+Buffer.from(t).toString('base64'));console.log(JSON.stringify((m.DirigentBlob||k).outlines))"
     lauf = subprocess.run(["node", "--input-type=module", "-e", skript], capture_output=True, text=True)
     if lauf.returncode:
-        pytest.skip("dirigent-blob.js läuft hier nicht ohne Browser: " + lauf.stderr[-200:])
+        pytest.skip("morph-blob.js läuft hier nicht ohne Browser: " + lauf.stderr[-200:])
     assert app == json.loads(lauf.stdout)
 
 
@@ -209,7 +209,7 @@ def test_was_noch_aus_ist_steht_auf_einer_seite_und_laesst_sich_dort_einschalten
     pg = seite(browser, "einstellungen/versuche", "schlank=1")
     gesetzt = lambda: [(d["id"], d["wert"]) for d in pg.raus if d["art"] == "setze"]  # noqa: E731
     auftraege = lambda: [d["text"] for d in pg.raus if d.get("was") == "auftrag"]  # noqa: E731
-    from dirigent import experiments
+    from morph.common import experiments
     assert pg.locator(".xkarte").count() == len(experiments.EXPERIMENTS) and not pg.is_visible("[data-r=addons]")  # Add-ons stehen nur hier, solange sie aus sind
     assert pg.evaluate("[...document.querySelectorAll('.xkarte')].every(k=>k.querySelector('svg')&&k.querySelectorAll('.xtat button').length===2&&k.querySelector('.xsatz').textContent&&k.querySelector('.xwie').textContent)")
     karte, k = lambda i: pg.locator(f".xkarte[data-x='{i}']"), "text=Ausprobieren"  # noqa: E731
@@ -355,8 +355,8 @@ def test_eine_nachricht_verschluckt_keinen_klick_und_keinen_satz(browser):
 
 
 def test_jedes_modell_hat_seinen_eigenen_satz_und_keiner_verspricht_einen_preis_den_er_nicht_kennt(browser):
-    from dirigent import costs
-    from dirigent.app_feed import AppFeed
+    from morph.common import costs
+    from morph.app.app_feed import AppFeed
     pg = seite(browser, "einstellungen/denken")
     modelle = AppFeed._models()
     pg.evaluate("w => nachricht({art: 'einstellungen', wahl: {'gehirn.modell': w}})", modelle)

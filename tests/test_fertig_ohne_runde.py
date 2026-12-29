@@ -8,11 +8,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import api_brain, configuration  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.tool_list import OWN_SCHEMAS  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.brain import api_brain  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.tool_list import OWN_SCHEMAS  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 from test_abo_tempo import antwortet, beginne, ruft  # noqa: E402
 from test_voraus import bau, ereignisse, fertig  # noqa: E402,F401

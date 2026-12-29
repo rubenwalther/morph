@@ -8,9 +8,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.understanding import understand  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.language.understanding import understand  # noqa: E402
 from test_alltag import bau, blasen, fertig  # noqa: E402,F401
 
 
@@ -23,7 +23,7 @@ def test_jeder_satz_ist_ein_fester_befehl_in_beiden_sprachen(de, en):
 def test_was_im_app_menue_steht_kann_auch_claude_umstellen():
     """Am 23.12. sagte er "umstellen kann ich es nicht selbst, sagen Sie «Mach die Tafel hell»": Das neue Aussehen fehlte in seiner Liste. Was man im Menü wählen kann, gehört hinein;
     Modell, Weg und Konto haben eigene Werte."""
-    from dirigent import app
+    from morph.app import app
     kann = {(b.kind, b.parts) for b in map(understand, tool_list.FIXED_SETTINGS)}
     menue = [(titel, satz) for titel, eintraege in app.SUBMENUS if titel not in ("Modell", "Weg", "Konto") for satz in eintraege.values()]
     assert menue and [(t, s) for t, s in menue if (understand(s).kind, understand(s).parts) not in kann] == []
@@ -31,7 +31,7 @@ def test_was_im_app_menue_steht_kann_auch_claude_umstellen():
 
 def test_worauf_er_hoert_steht_auch_in_seiner_liste():
     """Im Fenster ein Klick, und Claude sagte: "ganz auf die Taste kann ich selbst nicht schalten ... in der Datei einstellungen.toml". Jede Wahl dort hat einen Satz."""
-    from dirigent import settings_catalog
+    from morph.common import settings_catalog
     wahl = {"morph": "name"}
     assert {wahl.get(b.parts[0], b.parts[0]) for b in map(understand, tool_list.FIXED_SETTINGS) if b.kind == "ohr"} == set(settings_catalog.LISTENING_MODES)
 
@@ -40,7 +40,7 @@ def test_worauf_er_hoert_steht_auch_in_seiner_liste():
                                         ("Hör wieder auf deinen Namen", "name"), ("Hör wieder auf Morph", "name"), ("Nur noch auf Morph", "name"), ("Hör immer zu", "immer"), ("Hör auf, Morph", None)])
 def test_worauf_er_hoert_auch_gesagt(bau, satz, gilt):  # noqa: F811
     """Und es stimmt danach auch: "Ab jetzt höre ich nur noch auf Morph" liess früher das Mikrofon zu, wenn nur die Taste eingestellt war."""
-    from dirigent import settings_catalog
+    from morph.common import settings_catalog
     for davor in settings_catalog.LISTENING_MODES:
         d = bau()
         settings_catalog.change(d, settings_catalog.LISTENING, davor)
@@ -54,7 +54,7 @@ def test_worauf_er_hoert_auch_gesagt(bau, satz, gilt):  # noqa: F811
 @pytest.mark.parametrize("wert, seite", [("Zeig mir deine Einstellungen", "einstellungen"), ("Zeig mir dein Protokoll", "protokoll")])
 def test_sein_fenster_oeffnet_er_selbst(bau, wert, seite, monkeypatch, capsys):  # noqa: F811
     """"Mach mal dein Fenster mit den Einstellungen auf": "Das Fenster kann ich nicht selbst aufmachen, aber es öffnet sich, wenn Sie ...", so der echte Claude."""
-    from dirigent import app_link
+    from morph.app import app_link
     monkeypatch.setenv("DIRIGENT_APP_PID", "1")
     gesendet = []
     monkeypatch.setattr(app_link, "is_app_connected", lambda: True)

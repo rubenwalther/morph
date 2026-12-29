@@ -8,10 +8,12 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import app, configuration, app_link, hearing, texts  # noqa: E402
+from morph.app import app, app_link  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.audio import hearing  # noqa: E402
 
-import dirigent.__main__ as haupt  # noqa: E402
-from dirigent.core import exit_codes, orchestrator  # noqa: E402
+import morph.__main__ as haupt  # noqa: E402
+from morph.core import exit_codes, orchestrator  # noqa: E402
 
 VORDATEI = next(p for p in (configuration.ROOT / "werkbank" / "oeffentlich" / "einstellungen.toml", configuration.ROOT / "einstellungen.toml") if p.is_file())
 
@@ -125,13 +127,13 @@ def test_fehlt_ein_ganzer_abschnitt_sagt_er_es_und_die_eigene_ergaenzung_lockert
     ordner.schreib("de", lambda s: s[:s.index("[freigabe]")] + s[s.index("[schwarm]"):])
     k, gesagt = configuration.read(), []
     assert configuration.card_mode(k) == "immer" and not configuration.yes_without_key(k) and k["freigabe"]["warten_s"] == 120 and [("[freigabe]" in b.sentence, b.line) for b in k.findings if b.is_loud] == [(True, 0)]
-    orchestrator.Dirigent._say_wrong_settings(N(config=k, log=N(write=lambda *a, **kw: None), first_try=N(is_running=False), voice=N(say=gesagt.append)))
+    orchestrator.Morph._say_wrong_settings(N(config=k, log=N(write=lambda *a, **kw: None), first_try=N(is_running=False), voice=N(say=gesagt.append)))
     assert len(gesagt) == 1 and "fehlt etwas" in gesagt[0] and "Zeile 0" not in gesagt[0]
 
 
 def test_die_app_zeigt_die_zeile_und_wer_sie_dort_umstellt_hat_sie_geheilt(ordner):
     """Vorher liess sich eine kaputte Datei auch aus der App nicht mehr ändern."""
-    from dirigent.app_feed import AppFeed
+    from morph.app.app_feed import AppFeed
     ordner.schreib("de", lambda s: s.replace('aussehen = "dunkel"', "aussehen = Hell Dunkel", 1))
     k, raus = configuration.read(), []
     d = N(config=k, figure=N(last="idle", stopped_until=0, loading=False, asleep=False), is_busy=lambda: False, ear=None, approval_card=N(open=False), log=N(write=lambda *a, **kw: None), voice=N(identifier=lambda: ""), tools=None, stage=N(send=lambda n: None))
@@ -187,7 +189,7 @@ def test_auch_wenn_der_fehler_in_der_sprachzeile_steht_ist_klar_welche_gemeint_w
 def test_eine_kaputte_oder_fehlende_datei_beim_namen(ordner, capsys, monkeypatch):
     monkeypatch.setattr(haupt, "runs_as_admin", lambda: True)
     ordner.schreib()
-    (ordner.path / "einstellungen.toml").write_bytes(ordner.schreib().encode("utf-8").replace("für".encode("utf-8"), "für".encode("latin-1"), 1))
+    (ordner.path / "einstellungen.toml").write_bytes(ordner.schreib().encode("utf-8") + "\n# für später\n".encode("latin-1"))
     haupt.main(["start"])
     assert re.search(r"einstellungen\.toml, line \d+: .*UTF-8", capsys.readouterr().out) and not any(b.is_loud for b in configuration.read().findings)  # alles liess sich lesen: Er redet nicht davon
     (ordner.path / "einstellungen.toml").write_text("\ufeff" + ordner.schreib(), encoding="utf-8")  # drei unsichtbare Zeichen eines Editors sind kein Fehler
@@ -233,10 +235,10 @@ def test_er_gibt_nie_dem_internet_die_schuld_wenn_ein_paket_nicht_laedt(monkeypa
         raise SystemExit(exit_codes.EXIT_REASON)
     d = N(config=configuration.Config({"ohr": {"modell": "small", "sprache": sprache}}), figure=N(loading=False), typed_only=False, _try_step=lambda *a: None, report_screen=None, bubble=lambda *a, **kw: None, watch_keys=lambda: None,
           chat=N(start_service=None), introduction=N(at_startup=None), first_try=N(at_startup=None, loading_started=None, wants_retry=lambda: False), read_console=lambda: None, prepare_sentences=lambda: None, log=N(write=lambda *a, **kw: None), _give_up=aufgeben)
-    d._load_speech_recognition = lambda: orchestrator.Dirigent._load_speech_recognition(d)
+    d._load_speech_recognition = lambda: orchestrator.Morph._load_speech_recognition(d)
     try:
         with pytest.raises(SystemExit) as ende:
-            orchestrator.Dirigent.run(d)
+            orchestrator.Morph.run(d)
     finally:
         texts.set_language("de")
     (grund, kurz), = gesagt

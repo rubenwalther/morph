@@ -4,9 +4,10 @@ import json
 import time
 
 import attrappen as at
-from dirigent import controls, stage, configuration
-from dirigent.event_log import EventLog
-from dirigent.toolbox import Toolbox
+from morph.overlay import controls, stage
+from morph.common import configuration
+from morph.common.event_log import EventLog
+from morph.tools.toolbox import Toolbox
 
 GRUND = {"dunkel": "linear-gradient(155deg,#8fa3ad,#5d6f79)", "hell": "linear-gradient(155deg,#edf1f3,#cfd8de)"}
 # Alles, was auf der Tafel geschrieben steht, mit seinem Rechteck; dazu, was über den Rand der Tafel ragt oder sich überdeckt

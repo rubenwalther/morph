@@ -1,6 +1,6 @@
 """Nach dem Verlieren von selbst weiterüben, vorher sagen, was er vorhat, nachher die Zahl, und "gelernt" nur, wenn es messbar besser wurde."""
 import steuerwelt as st
-from dirigent import reflexes as R
+from morph.reflex import reflexes as R
 import spielwelt as sw
 from test_reflex_steuern import AUSWEICHEN, SAMMELN, Knopf
 from test_reflex_ueben import FELD, LANGSAM, Punkte, Runden, baue, ueb
@@ -67,7 +67,7 @@ def test_gelernt_heisst_es_nur_mit_gemessener_verbesserung():
 
 def test_ein_treffer_mehr_ist_kein_fortschritt():
     """Dasselbe Programm fünfmal: einmal elf in vier Sekunden, einmal zwölf. Das hiess «Das war besser», und er galt als gelernt."""
-    from dirigent.reflexes import Outcome, Reflexes
+    from morph.reflex.reflexes import Outcome, Reflexes
     lauf = lambda n, s=4.0, **mehr: Outcome("zeit", seconds=s, points=round(n / s, 1), effective=n, is_derived=True, **mehr)  # noqa: E731
     e, z = lauf(11), lauf(12)
     u = {"versuche": [e, z], "bester": (z, "", {}), "ohne": 0}

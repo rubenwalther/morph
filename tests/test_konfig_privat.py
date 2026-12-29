@@ -1,11 +1,11 @@
-"""Eigene Ergänzung dirigent/einstellungen.privat.toml: füllt nur auf, was in einstellungen.toml fehlt."""
+"""Eigene Ergänzung morph/einstellungen.privat.toml: füllt nur auf, was in einstellungen.toml fehlt."""
 import re
 import subprocess
 import tomllib
 
 import pytest
 
-from dirigent import configuration
+from morph.common import configuration
 
 ERGAENZUNG = """[freigabe]
 countdown_nur_mit_taste = false
@@ -27,7 +27,7 @@ def wurzel(tmp_path, einstellungen: str, privat: str | None = PRIVAT):
     (tmp_path / "einstellungen.toml").write_text(einstellungen, encoding="utf-8")
     (tmp_path / "regeln.toml").write_text((configuration.ROOT / "regeln.toml").read_text(encoding="utf-8"), encoding="utf-8")
     if privat is not None:
-        (tmp_path / "dirigent").mkdir(exist_ok=True)
+        (tmp_path / "morph").mkdir(exist_ok=True)
         (tmp_path / configuration.PRIVATE_FILE).write_text(privat, encoding="utf-8")
     return tmp_path
 

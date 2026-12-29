@@ -6,9 +6,10 @@ import pytest
 
 import handgriffe as hg
 import programme as pr
-from dirigent import texts, uia
-from dirigent.apps import AppDirectory
-from dirigent.gatekeeper import ALLOWED, ASK, BUTTON_ROLES, FORBIDDEN, Target, matches_typed, check, only_searches, is_chat_search
+from morph.common import texts
+from morph.desktop import uia
+from morph.desktop.apps import AppDirectory
+from morph.safety.gatekeeper import ALLOWED, ASK, BUTTON_ROLES, FORBIDDEN, Target, matches_typed, check, only_searches, is_chat_search
 from handgriffe import EINSTELLUNGEN, Handgriff, getan, lies, spiele
 
 HIER = Path(__file__).parent

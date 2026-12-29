@@ -5,11 +5,11 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexes as R
-from dirigent import reflex_reading as L
-from dirigent import reflex_patterns as M
-from dirigent.gatekeeper import Target
-from dirigent.reflex_language import Program
+from morph.reflex import reflexes as R
+from morph.reflex import reflex_reading as L
+from morph.reflex import reflex_patterns as M
+from morph.safety.gatekeeper import Target
+from morph.reflex.reflex_language import Program
 
 
 class Woerter(sw.Welt):

@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from dirigent import reflexes as R
-from dirigent.reflex_language import ProgramError, Program
+from morph.reflex import reflexes as R
+from morph.reflex.reflex_language import ProgramError, Program
 from test_reflex_ueben import FELD, GANZ, LANGSAM, Figur, Punkte, baue, ueb
 
 
@@ -108,7 +108,7 @@ def male(b, x, y, zahl, hoch=28, farbe=(255, 255, 255)):
     import base64
     import zlib
 
-    from dirigent import reflex_digits as Z
+    from morph.reflex import reflex_digits as Z
     roh, n = zlib.decompress(base64.b85decode(Z.DIGITS)), 2 + Z.ROWS * Z.COLUMNS // 2
     formen = {}
     for i in range(0, len(roh), n):
@@ -128,7 +128,7 @@ def test_zahlen_aus_einem_wirklichen_browser_liest_er_richtig_oder_gar_nicht():
     import zlib
     from pathlib import Path
 
-    from dirigent import reflex_digits as Z
+    from morph.reflex import reflex_digits as Z
     gelesen = []
     for z in (Path(__file__).parent / "ziffern_probe.txt").read_text(encoding="utf-8").splitlines()[1:]:
         wert, h, b, *roh = z.split(" ")
@@ -137,7 +137,7 @@ def test_zahlen_aus_einem_wirklichen_browser_liest_er_richtig_oder_gar_nicht():
 
 
 def test_was_keine_einzelne_klare_zahl_ist_liest_er_nicht():
-    from dirigent import reflex_digits as Z
+    from morph.reflex import reflex_digits as Z
     leer = np.full((40, 200, 3), 30, np.uint8)
     assert Z.read(leer) is None and Z.read(np.random.default_rng(1).integers(0, 255, (40, 200, 3), np.uint8)) is None and Z.read(None) is None
     gut = leer.copy()

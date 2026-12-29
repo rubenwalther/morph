@@ -12,11 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 from api_errors import connection_error, status_error  # noqa: E402
-from dirigent import configuration, costs, understanding  # noqa: E402
-from dirigent import swarm as sw  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration, costs  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.helpers import swarm as sw  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import tool_groups  # noqa: E402
 
 K = configuration.read()
@@ -621,8 +622,8 @@ class LeiterAttrappe:
 
 
 def dirigent(tmp_path, weg="api"):
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.config, d.log, d.way, d.stage, d.voice = configuration.read(), EventLog(None), weg, at.Buehne(), at.Mund()
     d.figure = at.figur(d.stage)
     d.cost_book, d._swarm_leader = buch(tmp_path), LeiterAttrappe()
@@ -684,7 +685,7 @@ def test_der_helfer_sagt_ob_die_karte_warten_muss(name, wartet):
 
 def test_echter_countdown_eine_sekunde_und_escape():
     import queue
-    from dirigent.approval_card import ApprovalCard
+    from morph.safety.approval_card import ApprovalCard
     b, stopp = at.Buehne(), threading.Event()
     f = ApprovalCard(b, at.Mund(), queue.Queue(), lambda: False, stopp, 120, 5, EventLog(None), countdown_s=3)
     t = time.monotonic()
@@ -699,7 +700,7 @@ def test_die_seiten_der_helfer_kommen_in_seiner_sprache(monkeypatch, sprache, ge
     """Vorher immer deutsch: Wer auf Englisch einrichtete und verglich, sah lauter deutsche Seiten."""
     import types
 
-    from dirigent import texts
+    from morph.common import texts
     wie = []
 
     async def nichts(*a, **kw): return None

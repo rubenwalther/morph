@@ -7,12 +7,12 @@ import time
 import pytest
 
 import attrappen as at
-from dirigent import board_changes, board_placement
-from dirigent.board_placement import SIZES, MARGIN, TASKBAR, inner_area, place_shapes
-from dirigent.self_test import MODEL
-from dirigent.board import BOARD_FORMS, prepare_shape
-from dirigent.understanding import understand
-from dirigent.toolbox import Toolbox
+from morph.overlay import board_changes, board_placement
+from morph.overlay.board_placement import SIZES, MARGIN, TASKBAR, inner_area, place_shapes
+from morph.self_checks.self_test import MODEL
+from morph.overlay.board import BOARD_FORMS, prepare_shape
+from morph.language.understanding import understand
+from morph.tools.toolbox import Toolbox
 from test_alltag import antwort, bau, sagen  # noqa: F401
 from test_kern import bau as tor
 

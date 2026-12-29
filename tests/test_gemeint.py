@@ -1,4 +1,4 @@
-"""Frei reden (dirigent/free_talk.py): Ist er gemeint, ohne Namen und ohne Taste? Hier die reine Logik mit gestellter Uhr und einer Attrappe für Claude: die Regeln auf dem PC und ihre Reihenfolge, der Redezug, die
+"""Frei reden (morph/audio/free_talk.py): Ist er gemeint, ohne Namen und ohne Taste? Hier die reine Logik mit gestellter Uhr und einer Attrappe für Claude: die Regeln auf dem PC und ihre Reihenfolge, der Redezug, die
 Frage an Claude samt allem, was dabei ausfallen kann, und dass nie ein Wort davon ins Protokoll kommt. Was daraus an Rechten folgt, prüft test_frei_rechte.py. Windows und ein echtes Mikrofon sind hier NICHT geprüft."""
 import json
 import re
@@ -10,10 +10,11 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import free_talk, configuration, texts, other_sounds  # noqa: E402
-from dirigent.free_talk import NoAnswer, Asker, FreeTalk, Situation, SubscriptionWay, ApiWay, Judgement, decide, read_answer, message, decide_here  # noqa: E402
-from dirigent.gatekeeper import Target as Fenster  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.audio import free_talk, other_sounds  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.audio.free_talk import NoAnswer, Asker, FreeTalk, Situation, SubscriptionWay, ApiWay, Judgement, decide, read_answer, message, decide_here  # noqa: E402
+from morph.safety.gatekeeper import Target as Fenster  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
 SATZ = "Kannst du mir die Zahlen unten zusammenrechnen?"
 HIER = Path(__file__).resolve().parent
@@ -308,7 +309,7 @@ def test_ein_fehler_der_api_traegt_nie_den_satz(name, grund):
 
 
 def test_ist_das_tagesgeld_aufgebraucht_fragt_er_nicht():
-    from dirigent.costs import LimitReached
+    from morph.common.costs import LimitReached
 
     def zu():
         raise LimitReached("Tagesgrenze")
@@ -790,7 +791,7 @@ def test_so_steht_es_im_buch_von_windows():
 
 
 def test_die_probe_am_pc_sagt_wer_das_mikrofon_hat(monkeypatch):
-    from dirigent.core import checks
+    from morph.core import checks
     from program_parts import replace_in_main
     aus = []
     replace_in_main(monkeypatch, "say", aus.append)
@@ -820,7 +821,7 @@ def test_die_anweisung_nennt_keine_namen_und_keine_woerter_als_erkennung():
 
 @pytest.mark.parametrize("satz, teile", [("Hör frei zu", ("frei",)), ("Hör ab jetzt frei zu.", ("frei",)), ("Listen freely", ("frei",)), ("Hör nicht mehr frei zu", ("morph",)), ("Freies Zuhören aus", ("morph",))])
 def test_der_feste_satz(satz, teile):
-    from dirigent.understanding import only_with_key, understand
+    from morph.language.understanding import only_with_key, understand
     b = understand(satz)
     assert (b.kind, b.parts) == ("ohr", teile) and bool(only_with_key(b)) is (teile == ("frei",))
     assert understand("Hör frei zu und schreib mit").kind == "frei"

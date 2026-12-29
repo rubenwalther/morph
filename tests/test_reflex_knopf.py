@@ -2,8 +2,8 @@
 import pytest
 
 import steuerwelt as st
-from dirigent import reflex_button as K
-from dirigent.gatekeeper import Target
+from morph.reflex import reflex_button as K
+from morph.safety.gatekeeper import Target
 from test_reflex_steuern import AUSWEICHEN
 from test_reflex_ueben import Runden, baue, ueb
 

@@ -4,7 +4,7 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
-PROGRAM = Path(__file__).resolve().parent.parent / "dirigent"
+PROGRAM = Path(__file__).resolve().parent.parent / "morph"
 KINDS = {"Lock", "RLock", "Condition", "Semaphore", "BoundedSemaphore"}
 TREES = {
     path.relative_to(PROGRAM).as_posix(): ast.parse(path.read_text(encoding="utf-8"))

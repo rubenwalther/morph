@@ -7,8 +7,8 @@ import math
 
 import pytest
 
-from dirigent import motion
-from dirigent.saved_models import SavedModels
+from morph.graphics import motion
+from morph.graphics.saved_models import SavedModels
 from test_laufen import MOTOR, PLANETEN, rad, rund
 from test_tor import bau
 from test_uhrwerk import KASTEN, NAMEN, UHR, UM, zeiger

@@ -11,9 +11,9 @@ import time
 
 import pytest
 
-from dirigent import motion
-from dirigent.saved_models import SavedModels
-from dirigent.board import body
+from morph.graphics import motion
+from morph.graphics.saved_models import SavedModels
+from morph.overlay.board import body
 from test_laufen import MOTOR, PLANETEN, auf_der_buehne, modell, plan, rad, rund
 from test_modell import JS, WEB, mit_node
 from test_tor import bau

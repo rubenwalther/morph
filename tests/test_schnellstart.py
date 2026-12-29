@@ -19,12 +19,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import report, configuration, costs, hearing, understanding  # noqa: E402
-from dirigent import api_brain as hirnmodul  # noqa: E402
-from dirigent.coordinates import ScreenView  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.screen_images import EARLY_MAX_S  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.tasks import report  # noqa: E402
+from morph.common import configuration, costs  # noqa: E402
+from morph.audio import hearing  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.brain import api_brain as hirnmodul  # noqa: E402
+from morph.desktop.coordinates import ScreenView  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.screen_images import EARLY_MAX_S  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import main_code, tool_groups  # noqa: E402
 
 K = configuration.read()
@@ -101,8 +104,8 @@ def test_bericht_nennt_die_messgroesse_zuerst():
 
 
 def mini_dirigent(modus="morph", beschaeftigt=False):
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.config = configuration.read()
     d.config["ohr"]["modus"] = modus
     d.log, d.way, d.stage, d._sentence_lock = EventLog(None), "api", at.Buehne(), threading.Lock()
@@ -533,7 +536,7 @@ def echte_augen(monkeypatch):
     schirm = Schirm()
     for name, modul in falsche_module(schirm).items():
         monkeypatch.setitem(sys.modules, name, modul)
-    from dirigent.eyes import Eyes as EchteAugen
+    from morph.desktop.eyes import Eyes as EchteAugen
     augen = EchteAugen(lambda: list(schirm.fenster), K.rules, lambda: (10, 10))
     return augen, schirm
 
@@ -693,7 +696,7 @@ def test_bericht_messung():
 
 
 def test_bericht_messung_auf_der_kommandozeile(tmp_path, monkeypatch, capsys):
-    from dirigent import __main__ as haupt
+    from morph import __main__ as haupt
     (tmp_path / "protokoll-2026-12.jsonl").write_text("\n".join(json.dumps(z) for z in [
         zeile("stoppuhr", an=True), zeile("tempo", bis_aktion_s=2.0), zeile("ende", art="fertig", usd=0.04)]), encoding="utf-8")
     monkeypatch.setattr(configuration, "data_folder", lambda: tmp_path)
@@ -704,7 +707,7 @@ def test_bericht_messung_auf_der_kommandozeile(tmp_path, monkeypatch, capsys):
 
 
 def test_buehne_kennt_die_stoppuhr():
-    web = configuration.ROOT / "dirigent" / "web"
+    web = configuration.ROOT / "morph" / "web"
     js, css, html = ((web / n).read_text(encoding="utf-8") for n in ("buehne.js", "buehne.css", "buehne.html"))
     assert "stoppuhr: setStopwatch" in js and 'id="stoppuhr"' in html and "textContent" in js
     assert "#stoppuhr{" in css and "pointer-events:none" in css.split("#stoppuhr{")[1].split("}")[0]

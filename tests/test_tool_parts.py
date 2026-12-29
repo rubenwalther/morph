@@ -12,10 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from dirigent import board_lifetime, live_drawing, screens
-from dirigent.core.orchestrator import Dirigent
-from dirigent.toolbox import Toolbox
-from dirigent.tools import tool_list
+from morph.brain import live_drawing
+from morph.core.orchestrator import Morph
+from morph.desktop import screens
+from morph.overlay import board_lifetime
+from morph.tools import tool_list
+from morph.tools.toolbox import Toolbox
 
 # they compare the name of the method that is about to draw
 COMPARING = (
@@ -76,7 +78,7 @@ def test_methods_named_in_a_string_exist() -> None:
 
 
 def _files_of(folder: str) -> list[ast.Module]:
-    root = Path(inspect.getfile(Toolbox)).parent
+    root = Path(inspect.getfile(Toolbox)).parent.parent
     return [ast.parse(path.read_text(encoding="utf-8")) for path in (root / folder).glob("*.py")]
 
 
@@ -104,7 +106,7 @@ def _connected_methods() -> dict[tuple[str, str], str]:
                         field
                         and isinstance(value, ast.Attribute)
                         and isinstance(value.value, ast.Name)
-                        and hasattr(Dirigent, value.attr)
+                        and hasattr(Morph, value.attr)
                     ):
                         connected[field] = value.attr
     return connected
@@ -127,7 +129,7 @@ def test_the_tools_call_the_main_program_the_way_its_methods_want_it() -> None:
         if field not in connected or has_star or any(key.arg is None for key in call.keywords):
             continue
         checked += 1
-        method = inspect.signature(getattr(Dirigent, connected[field]))
+        method = inspect.signature(getattr(Morph, connected[field]))
         try:
             method.bind(None, *call.args, **{str(key.arg): None for key in call.keywords})
         except TypeError as error:

@@ -7,9 +7,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import texts  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
 from test_alltag import antwort, bau, fertig, karten  # noqa: E402,F401
 from test_karten_wichtig import UNBEKANNT, VIDEO, rufe, sprich, wie_am_pc, zeilen  # noqa: E402
 from test_wettlauf import bis  # noqa: E402

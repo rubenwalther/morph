@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import introduction, configuration, naming, texts  # noqa: E402
+from morph.app import introduction  # noqa: E402
+from morph.common import configuration, naming, texts  # noqa: E402
 from test_alltag import bau, fertig  # noqa: E402,F401
 from test_app_seiten import APP, DATEI, browser, node  # noqa: E402,F401
 from test_app_seiten import bis as warte_auf  # noqa: E402
@@ -269,7 +270,7 @@ def test_waehrend_er_laedt_und_wenn_es_klemmt(paar):
 
 
 def test_womit_soll_ich_denken(paar, monkeypatch):
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: None)
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: None)
 
     def vorher(d):
         d.missing_connection, d.client = "api", None
@@ -413,7 +414,7 @@ def test_nichts_ist_abgeschnitten_und_weiter_steht_immer_da(paar, sprache, du, s
 
 def test_die_app_laesst_jeden_klick_dieser_seite_durch():
     """Die Naht zu app_window.py: Es prüft jede Nachricht der Seite gegen eine Liste. Fehlt dort "einrichten", täte im ersten Start kein Klick etwas."""
-    fenster = pytest.importorskip("dirigent.app_window")
+    fenster = pytest.importorskip("morph.app.app_window")
     for tat, wert, feld in (("weiter", "", "Kiwi"), ("wahl", "du", "Alex"), ("fort", "", ""), ("probe", "2", "")):
         n = {"art": "tu", "was": "einrichten", "tat": tat, "wert": wert, "feld": feld, "gang": 7}
         assert fenster.parse_message("APP:" + json.dumps(n)) == (n, "")
@@ -455,8 +456,8 @@ class PaarMitApp(Paar):
 
 def test_mit_dem_wirklichen_fenster_dazwischen(los, browser):  # noqa: F811
     """Die ganze Kette: Seite, Fenster der App, Leitung, Gespräch und zurück."""
-    appfenster = pytest.importorskip("dirigent.app_window")
-    pytest.importorskip("dirigent.app_feed")
+    appfenster = pytest.importorskip("morph.app.app_window")
+    pytest.importorskip("morph.app.app_feed")
     d = los(starten=False)
     d.introduction.start()
     p = PaarMitApp(d, browser, appfenster)

@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from dirigent import subscription_brain
-from dirigent.activity import LINE_MAX, Activity
-from dirigent.sentence_stream import SentenceStream, says_the_same
+from morph.brain import subscription_brain
+from morph.common.activity import LINE_MAX, Activity
+from morph.brain.sentence_stream import SentenceStream, says_the_same
 
 RECHNUNG = [("Ich suche zuerst die Rechnung in den Downloads.", ["stand", "oeffne"]), ("", ["double_click", "warte_bis", "dokument"]), ("", ["stand", "oeffne"]), ("", ["left_click", "type", "key", "key"]),
             ("Die Stromrechnung vom November beträgt 84 Franken 35, der Betrag steht jetzt in Ihrer Haushaltstabelle beim November unter Strom. Zahlbar ist sie bis zum 31. Dezember.", ["zeichne", "stand"]),
@@ -37,7 +37,7 @@ class Lauf:
                 self.teil(type="content_block_delta", index=0, delta={"type": "text_delta", "text": text[i:i + 19]})
         for r in rufe:
             self.teil(type="content_block_start", index=1, content_block={"type": "tool_use", "id": r, "name": f"mcp__dirigent__{r}"})
-            if r == "stand" and nach_plan and (satz := self.s.take_announcement()):  # wie Dirigent._gets_long: nur beim ersten Plan
+            if r == "stand" and nach_plan and (satz := self.s.take_announcement()):  # wie Morph._gets_long: nur beim ersten Plan
                 self.laut.append(satz)
         self.teil(type="message_stop")
 

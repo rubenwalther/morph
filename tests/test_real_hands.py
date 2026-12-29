@@ -4,8 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from dirigent import clipboard, configuration, images, uia, uia_scroll, uia_text, windows
-from dirigent.core.real_hands import RealHands
+from morph.common import configuration
+from morph.core.real_hands import RealHands
+from morph.desktop import clipboard, images, uia, uia_scroll, uia_text, windows
 
 HAND = (
     "cursor release wait_until_key_is_up taken_over remember_mouse moved_ago used_ago acted_ago "

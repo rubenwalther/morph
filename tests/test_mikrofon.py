@@ -9,8 +9,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import configuration, audio_inputs, hearing  # noqa: E402
-from dirigent.understanding import only_with_key, understand  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.audio import audio_inputs, hearing  # noqa: E402
+from morph.language.understanding import only_with_key, understand  # noqa: E402
 from test_ausgaenge import dirigent  # noqa: E402
 
 LAPTOP, RODE = "Mikrofonarray (Realtek Audio)", "Mikrofon (2- RODE NT-USB Mini)"

@@ -12,13 +12,13 @@ import pytest
 import attrappen as at
 import test_ja as tj
 import test_ton as tt
-from dirigent import configuration, texts
-from dirigent.long_task import LongTask
-from dirigent.guide import should_do_it
-from dirigent.free_hand import MEANS_IT, is_harmless_draft, i_do_it_myself, do_it_yourself, is_reversible
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, way_out, field_id, check
-from dirigent.user_request import Piece
-from dirigent.understanding import brakes, approval_word, is_yes_with_name, is_yes_to_offer, is_unclear
+from morph.common import configuration, texts
+from morph.tasks.long_task import LongTask
+from morph.overlay.guide import should_do_it
+from morph.safety.free_hand import MEANS_IT, is_harmless_draft, i_do_it_myself, do_it_yourself, is_reversible
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, way_out, field_id, check
+from morph.language.user_request import Piece
+from morph.language.understanding import brakes, approval_word, is_yes_with_name, is_yes_to_offer, is_unclear
 from test_alltag import antwort, bau, blasen, fertig, karten, sagen  # noqa: F401
 from test_ohnemodi import bis, hoere_mit, nachricht
 from test_zuruf import arbeitet, text

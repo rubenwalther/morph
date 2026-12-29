@@ -8,7 +8,8 @@ import schranke
 
 schranke.gilt()  # unter Windows: Kein Test wirkt nach aussen. Vor dirigent, denn dort holt schon der Import die Funktionen von Windows
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import installation, first_try, introduction, configuration, naming, texts  # noqa: E402
+from morph.app import installation, first_try, introduction  # noqa: E402
+from morph.common import configuration, naming, texts  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +58,7 @@ def pytest_configure(config):
 def werkzeug_austausch_aus():
     """Das Werkzeug `austausch` (Experiment) ist auch ein Schalter des Prozesses: Wer den ganzen Dirigenten baut, schaltet es an. Kein Test gibt das weiter. Ebenso `stellen` in `zeige`."""
     yield
-    if (w := sys.modules.get("dirigent.tools.tool_list")) is not None and "austausch" in w.OWN_SCHEMAS:
+    if (w := sys.modules.get("morph.tools.tool_list")) is not None and "austausch" in w.OWN_SCHEMAS:
         w.switch_building_together(False)
     if w is not None and "stellen" in w.OWN_SCHEMAS["zeige"]["properties"]:
         w.switch_pointing(False)

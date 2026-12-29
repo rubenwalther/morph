@@ -9,10 +9,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import stage, configuration, circled_area  # noqa: E402
-from dirigent.coordinates import ScreenView  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.overlay import stage, circled_area  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.desktop.coordinates import ScreenView  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 SCHIRM = (0, 0, 3440, 1440)
 
@@ -122,12 +123,12 @@ def test_buehne_leser_gibt_striche_weiter():
 
 def test_zusatz_text_mit_der_bildgroesse_der_fotos():
     """Abo und lokal: dieselben Bildkoordinaten wie im Foto mit bild_tokens 1600 (sonst 13 % daneben auf 3440 px)."""
-    from dirigent.coordinates import ScreenView
+    from morph.desktop.coordinates import ScreenView
     schirm = (0, 0, 3440, 1440)
     t = circled_area.addition_text((1720, 720, 1800, 800), schirm, 1600)
     a = ScreenView.of(*schirm, max_tokens=1600)
     x0, y0 = a.to_image(1720, 720)
     assert f"von x {x0} bis" in t and f"y {y0} bis" in t
     for name in ("subscription_brain.py", "local_brain.py"):
-        quelle = (Path(__file__).resolve().parent.parent / "dirigent" / name).read_text(encoding="utf-8")
+        quelle = (Path(__file__).resolve().parent.parent / "morph" / "brain" / name).read_text(encoding="utf-8")
         assert 'getattr(self.tools.eyes, "image_tokens", None)' in quelle

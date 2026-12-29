@@ -6,10 +6,11 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import practice_talk as iv
-from dirigent import hearing, understanding
-from dirigent.practice_talk import PracticeTalk, is_thinking, without_own_words, wants_to_stop
-from dirigent.tools.tool_list import OWN_SCHEMAS, ONLY_MORPH
+from morph.tasks import practice_talk as iv
+from morph.audio import hearing
+from morph.language import understanding
+from morph.tasks.practice_talk import PracticeTalk, is_thinking, without_own_words, wants_to_stop
+from morph.tools.tool_list import OWN_SCHEMAS, ONLY_MORPH
 from test_alltag import bau, fertig  # noqa: F401
 
 
@@ -243,7 +244,7 @@ def test_die_eigene_stimme_ist_nie_eine_antwort(d):
 
 
 def test_hoert_das_ohr_nur_mit_taste_sagt_er_es_einmal(d):
-    from dirigent.texts import T
+    from morph.common.texts import T
     g = d.tools.conversation
     g.ear_is_open, g.key_hint = lambda: False, lambda: T("gespraech.taste")
     d.claude.antworten = [fragt("Warum wir?"), fragt("Und sonst?"), at.antwort(at.text("Fertig."))]
@@ -265,7 +266,7 @@ def test_der_wunsch_geht_immer_an_claude(d, satz):
 
 
 def test_helfer_fuehren_keine_gespraeche_und_das_werkzeug_nennt_die_regeln():
-    from dirigent.tools.tool_list import OWN_TOOLS
+    from morph.tools.tool_list import OWN_TOOLS
     text = next(w["description"] for w in OWN_TOOLS if w["name"] == "gespraech")
     assert "gespraech" in ONLY_MORPH and "gespraech" in OWN_SCHEMAS and all(x in text for x in ("EINE Frage", "Haken Sie nach", "zwei Dinge gut, zwei zu verbessern", "`dokument`", "Beispiel"))
     assert hearing.WITHOUT_KEY_MAX_S < iv.LONGEST_CALL_S < 300
@@ -352,6 +353,6 @@ def test_zu_jeder_antwort_kommt_ein_bild_von_dort_wo_er_schreibt(d):
 
 
 def test_was_claude_dazu_liest_bleibt_kurz():
-    from dirigent.tools.tool_list import OWN_TOOLS
+    from morph.tools.tool_list import OWN_TOOLS
     text = next(w["description"] for w in OWN_TOOLS if w["name"] == "gespraech")
     assert all(x in text for x in ("höchstens 25 Wörter", "Programmieraufgabe", "LeetCode", "verraten Sie nie die Lösung", "art aufgabe")) and len(text) < 2700

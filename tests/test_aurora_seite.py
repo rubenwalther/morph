@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import addons, configuration  # noqa: E402
+from morph.addon_host import addons  # noqa: E402
+from morph.common import configuration  # noqa: E402
 from test_addons_seite import UHR, Wirt, bis_zeit  # noqa: E402
 from test_bedienung_seite import browser  # noqa: F401,E402
 from test_kuppe_seite import DECKT, HINEIN, Kuppe  # noqa: E402
@@ -568,7 +569,7 @@ def test_beim_zuschauen_bleibt_sie_daheim_und_das_licht_liegt_am_fenster(a):
 
 
 def test_wo_malst_du_nennt_auch_den_tropfen_daheim(a):
-    """Videomodus ohne Blinzeln (dirigent/underneath.py): Was hier fehlt, stünde auf Claudes Bild."""
+    """Videomodus ohne Blinzeln (morph/desktop/underneath.py): Was hier fehlt, stünde auf Claudes Bild."""
     a.zustand("thinking")
     a.send(art="flieg", x=300, y=200)
     a.warte(1300)

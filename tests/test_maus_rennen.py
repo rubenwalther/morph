@@ -6,7 +6,7 @@ import time
 from types import SimpleNamespace as N
 
 import pytest
-from dirigent import windows as w
+from morph.desktop import windows as w
 
 
 class Zeiger:

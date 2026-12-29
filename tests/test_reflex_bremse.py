@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexes as R
-from dirigent.gatekeeper import Target
-from dirigent.reflex_language import Program
+from morph.reflex import reflexes as R
+from morph.safety.gatekeeper import Target
+from morph.reflex.reflex_language import Program
 
 
 class Feldwelt(sw.Welt):

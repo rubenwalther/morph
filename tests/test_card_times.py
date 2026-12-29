@@ -12,9 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as stand_ins  # noqa: E402
 
-from dirigent import settings_catalog  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.common import settings_catalog  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
 
 FIELD_OF = {
     "freigabe.countdown_s": "countdown_s",

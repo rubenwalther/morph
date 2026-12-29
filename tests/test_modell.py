@@ -7,13 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from dirigent import board, understanding
-from dirigent.board import BODIES, BoardError, prepare_shape, has_place
-from dirigent.tools.board_shapes import in_short, drawing_time
-from dirigent.tools.tool_list import OWN_TOOLS
+from morph.overlay import board
+from morph.language import understanding
+from morph.overlay.board import BODIES, BoardError, prepare_shape, has_place
+from morph.tools.board_shapes import in_short, drawing_time
+from morph.tools.tool_list import OWN_TOOLS
 from page_source import read_page
 
-WEB = Path(board.__file__).parent / "web"
+WEB = Path(board.__file__).parent.parent / "web"
 JS = read_page("modell.js")
 WELLE = {"art": "zylinder", "punkte": [[-40, 0, 0], [40, 0, 0]], "r": 3, "text": "Welle", "ganz": True}
 RAD = {"art": "schaufeln", "punkte": [[0, 0, 0], [6, 0, 0]], "r": 30, "r2": 5, "anzahl": 400, "mal": 3, "schritt": [8, 0, 0], "text": "Rad"}

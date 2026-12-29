@@ -9,11 +9,11 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import texts
-from dirigent.tools import errors, lessons
-from dirigent.learned_routines import LearnedRoutines
-from dirigent.texts import T
-from dirigent.understanding import approval_word, only_acknowledges, without_uhm, is_to_wait
+from morph.common import texts
+from morph.tools import errors, lessons
+from morph.tasks.learned_routines import LearnedRoutines
+from morph.common.texts import T
+from morph.language.understanding import approval_word, only_acknowledges, without_uhm, is_to_wait
 from test_alltag import antwort, bau, blasen, fertig, karte, sagen, waehrend  # noqa: F401
 
 MODELL = {"form": "modell", "name": "werk", "text": "Triebwerk", "teile": [{"art": "zylinder", "punkte": [[-42, 0, 0], [40, 0, 0]], "r": 2.5, "text": "Welle"},
@@ -320,7 +320,7 @@ def test_eine_fehlermeldung_steht_ganz_in_der_blase(tag):
 
 def test_der_erste_satz_nach_dem_start_ist_vorbereitet():
     """Sonst kostet er allein rund 0.1 s, bis alle Muster gebaut sind."""
-    aus = subprocess.run([sys.executable, "-c", "import time; from dirigent.__main__ import Dirigent as D; from dirigent.understanding import understand; from dirigent.misheard import meant; D.prepare_sentences();"
+    aus = subprocess.run([sys.executable, "-c", "import time; from morph.__main__ import Morph as D; from morph.language.understanding import understand; from morph.audio.misheard import meant; D.prepare_sentences();"
                           "t = time.process_time(); understand('Was macht das hier?'); meant('Was macht das hier'); print(time.process_time() - t)"], capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent, timeout=60)
     assert float(aus.stdout.split()[-1]) < 0.02, aus.stderr[-500:]
 

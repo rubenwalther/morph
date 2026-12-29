@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent import files  # noqa: E402
+from morph.content import files  # noqa: E402
 
 BUNT = {  # ein Desktop, wie er aussieht: 40 Dinge
     "Screenshot 2026-12-01 101112.png": 800, "Screenshot 2026-12-03 090001.png": 700, "Screenshot (14).png": 640, "Bildschirmfoto 2026-11-30 um 18.22.11.png": 900, "Screenshot 2026-12-20 223401.png": 512,

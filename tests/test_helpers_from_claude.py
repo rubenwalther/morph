@@ -11,10 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as stand_ins  # noqa: E402
 
-from dirigent import configuration, swarm  # noqa: E402
-from dirigent.core.orchestrator import Dirigent  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.core.orchestrator import Morph  # noqa: E402
+from morph.helpers import swarm  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 TWO_PARTS = [
     {"titel": "A", "auftrag": "Preis bei A"},
@@ -38,7 +39,7 @@ class Leader:
 
 def tools_with_main_program() -> tuple[Toolbox, Leader]:
     config, leader = configuration.read(), Leader()
-    morph = object.__new__(Dirigent)
+    morph = object.__new__(Morph)
     morph.config, morph.way, morph._swarm_leader = config, "api", leader
     morph.client = object()  # there is a key for the API
     tools = Toolbox(
@@ -81,7 +82,7 @@ def test_a_card_that_has_to_wait_reaches_the_main_program() -> None:
     config, asked = configuration.read(), []
 
     def ask(*args: object, **options: object) -> bool:
-        real = inspect.signature(Dirigent._ask_for_helper).bind(None, *args, **options)
+        real = inspect.signature(Morph._ask_for_helper).bind(None, *args, **options)
         asked.append(real.arguments)
         return True
 

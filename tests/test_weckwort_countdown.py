@@ -13,12 +13,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration  # noqa: E402
-from dirigent.figure import Figure  # noqa: E402
-from dirigent.api_brain import TaskResult  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.overlay.figure import Figure  # noqa: E402
+from morph.brain.api_brain import TaskResult  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 OPUS = "claude-opus-5-5"
 
@@ -32,8 +32,8 @@ class Mund:
 
 def dirigent(einstellung="fehlt", modus=None):
     """Ein Dirigent ohne Windows; der Auftrag klickt mit Opus auf "Senden" (der Pförtner fragt dort)."""
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.config = configuration.read()
     d.config.values["freigabe"] = {k: v for k, v in d.config["freigabe"].items() if k != "countdown_nur_mit_taste"}
     if einstellung != "fehlt":

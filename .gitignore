@@ -20,7 +20,7 @@ piper/
 *.onnx.json
 
 # Schlüssel und lokale Umgebung
-dirigent/einstellungen.privat.toml
+morph/einstellungen.privat.toml
 .env
 .env.*
 *.pem

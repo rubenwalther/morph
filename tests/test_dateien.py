@@ -1,4 +1,4 @@
-""""Räum meinen Desktop auf" (dirigent/files.py): ansehen, ordnen, zurück. Die Dateien liegen wirklich in einem Ordner hier, nur Windows ist nachgebaut (dateien_attrappe.py)."""
+""""Räum meinen Desktop auf" (morph/content/files.py): ansehen, ordnen, zurück. Die Dateien liegen wirklich in einem Ordner hier, nur Windows ist nachgebaut (dateien_attrappe.py)."""
 import errno
 import json
 import os
@@ -14,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import dateien_attrappe as da  # noqa: E402
-from dirigent import files, texts  # noqa: E402
-from dirigent.files import Journal, Files, Refused  # noqa: E402
+from morph.content import files  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.content.files import Journal, Files, Refused  # noqa: E402
 
 from test_alltag import antwort, bau, blasen, fertig, karten, sagen  # noqa: E402,F401
 from platform_support import ON_WINDOWS, is_folder_link, link_folder, try_link_file  # noqa: E402
@@ -83,7 +84,7 @@ def raum(tmp_path):
 
 
 def geht_nicht(d, *a, **kw):
-    from dirigent.tools.errors import WrongInput
+    from morph.tools.errors import WrongInput
     with pytest.raises(WrongInput) as e:
         d.run(*a, **kw)
     return str(e.value), e.value.log
@@ -674,9 +675,9 @@ def test_ja_zu_allem_nur_nichts_umbenennen(pc):
 
 
 def test_beim_fuehren_und_im_schwarm_nie():
-    from dirigent.swarm import HELPER_TOOLS
-    from dirigent.tools.tool_kinds import WHILE_GUIDING, WHILE_LEARNING, WHILE_PLANNING
-    from dirigent.tools.tool_list import OWN_SCHEMAS, ONLY_MORPH
+    from morph.helpers.swarm import HELPER_TOOLS
+    from morph.tools.tool_kinds import WHILE_GUIDING, WHILE_LEARNING, WHILE_PLANNING
+    from morph.tools.tool_list import OWN_SCHEMAS, ONLY_MORPH
     assert "dateien" in OWN_SCHEMAS and "dateien" in ONLY_MORPH and "dateien" not in WHILE_GUIDING | WHILE_LEARNING | WHILE_PLANNING | {x["name"] for x in HELPER_TOOLS}
 
 
@@ -832,7 +833,7 @@ def test_zweimal_im_selben_auftrag_ein_satz_und_ein_rueckgaengig(pc):
 
 
 def test_auf_dem_abo_endet_es_gleich_wenn_das_programm_den_satz_hat():
-    from dirigent.subscription_brain import Reply
+    from morph.brain.subscription_brain import Reply
 
     def teil(a, *rufe):
         a.on_event({"type": "message_start"})

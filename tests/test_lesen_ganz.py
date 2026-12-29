@@ -9,12 +9,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import open_document, configuration, uia_text  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.uia_text import WindowText  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.content import open_document  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.desktop import uia_text  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.uia_text import WindowText  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 R = configuration.read().rules
 LEISTE = 40  # was oben im Fenster stehen bleibt

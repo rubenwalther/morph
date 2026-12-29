@@ -5,8 +5,9 @@ import threading
 import pytest
 
 import attrappen as at
-from dirigent import approval_card, configuration, texts
-from dirigent.event_log import EventLog
+from morph.safety import approval_card
+from morph.common import configuration, texts
+from morph.common.event_log import EventLog
 
 
 @pytest.mark.parametrize("aktion,ziel,soll", [
@@ -32,7 +33,7 @@ def test_karte_nennt_die_tasten_zum_hervorheben(sprache, taste):
 
 
 def test_hinweis_kommt_nur_als_text_auf_die_seite():
-    web = configuration.ROOT / "dirigent" / "web"
+    web = configuration.ROOT / "morph" / "web"
     js, css = ((web / n).read_text(encoding="utf-8") for n in ("buehne.js", "buehne.css"))
     assert "innerHTML" not in js and "emphasize($('kh'), message.hinweis, message.tasten)" in js
     assert "var(--sans)" in css[css.index("#karte pre{"):css.index("}", css.index("#karte pre{"))]

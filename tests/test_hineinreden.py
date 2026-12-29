@@ -13,11 +13,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import settings_catalog, configuration, texts, other_sounds  # noqa: E402
-from dirigent.habits import Habits  # noqa: E402
-from dirigent.voice import Voice, ends_in_question, wants_to_hear  # noqa: E402
-from dirigent.sentence_stream import SentenceStream  # noqa: E402
-from dirigent.understanding import understand  # noqa: E402
+from morph.common import settings_catalog, configuration, texts  # noqa: E402
+from morph.audio import other_sounds  # noqa: E402
+from morph.tasks.habits import Habits  # noqa: E402
+from morph.audio.voice import Voice, ends_in_question, wants_to_hear  # noqa: E402
+from morph.brain.sentence_stream import SentenceStream  # noqa: E402
+from morph.language.understanding import understand  # noqa: E402
 from test_alltag import antwort, bau, fertig, karten  # noqa: E402,F401
 
 ICH, BROWSER, DISCORD, MISCHPULT, SPOTIFY = 1, 8, 9, 12, 13
@@ -135,7 +136,7 @@ def test_rueckfrage_oder_vorschlag():
 # -- Im Hauptprogramm, mit des Nutzers Einstellung: ohne Taste mit Namen, Karten nur bei Wichtigem, Opus ------------------------------------------------
 @pytest.fixture
 def programm(bau, monkeypatch):  # noqa: F811
-    monkeypatch.setattr("dirigent.voice.SHOWN_S", 0.01)
+    monkeypatch.setattr("morph.audio.voice.SHOWN_S", 0.01)
 
     def neu(klingt="", **mund):
         d = bau(opus=True)
@@ -215,7 +216,7 @@ def test_wenig_reden_sagt_ergebnisse_und_schreibt_den_rest(programm):
 
 
 def test_im_fokus_redet_er_von_selbst_wenig_und_was_er_versprach_hoert_man(programm):
-    from dirigent.watching import Watcher
+    from morph.tasks.watching import Watcher
     d = programm()
     an = [True]
     d.addons = N(is_focused=lambda: an[0], task_ended=lambda *a: None, now_running=lambda: [])
@@ -278,7 +279,7 @@ def test_eine_einstellung_mit_drei_werten_auch_wenn_er_nicht_laeuft(bau):  # noq
 
 def test_mitgehoert_wird_nur_wenn_es_jemand_braucht(bau, monkeypatch):  # noqa: F811
     """Ausgeschaltet kostet es nichts: kein Faden, kein Horcher. Und am Ja ohne Taste ändert die neue Einstellung nichts."""
-    from dirigent import uia
+    from morph.desktop import uia
     monkeypatch.setattr(configuration, "data_folder", lambda: configuration.ROOT)
     d = bau()
     for (still, karten_, mit_namen), (hinein, ja) in {(False, "immer", False): (False, False), (True, "immer", False): (True, False), (True, "wichtig", False): (True, True), (False, "wichtig", False): (False, True)}.items():

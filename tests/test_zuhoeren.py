@@ -11,9 +11,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration, hearing, understanding  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.audio import hearing  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 from program_parts import main_source  # noqa: E402
 
 KENNT = lambda n: False  # noqa: E731
@@ -53,12 +55,12 @@ class Mund:
 
 
 def dirigent(tmp_path, modus="immer", monkeypatch=None):
-    from dirigent.core.orchestrator import Dirigent
+    from morph.core.orchestrator import Morph
     if monkeypatch is not None:
         for name in ("einstellungen.toml", "regeln.toml"):
             (tmp_path / name).write_text((configuration.ROOT / name).read_text(encoding="utf-8"), encoding="utf-8")
         monkeypatch.setattr(configuration, "ROOT", tmp_path)
-    d = object.__new__(Dirigent)
+    d = object.__new__(Morph)
     d.config = configuration.read(tmp_path if monkeypatch is not None else configuration.ROOT)
     d.config["ohr"]["modus"] = modus
     d.log, d.way, d.stage, d.voice = EventLog(None), "api", at.Buehne(), Mund()
@@ -204,8 +206,8 @@ def test_auch_die_neuen_saetze_brauchen_einmal_die_taste(satz):
 
 def test_claude_stellt_um_was_er_frueher_nur_aufzaehlen_konnte():
     """"Dafür gibt es keine Einstellung" war falsch. Statt einer langen Liste von Sätzen in der Anweisung stellt Claude es selbst um (Werkzeug einstellung), und jeder Satz dort geht."""
-    from dirigent import api_brain
-    from dirigent.tools import tool_list
+    from morph.brain import api_brain
+    from morph.tools import tool_list
     for satz, art in [("Hör immer zu", "ohr"), ("Nur noch auf das Weckwort", "ohr"), ("Persistent-Modus an", "persistent"), ("Effort auf max", "denken"), ("Videomodus an", "videomodus"), ("Red nicht so viel", "knapp"),
                       ("Red wieder normal", "knapp"), ("Auf Englisch umstellen", "sprache"), ("Arbeite auf dem linken Bildschirm", "arbeitsschirm"), ("Folge der Maus", "arbeitsschirm")]:
         assert understanding.understand(satz, KENNT).kind == art and understanding.understand(tool_list.FIXED_SETTINGS[satz], KENNT, ["morph"]).kind == art, satz

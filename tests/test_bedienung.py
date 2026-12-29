@@ -17,14 +17,16 @@ import pytest
 
 import attrappen as at
 import maus_attrappe as m
-from dirigent import controls as b
-from dirigent import stage, configuration, app_link, texts
-from dirigent.controls import Controls, ClickCatcher, Area
-from dirigent.approval_card import ApprovalCard
-from dirigent.event_log import EventLog
+from morph.overlay import controls as b
+from morph.overlay import stage
+from morph.common import configuration, texts
+from morph.app import app_link
+from morph.overlay.controls import Controls, ClickCatcher, Area
+from morph.safety.approval_card import ApprovalCard
+from morph.common.event_log import EventLog
 from program_parts import main_source  # noqa: E402
 
-WEB = configuration.ROOT / "dirigent" / "web"
+WEB = configuration.ROOT / "morph" / "web"
 JA, NEIN = Area({"was": "ja", "karte": 1}, (500, 500, 600, 540)), Area({"was": "nein", "karte": 1}, (610, 500, 700, 540))
 MAIL, CHAT = 11, 22  # Fenster unter der Bühne
 
@@ -642,7 +644,7 @@ def test_ein_klick_kommt_ueber_den_echten_leser_an_und_nur_von_der_jetzigen_bueh
 
 
 # -- Was ein Klick sonst bewirkt --------------------------------------------------------------------------------------------------------------------------------------
-class Dirigent:
+class Morph:
     """Das Hauptprogramm, soweit es die Bedienung anfasst."""
 
     def __init__(self):
@@ -670,7 +672,7 @@ class Dirigent:
 
 
 def test_jeder_knopf_tut_was_er_heisst():
-    d = Dirigent()
+    d = Morph()
     assert d.nach(was="halt") == ["stop_key"] and d.nach(was="stoppuhr") == [("stoppuhr", False)] and d.nach(was="fertig") == ["_end_recording"]
     assert d.nach(was="zettel", name="einkauf")[0] == ("zettel", "einkauf") and "zurück" in d.tat[1][1]  # nichts geht verloren, und er sagt, wie man ihn wieder holt
     assert d.nach(was="blase") == [("blase", "")]
@@ -683,7 +685,7 @@ def test_jeder_knopf_tut_was_er_heisst():
 
 
 def test_die_tafel_schliessen_beendet_auch_ihre_erklaerung():
-    d = Dirigent()
+    d = Morph()
     assert d.nach(was="tafel", nrn=["f2"]) == [("nimm", ["f2"])] and d.stage.post[-1] == {"art": "wischen", "nrn": ["f2"]}
     d.tools.explaining = True
     assert d.nach(was="tafel", nrn=["f2"]) == [("nimm", ["f2"])]
@@ -691,7 +693,7 @@ def test_die_tafel_schliessen_beendet_auch_ihre_erklaerung():
 
 
 def test_mikrofon_an_und_aus_und_man_sieht_was_wirklich_ist():
-    d = Dirigent()
+    d = Morph()
     x = Controls(d)
     stand = lambda: (x.check(), d.stage.post[-1]["wie"], d.stage.post[-1]["satz"])[1:]  # noqa: E731
     d.ear.listening.set()
@@ -715,8 +717,8 @@ def test_mikrofon_an_und_aus_und_man_sieht_was_wirklich_ist():
 def test_nur_auf_die_taste_bleibt_nur_auf_die_taste(tmp_path, monkeypatch):
     """Ein Klick auf das Mikrofon schaltet aus, der nächste wieder ein, und nie hört er dabei mehr, als eingestellt ist. Figur und Fenster sagen dasselbe."""
     import test_zuhoeren as tz
-    from dirigent import settings_catalog
-    from dirigent.app_feed import AppFeed
+    from morph.common import settings_catalog
+    from morph.app.app_feed import AppFeed
     d = tz.dirigent(tmp_path, "morph", monkeypatch)
     gesagt, d.approval_card.key_name = [], "die Taste"
     d.bubble = lambda t, red=False: gesagt.append(t)
@@ -861,7 +863,7 @@ def test_bekommt_das_feld_die_tastatur_nicht_geht_es_zu_und_er_sagt_es(feld, wie
     verwehre(feld, wie)
     feld.auf()
     assert not feld.f.visible and not feld.f.open and feld.post == [("eingabe", False, True)] and feld.u.vorn == MAIL
-    d = Dirigent()
+    d = Morph()
     x = Controls(d)
     x.take(b.read_line('{"art": "eingabe", "offen": false, "verwehrt": true}'))
     assert [z[0] for z in d.tat] == ["blase"] and "Administratorrechten" in d.tat[0][1] and not x.is_typing()
@@ -904,7 +906,7 @@ def test_eingespielte_tasten_fallen_auf(feld):
 
 
 def test_ein_getippter_satz_gilt_wie_mit_der_taste():
-    d = Dirigent()
+    d = Morph()
     x = Controls(d)
     x.take({"art": "getippt", "text": "Öffne Paint", "eingespielt": False})
     assert warte(lambda: d.tat) == [("satz", "Öffne Paint", True)]
@@ -918,7 +920,7 @@ def test_ein_getippter_satz_gilt_wie_mit_der_taste():
 
 
 def test_solange_er_schreibt_fasst_morph_nichts_an(monkeypatch):
-    d = Dirigent()
+    d = Morph()
     x = Controls(d)
     assert not x.is_typing()
     x.take({"art": "eingabe", "offen": True})
@@ -936,7 +938,7 @@ def test_solange_er_schreibt_fasst_morph_nichts_an(monkeypatch):
 
 
 def test_einstellungen_oeffnet_die_app(monkeypatch, capsys):
-    d = Dirigent()
+    d = Morph()
     monkeypatch.setenv("DIRIGENT_APP_PID", "77")
     monkeypatch.setenv(app_link.TOKEN_VARIABLE, "1")
     d.nach(was="einstellungen")
@@ -948,7 +950,7 @@ def test_einstellungen_oeffnet_die_app(monkeypatch, capsys):
 
 
 def test_ein_fehler_hinter_einem_knopf_haelt_den_naechsten_nicht_auf():
-    d = Dirigent()
+    d = Morph()
     x = Controls(d)
     d.notes.put_away = lambda n: 1 / 0
     x.take({"art": "klick", "was": "zettel", "name": "x"})

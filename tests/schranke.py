@@ -819,7 +819,7 @@ def _erlaubtes() -> dict:
     if NT:
         def uia():
             import uiautomation  # noqa: F401
-        alle |= {"Fenster zählen": lambda: ctypes.windll.user32.GetSystemMetrics(80), "Windows ansprechen": lambda: importlib.import_module("dirigent.windows"), "uiautomation laden": uia}
+        alle |= {"Fenster zählen": lambda: ctypes.windll.user32.GetSystemMetrics(80), "Windows ansprechen": lambda: importlib.import_module("morph.desktop.windows"), "uiautomation laden": uia}
     return alle
 
 

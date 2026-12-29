@@ -14,11 +14,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import app, approval_card, api_brain, configuration, local_brain, voice, hearing, texts, understanding  # noqa: E402
-from dirigent.figure import Figure  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.safety import approval_card  # noqa: E402
+from morph.brain import api_brain, local_brain  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.audio import voice, hearing  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.overlay.figure import Figure  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from program_parts import as_python, main_code, replace_in_main, tool_groups  # noqa: E402
 
 WECK = ["morph", "dirigent"]
@@ -115,7 +120,7 @@ def test_uebersetze_deutsche_saetze_aus_anderen_modulen():
 
 def test_fehlersaetze_von_hirn_abo_lokal_haben_englisch():
     """Die Sätze, mit denen ein Auftrag endet, stehen deutsch im Quelltext; jeder muss eine Vorlage in texts.py haben."""
-    quellen = "".join((configuration.ROOT / "dirigent" / f).read_text(encoding="utf-8") for f in ("api_brain.py", "subscription_brain.py", "local_brain.py"))
+    quellen = "".join((configuration.PACKAGE / "brain" / f).read_text(encoding="utf-8") for f in ("api_brain.py", "subscription_brain.py", "local_brain.py"))
     saetze = [n.args[1].value for n in ast.walk(ast.parse(quellen)) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "finish"
               and n.args[0].value in ("fehler", "grenze", "abgelehnt") and isinstance(n.args[1], ast.Constant)]
     assert len(saetze) >= 10
@@ -249,7 +254,7 @@ def test_erkennung_nimmt_die_sprache_aus_dem_schalter(schalter, whisper):
 
 
 def test_laden_und_pruefleiter_ohne_festes_de():
-    quelle = (configuration.ROOT / "dirigent" / "hearing.py").read_text(encoding="utf-8")
+    quelle = (configuration.ROOT / "morph" / "audio" / "hearing.py").read_text(encoding="utf-8")
     assert 'language="de"' not in quelle and 'self.settings["sprache"]' not in quelle
     haupt = main_code()
     assert haupt.count("load_recogniser(") == 2 and haupt.count("language=configuration.language(self.config))") == 1
@@ -278,7 +283,7 @@ def test_erste_nachricht_nennt_die_antwortsprache():
 
 
 def test_sprachregel_abo_und_lokal(tmp_path):
-    from dirigent import subscription_brain
+    from morph.brain import subscription_brain
     a = object.__new__(subscription_brain.SubscriptionBrain)
     a.system_file = tmp_path / "system.txt"
     a.write_instructions()
@@ -290,7 +295,7 @@ def test_sprachregel_abo_und_lokal(tmp_path):
     assert de == voll and en == api_brain.ENGLISH + voll and "`mcp__dirigent__einstellung`" in de and "`einstellung`" not in de
     assert "Deutsch, Sie-Form" not in local_brain.SYSTEM and "Sprache seines Auftrags" in local_brain.SYSTEM
     assert api_brain.system_prompt("en", local_brain.SYSTEM).startswith("Language: The user speaks English")
-    quelle = (configuration.ROOT / "dirigent" / "local_brain.py").read_text(encoding="utf-8")
+    quelle = (configuration.ROOT / "morph" / "brain" / "local_brain.py").read_text(encoding="utf-8")
     assert '"content": system_prompt(base_language(), SYSTEM)' in quelle
 
 
@@ -315,7 +320,7 @@ def test_chirp_und_piper_nur_in_ihrer_sprache(tmp_path):
 
 def test_sapi_sucht_eine_stimme_in_der_sprache():
     assert "409" in voice.SAPI_LANGUAGES["en"][0] and "407" in voice.SAPI_LANGUAGES["de"][0]
-    quelle = (configuration.ROOT / "dirigent" / "voice.py").read_text(encoding="utf-8")
+    quelle = (configuration.ROOT / "morph" / "audio" / "voice.py").read_text(encoding="utf-8")
     assert "lcids, words = SAPI_LANGUAGES[language]" in quelle
 
 
@@ -347,13 +352,13 @@ class Mund:
 
 
 def dirigent(tmp_path, monkeypatch):
-    from dirigent.core.orchestrator import Dirigent
+    from morph.core.orchestrator import Morph
     tmp_path.mkdir(parents=True, exist_ok=True)
     for name in ("einstellungen.toml", "regeln.toml"):
         (tmp_path / name).write_text((QUELLE / name).read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(configuration, "ROOT", tmp_path)
     monkeypatch.setitem(sys.modules, "anthropic", N(Anthropic=lambda **kw: N(**kw)))  # das Paket fehlt unter Linux
-    d = object.__new__(Dirigent)
+    d = object.__new__(Morph)
     d.config = configuration.read()
     d.log, d.way, d.stage, d.voice = EventLog(None), "api", at.Buehne(), Mund()
     d.ways = {"api": N(client=None, history=[])}
@@ -394,7 +399,7 @@ def test_feste_befehle_antworten_englisch(satz, tmp_path, monkeypatch):
     d = dirigent(tmp_path, monkeypatch)
     texts.set_language("en")
     d.config["ohr"]["sprache"] = "en"
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: "claude")
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: "claude")
     replace_in_main(monkeypatch, "read_key", lambda name: "sk-test")
     b = understanding.understand(satz, kennt, WECK)
     assert b.kind not in ("frei", "leer"), satz
@@ -508,7 +513,7 @@ def test_app_stand_und_menue_auf_englisch():
 
 # -- Schwarm: deutsch geschriebene Sätze kommen englisch an -------------------------------------------------------------------
 def test_schwarm_saetze_auf_englisch():
-    from dirigent import swarm
+    from morph.helpers import swarm
     texts.set_language("en")
     for weg, modell, knapp in (("api", "claude-haiku-5-5", ""), ("api", "claude-opus-5-5", "Tag"), ("api", "", ""), ("abo", "", ""),
                                ("abo", "claude-haiku-5-5", ""), ("gemini", "", "")):
@@ -530,7 +535,7 @@ def test_schwarm_saetze_auf_englisch():
 
 
 def test_chips_der_helfer_auf_englisch():
-    from dirigent.core.browser_helpers import ChipStage
+    from morph.core.browser_helpers import ChipStage
     b = at.Buehne()
     c = ChipStage(b)
     befehl = {"art": "chips", "chips": [{"name": "Helfer 1", "zustand": "arbeitet", "text": "liest die Seite"},
@@ -548,7 +553,7 @@ def test_chips_der_helfer_auf_englisch():
 
 
 def test_schwarm_anweisungen_ohne_feste_sprache():
-    from dirigent import swarm
+    from morph.helpers import swarm
     for name in ("HELPER_SYSTEM", "SUMMARY_SYSTEM"):
         text = getattr(swarm, name)
         assert "Deutsch, Sie-Form" not in text and "Englisch höflich und direkt" in text, name
@@ -572,7 +577,7 @@ def test_inhalt_der_karte_bleibt_wort_fuer_wort():
 
 
 def test_werkzeuge_uebersetzen_nur_aktion_und_grund():
-    quelle = "\n".join(p.read_text(encoding="utf-8") for p in (configuration.ROOT / "dirigent" / "tools").glob("*.py"))
+    quelle = "\n".join(p.read_text(encoding="utf-8") for p in (configuration.ROOT / "morph" / "tools").glob("*.py"))
     one_line = " ".join(quelle.split())
     assert "card_action, card_content = ( self._card_text(action, data, target, verdict, what, content)" in one_line and quelle.count("return card_texts(") >= 6
     assert 'T("aktion.bild_inhalt", b=width, h=height)' in quelle
@@ -582,7 +587,7 @@ def test_werkzeuge_uebersetzen_nur_aktion_und_grund():
 @pytest.mark.parametrize("satz", BEFEHLE)
 def test_englisch_ist_anders_als_deutsch(satz, tmp_path, monkeypatch):
     """Jeder Satz auf Englisch unterscheidet sich vom deutschen (fängt auch kurze Sätze, die DEUTSCH nicht kennt)."""
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: "claude")
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: "claude")
     replace_in_main(monkeypatch, "read_key", lambda name: "sk-test")
     aus = {}
     for sprache in ("de", "en"):

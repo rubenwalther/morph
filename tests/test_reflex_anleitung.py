@@ -4,12 +4,12 @@ import re
 
 import pytest
 
-from dirigent import subscription_brain, api_brain
-from dirigent import tool_service as md
-from dirigent import everyday_reflexes as ra
-from dirigent import reflexes as R
-from dirigent import reflex_patterns as M
-from dirigent.reflex_language import METHOD_NAMES, Program
+from morph.brain import subscription_brain, api_brain
+from morph.brain import tool_service as md
+from morph.reflex import everyday_reflexes as ra
+from morph.reflex import reflexes as R
+from morph.reflex import reflex_patterns as M
+from morph.reflex.reflex_language import METHOD_NAMES, Program
 from test_reflex_ueben import Punkte, baue
 
 

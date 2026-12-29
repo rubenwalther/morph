@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import unanswered_calls  # noqa: E402
+from morph.audio import unanswered_calls  # noqa: E402
 from test_alltag import bau, blasen, fertig, sagen  # noqa: F401,E402
 
 
@@ -41,7 +41,7 @@ def test_folgt_etwas_steht_nichts_da(d, uhr, satz):
 
 @pytest.mark.parametrize("satz", ["bleib dran", "mach du das", "stay on it", "mach weiter", "weiter", "beeil dich", "ja zu allem", "nimm die andere Datei", "wie spät ist es?", "danke"])
 def test_antwortet_er_waehrend_er_arbeitet_nur_mit_der_blase_ist_das_eine_folge(d, uhr, satz):
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
     los = threading.Event()
     d.brain.run_task = lambda t, marking=None: (los.wait(5), TaskResult("fertig", "Erledigt.", 1, 0.0, 1.0))[1]
     d.take_sentence("Morph, such die drei billigsten Flüge nach Seattle und schreib sie in eine Tabelle", False)
@@ -54,7 +54,7 @@ def test_antwortet_er_waehrend_er_arbeitet_nur_mit_der_blase_ist_das_eine_folge(
 
 
 def test_eine_unterbrochene_erklaerung_geht_weiter_und_das_ist_eine_folge(d, uhr, monkeypatch):
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
     los = threading.Event()
     d.brain.run_task = lambda t, marking=None: (los.wait(5), TaskResult("fertig", "Erledigt.", 1, 0.0, 1.0))[1]
     d.take_sentence("Morph, such die drei billigsten Flüge nach Seattle und schreib sie in eine Tabelle", False)
@@ -68,7 +68,7 @@ def test_eine_unterbrochene_erklaerung_geht_weiter_und_das_ist_eine_folge(d, uhr
 @pytest.mark.parametrize("datei", ["everyday.py", "building_together.py"])
 def test_jede_blase_auf_seinen_satz_geht_durch_die_rufwache(datei):
     """Sonst behauptete das Protokoll beim nächsten neuen Befehl wieder eine Lücke, die es nicht gibt. Ausgenommen: der Hinweis beim Einschalten (davor steht ein fester Befehl) und was er beim Bauen sagt."""
-    quelle = (Path(unanswered_calls.__file__).parent / datei).read_text(encoding="utf-8")
+    quelle = (Path(unanswered_calls.__file__).parent.parent / "tasks" / datei).read_text(encoding="utf-8")
     direkt = [z.strip() for z in quelle.splitlines() if 'stage.send({"art": "sage"' in z]
     assert len(direkt) == {"everyday.py": 0, "building_together.py": 2}[datei], direkt
 
@@ -164,5 +164,5 @@ def test_die_tastenschleife_sieht_nach(d):
     """Sonst stünde "nur der Name" erst beim nächsten Satz da."""
     import inspect
 
-    from dirigent.core.orchestrator import Dirigent
-    assert "unanswered_calls.watch_of(self).tick()" in inspect.getsource(Dirigent._watch_keys)
+    from morph.core.orchestrator import Morph
+    assert "unanswered_calls.watch_of(self).tick()" in inspect.getsource(Morph._watch_keys)

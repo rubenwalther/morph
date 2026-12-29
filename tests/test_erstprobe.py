@@ -11,8 +11,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import first_try, configuration, app_link, hearing  # noqa: E402
-from dirigent.app_feed import AppFeed  # noqa: E402
+from morph.app import first_try, app_link  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.audio import hearing  # noqa: E402
+from morph.app.app_feed import AppFeed  # noqa: E402
 from test_alltag import bau  # noqa: E402,F401
 from test_kennenlernen import los, warte_bis  # noqa: E402,F401
 
@@ -285,8 +287,8 @@ def test_wer_das_fenster_schliesst_liest_es_an_der_figur(neu):
 @pytest.mark.parametrize("wie", [("weiter",) * 4, ("spaeter", "weiter")])
 def test_ein_gesperrtes_mikrofon_beendet_ihn_auch_nach_den_schritten_nicht(neu, monkeypatch, wie):
     """Vorher ging er Sekunden nach "Los geht es" aus, und beim nächsten Start gab es den Knopf zur Einstellung nicht mehr."""
-    from dirigent import __main__ as haupt
-    from dirigent import audio_inputs
+    from morph import __main__ as haupt
+    from morph.audio import audio_inputs
     d, erlaubt, blasen, offen = neu(hoert=False), threading.Event(), [], []
 
     def start():
@@ -298,7 +300,7 @@ def test_ein_gesperrtes_mikrofon_beendet_ihn_auch_nach_den_schritten_nicht(neu, 
     monkeypatch.setattr(audio_inputs, "connected_inputs", lambda: (("Mikrofonarray",), "Mikrofonarray"))
     monkeypatch.setattr(audio_inputs, "read_anew", lambda: None)
     monkeypatch.setattr(haupt.time, "sleep", lambda s: schlaf(min(s, 0.02)))
-    monkeypatch.setattr("dirigent.introduction.open_microphone_settings", lambda d: offen.append(1))
+    monkeypatch.setattr("morph.app.introduction.open_microphone_settings", lambda d: offen.append(1))
     faden = threading.Thread(target=d._wait_for_microphone, daemon=True)
     faden.start()
     warte_bis(lambda: bild(d)["grund"] == "gesperrt")
@@ -358,7 +360,7 @@ def test_auch_schon_beim_reden_beginnt_nichts(neu, monkeypatch):
 
 
 def test_das_fenster_der_app_geht_dafuer_auf_und_merkt_sich_den_stand():
-    from dirigent.app_window import PAGES, ACTIONS, Mediator
+    from morph.app.app_window import PAGES, ACTIONS, Mediator
     v, seite = Mediator(lambda art, daten: True, lambda was, n: None, dict, lambda ms, tut: None), []
     v.js = seite.append
     assert v.from_core("erstprobe", {"schritt": "mikrofon", "stand": {}}) is True and v.first_page() == ("erstprobe", "")  # die Seite lädt erst: Dort beginnt sie

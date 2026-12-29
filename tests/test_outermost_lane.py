@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dirigent import reflex_steering
+from morph.reflex import reflex_steering
 
 STEP, DELAY, TAU = 140.0, 0.05, 0.12
 

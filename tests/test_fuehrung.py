@@ -5,14 +5,17 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import guide, configuration, tool_service, swarm
-from dirigent.guide import GuideStopped, Guide, guide_word, should_do_it
-from dirigent.sticky_marks import Marks, WindowState
-from dirigent.api_brain import SYSTEM
-from dirigent.event_log import EventLog
-from dirigent.tools.tool_kinds import WHILE_GUIDING
-from dirigent.tools.tool_list import OWN_SCHEMAS, ONLY_MORPH
-from dirigent.toolbox import Toolbox
+from morph.overlay import guide
+from morph.common import configuration
+from morph.brain import tool_service
+from morph.helpers import swarm
+from morph.overlay.guide import GuideStopped, Guide, guide_word, should_do_it
+from morph.overlay.sticky_marks import Marks, WindowState
+from morph.brain.api_brain import SYSTEM
+from morph.common.event_log import EventLog
+from morph.tools.tool_kinds import WHILE_GUIDING
+from morph.tools.tool_list import OWN_SCHEMAS, ONLY_MORPH
+from morph.tools.toolbox import Toolbox
 from program_parts import tool_groups
 from test_figur import dirigent
 from test_kern import hirn

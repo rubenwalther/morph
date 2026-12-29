@@ -10,7 +10,7 @@ import ast
 import re
 from pathlib import Path
 
-DIRIGENT = Path(__file__).resolve().parent.parent / "dirigent"
+DIRIGENT = Path(__file__).resolve().parent.parent / "morph"
 # how the libraries are called in the program
 LIBRARIES = {
     "user32",

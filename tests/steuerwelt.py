@@ -13,8 +13,8 @@ import numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import aufgabenwelt as aw  # noqa: E402
 import spielwelt as sw  # noqa: E402
-from dirigent import reflexes as R  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.reflex import reflexes as R  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 
 FIGUR, ZIEL, FELS, WAND = (40, 110, 240), (250, 200, 30), (220, 50, 50), (60, 170, 80)
 
@@ -263,7 +263,7 @@ JETZT = {
 
 def lauf(name: str, programm: str, sekunden=30.0, spiele=None, vorher=None, lernt=True, **wie):
     """Ein Lauf wie bei sofort, ohne die Sammlung. vorher(Lauf): was noch einzustellen ist."""
-    from dirigent.reflex_language import Program
+    from morph.reflex.reflex_language import Program
     welt = (spiele or SPIELE)[name](**wie)
     r = R.Reflexes(None, lambda: welt)
     felder = r.fields_from(welt.felder(), welt.window(7), sw.abbild(welt))

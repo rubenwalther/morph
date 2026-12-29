@@ -10,8 +10,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 np = pytest.importorskip("numpy")
-from dirigent import voice, texts  # noqa: E402
-from dirigent.sentence_stream import SentenceStream, strip_thinking  # noqa: E402
+from morph.audio import voice  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.brain.sentence_stream import SentenceStream, strip_thinking  # noqa: E402
 
 
 class Ausgabe:
@@ -202,7 +203,7 @@ def test_ohne_denken_laesst_anderes_stehen():
 
 # -- Dazwischenreden, vom Satz bis zum nächsten Auftrag ---------------------------------------------------------------------------------
 import attrappen as at  # noqa: E402
-from dirigent.tools import errors, lessons  # noqa: E402
+from morph.tools import errors, lessons  # noqa: E402
 from test_alltag import bau, fertig  # noqa: E402,F401
 
 SCHRITTE = [{"satz": "Erstens fällt das Licht auf die Linse."}, {"satz": "Zweitens bricht sie das Licht."}, {"satz": "Drittens treffen sich die Strahlen."}]
@@ -393,7 +394,7 @@ def test_nach_dem_hineinreden_kommt_das_ergebnis_der_naechsten_runde():
 def test_claude_code_spricht_waehrend_er_schreibt():
     import json
 
-    from dirigent import subscription_brain
+    from morph.brain import subscription_brain
     gesagt, kontingent = [], []
     s = SentenceStream(gesagt.append)
     s.start_task()
@@ -414,14 +415,14 @@ def test_claude_code_spricht_waehrend_er_schreibt():
 
 
 def test_aeltere_fassung_ohne_teile_wird_erkannt():
-    from dirigent import subscription_brain
+    from morph.brain import subscription_brain
     assert subscription_brain.partial_unknown("error: unknown option '--include-partial-messages'")
     assert not subscription_brain.partial_unknown("error: unknown option '--effort'") and not subscription_brain.stream_unknown("error: unknown option '--include-partial-messages'")
 
 
 def test_ein_harter_absturz_hinterlaesst_eine_spur(tmp_path):
     import subprocess
-    e = subprocess.run([sys.executable, "-c", "import sys, pathlib, faulthandler\nfrom dirigent.__main__ import trace_crashes\n"
+    e = subprocess.run([sys.executable, "-c", "import sys, pathlib, faulthandler\nfrom morph.__main__ import trace_crashes\n"
                         "trace_crashes(pathlib.Path(sys.argv[1]))\nfaulthandler._sigsegv()", str(tmp_path)],
                        cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=60)
     assert e.returncode != 0 and "most recent call first" in (tmp_path / "absturz.txt").read_text(encoding="utf-8")

@@ -12,7 +12,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qt_attrappe  # noqa: E402
-from dirigent import app, stage, configuration, app_link, naming, texts  # noqa: E402
+from morph.app import app, app_link  # noqa: E402
+from morph.overlay import stage  # noqa: E402
+from morph.common import configuration, naming, texts  # noqa: E402
 
 BAUM = Path(__file__).resolve().parent.parent
 # Ein Hauptprogramm, das bereit ist, alles aufschreibt, was es hört, und sich auf Bitte beendet. MELDET: Es kennt die Nachrichten des Fensters und meldet sich
@@ -137,7 +139,7 @@ from pathlib import Path
 from types import SimpleNamespace as N
 sys.path[:0] = [{tests!r}, {baum!r}]
 import qt_attrappe
-from dirigent import app, configuration
+from morph.app import app; from morph.common import configuration
 class M:
     setitem = staticmethod(lambda d, k, w: d.__setitem__(k, w))
 configuration.ROOT = Path({ordner!r})

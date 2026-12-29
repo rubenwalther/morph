@@ -12,7 +12,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import qt_attrappe  # noqa: E402
-from dirigent import app, stage, configuration, naming, texts  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.overlay import stage  # noqa: E402
+from morph.common import configuration, naming, texts  # noqa: E402
 from test_app_seiten import browser  # noqa: E402,F401
 
 HIER = Path(__file__).resolve().parent
@@ -246,7 +248,7 @@ def test_ohne_qt_webengine_bleibt_das_ganze_menue(strecke, monkeypatch):
 
 
 def test_eine_seite_die_nicht_antwortet_oder_abstuerzt_wird_aufgegeben(strecke, monkeypatch):
-    from dirigent import app_window
+    from morph.app import app_window
     monkeypatch.setattr(app_window, "LOAD_TIMEOUT_S", 0.3)
 
     def tut(s):

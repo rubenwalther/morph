@@ -6,9 +6,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import settings_catalog as e, configuration  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.understanding import understand  # noqa: E402
+from morph.common import settings_catalog as e, configuration  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.language.understanding import understand  # noqa: E402
 from test_alltag import bau, sagen  # noqa: E402,F401
 
 

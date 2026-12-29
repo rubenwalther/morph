@@ -2,10 +2,10 @@
 import pytest
 
 import attrappen as at
-from dirigent.board_placement import BOARD_PLACES, MARGIN, TASKBAR, place_shapes
-from dirigent.board import BOARD_FORMS, prepare_shape
-from dirigent.understanding import only_with_key, understand
-from dirigent.board_changes import frame_of
+from morph.overlay.board_placement import BOARD_PLACES, MARGIN, TASKBAR, place_shapes
+from morph.overlay.board import BOARD_FORMS, prepare_shape
+from morph.language.understanding import only_with_key, understand
+from morph.overlay.board_changes import frame_of
 from test_kern import bau
 
 MATRIX = {"form": "matrix", "zeilen": [["1", "2"], ["3", "4"]], "text": "A ="}

@@ -1,165 +1,181 @@
-# Hier stellen Sie Morph ein. Nach dem Ändern neu starten. Manche Werte schreibt er selbst (per Stimme umgestellt).
+# The settings of Morph. Restart it after editing. Settings changed by voice are written here as well. All keys: docs/configuration.md
 
-[gehirn]
-weg = "api"                       # "api" (Guthaben), "abo" (Claude Code mit Ihrem Abo) oder "lokal" (Ollama); "Schalte auf Abo/API/lokal"
-konto = "privat"                  # "privat" oder "second" (ein zweites Konto: Schlüssel anthropic_second, Claude Code in ~/.claude-second); "Nimm das Zweitkonto"
-lokal_modell = "qwen2.5vl:3b"     # für weg = "lokal"; mit 8 GB Grafikkarte passt das 7b neben der Spracherkennung nicht
-modell = "claude-sonnet-5-5"      # "claude-opus-5-5" klüger und rund doppelt so teuer, "claude-opus-5-6" das neueste Opus, "claude-haiku-5-5" sehr billig, schwächer; experimentell für Schweres: "claude-fable-5-2", doppelt so teuer wie Opus
-gruendlichkeit = "low"            # low, medium, high, xhigh, max: höher denkt länger und braucht mehr; gilt für alles ("Denk ab jetzt immer gründlich"), "Denk mehr nach" nur für eine Weile
-schnell = false                   # schneller Modus, doppelter Preis, nur Opus
-bild_nach_aktion = true           # nach jeder Aktion gleich ein neues Bild mitschicken (spart eine Runde)
-bild_tokens = 1600                # Grösse der Bildschirmfotos für Claude (400 bis 4784); 3440x1440 wird 1708x715, 1920x1080 wird 1484x835
-einfuegen_ab = 20                 # Text ab so vielen Zeichen über die Zwischenablage einfügen statt tippen; 0 = immer tippen (ausser mehrere Zeilen in Chats: Dort schickte ein getippter Umbruch ab)
+[gehirn]                          # how it thinks
+weg = "api"                       # "api" (pay per use), "abo" (Claude Code with your subscription) or "lokal" (Ollama)
+konto = "privat"                  # "privat" or "second" (a second account: key anthropic_second, Claude Code in ~/.claude-second)
+lokal_modell = "qwen2.5vl:3b"     # for weg = "lokal"; with 8 GB of GPU memory the 7b model does not fit beside the speech recognition
+modell = "claude-sonnet-5-5"      # "claude-opus-5-5" is smarter and about twice the price, "claude-opus-5-6" the newest Opus, "claude-haiku-5-5" very
+                                  # cheap but weaker, "claude-fable-5-2" experimental, for hard tasks
+gruendlichkeit = "low"            # thinking effort: low, medium, high, xhigh or max. Higher is slower and uses more. "Think more" raises it only for a
+                                  # while
+schnell = false                   # fast mode, twice the price, Opus only
+bild_nach_aktion = true           # send a new screenshot right after each action (saves a round)
+bild_tokens = 1600                # size of the screenshots for Claude, 400 to 4784. 3440x1440 becomes 1708x715, 1920x1080 becomes 1484x835
+einfuegen_ab = 20                 # paste text of this length or longer instead of typing it; 0 always types, except several lines in chats, where a
+                                  # typed line break would send
 max_runden = 40
-vorwaermen = true                 # Abo: den nächsten Claude Code schon im Leerlauf starten (spart rund 2 s je Auftrag); false = aus
-vorab_bild = true                 # erstes Bild schon beim Sprechen machen und mit dem Auftrag schicken (Abo: spart eine Runde); false = wie früher
-vorausdenken = true               # Abo: Claude bekommt Bild und Lage schon, während Sie noch sprechen, auch wenn der Satz am Schluss ein fester Befehl ist (docs/privacy.md); false = aus
-mitzeichnen = true                # Abo: Was Claude zeichnet oder erklärt, erscheint schon, während er noch schreibt; false = erst am Schluss
+vorwaermen = true                 # Claude Code: start the next process in advance (saves about 2 s per task)
+vorab_bild = true                 # Claude Code: take the first screenshot while you are still speaking (saves a round)
+vorausdenken = true               # Claude Code: send Claude the screenshot and the situation while you are still speaking, even if the sentence turns
+                                  # out to be a fixed command (docs/privacy.md)
+mitzeichnen = true                # Claude Code: show drawings and explanations while Claude is still writing them
 
-[kosten]                          # in USD, harte Grenzen im Programm
+[kosten]                          # hard limits in USD, for the API
 je_auftrag = 1.00
 je_tag = 5.00
 je_monat = 40.00
 
-[tasten]
-sprechen = "rshift"               # halten und sprechen (rechte Umschalttaste); neu wählen: uv run morph taste
-stopp = "pause"                   # Notstopp; zweimal Esc geht auch
+[tasten]                          # keys
+sprechen = "rshift"               # hold to talk (right Shift); choose another key with: uv run morph hotkey
+stopp = "pause"                   # emergency stop; pressing Esc twice always works too
 
-[nutzer]                          # wie er Sie anspricht; "Nenn mich ..." / "Call me ...", "Sag du zu mir", oder "Richte dich neu ein" / "Set yourself up again"
-name = ""                         # leer: ohne Namen
-anrede = "sie"                    # "sie" oder "du", nur auf Deutsch
+[nutzer]                          # you. Also by voice: "Call me ...", "Set yourself up again"
+name = ""                         # empty: no name
+anrede = "sie"                    # "sie" (formal) or "du", German only
 
-[ohr]
-name = ""                         # wie er heisst und worauf er hört ("Nenn dich Nova" / "Call yourself Nova"); leer: das erste der weckwoerter
-name_vorher = ""                  # schreibt er selbst: Darauf hört er noch, bis er den neuen Namen einmal erkannt hat
-name_klingt = ""                  # schreibt er selbst: wie die Spracherkennung den Namen auch schon geschrieben hat
-immer_zuhoeren = true             # hört auf das Weckwort ("Morph, ..."). Die Erkennung läuft auf dem PC
-modus = "morph"                   # "morph": nur Sätze mit Weckwort; "immer": jeder Satz ist ein Auftrag ("Hör immer zu" / "Nur noch auf das Weckwort"); "frei": er versteht aus dem Zusammenhang, wann er gemeint ist, unklare Sätze gehen dafür kurz als Text an Claude ("Hör frei zu")
-frei_handeln = false              # nur bei modus = "frei"; false: Ein Punkt an der Figur zeigt nur, wann er sich gemeint fühlt; true: Er tut es auch, und vor Senden, Löschen und Bezahlen wartet immer eine Karte
-weckwoerter = ["morph", "dirigent"]   # solange name leer ist; klein geschrieben; jedes davon weckt ihn ("Dirigent, ...", der frühere Name, geht also auch)
-woerter = ""                      # Namen, die die Erkennung kennen soll, mit Komma getrennt; leer: eine kurze Vorgabe
-modell = "large-v3-turbo"         # auf der Grafikkarte
-modell_cpu = "small"              # ohne Grafikkarte; "large-v3-turbo" versteht besser, ist aber langsamer
-sprache = "en"                    # language: "en" English or "de" German (Deutsch), for speech recognition, spoken answers,
-                                  # the overlay, the tray menu, the console and Claude's replies; fixed commands work in both
-mitschreiben = true               # nur mit Grafikkarte: beim Sprechen schon erkennen (Stopp sofort, Satzende kürzer); false = wie früher
-zweisprachig = true               # nur mit Grafikkarte: ein ganzer Satz in der anderen Sprache wird auch so erkannt; false, falls er Deutsch für Englisch hält
-mikrofon = ""                     # leer: Standardmikrofon; sonst ein Teil des Namens
+[ohr]                             # listening
+name = ""                         # its name and wake word ("Call yourself Nova"); empty: the first of the weckwoerter
+name_vorher = ""                  # written by Morph: the old name, valid until the new one has been recognised once
+name_klingt = ""                  # written by Morph: other spellings the speech recognition has produced
+immer_zuhoeren = true             # listen for the wake word ("Morph, ..."). Recognition runs on this PC
+modus = "morph"            # "morph": only sentences with the wake word; "immer": every sentence is a task ("Always listen"); "frei":
+                                  # works out from the context when it is meant, unclear sentences go to Claude as a short text question ("Listen
+                                  # freely")
+frei_handeln = false              # only with modus = "frei". false: a dot at the figure shows when it feels addressed; true: it also acts, and before
+                                  # sending, deleting and paying a card always waits
+weckwoerter = ["morph", "dirigent"]  # used while name is empty, in lower case. "Dirigent" is the former name
+woerter = ""                      # names the recognition should know, separated by commas; empty: a short default
+modell = "large-v3-turbo"         # with an NVIDIA GPU
+modell_cpu = "small"              # without one; "large-v3-turbo" understands better but is slower
+sprache = "en"                    # "en" English or "de" German (Deutsch), for speech recognition, spoken answers, the overlay, the tray menu, the
+                                  # console and Claude's replies; fixed commands work in both
+mitschreiben = true               # NVIDIA GPU only: transcribe while you speak (stop works at once, sentences end sooner)
+zweisprachig = true               # NVIDIA GPU only: recognise whole sentences in the other language; false if it mistakes German for English
+mikrofon = ""                     # part of the microphone's name; empty: the default microphone
 
-[mund]
-an = true                         # false: gar nicht, alles steht nur an der Figur ("Stimme aus" / "Stimme an")
-redet = "normal"                  # "normal" oder "wenig": nur Antworten, Ergebnisse und Fragen an Sie, der Rest als Text ("Red nicht so viel" / "Red wieder normal")
-# nicht_hineinreden = true        # läuft ein Video, ein Anruf oder ein Spiel, schreibt er nur; Antworten auf Fragen und Karten spricht er, und das andere wird dabei leiser
-stimme = "de-DE-Chirp3-HD-Algenib"  # nur mit Google-Schlüssel (uv run morph schluessel google), sonst Piper oder die Windows-Stimme;
-                                  # folgt der Sprache (auf Englisch en-US-Chirp3-HD-Algenib)
+[mund]                            # speaking
+an = true                         # false: no voice, the figure shows everything as text ("Voice off" / "Voice on")
+redet = "normal"                  # "normal" or "wenig": only answers, results and questions, the rest as text ("Talk less" / "Talk normally again")
+# nicht_hineinreden = true        # during a video, a call or a game it only writes; answers and cards are still spoken, with the other sound turned
+                                  # down
+stimme = "de-DE-Chirp3-HD-Algenib"  # only with a Google key (uv run morph key google), otherwise Piper or the Windows voice; follows the language (en-US-
+                                  # Chirp3-HD-Algenib in English)
 zeichen_je_monat = 400000
-piper = "de_DE-thorsten-high"     # lokale Gratis-Stimme, nur nach "uv sync --extra piper" und "uv run morph pruefen stimme";
-                                  # spricht nur ihre Sprache (de_DE-... nur auf Deutsch). Jede Piper-Stimme geht (Lizenz der Stimme
-                                  # selbst prüfen); ohne passende spricht auf Englisch die Windows-Stimme
-stimme_de = ""                    # die gewählte Stimme auf Deutsch ("Lass mich andere Stimmen hören"); leer: Google mit Schlüssel, sonst Piper, sonst Windows
-stimme_en = ""                    # dasselbe auf Englisch ("Let me hear other voices")
-tempo = "1.0"                     # wie schnell er spricht, 0.65 bis 1.6, in Anführungszeichen; "Sprich langsamer" / "Sprich schneller"
-lautstaerke = 100                 # wie laut er spricht, 10 bis 100 Prozent; Musik und Videos bleiben, wie sie sind; "Red leiser"
+piper = "de_DE-thorsten-high"     # free local voice, only after "uv sync --extra piper" and "uv run morph check voice". It speaks only its own
+                                  # language, so without a matching one the Windows voice is used. Any Piper voice works; check its licence yourself
+stimme_de = ""                    # the voice you chose for German ("Let me hear other voices"); empty: Google with a key, otherwise Piper, otherwise
+                                  # Windows
+stimme_en = ""                    # the same for English
+tempo = "1.0"                     # speaking rate, "0.65" to "1.6", in quotes ("Speak slower" / "Speak faster")
+lautstaerke = 100                 # volume of the voice, 10 to 100 percent; music and videos are not affected
 
-[freigabe]
-warten_s = 120                    # so lange gilt ein Entwurf
-bedenkzeit_s = 5                  # so lange können Sie nach "abschicken" noch abbrechen, wo Sie vielleicht nicht zusehen (langer Auftrag, "Hör immer zu", Chat); sonst geht es gleich los
-countdown_s = 3                   # so lange zählt die Karte sichtbar herunter und führt dann aus (Haiku 2 s länger; was Sie selbst verlangt haben, 1 s)
-karten = "immer"                  # "immer" oder "wichtig" ("Karten nur bei Wichtigem", auch im Menü der App und als Knopf auf der Karte). Bei "wichtig" läuft ohne Karte, was sich zurücknehmen
-                                  # lässt und niemand anderen betrifft, und ein Satz mit "Morph" davor zählt wie mit gehaltener Sprechtaste, solange am PC nichts redet (docs/safety.md)
-countdown_nur_mit_taste = true    # Countdown nur für Aufträge mit gehaltener Sprechtaste oder getippt; über das Weckwort (das auch
-                                  # ein Video sagen kann) wartet die Karte auf Ihr "abschicken". false: Countdown auch über das Weckwort.
-                                  # Löschen, Terminals, Programme starten, Adressen mit Zusätzen und Text nach aussen, den Sie noch
-                                  # nicht gesehen haben, warten immer
-ja_ohne_taste = false             # true: "Morph, mach es trotzdem" gibt eine wartende Karte auch ohne Sprechtaste frei, solange am PC nur Musik oder nichts zu hören ist. Nie
-                                  # beim Löschen, Installieren, Starten und im Terminal. Jemand im Zimmer oder ein Fernseher könnte es auch sagen (docs/safety.md)
-einstellungen_nur_mit_taste = true  # umstellen (Modell, Weg, Konto, Videomodus, Sprache ...) und Fenster schliessen nur mit gehaltener
-                                  # Sprechtaste, getippt oder im Menü der App, nie über das Weckwort. false: auch über das Weckwort,
-                                  # ausser "Hör immer zu", Umstellen auf die API, "Zahlwörter-Sperre aus" und "Alles beenden"
+[freigabe]                        # approval cards
+warten_s = 120                    # how long a card waits for you
+bedenkzeit_s = 5                  # how long "send it" can still be cancelled where you might not be watching (long tasks, always listening, chats);
+                                  # elsewhere it takes effect at once
+countdown_s = 3                   # length of the countdown (Haiku: 2 s longer; what you asked for yourself: 1 s)
+karten = "immer"                  # "immer" (always) or "wichtig" ("Cards only for important things"). With "wichtig", whatever can be undone and
+                                  # affects nobody else runs without a card, and a sentence starting with "Morph" counts as if the key were held,
+                                  # as long as nothing on the PC is talking (docs/safety.md)
+countdown_nur_mit_taste = true    # countdown only for tasks typed or spoken with the key held; with the wake word, which a video could say too, the
+                                  # card waits for your "send it". Deleting, terminals, starting programs, addresses with extras and outgoing text you
+                                  # have not seen always wait
+ja_ohne_taste = false             # true: "Morph, do it anyway" approves a waiting card without the key while the PC is silent or only plays
+                                  # music. Never for deleting, installing, starting programs or the terminal. Someone in the room or a TV could say it
+                                  # too (docs/safety.md)
+einstellungen_nur_mit_taste = true  # change settings (model, account, video mode, language ...) and close windows only with the key held, typed or in the
+                                  # app. false: with the wake word too, except always listening, switching to the API, turning off the payment word
+                                  # block and quitting everything
 
-[schwarm]                         # Browser-Helfer, die gleichzeitig arbeiten ("Schwarm: ...")
-# an = false                      # true: "Schwarm: ..." geht, und Claude schickt selbst Helfer los, wenn es sich lohnt; ausgeschaltet bietet er es nur an
-weg = "api"                       # "api" (Guthaben), "abo" (je Helfer ein Claude Code mit Ihrem Abo) oder "gemini"; "Schwarm übers Abo"
-max_helfer = 4                    # 1 bis 8; es starten nur so viele, wie Arbeitsspeicher frei ist
-modell = "claude-haiku-5-5"       # womit die Helfer denken: Haiku (Vorgabe, billig), "claude-sonnet-5-5" oder "claude-opus-5-5"; "Schwarm mit Opus"
-gruendlichkeit = "low"            # wie lange die Helfer denken: low, medium, high (Denken kostet je Runde am meisten)
-je_helfer = "auto"                # Kostendeckel je Helfer: "auto" je Modell (Haiku 0.15, Sonnet 0.40, Opus 0.75 USD) oder eine Zahl in USD;
-                                  # die Grenzen unter [kosten] gelten zusätzlich und machen ihn, wenn nötig, kleiner (die Ansage sagt es)
-fenster_behalten = false          # false: Jedes Helferfenster geht zu, sobald sein Ergebnis da ist (ausgefüllte Formulare bleiben stehen); true: Sie bleiben offen
-fenster_offen_min = 30            # so viele Minuten bleiben behaltene Fenster offen ("Helfer schliessen" schliesst sofort)
-text_max = 5000                   # so viele Zeichen Seitentext sieht ein Helfer je Seite
-gemini_modell = ""                # für weg = "gemini": Name eines aktuellen Gemini-Flash-Modells aus Google AI Studio eintragen
-gemini_preis_ein = 0.5            # USD je Million Tokens Eingabe, ANNAHME: mit Googles Preisliste für Ihr Modell abgleichen
-gemini_preis_aus = 3.0            # USD je Million Tokens Ausgabe, ANNAHME wie oben
+[schwarm]                         # browser helpers that work in parallel ("Swarm: ...")
+# an = false                      # true: Claude also sends helpers by itself when it pays off; false: it only offers to
+weg = "api"                       # "api", "abo" (one Claude Code per helper) or "gemini"
+max_helfer = 4                    # 1 to 8; only as many start as free memory allows
+modell = "claude-haiku-5-5"       # the model the helpers use: Haiku (cheap), "claude-sonnet-5-5" or "claude-opus-5-5"
+gruendlichkeit = "low"            # thinking effort of the helpers: low, medium or high (the largest part of the cost)
+je_helfer = "auto"                # cost cap per helper: "auto" depends on the model (Haiku 0.15, Sonnet 0.40, Opus 0.75 USD), or a number in USD. The
+                                  # limits under [kosten] apply as well and lower it if necessary
+fenster_behalten = false          # false: a helper's window closes as soon as its result is in, filled-in forms stay; true: all stay open
+fenster_offen_min = 30            # how many minutes such windows stay open
+text_max = 5000                   # how many characters of a page a helper sees
+gemini_modell = ""                # for weg = "gemini": the name of a current Gemini Flash model from Google AI Studio
+gemini_preis_ein = 0.5            # USD per million input tokens. An assumption: check Google's price list
+gemini_preis_aus = 3.0            # USD per million output tokens, also an assumption
 
-[dauer]                           # langer Auftrag ("Langer Auftrag: ..."), experimentell: bleibt dran, bis alles erledigt ist
-immer = false                     # Persistent-Modus ("Persistent-Modus an"): jeder Auftrag läuft, bis er erledigt ist; minuten, durchgaenge und usd gelten dann nicht
-minuten = 60                      # höchstens so lange; danach sagt er, was offen ist
-durchgaenge = 20                  # höchstens so oft setzt er neu an
-usd = 5.0                         # höchstens so viel Guthaben je langem Auftrag (nur API); die Grenzen unter [kosten] gelten zusätzlich
+[dauer]                           # long tasks ("Long task: ..."), experimental: keeps going until everything is done
+immer = false                     # persistent mode ("Persistent mode on"): every task runs until it is done, and the three limits below do not apply
+minuten = 60                      # time limit; afterwards it says what is still open
+durchgaenge = 20                  # how many times it may start again
+usd = 5.0                         # budget per long task (API only); the limits under [kosten] apply as well
 
-[ordner]                          # Ordner-Modus ("Ordner-Modus Analysis"): wo er nach Ordnern sucht; leer heisst Desktop, Dokumente, Downloads und OneDrive
-wurzeln = []                      # eigene Orte, etwa ["D:/Uni", "~/Documents"]
+[ordner]                          # where it looks for your folders; empty: Desktop, Documents, Downloads and OneDrive
+wurzeln = []                      # your own places, such as ["D:/Lectures", "~/Documents"]
 
-[verbinden]                       # Claude-Chats benutzen Morph (experimentell); einrichten mit: uv run morph verbinden
-# an = false                      # true: Chats auf diesem PC erreichen Morph über 127.0.0.1, mit Token und Karte; "Trenn dich vom Chat" beendet es
+[verbinden]                       # lets Claude chats use Morph (experimental); set up with: uv run morph connect
+# an = false                      # true: chats on this PC reach Morph at 127.0.0.1, with a token and cards
 
-[versuche]                        # Experimente, jedes einzeln schaltbar, auch in der App unter "Experimente"; false: Davon wird nichts geladen. Auskommentiert (auch in den anderen Abschnitten) gilt, was
-                                  # diese Fassung ab Werk vorsieht, und die nächste darf es ändern. Was Sie in der App umschalten oder hier ohne das # hinschreiben, bleibt
-schlank = true                    # Experimente und was unter Windows kaum lief, sind zuerst aus. Fehlt diese Zeile (Datei aus 0.9.x), bleibt an, was dort an war
-# austausch = false               # zusammen bauen: kleine Schritte vor den eigenen Augen, hineinreden ändert den letzten oder nimmt ihn zurück; false: das Werkzeug dafür gibt es nicht
-# erklaeren = false               # true: beim gemeinsamen Bauen zu jedem Schritt ein kurzer Satz, was und warum; auch auf Zuruf ("erklär dabei, was du machst")
-# frueh = false                   # "Öffne Spotify und dann ..." beginnt schon, während Sie noch reden (nur Programme, Fenster, Seiten, blättern; nur mit Grafikkarte); false = erst nach dem Satz
-# vorschlagen = false             # bietet nach einem Auftrag an, was gerade passt ("Soll ich Bescheid geben, wenn er fertig ist?"), höchstens alle zwanzig Minuten; ein Nein gilt für immer
-# von_selbst = false              # true: "Öffne das Video" heisst auch abspielen und gross machen; nur, was sich gleich zurücknehmen lässt
-# datei_schreiben = true          # "Schreib das in eine TXT auf den Desktop": legt die Datei in einem Schritt an und öffnet sie; false: tippt sie in den Editor und speichert dort
-# zeigen = true                   # antwortet er aus einer Seite, einem PDF oder langen Text, gleitet er zur Stelle, markiert sie und zeigt sie vergrössert daneben; false: Er sagt es nur
-# zuschauen = true                # "Sag mir, wenn der Download fertig ist", "Schau mit": Er sieht daneben zu, während Sie etwas anderes tun
-# ohne_blinzeln = true            # Videomodus: Die Figur bleibt in Aufnahmen stehen, auch wenn er selbst ein Bild macht; false: Sie blinzelt dabei kurz weg
-# reflexe = false                 # übt sichtbar, was zu schnell oder immer gleich ist, bis es ohne Nachdenken geht (docs/usage.md); false: nichts davon wird geladen
-# ablaeufe = false                # "Schau zu: Rechnung ablegen": Er lernt es einmal von Ihnen, danach genügt ein Satz
-# gespraech = false               # "Spiel den Interviewer": übt ein Vorstellungsgespräch, eine Prüfung oder ein Telefonat mit Ihnen
-# anrufe = false                  # "Ruf Alex auf Discord an": Discord, WhatsApp, Teams, Slack
-# chat = false                    # "Verbinde dich mit dem Chat": Er weiss, was Sie in einem Chat von Claude Code besprochen haben
+[versuche]                        # experiments, also in the app under Experiments. A line that is commented out shows the default of this version,
+                                  # which a later one may change. Without the # it is your choice and stays
+schlank = true                    # experiments and what has hardly run on Windows are off at first. Without this line (a file from 0.9.x) whatever was
+                                  # on stays on
+# austausch = false               # build together in small steps; talking over it changes the last step or takes it back
+# erklaeren = false               # while building together: one short sentence per step, what and why
+# frueh = false                   # "Open Spotify and then ..." starts while you are still speaking (only programs, windows, pages and scrolling; NVIDIA
+                                  # GPU only)
+# vorschlagen = false             # after a task, offer something that fits right now, at most every twenty minutes; a no is remembered for good
+# von_selbst = false              # "Open the video" also plays it in full screen; only things that can be undone right away
+# datei_schreiben = true          # "Write that into a text file on the desktop": create the file in one step; false: type it into the editor and save
+                                  # it there
+# zeigen = true                   # when an answer comes from a page, a PDF or a long text, glide to the place, mark it and show it enlarged
+# zuschauen = true                # "Tell me when the download is done", "Watch along": keeps an eye on it while you do something else
+# ohne_blinzeln = true            # video mode: the figure stays in the recording while Morph takes a screenshot; false: it hides for a moment
+# reflexe = false                 # practise in plain sight what is too fast or always the same, until it works without thinking (docs/usage.md)
+# ablaeufe = false                # "Watch me: file an invoice": learn it from you once, then one sentence is enough
+# gespraech = false               # "Play the interviewer": practise a job interview, an exam or a phone call
+# anrufe = false                  # "Call Alex on Discord": Discord, WhatsApp, Teams, Slack
+# chat = false                    # "Connect to the chat": it knows what you discussed in a Claude Code chat
 
-[addons]                          # Zusätze (experimentell): Fokus, Arbeitsplatz merken, seltene Momente; welche, steht in der App unter "Add-ons"
-# an = false                      # false: Keiner wird geladen
+[addons]                          # add-ons (experimental): Focus, remembering your workspace, rare animations; choose them in the app under "Add-ons"
+# an = false                      # false: none is loaded
 
-[pfoertner]
-zahlwoerter = true                # Fenster mit Payment, Checkout, Bezahlen ... im Titel sperren; "Zahlwörter-Sperre aus" gibt sie frei
-                                  # (Banken, Zahlungsdienste und Felder für Karten, Konten und Passwörter bleiben immer gesperrt)
+[pfoertner]                       # the gatekeeper
+zahlwoerter = true                # block windows with Payment, Checkout ... in the title. Banks, payment services and fields for cards, accounts and
+                                  # passwords stay blocked either way
 
-[buehne]                          # die Figur und alles, was sie zeigt
-videomodus = false                # true: Bildschirmaufnahmen (OBS, Game Bar) zeigen die Figur; "Video mode on" / "Videomodus an"
-video_stumm = true                # im Videomodus keine Stimme, die Sprechblase zeigt den Text; false: er spricht auch im Video
-video_untertitel = true           # im Videomodus unten zeigen, was Sie gesagt haben (viele sehen Videos ohne Ton)
-# tafel_ordnet = false            # Tafeln nutzen den Platz: schmal untereinander, breit nebeneinander, gross mit Einzelheiten; false: Sie werden nur als Ganzes grösser oder kleiner
-aussehen = "dunkel"               # Tafel, Merkzettel und Karte: "dunkel", "hell" oder "klassisch" (die Tafel wie von Hand, sonst dunkel); "Mach die Tafel hell"
-schrift = 1.0                     # Schriftgrösse auf Karte, Sprechblase, Zettel und in der App: 1.0, 1.15 oder 1.3; "Grössere Schrift"
-figur = 1.0                       # Grösse der Figur samt ihren Knöpfen: 0.8, 1.0, 1.25 oder 1.5; "Mach dich grösser"
-skin = "morph"                    # which figure it is: "morph" or "aurora" (lives at the bottom above the taskbar and only takes off to show something); "Use the figure Aurora"
-klein = false                     # true: Hat er nichts zu tun und nichts zu sagen, macht er sich klein und blass am Rand
-stammplatz = false                # true: it lives at the bottom center above the taskbar and returns there after pointing, clicking and drawing; dragging it away gives it a new home
-zeiger = true                     # solange er die Maus führt, liegt eine dünne Haut aus seiner Masse um den Zeiger; greifen Sie zu, ist sie weg. false: nie
-rahmen = true                     # ein feiner Rahmen um das Fenster, in dem er gerade arbeitet; false: ohne
+[buehne]                          # the figure and everything it shows
+videomodus = false                # show the figure in screen recordings (OBS, Game Bar): "Video mode on"
+video_stumm = true                # no voice in video mode, the speech bubble shows the text
+video_untertitel = true           # video mode: show what you said as a caption
+# tafel_ordnet = false            # boards use the space they have: narrow stacks things, wide puts them side by side, large adds details; false: a
+                                  # board only scales as a whole
+aussehen = "dunkel"               # board, notes and cards: "dunkel" (dark), "hell" (light) or "klassisch" (handwritten board, everything else dark)
+schrift = 1.0                     # text size on cards, speech bubble, notes and in the app: 1.0, 1.15 or 1.3 ("Bigger text")
+figur = 1.0                       # size of the figure and its buttons: 0.8, 1.0, 1.25 or 1.5 ("Make yourself bigger")
+skin = "morph"                    # which figure: "morph" or "aurora" (lives above the taskbar and only takes off to show something); "Use the figure
+                                  # Aurora"
+klein = false                     # true: small and pale at the edge while it has nothing to do
+stammplatz = false                # true: it lives at the bottom center above the taskbar and returns there; dragging it away gives it a new home
+zeiger = true                     # a thin skin of its liquid around the pointer while it moves the mouse; gone as soon as you take over
+rahmen = true                     # a thin frame around the window it is working in
 
 [aurora]                          # only for the figure Aurora
 bewegung = "bogen"                # how it takes off and returns home: "bogen" (arc), "tropfen" (drop) or "strom" (stream)
-look = "auto"                     # its colour: "auto" (Pearl when it is light, Aurora when it is dark), "perle" or "aurora"
-plopp = true                      # a very quiet plop when it comes home from a flight; never during a call, a recording or a video, or while the voice is off. false: never
+look = "auto"                     # its color: "auto" (Pearl when it is light, Aurora when it is dark), "perle" or "aurora"
+plopp = true                      # a very quiet plop when it comes home; never during a call, a recording or a video, or while the voice is off
 
-[hand]                            # wie er klickt
-klickpause_s = 0.0                # so viele Sekunden zeigt er auf die Stelle, bevor er klickt, 0 bis 3; "Sei etwas langsamer beim Klicken"
+[hand]                            # how it clicks
+klickpause_s = 0.0                # how many seconds it points at the spot before clicking, 0 to 3 ("Click a bit slower")
 
-[lernen]                          # Experimente, auskommentiert wie unter [versuche]: false schaltet eines ganz aus, dann lädt er es nicht einmal
-# nachlesen = false               # weiss er nicht weiter, liest er kurz im Internet nach (ein eigener Claude Code, der nur suchen und Seiten lesen kann)
-# papier = false                  # "Erklär mir dieses Paper": das ganze PDF, an der Tafel, mit den Abbildungen daraus
-# umstellen = true                # er stellt sich um, wie Sie es ihm sagen, nimmt es zurück und führt eine Wunschliste
+[lernen]                          # experiments, commented out like those under [versuche]; false: not even loaded
+# nachlesen = false               # look things up on the web when it gets stuck (a separate Claude Code that can only search and read pages)
+# papier = false                  # "Explain this paper": the whole PDF on the board, with its figures
+# umstellen = true                # change itself the way you ask, undo that, and keep a wish list
 
 [augen]                           # which screen it works on
-bildschirm = "maus"               # "maus" (under the mouse), "links", "rechts", "oben" (top), "unten" (bottom), "haupt" or a number; "Work on the left screen"
+bildschirm = "maus"               # "maus" (under the mouse), "links" (left), "rechts" (right), "oben" (top), "unten" (bottom), "haupt" (main) or a
+                                  # number; "Work on the left screen"
 
-[seiten]                          # "öffne ..." für Webseiten
+[seiten]                          # "Open ..." for websites
 youtube = "https://www.youtube.com/"
 gmail = "https://mail.google.com/"
 "entwürfe" = "https://mail.google.com/mail/u/0/#drafts"

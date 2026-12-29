@@ -7,8 +7,8 @@ import pytest
 
 import spielwelt as sw
 import webgrid as wg
-from dirigent import reflexes as R
-from dirigent.gatekeeper import Target
+from morph.reflex import reflexes as R
+from morph.safety.gatekeeper import Target
 
 BLAU = (31, 111, 255)
 
@@ -288,7 +288,7 @@ def test_wer_vorhaelt_trifft_auch_was_sich_bewegt():
 
 
 def test_warte_neu_vergleicht_mit_dem_letzten_bild_und_sagt_ob_sich_etwas_tat():
-    from dirigent.reflex_language import Program
+    from morph.reflex.reflex_language import Program
     w = Gitter()
     lauf = R.Run(w, w.window(7), {"feld": R.Field("feld", "stelle", 100, 60, 481, 481)}, Program("""
 notiz(warte_neu("feld", 0.1))
@@ -361,7 +361,7 @@ class Ringe(Gitter):
 
 
 def ringe(w, s=6.0):
-    from dirigent.reflex_language import Program
+    from morph.reflex.reflex_language import Program
     return R.Run(w, w.window(7), {"feld": R.Field("feld", "stelle", 100, 60, 581, 521)}, Program("""
 while True:
     f = flecken("feld")

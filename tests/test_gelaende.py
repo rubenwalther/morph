@@ -9,13 +9,13 @@ import numpy as np
 import pytest
 
 import attrappen as at
-from dirigent import board
-from dirigent.tools import tool_list, validation
-from dirigent.board_arrangement import Arrangement
-from dirigent.terrain import RINGS, STEPS, SECTORS, Overlay, height_in_mesh
-from dirigent.saved_models import SavedModels, describe_parts
-from dirigent.curves import ExpressionError, height_over_plane
-from dirigent.board import BoardError, prepare_shape
+from morph.overlay import board
+from morph.tools import tool_list, validation
+from morph.overlay.board_arrangement import Arrangement
+from morph.graphics.terrain import RINGS, STEPS, SECTORS, Overlay, height_in_mesh
+from morph.graphics.saved_models import SavedModels, describe_parts
+from morph.graphics.curves import ExpressionError, height_over_plane
+from morph.overlay.board import BoardError, prepare_shape
 from test_mitzeichnen import MODEL_INTERVAL_S, Schreiber, bis, da, gesendet, text, tor
 from test_modell import JS, rechne
 

@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import windows  # noqa: E402
+from morph.desktop import windows  # noqa: E402
 from test_sicherheit import EchteHand, input_clock_unknown  # noqa: E402,F401  (applies to every test here)
 
 
@@ -110,9 +110,9 @@ def test_unmittelbar_vor_dem_klick_reisst_er_sie_nicht_aus_der_hand(hand, monkey
 
 # -- Der Auftrag geht weiter (werkzeuge) ------------------------------------------------------------------------------------
 import attrappen as at  # noqa: E402
-from dirigent import texts  # noqa: E402
-from dirigent.tools import errors, shared_mouse  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.tools import errors, shared_mouse  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 from test_sicherheit import KLICKE, TIPPE, werkzeuge_mit_hand  # noqa: E402
 from test_sicherheit import wandert as _wandert  # noqa: E402
 
@@ -282,7 +282,7 @@ def test_nach_einem_programmfehler_zaehlt_die_alte_stelle_nicht_mehr():
 
 
 # -- "Ich brauche sie noch fünf Minuten", "Warte mal", "Nein, die andere": im ganzen Programm ------------------------------------
-from dirigent.mouse_talk import interpret  # noqa: E402
+from morph.language.mouse_talk import interpret  # noqa: E402
 from test_alltag import bau, blasen, fertig  # noqa: E402,F401
 from test_zuruf import arbeitet  # noqa: E402
 

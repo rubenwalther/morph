@@ -5,8 +5,8 @@ import tomllib
 
 import pytest
 
-from dirigent import configuration
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, why_blocked, check
+from morph.common import configuration
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, why_blocked, check
 
 FRISCH = configuration.read_rules(configuration.ROOT / "regeln.toml")
 ROH = tomllib.loads((configuration.ROOT / "regeln.toml").read_text(encoding="utf-8"))
@@ -66,7 +66,7 @@ def test_fehlt_der_mindeststand_startet_das_programm_nicht(tmp_path, monkeypatch
     if inhalt is not None:
         (tmp_path / "mindestregeln.toml").write_text(inhalt, encoding="utf-8")
     configuration.minimum_rules.cache_clear()
-    monkeypatch.setattr(configuration, "__file__", str(tmp_path / "configuration.py"))
+    monkeypatch.setattr(configuration, "PACKAGE", tmp_path)
     try:
         with pytest.raises(configuration.ConfigError, match=re.escape("mindestregeln.toml")):
             configuration.read_rules(configuration.ROOT / "regeln.toml")

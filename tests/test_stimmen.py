@@ -12,8 +12,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 np = pytest.importorskip("numpy")
-from dirigent import installation, configuration, voice, voices, texts, understanding  # noqa: E402
-from dirigent.voices import CATALOGUE, VoiceInfo, choice_in, for_the_ear  # noqa: E402
+from morph.app import installation  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.audio import voice, voices  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.audio.voices import CATALOGUE, VoiceInfo, choice_in, for_the_ear  # noqa: E402
 from test_alltag import bau, blasen, fertig  # noqa: E402,F401
 from test_stimme import Ausgabe, warte  # noqa: E402
 
@@ -494,7 +497,7 @@ def test_der_gewoehnliche_satz_sucht_nichts(mit, fenster, monkeypatch):
 
 @pytest.mark.parametrize("frei_gb, geladen", [(20.0, True), (0.9, False)])
 def test_beim_start_laedt_die_andere_sprache_im_hintergrund(mit, piper, monkeypatch, frei_gb, geladen):
-    from dirigent import memory_watch
+    from morph.self_checks import memory_watch
     gemessen = []
     monkeypatch.setattr(memory_watch, "measure", lambda: gemessen.append(1) or memory_watch.Measured(ram_free=frei_gb, ram_total=32.0))
     d, protokoll = mit(THORSTEN, LINDA), []

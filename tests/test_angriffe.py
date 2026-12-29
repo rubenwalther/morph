@@ -17,12 +17,14 @@ import attrappen as at  # noqa: E402
 import test_befehle as tb  # noqa: E402
 import test_ja as tj  # noqa: E402
 import test_ton as tt  # noqa: E402
-from dirigent import terminal_commands, configuration, gatekeeper, texts, other_sounds  # noqa: E402
-from dirigent.terminal_commands import assess, is_complete, is_named, why_delicate, only_reads, is_typed, leaves_folder, prompt_in  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.user_request import Piece, how_dictated, says_send, already_seen, is_requested  # noqa: E402
+from morph.safety import terminal_commands, gatekeeper  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.audio import other_sounds  # noqa: E402
+from morph.safety.terminal_commands import assess, is_complete, is_named, why_delicate, only_reads, is_typed, leaves_folder, prompt_in  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.language.user_request import Piece, how_dictated, says_send, already_seen, is_requested  # noqa: E402
 
 R = configuration.read_rules(configuration.ROOT / "regeln.toml")
 PS, CMD, BASH = prompt_in("PS C:\\projekt>"), prompt_in("C:\\projekt>"), prompt_in("lea@pc:~/projekt$")
@@ -204,7 +206,7 @@ def test_er_wartet_bis_der_vorige_befehl_fertig_ist():
 
 
 def test_dauert_es_laenger_sagt_er_es_statt_hineinzutippen(monkeypatch):
-    from dirigent.tools import terminal_approval
+    from morph.tools import terminal_approval
     monkeypatch.setattr(terminal_approval, "TERMINAL_WAIT_S", 0.4)
     w = langsam("npm run dev\ngit status", dauer=60)
     e = tb.lauf(w, "npm run dev\n", "git status\n", "git status")
@@ -222,7 +224,7 @@ def test_fragt_das_programm_selbst_etwas_kommt_die_karte_wie_bisher(frage):
 
 def test_steht_die_ausgabe_still_gilt_der_zweite_versuch(monkeypatch):
     """Ein Programm, das den ganzen Schirm nimmt, hat keine Eingabezeile: Nach dem Hinweis darf Claude bewusst hineintippen, mit Karte."""
-    from dirigent.tools import terminal_approval
+    from morph.tools import terminal_approval
     monkeypatch.setattr(terminal_approval, "TERMINAL_WAIT_S", 0.3)
     w = langsam("Führ npm test aus", dauer=60)
     e = tb.lauf(w, "npm test\n", "q\n", "q\n")
@@ -538,7 +540,7 @@ def fenster_mit(*tabs, adresse="open.spotify.com/playlist/1", seite_=()):
     (fenster_mit("Mix - Spotify", adresse=None), "titel"), (fenster_mit(), "titel"),
     (fenster_mit("Mix - Spotify", adresse=None, seite_=[El("Edit", "Adress- und Suchleiste", wert="open.spotify.com")]), "titel")])  # die Seite malt sich selbst eine Adresszeile
 def test_adresse_und_tabs_kommen_aus_der_leiste_des_browsers(baum, soll, monkeypatch):
-    from dirigent import uia
+    from morph.desktop import uia
     monkeypatch.setattr(uia, "_auto", lambda: N(ControlFromHandle=lambda h: baum))
     assert other_sounds.sounds_like_music(other_sounds.windows_page(N(hwnd=5))) == soll
     if soll == "musik":

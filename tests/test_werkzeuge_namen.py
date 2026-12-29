@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from dirigent import toolbox
-from dirigent.core.orchestrator import Dirigent
-from dirigent.approval_card import ApprovalCard
+from morph.tools import toolbox
+from morph.core.orchestrator import Morph
+from morph.safety.approval_card import ApprovalCard
 
 
-@pytest.mark.parametrize("klasse", [toolbox.Toolbox, Dirigent, ApprovalCard], ids=lambda k: k.__name__)
+@pytest.mark.parametrize("klasse", [toolbox.Toolbox, Morph, ApprovalCard], ids=lambda k: k.__name__)
 def test_kein_feld_verdeckt_eine_methode(klasse):
     methoden = {n for k in klasse.__mro__[:-1] for n, x in vars(k).items() if callable(x) and not isinstance(x, (staticmethod, type)) and not n.startswith("__")}
     doppelt = set()

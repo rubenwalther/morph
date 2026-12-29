@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent.resume import VALID_S  # noqa: E402
+from morph.tasks.resume import VALID_S  # noqa: E402
 from test_alltag import bau, fertig, sagen  # noqa: E402,F401
 
 AUFTRAG = "Setz die Helfer auf die Systemkarte an und schreib eine neue TXT-Datei mit den Findings"

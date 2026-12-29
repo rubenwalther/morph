@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from dirigent import reflex_signs
-from dirigent.reflexes import Reflexes
-from dirigent.texts import T
+from morph.reflex import reflex_signs
+from morph.reflex.reflexes import Reflexes
+from morph.common.texts import T
 from test_bedienung_seite import browser  # noqa: F401
 from test_uebergaenge_seite import B, DRUNTER, Gestellt, tafel_steht  # noqa: F401
 

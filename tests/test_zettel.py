@@ -4,12 +4,12 @@ import json
 import pytest
 
 import attrappen as at
-from dirigent import configuration
-from dirigent.event_log import EventLog
-from dirigent.understanding import understand
-from dirigent.tools.tool_list import OWN_SCHEMAS, ONLY_MORPH
-from dirigent.toolbox import Toolbox
-from dirigent.sticky_notes import MAX_ENTRIES, MAX_NOTES, StickyNotes, NoteError
+from morph.common import configuration
+from morph.common.event_log import EventLog
+from morph.language.understanding import understand
+from morph.tools.tool_list import OWN_SCHEMAS, ONLY_MORPH
+from morph.tools.toolbox import Toolbox
+from morph.overlay.sticky_notes import MAX_ENTRIES, MAX_NOTES, StickyNotes, NoteError
 from test_kern import hirn
 
 
@@ -121,12 +121,12 @@ def test_ein_und_ausblenden_ohne_modell(satz, soll):
 
 def test_nur_fuer_den_dirigenten():
     assert {"merkzettel", "stand"} <= ONLY_MORPH and "merkzettel" in OWN_SCHEMAS  # Helfer des Schwarms lesen Webseiten und dürfen nichts aufschreiben
-    js = (configuration.ROOT / "dirigent" / "web" / "buehne.js").read_text(encoding="utf-8")
+    js = (configuration.ROOT / "morph" / "web" / "buehne.js").read_text(encoding="utf-8")
     assert "zettel: message => showNotes(message)" in js and "innerHTML" not in js
 
 
 def test_wisch_weg_meint_den_zettel_erst_wenn_sonst_nichts_steht():
-    from dirigent.understanding import Command
+    from morph.language.understanding import Command
     from test_weckwort_countdown import dirigent
     d = dirigent()
     d.notes = d.tools.features.notes = StickyNotes(None, d.stage.send)
@@ -150,7 +150,7 @@ def test_was_claude_bekommt_ist_eingefasst_und_nur_das_noetige():
 
 
 def test_der_zettel_des_langen_auftrags_nimmt_keinen_platz_weg():
-    from dirigent.sticky_notes import OWN_NOTE, MAX_NOTES
+    from morph.overlay.sticky_notes import OWN_NOTE, MAX_NOTES
     z = StickyNotes(None)
     z.write(OWN_NOTE, eintraege=["a"])
     for i in range(MAX_NOTES):

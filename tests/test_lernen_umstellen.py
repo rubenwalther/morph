@@ -9,11 +9,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import settings_catalog as e, configuration, self_adjusting  # noqa: E402
-from dirigent.tools import errors, tool_list  # noqa: E402
-from dirigent.habits import Habits  # noqa: E402
-from dirigent.understanding import understand  # noqa: E402
-from dirigent.card_exemptions import LIKE_KEY  # noqa: E402
+from morph.common import settings_catalog as e, configuration  # noqa: E402
+from morph.tasks import self_adjusting  # noqa: E402
+from morph.tools import errors, tool_list  # noqa: E402
+from morph.tasks.habits import Habits  # noqa: E402
+from morph.language.understanding import understand  # noqa: E402
+from morph.safety.card_exemptions import LIKE_KEY  # noqa: E402
 from test_alltag import bau, fertig  # noqa: E402,F401
 
 
@@ -149,7 +150,7 @@ def test_auch_ein_zurueck_zu_mehr_rechten_fragt(morph):
     assert configuration.card_mode(d.config) == "wichtig"
 
 
-@pytest.mark.parametrize("name", ["tasten.stopp", "gehirn.weg", "verbinden.an", "ohr.modell", "seiten", "dirigent/gatekeeper.py", ""])
+@pytest.mark.parametrize("name", ["tasten.stopp", "gehirn.weg", "verbinden.an", "ohr.modell", "seiten", "morph/safety/gatekeeper.py", ""])
 def test_was_es_hier_nicht_gibt(morph, name):
     d = morph()
     r = d.tools.run_round([at.ruf("einstellung", was="wert", name=name, neu="an")])[0]
@@ -201,7 +202,7 @@ def test_jede_einstellung_ohne_satz_nennt_die_beschreibung():
 @pytest.mark.parametrize("satz, meint", [("Zurück", True), ("Mach das wieder rückgängig", True), ("Nein, lieber wie vorher", True), ("Stell das bitte zurück", True), ("Undo that", True), ("Put it back", True),
                                          ("Geh zurück zur Suche", False), ("Leg die Datei zurück", False), ("Schreib Tim zurück", False), ("Zurück zum ersten Tab", False), ("Ruf ihn zurück", False)])
 def test_ein_blosses_zurueck(satz, meint):
-    from dirigent.understanding import norm
+    from morph.language.understanding import norm
     assert bool(self_adjusting.UNDO.match(norm(satz))) is meint and understand(satz).kind != "umstellen"
 
 
@@ -255,7 +256,7 @@ def test_leiser_heisst_leiser(monkeypatch):
     assert configuration.volume({"mund": {"lautstaerke": 60}}) == 0.6 and configuration.volume({"mund": {"lautstaerke": 0}}) == 0.1 and configuration.volume({"mund": {"lautstaerke": "viel"}}) == 1.0 == configuration.volume({})
     np = pytest.importorskip("numpy")
     from types import SimpleNamespace as N
-    from dirigent.voice import Voice
+    from morph.audio.voice import Voice
     gespielt = []
     sd = N(play=lambda ton, rate: gespielt.append(ton), sleep=lambda ms: None, get_stream=lambda: N(active=False), stop=lambda: None)
     monkeypatch.setitem(sys.modules, "sounddevice", sd)
@@ -271,8 +272,8 @@ def test_leiser_heisst_leiser(monkeypatch):
 def test_die_experimente_gehen_einzeln_an_und_aus(bau, tmp_path, monkeypatch):  # noqa: F811
     """Ausgeschaltet: kein Werkzeug, kein Wort im Prompt, nicht einmal geladen. Und der vorgewärmte Claude Code mit der alten Liste gilt nicht mehr."""
     monkeypatch.setattr(configuration, "data_folder", lambda: tmp_path)
-    for m in ("web_lookup", "papers", "self_adjusting"):
-        monkeypatch.delitem(sys.modules, f"dirigent.{m}", raising=False)
+    for m in ("brain.web_lookup", "content.papers", "tasks.self_adjusting"):
+        monkeypatch.delitem(sys.modules, f"morph.{m}", raising=False)
     d = bau()
     d.habits, gewaermt = Habits(None), []
     d.warm_up = lambda: gewaermt.append(tool_list.LIST_VERSION[0])
@@ -282,7 +283,7 @@ def test_die_experimente_gehen_einzeln_an_und_aus(bau, tmp_path, monkeypatch):  
     gewaermt.clear()
     try:
         d.set_up_learning()
-        assert json.dumps([w for w in tool_list.OWN_TOOLS if w["name"] != "noch_aus"], ensure_ascii=False) == davor and not {"dirigent.web_lookup", "dirigent.papers"} & set(sys.modules) and d.self_adjusting is None and not gewaermt
+        assert json.dumps([w for w in tool_list.OWN_TOOLS if w["name"] != "noch_aus"], ensure_ascii=False) == davor and not {"morph.brain.web_lookup", "morph.content.papers"} & set(sys.modules) and d.self_adjusting is None and not gewaermt
         for was, werkzeug, part in (("nachlesen", "nachlesen", "web_lookup"), ("papier", "papier", "papers"), ("umstellen", None, "self_adjusting")):
             assert e.change(d, f"lernen.{was}", True) == "sofort"
             assert getattr(d.tools.features, part) is not None and (werkzeug is None or werkzeug in tool_list.OWN_SCHEMAS)
@@ -297,7 +298,7 @@ def test_die_experimente_gehen_einzeln_an_und_aus(bau, tmp_path, monkeypatch):  
 
 
 def test_die_wunschliste_kommt_ins_fenster(morph):
-    from dirigent.app_feed import AppFeed
+    from morph.app.app_feed import AppFeed
     d = morph()
     gesendet = []
     f = AppFeed(d, send=lambda art, daten=None: gesendet.append((art, daten)))

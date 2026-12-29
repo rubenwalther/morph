@@ -8,8 +8,8 @@ from types import SimpleNamespace as N
 import numpy as np
 import pytest
 
-from dirigent import hearing
-from dirigent.figure import Figure
+from morph.audio import hearing
+from morph.overlay.figure import Figure
 from test_schnellstart import mini_dirigent
 
 ERKENNT_S = 0.25

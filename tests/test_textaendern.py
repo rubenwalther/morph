@@ -7,13 +7,14 @@ import re
 import pytest
 
 import attrappen as at
-from dirigent import configuration, text_changes as ta, uia_text
-from dirigent.gatekeeper import Target
-from dirigent.event_log import EventLog
-from dirigent.uia_text import VISIBLE_END, WindowText
+from morph.common import configuration
+from morph.desktop import text_changes as ta, uia_text
+from morph.safety.gatekeeper import Target
+from morph.common.event_log import EventLog
+from morph.desktop.uia_text import VISIBLE_END, WindowText
 from test_dokument import Bereich, El, Liste, windows  # noqa: F401
-from dirigent.tools.tool_kinds import WHILE_GUIDING, WHILE_PLANNING, WITHOUT_EFFECT
-from dirigent.toolbox import Toolbox
+from morph.tools.tool_kinds import WHILE_GUIDING, WHILE_PLANNING, WITHOUT_EFFECT
+from morph.tools.toolbox import Toolbox
 
 R = configuration.read().rules
 TEXT = "Reise\n\nLX 2084\tZürich  07:15   \nasdf\nAddresse: Rua da Prata\ntest 123\n- Regenjacke\n- Regenjacke\ntest\nPlan\u00a0B\n    test\nasdf\nEnde ohne Umbruch"
@@ -255,7 +256,7 @@ def test_antwortet_der_editor_nicht_bleibt_alles_wie_es_ist():
 
 def test_stopp_mittendrin_laesst_nie_alles_markiert_und_die_zwischenablage_kommt_zurueck():
     import time
-    from dirigent.tools.errors import Stopped
+    from morph.tools.errors import Stopped
     h = Notizblock()
     w = bau(h)
     taste = h.key

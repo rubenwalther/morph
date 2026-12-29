@@ -9,8 +9,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.stage import Stage  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.overlay.stage import Stage  # noqa: E402
 
 log = Path(tempfile.gettempdir()) / "overlay.jsonl"
 overlay = Stage(True, EventLog(log))

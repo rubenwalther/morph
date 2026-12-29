@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from dirigent.gatekeeper import Target
+from morph.safety.gatekeeper import Target
 from test_reflex_erkunden import Teilt
 from test_reflex_ueben import FELD, GANZ, LANGSAM, Figur, Punkte, baue, ueb
 

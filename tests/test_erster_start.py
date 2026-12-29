@@ -16,11 +16,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 from test_einrichten import SCHLUESSEL, Fragen, Tresor, dialog, ordner, weg_in  # noqa: E402, F401
-from dirigent import app, installation, configuration, hearing, texts  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.app import app, installation  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.audio import hearing  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
-import dirigent.__main__ as haupt  # noqa: E402
-from dirigent.core import api_keys, exit_codes, orchestrator  # noqa: E402
+import morph.__main__ as haupt  # noqa: E402
+from morph.core import api_keys, exit_codes, orchestrator  # noqa: E402
 from program_parts import replace_in_main  # noqa: E402
 
 NEU = "y" * 30
@@ -142,7 +144,7 @@ def test_start_mit_lokal_ohne_ollama_sagt_es_und_startet_trotzdem(ordner, monkey
     ("Das lokale Modell hat zweimal kein gültiges JSON geliefert.", "invalid JSON")])
 def test_fehler_des_lokalen_wegs_auf_englisch(satz, wort):
     import inspect
-    from dirigent import local_brain
+    from morph.brain import local_brain
     texts.set_language("en")
     assert wort in texts.translate(satz) and satz.split("llava")[0][:40] in inspect.getsource(local_brain)
 
@@ -197,7 +199,7 @@ class PortAudioError(Exception):
 def test_gesperrtes_mikrofon_sagt_was_zu_tun_ist(monkeypatch):
     gesagt, zu = [], []
     replace_in_main(monkeypatch, "say", gesagt.append)
-    d = object.__new__(orchestrator.Dirigent)
+    d = object.__new__(orchestrator.Morph)
     d.config, d.log, d.stage, d.voice = configuration.read(), EventLog(None), at.Buehne(), at.Mund()
     d.stage.end = lambda: zu.append("buehne")
     d.figure, d.ways = at.figur(d.stage), {"abo": N(close=lambda: zu.append("claude")), "api": N()}

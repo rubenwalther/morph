@@ -19,9 +19,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
-from dirigent import reflexes as R  # noqa: E402
-from dirigent.configuration import ROOT, read_rules  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.reflex import reflexes as R  # noqa: E402
+from morph.common.configuration import ROOT, read_rules  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 
 UIA_S = 0.07
 SEITE = """<!doctype html><meta charset=utf-8><title>WebGrid</title><style>html,body{margin:0;height:100%;background:#fff;font:16px Arial;overflow:hidden}#z{height:36px;padding:8px 16px;box-sizing:border-box}
@@ -144,7 +144,7 @@ class Schirm:
 
 
 def lauf(schirm: Schirm, programm: str, sekunden: float, uia_s: float = UIA_S) -> tuple[R.Outcome, dict, XBoden]:
-    from dirigent.reflex_language import Program
+    from morph.reflex.reflex_language import Program
     b = XBoden(schirm.width, schirm.height, uia_s)
     vor = schirm.stand()
     bogen = R.Run(b, b.window(7), {"feld": schirm.field}, Program(programm, R.ABILITIES), b.rules, lambda: False, sekunden, learns=False).execute()

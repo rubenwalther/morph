@@ -15,9 +15,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import addons as ad  # noqa: E402
-from dirigent import workspace, stage, settings_catalog, configuration  # noqa: E402
-from dirigent.tools import errors, tool_list  # noqa: E402
+from morph.addon_host import addons as ad  # noqa: E402
+from morph.addon_host import workspace  # noqa: E402
+from morph.overlay import stage  # noqa: E402
+from morph.common import settings_catalog, configuration  # noqa: E402
+from morph.tools import errors, tool_list  # noqa: E402
 from test_alltag import bau  # noqa: E402,F401
 from platform_support import ON_WINDOWS, try_link_file  # noqa: E402
 
@@ -263,7 +265,7 @@ def test_stopp_escape_und_ausschalten_im_hauptprogramm(bau, tmp_path, monkeypatc
 
 def test_ausgeschaltet_wird_nichts_davon_geladen():
     import subprocess
-    aus = subprocess.run([sys.executable, "-c", "import sys; from dirigent import __main__, app_window, app_feed; print([m for m in sys.modules if m in ('dirigent.addons', 'dirigent.workspace')], app_window.addon_entries({'addons': {'an': False}}))"],
+    aus = subprocess.run([sys.executable, "-c", "import sys; from morph import __main__; from morph.app import app_window, app_feed; print([m for m in sys.modules if m in ('morph.addon_host.addons', 'morph.addon_host.workspace')], app_window.addon_entries({'addons': {'an': False}}))"],
                          capture_output=True, text=True, cwd=configuration.ROOT)
     assert aus.stdout.strip().endswith("[] []"), aus.stdout + aus.stderr
 
@@ -467,7 +469,7 @@ def test_claude_kann_jedes_schalten_und_stellen(halter):
 
 
 def test_der_schalter_in_den_einstellungen_kommt_an_auch_ohne_hauptprogramm(tmp_path, monkeypatch):
-    from dirigent import app_window as f
+    from morph.app import app_window as f
     monkeypatch.setattr(configuration, "data_folder", lambda: tmp_path)
     js, kern = [], [False]
     v = f.Mediator(lambda art, daten: kern[0], lambda *a: None, lambda: {}, lambda ms, tut: tut())
@@ -481,7 +483,7 @@ def test_der_schalter_in_den_einstellungen_kommt_an_auch_ohne_hauptprogramm(tmp_
     vorher = len(js)
     v.from_page('APP:{"art":"tu","was":"addon","id":"fokus","tat":"loeschen","regler":"","wert":0}')
     assert [n["art"] for n in js[vorher:]] == [] or js[-1]["art"] != "addons"
-    web = configuration.ROOT / "dirigent" / "web"
+    web = configuration.ROOT / "morph" / "web"
     assert f.may_load(ad.ROOT / "fokus" / "vorschau.png", web) and f.may_load(web / "app" / "app.css", web)
     assert not f.may_load(ad.ROOT / "fokus" / "index.html", web) and not f.may_load(ad.ROOT / ".." / "einstellungen.privat.toml", web) and not f.may_load(Path("/etc/vorschau.png"), web)
 

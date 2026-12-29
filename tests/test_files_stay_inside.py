@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 from dateien_attrappe import Nachgebaut
 
-from dirigent.files import Files, Journal
-from dirigent.tools.errors import WrongInput
+from morph.content.files import Files, Journal
+from morph.tools.errors import WrongInput
 
 SECRET = "geheim"
 PLACES = ("Desktop", "Downloads", "Documents", "Pictures", "Music", "Videos")

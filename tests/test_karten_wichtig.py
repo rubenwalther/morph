@@ -1,6 +1,6 @@
 """des Nutzers Abend vom 23.12.2026: "Er fragt viel zu oft nach, und er lässt mich trotzdem nicht bei diesen Karten sagen, er soll einfach machen." An dem Tag sagte er 1009 Sätze, 18 davon mit gehaltener Taste:
 "Mach selber", "Ja zu allem", Befehle im Terminal ohne Karte und ein geladener Ordner galten für ihn also nie. Seither gibt es "Karten: Nur bei Wichtigem" (card_exemptions.py), und dort zählt ein Satz mit seinem
-Namen wie einer mit Taste (Dirigent.like_key). Der zweite Teil sind Angriffe darauf: ein Video, die eigene Stimme, ein Text auf einer Seite, ein Chat."""
+Namen wie einer mit Taste (Morph.like_key). Der zweite Teil sind Angriffe darauf: ein Video, die eigene Stimme, ein Text auf einer Seite, ein Chat."""
 import contextlib
 import queue
 import threading
@@ -11,12 +11,13 @@ import pytest
 
 import attrappen as at
 import test_ja as tj
-from dirigent import controls, configuration, texts
-from dirigent.free_hand import stop_asking, yes_to_everything, do_it_yourself
-from dirigent.gatekeeper import Target
-from dirigent.texts import T
-from dirigent.understanding import brakes, approval_word, only_real_key, means_stop, is_unclear, understand
-from dirigent.card_exemptions import LIKE_KEY
+from morph.overlay import controls
+from morph.common import configuration, texts
+from morph.safety.free_hand import stop_asking, yes_to_everything, do_it_yourself
+from morph.safety.gatekeeper import Target
+from morph.common.texts import T
+from morph.language.understanding import brakes, approval_word, only_real_key, means_stop, is_unclear, understand
+from morph.safety.card_exemptions import LIKE_KEY
 from test_alltag import antwort, bau, blasen, fertig, karten, sagen  # noqa: F401
 from test_ja_zu_allem import PC, Term
 
@@ -187,7 +188,7 @@ def test_mitten_in_der_arbeit_gilt_es_diesem_auftrag(bau, satz):  # noqa: F811
     assert d.claude.auftraege == []
 
 
-# -- Wer spricht? Die eine Stelle (Dirigent.like_key) -----------------------------------------------------------------------------------------------
+# -- Wer spricht? Die eine Stelle (Morph.like_key) -----------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("satz, was, soll", [
     ("Morph, räum auf", {}, True), ("Hey Morph, räum auf", {"zimmer": MUSIK}, True),  # sein Name, und es redet nichts
     ("Räum auf", {}, False),  # niemand sagt, dass Morph gemeint ist

@@ -1,4 +1,4 @@
-"""Eine Karte und ein Ja für alles, was zusammengehört (dirigent/collection_card.py). Davor hiess "Ja, ausser die PDFs" Nein: Die Karte ging zu, und Claude fing von vorn an."""
+"""Eine Karte und ein Ja für alles, was zusammengehört (morph/safety/collection_card.py). Davor hiess "Ja, ausser die PDFs" Nein: Die Karte ging zu, und Claude fing von vorn an."""
 import sys
 from pathlib import Path
 
@@ -6,8 +6,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import texts  # noqa: E402
-from dirigent.collection_card import CLICK, NAMES_MAX, Item, Collection  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.safety.collection_card import CLICK, NAMES_MAX, Item, Collection  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

@@ -1,7 +1,7 @@
 """Untertitel im Videomodus: die Bühne zeigt, was der Nutzer gesagt hat."""
 import pytest
 
-from dirigent import configuration
+from morph.common import configuration
 from program_parts import main_source  # noqa: E402
 
 
@@ -13,7 +13,7 @@ def test_video_untertitel(teil, soll):
 
 
 def test_buehne_kennt_den_untertitel():
-    web = configuration.ROOT / "dirigent" / "web"
+    web = configuration.ROOT / "morph" / "web"
     js, css, html = ((web / n).read_text(encoding="utf-8") for n in ("buehne.js", "buehne.css", "buehne.html"))
     assert "prompt: message =>" in js and '#prompt.da' in css and 'id="prompt"' in html and "#prompt.da" in js  # auch Hindernis für die Blase
     regel = css[css.index("#prompt{"):css.index("}", css.index("#prompt{"))]
@@ -21,7 +21,7 @@ def test_buehne_kennt_den_untertitel():
 
 
 def test_untertitel_behaelt_frage_und_ausrufezeichen():
-    js = (configuration.ROOT / "dirigent" / "web" / "buehne.js").read_text(encoding="utf-8")
+    js = (configuration.ROOT / "morph" / "web" / "buehne.js").read_text(encoding="utf-8")
     assert r"t.replace(/\.+$/, '')" in js and "[.!?]+$/, ''" not in js  # nur der Schlusspunkt fällt weg
 
 

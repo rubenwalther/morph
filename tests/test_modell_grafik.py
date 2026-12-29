@@ -7,9 +7,9 @@ import subprocess
 
 import pytest
 
-from dirigent import motion
-from dirigent.stage import WEB
-from dirigent.board import prepare_shape
+from morph.graphics import motion
+from morph.overlay.stage import WEB
+from morph.overlay.board import prepare_shape
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node fehlt")
 V8 = {"body": "44a812f42cfddb8d", "caps": "01ca387a4b268b5e", "light": "774be8b6d0486d3f"}  # aus v8-privat gerechnet

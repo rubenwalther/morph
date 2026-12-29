@@ -59,8 +59,10 @@
     if (Test-Path -LiteralPath $Ziel) {
         $inhalt = @(Get-ChildItem -LiteralPath $Ziel -Force -ErrorAction SilentlyContinue)
         $projekt = Join-Path $Ziel "pyproject.toml"
-        $istMorph = (Test-Path -LiteralPath (Join-Path $Ziel "dirigent\__init__.py")) -and (Test-Path -LiteralPath $projekt) -and
-            (Select-String -LiteralPath $projekt -Pattern '^name = "dirigent"' -Quiet)
+        # Up to 0.9.2 the program lay in the folder "dirigent"
+        $programm = @("morph", "dirigent") | Where-Object { Test-Path -LiteralPath (Join-Path $Ziel "$_\__init__.py") }
+        $istMorph = $programm -and (Test-Path -LiteralPath $projekt) -and
+            (Select-String -LiteralPath $projekt -Pattern '^name = "(dirigent|morph)"' -Quiet)
         if ($inhalt.Count -gt 0 -and -not $istMorph) {
             Halt "The folder $Ziel already exists and does not contain Morph. Nothing was changed there."
             Halt "Rename or move that folder, then run the install line again."
@@ -127,6 +129,16 @@
         if ($behalten.Count -gt 0) { $robo += @("/XF") + $behalten }  # never overwrite your own settings and rules
         robocopy @robo | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "Copying to $Ziel failed (robocopy $LASTEXITCODE)." }
+        # What versions up to 0.9.2 left in "dirigent" goes into "vorher": nothing is deleted. Add-ons stay, Morph takes yours over
+        $alt = Join-Path $Ziel "dirigent"
+        $ablage = Join-Path $Ziel "vorher\dirigent"
+        $bleibt = @(Get-ChildItem -LiteralPath (Join-Path $quelle.FullName "dirigent") -Force | ForEach-Object { $_.Name }) + "addons"
+        $reste = @(Get-ChildItem -LiteralPath $alt -Force | Where-Object { $bleibt -notcontains $_.Name })
+        if ($reste.Count -gt 0) {
+            New-Item -ItemType Directory -Force -Path $ablage | Out-Null
+            foreach ($rest in $reste) { Move-Item -LiteralPath $rest.FullName -Destination $ablage -Force -ErrorAction SilentlyContinue }
+            Write-Host "The files of the former version are in $ablage. You can delete that folder."
+        }
         $neueRegeln = Join-Path $quelle.FullName "regeln.toml"
         $eigeneRegeln = Join-Path $Ziel "regeln.toml"
         if (($behalten -contains "regeln.toml") -and (Test-Path -LiteralPath $neueRegeln)) {
@@ -181,7 +193,7 @@
         if ($LASTEXITCODE -ne 0) { Halt "Chromium did not install. Later: uv run playwright install chromium" }
 
         Schritt "Desktop and Start menu shortcut"
-        uv run python -m dirigent.app verknuepfung
+        uv run python -m morph.app verknuepfung
         if ($LASTEXITCODE -ne 0) { Halt "No shortcut. Start with: uv run morph start" }
     } finally {
         Pop-Location

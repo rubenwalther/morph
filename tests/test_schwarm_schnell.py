@@ -7,11 +7,12 @@ import pytest
 
 import attrappen as at
 import test_schwarm as ts
-from dirigent import subscription_brain, swarm as sw
-from dirigent.tool_service import ToolService
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check
-from dirigent.memory_watch import Measured
-from dirigent.tools.tool_list import OWN_TOOLS
+from morph.brain import subscription_brain
+from morph.helpers import swarm as sw
+from morph.brain.tool_service import ToolService
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check
+from morph.self_checks.memory_watch import Measured
+from morph.tools.tool_list import OWN_TOOLS
 
 R = ts.R
 

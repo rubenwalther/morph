@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from dirigent.formula import parse, flat_text, size_of
+from morph.graphics.formula import parse, flat_text, size_of
 
 
 @pytest.mark.parametrize("tex,soll", [

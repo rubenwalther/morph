@@ -7,11 +7,13 @@ import time
 import pytest
 
 import attrappen as at
-from dirigent import subscription_brain, long_task, texts, read_ahead
-from dirigent.long_task import LongTask
-from dirigent.gatekeeper import Target
-from dirigent.sentence_stream import SentenceStream
-from dirigent.toolbox import Toolbox
+from morph.brain import subscription_brain, read_ahead
+from morph.tasks import long_task
+from morph.common import texts
+from morph.tasks.long_task import LongTask
+from morph.safety.gatekeeper import Target
+from morph.brain.sentence_stream import SentenceStream
+from morph.tools.toolbox import Toolbox
 from test_alltag import bau as bau_alltag  # noqa: F401
 from test_folge import Terminal, Welt, b, k
 from test_voraus import Augen, Claude, Prozess, ereignisse, texte as text_von
@@ -52,7 +54,7 @@ def weg(bau_alltag, tmp_path, monkeypatch):  # noqa: F811
         echt = read_ahead.Gate.wait
         monkeypatch.setattr(read_ahead.Gate, "wait", lambda s, *a: (h.voraus_an_der_schranke.set(), echt(s, *a))[1])
         d.ways, d.way, d.brain, d.abo = {"abo": h}, "abo", h, h
-        # verdrahtet wie in Dirigent.__init__
+        # verdrahtet wie in Morph.__init__
         d.long_task = w.features.long_task = LongTask(lambda t: d.brain.run_task(t), d.stop, d.notes, d.log, tmp_path / "l.json")
         d.long_task.without_limits, d.long_task.may_ask_back = d._without_limits, lambda: False
         d.long_task.activity, d.long_task.becomes_long, d.long_task.ask_aside = w.activity, d._gets_long, d._ask_in_passing

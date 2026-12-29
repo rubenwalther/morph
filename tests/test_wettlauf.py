@@ -145,7 +145,7 @@ def test_das_schild_mit_dem_anlauf_geht_nach_dem_auftrag_weg(weg):  # noqa: F811
     """Persistent-Modus an, ein Auftrag über das Weckwort, und er bleibt auf Wunsch dran: "Anlauf 2" stand danach weiter an der Figur, bis zum nächsten Auftrag."""
     d = weg()
     d.config.values.setdefault("dauer", {})["immer"] = True
-    d.long_task.show_round = lambda nr, usd: d.long_task.is_persistent and d._show_persistent(nr, usd)  # wie in Dirigent.__init__
+    d.long_task.show_round = lambda nr, usd: d.long_task.is_persistent and d._show_persistent(nr, usd)  # wie in Morph.__init__
     r = Regie(d, beim_sprechen=False)
     d.take_sentence("Morph, sortier die Downloads", False, number=1)
     r.nimmt()
@@ -256,7 +256,7 @@ def test_was_nach_dem_auftrag_eines_chats_drankommt_sind_wieder_seine_worte(bau,
 
 def test_der_auftrag_eines_chats_wartet_auf_die_karte_eines_anderen(bau):  # noqa: F811
     """Zwei Chats: Die Karte des zweiten steht noch, der Auftrag des ersten begann trotzdem, und an seinem Ende schloss er diese Karte als Nein."""
-    from dirigent.chat_bridge import RefusedError
+    from morph.chats.chat_bridge import RefusedError
     d = bau()
     d.approval_card.open = True
     with pytest.raises(RefusedError):
@@ -364,7 +364,7 @@ def test_nach_stopp_kommt_keine_fehlermeldung_mehr(bau):  # noqa: F811
 # -- Aufträge, die nicht aus einem Satz kommen ----------------------------------------------------------------------------------------------------------------------------------
 def test_stopp_vergisst_auch_was_er_eben_umkreist_hat(bau):  # noqa: F811
     """Er umkreist etwas, lässt die Taste los und drückt Stopp: Zweieinhalb Sekunden nach dem Umkreisen begann trotzdem "Was ist das?"."""
-    from dirigent.circled_area import Collector
+    from morph.overlay.circled_area import Collector
     d = bau()
     d.circles = Collector()
     d.eyes = N(screen=lambda: (0, 0, 2560, 1440))
@@ -398,7 +398,7 @@ def test_eine_zu_lange_aufnahme_beginnt_keinen_zweiten_auftrag_neben_dem_laufend
 
 def test_was_ist_das_wartet_bis_sein_satz_erkannt_ist(bau):  # noqa: F811
     """Er umkreist etwas und sagt dazu "Mach das rot". Auf dem Prozessor dauert das Erkennen oft länger als zweieinhalb Sekunden: Da hatte Morph schon "Was ist das?" gefragt."""
-    from dirigent.circled_area import Collector
+    from morph.overlay.circled_area import Collector
     d = bau()
     d.circles, d.eyes = Collector(), N(screen=lambda: (0, 0, 2560, 1440))
     d.circles.add([(100, 100), (300, 100), (300, 300), (100, 300)])
@@ -423,7 +423,7 @@ def test_beim_umzug_der_buehne_bleibt_nie_etwas_liegen(start):
     der Figur und den Zeichnungen nichts mehr zu sehen."""
     import random
 
-    from dirigent.stage import Move
+    from morph.overlay.stage import Move
     r, uhren, gezeigt, liegt, gefragt = random.Random(start), [], [], [None], []
 
     def lege(b):
@@ -498,7 +498,7 @@ def test_ein_aufruf_der_lange_hing_zeigt_im_naechsten_auftrag_keine_karte(weg, m
 
 def test_nach_stopp_gilt_auch_ein_plan_nicht_mehr_der_gerade_beginnt(bau):  # noqa: F811
     """Er will einen Ablauf besprechen und drückt in genau dem Augenblick Stopp: Der Plan blieb offen, und sein nächster Auftrag galt als Frage dazu."""
-    from dirigent.routine_permission import Plan
+    from morph.safety.routine_permission import Plan
     d = bau()
     plan = Plan({"name": "x", "titel": "X", "wofuer": "", "schritte": ["Absenden"], "angaben": []}, "")
     d.run_task("Besprich den Ablauf", short="Leg die Vorlesung ab", plan=plan)

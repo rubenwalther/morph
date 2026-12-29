@@ -4,8 +4,8 @@ import math
 import pytest
 
 import attrappen as at
-from dirigent.curves import ExpressionError, curve, visible_range
-from dirigent.board import prepare_shape
+from morph.graphics.curves import ExpressionError, curve, visible_range
+from morph.overlay.board import prepare_shape
 from test_kern import bau, hirn
 
 

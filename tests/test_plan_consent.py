@@ -10,9 +10,9 @@ import pytest
 from test_erlaubnis import AN_LEA, Lauf, schlaegt_vor, sendet
 from test_karten_wichtig import MUSIK, STILL, UNBEKANNT, VIDEO
 
-from dirigent import texts
-from dirigent.core import plan_consent
-from dirigent.texts import T
+from morph.common import texts
+from morph.common.texts import T
+from morph.core import plan_consent
 
 
 @pytest.fixture(autouse=True)
@@ -280,7 +280,7 @@ def test_otherwise_it_needs_the_key_or_a_click(sentence, why, monkeypatch):
 
 def test_a_sentence_judged_to_be_meant_never_gives_the_permission():
     """Free listening: Claude decided the sentence was probably for Morph. That is no yes."""
-    from dirigent.card_exemptions import OVERHEARD
+    from morph.safety.card_exemptions import OVERHEARD
 
     room = Room()
     room.sentences += 1
@@ -428,7 +428,7 @@ def test_if_the_start_fails_morph_says_so(monkeypatch):
 
 
 def test_a_task_that_came_without_the_name_says_so_to_claude():
-    from dirigent.tools.task_context import UNCALLED
+    from morph.tools.task_context import UNCALLED
 
     room = Room()
     assert UNCALLED not in room.morph.tools.knowledge_text()

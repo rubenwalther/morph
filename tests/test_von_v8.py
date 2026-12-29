@@ -13,11 +13,14 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import __main__ as haupt  # noqa: E402
-from dirigent.core import console, exit_codes  # noqa: E402
+from morph import __main__ as haupt  # noqa: E402
+from morph.core import console, exit_codes  # noqa: E402
 from program_parts import replace_in_main  # noqa: E402
-from dirigent import app, stage, configuration, effort  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.overlay import stage  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.brain import effort  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 from test_beenden import dirigent  # noqa: E402
 
 NEU_IN_V9 = {"gehirn": ("vorausdenken", "mitzeichnen"), "ohr": ("zweisprachig",), "mund": ("stimme_de", "stimme_en", "tempo"),
@@ -72,7 +75,7 @@ def test_von_hand_geschriebenes_wird_geaendert_statt_verdoppelt(tmp_path, kopf, 
 
 
 def test_auch_das_mikrofon(tmp_path):
-    from dirigent.hearing import remember_microphone
+    from morph.audio.hearing import remember_microphone
     datei = tmp_path / "e.toml"
     datei.write_text("[ohr]\nmikrofon='Realtek'\n", encoding="utf-8")
     assert remember_microphone(datei, "Webcam") and tomllib.loads(datei.read_text(encoding="utf-8"))["ohr"]["mikrofon"] == "Webcam"
@@ -129,7 +132,7 @@ def test_ein_teil_der_ausfaellt_steht_im_protokoll():
 
 def start(monkeypatch, tmp_path, los, schon=False):
     """haupt(["start"]) bis zum Dirigenten; gibt (Rückgabewert, was er sagte)."""
-    from dirigent import windows as w
+    from morph.desktop import windows as w
     gesagt = []
 
     class Ende(Exception): pass
@@ -139,7 +142,7 @@ def start(monkeypatch, tmp_path, los, schon=False):
     monkeypatch.setattr(haupt, "runs_as_admin", lambda: False)
     monkeypatch.setattr(haupt, "setup_before_start", lambda k: 0)
     monkeypatch.setattr(haupt, "trace_crashes", lambda ordner: None)
-    replace_in_main(monkeypatch, "Dirigent", lambda *a: N(run=los))
+    replace_in_main(monkeypatch, "Morph", lambda *a: N(run=los))
     monkeypatch.setattr(configuration, "data_folder", lambda: tmp_path)
     monkeypatch.setattr(w, "use_real_pixels", lambda: None)
     monkeypatch.setattr(w, "already_running", lambda: schon)
@@ -162,7 +165,7 @@ def test_volle_platte_beim_start_sagt_es_und_ist_kein_absturz(monkeypatch, tmp_p
 
 @pytest.mark.parametrize("da,fehler,erwartet", [(False, ConnectionError("huggingface.co"), SystemExit), (True, RuntimeError("anderes"), RuntimeError), (False, OSError(errno.ENOSPC, "voll"), OSError)])
 def test_erster_start_ohne_internet_sagt_was_fehlt(monkeypatch, da, fehler, erwartet):
-    from dirigent import hearing
+    from morph.audio import hearing
     d, gesagt = dirigent(), []
     d.typed_only, d.report_screen, d.watch_keys, d.read_console = False, lambda: None, lambda: None, lambda: None
 
@@ -184,7 +187,7 @@ def test_nie_zwei_zugleich(monkeypatch, tmp_path):
 
 
 def test_der_zweite_erkennt_den_ersten_und_im_zweifel_startet_er(monkeypatch):
-    from dirigent import windows as w
+    from morph.desktop import windows as w
     andere, eigene, fehler = [], [], []  # wer den Mutex offen hat: der andere Prozess und dieser hier
 
     def anlegen(sicherheit, gehoert, name):

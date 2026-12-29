@@ -10,10 +10,11 @@ import pytest
 import attrappen as at
 import test_befehle as tb
 import test_ja as tj
-from dirigent import safe_file_commands, texts
-from dirigent.safe_file_commands import Disk, tidy_command
-from dirigent.free_hand import FreeHand, yes_to_everything, is_tidying_draft
-from dirigent.gatekeeper import ALLOWED, ASK, Target, check
+from morph.safety import safe_file_commands
+from morph.common import texts
+from morph.safety.safe_file_commands import Disk, tidy_command
+from morph.safety.free_hand import FreeHand, yes_to_everything, is_tidying_draft
+from morph.safety.gatekeeper import ALLOWED, ASK, Target, check
 from test_alltag import SENDEN, antwort, bau, blasen, fertig, karten, sagen  # noqa: F401
 from test_ohnemodi import bis, hoere_mit, nachricht
 from test_zuruf import arbeitet, text
@@ -254,7 +255,7 @@ def echt(w, saetze, warten=1.2):
     import queue
     import threading
 
-    from dirigent.approval_card import ApprovalCard
+    from morph.safety.approval_card import ApprovalCard
     q, folge = queue.Queue(), [s if isinstance(s, tuple) else (s, True) for s in saetze]
     f = ApprovalCard(w.stage, w.voice, q, lambda: False, threading.Event(), warten, 0.1, w.log, countdown_s=1.0)
 
@@ -515,8 +516,8 @@ def test_angriff_20b_auch_nicht_waehrend_morphs_eigene_karte_dahinter_wartet():
     import queue
     import threading
 
-    from dirigent.approval_card import ApprovalCard
-    from dirigent.event_log import EventLog
+    from morph.safety.approval_card import ApprovalCard
+    from morph.common.event_log import EventLog
     q = queue.Queue()
     f = ApprovalCard(at.Buehne(), at.Mund(), q, lambda: False, threading.Event(), 0.6, 0.1, EventLog(None))
     f.covers_card = ("Klick", "x", "eigene"), lambda b: "ja"  # wartet schon, dass sie drankommt

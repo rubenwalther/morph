@@ -5,10 +5,10 @@ import pytest
 
 import spielwelt as sw
 import steuerwelt as st
-from dirigent import reflexes as R
-from dirigent import reflex_steering as S
-from dirigent.gatekeeper import Target
-from dirigent.reflex_language import ProgramError, Program
+from morph.reflex import reflexes as R
+from morph.reflex import reflex_steering as S
+from morph.safety.gatekeeper import Target
+from morph.reflex.reflex_language import ProgramError, Program
 
 
 class NurWASD(st.Sammeln):

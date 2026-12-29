@@ -8,10 +8,11 @@ import numpy as np
 
 import attrappen as at
 import maus_attrappe as m
-from dirigent import controls as b
-from dirigent import stage, configuration, board_spot
-from dirigent.event_log import EventLog
-from dirigent.toolbox import Toolbox
+from morph.overlay import controls as b
+from morph.overlay import stage, board_spot
+from morph.common import configuration
+from morph.common.event_log import EventLog
+from morph.tools.toolbox import Toolbox
 from test_schirme import Augen
 from test_uebergaenge_seite import Gestellt
 

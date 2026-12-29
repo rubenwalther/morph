@@ -17,16 +17,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import test_ohne_schluessel as tos  # noqa: E402
 import test_weckwort_countdown as twc  # noqa: E402
-from dirigent import clipboard, images, configuration, texts, understanding, windows  # noqa: E402
-from dirigent import swarm as sw  # noqa: E402
-from dirigent.tools import shared_mouse  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, why_blocked, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.desktop import clipboard, images, windows  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.helpers import swarm as sw  # noqa: E402
+from morph.tools import shared_mouse  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, why_blocked, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
-from dirigent.core import api_keys  # noqa: E402
+from morph.core import api_keys  # noqa: E402
 from program_parts import as_python, main_code, replace_in_main  # noqa: E402
 
 R = configuration.read().rules
@@ -182,7 +184,7 @@ def test_eigene_bewegung_und_zittern_sind_nie_der_nutzer(monkeypatch):
 def test_stopp_gibt_die_maus_mitten_im_ziehen_frei(monkeypatch):
     """loslassen kommt dann aus einem anderen Faden: Das Ziehen endet sauber, statt mit einem Programmfehler."""
     from types import SimpleNamespace as N
-    from dirigent import windows as w
+    from morph.desktop import windows as w
     maus = [(0, 0)]
     hand = w.Hand("rshift", "pause", talk_key=lambda: False)
     gesendet = []
@@ -398,7 +400,7 @@ def test_konto_wechsel_auf_dem_abo_nimmt_nicht_den_privaten_schluessel_mit(tmp_p
     assert d.client is None and d.ways["api"].client is None
     assert "fehlt der Schlüssel" in d.change_setting("weg", "api") and d.way == "abo"
     assert any(api_keys.SECOND in z for z in gesagt)  # und welcher fehlt
-    monkeypatch.setattr("dirigent.subscription_brain.find_claude", lambda: None)  # sonst nähmen die Helfer das Abo dieses Kontos
+    monkeypatch.setattr("morph.brain.subscription_brain.find_claude", lambda: None)  # sonst nähmen die Helfer das Abo dieses Kontos
     assert "fehlt der Schlüssel" in d.run_helpers("Vergleiche", 2) and d._swarm_leader.auftraege == []
 
 
@@ -464,8 +466,8 @@ def fenster(prozess, l=0, o=0, r=2560, u=1440, hwnd=7):
 def test_verlauf_wird_schwarz_aber_nie_das_ganze_bild_auf_dauer():
     """TextInputHost hat auf manchen PCs immer ein durchsichtiges Fenster über den ganzen Bildschirm. Das darf nie jedes Bild
     schwarz machen: Gross gilt es nur kurz als offener Verlauf, klein (das Feld selbst) immer."""
-    from dirigent.eyes import Eyes, black_areas
-    from dirigent.coordinates import ScreenView
+    from morph.desktop.eyes import Eyes, black_areas
+    from morph.desktop.coordinates import ScreenView
     a, uhr = ScreenView.of(0, 0, 2560, 1440), [1000.0]
 
     def augen(am_anfang):
@@ -485,7 +487,7 @@ def test_verlauf_wird_schwarz_aber_nie_das_ganze_bild_auf_dauer():
 
 
 def test_sichtbarer_text_aus_den_kindern_mit_grenze(monkeypatch):
-    from dirigent import uia
+    from morph.desktop import uia
 
     class Kind:
         def __init__(self, name, *kinder):

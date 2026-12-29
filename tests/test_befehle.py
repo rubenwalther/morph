@@ -9,11 +9,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import terminal_commands, git_folder, configuration, texts  # noqa: E402
-from dirigent.terminal_commands import assess, is_named, why_delicate, only_reads, prompt_in  # noqa: E402
-from dirigent.gatekeeper import FORBIDDEN, Target, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.safety import terminal_commands, git_folder  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.safety.terminal_commands import assess, is_named, why_delicate, only_reads, prompt_in  # noqa: E402
+from morph.safety.gatekeeper import FORBIDDEN, Target, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from platform_support import needs_git  # noqa: E402
 
 R = configuration.read_rules(configuration.ROOT / "regeln.toml")

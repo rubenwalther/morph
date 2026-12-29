@@ -10,13 +10,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import building_together, api_brain, configuration  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.building_together import BuildingTogether  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.errors import WrongInput  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.tasks import building_together  # noqa: E402
+from morph.brain import api_brain  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.tasks.building_together import BuildingTogether  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.errors import WrongInput  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from test_alltag import bau, sagen  # noqa: E402,F401
 from test_textaendern import Notizblock, Word  # noqa: E402
 
@@ -546,7 +548,7 @@ def test_wer_hineinredet_hoert_keinen_satz_mehr_dazu_und_stopp_vergisst_es():
 
 
 def test_erklaeren_ist_aus_bis_er_es_will(bau):  # noqa: F811
-    from dirigent import settings_catalog
+    from morph.common import settings_catalog
     d = zusammen(bau, an=False)
     assert "satz" not in d.tools.features.building_together.text() and settings_catalog.SETTINGS_BY_ID["versuche.erklaeren"].default is False
     settings_catalog.change(d, "versuche.erklaeren", True)
@@ -667,7 +669,7 @@ def test_das_ohr_schreibt_gleich_nochmals_mit_wenn_es_sich_lohnt():
         finally:
             ts.hearing.Ear._recognise_part = alt
         return list(gesehen)
-    from dirigent.head_start import first_part
+    from morph.brain.head_start import first_part
     ohne, mit = lauf(False), lauf(True)
     teile = [first_part(t.removeprefix("Morph, ")) for _, t in mit]
     fertig_nach = next(z for (z, _), (a, b) in zip(mit[1:], zip(teile, teile[1:])) if a and b and a[0] == b[0] == "öffne Spotify")
@@ -675,7 +677,7 @@ def test_das_ohr_schreibt_gleich_nochmals_mit_wenn_es_sich_lohnt():
 
 
 def test_der_schalter_gilt_gleich(bau):  # noqa: F811
-    from dirigent import settings_catalog
+    from morph.common import settings_catalog
     d = zusammen(bau)
     settings_catalog.change(d, "versuche.austausch", False)
     assert d.tools.features.building_together is None and "austausch" not in tool_list.OWN_SCHEMAS

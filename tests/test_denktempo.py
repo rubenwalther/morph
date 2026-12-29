@@ -9,10 +9,12 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import subscription_brain, report, configuration, effort, texts
-from dirigent.event_log import EventLog
-from dirigent.effort import ThinkingDepth, EffortChoice
-from dirigent.understanding import only_with_key, understand
+from morph.brain import subscription_brain, effort
+from morph.tasks import report
+from morph.common import configuration, texts
+from morph.common.event_log import EventLog
+from morph.brain.effort import ThinkingDepth, EffortChoice
+from morph.language.understanding import only_with_key, understand
 from test_alltag import antwort, bau, blasen, fertig, sagen  # noqa: F401
 from test_vorwaermen import ersatz, laeufe, mit, prompts, warte_bis  # noqa: F401
 
@@ -209,7 +211,7 @@ def test_detailreicher_gilt_fuer_diesen_auftrag_und_was_direkt_folgt(bau):  # no
 
 
 def test_die_erlaubte_zahl_der_teile_kommt_aus_dem_werkzeug(monkeypatch):
-    from dirigent.tools import tool_list
+    from morph.tools import tool_list
     monkeypatch.setitem(tool_list._SHAPE["properties"]["teile"], "maxItems", 77)
     assert "bis 77 Teile" in effort.care_text()
 
@@ -514,7 +516,7 @@ def test_vergleichen_mit_einem_satz_und_nur_mit_taste(satz):
 
 
 def trocken(stopp=None):
-    from dirigent import model_comparison as v
+    from morph.brain import model_comparison as v
     return v.DryRun(K.rules, stopp or threading.Event(), b"jpeg", at.Augen().image()[1])
 
 
@@ -544,12 +546,12 @@ class Schnellhirn:
         if "Wikipedia" in text:
             self.tools.run_round([at.ruf("webseite", url="https://de.wikipedia.org/wiki/Graz")])
         langsam = {"claude-haiku-5-5": 1.0, "claude-sonnet-5-5": 2.0}.get(g["modell"], 3.0) + (g["gruendlichkeit"] == "medium")
-        from dirigent.api_brain import TaskResult
+        from morph.brain.api_brain import TaskResult
         return TaskResult("fertig", "Canberra" if "haiku" not in g["modell"] else "Sydney", seconds=langsam, api_value=0.02, times={"bis_aktion_s": langsam})
 
 
 def test_die_tabelle_und_der_schnellste_der_richtig_lag(tmp_path):
-    from dirigent import model_comparison as v
+    from morph.brain import model_comparison as v
     Schnellhirn.gebaut, stopp = [], threading.Event()
     gesehen = []
     werte = v.measure(K, tmp_path, stopp, b"jpeg", at.Augen().image()[1], Schnellhirn, report=lambda nr, von: gesehen.append((nr, von)), ready_s=0)
@@ -562,7 +564,7 @@ def test_die_tabelle_und_der_schnellste_der_richtig_lag(tmp_path):
 
 
 def test_stopp_beendet_den_vergleich_und_behaelt_was_da_ist(tmp_path):
-    from dirigent import model_comparison as v
+    from morph.brain import model_comparison as v
     stopp = threading.Event()
     werte = v.measure(K, tmp_path, stopp, b"jpeg", at.Augen().image()[1], Schnellhirn, report=lambda nr, von: nr == 3 and stopp.set(), ready_s=0)
     assert len(werte) == 2
@@ -573,8 +575,8 @@ def test_vergleich_vom_satz_bis_zur_tafel(bau, monkeypatch, tmp_path):  # noqa: 
     sagen(d, "Vergleich deine Modelle")
     assert "nur über Ihr Abo" in d.voice.said[-1]
     monkeypatch.setattr(subscription_brain, "SubscriptionBrain", lambda *a, claude=None: Schnellhirn(*a))
-    monkeypatch.setattr("dirigent.model_comparison.READY_S", 0)
-    monkeypatch.setattr("dirigent.model_comparison.measure", lambda *a, _alt=__import__("dirigent.model_comparison", fromlist=["measure"]).measure, **k: _alt(*a, **k, ready_s=0))
+    monkeypatch.setattr("morph.brain.model_comparison.READY_S", 0)
+    monkeypatch.setattr("morph.brain.model_comparison.measure", lambda *a, _alt=__import__("morph.brain.model_comparison", fromlist=["measure"]).measure, **k: _alt(*a, **k, ready_s=0))
     monkeypatch.setattr(configuration, "data_folder", lambda: tmp_path)
     d.way, d.ways["abo"] = "abo", N(discard=lambda: None, claude=["x"], warm_up=lambda: True)
     sagen(d, "Vergleich deine Modelle")

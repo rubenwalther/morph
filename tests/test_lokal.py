@@ -13,12 +13,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration  # noqa: E402
-from dirigent.local_brain import SCHEMA, LocalBrain, small_image, read_json  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.uia import Element  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.brain.local_brain import SCHEMA, LocalBrain, small_image, read_json  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.uia import Element  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 K = configuration.read()
 
@@ -188,7 +188,7 @@ def test_hilfen():
 
 def test_zeitueberschreitung_heisst_zu_langsam_nicht_aus(monkeypatch):
     """20.12. 23:40: Ollama lief (ollama ps), das Modell rechnete nur zu lange; die Meldung sagte fälschlich "läuft nicht"."""
-    from dirigent import local_brain
+    from morph.brain import local_brain
     monkeypatch.setattr(local_brain, "TIMEOUT_S", 0.4)
     o = FalschesOllama(("warte", 1.5, aktion("fertig", "zu spät")))
     w, k = bau()

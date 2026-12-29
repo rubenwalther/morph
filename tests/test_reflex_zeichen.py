@@ -8,9 +8,10 @@ import pytest
 
 import spielwelt as sw
 import webgrid as wg
-from dirigent import stage, reflex_signs
-from dirigent import reflexes as R
-from dirigent.tools import errors, tool_list
+from morph.overlay import stage
+from morph.reflex import reflex_signs
+from morph.reflex import reflexes as R
+from morph.tools import errors, tool_list
 from test_alltag import bau as buero  # noqa: F401
 from test_alltag import sagen
 from test_bildschirme import UNTEN, maus, zwei  # noqa: F401
@@ -138,7 +139,7 @@ def test_zaehlt_das_programm_beim_ueben_nichts_bekommt_die_karte_seine_handgriff
 
 def test_auch_ein_reflex_aus_schritten_ist_dort_zu_sehen_wo_er_arbeitet(d):
     """Er klickt mit den gewöhnlichen Werkzeugen. War die Figur weggeschickt, blieb die Bühne bei ihr, und man sah weder das Sternchen noch, wo er klickt."""
-    from dirigent import everyday_reflexes as ra
+    from morph.reflex import everyday_reflexes as ra
     sagen(d, "Geh weg")
     d.hands.working_window = lambda p: (7, 100, 50, 1100, 750)
     getan, r = [], {"titel": "Musik", "name": "musik", "art": "reflex", "schritte": []}
@@ -157,7 +158,7 @@ def test_auch_ein_reflex_aus_schritten_ist_dort_zu_sehen_wo_er_arbeitet(d):
 
 def _mit_addons(d):
     """Der ganze Weg vom Lauf bis zum Add-on. Gibt, womit addons.reflex gerufen wurde."""
-    from dirigent import everyday_reflexes as ra
+    from morph.reflex import everyday_reflexes as ra
     gerufen = []
     d.addons = N(reflex=lambda data, thing, fallback: data["was"] == "angewendet" or bool(gerufen.append(data)) or True, warm_up=lambda reason: None)
     ich = N(morph=d, collection=N(core={}, save=lambda: None), core=N(repaired=""))

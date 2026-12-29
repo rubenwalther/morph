@@ -18,12 +18,19 @@ import pytest
 
 import attrappen as at
 from dateien_attrappe import Nachgebaut
-from dirigent import subscription_brain, clipboard, app, eyes, stage, underneath, help_topics, configuration, audio_inputs, self_test as st, self_test_window, texts, other_sounds, uia, understanding, windows
-from dirigent.approval_card import ApprovalCard  # noqa: F401  (wie im Hauptprogramm geladen)
-from dirigent.sticky_marks import WindowState, InputCounts
-from dirigent.gatekeeper import Target
-from dirigent.event_log import EventLog
-from dirigent.video_mode import Curtain
+from morph.brain import subscription_brain
+from morph.desktop import clipboard, eyes, underneath, uia, windows
+from morph.app import app
+from morph.overlay import stage
+from morph.language import help_topics, understanding
+from morph.common import configuration, texts
+from morph.audio import audio_inputs, other_sounds
+from morph.self_checks import self_test as st, self_test_window
+from morph.safety.approval_card import ApprovalCard  # noqa: F401  (wie im Hauptprogramm geladen)
+from morph.overlay.sticky_marks import WindowState, InputCounts
+from morph.safety.gatekeeper import Target
+from morph.common.event_log import EventLog
+from morph.desktop.video_mode import Curtain
 from tastatur import Tastatur
 from test_alltag import bau, fertig  # noqa: F401
 from platform_support import ON_WINDOWS  # noqa: E402
@@ -552,7 +559,7 @@ def pc(tmp_path, monkeypatch, request):
     monkeypatch.setattr(underneath, "for_windows", lambda b: underneath.Underneath(b, Fensterbilder(p)))
     p.platte = Nachgebaut(tmp_path / "heim")
     p.platte.open = {"offen.txt"}  # so hält Windows eine Datei fest, die gerade offen ist
-    monkeypatch.setattr("dirigent.files.Disk", lambda: p.platte)
+    monkeypatch.setattr("morph.content.files.Disk", lambda: p.platte)
     p.d = hauptprogramm(p, tmp_path)
     p.folder = configuration.data_folder()
     yield p
@@ -599,7 +606,7 @@ def hauptprogramm(p, tmp_path):
         return [uia.Element("button", self_test_window.BUTTON, *mitte("knopf")), *([] if "symbol" in p.kaputt else [uia.Element("button", "", *mitte("symbol"), help_text=self_test_window.ICON, automation_id="SymbolToggle", toggle=True)])]
 
     def rendern(svg, b, h):
-        from dirigent.images import check_svg
+        from morph.desktop.images import check_svg
         check_svg(svg)
         return b"DIB", (b, h)
     d.hands = N(close_menu=windows.close_menu, all_windows=lambda: eigene() + test() + fremd(), target_in_focus=lambda: lage(p.fenster.fokus), target_at=lage_bei, elements=lambda: [N(name=self_test_window.BUTTON)], survey=umschau, render_image=rendern,
@@ -638,10 +645,10 @@ def hauptprogramm(p, tmp_path):
             d.voice.sounding.set()
     d.reply, d.bubble, d._only_show = antwort, d.blasen.append, d.blasen.append
     d.emergency_stop = lambda: (d.notstopps.append(1), d.stop.set())
-    from dirigent.core.orchestrator import Dirigent
-    d.stop_key = types.MethodType(Dirigent.stop_key, d)  # die echte: Dazwischen lag sie dem Test einmal im Weg, und die Probe hielt alles an
+    from morph.core.orchestrator import Morph
+    d.stop_key = types.MethodType(Morph.stop_key, d)  # die echte: Dazwischen lag sie dem Test einmal im Weg, und die Probe hielt alles an
 
-    def _tasten():  # wie Dirigent._watch_keys: Die Probe hört nur auf diese Schleife
+    def _tasten():  # wie Morph._watch_keys: Die Probe hört nur auf diese Schleife
         vorher = False
         while not hasattr(p, "aus"):
             time.sleep(0.004)
@@ -722,7 +729,7 @@ def test_die_echte_buehne_und_die_tafel_des_nutzers_bleiben_unberuehrt(pc):
 
 def test_das_eigene_protokoll_unter_dem_testfenster_ist_kein_fehler(pc):
     """Am 23.12. unter Windows: Sein Protokollfenster lag darunter, auf dem Bild für Claude ist es schwarz, und der Test hielt das für eine Zeichnung."""
-    from dirigent import windows
+    from morph.desktop import windows
     echt = pc.d.eyes.fetch_windows
     def liegt(*r): return lambda: [*echt(), windows.Window(99, texts.T("kon.app.titel"), "pythonw.exe", *r, False)]
     laufe(pc, "bild")
@@ -737,7 +744,7 @@ def test_das_eigene_protokoll_unter_dem_testfenster_ist_kein_fehler(pc):
 
 def test_liegt_sein_protokollfenster_unter_dem_ziel_ist_der_klick_nicht_kaputt(pc):
     """Das Ziel sucht er im Bild für Claude. Ist es dort schwarz oder halb schwarz, sagt das nichts über die Maus."""
-    from dirigent import windows
+    from morph.desktop import windows
     echt = pc.d.eyes.fetch_windows
     l, o, r, u = (round(v) for v in (1280 - 210, 720 - 48 - 190, 1280 - 162, 720 - 48 - 142))
     for kasten in ((l - 40, o - 40, r + 40, u + 40), (l + 30, 0, 1280, 720)):  # ganz darunter, halb darunter
@@ -748,7 +755,7 @@ def test_liegt_sein_protokollfenster_unter_dem_ziel_ist_der_klick_nicht_kaputt(p
 
 def test_haengt_die_konsole_steht_im_bericht_was_dort_zu_sehen_ist(pc, monkeypatch):
     """Am 23.12. sagte der Bericht nur "nichts davon zu sehen". Woran es lag, liess sich daraus nicht erkennen."""
-    from dirigent import sequence
+    from morph.desktop import sequence
     monkeypatch.setattr(sequence, "ECHO_S", 0.5)
     monkeypatch.setattr(Konsole, "ERSTES_S", 60)
     e = laufe(pc, "terminal")["terminal"]
@@ -1046,7 +1053,7 @@ def test_rot_ist_nur_was_dieser_pc_wirklich_benutzt(pc):
 
 def test_kaeme_ein_zeichen_ohne_taste_an_stuende_es_im_bericht(pc, monkeypatch):
     """So sah es am 23.12. aus, "ein Zeichen nein, eine Taste ja": Daran erkannte man die Ursache."""
-    from dirigent import sequence
+    from morph.desktop import sequence
     pc.wt = ""
     monkeypatch.setattr(sequence, "ECHO_S", 0.5)
     monkeypatch.setattr(windows, "is_classic_console", lambda hwnd: False)  # wie vorher: Er tippt wie überall
@@ -1130,7 +1137,7 @@ def test_kommt_ein_anderes_fenster_nach_vorn_tippt_er_den_befehl_nicht(pc):
 
 
 def test_eine_karte_im_test_ist_ein_befund(pc, monkeypatch):
-    from dirigent import terminal_commands
+    from morph.safety import terminal_commands
     monkeypatch.setattr(terminal_commands, "only_reads", lambda *a: False)
     e = laufe(pc, "terminal")["terminal"]
     assert e.state == st.FAILS and "Es kam eine Karte" in e.text and pc.read_console.gelaufen == []
@@ -1146,7 +1153,7 @@ def test_die_buehne_des_tests_sieht_aus_wie_die_des_nutzers(pc, wie):
 
 def test_stopp_mitten_im_kopieren_ist_kein_fehler(pc, monkeypatch):
     """Die Werkzeuge halten mit ihrer eigenen Ausnahme an: Auch das heisst "angehalten" und nicht "geht nicht"."""
-    from dirigent.toolbox import Toolbox
+    from morph.tools.toolbox import Toolbox
     echt = Toolbox._with_stage
 
     def mit_buehne(self, *a):
@@ -1161,14 +1168,14 @@ def test_kurzes_wird_mit_der_feinen_uhr_gemessen(monkeypatch):
     """time.monotonic steht unter Windows (Python 3.12) bis zu 15.6 ms still."""
     monkeypatch.setattr(st, "time", N(monotonic=lambda: 0.0, perf_counter=lambda: 7.005))
     assert st.ms(7.0) == 5
-    quelle = (QUELLE / "dirigent" / "self_test.py").read_text(encoding="utf-8")
+    quelle = (QUELLE / "morph" / "self_checks" / "self_test.py").read_text(encoding="utf-8")
     ab, bis = quelle.index('@check("ton"'), quelle.index("# -- facts about the PC")
     assert "time.monotonic()" not in quelle[ab:bis]
 
 
 def test_das_ohr_hoert_die_eigene_stimme_und_nicht_die_von_windows(pc, monkeypatch):
     """Mit dem echten Mund: Er legt seine Töne nach Sprache und Satz ab. Suchte der Test nur nach dem Satz, prüfte er still die Windows-Stimme."""
-    from dirigent.voice import Voice
+    from morph.audio.voice import Voice
     m = Voice("", None, N(has_room_for=lambda n: False), language=texts.current_language)
     m._make_sound = lambda sentence: (np.zeros(22050, np.int16), 22050)
     monkeypatch.setattr(st, "windows_sound", lambda *a: pytest.fail("Windows-Stimme statt der eigenen"))
@@ -1248,7 +1255,7 @@ def test_die_stelle_ist_die_im_eigenen_code(pc, monkeypatch):
 
 
 def test_bei_knappem_speicher_keine_zweite_buehne(pc, monkeypatch):
-    from dirigent import memory_watch
+    from morph.self_checks import memory_watch
     monkeypatch.setattr(memory_watch, "measure", lambda: memory_watch.Measured(0.9, 16, 8))
     e = laufe(pc, "buehne", "video", "sperre", "speicher")
     assert e["buehne"].state == e["video"].state == st.SKIPPED and len(pc.buehnen) == 1 and e["sperre"].state == st.WORKS
@@ -1256,8 +1263,9 @@ def test_bei_knappem_speicher_keine_zweite_buehne(pc, monkeypatch):
 
 
 def test_wer_wie_viel_speicher_braucht_und_wie_die_bildschirme_heissen(pc, monkeypatch):
-    from dirigent import window_layouts, memory_watch
-    from dirigent.memory_watch import ITSELF, MODEL, Consumer
+    from morph.desktop import window_layouts
+    from morph.self_checks import memory_watch
+    from morph.self_checks.memory_watch import ITSELF, MODEL, Consumer
     monkeypatch.setattr(memory_watch, "consumers", lambda: [Consumer("geheimes projekt", 3.2), Consumer("", 1.1, ITSELF), Consumer("ollama", 5.0, MODEL)])
     e = laufe(pc, "verbraucher", "schirmnamen")
     assert e["verbraucher"].state == st.WORKS and "1 Programme" in e["verbraucher"].text and "3.2 GB" in e["verbraucher"].text and "geheim" not in e["verbraucher"].text.lower()
@@ -1468,7 +1476,7 @@ def test_code_kennung_ist_auf_beiden_pcs_dieselbe(tmp_path):
 
 # -- Texte, Befehle, Menü ------------------------------------------------------------------------------------------------------------------------------
 def test_jede_pruefung_und_jeder_satz_hat_einen_text():
-    quelle = (QUELLE / "dirigent" / "self_test.py").read_text(encoding="utf-8")
+    quelle = (QUELLE / "morph" / "self_checks" / "self_test.py").read_text(encoding="utf-8")
     code = quelle.split('"""', 2)[2]
     schluessel = {k for k in re.findall(r"""["'](kon\.s\.[a-z_.]+)["']""", code)} | {f"kon.s.n.{p.name}" for p in st.CHECKS} | {"kon.s.n.aufgeraeumt"}
     schluessel |= {f"kon.s.a.ohne_{w}" for w in re.findall(r'_once\(\s*"(\w+)"', code)}
@@ -1672,7 +1680,7 @@ KIND = """
 import json, sys
 sys.path.insert(0, {wurzel!r})
 from types import SimpleNamespace as N
-from dirigent import self_test_window as t
+from morph.self_checks import self_test_window as t
 f = N(show_page=lambda a, b: 7, state=lambda: dict(text="Äö €"), clipboard_image=lambda: 1 / 0, clear=lambda: sys.exit("Qt ist weg"), set_title=print, set_hint=print)
 for zeile in sys.stdin:
     if (a := t.operate(f, zeile)) is not None:

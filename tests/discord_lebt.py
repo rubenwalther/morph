@@ -19,9 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import programme as pr  # noqa: E402
 from program_parts import replace_in_tools  # noqa: E402
-from dirigent import recipient, configuration, uia, toolbox  # noqa: E402
-from dirigent.gatekeeper import normalized  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.language import recipient  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.desktop import uia  # noqa: E402
+from morph.tools import toolbox  # noqa: E402
+from morph.safety.gatekeeper import normalized  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
 R = configuration.read().rules
 SCHIRM = (0, 0, 1720, 1000)

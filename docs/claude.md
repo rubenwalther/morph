@@ -28,7 +28,7 @@ If you install the unmodified Claude Code yourself and log in with your own acco
 
 > Whether using your subscription this way is allowed is decided by Anthropic's terms for Claude Code (including its legal and compliance page), not by this project. Read them before you switch, and use the API key if in doubt.
 
-How it is started (`befehl()` in `dirigent/subscription_brain.py`):
+How it is started (`befehl()` in `morph/brain/subscription_brain.py`):
 
 ```
 claude -p --output-format stream-json --verbose --no-session-persistence
@@ -49,7 +49,7 @@ While Morph is [connected to a chat](usage.md#connect-to-a-claude-chat), it adds
 
 To [tell or ask a chat](usage.md#connect-to-a-claude-chat) something, Morph starts one more, short-lived Claude Code that delivers the message. Its only tools are `ListAgents` and `SendMessage`, and it runs on Haiku. It counts toward the quota of your Claude subscription, also while Morph itself uses the API.
 
-Morph never uses `bypassPermissions` or `--dangerously-skip-permissions`. Swarm helpers on this path start Claude Code the same way, with only their own browser tools (`dirigent/swarm_cli.py`).
+Morph never uses `bypassPermissions` or `--dangerously-skip-permissions`. Swarm helpers on this path start Claude Code the same way, with only their own browser tools (`morph/helpers/swarm_cli.py`).
 
 ## A second account
 

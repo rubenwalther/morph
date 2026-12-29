@@ -4,10 +4,10 @@ import json
 import pytest
 
 import attrappen as at
-from dirigent import configuration
-from dirigent.habits import MAX_HABITS, Habits, is_correction, log_correction
-from dirigent.api_brain import TaskResult
-from dirigent.understanding import only_with_key, understand, wants_to_keep_going
+from morph.common import configuration
+from morph.tasks.habits import MAX_HABITS, Habits, is_correction, log_correction
+from morph.brain.api_brain import TaskResult
+from morph.language.understanding import only_with_key, understand, wants_to_keep_going
 from test_kern import bau
 from test_persistent import _d
 

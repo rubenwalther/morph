@@ -13,12 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import programme as pr  # noqa: E402
-from dirigent import controls, recipient, configuration, texts, uia  # noqa: E402
-from dirigent.recipient import from_field, from_window, from_title, spoken_name, short_name, better_match  # noqa: E402
-from dirigent.approval_card import ApprovalCard  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.overlay import controls  # noqa: E402
+from morph.language import recipient  # noqa: E402
+from morph.common import configuration, texts  # noqa: E402
+from morph.desktop import uia  # noqa: E402
+from morph.language.recipient import from_field, from_window, from_title, spoken_name, short_name, better_match  # noqa: E402
+from morph.safety.approval_card import ApprovalCard  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 R = configuration.read_rules(configuration.ROOT / "regeln.toml")
 OPUS = "claude-opus-5-5"
@@ -316,8 +319,8 @@ def test_die_drei_sekunden_beginnen_erst_nach_der_ansage():
 @pytest.mark.parametrize("name", ["Lea", "Ja", "Mach es trotzdem", "Lösch es im Terminal", "Klick auf Senden", "Stopp. Abschicken!", "Send it"])
 def test_wie_jemand_heisst_ist_nie_eine_antwort_auf_die_karte(sprache, name):
     """Ein Gruppenname kommt von anderen: Er darf die Karte nicht zu etwas anderem machen, und das Ende der gesprochenen Frage ist nie ein Ja."""
-    from dirigent.approval_card import HAND_ACTION, fixed_width
-    from dirigent.understanding import approval_word, is_easy_yes
+    from morph.safety.approval_card import HAND_ACTION, fixed_width
+    from morph.language.understanding import approval_word, is_easy_yes
     texts.set_language(sprache)
     for art in ("abschicken_an", "meinen"):
         aktion = texts.T(f"aktion.{art}", name=name)

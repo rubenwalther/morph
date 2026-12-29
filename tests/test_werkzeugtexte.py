@@ -1,6 +1,6 @@
 """Was Claude über seine Werkzeuge liest, muss auch bei ihm ankommen."""
-from dirigent import tool_service
-from dirigent.tools import tool_list
+from morph.brain import tool_service
+from morph.tools import tool_list
 
 
 def test_keine_beschreibung_ist_laenger_als_claude_code_sie_weitergibt():
@@ -18,11 +18,11 @@ def test_das_gilt_auch_fuer_werkzeuge_die_nur_manchmal_dabei_sind():
     import importlib
     from pathlib import Path
 
-    from dirigent import everyday_reflexes, reflexes
+    from morph.reflex import everyday_reflexes, reflexes
     alle = {("reflex", "beide Arten"): everyday_reflexes.tool(reflexes.TOOL)}
-    for datei in sorted(Path(tool_service.__file__).parent.rglob("*.py")):
+    for datei in sorted(Path(tool_service.__file__).parent.parent.rglob("*.py")):
         try:
-            modul = importlib.import_module(f"dirigent.{'tools.' if datei.parent.name == 'tools' else ''}{datei.stem}")
+            modul = importlib.import_module(".".join(datei.relative_to(Path(tool_service.__file__).parent.parent.parent).with_suffix("").parts))
         except Exception:  # noqa: BLE001  was es nur unter Windows gibt
             continue
         for name, wert in list(vars(modul).items()):

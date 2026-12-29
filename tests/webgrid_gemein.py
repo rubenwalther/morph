@@ -23,8 +23,9 @@ import threading
 import time
 
 import webgrid as wg
-from dirigent import controls, windows as w
-from dirigent import reflexes as R
+from morph.overlay import controls
+from morph.desktop import windows as w
+from morph.reflex import reflexes as R
 
 ALLES = ("hand", "foto", "titel", "flackern", "start", "traege", "grob", "daneben", "fragen", "zittern")
 LINKS, BREITE, HOEHE = -1680, 5120, 1440  # der ganze Schreibtisch
@@ -178,7 +179,7 @@ class Schirm(wg.Schirm):
 
 
 def lauf(schirm: Schirm, programm: str, sekunden: float, uia_s: float = wg.UIA_S, saat: int = 1):
-    from dirigent.reflex_language import Program
+    from morph.reflex.reflex_language import Program
     b = Boden(schirm.gemein, uia_s, saat)
     try:
         bogen = R.Run(b, b.window(7), {"feld": schirm.field}, Program(programm, R.ABILITIES), b.rules, lambda: False, sekunden, learns=False).execute()

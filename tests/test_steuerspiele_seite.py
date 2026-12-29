@@ -9,7 +9,7 @@ if shutil.which("Xvfb") is None:
 
 import steuerspiele as sp
 import steuerwelt as st
-from dirigent import reflex_patterns as M
+from morph.reflex import reflex_patterns as M
 
 
 @pytest.fixture(scope="module")

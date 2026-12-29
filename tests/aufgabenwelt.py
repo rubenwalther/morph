@@ -16,8 +16,8 @@ import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import spielwelt as sw  # noqa: E402
-from dirigent import reflexes as R  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.reflex import reflexes as R  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 
 GRUND, LINIE, BUNT, GRUEN = 255, 213, (31, 111, 255), (40, 180, 70)
 
@@ -296,7 +296,7 @@ while True:
 
 def lauf(name: str, programm: str, sekunden=10.0, **wie):
     """Ein Lauf wie bei laufen und sofort, ohne die Sammlung darum herum."""
-    from dirigent.reflex_language import Program
+    from morph.reflex.reflex_language import Program
     welt = AUFGABEN[name](**wie)
     r = R.Reflexes(None, lambda: welt)
     felder = r.fields_from(welt.felder(), welt.window(7), sw.abbild(welt))

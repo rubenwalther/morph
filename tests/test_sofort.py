@@ -1,4 +1,4 @@
-"""Alltägliche Handgriffe ohne Claude (dirigent/quick_actions.py): vom Satz bis zur Taste, mit Attrappen nur für Windows."""
+"""Alltägliche Handgriffe ohne Claude (morph/language/quick_actions.py): vom Satz bis zur Taste, mit Attrappen nur für Windows."""
 import contextlib
 import datetime as dt
 import sys
@@ -9,8 +9,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import quick_actions, texts, windows  # noqa: E402
-from dirigent.gatekeeper import Target, key_steps  # noqa: E402
+from morph.language import quick_actions  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.desktop import windows  # noqa: E402
+from morph.safety.gatekeeper import Target, key_steps  # noqa: E402
 
 from test_alltag import SENDEN, antwort, bau, blasen, fertig, karten, sagen  # noqa: E402,F401
 
@@ -142,7 +144,7 @@ def test_waehrend_er_arbeitet_ist_es_ein_zuruf_und_nach_seiner_frage_eine_antwor
 
 
 def sofort_befehl(satz):
-    from dirigent.understanding import understand
+    from morph.language.understanding import understand
     b = understand(satz)
     assert b.kind == "sofort"
     return b

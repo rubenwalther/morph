@@ -8,10 +8,10 @@ import time
 
 import pytest
 
-from dirigent import board_arrangement as e
-from dirigent import configuration
-from dirigent.board_placement import arranged
-from dirigent.board import prepare_shape
+from morph.overlay import board_arrangement as e
+from morph.common import configuration
+from morph.overlay.board_placement import arranged
+from morph.overlay.board import prepare_shape
 from test_alltag import bau, fertig, karten  # noqa: F401
 from test_karten_wichtig import wie_am_pc
 from platform_support import needs_node  # noqa: E402
@@ -66,7 +66,7 @@ def test_alles_bleibt_darauf_und_nichts_ueberdeckt_sich(formen):
 @pytest.mark.parametrize("form", ALLE, ids=lambda f: f["name"])
 def test_jede_fassung_sagt_dasselbe(form):
     """Kürzere Zeilen, ein anderer Aufbau, aber kein Wort fehlt."""
-    from dirigent.board import words_on
+    from morph.overlay.board import words_on
     f = prepare_shape(form)
     alle = lambda g: sorted("".join(words_on({k: v for k, v in g.items() if k not in ("ur", "teile")})).replace(" ", ""))  # noqa: E731
     fassungen = e.versions_of(f)
@@ -124,7 +124,7 @@ def test_es_dauert_nicht():
 @needs_node
 def test_die_buehne_rechnet_genau_gleich():
     """Zieht er an der Ecke, rechnet web/tafel.js selbst. Rechnete sie anders, ruckte es beim Anfassen und beim Loslassen."""
-    js = re.search(r"const LAYOUT = \(\(\) => \{.*?\n\}\)\(\);", (configuration.ROOT / "dirigent" / "web" / "tafel.js").read_text(encoding="utf-8"), re.S)[0]
+    js = re.search(r"const LAYOUT = \(\(\) => \{.*?\n\}\)\(\);", (configuration.ROOT / "morph" / "web" / "tafel.js").read_text(encoding="utf-8"), re.S)[0]
     w, faelle = random.Random(5), []
     for _ in range(60):
         formen = [prepare_shape(f) for f in w.sample(ALLE, w.randint(1, 4))]
@@ -216,9 +216,9 @@ def test_was_an_einer_stelle_haengt_ordnet_sich_nicht_um():
 
 
 def test_ausgeschaltet_ist_alles_wie_frueher(monkeypatch):
-    from dirigent import toolbox
-    from dirigent.tools import tool_list
-    from dirigent.tools.connections import ToolOptions
+    from morph.tools import toolbox
+    from morph.tools import tool_list
+    from morph.tools.connections import ToolOptions
     tool_list.switch_details(False)
     try:
         assert all("mehr" not in tool_list.OWN_SCHEMAS[n]["properties"] for n in ("zeichne", "erklaere")) and "tafel" not in tool_list.OWN_SCHEMAS
@@ -226,7 +226,7 @@ def test_ausgeschaltet_ist_alles_wie_frueher(monkeypatch):
         assert not any(tool_list.MORE_TEXT in w["description"] for w in tool_list.OWN_TOOLS)
         monkeypatch.setattr(toolbox, "ToolOptions", lambda: ToolOptions(arranges_board=False))
         import sys
-        monkeypatch.setitem(sys.modules, "dirigent.board_arrangement", None)  # wird gar nicht erst geladen: Ein Import schlüge fehl
+        monkeypatch.setitem(sys.modules, "morph.overlay.board_arrangement", None)  # wird gar nicht erst geladen: Ein Import schlüge fehl
         w = gezeichnet(NETZ, LISTE)
         w.send_arrangement(da(w)["tafel"]["nr"])
         assert w.change_board("groesser") and "gr" not in da(w)["N"] and gesendet(w, "einteilung") == [{"art": "einteilung", "nr": da(w)["tafel"]["nr"]}]
@@ -268,7 +268,7 @@ def test_kommt_beim_ziehen_etwas_dazu_sagt_er_der_buehne_wie_es_steht():
 def test_mitten_in_der_erklaerung_gezogen_kommt_auch_das_naechste_an_seinen_neuen_platz(monkeypatch):
     """Er zieht an der Ecke, während Morph beim ersten Schritt spricht: Alles ordnet sich, und was noch kommt, hat darauf schon seinen Platz."""
     import attrappen as at
-    from dirigent.toolbox import Toolbox
+    from morph.tools.toolbox import Toolbox
     from test_kern import bau
     felder, w = [], bau()
 

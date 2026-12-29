@@ -12,10 +12,10 @@ import attrappen as at  # noqa: E402
 import discord_lebt as dc  # noqa: E402
 import programme as pr  # noqa: E402
 from discord_lebt import R, bau, karte_an, klick, tu  # noqa: E402
-from dirigent import phone_calls, buttons  # noqa: E402
-from dirigent.phone_calls import Person, command, fit, person_from, asked_for, choose  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, Target, check, is_chat_search  # noqa: E402
-from dirigent.understanding import norm, understand  # noqa: E402
+from morph.desktop import phone_calls, buttons  # noqa: E402
+from morph.desktop.phone_calls import Person, command, fit, person_from, asked_for, choose  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, Target, check, is_chat_search  # noqa: E402
+from morph.language.understanding import norm, understand  # noqa: E402
 
 from test_alltag import bau as dirigent, blasen, fertig, sagen  # noqa: E402,F401
 from program_parts import main_source  # noqa: E402

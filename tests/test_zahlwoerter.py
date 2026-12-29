@@ -13,12 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import test_zuhoeren as tz  # noqa: E402
-from dirigent import app, configuration, understanding  # noqa: E402
-from dirigent import swarm as sw  # noqa: E402
-from dirigent.eyes import black_areas  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, FORBIDDEN, Target, why_blocked, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.helpers import swarm as sw  # noqa: E402
+from morph.desktop.eyes import black_areas  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, FORBIDDEN, Target, why_blocked, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 BASIS = configuration.read_rules(configuration.ROOT / "regeln.toml")
 
@@ -89,13 +91,13 @@ def test_helfer_sperren_zahlwoerter_immer():
 
 def test_ein_schalter_fuer_alle_die_die_regeln_halten():
     """Pförtner, Werkzeuge, Augen (schwarze Flächen) und Schwarm halten dasselbe Regeln-Objekt: Umschalten gilt sofort überall."""
-    from dirigent.coordinates import ScreenView
+    from morph.desktop.coordinates import ScreenView
     r = regeln(True)
     w = Toolbox(at.Haende(), at.Augen(), at.Buehne(), at.Mund(), at.Freigabe(), r, EventLog(None), at.stoppknopf())
     mail = at.N(process="chrome.exe", title="Payment received - Gmail", minimized=False, left=0, top=0, right=800, bottom=600)
     abbild = ScreenView.of(0, 0, 1920, 1080)
     assert w.rules is r and why_blocked(mail.process, mail.title, w.rules) and black_areas([mail], abbild, r)
-    r.switches.number_words = False  # so schaltet Dirigent.payment_words
+    r.switches.number_words = False  # so schaltet Morph.payment_words
     assert not why_blocked(mail.process, mail.title, w.rules) and black_areas([mail], abbild, r) == []
     assert sw.page_blocked("https://mail.example/", mail.title, r)  # Helfer: immer
     r.switches.number_words = True
@@ -162,7 +164,7 @@ def test_ausschalten_nie_ohne_taste(tmp_path, monkeypatch, modus, satz):
 
 
 def test_claude_kann_es_nicht_umstellen():
-    from dirigent.tools.tool_list import ALL_TOOLS
+    from morph.tools.tool_list import ALL_TOOLS
     einstellung = next(w for w in ALL_TOOLS if w.get("name") == "einstellung")["input_schema"]["properties"]
     assert "zahlwoerter" not in einstellung["was"]["enum"] and "pfoertner" not in str(einstellung)
 

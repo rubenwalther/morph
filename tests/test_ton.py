@@ -12,9 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
 import test_ja as tj  # noqa: E402
 import test_weckwort_countdown as twc  # noqa: E402
-from dirigent import configuration, other_sounds  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.understanding import is_yes_with_name  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.audio import other_sounds  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.language.understanding import is_yes_with_name  # noqa: E402
 
 NAMEN = {1: "python.exe", 7: "spotify.exe", 8: "brave.exe", 9: "zoom.exe", 10: "vlc.exe", 11: ""}
 BROWSER = ("brave.exe", "chrome.exe")
@@ -144,10 +145,10 @@ def test_nie_fuer_vorgemerktes_lange_auftraege_und_chats(was):
 
 
 def test_die_karte_hoert_nur_mit_solange_sie_wartet():
-    from dirigent.approval_card import ApprovalCard
+    from morph.safety.approval_card import ApprovalCard
     import queue
     import threading
-    from dirigent.event_log import EventLog
+    from morph.common.event_log import EventLog
     stand, b = [], at.Buehne()
 
     @contextmanager

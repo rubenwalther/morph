@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-WEB = Path(__file__).resolve().parent.parent / "dirigent" / "web"
+WEB = Path(__file__).resolve().parent.parent / "morph" / "web"
 # After one of these a slash begins a pattern, otherwise it divides
 BEFORE_PATTERN = "(,=:[!&|?{};+\n"
 

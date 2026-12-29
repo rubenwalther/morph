@@ -3,7 +3,7 @@
 import pytest
 from api_errors import STATUS_CODES, connection_error, status_error
 
-from dirigent.api_brain import anthropic
+from morph.brain.api_brain import anthropic
 
 
 @pytest.mark.parametrize("name", STATUS_CODES)

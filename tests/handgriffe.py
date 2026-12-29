@@ -18,11 +18,11 @@ if __name__ == "__main__":
 else:
     sys.path[:0] = [str(HIER.parent), str(HIER)]
 import attrappen as at  # noqa: E402
-from dirigent import configuration  # noqa: E402
-from dirigent.apps import AppDirectory, normal_name  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.desktop.apps import AppDirectory, normal_name  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 REGELN = configuration.read().rules
 EINSTELLUNGEN = [(karten, taste, modell) for karten in ("immer", "wichtig") for taste in (True, False) for modell in ("claude-opus-5-6", "claude-haiku-5-5")]

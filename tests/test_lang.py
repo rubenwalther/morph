@@ -5,11 +5,12 @@ import time
 import pytest
 
 import attrappen as at
-from dirigent import long_task, texts
-from dirigent.long_task import LongTask
-from dirigent.activity import Activity
-from dirigent.long_work import sounds_long
-from dirigent.understanding import only_with_key, understand
+from morph.tasks import long_task
+from morph.common import texts
+from morph.tasks.long_task import LongTask
+from morph.common.activity import Activity
+from morph.tasks.long_work import sounds_long
+from morph.language.understanding import only_with_key, understand
 from test_alltag import bau, fertig, sagen  # noqa: F401
 
 
@@ -94,7 +95,7 @@ def test_nur_zwei_handgriffe_brauchen_kein_nachsehen():
 
 
 def test_claudes_eigener_satz_geht_vor(d):
-    from dirigent.sentence_stream import SentenceStream
+    from morph.brain.sentence_stream import SentenceStream
     d.stream = SentenceStream(lambda s: None)
     d.stream.start_task(True)
     d.stream.start_reply()
@@ -124,7 +125,7 @@ def test_unerwartet_lang_erinnert_das_programm_einmal(d, monkeypatch):
 
 
 def test_die_zeitgrenze_ist_nicht_mehr_das_ende(d):
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
     folge = iter([TaskResult("grenze", "Ich habe nach 5 Minuten aufgehört, weil ein Auftrag auf dem Abo nicht länger dauern darf.", 20, 0.0, 300.0), TaskResult("fertig", "Fertig sortiert.", 9, 0.0, 90.0)])
     gesehen = []
     d.brain.run_task = lambda t, marking=None: (gesehen.append(t), next(folge))[1]
@@ -139,7 +140,7 @@ def test_die_zeitgrenze_ist_nicht_mehr_das_ende(d):
 @pytest.mark.parametrize("art, text", [("grenze", "Ich habe nach 80 Aktionen aufgehört, weil ein Auftrag höchstens so viele haben darf. Sagen Sie mir, wie es weitergehen soll."), ("fehler", "Das Abo-Kontingent ist gerade aufgebraucht.")])
 def test_alles_getan_im_selben_durchgang_klingt_nie_nach_scheitern(d, taste, art, text):
     """Er meldete "fertig" und stiess gleich danach an eine Grenze: Dann ist nichts mehr zu tun, und eine Frage gibt es auch nicht."""
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
 
     def auftrag(t, marking=None):
         d.long_task.report(PLAN)
@@ -156,7 +157,7 @@ def test_alles_getan_im_selben_durchgang_klingt_nie_nach_scheitern(d, taste, art
                                               (False, "fehler", "Claude Code brach ab, ohne fertig zu werden: ohne Meldung"), (True, "fehler", "Das Abo-Kontingent ist gerade aufgebraucht. Ab 18:00 Uhr geht es wieder.")])
 def test_fehlte_nur_noch_das_nachsehen_sagt_er_genau_das(d, taste, art, text):
     """Alles getan und gemeldet, das Programm bat ihn noch nachzusehen, und dabei kam die Grenze: Auch das ist kein Scheitern und braucht keine Frage, ob er dranbleiben soll."""
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
 
     def auftrag(t, marking=None):
         d.long_task.report(PLAN)
@@ -207,8 +208,8 @@ def test_auch_nach_mehr_als_sechzig_handgriffen_merkt_er_dass_noch_etwas_folgte(
 def test_das_hauptprogramm_sagt_ihm_wie_viele_handgriffe_es_sind():
     import inspect
 
-    from dirigent.core.orchestrator import Dirigent
-    assert "self.long_task.attempted = lambda: self.tools.attempted" in inspect.getsource(Dirigent._connect_long_task)
+    from morph.core.orchestrator import Morph
+    assert "self.long_task.attempted = lambda: self.tools.attempted" in inspect.getsource(Morph._connect_long_task)
 
 
 @pytest.mark.parametrize("danach", [[], [at.ruf("screenshot")], [at.ruf("scroll", coordinate=[500, 400], scroll_direction="down", scroll_amount=3)]], ids=["nichts", "bild", "rollt"])
@@ -233,7 +234,7 @@ def test_nach_dem_abbruch_beim_nachbessern_macht_er_mit_bleib_dran_dort_weiter(d
 
 @pytest.mark.parametrize("text, runden", [("Ich habe nach 9 Runden aufgehört, weil die Kostengrenze je Auftrag erreicht ist: 1.02 von 1.00 Dollar.", 9), ("Tagesgrenze", 0)])
 def test_kostengrenzen_bleiben_grenzen(d, text, runden):
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
     d.brain.run_task = lambda t, marking=None: TaskResult("grenze", text, runden)
     d._task_with_key = True
     assert d._to_brain("Räum auf").text == text and d.long_task.results == []
@@ -366,7 +367,7 @@ def test_bleib_dran_ohne_etwas_davor(d):
 
 
 def test_ein_fehler_haelt_ihn_mit_bleib_dran_nicht_an(d):
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
     folge = iter([TaskResult("fehler", "Claude ist gerade überlastet.", 2), TaskResult("fehler", "Programmfehler: KeyError. Details im Protokoll.", 1), TaskResult("fertig", "Geschafft.", 3)])
     gesehen = []
 
@@ -379,7 +380,7 @@ def test_ein_fehler_haelt_ihn_mit_bleib_dran_nicht_an(d):
 
 
 def test_ohne_ausweg_hoert_er_auch_mit_bleib_dran_auf(d):
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
     n = []
 
     def auftrag(t, marking=None):
@@ -412,7 +413,7 @@ def test_ein_zuruf_schaltet_den_persistenten_auftrag_nicht_aus(d):
 
 
 def test_mach_weiter_nach_der_maus_nimmt_den_plan_wieder_auf(d):
-    from dirigent.api_brain import TaskResult
+    from morph.brain.api_brain import TaskResult
     folge, gesehen = iter([TaskResult("gestoppt", "Sie haben die Maus", 3), TaskResult("fertig", "Fertig.", 2)]), []
 
     def auftrag(t, marking=None):
@@ -432,8 +433,8 @@ def test_mach_weiter_nach_der_maus_nimmt_den_plan_wieder_auf(d):
 
 
 def test_von_seiner_frage_hoert_man_nichts_zweimal(d):
-    from dirigent.sentence_stream import SentenceStream
-    from dirigent.api_brain import TaskResult
+    from morph.brain.sentence_stream import SentenceStream
+    from morph.brain.api_brain import TaskResult
     d.stream = SentenceStream(lambda s: d.voice.said.append(s))
     text = "Die Flüge habe ich. Economy oder Business?"
 
@@ -677,7 +678,7 @@ def test_seine_eigene_zeit_zaehlt_nicht(kurz):
 
 
 def test_claudes_satz_zum_plan_kommt_auch_spaeter_noch_und_nie_der_gedanke_von_jetzt(kurz):
-    from dirigent.sentence_stream import SentenceStream
+    from morph.brain.sentence_stream import SentenceStream
     d = kurz
     s = d.stream = SentenceStream(lambda s: None)
     s.start_task(True)
@@ -695,7 +696,7 @@ def test_claudes_satz_zum_plan_kommt_auch_spaeter_noch_und_nie_der_gedanke_von_j
 
 
 def test_schrieb_claude_zum_plan_nichts_sagt_er_nie_einen_gedanken_von_spaeter(kurz):
-    from dirigent.sentence_stream import SentenceStream
+    from morph.brain.sentence_stream import SentenceStream
     d = kurz
     s = d.stream = SentenceStream(lambda s: None)
     s.start_task(True)

@@ -5,10 +5,10 @@ import numpy as np
 import pytest
 
 import spielwelt as sw
-from dirigent import reflexes as R
-from dirigent.gatekeeper import Target
-from dirigent.reflex_language import Program
-from dirigent.reflex_effect import Effect
+from morph.reflex import reflexes as R
+from morph.safety.gatekeeper import Target
+from morph.reflex.reflex_language import Program
+from morph.reflex.reflex_effect import Effect
 
 JEDES = 'while True:\n    f = flecken("feld")\n    if f:\n        klick(f[0])\n    warte_bis("feld", 0.2)'
 ROT, BLAU = (220, 40, 40), (40, 90, 230)

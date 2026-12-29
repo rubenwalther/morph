@@ -6,9 +6,9 @@ import pytest
 
 import aufgabenwelt as aw
 import spielwelt as sw
-from dirigent import reflexes as R
-from dirigent.event_log import EventLog
-from dirigent.reflex_language import Program
+from morph.reflex import reflexes as R
+from morph.common.event_log import EventLog
+from morph.reflex.reflex_language import Program
 
 
 def test_die_teile_ergeben_zusammen_den_ganzen_lauf_und_eigene_wartezeiten_stehen_einzeln():

@@ -11,15 +11,19 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import open_document, configuration, tool_service, swarm, uia, uia_text  # noqa: E402
-from dirigent.open_document import file_in_title, file_in_address, find_file, clean, hide_secrets, split  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.uia_text import VISIBLE_END, HIDDEN_FIELD, WindowText  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
-from dirigent.tools.tool_kinds import WHILE_PLANNING, WITHOUT_EFFECT  # noqa: E402
-from dirigent.tools.tool_list import ONLY_MORPH  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.content import open_document  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.brain import tool_service  # noqa: E402
+from morph.helpers import swarm  # noqa: E402
+from morph.desktop import uia, uia_text  # noqa: E402
+from morph.content.open_document import file_in_title, file_in_address, find_file, clean, hide_secrets, split  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.uia_text import VISIBLE_END, HIDDEN_FIELD, WindowText  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
+from morph.tools.tool_kinds import WHILE_PLANNING, WITHOUT_EFFECT  # noqa: E402
+from morph.tools.tool_list import ONLY_MORPH  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 R = configuration.read().rules
 WORD, CHROME, CODE = Target("winword.exe", "Bericht - Word"), Target("chrome.exe", "Lofi - Wikipedia - Google Chrome"), Target("code.exe", "\u25cf main.py - projekt - Visual Studio Code")

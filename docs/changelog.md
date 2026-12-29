@@ -6,6 +6,13 @@
 
 What was called version 9 and 9.1 on this page is 0.9.0 and 0.9.1 now, the numbers the program itself has always had. Versions 1 to 8 are older than all of them, and 1.0.0 comes after them.
 
+## Version 0.9.2.1
+
+Nothing new to use, the same program in a tidier house.
+
+- **The package is called `morph` now** and is sorted into folders. Your settings, notes, reflexes and keys stay where they are, shortcuts and connected chats keep working.
+- **Updating tidies up.** What older versions left in the folder `dirigent` goes into `vorher`; nothing is deleted. Add-ons you put there yourself come along.
+
 ## Version 0.9.2
 
 Most of this is new and experimental; what you don't want you can turn off under Experiments. It has passed automated tests; only part of it has run on Windows, on one PC: [which parts](known-limits.md#what-has-run-on-windows).

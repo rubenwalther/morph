@@ -7,7 +7,8 @@ import pytest
 from platform_support import set_home
 from test_papierkorb import raum  # noqa: F401
 
-from dirigent import routine_permission, uia_scroll, windows
+from morph.safety import routine_permission
+from morph.desktop import uia_scroll, windows
 
 CLOCK_STEP_S = 0.015625  # how far time.monotonic() advances at once on Windows with Python 3.12
 

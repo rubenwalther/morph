@@ -12,8 +12,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import voice, hearing, language_choice, texts  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.audio import voice, hearing, language_choice  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 from test_alltag import antwort, bau, blasen, fertig, karten  # noqa: E402,F401
 from test_stimme import stimme, warte  # noqa: E402
 
@@ -324,7 +325,7 @@ class Whisper:
 
 def hoeren(w, sekunden=3.0, sprache="de", hoersprache=True, **mehr):
     np = pytest.importorskip("numpy")
-    from dirigent.spoken_language import SpokenLanguage
+    from morph.audio.spoken_language import SpokenLanguage
     o = hearing.Ear(w, {"immer_zuhoeren": False, "mikrofon": "", "sprache": sprache, "weckwoerter": ["morph"]}, lambda: False)
     o.zeilen = []
     if hoersprache:

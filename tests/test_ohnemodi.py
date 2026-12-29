@@ -10,16 +10,18 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import api_brain, configuration, no_modes, understanding
-from dirigent.learned_routines import LearnedRoutines
-from dirigent.intents import asks_on, who_acts
-from dirigent.routine_matching import RepeatedTasks, meant_routines
-from dirigent.habits import Habits
-from dirigent.window_tips import PROGRAM_KINDS, tips
-from dirigent.documents import DocumentFolder
-from dirigent.gatekeeper import Target
-from dirigent.texts import TEXTS, T
-from dirigent.known_folders import KnownFolders, fits
+from morph.brain import api_brain
+from morph.common import configuration
+from morph.language import no_modes, understanding
+from morph.tasks.learned_routines import LearnedRoutines
+from morph.language.intents import asks_on, who_acts
+from morph.tasks.routine_matching import RepeatedTasks, meant_routines
+from morph.tasks.habits import Habits
+from morph.desktop.window_tips import PROGRAM_KINDS, tips
+from morph.content.documents import DocumentFolder
+from morph.safety.gatekeeper import Target
+from morph.common.texts import TEXTS, T
+from morph.desktop.known_folders import KnownFolders, fits
 from test_alltag import antwort, bau, blasen, fertig, karten, sagen  # noqa: F401
 from test_alltag import bau as bau_alltag  # noqa: F401  die Vorrichtung unter dem Namen, den test_ein_weg erwartet
 from test_ein_weg import Regie, weg, zu_ende  # noqa: F401
@@ -91,8 +93,8 @@ def test_warum_nennt_claudes_eigenen_grund_wenn_er_einen_schrieb(morph):
 
 def test_der_grund_kommt_aus_dem_was_claude_gerade_schreibt():
     """Der Anschluss im Hauptprogramm: SentenceStream sammelt je Antwort, was Claude vor dem Werkzeug schrieb, auf beiden Wegen (hirn, abo)."""
-    from dirigent.sentence_stream import SentenceStream
-    from dirigent.deeds import _REASON
+    from morph.brain.sentence_stream import SentenceStream
+    from morph.common.deeds import _REASON
     s = SentenceStream(lambda satz: None)
     s.start_task(True)
     s.start_reply()
@@ -254,7 +256,7 @@ def test_beim_ersten_mal_fragt_er_nach_dem_ordner_und_das_ja_kommt_sicher_von_ih
 
 def test_er_wartet_kurz_bis_alles_gelesen_ist_und_nie_lange(uni):
     """Kam die falsche Datei zuerst, war deren Stelle schon ein Treffer, und die richtige fehlte (unter Last, 22.12.)."""
-    from dirigent import documents
+    from morph.content import documents
     o = DocumentFolder(None, reader=lambda p: (time.sleep(0.15), documents.read(p))[1])
     o.open(uni / "Numerik")
     o.look_up("QR-Zerlegung", 5.0)
@@ -331,7 +333,7 @@ def explorer_zeigt(d, pfad, vorn=True):
 
 
 def test_ohne_namen_gilt_der_im_explorer_oder_der_schon_offen_ist(morph, uni, monkeypatch):
-    from dirigent import documents
+    from morph.content import documents
     monkeypatch.setattr(documents, "NEVER_ROOTS", set())
     d = hoere_mit(morph())
     explorer_zeigt(d, uni / "Physik")
@@ -711,7 +713,7 @@ def test_nur_was_er_ueber_die_haende_sagt_entscheidet_das_programm(satz, soll):
 
 def test_beide_wege_sagen_es_claude(tmp_path):
     """Auf dem Abo-Weg baut subscription_brain.py die Nachricht, auf dem API-Weg api_brain.py: Beide nehmen es aus toolbox.knowledge_text."""
-    from dirigent.subscription_brain import SubscriptionBrain
+    from morph.brain.subscription_brain import SubscriptionBrain
     from test_abo import bau as werkzeuge
     w = werkzeuge()
     a = SubscriptionBrain(w, configuration.read(), w.log, tmp_path, service=N(name="dirigent", close=lambda: None))
@@ -863,8 +865,8 @@ def test_red_nicht_so_viel_gilt_fuer_alles_weitere_und_laesst_sich_zuruecknehmen
 
 
 def test_neustart_und_protokoll_gehen_an_die_app(morph, monkeypatch, capsys):
-    from dirigent.core import exit_codes
-    from dirigent import app, app_link
+    from morph.core import exit_codes
+    from morph.app import app, app_link
     d = morph()
     d.beendet = []
     d.end = d.beendet.append
@@ -889,7 +891,7 @@ def explorer(weg):  # noqa: F811
     def neu():
         welt = Welt(("button", "Alles auswählen"), ("listitem", "Foto 1"), ("menuitem", "Umbenennen"))
         d = weg(welt)
-        d.tools.features.no_modes, d.tools.deeds.thought = d.no_modes, lambda: d.stream.text_so_far()  # wie in Dirigent.__init__
+        d.tools.features.no_modes, d.tools.deeds.thought = d.no_modes, lambda: d.stream.text_so_far()  # wie in Morph.__init__
         d.routines = d.tools.features.routines = LearnedRoutines(None)
         return d, welt
     return neu

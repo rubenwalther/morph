@@ -13,15 +13,18 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import stage, configuration, saved_models, understanding  # noqa: E402
-from dirigent.eyes import PHOTO_LINE, background_is_there  # noqa: E402
-from dirigent.coordinates import ScreenView  # noqa: E402
-from dirigent.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.video_mode import StageVisibleError, Curtain  # noqa: E402
-from dirigent.tools.errors import Stopped  # noqa: E402
-from dirigent.tools.tool_list import OWN_TOOLS, ONLY_MORPH  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.overlay import stage  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.graphics import saved_models  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.desktop.eyes import PHOTO_LINE, background_is_there  # noqa: E402
+from morph.desktop.coordinates import ScreenView  # noqa: E402
+from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.desktop.video_mode import StageVisibleError, Curtain  # noqa: E402
+from morph.tools.errors import Stopped  # noqa: E402
+from morph.tools.tool_list import OWN_TOOLS, ONLY_MORPH  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 from test_alltag import bau, blasen, fertig, sagen  # noqa: E402,F401
 
 R = configuration.read().rules
@@ -135,7 +138,7 @@ def welt(monkeypatch):
     pil.Image, pil.ImageDraw = Bild, N(Draw=Stift)
     for name, modul in {"PIL": pil, "mss": N(mss=lambda: w)}.items():
         monkeypatch.setitem(sys.modules, name, modul)
-    from dirigent.eyes import Eyes
+    from morph.desktop.eyes import Eyes
     w.log = EventLog(None)
     w.vorhang = Curtain(w, w.log)
     w.eyes = Eyes(lambda: list(w.fenster), R, lambda: (5, 5))
@@ -202,7 +205,7 @@ def test_ausschnitt_des_bildschirms_mit_zeichnung(welt):
 
 
 def test_kommt_der_grund_nicht_gibt_es_kein_bild(welt, monkeypatch):
-    monkeypatch.setattr("dirigent.eyes.BACKGROUND_S", 0.05)
+    monkeypatch.setattr("morph.desktop.eyes.BACKGROUND_S", 0.05)
     welt.malt = False
     with pytest.raises(OSError, match="Grund"):
         welt.eyes.with_stage(ALLES, ["f1"])
@@ -391,13 +394,13 @@ def buehnenfenster(monkeypatch, zeilen, seite):
               "PySide6.QtWebEngineCore": N(QWebEnginePage=Seite), "PySide6.QtWebEngineWidgets": N(QWebEngineView=lambda: ansicht), "PySide6.QtWidgets": N(QApplication=App)}
     for name, modul in module.items():
         monkeypatch.setitem(sys.modules, name, modul)
-    import dirigent
+    import morph.desktop
     user32 = MagicMock()
     user32.SetWindowDisplayAffinity = lambda hwnd, wert: ablauf.append(("affinität", wert)) or 1
     user32.GetWindowRect = lambda *a: 0  # Windows sagt nicht, wo es liegt (das prüft test_grafik.py)
     fenster_modul = N(user32=user32, H=lambda x: x, POINT=MagicMock, ctypes=MagicMock())
-    monkeypatch.setitem(sys.modules, "dirigent.windows", fenster_modul)
-    monkeypatch.setattr(dirigent, "windows", fenster_modul, raising=False)
+    monkeypatch.setitem(sys.modules, "morph.desktop.windows", fenster_modul)
+    monkeypatch.setattr(morph.desktop, "windows", fenster_modul, raising=False)
     monkeypatch.setattr(ctypes, "WinDLL", lambda name, **kw: N(DwmFlush=lambda: ablauf.append("bild") or 0), raising=False)
 
     class Aus:
@@ -606,14 +609,14 @@ def test_im_gefuehrten_modus_und_beim_lernen_nicht():
     w = werk()
     w.guide.only_shows = True
     assert schnitt(w, was="tafel", wohin="einfuegen")["is_error"]
-    from dirigent.swarm import HELPER_TOOLS
+    from morph.helpers.swarm import HELPER_TOOLS
     assert "ausschnitt" not in {x["name"] for x in HELPER_TOOLS}
 
 
 def test_claude_weiss_wie_er_nachsieht_und_dass_es_kostet():
     zeichne = next(x for x in OWN_TOOLS if x["name"] == "zeichne")["description"]
     assert "`ausschnitt`" in zeichne and "nie zur Kontrolle" in zeichne and "auf den Bildern nicht" not in zeichne
-    from dirigent.tool_service import tool_descriptions
+    from morph.brain.tool_service import tool_descriptions
     assert "ausschnitt" in {t["name"] for t in tool_descriptions()} - ONLY_MORPH
 
 

@@ -6,10 +6,11 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import voice, texts
-from dirigent.sentence_stream import SentenceStream
-from dirigent.going_away import WHAT_DID_YOU_SAY, Silence
-from dirigent.understanding import norm
+from morph.audio import voice
+from morph.common import texts
+from morph.brain.sentence_stream import SentenceStream
+from morph.overlay.going_away import WHAT_DID_YOU_SAY, Silence
+from morph.language.understanding import norm
 from test_alltag import antwort, blasen, fertig, sagen
 from test_alltag import bau as buero  # noqa: F401
 from test_bildschirme import d as d_zwei  # noqa: F401
@@ -155,7 +156,7 @@ def test_mitten_in_einer_erklaerung_liest_man_weiter(s):
     time.sleep(0.2)
     geklickt(s)
     faden.join(10)
-    from dirigent.tools.lessons import READING_S
+    from morph.tools.lessons import READING_S
     assert dauer and dauer[0] >= len(satz) * READING_S - 0.1 and s.voice.said == [satz]
     w._speak_once("Und jetzt doppelt so schnell.", 0.0)
     assert s.voice.said == [satz] and gezeigt(s)[-1]["text"] == "Und jetzt doppelt so schnell."

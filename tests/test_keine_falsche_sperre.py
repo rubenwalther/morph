@@ -3,7 +3,7 @@ was der Nutzer ausdrücklich verlangt hatte: eine Lösung auf LeetCode eintippen
 Gespielt wird durch die Werkzeuge (handgriffe.py). Die Gegenproben gehören dazu: Kaufen und Bezahlen bleibt gesperrt, Löschen und Senden fragt."""
 import pytest
 
-from dirigent.gatekeeper import ASK, FORBIDDEN, Target, check
+from morph.safety.gatekeeper import ASK, FORBIDDEN, Target, check
 from handgriffe import PROGRAMME, REGELN, TUN, Handgriff, Lauf, getan
 
 

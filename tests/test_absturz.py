@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from dirigent import crash_log
+from morph.common import crash_log
 
 FADEN = "".join(f'  File "C:\\\\python\\\\Lib\\\\threading.py", line {n} in lauf\n' for n in range(8))
 WARTEND = "".join(f"Thread 0x{n:08x} (most recent call first):\n{FADEN}\n" for n in range(40))
@@ -64,7 +64,7 @@ def test_waehrend_er_laeuft_verschwindet_es_und_danach_wird_weiter_geschrieben(t
 
 SKRIPT = """
 import faulthandler, pathlib, sys
-from dirigent.__main__ import trace_crashes
+from morph.__main__ import trace_crashes
 trace_crashes(pathlib.Path(sys.argv[1]))
 if sys.argv[2] == "reisst": faulthandler._sigsegv()
 """

@@ -11,7 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import installation, app_link, voices  # noqa: E402
+from morph.app import installation, app_link  # noqa: E402
+from morph.audio import voices  # noqa: E402
 from test_alltag import bau  # noqa: E402,F401
 from test_kennenlernen import STIMMEN, Mund  # noqa: E402
 
@@ -29,7 +30,7 @@ def test_kind(bau, monkeypatch, capsys):  # noqa: F811
         vorher = {n: (Path(os.environ["STRECKE"]) / n).read_bytes() for n in ("einstellungen.toml",)}
         d = bau()
         (Path(os.environ["STRECKE"]) / "einstellungen.toml").write_bytes(vorher["einstellungen.toml"])  # was vor diesem Start schon eingestellt war
-        from dirigent import configuration, texts
+        from morph.common import configuration, texts
         eigene = configuration.read(configuration.ROOT).values
         d.config.values.update(eigene)
         texts.set_language(configuration.language(d.config))

@@ -14,12 +14,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import app, configuration, tool_service, uia, understanding  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.figure import Figure  # noqa: E402
-from dirigent.api_brain import SYSTEM  # noqa: E402
-from dirigent.gatekeeper import FORBIDDEN, check  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.app import app  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.brain import tool_service  # noqa: E402
+from morph.desktop import uia  # noqa: E402
+from morph.language import understanding  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.overlay.figure import Figure  # noqa: E402
+from morph.brain.api_brain import SYSTEM  # noqa: E402
+from morph.safety.gatekeeper import FORBIDDEN, check  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
 K = configuration.read()
 
@@ -59,8 +63,8 @@ class Buehne(at.Buehne):
 
 
 def dirigent(modus="morph"):
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.config = configuration.read()
     d.config["ohr"]["modus"] = modus
     d.log, d.way, d.stage, d.voice = EventLog(None), "abo", Buehne(), Mund()
@@ -170,7 +174,7 @@ def test_seine_eigene_frage_ist_keine_antwort(satz, eigen):
 
 
 def test_im_modus_immer_antwortet_nicht_das_zimmer(monkeypatch):
-    import dirigent.everyday as am
+    import morph.tasks.everyday as am
     monkeypatch.setattr(am, "QUESTION_S", 0.05)
     d = dirigent("immer")
     d._handle_sentence("Morph, beende dich", False)
@@ -215,7 +219,7 @@ def test_die_app_fragt_nicht_nach(monkeypatch):
 
 
 def test_beenden_haengt_nie():
-    from dirigent.core import shutdown
+    from morph.core import shutdown
     d = dirigent()
     d.stage = Buehne(haengt=True)
     alt, shutdown.END_DEADLINE_S = shutdown.END_DEADLINE_S, 1.5
@@ -277,7 +281,7 @@ def test_app_kennt_gewolltes_ende(code, wie):
 
 
 def test_app_codes_gleich_wie_im_dirigenten():
-    from dirigent.core import exit_codes
+    from morph.core import exit_codes
     assert (app.EXIT_MORPH, app.EXIT_ALL) == (exit_codes.EXIT_MORPH, exit_codes.EXIT_ALL)
     assert understanding.quit_in(app.QUIT) == "dirigent"
 

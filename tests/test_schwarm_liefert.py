@@ -11,8 +11,8 @@ import attrappen as at
 from api_errors import connection_error
 import test_schwarm as ts
 from test_alltag import bau  # noqa: F401
-from dirigent import swarm as sw, swarm_cli as cli
-from dirigent.own_manual import sections  # noqa: F401  (lädt die Texte wie im Betrieb)
+from morph.helpers import swarm as sw, swarm_cli as cli
+from morph.brain.own_manual import sections  # noqa: F401  (lädt die Texte wie im Betrieb)
 
 
 def text_von(kw): return str(kw["messages"][-1]["content"])
@@ -250,7 +250,7 @@ def test_in_der_schlussrunde_bekommt_jeder_aufruf_eine_antwort(tmp_path):
 
 def test_was_die_helfer_auf_zuruf_fanden_weiss_claude_beim_naechsten_satz_noch(bau):  # noqa: F811
     from types import SimpleNamespace as N
-    from dirigent import understanding
+    from morph.language import understanding
     d = bau()
     d._helpers_without_key, d.cost_book = lambda: "", N(new_task=lambda: None)
     d.helper_leader = lambda: N(run=lambda auftrag, n: N(kind="fertig", parts=[1, 2], seconds=9.0, usd=0.1, text="Der Dell kostet am wenigsten."))

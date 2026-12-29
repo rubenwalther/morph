@@ -33,9 +33,9 @@ The default model for the local brain, `qwen2.5vl:3b` (pulled by you with Ollama
 models do not all have the same license: as far as known, the 7B model is Apache-2.0, while the 3B model has its own Qwen
 license with restrictions (research or non-commercial). **Check the model's license before use**, and choose another model in
 `[gehirn] lokal_modell` if it does not fit.
-The figure (Morph, `dirigent/web/morph.js` and `dirigent/web/dirigent-blob.js`) is part of this project and under its MIT license.
-Bundled font: Patrick Hand by Patrick Wagesreiter (`dirigent/web/PatrickHand-latin.woff2` and `-latin-ext.woff2`, unchanged from the npm package `@fontsource/patrick-hand`), SIL Open Font License 1.1, see [PatrickHand-OFL.txt](../dirigent/web/PatrickHand-OFL.txt).
-Bundled font: Inter by The Inter Project Authors (`dirigent/web/Inter-Morph.woff2`, a subset of Inter 4.001 from the npm package `inter-ui`), SIL Open Font License 1.1, see [Inter-OFL.txt](../dirigent/web/Inter-OFL.txt).
+The figure (Morph, `morph/web/morph.js` and `morph/web/morph-blob.js`) is part of this project and under its MIT license.
+Bundled font: Patrick Hand by Patrick Wagesreiter (`morph/web/PatrickHand-latin.woff2` and `-latin-ext.woff2`, unchanged from the npm package `@fontsource/patrick-hand`), SIL Open Font License 1.1, see [PatrickHand-OFL.txt](../morph/web/PatrickHand-OFL.txt).
+Bundled font: Inter by The Inter Project Authors (`morph/web/Inter-Morph.woff2`, a subset of Inter 4.001 from the npm package `inter-ui`), SIL Open Font License 1.1, see [Inter-OFL.txt](../morph/web/Inter-OFL.txt).
 
 ## The figure
 

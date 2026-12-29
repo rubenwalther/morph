@@ -7,8 +7,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import texts  # noqa: E402
-from dirigent.collection_card import CLICK, Item, Collection  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.safety.collection_card import CLICK, Item, Collection  # noqa: E402
 
 from test_alltag import bau, fertig  # noqa: E402,F401
 from test_karten_wichtig import sprich  # noqa: E402

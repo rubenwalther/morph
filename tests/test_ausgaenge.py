@@ -13,12 +13,14 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import subscription_brain, api_brain as hirnmodul, configuration, costs, hearing  # noqa: E402
-from dirigent.figure import Figure  # noqa: E402
-from dirigent.api_brain import TaskResult  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.brain import subscription_brain, api_brain as hirnmodul  # noqa: E402
+from morph.common import configuration, costs  # noqa: E402
+from morph.audio import hearing  # noqa: E402
+from morph.overlay.figure import Figure  # noqa: E402
+from morph.brain.api_brain import TaskResult  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 K = configuration.read()
 
@@ -31,8 +33,8 @@ class Mund:
 
 
 def dirigent(tmp_path=None):
-    from dirigent.core.orchestrator import Dirigent
-    d = object.__new__(Dirigent)
+    from morph.core.orchestrator import Morph
+    d = object.__new__(Morph)
     d.config = configuration.read()
     d.log, d.way, d.ways, d.stage, d.voice = EventLog(None), "api", {}, at.Buehne(), Mund()
     d.approval_card, d.card_mail = N(open=False), queue.Queue()
@@ -201,8 +203,8 @@ def test_stilles_mikrofon_wird_gesagt_und_neu_gestartet():
 def test_hauptprogramm_quelle_hat_finally():
     """Gegenprobe-Kern: los() hat ein finally mit _tidy_up."""
     import inspect
-    from dirigent.core.orchestrator import Dirigent
-    quelle = inspect.getsource(Dirigent.run_task)
+    from morph.core.orchestrator import Morph
+    quelle = inspect.getsource(Morph.run_task)
     assert "finally:" in quelle and "self._tidy_up()" in quelle
 
 
@@ -247,7 +249,7 @@ def test_ohr_ueberlebt_einen_fehler_im_block():
             raise ValueError("Treiber liefert Müll")
         return echt(block, rate)
     o.rate = hearing.RATE
-    import dirigent.hearing as om
+    import morph.audio.hearing as om
     alt, om.to_16k = om.to_16k, wackelig
     try:
         with pytest.raises(SystemExit):
@@ -442,7 +444,7 @@ def test_abo_programmfehler_wird_gesagt(abo_ersatz):
 
 
 def test_dienst_neuer_auftrag_wartet_nie_ewig():
-    from dirigent.tool_service import ToolService
+    from morph.brain.tool_service import ToolService
     d = ToolService(bau_werkzeuge(), EventLog(None))
     d._lock.acquire()
     t = time.monotonic()
@@ -461,8 +463,8 @@ def test_lange_diktieren_geht_aber_ohne_die_rechte_der_taste(sekunden, lang):
 
 def test_ein_langer_satz_kann_nie_eine_karte_freigeben():
     import inspect
-    from dirigent.core.orchestrator import Dirigent
-    assert "in ear.without_key_rights" in inspect.getsource(Dirigent._take_next)
+    from morph.core.orchestrator import Morph
+    assert "in ear.without_key_rights" in inspect.getsource(Morph._take_next)
     d = dirigent()
     d.approval_card, gelegt = N(open=True), []
     d.card_mail = N(put=gelegt.append)

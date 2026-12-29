@@ -7,9 +7,10 @@ import subprocess
 
 import pytest
 
-from dirigent import stage, configuration
+from morph.overlay import stage
+from morph.common import configuration
 
-WEB = configuration.ROOT / "dirigent" / "web"
+WEB = configuration.ROOT / "morph" / "web"
 CSS, JS, TAFEL, MODELL, HTML = ((WEB / n).read_text(encoding="utf-8") for n in ("buehne.css", "figuren.js", "tafel.js", "modell.js", "buehne.html"))
 OHNE_SCHRIFT = "\n".join(z for z in CSS.splitlines() if not z.startswith("@font-face"))
 
@@ -169,13 +170,13 @@ def test_das_tempo_beim_mitlesen_richtet_sich_nach_der_stimme():
 
 def test_nach_jedem_foto_erfaehrt_die_buehne_nur_wie_hell_es_ist():
     from types import SimpleNamespace as N
-    from dirigent.core.orchestrator import Dirigent
-    from dirigent.eyes import Eyes
+    from morph.core.orchestrator import Morph
+    from morph.desktop.eyes import Eyes
     klein = N(getdata=lambda: [200] * 144)
     foto = N(convert=lambda modus: N(resize=lambda mass, wie: klein) if modus == "L" else None)
     a, post = Eyes.__new__(Eyes), []
     a._report_brightness(foto, N(left=0, top=0), N(BOX=4))  # ohne Hauptprogramm: nichts
-    d = Dirigent.__new__(Dirigent)
+    d = Morph.__new__(Morph)
     d.stage, d.tools = N(send=post.append), N(_lies_at=(0, 0, 1920, 1080))
     a.on_brightness = d._brightness
     a._report_brightness(foto, N(left=0, top=0), N(BOX=4))

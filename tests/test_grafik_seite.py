@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import buehne_im_browser as bb
-from dirigent import stage
+from morph.overlay import stage
 from test_bedienung_seite import browser  # noqa: F401
 
 # GL: jede Fläche, die je verlangt wurde. ZU: Die Karte gibt gerade keine her. VOR: So viel geht die Uhr der Seite vor, dann dauert ein langer Ausfall im Test nicht lange
@@ -108,8 +108,8 @@ STAND = "[...document.querySelectorAll('#tafel > *')].findLast(g => g.model).mod
 
 
 def zeichne(s, nr="m1", sofort=True, **mehr):
-    from dirigent import motion
-    from dirigent.board import prepare_shape
+    from morph.graphics import motion
+    from morph.overlay.board import prepare_shape
     m = prepare_shape({"form": "modell", "text": "Welle", "teile": [{"art": "zylinder", "punkte": [[-40, 0, 0], [40, 0, 0]], "r": 14, "text": "Welle", "farbe": "gelb", **mehr}]})
     if mehr:
         m["lauf"] = motion.run_order(m["teile"]) | {"an": True}

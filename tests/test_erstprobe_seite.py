@@ -10,8 +10,9 @@ from types import SimpleNamespace as N
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import app_window, first_try, app_link, texts  # noqa: E402
-from dirigent.app_feed import AppFeed  # noqa: E402
+from morph.app import app_window, first_try, app_link  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.app.app_feed import AppFeed  # noqa: E402
 from test_alltag import bau  # noqa: E402,F401
 from test_app_seiten import APP, browser, seite  # noqa: E402,F401
 from test_erstprobe import MB, reden  # noqa: E402

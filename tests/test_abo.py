@@ -13,11 +13,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import subscription_brain, configuration  # noqa: E402
-from dirigent.tool_service import SCREEN_TOOLS, ToolService, tool_descriptions  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.brain import subscription_brain  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.brain.tool_service import SCREEN_TOOLS, ToolService, tool_descriptions  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 K = configuration.read()
 
@@ -115,8 +116,8 @@ def test_stopp_und_grenze(dienst):
 
 
 def test_alle_kasten_werkzeuge_haben_beschreibung():
-    from dirigent.tool_service import DESCRIPTIONS
-    from dirigent.tools.tool_list import OWN_TOOLS
+    from morph.brain.tool_service import DESCRIPTIONS
+    from morph.tools.tool_list import OWN_TOOLS
     assert set(SCREEN_TOOLS) <= set(DESCRIPTIONS) and len(tool_descriptions()) == len(SCREEN_TOOLS) + len(OWN_TOOLS)
 
 
@@ -368,7 +369,7 @@ def test_fuenf_meldungen_fuenf_gruende_im_ganzen_auftrag(ersatz, tmp_path, meldu
 def test_beim_leeren_kontingent_nennt_er_die_uhrzeit_in_beiden_sprachen(ersatz, tmp_path):
     import datetime as dt
 
-    from dirigent import texts
+    from morph.common import texts
     um = dt.datetime.now().replace(second=0, microsecond=0) + dt.timedelta(hours=1)
     h, _, _ = ersatz()
     nur_ein_fehler(tmp_path, {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": um.timestamp()}}, {"type": "result", "subtype": "success", "is_error": True, "result": "You've hit your 5-hour limit"})

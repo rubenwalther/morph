@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import hearing  # noqa: E402
+from morph.audio import hearing  # noqa: E402
 from test_alltag import bau  # noqa: E402,F401
 from test_austausch import hoert_mit  # noqa: E402
 

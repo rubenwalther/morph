@@ -3,8 +3,8 @@ from types import SimpleNamespace as N
 from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 import attrappen as at
-from dirigent.gatekeeper import Target
-from dirigent.uia import Element
+from morph.safety.gatekeeper import Target
+from morph.desktop.uia import Element
 
 
 class Uhr:

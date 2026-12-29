@@ -9,12 +9,14 @@ from types import SimpleNamespace as N
 import pytest
 
 import attrappen as at
-from dirigent import settings_catalog, free_talk, configuration, voices, texts, understanding
-from dirigent.tools import task_context
-from dirigent.gatekeeper import Target
-from dirigent.texts import T
-from dirigent.understanding import understand
-from dirigent.card_exemptions import OVERHEARD
+from morph.common import settings_catalog, configuration, texts
+from morph.audio import free_talk, voices
+from morph.language import understanding
+from morph.tools import task_context
+from morph.safety.gatekeeper import Target
+from morph.common.texts import T
+from morph.language.understanding import understand
+from morph.safety.card_exemptions import OVERHEARD
 from test_alltag import antwort, bau, blasen, fertig, karten  # noqa: F401
 from test_gemeint import Weg
 from test_zuschauen import da, datei, lauf, ruf  # noqa: F401

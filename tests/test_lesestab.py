@@ -10,9 +10,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent.reading_bar import Original, times_for, lines_in_image  # noqa: E402
-from dirigent.voice import spoken_pieces  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.overlay.reading_bar import Original, times_for, lines_in_image  # noqa: E402
+from morph.audio.voice import spoken_pieces  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 from test_zeigen import LINKS, OBEN, ZEILE, Seite, an, pc  # noqa: F401,E402
 
 ABSCHNITT = ["Der Vertrag gilt ein Jahr und verlängert sich", "von selbst. Kündigen kann man bis Ende", "September. Danach gilt er weiter."]

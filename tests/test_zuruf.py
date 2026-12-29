@@ -5,10 +5,10 @@ import time
 import pytest
 
 import attrappen as at
-from dirigent.tools import errors, lessons
-from dirigent.habits import interjection_kind
-from dirigent.event_log import place_of
-from dirigent.understanding import colour_command, norm, understand
+from morph.tools import errors, lessons
+from morph.tasks.habits import interjection_kind
+from morph.common.event_log import place_of
+from morph.language.understanding import colour_command, norm, understand
 from test_alltag import bau, fertig  # noqa: F401
 from test_tafel_aendern import LISTE, MERKE, NETZ, da, feld, gesendet
 from test_tor import bau as tor
@@ -62,7 +62,7 @@ def test_ein_satz_dazu_kommt_mit_dem_naechsten_ergebnis_und_nicht_nochmals(bau):
 
 
 def test_eine_frage_mitten_hinein_beantwortet_er_sofort_ein_auftrag_dazu_nicht(bau):  # noqa: F811
-    from dirigent.sentence_stream import SentenceStream
+    from morph.brain.sentence_stream import SentenceStream
     d, ende = arbeitet(bau)
     d.stream = SentenceStream(lambda s: None)
     d.take_sentence("Morph, wie viele hast du schon geschafft?", True)
@@ -395,7 +395,7 @@ def test_der_satz_nach_seinem_namen_gilt_auch_wenn_er_davor_selbst_zu_hoeren_war
 def test_der_mund_laesst_ausreden_und_sagt_es_danach(monkeypatch):
     from types import SimpleNamespace as N
 
-    from dirigent import voice
+    from morph.audio import voice
     m = voice.Voice("", None, N(has_room_for=lambda n: False), on=True)
     laut, redet, gezeigt = [], [True], []
     m._windows = lambda satz, round_number, on_start=lambda: None: (on_start(), laut.append(satz))

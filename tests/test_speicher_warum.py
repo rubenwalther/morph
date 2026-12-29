@@ -5,10 +5,10 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import memory_watch as sp
-from dirigent import texts
-from dirigent.memory_watch import GB, ITSELF, MODEL, Measured, Consumer, the_largest, consumers, to_close
-from dirigent.understanding import understand
+from morph.self_checks import memory_watch as sp
+from morph.common import texts
+from morph.self_checks.memory_watch import GB, ITSELF, MODEL, Measured, Consumer, the_largest, consumers, to_close
+from morph.language.understanding import understand
 from test_alltag import antwort, bau, blasen, sagen  # noqa: F401
 from program_parts import main_source, replace_in_main  # noqa: E402
 
@@ -103,7 +103,7 @@ def test_erst_nach_dem_ja_geht_es_zu_und_so_dass_es_noch_fragen_kann(d, satz, ta
 
 def test_das_x_ist_wirklich_das_x():
     from pathlib import Path
-    quelle = (Path(sp.__file__).parent / "windows.py").read_text(encoding="utf-8").split("def close_window")[1].split("\ndef ")[0]
+    quelle = (Path(sp.__file__).parent.parent / "desktop" / "windows.py").read_text(encoding="utf-8").split("def close_window")[1].split("\ndef ")[0]
     assert "0x0010" in quelle and "Terminate" not in quelle
     assert "TerminateProcess" not in Path(sp.__file__).read_text(encoding="utf-8") and "taskkill" not in main_source()
 
@@ -253,7 +253,7 @@ def test_die_blase_teilt_den_satz_nicht_mitten_in_einer_zahl():
     from pathlib import Path
     if not shutil.which("node"):
         pytest.skip("ohne node")
-    seite = (Path(sp.__file__).parent / "web" / "buehne.js").read_text(encoding="utf-8")
+    seite = (Path(sp.__file__).parent.parent / "web" / "buehne.js").read_text(encoding="utf-8")
     funktion = seite[seite.index("function splitText("):seite.index("function setWords(")]
     satz = "Der Arbeitsspeicher Ihres PCs ist fast voll, noch 0.6 GB frei. Am meisten brauchen Chrome (6.1 GB), ich selbst (2.5 GB) und Teams (2.1 GB). Soll ich Chrome schliessen?"
     aus = json.loads(subprocess.run(["node", "-e", f"{funktion}; console.log(JSON.stringify(splitText({json.dumps(satz)})))"], capture_output=True, text=True, timeout=20, check=True).stdout)

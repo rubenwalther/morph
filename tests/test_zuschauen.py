@@ -12,9 +12,10 @@ import pytest
 np = pytest.importorskip("numpy")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import texts, watching as zu  # noqa: E402
-from dirigent.tools import errors, tool_list  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.tasks import watching as zu  # noqa: E402
+from morph.tools import errors, tool_list  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
 from test_karten_wichtig import SENDEN as WHATSAPP, sprich, wie_am_pc  # noqa: E402
 from test_alltag import SENDEN, antwort, bau, blasen, fertig, karten, sagen  # noqa: F401,E402
 
@@ -484,8 +485,8 @@ def test_ausgeschaltet_gibt_es_weder_werkzeug_noch_wort_noch_modul(da):
     z = d.watcher
     zu.switch(d, False)
     assert "zuschauen" not in tool_list.OWN_SCHEMAS and all(x.get("name") != "zuschauen" for x in tool_list.OWN_TOOLS + tool_list.ALL_TOOLS) and d.tools.features.watcher is None and not z.is_on
-    code = ("import sys, types; from dirigent import __main__ as m; d = object.__new__(m.Dirigent); d.config = {'versuche': {'zuschauen': False, 'ohne_blinzeln': False}};"
-            "d.curtain = types.SimpleNamespace(underneath=1); d.set_up_watching(); print(d.curtain.underneath, [n for n in sys.modules if n in ('dirigent.watching', 'dirigent.underneath')])")
+    code = ("import sys, types; from morph import __main__ as m; d = object.__new__(m.Morph); d.config = {'versuche': {'zuschauen': False, 'ohne_blinzeln': False}};"
+            "d.curtain = types.SimpleNamespace(underneath=1); d.set_up_watching(); print(d.curtain.underneath, [n for n in sys.modules if n in ('morph.tasks.watching', 'morph.desktop.underneath')])")
     aus = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, cwd=Path(__file__).resolve().parent.parent)
     assert aus.stdout.strip() == "None []", aus.stderr[-500:]
 
@@ -1064,7 +1065,7 @@ def test_die_handlung_danach_muss_warten_dann_sagt_er_es_vorher(da):
     assert "dass es so weit ist, weiss er schon" in d.claude.auftraege[-1]
 
 
-class Stimme(__import__("dirigent.voice", fromlist=["Voice"]).Voice):
+class Stimme(__import__("morph.audio.voice", fromlist=["Voice"]).Voice):
     """Der echte Mund. Ein Satz dauert, bis `weiter` ihn zu Ende lässt oder jemand dazwischenredet."""
     def __init__(self):
         self.heard, self.weiter = [], threading.Event()
@@ -1350,7 +1351,7 @@ def test_wird_sie_waehrend_des_bildes_zur_bank_behaelt_er_nichts_davon(da, monke
 
 def test_was_windows_vorliest_ergibt_text_balken_tab_und_seite(da, monkeypatch):
     """Der Baum, wie ihn ein Browser zeigt. Unter Windows lief das noch nie: Hier zeigt sich wenigstens, dass die Fragen zusammenpassen."""
-    from dirigent import uia
+    from morph.desktop import uia
 
     class E:
         def __init__(self, art, name="", oben=None, abseits=False, nr=0, **werte): self.CachedControlType = self.CurrentControlType = art; self.CachedName, self.top, self.CachedIsOffscreen, self.nr, self.werte = name, oben, abseits, nr, werte

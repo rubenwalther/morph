@@ -15,7 +15,7 @@ import numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 import aufgabenwelt as aw  # noqa: E402
 import webgrid as wg  # noqa: E402
-from dirigent import reflexes as R  # noqa: E402
+from morph.reflex import reflexes as R  # noqa: E402
 
 BREITE, HOEHE = 1000, 860
 SEITE = """<!doctype html><meta charset=utf-8><title>Aufgabe</title><style>html,body{margin:0;background:#fff;overflow:hidden}canvas{position:absolute;left:40px;top:40px;display:block}</style><canvas id=c width=900 height=640></canvas><script>
@@ -90,8 +90,8 @@ class Boden(wg.XBoden):
 
 
 def lauf(seite, name: str, programm: str, sekunden: float, foto_s: float):
-    from dirigent.coordinates import ScreenView
-    from dirigent.reflex_language import Program
+    from morph.desktop.coordinates import ScreenView
+    from morph.reflex.reflex_language import Program
     seite.evaluate("n => window.beginne(n)", name)
     time.sleep(0.4)
     b = Boden(foto_s)

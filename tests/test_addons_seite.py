@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import addons as ad  # noqa: E402
+from morph.addon_host import addons as ad  # noqa: E402
 from test_addons import bis, halter  # noqa: E402,F401
 
 pytest.importorskip("playwright.sync_api")

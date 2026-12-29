@@ -1,4 +1,4 @@
-"""Verbinden, Wege 1 und 2 (dirigent/claude_sessions.py, subscription_brain.py): Sitzungen finden, wählen und abzweigen, der Bote. Mit erfundenen Sitzungsdateien und einem
+"""Verbinden, Wege 1 und 2 (morph/chats/claude_sessions.py, subscription_brain.py): Sitzungen finden, wählen und abzweigen, der Bote. Mit erfundenen Sitzungsdateien und einem
 nachgebauten Claude Code; kein Konto, kein Netz."""
 import hashlib
 import json
@@ -12,13 +12,14 @@ from types import SimpleNamespace as N
 
 import pytest
 
-from dirigent import configuration
+from morph.common import configuration
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dirigent import subscription_brain, texts  # noqa: E402
-from dirigent import claude_sessions as v  # noqa: E402
+from morph.brain import subscription_brain  # noqa: E402
+from morph.common import texts  # noqa: E402
+from morph.chats import claude_sessions as v  # noqa: E402
 from test_abo import K, bau  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
 
 A, B, C, D = (f"{i}0000000-0000-4000-8000-00000000000{i}" for i in "1234")
 

@@ -12,13 +12,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import attrappen as at  # noqa: E402
-from dirigent import configuration, papers as p  # noqa: E402
-from dirigent.tools import tool_list  # noqa: E402
-from dirigent.open_document import WindowText  # noqa: E402
-from dirigent.gatekeeper import Target  # noqa: E402
-from dirigent.event_log import EventLog  # noqa: E402
-from dirigent.tools.errors import WrongInput, Stopped  # noqa: E402
-from dirigent.toolbox import Toolbox  # noqa: E402
+from morph.common import configuration  # noqa: E402
+from morph.content import papers as p  # noqa: E402
+from morph.tools import tool_list  # noqa: E402
+from morph.content.open_document import WindowText  # noqa: E402
+from morph.safety.gatekeeper import Target  # noqa: E402
+from morph.common.event_log import EventLog  # noqa: E402
+from morph.tools.errors import WrongInput, Stopped  # noqa: E402
+from morph.tools.toolbox import Toolbox  # noqa: E402
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 40).decode()
 TEXTE = ["Kurze Netze lernen schneller\r\nA. Beispiel\r\nAbstract\r\nWir zeigen, dass kurze Netze schneller lernen. " + "Mehr Text dazu. " * 30,
@@ -154,7 +155,7 @@ def test_was_kein_paper_ist_und_was_gesperrt_ist(leser):
 
 
 def test_nimmt_claude_zuerst_dokument_erfaehrt_er_vom_paper(leser, monkeypatch):
-    from dirigent import open_document
+    from morph.content import open_document
     x = leser()
     monkeypatch.setattr(open_document.documents, "read", lambda pfad: TEXTE)
     assert "nehmen Sie `papier`" in x.tools.run_round([at.ruf("dokument")])[0]["content"]
@@ -364,7 +365,7 @@ def test_nachfragen_bekommen_das_ganze_paper_und_anderes_nichts(leser):
 
 def test_schon_beim_sprechen_dabei_und_ein_geladener_ordner_stoert_nicht(leser):
     """Vorausdenken: Claude bekommt das Paper, bevor der Satz fertig ist. Und zwei Dinge stehen nie zugleich ganz vorne."""
-    from dirigent.documents import DocumentFolder
+    from morph.content.documents import DocumentFolder
     x = leser()
     text(x)
     x.after_task()

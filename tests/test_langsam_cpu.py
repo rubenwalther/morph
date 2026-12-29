@@ -6,8 +6,9 @@ from types import SimpleNamespace as N
 import numpy as np
 import pytest
 
-from dirigent import configuration, hearing
-from dirigent.hearing import RATE, Ear, smaller_model
+from morph.common import configuration
+from morph.audio import hearing
+from morph.audio.hearing import RATE, Ear, smaller_model
 from program_parts import main_source  # noqa: E402
 
 
