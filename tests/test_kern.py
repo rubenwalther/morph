@@ -486,11 +486,14 @@ def test_mikrofon_kurzname(roh, kurz):
 
 def test_mikrofon_merken(tmp_path):
     from morph.audio.hearing import remember_microphone
-    (tmp_path / "einstellungen.toml").write_text((configuration.ROOT / "einstellungen.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    settings = (configuration.ROOT / "einstellungen.toml").read_text(encoding="utf-8")
+    comment = next(line for line in settings.splitlines() if line.startswith("mikrofon = ")).partition("#")[2]
+    (tmp_path / "einstellungen.toml").write_text(settings, encoding="utf-8")
     (tmp_path / "regeln.toml").write_text((configuration.ROOT / "regeln.toml").read_text(encoding="utf-8"), encoding="utf-8")
     assert remember_microphone(tmp_path / "einstellungen.toml", 'Webcam"-HD')
     assert configuration.read(tmp_path)["ohr"]["mikrofon"] == "Webcam-HD"
-    assert "# leer: Standardmikrofon" in (tmp_path / "einstellungen.toml").read_text(encoding="utf-8")
+    written = (tmp_path / "einstellungen.toml").read_text(encoding="utf-8")
+    assert comment.strip() and f"#{comment}" in written  # what stands behind it stays, in whatever language
 
 
 def test_fenster_mit_schluesseln_und_eigene_konsole_gesperrt():

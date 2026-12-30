@@ -626,6 +626,22 @@ def _lean(script: str) -> str:
     return re.sub(r"(?m)^//.*\n", "", re.sub(r"(?m)^[ \t]+", "", script))
 
 
+def with_script_names(html: str) -> str:
+    """A name of its own for every script of the page.
+
+    Qt loads the page as one address of 1.7 million characters (data:...), and a script without a
+    name is called like its page. Every message to the main program (console.log) carries the name
+    of its script, and Chromium keeps the last thousand of them: 3.2 MB each, up to several
+    gigabytes.
+    """
+    pieces = html.split("</script>")
+    named = [
+        f"{piece}\n//# sourceURL=stage-{number}.js\n"
+        for number, piece in enumerate(pieces[:-1], start=1)
+    ]
+    return "</script>".join([*named, pieces[-1]])
+
+
 def page(model_mode: str = "") -> str:
     """model_mode: how three-dimensional models are drawn (Stage.MODEL_MODES)."""
 
@@ -674,7 +690,8 @@ def page(model_mode: str = "") -> str:
         html = html.replace(
             mark, "data:font/woff2;base64," + base64.b64encode((WEB / name).read_bytes()).decode()
         )
-    return html.replace("{{DREID}}", model_mode if model_mode in Stage.MODEL_MODES else "")
+    html = html.replace("{{DREID}}", model_mode if model_mode in Stage.MODEL_MODES else "")
+    return with_script_names(html)
 
 
 # What a newly started stage has to know in order to look as before; per kind the last command
