@@ -25,13 +25,30 @@ class StagePresence:
         if shown_on is None or tuple(shown_on[:2]) == (view.left, view.top):
             self.stage.send({"art": "helligkeit", "breite": 16, "hoehe": 9, "werte": values})
 
-    def report_screen(self) -> None:
-        self.eyes.follow_pointer()
+    def report_screen(self, circled: tuple[int, int, int, int] | None = None) -> None:
+        """A task begins: which screen is it about?
+
+        circled: the area the user has just circled, in real pixels. Then it is about that screen,
+        whatever is set as the work screen: Claude gets the picture of it, and the area lies in it.
+        """
+        if circled is None:
+            self.eyes.follow_pointer()
+        else:
+            self.eyes.switch_to(*circled[:2])
         # there, or it stays with the board the user is talking about (screens.py)
-        self.tools.stage_for_task()
+        self.tools.stage_for_task(is_circled=circled is not None)
 
     # -- the display crashes or cannot be seen (stage.Stage) ------------------------------------
     _looked_for_at = -1e9  # when the user last did not see it
+
+    def _listen_to_stage(self) -> None:
+        """Only once everything is built: what follows speaks and shows something. If the stage has
+        already gone away by then, this catches up on it.
+        """
+        stage = self.stage
+        stage.on_restart, stage.on_off = self._stage_restarted, self._stage_off
+        if stage.reason:
+            (self._stage_off if stage.stays_away else self._stage_restarted)(stage.reason)
 
     def _stage_restarted(self, reason: str) -> None:
         """The stage is running again.

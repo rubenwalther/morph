@@ -507,7 +507,7 @@ def test_app_stand_und_menue_auf_englisch():
         for text in befehle:
             if text != "zweites Konto":
                 assert not DEUTSCH.search(app.menu_text(text, "en")), text
-    for text in ("Starten", "Anhalten (Notstopp)", "Ausschalten", "Eintippen …", "Protokoll zeigen", "Beenden", "Mit Windows starten"):
+    for text in ("Starten", "Anhalten (Notstopp)", "Ausschalten", "Eintippen …", "Protokoll zeigen", "Alles beenden", "Mit Windows starten"):
         assert app.menu_text(text, "en") != text and app.menu_text(text, "de") == text
 
 

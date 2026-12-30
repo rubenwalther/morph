@@ -702,7 +702,7 @@ class Approval:
             if how == "frei":
                 self._commands_approved(assessed, seen[0], rest)
                 if any(x.tidies is not None for x in assessed):
-                    self._show_instead_of_card(self._command_card(assessed)[0])
+                    self._show_instead_of_card(self._command_card(assessed, *seen[:2])[0])
                 return target, ""
             self._unimportant = (
                 "aufräumen" if self._tidying_is_unimportant(assessed, seen, target) else ""
@@ -750,8 +750,15 @@ class Approval:
         card_action, card_content = (
             self._card_text(action, data, target, verdict, what, content)
             if in_terminal is None
-            else self._command_card(assessed)
+            else self._command_card(assessed, *seen[:2])
         )
+        question = (
+            self._question_aloud(action, data, target, card_action)
+            if in_terminal is None
+            else self._command_question(assessed, *seen[:2])
+        )
+        if in_terminal is not None:
+            easy["in_words"] = self._length_in_words(assessed, card_content)
         card_action, shown_target, announcement = self._with_recipient(
             recipient, verdict, how, card_action, shown_target, certain
         )
@@ -791,7 +798,13 @@ class Approval:
                     if getattr(self.approval_card, "had_to_wait", False):
                         self.hands.release()
                 else:
-                    yes = self.approval_card.ask(card_action, shown_target, card_content, **easy)
+                    yes = self.approval_card.ask(
+                        card_action,
+                        shown_target,
+                        card_content,
+                        **({"question": question} if question else {}),
+                        **easy,
+                    )
                     # the user moved the mouse during the card; that is no takeover
                     self.hands.release()
         # the user's time to think is not Morph's

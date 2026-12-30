@@ -1682,6 +1682,12 @@ CARDS_IMPORTANT = re.compile(
     rf"(?:show\s+(?:me\s+)?)?cards\s+only|ask(?:\s+me)?\s+only)\s+{_IMPORTANT_EN}$|"
     rf"^no\s+more\s+cards$|^never\s+ask\s+(?:me\s+)?again$"
 )
+# "Karten mit Erklärung" / "Karten ohne Erklärung", remembered in [freigabe] erklaeren
+CARDS_EXPLAINED = re.compile(
+    r"^(?:(?:zeige?|mach|show|give)\s+)?(?:(?:mir|me|die|the|bitte|please)\s+)*(?:karten|cards)\s+"
+    r"(?:(?:ab\s+jetzt|wieder|bitte|again)\s+)*(?:mit|with|(?P<off>ohne|without))\s+"
+    r"(?:(?:an|any)\s+)?(?:erklärung(?:en)?|explanations?)$"
+)
 CARDS_ALWAYS = re.compile(
     r"^(?:(?:zeige?|mach)\s+)?(?:mir\s+)?(?:die\s+)?karten\s+(?:wieder\s+)?immer(?:\s+(?:zeigen|"
     r"an))?$|^zeige?\s+(?:mir\s+)?wieder\s+(?:alle|immer(?:\s+die)?|"
@@ -2079,7 +2085,8 @@ class Command:
     # modell, schnell, denken, schliessen, oeffnen, anordnen, ohr (parts: "immer", "frei", "morph"
     # or "taste"), ordnen (parts: layout, screen, names...), schwarm (parts: the task word for
     # word), schwarm_zu, schwarm_weg (parts: api, abo, gemini or agy), schwarm_modell (parts: haiku,
-    # sonnet or opus), zahlwoerter (parts: "an" or "aus"), karten (parts: "immer" or "wichtig"),
+    # sonnet or opus), zahlwoerter (parts: "an" or "aus"), karten (parts: "immer", "wichtig",
+    # "erklaert" or "knapp"),
     # stoppuhr (parts: "an" or "aus"), videomodus (parts: "an" or "aus"), sprache (parts: "de" or
     # "en"), aussehen (parts: "dunkel", "hell" or "klassisch"), groesse (parts: see size_in), sofort
     # (parts: see quick_actions.command_in), arbeitsschirm (parts: "links", "oben", "rechts unten",
@@ -3971,6 +3978,8 @@ def understand(
         return Command(
             "karten", text, ("wichtig" if CARDS_IMPORTANT.match(bare_said) else "immer",)
         )
+    if match := CARDS_EXPLAINED.match(bare_said):
+        return Command("karten", text, ("knapp" if match["off"] else "erklaert",))
     if PAYMENT_WORDS_OFF.match(said) or PAYMENT_WORDS_ON.match(said):
         return Command("zahlwoerter", text, ("aus" if PAYMENT_WORDS_OFF.match(said) else "an",))
     # before "Zeig die Tafel ..." and "Mach ..."

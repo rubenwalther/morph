@@ -77,6 +77,8 @@ countdown_s = 3                   # length of the countdown (Haiku: 2 s longer; 
 karten = "immer"                  # "immer" (always) or "wichtig" ("Cards only for important things"). With "wichtig", whatever can be undone and
                                   # affects nobody else runs without a card, and a sentence starting with "Morph" counts as if the key were held,
                                   # as long as nothing on the PC is talking (docs/safety.md)
+erklaeren = true                  # a card says in plain words what will happen, also for commands in the terminal; false: it asks as briefly as
+                                  # possible ("Cards without explanation")
 countdown_nur_mit_taste = true    # countdown only for tasks typed or spoken with the key held; with the wake word, which a video could say too, the
                                   # card waits for your "send it". Deleting, terminals, starting programs, addresses with extras and outgoing text you
                                   # have not seen always wait

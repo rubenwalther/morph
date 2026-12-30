@@ -33,7 +33,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..common.texts import TEXTS, T
 from ..graphics.saved_models import means_board
@@ -43,6 +43,9 @@ from ..overlay.going_away import is_free, outer_edges
 from ..tools.connections import FigurePlace
 from . import window_layouts
 from .coordinates import IMAGE_TOKENS, ScreenView
+
+if TYPE_CHECKING:
+    from ..overlay.card_window import CardWindow
 
 # for the thread: where the board of this task stands, even if it moves in the middle of it
 BOARD = object()
@@ -537,6 +540,8 @@ def per_screen(action: Callable) -> Callable:
 
 
 # while sharing: this long the user has been on the other screen before Morph follows
+# the page shows what the user has circled for this long (USER_STROKE_MS in web/buehne.js)
+STROKE_SHOWN_S = 30.0
 SHARING_S = 1.5
 
 
@@ -547,7 +552,8 @@ class BoardPlace(BoardLifetime):
     # the screen of the board in this task, if it is not the one in the image
     board_mapping: ScreenView | None = None
     _wished = False  # the user has said where to: until the next task there is no more guessing
-    # ... in the task itself at that: then the image shows this screen too
+    # ... in the task itself at that, or by circling something: then the image shows this screen
+    # too, and it counts instead of the one that is set as the work screen
     _screen_was_named = False
     _lies_at: tuple | None = None  # where the stage lies: (left, top, width, height)
     _new_sentence = ""  # the sentence with which the next task begins
@@ -573,6 +579,8 @@ class BoardPlace(BoardLifetime):
     # it only stands on this screen because of a board that came here (_away): once that is gone, it
     # belongs there again (corner)
     _after_board: tuple | None = None
+    # where a card stands while the figure is on another screen; None: there is no such window
+    card_window: CardWindow | None = None
     # a board that was dragged over the edge and not let go yet: (from where, to where). Until then
     # it is still on the old one among the drawings
     _holding: tuple | None = None
@@ -632,6 +640,17 @@ class BoardPlace(BoardLifetime):
         except Exception as error:  # without the list everything stays on the screen in the image
             self.log.write("fehler", name="bildschirme", grund=repr(error)[:200])
             return []
+
+    def screen_at(self, x: float, y: float) -> tuple[int, int, int, int] | None:
+        """The screen that holds this point, as (left, top, width, height) in real pixels."""
+        return next(
+            (
+                (left, top, width, height)
+                for left, top, width, height in self._all_screens()
+                if left <= x < left + width and top <= y < top + height
+            ),
+            None,
+        )
 
     def _as_mapping(self, screen: tuple) -> ScreenView:
         return ScreenView.of(
@@ -791,6 +810,7 @@ class BoardPlace(BoardLifetime):
         If Claude only looks at another screen, it stays where it is.
         """
         if name in ACTS:
+            self._raise_if_stopped()  # the user may have stopped while it waited for the mouse
             self.works_on(self._mapping, name in SHOWS_THERE)
 
     def works_on(
@@ -1436,20 +1456,34 @@ class BoardPlace(BoardLifetime):
         )
 
     def to_the_card(self, there_now: bool) -> None:
-        """Sent away or fetched here, and a card needs the user: it stands on the screen on which
-        work is done, and afterwards it leaves again. On the other one the user would perhaps not
-        see it.
+        """Sent away or fetched here, and a card needs the user: the card stands on the screen on
+        which work is done. On the other one the user would perhaps not see it.
+
+        The rest stays where it is (card_window.py). Only where that does not work, the stage comes
+        itself and leaves again afterwards.
         """
-        if self._away is not None and self._has_been is not None:
-            self.stage_to(
-                self._mapping_of(self._works_on) if there_now else self._mapping_of(self._away)
-            )
+        if self._away is None or self._has_been is None:
+            return
+        window, work = self.card_window, self._mapping_of(self._works_on)
+        if not there_now:
+            if window is not None:
+                window.close_card()
+            self.stage_to(self._mapping_of(self._away))
+        elif (
+            window is None
+            or work is None
+            or self._lies_at is None
+            or self._lies_at[:2] == (work.left, work.top)
+            or not window.open_on((work.left, work.top, work.width, work.height))
+        ):
+            self.stage_to(work)
 
     # -- the signs of a reflex (reflex_signs.py) -------------------------------------------------
     # the stage lies with the reflex right now, and the figure that was sent elsewhere cannot be
     # seen for that long
     _on_loan = False
     _signs_until = 0.0  # this long something still stands there
+    _stroke_until = 0.0  # this long what the user has circled can be seen
 
     def signs_at(self, box: Sequence[int] | None = None) -> None:
         """A reflex begins in this box (left, top, right, bottom; without: in the window in front):
@@ -1502,7 +1536,7 @@ class BoardPlace(BoardLifetime):
             and self._has_been is None
             and self._lies_at is not None
             and self._lies_at[:2] != self._away
-            and time.monotonic() > self._signs_until
+            and time.monotonic() > max(self._signs_until, self._stroke_until)
         ):
             now, place = time.monotonic(), self._lies_at[:2]
             if not any(
@@ -1546,15 +1580,16 @@ class BoardPlace(BoardLifetime):
             self.log.write("schirm_teilen")
             self.stage_on(self._as_mapping(screen))
 
-    def circled_at(self, x: float | None, y: float | None, done: bool = False) -> None:
+    def circled_at(self, x: float | None, y: float | None) -> None:
         """The user circles something with the mouse: the stage comes to their stroke, otherwise
-        they would not see it. Once they are finished, the area counts on this screen.
+        they would not see it, and it stays as long as the stroke is shown, wherever it lives. The
+        eyes stay where they are: a task may be running, and the next one is about the circle
+        anyway (stage_for_task).
         """
         if x is None or y is None:
             return
+        self._stroke_until = time.monotonic() + STROKE_SHOWN_S
         self.mark_moved(x, y, True)
-        if done and hasattr(self.eyes, "switch_to"):
-            self.eyes.switch_to(x, y)
 
     def mark_moved(self, x: float, y: float, certain: bool = False) -> None:
         """From the thread of the marks: the window to which one sticks lies here now.
@@ -1572,15 +1607,7 @@ class BoardPlace(BoardLifetime):
             and self._standing_on_screen((left, top))
         ):
             return
-        if new := next(
-            (
-                sentence
-                for sentence in self._all_screens()
-                if sentence[0] <= x < sentence[0] + sentence[2]
-                and sentence[1] <= y < sentence[1] + sentence[3]
-            ),
-            None,
-        ):
+        if new := self.screen_at(x, y):
             self.stage_on(self._as_mapping(new), fetches=certain)
 
     # -- drawings that stand there (without marks) ------------------------------------------------
@@ -1618,14 +1645,20 @@ class BoardPlace(BoardLifetime):
         )
 
     # -- the beginning of a task ------------------------------------------------------------------
-    def stage_for_task(self) -> None:
+    def stage_for_task(self, is_circled: bool = False) -> None:
         """The eyes have chosen their screen (the set one or the one with the mouse).
 
         The stage comes there too, unless the user is talking about what stands on another one. If
         they name the screen themselves, that one counts for image and board.
+
+        is_circled: it is the screen on which the user has just circled something. That says what
+        they mean, no word of the sentence changes it; for this task the set work screen does not
+        count, otherwise the window with the circle would be fetched over there.
         """
         sentence, self._new_sentence = self._new_sentence, ""
-        self.board_mapping, self._wished, self._screen_was_named = None, False, False
+        self.board_mapping, self._wished, self._screen_was_named = None, False, is_circled
+        if is_circled:
+            sentence = ""
         if wish := screen_wish(sentence) if sentence else "":
             all_of_them, (left, top, width, height) = self._all_screens(), self.eyes.screen()
             number = (
@@ -1657,6 +1690,12 @@ class BoardPlace(BoardLifetime):
             self.stays_away_no_longer()
         elif self._away is None:  # at the start, or its screen is there again
             self._move_in()
+        if (
+            self.card_window is not None
+            and self._has_been is not None
+            and self._away not in (None, self._works_on)
+        ):
+            self.card_window.prepare()
         if sentence and not self._wished and (there_now := self._standing_on_screen()):
             shape = there_now[-1] if self._is_answer else means_the_other_one(sentence, there_now)
             # "Das stimmt nicht", "Hä?": the user is looking at it right now, after all
@@ -1675,7 +1714,7 @@ class BoardPlace(BoardLifetime):
             elif not self._standing_on_screen((here.left, here.top)):
                 # on their screen nothing stands with which it would go on
                 self._about_board = False
-        self.stage_on(place, fetches=self._wished or place is not here)
+        self.stage_on(place, fetches=self._wished or place is not here or is_circled)
 
     def screen_hint(self) -> str:
         """For Claude: it does not have to fetch the named screen first."""

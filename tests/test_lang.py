@@ -741,11 +741,13 @@ def test_ein_kurzer_auftrag_raeumt_den_zettel_des_angehaltenen_nicht_weg(kurz):
     assert d.long_task.paused().goal == "Der lange" and long_task.NOTE in d.notes.by_name
 
 
-def test_der_merkzettel_heisst_wie_sein_satz_nicht_wie_die_anweisung(d):
+def test_der_merkzettel_heisst_wie_claude_die_sache_nennt_nicht_wie_die_anweisung(d):
     """24.12.: Nach dem Warten stand der interne Auftragstext als Titel da."""
     d.long_task.short = lambda: d._task_in_short
     d.run_task("Der Download ist fertig. Der ganze Auftrag war: «x». Machen Sie genau dort weiter.", short="Bau mir daraus eine Tabelle")
     fertig(d)
     d.long_task.begin("Lange Anweisung des Programms")
     d.long_task.report(PLAN)
-    assert d.notes.by_name[long_task.NOTE]["titel"] == "Bau mir daraus eine Tabelle"
+    assert d.notes.by_name[long_task.NOTE]["titel"] == "Meine Schritte"  # auch sein Satz ist kein Titel (30.12.)
+    d.long_task.report(PLAN, titel="Tabelle bauen")
+    assert d.notes.by_name[long_task.NOTE]["titel"] == "Tabelle bauen"

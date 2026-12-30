@@ -85,7 +85,7 @@ def test_auch_eine_neu_gestartete_buehne_weiss_wie_gross_und_wo():
     x = stage.Stage(False, None)
     for art, mehr in (("karte", {"aktion": "x"}), ("platz", {"wo": [0.2, 0.3]}), ("bedienung", {"figur": 1.5, "schrift": 1.3}), ("schirm", {"links": 0})):
         x.send({"art": art, **mehr})
-    assert [k["art"] for k in x._already_known()] == ["schirm", "bedienung", "platz", "karte"]
+    assert [k["art"] for k in x.already_known()] == ["schirm", "bedienung", "platz", "karte"]
 
 
 def test_wer_nur_auf_die_taste_hoert_ist_nicht_anders_als_sonst():
@@ -398,17 +398,16 @@ def test_kommen_klicks_nicht_an_steht_wieder_da_wie_es_ohne_sie_geht(auf):
     assert "Escape" in s.js("document.querySelector('#karte .h').textContent")
 
 
-def test_auf_einem_foto_und_beim_umzug_gibt_es_keine_knoepfe(auf):
+def test_beim_umkreisen_und_beim_umzug_gibt_es_keine_knoepfe(auf):
     s = auf()
     s.karte()
     s.steht()
     s.warte(700)
-    for an, aus in (({"art": "foto", "an": True, "nr": 5}, {"art": "foto", "an": False, "nr": 6}), ({"art": "umkreisen", "an": True}, {"art": "umkreisen", "an": False})):
-        s.send(**an)
-        assert s.knoepfe() == []
-        s.send(**aus)
-        s.warte(400)
-        assert "ja" in s.knoepfe()
+    s.send(art="umkreisen", an=True)
+    assert s.knoepfe() == []
+    s.send(art="umkreisen", an=False)
+    s.warte(400)
+    assert "ja" in s.knoepfe()
     s.send(art="umzug", nr=7)
     assert s.knoepfe() == []
 

@@ -130,6 +130,7 @@
       icon: 'darf',
       rows: [
         ['freigabe.karten', 'wahl', { values: ['immer', 'wichtig'] }],
+        ['freigabe.erklaeren', 'schalter'],
         ['wannfragt', 'wannfragt'],
         [
           'freigabe.countdown_s',

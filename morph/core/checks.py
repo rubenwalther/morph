@@ -554,6 +554,8 @@ def check(config: Config, step: str) -> int:
         )
         time.sleep(4)
         morph.reflex_card.close()
+        if morph.tools.card_window is not None:
+            morph.tools.card_window.end()
         morph.stage.end()
         return 0
     say(T("kon.p.unbekannt", stufen=", ".join(step_name(every) for every in STEPS)))

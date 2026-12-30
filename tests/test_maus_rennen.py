@@ -50,7 +50,7 @@ def lauf(hand, klicks=25, stoeren=lambda i: None):
 
     def wache():
         while not ende.is_set():
-            hand.h.blick()
+            hand.h.look()
             if hand.h.taken_over():
                 genommen.append(hand.u.place)
                 return

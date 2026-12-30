@@ -6,6 +6,7 @@ import ntpath
 import re
 from typing import Any
 
+from ..safety import commands_in_words
 from ..safety import terminal_commands as terminal
 from ..safety.free_hand import FreeHand, hits_place
 from ..safety.gatekeeper import ENTER, TERMINALS, Target, key_steps
@@ -18,6 +19,12 @@ DRAFT_S = 1.5
 # wait this long until a command that was just started is done; quiet for this long, then what is
 # there counts
 TERMINAL_WAIT_S, TERMINAL_QUIET_S = 5.0, 0.6
+
+
+def _listed(assessed: list[terminal.Assessment]) -> str:
+    if len(assessed) == 1:
+        return assessed[0].command
+    return "\n".join(f"{i}. {x.command}" for i, x in enumerate(assessed, 1))
 
 
 class TerminalApproval:
@@ -317,16 +324,12 @@ class TerminalApproval:
             if (foreign := terminal.leaves_folder(x.command, self._wording())) is not None:
                 (self._foreign_folder.add if foreign else self._foreign_folder.discard)(tab)
 
-    @staticmethod
-    def _command_card(assessed: list[terminal.Assessment]) -> tuple[str, str]:
-        """On top, in words, what is delicate about it, then all the commands."""
+    def _command_card(
+        self, assessed: list[terminal.Assessment], tab: tuple, prompt: terminal.Prompt | None
+    ) -> tuple[str, str]:
+        """On top what the commands do, then what is delicate about it, then all the commands."""
         from ..common.texts import T, card_texts
 
-        listed = (
-            assessed[0].command
-            if len(assessed) == 1
-            else "\n".join(f"{i}. {x.command}" for i, x in enumerate(assessed, 1))
-        )
         reasons = [
             T(f"befehl.{reason}")
             if reason != "push"
@@ -337,4 +340,36 @@ class TerminalApproval:
             )
             for reason in dict.fromkeys(x.reason for x in assessed if x.reason)
         ]
-        return card_texts("Im Terminal ausführen", "\n\n".join([*reasons, listed]))
+        shell = prompt.shell if prompt is not None else ""
+        if not self.card_policy.explains():
+            in_words = []
+        elif self._names_still_mean_the_same(assessed, tab):
+            in_words = [commands_in_words.series_in_words([x.command for x in assessed], shell, T)]
+        else:
+            in_words = [T("wort.unklar")]
+        return card_texts(
+            "Im Terminal ausführen", "\n\n".join([*in_words, *reasons, _listed(assessed)])
+        )
+
+    @staticmethod
+    def _length_in_words(assessed: list[terminal.Assessment], content: str) -> int:
+        """How many characters of the card stand before the commands."""
+        return len(content) - len(_listed(assessed))
+
+    def _command_question(
+        self, assessed: list[terminal.Assessment], tab: tuple, prompt: terminal.Prompt | None
+    ) -> str:
+        """The question that is said aloud for it. "": the usual one."""
+        from ..common.texts import T
+
+        if not self.card_policy.explains() or not self._names_still_mean_the_same(assessed, tab):
+            return ""
+        decisive = next((i for i, x in enumerate(assessed) if x.reason), 0)
+        shell = prompt.shell if prompt is not None else ""
+        return commands_in_words.question_aloud([x.command for x in assessed], decisive, shell, T)
+
+    def _names_still_mean_the_same(self, assessed: list[terminal.Assessment], tab: tuple) -> bool:
+        """After "Set-Alias git ..." nobody knows any more what "git pull" does."""
+        return tab not in self._redefined and not any(
+            terminal.redefines(x.command) for x in assessed
+        )

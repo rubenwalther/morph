@@ -10,6 +10,7 @@ from typing import Any
 from ..overlay.board import BOARD_FORMS, BoardError
 from ..overlay.board_changes import FORMATS
 from ..overlay.board_placement import (
+    AT_THE_EDGE,
     FULL_HD_HEIGHT,
     GOOD,
     TASKBAR,
@@ -248,6 +249,12 @@ class BoardLayout:
             return self._new_flow(
                 shapes, title, wipe_first, where, without, "gross", pointed_at, only_own
             )
+        too_narrow = placed is None and board["groesse"] in AT_THE_EDGE
+        too_wide = not kind and board["groesse"] == "gross"  # nothing smaller had a place
+        if (too_narrow or too_wide) and self._purpose_of(shapes, kind) != "haupt":
+            # The call itself knows everything that goes on the board and finds a narrow place for
+            # it. A wide board now would only cover what the user is looking at
+            raise WrongInput("wartet auf den Aufruf")
         # only because it gets out of the way
         if (
             placed is None

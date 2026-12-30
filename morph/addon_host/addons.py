@@ -1549,7 +1549,7 @@ class Addons:
                 run.addon.kind == "moment"
                 and not run.underneath
                 and run.is_running
-                and getattr(self.morph.stage, "card_is_open", False)
+                and self.morph.stage.card_is_open
             ):
                 run.underneath = True
                 run.send("unter")

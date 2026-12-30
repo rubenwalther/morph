@@ -130,7 +130,7 @@ def test_ohne_kern_behauptet_die_app_nichts(browser):
     pg.evaluate("nachricht({art:'ansicht',seite:'einstellungen',rubrik:'darf'})")
     assert pg.evaluate("[...document.querySelectorAll('.reihe input,.reihe button')].every(e=>e.disabled&&getComputedStyle(e).visibility==='hidden')")
     pg.evaluate("nachricht({art:'einstellungen',werte:{'freigabe.countdown_s':3,'freigabe.ja_ohne_taste':false}})")
-    assert pg.inner_text(".steller output") == "3 s" and pg.evaluate("[...document.querySelectorAll('.unbekannt')].length") == 7 and not pg.fehler
+    assert pg.inner_text(".steller output") == "3 s" and pg.evaluate("[...document.querySelectorAll('.unbekannt')].length") == 8 and not pg.fehler
 
 
 @pytest.mark.parametrize("sprache, knopf", [("de", "einstellungen.toml öffnen"), ("en", "Open einstellungen.toml")])

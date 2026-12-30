@@ -1326,6 +1326,15 @@ def post_characters(hwnd: int, text: str) -> None:
             )
 
 
+# -- typing into the Editor of Windows 11 ---------------------------------------------------------
+# It asks for the character of a VK_PACKET only when it gets round to it, and then Windows names the
+# newest one: of twenty characters sent together the first arrived and nineteen times the last
+# (seen on 2026-12-28 in the user's own text). A real key carries what it is. What no key makes goes
+# alone, and nothing follows until it has been read
+NOTEPAD = "Notepad"
+ALONE_S = 0.03
+
+
 def absolute_position(x: int, y: int, area: tuple[int, int, int, int]) -> tuple[int, int]:
     """Real pixels to 0..65535 across all monitors (left, top, width, height)."""
     left, top, width, height = area
@@ -1656,6 +1665,8 @@ class Hand:
     def type_text(self, text: str, check_stop: Callable[[], object]) -> None:
         if is_classic_console(front := user32.GetForegroundWindow()):
             return self._into_console(front, text, check_stop)
+        if window_class(front) == NOTEPAD:
+            return self._into_notepad(front, text, check_stop)
         inputs = character_inputs(text)
         for i in range(0, len(inputs), 40):
             check_stop()
@@ -1678,6 +1689,32 @@ class Hand:
                 _send(piece)
                 piece = []
                 time.sleep(0.004)
+
+    def _into_notepad(self, hwnd: int, text: str, check_stop: Callable[[], object]) -> None:
+        layout = keyboard_layout(hwnd)
+        keys: list[INPUT] = []
+
+        def press_keys() -> None:
+            nonlocal keys
+            if keys:
+                check_stop()
+                _send(keys)
+                keys = []
+                time.sleep(0.004)
+
+        for character in text.replace("\r\n", "\n").replace("\r", "\n"):
+            if groups := key_inputs(character, layout):
+                keys += groups[0]
+                if len(keys) >= 40:
+                    press_keys()
+                continue
+            press_keys()
+            check_stop()
+            inputs = character_inputs(character)
+            for i in range(0, len(inputs), 2):  # an emoji consists of two
+                _send(inputs[i : i + 2])
+                time.sleep(ALONE_S)
+        press_keys()
 
     def press(self, combination: str, times: int = 1) -> None:
         presses = parse_keys(combination, self.forbidden)

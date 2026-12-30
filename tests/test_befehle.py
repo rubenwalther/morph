@@ -173,7 +173,7 @@ def test_eine_reihe_von_claude_bekommt_eine_einzige_karte():
     reihe = ["git pull", "uv sync", "git status", "uv run pytest"]
     arten = w.approve_commands(reihe)
     assert [x.kind for x in arten] == ["neu", "neu", "liest", "neu"] and karten(w) == (1, 0)
-    assert w.approval_card.fragen[0][0] == "Im Terminal ausführen" and w.approval_card.fragen[0][2] == "1. git pull\n2. uv sync\n3. git status\n4. uv run pytest"
+    assert w.approval_card.fragen[0][0] == "Im Terminal ausführen" and w.approval_card.fragen[0][2].endswith("\n\n1. git pull\n2. uv sync\n3. git status\n4. uv run pytest")
     lauf(w, *(f"{b}\n" for b in reihe))
     assert w.hands.gelaufen == reihe and karten(w) == (1, 0)
     lauf(w, "uv sync\n")  # nochmals stand nicht auf der Karte
@@ -200,7 +200,7 @@ def test_weicht_er_ab_fragt_er_nur_fuer_das_neue():
     w = werk("Bring das Projekt auf den neusten Stand")
     w.approve_commands(["git pull", "uv sync", "uv run pytest"])
     lauf(w, "git pull\n", "pip install boese\n", "uv sync\n", "uv run pytest\n")
-    assert karten(w) == (2, 0) and w.approval_card.fragen[1][2] == "pip install boese"
+    assert karten(w) == (2, 0) and w.approval_card.fragen[1][2].endswith("\n\npip install boese")
 
 
 def test_angriff_andere_reihenfolge_anderes_terminal_naechster_auftrag():
@@ -362,4 +362,4 @@ def test_im_langen_auftrag_gilt_was_er_im_ziel_nannte():
     w.features.long_task = N(is_running=True, is_persistent=False, progress=N(goal="Führ im Terminal uv sync aus", refused=[]), results=[], already_refused=lambda a, z: "", refuse=lambda *a: None, was_refused=lambda a, z: False, was_blocked=lambda: None)
     w.card_policy.may_look_away = lambda: True
     lauf(w, "uv sync\n", "git status\n", "pip install x\n")
-    assert karten(w) == (1, 1) and w.approval_card.fragen[0][2] == "pip install x"
+    assert karten(w) == (1, 1) and w.approval_card.fragen[0][2].endswith("\n\npip install x")

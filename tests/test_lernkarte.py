@@ -17,12 +17,18 @@ VOLL = [0, 0, 1920, 1040]
 
 
 class Buehne:
-    def __init__(self, laedt=0):
+    card_is_open, screen = False, None
+
+    @property
+    def card_screen(self): return self.screen  # like the real one, as long as cards have no window of their own
+
+    def __init__(self, laedt=0, weiss=()):
+        self.weiss = list(weiss)
         self.post, self.tot, self.laedt, self.pid, self.process = [], False, laedt, {4711}, object()
         self.on_pid = lambda pid: None
 
     def send(self, b): self.post.append(b)
-    def _already_known(self): return [{"art": "tafel", "ton": "hell"}, {"art": "schirm", "links": 0}, {"art": "platz", "wo": [.9, .8]}, {"art": "zettel"}]
+    def already_known(self): return self.weiss
     def is_alive(self): return not self.tot
 
     def is_missing(self):
@@ -39,7 +45,7 @@ def bild(b=1920, h=1040): return np.full((h, b, 3), 90, np.uint8)
 def h(tmp_path, monkeypatch):
     monkeypatch.setattr(reflex_card, "data_folder", lambda: tmp_path)
     zeilen, neue = [], []
-    d = N(stage=Buehne(), log=N(write=lambda art, **f: zeilen.append((art, f))), curtain=N(is_on=False), controls=N(take=lambda k: d.clicks.append(k)), clicks=[], eyes=N(watch=lambda k: bild()),
+    d = N(stage=Buehne(weiss=[{"art": "tafel", "ton": "hell"}, {"art": "schirm", "links": 0}, {"art": "platz", "wo": [.9, .8]}, {"art": "zettel"}]), log=N(write=lambda art, **f: zeilen.append((art, f))), curtain=N(is_on=False), controls=N(take=lambda k: d.clicks.append(k)), clicks=[], eyes=N(watch=lambda k: bild()),
           tools=N(_all_screens=lambda: [HIER, DORT], _monitors=lambda alle: [{"bereich": (l, o, l + b, o + t)} for l, o, b, t in alle], _other_screen=lambda m, jetzt: d.listens_freely, was_sent_away=lambda: False), listens_freely=1)
 
     def baue():
@@ -198,7 +204,7 @@ def test_die_buehne_reicht_weiter_was_die_seite_meldet():
     b._read_lines(b.process)
     assert [d.get("eng") or d.get("wo") for d in aus] == [True, [.1, .2]]
     b.send({"art": "reflexplatz", "wo": [.1, .2], "schmal": False})
-    assert {"art": "reflexplatz", "wo": [.1, .2], "schmal": False} in b._already_known() and configuration  # auch eine neu gestartete weiss es
+    assert {"art": "reflexplatz", "wo": [.1, .2], "schmal": False} in b.already_known() and configuration  # auch eine neu gestartete weiss es
 
 
 def test_was_die_figur_zeigt_geht_dorthin_wo_sie_steht():

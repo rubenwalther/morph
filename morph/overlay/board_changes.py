@@ -26,6 +26,7 @@ from .board_placement import (
     SIZES,
     TASKBAR,
     TIGHT,
+    TOGETHER,
     arranged,
     board_size,
     box_around,
@@ -1287,7 +1288,7 @@ class BoardChanges:
             for i, old in old_shapes.items()
         ):
             return None
-        return self._fit_in(board, new_shapes, 0.75, old_shapes)
+        return self._fit_in(board, new_shapes, TOGETHER, old_shapes)
 
     def _straighten(self, board: dict) -> None:
         """Claude is done, and now it is known what is on the board: everything glides to the middle

@@ -1423,7 +1423,7 @@ class Model {
       pose = turnAbout(
         motion.je ? motion.je[copy] : motion.um,
         motion.schwingt
-          ? motion.schwingt * Math.sin(motion.w * turned + (motion.ab || 0))
+          ? (motion.mitte || 0) + motion.schwingt * Math.sin(motion.w * turned + (motion.ab || 0))
           : motion.w * turned + (motion.rest || 0),
       );
       if (motion.bahn) pose = composePoses(pose, turnAbout(motion.bahn, motion.wb * turned));
@@ -2658,9 +2658,13 @@ function shadeRows(job, from, to) {
           rim = (1 - nz) ** 2.5,
           shineAngle = nx * shine[0] + ny * shine[1] + nz * shine[2],
           gloss = shineAngle > 0.8 ? shineAngle ** 60 : 0,
-          stripe = isCap
-            ? ramp(0.2, 0.5, Math.abs((((x + y) / (edgeWidth * 9)) % 1) - 0.5) * 2)
-            : 0,
+          // In the first, coarse picture the hatching of a cut would be a row of large dark squares:
+          // there it is one even tone, as bright as the stripes are on average.
+          stripe = !isCap
+            ? 0
+            : job.strength < 1
+              ? 0.65
+              : ramp(0.2, 0.5, Math.abs((((x + y) / (edgeWidth * 9)) % 1) - 0.5) * 2),
           alpha = index
             ? Math.max(isOn * (0.1 + 0.5 * rim + gloss * 0.4), edge * 0.8)
             : Math.max(isOn, edge),
@@ -2992,6 +2996,7 @@ Object.assign(BOARD_FORMS, {
           image.width * ratio,
           image.height * ratio,
         );
+        image.parentNode?.remove(); // it was still standing there (change)
       }
       model.startStill(ctx, canvas.width, canvas.height);
     }
@@ -3409,7 +3414,7 @@ Object.assign(BOARD_FORMS, {
       const dt = clamp((now - run.lastAdvance) / 1000, 0, 0.1),
         easing = rate => 1 - Math.exp(-rate * dt);
       run.lastAdvance = now;
-      if (reducedMotion || document.body.classList.contains('foto')) return; // for a photo it holds still
+      if (reducedMotion) return;
       // this long an image takes, smoothed: the limit is measured by that, otherwise it would run
       // at another speed in every image
       if (dt)
@@ -4132,7 +4137,9 @@ Object.assign(BOARD_FORMS, {
           });
         if (!group.isConnected) return;
         model.dispose();
-        group.replaceChildren();
+        // Without a graphics card the parts are first computed in small pieces: the old picture
+        // stays that long, otherwise the board would be empty for a few pictures.
+        group.replaceChildren(...(isStill ? [holder] : []));
         await BOARD_FORMS.modell(group, { ...form, ...message }, isInstant, {
           ...snapshot(),
           image: isStill && canvas,

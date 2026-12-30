@@ -23,14 +23,14 @@ GEZOGEN = {"auf die Karte": [.7, .6], "in die Mitte": [.5, .5], "nach links": [.
 
 # -- Ohne Browser ----------------------------------------------------------------------------------------------------------------------------------
 def test_nichts_auf_der_buehne_hat_eine_hoehere_ebene_als_die_karte():
-    """Jede Ebene, die irgendwo in den Dateien der Bühne steht, auch in einer, die erst noch dazukommt. Über der Karte liegt nur die Linie, an der eyes.py ein Foto erkennt: Dann gibt es keine Knöpfe."""
+    """Jede Ebene, die irgendwo in den Dateien der Bühne steht, auch in einer, die erst noch dazukommt."""
     ebenen = []
     for p in [*WEB.glob("*.css"), *WEB.glob("*.js"), *(WEB / "sammelkarte").glob("*.*")]:
         text = re.sub(r"/\*.*?\*/", "", p.read_text(encoding="utf-8"), flags=re.S)
         ebenen += [(int(z), wer.strip().splitlines()[-1]) for wer, z in re.findall(r"([^{}]*)\{[^{}]*?z-index:\s*(\d+)", text)] + [(int(z), p.name) for z in re.findall(r"zIndex(?:\s*[:=]\s*|\s*=\s*q\.z\s*=\s*)(\d+)", text)]
     karte = next(z for z, wer in ebenen if wer == "#karte")
     sammel = next(z for z, wer in ebenen if wer == ".sk-platz")
-    assert len(ebenen) > 25 and [(z, wer) for z, wer in ebenen if z >= karte] == [(karte, "#karte"), (99, ".fotolinie")]
+    assert len(ebenen) > 25 and [(z, wer) for z, wer in ebenen if z >= karte] == [(karte, "#karte")]
     assert all(wer.startswith(".sk-") for z, wer in ebenen if sammel <= z < karte)  # über der Sammelkarte liegt nur, was von ihr selbst wegfliegt
 
 

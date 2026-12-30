@@ -150,6 +150,12 @@ class _Plan:
         self.clock: Any = None
         self.front = 1
         self._find_hands()
+        # what hangs on something and swings -> (the thread or rod it belongs to, how far from the
+        # vertical it was drawn)
+        self.hanging: dict[int, tuple[int, float]] = {}
+        # what cannot swing there -> (the thread, rod or spring, the way both go instead)
+        self.along: dict[int, tuple[int, list[float]]] = {}
+        self._find_loads()
         self.has_escapement = bool(self.hands) or any(
             ESCAPEMENT.search(self.text(i).lower()) for i in self.things
         )
@@ -333,11 +339,120 @@ class _Plan:
         ):
             self.front = -1
 
+    def _find_loads(self) -> None:
+        """What hangs on a thread, a rod or a spring and should go back and forth.
+
+        On something firm both swing about the upper end; on a spring, over a pulley or in a guide
+        the load goes the way of what it hangs on. Claude seldom calls that a pendulum ("Faden",
+        "Kugel"), and without this every part would slide along its own longest side.
+        """
+        for i, part in enumerate(self.parts):
+            if (
+                i not in self.things
+                or part["art"] not in ("linie", "zylinder", "quader", "feder")
+                or not self._may_hang(i)
+                or self.is_named(ROD, i)
+            ):
+                continue
+            low, high = sorted(self.ends(i), key=lambda end: end[1])
+            length, is_spring = math.dist(low, high), part["art"] == "feder"
+            if not is_spring and (
+                high[1] - low[1] < 0.6 * length or length < 6 * self._thickness(i)
+            ):
+                continue
+            load = self._load_at(low, i)
+            if is_spring and not self._is_wanted(i, load):  # it lies: the load is at the other end
+                low, high, load = high, low, self._load_at(high, i)
+            if not load or not self._is_wanted(i, load):
+                continue
+            if not is_spring and self._can_swing(i, low, high, load):
+                self._hang(i, low, high, load)
+            else:
+                for j in load:
+                    self.along[j] = i, _unit(_add(high, low, -1))
+
+    def _is_wanted(self, thread: int, load: list[int]) -> bool:
+        return "pendelt" in {self._wish(j) for j in (thread, *load)}
+
+    def _load_at(self, point: list, thread: int) -> list[int]:
+        """Without what is firm there, unless it is to move."""
+        return [
+            j
+            for j in self._at_point(point, thread)
+            if self.parts[j]["art"] != "feder"
+            and self._may_hang(j)
+            and (self._wish(j) or not self.is_named(STANDS, j))
+        ]
+
+    def _can_swing(self, i: int, low: list, high: list, load: list[int]) -> bool:
+        above = self._at_point(high, i)
+        if any(self._moves(j) for j in above) or set(self._at_point(low, i)) - set(load):
+            return False
+        # in a guide, a cylinder or a shaft there is no room for it
+        return not any(
+            all(thing.box[0][k] <= self.things[j].middle[k] <= thing.box[1][k] for k in range(3))
+            for other, thing in self.things.items()
+            if other not in (i, *above, *load)
+            for j in (i, *load)
+        )
+
+    def _hang(self, i: int, low: list, high: list, load: list[int]) -> None:
+        together = [i, *load]
+        angle, direction = 0.0, [0.0, 0.0, 1.0]
+        other = next((self.hanging[j][0] for j in load if j in self.hanging), None)
+        across = _cross(_add(low, high, -1), [0.0, -1.0, 0.0])
+        aside = math.hypot(*across) / math.dist(low, high)
+        # on two threads it swings about the line between their upper ends
+        if other is not None and math.dist(top := self.axes[other][0], high) > self.exact:
+            direction = _unit(_add(high, top, -1))
+            together += [j for j, (thread, _) in self.hanging.items() if thread == other]
+        elif aside > 0.05:
+            angle, direction = math.asin(min(aside, 1.0)), _unit(across)
+        for j in together:
+            self.axes[j], self.hanging[j] = (high, direction), (i, angle)
+
+    def _wish(self, i: int) -> str:
+        return self.extra.get(i) or self.parts[i].get("lauf") or ""
+
+    def _may_hang(self, i: int) -> bool:
+        part = self.parts[i]
+        return (
+            self._wish(i) in ("", "pendelt")
+            and "um" not in part
+            and part.get("mal", 1) == 1
+            and part["art"] != "pfeil"
+            and not self.is_named(PISTON, i)
+            and not PISTON_PART.search(self.text(i).lower())
+        )
+
+    def _moves(self, i: int) -> bool:
+        """Something that turns, slides or gives way: nothing swings on it."""
+        return (
+            self._wish(i) not in ("", "steht")
+            or self.parts[i]["art"] in ("feder", "zahnrad", "schaufeln")
+            or _named_like(TURNS, self.text(i)) > _named_like(STANDS, self.text(i))
+        )
+
+    def _at_point(self, point: list, without: int) -> list[int]:
+        return [
+            j
+            for j, thing in self.things.items()
+            if j != without and thing.nearest(point)[0] <= 10 * self.exact
+        ]
+
+    def _thickness(self, i: int) -> float:
+        part = self.parts[i]
+        if part["art"] == "zylinder":
+            return float(2 * part["r"])
+        return float(sorted(self.things[i].size)[1]) if part["art"] == "quader" else 0.0
+
     def _swings(self, i: int, wanted: str) -> bool:
         """A balance wheel, a pendulum, a lever: it turns a bit and back again instead of going
         round or sliding.
         """
         part = self.parts[i]
+        if i in self.hanging:
+            return True
         if wanted in ("steht", "fliesst") or part.get("mal", 1) > 1:
             return False
         if self.is_named(BALANCE, i) or self.has_escapement and self.is_named(PALLET, i):
@@ -387,7 +502,7 @@ class _Plan:
             "unruh"
             if self.is_named(BALANCE, i)
             else "pendel"
-            if self.is_named(PENDULUM, i)
+            if self.is_named(PENDULUM, i) or i in self.hanging
             else "anker"
             if self.has_escapement and self.is_named(PALLET, i)
             else ""
@@ -396,9 +511,12 @@ class _Plan:
         if not how and (speed := abs(self.parts[i].get("tempo", 1.0))):
             rate *= min(max(speed, 0.25), 2.0)
         axis = self.axis(i)
+        # drawn aside, it begins there and swings just as far to the other side
+        _, aside = self.hanging.get(i, (i, 0.0))
         return {
             "um": axis,
-            "schwingt": angle,
+            "schwingt": aside or angle,
+            **({"mitte": aside, "ab": -math.pi / 2} if aside else {}),
             "w": rate,
             "z": 1,
             **(
@@ -603,6 +721,8 @@ class _Plan:
                 if leader is not None
                 else {}
             )
+        for i, (rod, _) in self.hanging.items():
+            self.join(i, rod)
         self._take_along(swinging + wheels)
 
     def each_alone(self, i: int) -> bool:
@@ -1114,6 +1234,16 @@ class _Plan:
                     self.plan[j] = {"mit": i, "folgt": True}
                     self.join(j, i)
 
+        # a rod or a rope and what hangs on it go equally far
+        for i, (thread, _) in self.along.items():
+            strokes = [
+                entry for j in (i, thread) if (entry := self.plan[j]) is not None and "hin" in entry
+            ]
+            if strokes and self.parts[thread]["art"] != "feder":
+                shorter = min(strokes, key=lambda entry: math.hypot(*entry["hin"]))
+                self.plan[i], self.plan[thread] = dict(shorter), dict(shorter)
+                self.join(i, thread)
+
     def _crank(self, i: int, rod: int, turner: int) -> bool:
         """Piston, rod, crank: the piston travels exactly as far as the crank pin pushes it."""
         axis, pin, joint = self.plan[turner]["um"], *self.ends(rod)
@@ -1147,6 +1277,8 @@ class _Plan:
 
     def direction(self, i: int) -> list:
         part = self.parts[i]
+        if i in self.along:
+            return self.along[i][1]
         if part["art"] in ("quader", "platte"):
             start, end = self.ends(i)
             return _unit(_add(end, start, -1))
@@ -1357,7 +1489,14 @@ class _Plan:
                 else value
             )
 
-        exact_keys = ("w", "wb", "ab", "fliesst", "schwingt")  # no dimensions of the model: exact
+        exact_keys = (
+            "w",
+            "wb",
+            "ab",
+            "mitte",
+            "fliesst",
+            "schwingt",
+        )  # no dimensions of the model: exact
         return [
             None
             if entry is None

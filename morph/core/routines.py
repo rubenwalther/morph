@@ -258,7 +258,7 @@ class Routines:
         if not name:
             self.ask_user(T("ablauf.wie_heisst"))
             return
-        self.recording = Recording(
+        self.recording = recording = Recording(
             name,
             WindowsPC(self.windows, uia, self.talk_key),
             self.config.rules,
@@ -267,7 +267,9 @@ class Routines:
         self.log.write("ablauf_aufnahme", an=True)
         self._show_recording(0)
         self.reply(T("ablauf.schau", name=name))
-        self.recording.start()
+        with RECORDING_LOCK:  # a stop may have taken it away in the meantime (_take_recording)
+            if self.recording is recording:
+                recording.start()
 
     def _show_recording(self, count: int) -> None:
         recording = self.recording

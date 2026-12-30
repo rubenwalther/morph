@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..desktop.screens import on_the_board
 from ..overlay.board import BOARD_FORMS, BoardError, prepare_shape
-from ..overlay.board_placement import BOARD_PLACES
+from ..overlay.board_placement import AT_THE_EDGE, BOARD_PLACES, TOGETHER
 from .board_shapes import STAYS_S
 from .errors import WrongInput
 from .tool_list import _SHAPE
@@ -99,6 +99,8 @@ class DrawingAhead:
         from ..overlay.board_arrangement import named
 
         title = raw.pop(0)["text"] if raw[0]["form"] == "tafel" else ""
+        if self._is_this_board(title):  # only what is different about it changes
+            raise WrongInput("wartet auf den Aufruf")
         shapes = self._new_flow(named(raw, title), title, fresh_board, where)
         if fresh_board:
             self._new_topic()
@@ -138,15 +140,39 @@ class DrawingAhead:
         return True
 
     def _add_shapes(self, call: PartialInput, raw: list) -> bool:
+        """A board that stepped aside to the edge does not grow back over what the user is looking
+        at, as long as more is to come: the call itself knows how much room it needs.
+        """
         i = self._growing_board()
         if i is None or any(shape["form"] == "tafel" for shape in raw) or self._replaced(raw):
             return False
         while (placed := self._flow.lay_out(raw)) is None:
-            if not self._more_room(self.drawings[i][2]):
+            board = self.drawings[i][2]
+            if board["groesse"] in AT_THE_EDGE or not self._more_room(board):
                 return False
         # _place gives them the time of the board
         self._place_ahead(call, placed, 120, bool(self.drawings[i][2].get("bleibt")))
         return True
+
+    def _take_in(self, call: PartialInput, shapes: list) -> bool:
+        """The call is complete, and its last shapes have no room beside what is up: the board
+        arranges itself anew with them where it stands and grows only if it has to, instead of
+        being drawn a second time somewhere else.
+        """
+        self._flow = None  # nobody is writing on it any more
+        raw = self._only_board(shapes)
+        while (board := self._board_of(call)) is not None:
+            if (placed := self._fit_in(board, raw, TOGETHER)) is not None:
+                self._place_ahead(call, placed, 120, bool(board.get("bleibt")))
+                return True
+            if board["groesse"] in ("gross", "ganz") or not self._more_room(board):
+                break
+        return False
+
+    def _board_of(self, call: PartialInput) -> dict | None:
+        """The board that was begun for this call, as it stands now; None: it is gone."""
+        number = call.placed[0]["nr"]
+        return next((shape for _, _, shape in self.drawings if shape.get("nr") == number), None)
 
     @on_the_board
     def model_ahead(self, call: PartialInput, before: list, shape: dict) -> bool:
@@ -269,7 +295,8 @@ class DrawingAhead:
                 ):
                     return None
                 done += 1
-            if shapes[done:] and not self.add_ahead(call, shapes[done:]):
+            rest = shapes[done:]
+            if rest and not self.add_ahead(call, rest) and not self._take_in(call, rest):
                 return None
         except WrongInput:  # the ordinary way says exactly what is wrong
             return None
@@ -290,11 +317,11 @@ class DrawingAhead:
             if shape["form"] == "modell":
                 self._prepare_shape(shape)  # remembers it, now it is complete
         self._hold(STAYS_S if stay else min(max(float(seconds), 5), STAYS_S))
-        if (i := self._growing_board()) is not None:
-            self._attach_details(more, numbers)
-            # finished with it: now everything arranges itself by the room there is
-            self._flow = None
-            self._straighten(self.drawings[i][2])
+        self._attach_details(more, numbers)
+        # finished with it: now everything arranges itself by the room there is
+        self._flow = None
+        if (board := self._board_of(call)) is not None:
+            self._straighten(board)
         return self._drawn_text(
             [drawing[2] for drawing in self.drawings if drawing[2].get("nr") in numbers],
             call.drawn,

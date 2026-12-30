@@ -728,6 +728,23 @@ SETTINGS: tuple[Setting, ...] = (
         menu_title="Karten",
     ),
     _switch(
+        "freigabe.erklaeren",
+        "darf",
+        ("Karten erklären", "Explain cards"),
+        (
+            "An: Eine Karte sagt in klaren Worten, was gleich passiert, auch bei Befehlen im "
+            "Terminal. Aus: Die Karte fragt so kurz wie möglich.",
+            "On: a card says in plain words what will happen, also for commands in the terminal. "
+            "Off: it asks as briefly as possible.",
+        ),
+        True,
+        _on_off(
+            ("Karten mit Erklärung", "Cards with explanation"),
+            ("Karten ohne Erklärung", "Cards without explanation"),
+        ),
+        takes_effect=AT_ONCE,
+    ),
+    _switch(
         "dauer.immer",
         "darf",
         ("Persistent-Modus", "Persistent mode"),
@@ -1897,6 +1914,7 @@ def current_value(setting: Setting, values: dict) -> Any:
         "addons.an": configuration.addons_on,
         "versuche.reflexe": configuration.reflexes_on,
         "freigabe.karten": configuration.card_mode,
+        "freigabe.erklaeren": configuration.explains_cards,
         "freigabe.ja_ohne_taste": configuration.yes_without_key,
         "freigabe.countdown_nur_mit_taste": configuration.countdown_needs_key,
         "freigabe.einstellungen_nur_mit_taste": configuration.settings_need_key,

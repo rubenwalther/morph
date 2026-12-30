@@ -282,6 +282,17 @@ INFORMAL: dict[str, str] = {
     "reflex.woran.maus": "Du hast die Maus genommen, ich lasse los.",
     "reflex.anbieten.ablauf": "Das wolltest du jetzt schon {n} Mal. Soll ich mir den Weg merken? "
     "Dann genügt nächstes Mal ein Satz.",
+    # commands in the terminal
+    "wort.git_push": "Schickt deine Commits hinaus ins Netz.",
+    "wort.git_push_force": "Überschreibt den Stand im Netz mit deinem.",
+    "wort.git_fetch": "Holt die neusten Änderungen aus dem Netz, deine Dateien bleiben gleich.",
+    "wort.git_rebase": "Setzt deine Commits neu auf {was} auf.",
+    "wort.git_stash": "Legt deine Änderungen beiseite, die Dateien sind dann wieder wie im letzten "
+    "Commit.",
+    "tun.git_push": "deine Commits ins Netz schicken",
+    "tun.git_push_force": "den Stand im Netz mit deinem überschreiben",
+    "tun.git_rebase": "deine Commits neu auf {was} aufsetzen",
+    "tun.git_stash": "deine Änderungen beiseitelegen",
     # the figure
     "video.an": "Aufnahmen wie OBS zeigen jetzt die Figur. Solange das so ist, liegt ein feiner "
     "Rand um den Bildschirm, den nur du siehst.",

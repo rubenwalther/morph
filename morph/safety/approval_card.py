@@ -145,6 +145,10 @@ class ApprovalCard:
     # from the tools: ((action, target, content), (FreeHand) -> "ja", "nein" or "fast"). Does what
     # is on exactly this card belong to such a yes?
     covers_card: tuple[Card, Callable[[FreeHand], str]] | None = None
+    # the question of this card if it names what will happen (commands_in_words.py)
+    _question = ""
+    # so many characters at the start of its content are plain words about the command below
+    _in_words = 0
     # A card may wait until that of a chat is closed: this one does not answer that one
     _card_now: Card | None = None
     had_to_wait = False  # the countdown became a waiting card ("Wait a moment")
@@ -160,12 +164,17 @@ class ApprovalCard:
     # from the main program: is the user writing in the input field right now (controls.py)? There
     # Escape means "never mind"
     is_typing = staticmethod(lambda: False)
+    # is another question of Morph's open right now (everyday.is_asking)? Then a mere "yes" can be
+    # meant for that one, and this card needs a clear word
+    other_question: Callable[[], bool] = staticmethod(lambda: False)
     # from the main program: how often they have pressed a key that writes something
     other_keys = staticmethod(lambda: 0)
     # is there a card right now that "Morph, do it anyway" may approve? The main program decides
     # whether it counts
     works_without_key = False
     _without_key = False
+    # an easy card: the talk key only pauses its countdown, whoever they are talking to
+    _key_pauses = False
     # may something leave the PC with this card? Then it is not enough that a browser plays music
     # only by its title (other_sounds.py)
     leaves_the_pc = True
@@ -280,6 +289,8 @@ class ApprovalCard:
         voice_counts: bool = False,
         unimportant: bool = False,
         collection: Collection | None = None,
+        question: str = "",
+        in_words: int = 0,
     ) -> bool:
         """Show a card and wait for the answer.
 
@@ -287,8 +298,13 @@ class ApprovalCard:
         without_key: this card may also be approved by the wake word with a clear sentence
         ([freigabe] ja_ohne_taste); the main program checks whether that counts. "bleibt hier":
         surely nothing leaves the PC with it. voice_counts, unimportant, collection: see above.
+        question: said aloud instead of the usual one, because it names what will happen.
+        in_words: so many characters at the start of the content are plain words, no command.
         """
         with self._one_at_a_time:
+            self._key_pauses = easy
+            if self.other_question():  # then the card asks for the clear word from the beginning
+                easy = voice_counts = False
             self.voice_counts, self.unimportant = voice_counts, unimportant
             self._easy, self._without_key, self.leaves_the_pc = (
                 easy,
@@ -296,10 +312,11 @@ class ApprovalCard:
                 without_key != "bleibt hier",
             )
             self._card_now, self.collection = (action, target, content), collection
+            self._question, self._in_words = question, in_words
             try:
                 yes = self._ask_open(action, target, content)
             finally:
-                self.collection = None
+                self.collection, self._question, self._in_words = None, "", 0
             # the card is closed already: the new number is shown at the figure
             if (
                 yes
@@ -407,6 +424,7 @@ class ApprovalCard:
             + hint[1:]
             + name_hint,
             "fest": fixed_width(action, target),
+            **self._words_first(),
             "tasten": [short_key_name.removeprefix("the "), *KEY_WORDS],
             **({"unwichtig": True} if self.unimportant else {}),
             **self._extras(short_key_name),
@@ -414,9 +432,12 @@ class ApprovalCard:
         self.stage.send(card)
         # never prompt "yes": Morph's own word could otherwise be at the start of the recording
         if not paused:
+            how_to = T("karte.bereit_kurz", taste=short_key_name)
             self.voice.say(
-                card_sentence(action, spoken=True)
+                (self._question or card_sentence(action, spoken=True))
                 if self._easy
+                else f"{self._question} {how_to}"
+                if self._question
                 else T("karte.bereit", aktion=action, taste=short_key_name)
             )
         deadline = time.monotonic() + self.wait_s
@@ -592,7 +613,7 @@ class ApprovalCard:
         # certain. Discarding it would be the opposite
         if do_it_yourself_said in ("fast", "frag", "klingt"):
             return "fast"
-        if (self._easy or self.voice_counts) and word != "nein" and is_easy_yes(text):
+        if (self._easy or self.voice_counts) and word != "nein" and self._mere_yes(text):
             return "ja"
         if word != "nein" and urges(text):  # "You do that", "I already said yes"
             return "fast"
@@ -600,6 +621,16 @@ class ApprovalCard:
         if word == "nein" or self.wish or brakes(text):  # "Add kind regards": it is not this draft
             return "nein"
         return "fast" if almost_yes(text) else ""
+
+    def _words_first(self) -> dict:
+        """For the page: where the plain words end and the command begins."""
+        return {"worte": self._in_words} if self._in_words else {}
+
+    def _mere_yes(self, text: str) -> bool:
+        """ "Yes" or "Okay", and it can only be meant for this card: a question of Morph's may have
+        come up since the card opened.
+        """
+        return is_easy_yes(text) and not self.other_question()
 
     def _extras(self, key: str = "", heard: str = "") -> dict:
         """For a collection: what is on it, how one could say it, and what they have just said."""
@@ -696,6 +727,7 @@ class ApprovalCard:
                 "hinweis": T("karte.taste_bricht_ab"),
                 "sekunden": duration,
                 "fest": fixed_width(action, target),
+                **self._words_first(),
                 "tasten": [*KEY_WORDS],
                 **self._extras(heard=heard),
             }
@@ -732,6 +764,7 @@ class ApprovalCard:
         announcement: str = "",
         voice_counts: bool = False,
         unimportant: bool = False,
+        in_words: int = 0,
     ) -> bool:
         """No waiting for a yes: the card says what is about to happen, with a bar running out, then
         True.
@@ -745,16 +778,25 @@ class ApprovalCard:
 
         seconds: only for this card (asked for by the user, and helpers of the swarm: 1 s), 1 to 10.
         announcement: a short sentence before it, who it goes to; it only counts after that.
+        in_words: see ask.
         """
         with self._one_at_a_time:
+            self._key_pauses = easy
+            if self.other_question():  # then the card asks for the clear word from the beginning
+                easy = voice_counts = False
             self.voice_counts, self.unimportant = voice_counts, unimportant
             self._easy, self._without_key, self.leaves_the_pc = (
                 easy,
                 bool(without_key),
                 without_key != "bleibt hier",
             )
-            self._card_now = action, target, content
-            return self._countdown_open(action, target, content, taken_over, seconds, announcement)
+            self._card_now, self._in_words = (action, target, content), in_words
+            try:
+                return self._countdown_open(
+                    action, target, content, taken_over, seconds, announcement
+                )
+            finally:
+                self._in_words = 0
 
     def _countdown_open(
         self,
@@ -820,10 +862,6 @@ class ApprovalCard:
         speaking = getattr(self.voice, "speaking", None)
         return bool(speaking is not None and speaking.is_set()) or self.echoes()
 
-    def _card_missing(self) -> bool:
-        missing = getattr(self.stage, "is_missing", None)
-        return missing is not None and missing() is True
-
     def _still_talking(self) -> bool:
         """Is somebody talking, or has it only just arrived?
 
@@ -872,6 +910,7 @@ class ApprovalCard:
                 "hinweis": T("karte.countdown_hinweis"),
                 "sekunden": seconds,
                 "fest": fixed_width(action, target),
+                **self._words_first(),
                 "tasten": [*KEY_WORDS],
                 **({"unwichtig": True} if self.unimportant else {}),
             }
@@ -880,7 +919,7 @@ class ApprovalCard:
         while True:
             # check first, then look at the clock: the last look counts
             reason = already or self._interrupted(taken_over)
-            if reason == "sprechtaste" and self._easy:
+            if reason == "sprechtaste" and self._key_pauses:
                 return self._wait_after_all(action, target, content, reason)
             # no no and no stop: it does not go on counting but waits for their word. Nothing leaves
             # the PC by itself then
@@ -893,7 +932,7 @@ class ApprovalCard:
                 return False
             # the microphone is gone or is being reopened: a "no" would never arrive. Or the display
             # is just restarting: nobody sees what is about to happen
-            if self.deaf() or self._card_missing():
+            if self.deaf() or self.stage.card_is_missing():
                 return self._wait_after_all(action, target, content, False)
             # an announcement in the middle of it (swarm): start over afterwards
             if self._speaking_itself():
@@ -917,6 +956,7 @@ class ApprovalCard:
                             "inhalt": content,
                             "hinweis": T("karte.hoert_zu"),
                             "fest": fixed_width(action, target),
+                            **self._words_first(),
                             "tasten": [*KEY_WORDS],
                         }
                     )
@@ -934,7 +974,7 @@ class ApprovalCard:
             if (
                 with_key
                 and self.voice_counts
-                and (is_easy_yes(text) or approval_word(text) == "ja")
+                and (self._mere_yes(text) or approval_word(text) == "ja")
             ):
                 if (
                     free_hand := yes_to_everything(text)

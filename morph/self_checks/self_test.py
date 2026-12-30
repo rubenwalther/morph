@@ -43,7 +43,7 @@ import time
 import types
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -281,7 +281,7 @@ def _chain(frames: list) -> str:
         for code, line in frames
         if configuration.PACKAGE in Path(code.co_filename).parents
     ]
-    own = [entry for entry in own if entry[2] not in ("tue", "soll")] or own
+    own = [entry for entry in own if entry[2] not in ("work", "expect")] or own
     return " > ".join(
         f"{file}:{line} {name}"
         for file, line, name in (own if len(own) <= 3 else [own[0], *own[-2:]])
@@ -709,10 +709,7 @@ class Bench:
 
         def rehearse(**options: Any) -> None:
             # from the key loop, not from the ear
-            if not arrived.is_set() and sys._getframe(1).f_code.co_name in (
-                "_watch_keys",
-                "stop_key",
-            ):
+            if not arrived.is_set() and sys._getframe(1).f_code.co_name == "stop_key":
                 arrived.set()
                 return
             real(**options)
@@ -925,6 +922,7 @@ class Bench:
         )
 
     def _new_tools(self, stage: Any) -> Any:
+        from ..desktop.stage_picture import StagePhotographer
         from ..tools.toolbox import Toolbox
 
         silent: Any = types.SimpleNamespace(
@@ -935,8 +933,7 @@ class Bench:
             sounding=threading.Event(),
         )
         eyes = self.eyes
-        # photos WITH the stage, where there is one
-        eyes.show_stage = getattr(self._parts.get("vorhang"), "with_stage", None)
+        eyes.photographer = StagePhotographer(stage) if "vorhang" in self._parts else None
         return Toolbox(
             self.hands,
             eyes,
@@ -2458,19 +2455,11 @@ def _arrangement(bench: Bench) -> str:
     return T("kon.s.d.platz", bilder=f"{frames:.0f}", laengstes=measured.get("laengstes_ms", "?"))
 
 
-def good_copy(bench: Bench, jpeg: bytes, has_black: bool) -> None:
-    """The board on an opaque background, and something is on it.
-
-    If there is a blocked window below, it is rightly black there.
-    """
+def good_copy(bench: Bench, jpeg: bytes) -> None:
+    """The board on an opaque background, and something is on it."""
     import numpy as np
 
     pixels = bench.pixels(jpeg)
-    if has_black and bench.blocked():
-        has_black, black = False, pixels.max(axis=2) < 6
-        if black.mean() > 0.4:
-            raise Skipped(T("kon.s.a.verdeckt"))
-        pixels = np.where(black[:, :, None], np.median(pixels[~black], axis=0), pixels)
     ground = np.median(pixels, axis=(0, 1))
     is_opaque = (
         ground.min() > 200
@@ -2478,7 +2467,7 @@ def good_copy(bench: Bench, jpeg: bytes, has_black: bool) -> None:
         else ground.max() < 90
     )
     bench.expect(
-        is_opaque and not has_black,
+        is_opaque,
         T("kon.s.f.kopie_grund", farbe=",".join(str(int(value)) for value in ground)),
     )
     bench.expect(different(pixels, ground) > MANY, T("kon.s.f.kopie_leer"))
@@ -2615,8 +2604,8 @@ def _place_in_text(bench: Bench) -> str:
 
 @check("kopie", limit=35)
 def _copying(bench: Bench) -> str:
-    """ "Kopier die Tafel" (video_mode.with_stage): for exactly one photo the stage can be seen, on
-    an opaque background, and afterwards nowhere again.
+    """ "Kopier die Tafel" (stage_picture.py): the stage hands over its own picture, and on the
+    screen nothing changes.
     """
     tools = bench.tools
     tools.new_image(bench.screen_number)
@@ -2630,12 +2619,12 @@ def _copying(bench: Bench) -> str:
     )
     box = bench.board_box()
     started = time.perf_counter()
-    jpeg, (width, height), schwarz_da = tools._with_stage(tools._which("tafel"), None, True)
+    jpeg, (width, height), _ = tools._with_stage(tools._which("tafel"), None, True)
     took = ms(started)
-    good_copy(bench, jpeg, schwarz_da)
+    good_copy(bench, jpeg)
     before = before[box[1] - top : box[3] - top, box[0] - left : box[2] - left]
     bench.expect(
-        not bench.curtain.uncertain and different(bench.raw(box), before) < 5 * FEW,
+        different(bench.raw(box), before) < 5 * FEW,
         T("kon.s.f.kopie_bleibt"),
     )
     return T("kon.s.d.kopie", b=width, h=height, ms=took)
@@ -2668,8 +2657,8 @@ def _two_screens(bench: Bench) -> str:
         return different(bench.raw(areas[number])[::3, ::3], before[number]) * 9
 
     def copy_board() -> None:
-        (text, picture), _ = tools._w_ausschnitt("tafel", "ansehen")
-        good_copy(bench, base64.b64decode(picture["source"]["data"]), "schwarz" in text["text"])
+        (_, picture), _ = tools._w_ausschnitt("tafel", "ansehen")
+        good_copy(bench, base64.b64decode(picture["source"]["data"]))
 
     tools._w_zeichne(
         [
@@ -3772,10 +3761,14 @@ def code_id(folder: Path | None = None) -> str:
     not say so.
     """
     digest, folder = hashlib.sha256(), folder or configuration.PACKAGE
-    for path in sorted(
-        [*folder.rglob("*.py"), *(folder / "web").glob("*.*s*")], key=lambda path: path.name
-    ):
-        digest.update(path.name.encode() + path.read_bytes().replace(b"\r\n", b"\n"))
+    # by the whole path: several files are called __init__.py, and every system lists them in
+    # another order
+    files = {
+        path.relative_to(folder).as_posix(): path
+        for path in (*folder.rglob("*.py"), *(folder / "web").glob("*.*s*"))
+    }
+    for name, path in sorted(files.items()):
+        digest.update(name.encode() + path.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()[:8]
 
 
@@ -3798,6 +3791,7 @@ def windows_sound(sentence: str, language: str) -> tuple[object, int]:
     return np.frombuffer(bytes(stream.GetData()), dtype="<i2"), 16000
 
 
+@cache  # they do not change while Morph is running
 def graphics_cards() -> str:
     """The names of the graphics cards as Windows calls them."""
     import ctypes as C

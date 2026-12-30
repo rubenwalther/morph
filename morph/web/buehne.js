@@ -157,6 +157,7 @@ function showOnlyHere() {
   for (const element of [...drawings.children, ...document.querySelectorAll('.schild, .brett')])
     if (element.dataset.schirm)
       element.classList.toggle('fremd', element.dataset.schirm !== screenKey());
+  drawings.querySelectorAll('.nutzer').forEach(placeStroke);
 }
 const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -1889,8 +1890,7 @@ function wipe(only) {
 // stage itself never takes a click.
 const drawArea = $('flaeche'),
   USER_STROKE_MS = 30000;
-let userStroke = null,
-  userPoints = [];
+let userStroke = null;
 function setDrawMode(isOn) {
   drawArea.classList.toggle('an', !!isOn);
   if (!isOn && userStroke) endStroke();
@@ -1900,18 +1900,32 @@ function strokePath(points) {
     points.length > 1 ? points : [points[0], [points[0][0] + 0.5, points[0][1] + 0.5]],
   );
 }
-function paintStroke() {
-  for (const path of userStroke.children) path.setAttribute('d', strokePath(userPoints));
+// A stroke belongs to its place on the screen (group.points, in real pixels), wherever the stage goes
+// meanwhile: on another screen it cannot be seen, and back here it lies where it was.
+function placeStroke(group) {
+  if (!group.points.length) return;
+  const { links, oben, breite, hoehe } = currentScreen,
+    [x, y] = group.points.at(-1),
+    path = strokePath(group.points.map(point => toPage(...point)));
+  group.classList.toggle(
+    'fremd',
+    x < links || x >= links + breite || y < oben || y >= oben + hoehe,
+  );
+  for (const line of group.children) line.setAttribute('d', path);
 }
-function endStroke() {
-  const group = userStroke,
-    points = userPoints.slice(0, 2000).map(([x, y]) => [Math.round(x), Math.round(y)]);
+function fadeStroke() {
+  const group = userStroke;
   userStroke = null;
-  userPoints = [];
   setTimeout(() => {
     group.classList.add('weg');
     setTimeout(() => group.remove(), 300);
   }, USER_STROKE_MS);
+}
+function endStroke() {
+  const points = userStroke.points
+    .slice(0, 2000)
+    .map(point => toPage(...point).map(value => Math.round(value)));
+  fadeStroke();
   // stage.py passes this on to the main program
   console.log('UMKREIS:' + JSON.stringify({ punkte: points, dpr: devicePixelRatio }));
 }
@@ -1928,17 +1942,9 @@ function onUserStroke(message) {
     }
     drawings.append(userStroke);
   }
-  userPoints = (message.punkte || []).map(([x, y]) => toPage(x, y));
-  if (userPoints.length) paintStroke();
-  if (message.fertig) {
-    const group = userStroke;
-    userStroke = null;
-    userPoints = [];
-    setTimeout(() => {
-      group.classList.add('weg');
-      setTimeout(() => group.remove(), 300);
-    }, USER_STROKE_MS);
-  }
+  userStroke.points = message.punkte || [];
+  placeStroke(userStroke);
+  if (message.fertig) fadeStroke();
 }
 
 // A frame around the window it is acting in (real pixels; only on the screen of the stage).
@@ -2105,30 +2111,21 @@ function setStopwatch(message) {
         : `Median ${formatSeconds(message.median)} (${message.anzahl})`;
 }
 
-// A photo WITH the stage (dirigent/video_mode.py mit_buehne, tool ausschnitt): only what is drawn,
-// without figure, bubble and card.
-// nrn: exactly these drawings on an opaque ground, otherwise the screen shines through the board.
-// By the bright line around the ground the main program (eyes.py) sees that it really is in the
-// photo; it is cut off. kasten: in real pixels from the corner of the stage.
+// A picture of the drawings (tool ausschnitt, dirigent/stage_picture.py): the window hands it over
+// itself. On the screen nothing changes, except that what lies over the wanted part and is no
+// drawing (figure, bubble, card, notes) steps aside for these few milliseconds.
+// nrn: exactly these drawings, with a little room around them; otherwise kasten: this part of the
+// stage. The answer says where it lies, both in real pixels from the corner of the stage.
 const answer = message => console.log('ANTWORT:' + JSON.stringify(message)),
-  PHOTO_PADDING = 12,
-  PHOTO_LINE = 3;
-let photoBackdrop = []; // the ground at the very bottom, the line at the very top
-function takePhoto(message) {
-  for (const element of photoBackdrop) element.remove();
-  photoBackdrop = [];
-  const isOn = !!message.an,
-    onlyThese = isOn && Array.isArray(message.nrn),
-    result = { art: 'foto', nr: message.nr, ok: true },
-    dpr = devicePixelRatio;
-  if (onlyThese) {
-    const chosen = isAsleep ? [] : byNumber(message.nrn),
-      // if nothing else is on the board, it comes along as a whole
-      isWholeBoard = board =>
-        drawnElements().every(
-          element => element.board !== board || message.nrn.includes(element.dataset.nr),
-        );
-    const boxes = [
+  PICTURE_PADDING = 12;
+function boxOfDrawings(numbers) {
+  const chosen = isAsleep ? [] : byNumber(numbers),
+    // if nothing else is on the board, it comes along as a whole
+    isWholeBoard = board =>
+      drawnElements().every(
+        element => element.board !== board || numbers.includes(element.dataset.nr),
+      ),
+    boxes = [
       ...new Set(
         chosen.map(element =>
           element.board && isWholeBoard(element.board) ? element.board : element,
@@ -2137,36 +2134,48 @@ function takePhoto(message) {
     ]
       .map(element => element.getBoundingClientRect())
       .filter(box => box.width > 0 && box.height > 0);
-    if (!boxes.length) return answer({ ...result, ok: false, grund: 'nichts da' });
-    const crop = [
-      Math.min(...boxes.map(box => box.left)) - PHOTO_PADDING,
-      Math.min(...boxes.map(box => box.top)) - PHOTO_PADDING,
-      Math.max(...boxes.map(box => box.right)) + PHOTO_PADDING,
-      Math.max(...boxes.map(box => box.bottom)) + PHOTO_PADDING,
-    ].map((value, i) => Math.round(clamp(value, 0, i % 2 ? innerHeight : innerWidth) * dpr));
-    if (crop[2] - crop[0] < 30 || crop[3] - crop[1] < 30)
-      return answer({ ...result, ok: false, grund: 'nichts da' });
-    photoBackdrop = ['fotogrund', 'fotolinie'].map(name => {
-      const element = document.createElement('div');
-      element.className = name;
-      Object.assign(element.style, {
-        left: crop[0] / dpr + 'px',
-        top: crop[1] / dpr + 'px',
-        width: (crop[2] - crop[0]) / dpr + 'px',
-        height: (crop[3] - crop[1]) / dpr + 'px',
-        borderWidth: PHOTO_LINE + 'px',
-      });
-      return element;
-    });
-    document.body.prepend(photoBackdrop[0]);
-    document.body.append(photoBackdrop[1]);
-    result.kasten = crop;
-    result.rand = Math.ceil(PHOTO_LINE * dpr) + 2;
+  return (
+    boxes.length && [
+      Math.min(...boxes.map(box => box.left)) - PICTURE_PADDING,
+      Math.min(...boxes.map(box => box.top)) - PICTURE_PADDING,
+      Math.max(...boxes.map(box => box.right)) + PICTURE_PADDING,
+      Math.max(...boxes.map(box => box.bottom)) + PICTURE_PADDING,
+    ]
+  );
+}
+function poseForPicture(message) {
+  const result = { art: 'foto', nr: message.nr, ok: true },
+    dpr = devicePixelRatio,
+    wanted = message.nrn ? boxOfDrawings(message.nrn) : message.kasten.map(value => value / dpr);
+  const [left, top, right, bottom] = (wanted || [0, 0, 0, 0]).map((value, i) =>
+    clamp(value, 0, i % 2 ? innerHeight : innerWidth),
+  );
+  if (right <= left || bottom <= top) return answer({ ...result, ok: false, grund: 'nichts da' });
+  const isInTheWay = element => {
+    const box = element.getBoundingClientRect();
+    return box.left < right && box.right > left && box.top < bottom && box.bottom > top;
+  };
+  // some only hold others and have no size of their own; the line around the screen covers nothing
+  for (const element of document.body.children)
+    if (
+      !element.matches('#tafel,.brett,.schild,#rand') &&
+      [element, ...element.querySelectorAll('*')].some(isInTheWay)
+    )
+      element.classList.add('beiseite');
+  result.kasten = [left, top, right, bottom].map(value => Math.round(value * dpr));
+  result.farbe = getComputedStyle(document.documentElement).getPropertyValue('--grund').trim();
+  nextPaint().then(() => answer(result)); // only when it is painted
+}
+// The picture is taken. Everything is there again at once: fading in, it would look as if it had
+// been loaded anew.
+function endPose() {
+  for (const element of document.querySelectorAll('.beiseite')) {
+    element.classList.add('starr');
+    element.classList.remove('beiseite');
+    // asking for the style applies it now; waiting for a frame is not enough on a busy PC
+    void getComputedStyle(element).opacity;
+    element.classList.remove('starr');
   }
-  document.body.classList.toggle('foto', isOn);
-  document.body.classList.toggle('nur', onlyThese);
-  // only when it is painted
-  if (isOn) requestAnimationFrame(() => requestAnimationFrame(() => answer(result)));
 }
 
 // A broken form does not hold up the next ones. And if nothing is waiting after that, the pen is
@@ -2216,6 +2225,7 @@ const handlers = {
       if (restMode !== 'weg') hideout.detach();
     }
     lastScreenLayout = layout;
+    document.documentElement.classList.remove('ohneort');
     currentScreen = message;
     showOnlyHere();
     arrive();
@@ -2389,11 +2399,11 @@ const handlers = {
       await Promise.all(pendingWork);
       answer({ art: 'fertig', nr: message.nr, ok: true });
     }),
-  foto: message => takePhoto(message),
+  foto: message => (message.fertig ? endPose() : poseForPicture(message)),
   umkreisen: message => setDrawMode(message.an),
   nutzer_strich: onUserStroke,
   karte: message => {
-    ignoresCard = false;
+    ignoresCard = isOnlyForCard;
     $('ka').textContent = message.aktion;
     $('kz').textContent = message.ziel;
     $('ki').textContent = message.inhalt;
@@ -2480,8 +2490,10 @@ const handlers = {
     bubble.classList.remove('da');
     retreat(wantedRest());
   },
+  // karte: in this window there is only the card (card_window.py), the figure stands elsewhere
   leihe: message => {
     isLending = !!message.an;
+    isOnlyForCard = !!message.karte;
     updateLending();
   },
   schlaf: message => {
@@ -2492,6 +2504,7 @@ const handlers = {
 // It is not there, but its signs come: the stage is only lent to this screen, or a reflex needs it
 // completely (reflexe.js).
 let isLending = false,
+  isOnlyForCard = false,
   reflexTakesOver = false;
 function updateLending() {
   // Without a way: the stage is moving in this very moment. When it comes back, the figure stands

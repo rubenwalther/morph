@@ -1,4 +1,5 @@
-"""Er sieht seine Zeichnungen und kopiert sie selbst: Foto MIT Bühne, Werkzeug ausschnitt, "Kopier die Tafel" ohne Claude, und wann er zuerst fragt."""
+"""Er sieht seine Zeichnungen und kopiert sie selbst: das Bild, das die Bühne von sich gibt, Werkzeug ausschnitt, "Kopier die Tafel" ohne Claude, und wann er zuerst fragt."""
+import base64
 import itertools
 import json
 import struct
@@ -17,11 +18,11 @@ from morph.overlay import stage  # noqa: E402
 from morph.common import configuration  # noqa: E402
 from morph.graphics import saved_models  # noqa: E402
 from morph.language import understanding  # noqa: E402
-from morph.desktop.eyes import PHOTO_LINE, background_is_there  # noqa: E402
+from morph.desktop.stage_picture import StagePhotographer  # noqa: E402
 from morph.desktop.coordinates import ScreenView  # noqa: E402
 from morph.safety.gatekeeper import ALLOWED, ASK, FORBIDDEN, Target, check  # noqa: E402
 from morph.common.event_log import EventLog  # noqa: E402
-from morph.desktop.video_mode import StageVisibleError, Curtain  # noqa: E402
+from morph.desktop.video_mode import Curtain  # noqa: E402
 from morph.tools.errors import Stopped  # noqa: E402
 from morph.tools.tool_list import OWN_TOOLS, ONLY_MORPH  # noqa: E402
 from morph.tools.toolbox import Toolbox  # noqa: E402
@@ -30,18 +31,19 @@ from test_alltag import bau, blasen, fertig, sagen  # noqa: E402,F401
 R = configuration.read().rules
 B, H = 240, 160  # der nachgebaute Bildschirm
 SCHIRM, TAFEL, GRUND = (200, 10, 10), (80, 80, 200), (29, 30, 34)
-KASTEN = [40, 20, 200, 120]
+KASTEN, TAFELORT = [40, 20, 200, 120], (52, 32, 188, 108)
 TAFELN = [{"form": "tafel", "text": "Abwassersystem"}, {"form": "liste", "name": "teile", "text": "Teile", "art": "punkte", "eintraege": ["Schacht", "Rohr"]}]
 KUGEL = {"form": "modell", "name": "schacht", "text": "Schacht", "teile": [{"art": "kugel", "punkte": [[0, 0, 0]], "r": 5}]}
 WORD, CHROME, SLACK = Target("winword.exe", "Bericht - Word", "Seite 1", "document"), Target("chrome.exe", "Claude - Google Chrome", "Schreib Claude", "edit"), Target("slack.exe", "Slack", "Nachricht an Tim", "edit")
 
 
 class Welt:
-    """Bildschirm und Bühne in Pixeln. Wer die Bühne wann sieht, entscheidet die echte Logik (stage.Visibility); nachgebaut sind nur Qt, die Seite und Windows."""
+    """Bildschirm und Bühne in Pixeln. Wer die Bühne wann sieht, entscheidet die echte Logik (stage.Visibility); nachgebaut sind nur Qt, die Seite und Windows.
+    Die Bühne liegt ab ecke, und TAFELORT ist gezeichnet, alles andere auf ihr durchsichtig."""
 
     def __init__(self):
-        self.sicht, self.routine, self.post, self.nr = stage.Visibility(), [], [], itertools.count(1)
-        self.antwortet, self.reason, self.malt, self._lebt = lambda b: True, None, True, True  # malt: Der Grund kommt wirklich auf den Bildschirm
+        self.sicht, self.routine, self.post = stage.Visibility(), [], []
+        self.antwort, self.ecke, self._lebt = lambda b: None, (0, 0), True  # antwort: etwas anderes als sonst
         self.fenster = [N(hwnd=2, process="winword.exe", title="Word", left=0, top=0, right=B, bottom=H, minimized=False)]
 
     # die Bühne
@@ -53,23 +55,25 @@ class Welt:
 
     def ask(self, b, frist):
         self.routine.append((b["art"], b.get("an"), *([b["nrn"]] if b.get("nrn") else [])))
-        if not self.antwortet(b):
-            return None
-        aus = {"ok": True}
+        if (anders := self.antwort(b)) is not None:
+            return anders
         if b["art"] == "videomodus":
             self.sicht.video_mode(b["an"])
         elif b["art"] == "verbergen":
             self.sicht.hide(True)
-        elif b["art"] == "foto" and b["an"]:
-            nr = next(self.nr)
-            self.sicht.photo(nr)
-            if b.get("nrn"):
-                self.reason, aus = KASTEN, {"ok": True, "kasten": KASTEN, "rand": 3}
-            self.sicht.ready(nr)
         elif b["art"] == "foto":
-            self.sicht.photo(None)
-            self.reason = None
-        return aus
+            return self.eigenes_bild(b["kasten"] if "kasten" in b else KASTEN)
+        return {"ok": True}
+
+    def eigenes_bild(self, kasten):
+        l, o, r, u = max(kasten[0], self.ecke[0]), max(kasten[1], self.ecke[1]), min(kasten[2], self.ecke[0] + B), min(kasten[3], self.ecke[1] + H)
+        if r <= l or u <= o:
+            return {"ok": False, "grund": "nichts da"}
+        px = [(*TAFEL, 255) if self.gezeichnet(x, y) else (0, 0, 0, 0) for y in range(o, u) for x in range(l, r)]
+        bild = base64.b64encode(json.dumps({"size": (r - l, u - o), "px": px}).encode()).decode()
+        return {"ok": True, "kasten": [l, o, r, u], "farbe": "#1d1e22", "bild": bild}
+
+    def gezeichnet(self, x, y): return TAFELORT[0] <= x - self.ecke[0] < TAFELORT[2] and TAFELORT[1] <= y - self.ecke[1] < TAFELORT[3]
 
     # Windows: was ein Foto zeigt
     monitors = [{}, {"left": 0, "top": 0, "width": B, "height": H}]
@@ -77,17 +81,7 @@ class Welt:
     def __enter__(self): return self
     def __exit__(self, *a): return False
 
-    def farbe(self, x, y):
-        if self.sicht.value == 0:  # die Bühne ist zu sehen
-            if self.reason and self.malt:
-                l, o, r, u = self.reason
-                if l <= x < r and o <= y < u and (x - l < 2 or r - x <= 2 or y - o < 2 or u - y <= 2):
-                    return PHOTO_LINE
-            if 52 <= x < 188 and 32 <= y < 108:
-                return TAFEL
-            if self.reason and self.malt and self.reason[0] <= x < self.reason[2] and self.reason[1] <= y < self.reason[3]:
-                return GRUND
-        return SCHIRM
+    def farbe(self, x, y): return TAFEL if self.sicht.value == 0 and self.gezeichnet(x, y) else SCHIRM
 
     def grab(self, f):
         self.routine.append("grab")
@@ -107,6 +101,24 @@ class Bild:
 
     @classmethod
     def frombytes(cls, modus, size, roh, *a): return cls(size, [(roh[i + 2], roh[i + 1], roh[i]) for i in range(0, len(roh), 4)])
+
+    @classmethod
+    def new(cls, modus, size, farbe):
+        farbe = tuple(bytes.fromhex(farbe[1:])) if isinstance(farbe, str) else farbe
+        return cls(tuple(size), [farbe] * (size[0] * size[1]))
+
+    @classmethod
+    def open(cls, puffer):
+        daten = json.loads(puffer.read())
+        return cls(tuple(daten["size"]), [tuple(p) for p in daten["px"]])
+
+    def convert(self, modus): return self
+
+    def paste(self, stueck, ort, maske=None):
+        for y in range(stueck.height):
+            for x in range(stueck.width):
+                if maske is None or maske.px[y * maske.width + x][3]:
+                    self.px[(ort[1] + y) * self.width + ort[0] + x] = tuple(stueck.px[y * stueck.width + x][:3])
 
     def crop(self, k):
         l, o, r, u = k
@@ -142,7 +154,7 @@ def welt(monkeypatch):
     w.log = EventLog(None)
     w.vorhang = Curtain(w, w.log)
     w.eyes = Eyes(lambda: list(w.fenster), R, lambda: (5, 5))
-    w.eyes.curtain, w.eyes.show_stage = w.vorhang.for_photo, w.vorhang.with_stage
+    w.eyes.curtain, w.eyes.photographer = w.vorhang.for_photo, StagePhotographer(w, w.log)
     return w
 
 
@@ -158,22 +170,23 @@ def farben_im_dib(dib):
 def farben(jpeg): return {tuple(f) for f in json.loads(jpeg)["farben"]}
 
 
-# -- das Foto MIT Bühne ----------------------------------------------------------------------------------------------------
+# -- das Bild mit den Zeichnungen -------------------------------------------------------------------------------------------
 def test_gewoehnliche_bilder_bleiben_ohne_zeichnungen(welt):
     assert farben(welt.eyes.image(0)[0]) == {SCHIRM} and welt.routine == ["grab"]
 
 
 def test_bild_der_tafel_zeigt_nur_die_tafel(welt):
-    """Der Bildschirm darunter ist nicht darauf, auch nicht durchscheinend, und die Linie um den Grund ist weggeschnitten."""
+    """Vom Bildschirm ist nichts darauf, er wird dafür nicht einmal fotografiert, und die Bühne bleibt für jede Aufnahme unsichtbar."""
     dib, masse, schwarz = welt.eyes.with_stage(ALLES, ["f1", "f2"])
-    assert farben_im_dib(dib) == ({TAFEL, GRUND}, (154, 94)) == ({TAFEL, GRUND}, masse) and schwarz is False
-    assert welt.routine == [("foto", True, ["f1", "f2"]), "grab", ("foto", False)]
-    assert farben(welt.eyes.image(0)[0]) == {SCHIRM} and welt.vorhang.uncertain is False  # danach wie vorher
+    assert farben_im_dib(dib) == ({TAFEL, GRUND}, (160, 100)) == ({TAFEL, GRUND}, masse) and schwarz is False
+    assert welt.routine == [("foto", None, ["f1", "f2"])] and welt.sicht.value == 0x11
 
 
-def test_im_videomodus_ist_sie_danach_wieder_in_der_aufnahme(welt):
+def test_im_videomodus_bleibt_sie_dabei_in_der_aufnahme(welt):
     welt.vorhang.switch(True)
+    welt.routine.clear()
     welt.eyes.with_stage(ALLES, ["f1"])
+    assert welt.routine == [("foto", None, ["f1"])]
     assert welt.sicht.value == 0 and welt.vorhang.is_on and farben(welt.eyes.image(0)[0]) == {SCHIRM} and welt.sicht.value == 0
 
 
@@ -181,14 +194,6 @@ def test_die_lupe_zeigt_kleine_stellen_gross_und_gesperrtes_schwarz(welt, monkey
     """Knöpfe ohne Namen auf einem Blatt (buttons.py), jeder mit seiner Nummer. Ohne die Bühne, und was gesperrt ist, bleibt auch hier schwarz."""
     geschrieben = []
 
-    def neu(modus, size, farbe): return Bild(size, [farbe] * (size[0] * size[1]))
-
-    def paste(blatt, stueck, ort):
-        for y in range(stueck.height):
-            for x in range(stueck.width):
-                blatt.px[(ort[1] + y) * blatt.width + ort[0] + x] = stueck.px[y * stueck.width + x]
-    monkeypatch.setattr(Bild, "new", neu, raising=False)
-    monkeypatch.setattr(Bild, "paste", paste, raising=False)
     monkeypatch.setattr(Stift, "text", lambda s, ort, text, **mehr: geschrieben.append((ort, text)), raising=False)
     monkeypatch.setattr(sys.modules["PIL"], "ImageFont", N(load_default=lambda size: None), raising=False)
     blatt = welt.eyes.magnify(ALLES, [("7", (10, 10, 26, 26)), ("12", (40, 10, 56, 26))])
@@ -204,48 +209,41 @@ def test_ausschnitt_des_bildschirms_mit_zeichnung(welt):
     assert farben(jpeg) == {SCHIRM, TAFEL} and masse == (B, H)  # so gross wie jedes Bild: Die Koordinaten stimmen
 
 
-def test_kommt_der_grund_nicht_gibt_es_kein_bild(welt, monkeypatch):
-    monkeypatch.setattr("morph.desktop.eyes.BACKGROUND_S", 0.05)
-    welt.malt = False
-    with pytest.raises(OSError, match="Grund"):
+def test_reicht_die_stelle_ueber_die_buehne_hinaus_liegt_die_zeichnung_doch_am_richtigen_ort(welt):
+    """Die Bühne beginnt erst rechts der Mitte: Ihr Bild ist kleiner als das des Bildschirms."""
+    welt.ecke = (100, 0)
+    dib, masse, _ = welt.eyes.with_stage(ALLES)
+    zeile, (b, h) = (B * 24 + 31) // 32 * 4, masse
+    punkt = lambda x, y: tuple(reversed(dib[40 + (h - 1 - y) * zeile + x * 3:][:3]))  # noqa: E731
+    assert (b, h) == (B, H) and punkt(151, 40) == SCHIRM and punkt(153, 40) == TAFEL and punkt(60, 40) == SCHIRM
+
+
+def test_ist_die_buehne_gerade_auf_dem_anderen_bildschirm_steht_hier_nichts(welt):
+    welt.ecke = (B, 0)
+    assert farben(welt.eyes.with_stage(ALLES, for_claude=True)[0]) == {SCHIRM}
+    with pytest.raises(OSError):  # aber eine bestimmte Zeichnung muss es geben
+        welt.antwort = lambda b: {"ok": False, "grund": "nichts da"}
         welt.eyes.with_stage(ALLES, ["f1"])
-    assert welt.sicht.value == 0x11 and welt.vorhang.uncertain is False
-
-
-def test_der_grund_darf_einen_moment_brauchen(welt):
-    welt.malt = False
-    threading.Timer(0.1, lambda: setattr(welt, "malt", True)).start()
-    dib, *_ = welt.eyes.with_stage(ALLES, ["f1"])
-    assert SCHIRM not in farben_im_dib(dib)[0]
 
 
 def test_gesperrte_fenster_sind_auch_hier_schwarz(welt):
     welt.fenster.append(N(hwnd=9, process="keepass.exe", title="KeePass", left=0, top=0, right=90, bottom=H, minimized=False))
-    for wie in ({"numbers": ["f1"]}, {"area": (0, 0, 120, 100)}, {}):
+    for wie in ({"area": (0, 0, 120, 100)}, {}):
         bild, _, schwarz = welt.eyes.with_stage(ALLES, for_claude=True, **wie)
-        assert schwarz is True and (0, 0, 0) in farben(bild), wie
+        assert schwarz is True and farben(bild) == {(0, 0, 0), SCHIRM, TAFEL}, wie
     assert welt.eyes.with_stage(ALLES, None, (120, 10, 200, 100), True)[2] is False  # daneben
+    bild, _, schwarz = welt.eyes.with_stage(ALLES, ["f1"], for_claude=True)  # nur die Zeichnung: Vom Fenster darunter ist nichts darauf
+    assert schwarz is False and farben(bild) == {TAFEL, GRUND}
 
 
-@pytest.mark.parametrize("stumm", ["an", "aus"])
-def test_ohne_antwort_kein_foto_oder_das_naechste_nur_mit_bestaetigung(welt, stumm):
-    welt.antwortet = lambda b: b["art"] != "foto" or b["an"] is not (stumm == "an")
-    if stumm == "an":
-        with pytest.raises(OSError):
-            welt.eyes.with_stage(ALLES, ["f1"])
-        assert "grab" not in welt.routine
-    else:
-        welt.eyes.with_stage(ALLES, ["f1"])  # die Bühne bestätigt das Ende nicht: Sie kann noch sichtbar sein
-        assert welt.vorhang.uncertain and welt.sicht.value == 0
+@pytest.mark.parametrize("antwort", [{}, {"ok": False, "grund": "lädt noch"}, {"ok": True}, {"ok": True, "kasten": KASTEN, "farbe": "#1d1e22", "bild": "kein Bild!"}], ids=["stumm", "nein", "leer", "kaputt"])
+def test_ohne_brauchbare_antwort_kein_bild_und_nichts_wird_sichtbar(welt, antwort):
+    welt.antwort = lambda b: antwort if b["art"] == "foto" else None
+    for wie in ({"numbers": ["f1"]}, {}):
+        with pytest.raises(OSError, match="nicht fotografieren"):
+            welt.eyes.with_stage(ALLES, **wie)
+    assert "grab" not in welt.routine and welt.sicht.value == 0x11
     assert farben(welt.eyes.image(0)[0]) == {SCHIRM}
-
-
-def test_ein_fehler_beim_foto_laesst_sie_nicht_sichtbar(welt):
-    with pytest.raises(ZeroDivisionError):
-        with welt.vorhang.with_stage():
-            assert welt.sicht.value == 0
-            1 / 0
-    assert welt.sicht.value == 0x11 and not welt.vorhang.uncertain
 
 
 def test_ohne_buehne_ein_klarer_fehler(welt):
@@ -254,20 +252,9 @@ def test_ohne_buehne_ein_klarer_fehler(welt):
         welt.eyes.with_stage(ALLES, ["f1"])
 
 
-def test_nie_beides_zugleich(welt):
-    with welt.vorhang.for_photo():
-        with pytest.raises(OSError):
-            with welt.vorhang.with_stage():
-                pytest.fail("Bühne sichtbar mitten in einem gewöhnlichen Foto")
-    with welt.vorhang.with_stage():
-        with pytest.raises(StageVisibleError):
-            with welt.vorhang.for_photo():
-                pytest.fail("gewöhnliches Foto mit sichtbarer Bühne")
-
-
 def test_umschalten_mitten_in_fotos(welt):
-    """Videomodus an und aus, gewöhnliche Fotos und Fotos MIT Bühne aus drei Fäden: Auf keinem gewöhnlichen ist sie zu sehen, und nichts bleibt stehen."""
-    ende, falsch, gezaehlt = time.monotonic() + 1.0, [], {"gewöhnlich": 0, "mit": 0, "um": 0}
+    """Videomodus an und aus und gewöhnliche Fotos aus drei Fäden: Auf keinem ist die Bühne zu sehen, und nichts bleibt stehen."""
+    ende, falsch, gezaehlt = time.monotonic() + 1.0, [], {"gewöhnlich": 0, "um": 0}
 
     def gewoehnlich():
         while time.monotonic() < ende:
@@ -278,15 +265,6 @@ def test_umschalten_mitten_in_fotos(welt):
                     time.sleep(0)
             gezaehlt["gewöhnlich"] += 1
 
-    def mit():
-        while time.monotonic() < ende:
-            with welt.vorhang.with_stage():
-                for _ in range(20):
-                    if welt.sicht.value != 0:
-                        falsch.append("Bühne fehlt")
-                    time.sleep(0)
-            gezaehlt["mit"] += 1
-
     def um():
         for an in itertools.cycle((True, False)):
             if time.monotonic() > ende:
@@ -294,7 +272,7 @@ def test_umschalten_mitten_in_fotos(welt):
             welt.vorhang.switch(an)
             gezaehlt["um"] += 1
             time.sleep(0.0005)
-    faeden = [threading.Thread(target=f, daemon=True) for f in (gewoehnlich, gewoehnlich, mit, um)]
+    faeden = [threading.Thread(target=f, daemon=True) for f in (gewoehnlich, gewoehnlich, um)]
     for f in faeden:
         f.start()
     for f in faeden:
@@ -305,48 +283,12 @@ def test_umschalten_mitten_in_fotos(welt):
 
 
 # -- die Bühne selbst --------------------------------------------------------------------------------------------------------
-def test_zu_spaete_antwort_der_seite_macht_nichts_sichtbar():
-    s = stage.Visibility()
-    s.photo(7)
-    assert s.value == 0x11 and s.ready(6) is False and s.value == 0x11 and s.ready(7) is True and s.value == 0
-    s.photo(None)  # das Hauptprogramm hat aufgegeben
-    assert s.value == 0x11 and s.ready(7) is False and s.value == 0x11
-    s.photo(8)
-    s.hide(True)  # ein gewöhnliches Foto kommt dazwischen: Es geht vor
-    assert s.ready(8) is False and s.value == 0x11
-
-
-def test_verborgen_geblieben_und_trotzdem_ein_foto_mit_buehne():
-    s = stage.Visibility()
-    s.hide(True)
-    s.photo(1)
-    assert s.ready(1) and s.value == 0
-    s.photo(None)
-    assert s.value == 0x11
-
-
 def test_antwort_der_seite():
     lies = lambda **d: stage.read_page_answer(json.dumps(d), 1920, 0)  # noqa: E731
-    assert lies(nr=3, art="foto", ok=True, kasten=[10, 20, 30, 40], rand=4) == {"nr": 3, "von": "foto", "ok": True, "kasten": [1930, 20, 1950, 40], "rand": 4}
+    assert lies(nr=3, art="foto", ok=True, kasten=[10, 20, 30, 40], farbe="#fff") == {"nr": 3, "von": "foto", "ok": True, "kasten": [1930, 20, 1950, 40], "farbe": "#fff"}
     assert lies(nr=3, art="foto", ok=False, grund="nichts da") == {"nr": 3, "von": "foto", "ok": False, "grund": "nichts da"}
     assert lies(nr="3", art="foto") is None and lies(art="foto") is None and stage.read_page_answer("kaputt", 0, 0) is None
     assert "kasten" not in lies(nr=3, art="foto", ok=True, kasten=[1, 2, None, 4])
-
-
-def test_grund_erkennen():
-    w = Welt()
-    w.sicht.photo(1)
-    w.reason = [0, 0, B, H]
-    w.sicht.ready(1)
-    roh = w.grab({"left": 0, "top": 0, "width": B, "height": H})
-    assert background_is_there(roh.bgra, *roh.size)
-    weich = bytearray(roh.bgra)  # bei 125 Prozent Skalierung ist das äusserste Pixel nur halb Linie (so gesehen im Chromium)
-    for x in range(B):
-        weich[x * 4:x * 4 + 3] = bytes((122, 132, 48))
-    assert background_is_there(bytes(weich), B, H)
-    w.malt = False
-    roh = w.grab({"left": 0, "top": 0, "width": B, "height": H})
-    assert not background_is_there(roh.bgra, *roh.size) and not background_is_there(b"\0" * 64, 4, 4)
 
 
 class Signal:
@@ -357,7 +299,7 @@ class Signal:
 
 def buehnenfenster(monkeypatch, zeilen, seite):
     """Das echte Fenster der Bühne (stage.main) mit nachgebautem Qt und Windows. zeilen: Befehle vom Hauptprogramm; seite(befehl): was die Seite darauf in
-    die Konsole schreibt. Gibt der Reihe nach, was geschah: jede neue Affinität, jedes DwmFlush, jeder Befehl an die Seite, jede Antwort."""
+    die Konsole schreibt. Gibt der Reihe nach, was geschah: jede neue Affinität, jedes DwmFlush, jeder Befehl an die Seite, jedes Bild von sich, jede Antwort."""
     import ctypes
     import io
     from unittest.mock import MagicMock
@@ -369,12 +311,17 @@ def buehnenfenster(monkeypatch, zeilen, seite):
 
         def runJavaScript(self, js):  # noqa: N802
             b = json.loads(js[len("window.befehl("):-1])
-            ablauf.append(("seite", b["art"], b.get("an")))
+            ablauf.append(("seite", b["art"], b.get("fertig") if b["art"] == "foto" else b.get("an")))
             if text := seite(b):
                 self.javaScriptConsoleMessage(0, text, 0, "")
 
     class Ansicht(MagicMock):
         def page(self): return fenster[0]
+        def devicePixelRatioF(self): return 1.25  # noqa: N802
+
+        def grab(self, teil):
+            ablauf.append(("grab", teil))
+            return N(save=lambda puffer, art: puffer.write(art.encode()) or True)
     ansicht = Ansicht()
     ansicht.loadFinished = Signal()
     ansicht.winId = lambda: 77
@@ -390,7 +337,14 @@ def buehnenfenster(monkeypatch, zeilen, seite):
             return 0
     post = []
     da = N(connect=post.append, emit=lambda *a: None)
-    module = {"PySide6": MagicMock(), "PySide6.QtCore": N(QObject=object, Qt=MagicMock(), QTimer=MagicMock(singleShot=lambda ms, f: f() if ms <= 16 else None), Signal=lambda *a: da if a else Signal()), "PySide6.QtGui": MagicMock(),
+
+    class Puffer:
+        OpenModeFlag = N(WriteOnly=2)
+        def __init__(self): self.inhalt = b""
+        def open(self, wie): pass
+        def write(self, b): self.inhalt += b
+        def data(self): return N(data=lambda: self.inhalt)
+    module = {"PySide6": MagicMock(), "PySide6.QtCore": N(QObject=object, Qt=MagicMock(), QBuffer=Puffer, QRect=lambda *a: a, QTimer=MagicMock(singleShot=lambda ms, f: f() if ms <= stage.PICTURE_SETTLES_MS else None), Signal=lambda *a: da if a else Signal()), "PySide6.QtGui": MagicMock(),
               "PySide6.QtWebEngineCore": N(QWebEnginePage=Seite), "PySide6.QtWebEngineWidgets": N(QWebEngineView=lambda: ansicht), "PySide6.QtWidgets": N(QApplication=App)}
     for name, modul in module.items():
         monkeypatch.setitem(sys.modules, name, modul)
@@ -419,26 +373,33 @@ def buehnenfenster(monkeypatch, zeilen, seite):
 
 
 SCHIRM_DA = {"art": "schirm", "links": 1920, "oben": 0, "breite": 1920, "hoehe": 1080}
-BEREIT = lambda b: "ANTWORT:" + json.dumps({"art": "foto", "nr": b["nr"], "ok": True, "kasten": [10, 20, 300, 200], "rand": 5}) if b["art"] == "foto" and b["an"] else ""  # noqa: E731
+BEREIT = lambda b: "ANTWORT:" + json.dumps({"art": "foto", "nr": b["nr"], "ok": True, "kasten": [10, 20, 310, 220], "farbe": "#1f1f1f"}) if b["art"] == "foto" and not b.get("fertig") else ""  # noqa: E731
+FOTO = {"art": "foto", "nrn": ["f1"], "nr": 5}
+MIT_BILD = {"nr": 5, "kasten": [1930, 20, 2230, 220], "farbe": "#1f1f1f", "bild": base64.b64encode(b"PNG").decode(), "ok": True}
 
 
-def test_fenster_wird_erst_sichtbar_wenn_die_seite_bereit_ist(monkeypatch):
-    a = buehnenfenster(monkeypatch, [SCHIRM_DA, {"art": "foto", "an": True, "nrn": ["f1"], "nr": 5}, {"art": "foto", "an": False, "nr": 6}], BEREIT)
-    assert a == [("affinität", 0x11), ("seite", "schirm", None), ("seite", "foto", True), ("affinität", 0), "bild", "bild", ("antwort", {"nr": 5, "kasten": [1930, 20, 2220, 200], "rand": 5, "ok": True}),
-                 ("affinität", 0x11), "bild", "bild", ("seite", "foto", False), ("antwort", {"nr": 6, "ok": True})]
+def test_das_fenster_gibt_sein_bild_selbst_und_wird_dafuer_nie_sichtbar(monkeypatch):
+    a = buehnenfenster(monkeypatch, [SCHIRM_DA, FOTO], BEREIT)
+    assert a == [("affinität", 0x11), ("seite", "schirm", None), ("seite", "foto", None), ("grab", (8, 16, 240, 160)), ("seite", "foto", True), ("antwort", MIT_BILD)]  # in Qt-Punkten bei 125 Prozent
 
 
-def test_im_videomodus_bleibt_das_fenster_nach_dem_foto_sichtbar(monkeypatch):
-    a = buehnenfenster(monkeypatch, [{"art": "videomodus", "an": True, "nr": 1}, {"art": "foto", "an": True, "nr": 2}, {"art": "foto", "an": False, "nr": 3}, {"art": "verbergen", "nr": 4}, {"art": "zeigen"}], BEREIT)
-    assert [x[1] for x in a if x[0] == "affinität"] == [0, 0, 0, 0x11, 0] and [x[1]["ok"] for x in a if x[0] == "antwort"] == [True] * 4
+def test_im_videomodus_aendert_das_bild_nichts_an_der_aufnahme(monkeypatch):
+    a = buehnenfenster(monkeypatch, [{"art": "videomodus", "an": True, "nr": 1}, FOTO, {"art": "verbergen", "nr": 4}, {"art": "zeigen"}], BEREIT)
+    assert [x[1] for x in a if x[0] == "affinität"] == [0, 0x11, 0] and [x[1]["ok"] for x in a if x[0] == "antwort"] == [True] * 3
+
+
+def test_eine_stelle_des_bildschirms_zaehlt_fuer_die_seite_ab_ihrer_ecke(monkeypatch):
+    gefragt = []
+    buehnenfenster(monkeypatch, [SCHIRM_DA, {"art": "foto", "kasten": [2000, 40, 2100, 90], "nr": 5}], lambda b: gefragt.append(b.get("kasten")) if b["art"] == "foto" else "")
+    assert gefragt == [[80, 40, 180, 90]]
 
 
 def test_seite_antwortet_nicht_oder_hat_nichts(monkeypatch):
-    a = buehnenfenster(monkeypatch, [{"art": "foto", "an": True, "nr": 2}, {"art": "foto", "an": False, "nr": 3}], lambda b: "")
-    assert ("affinität", 0) not in a and [x for x in a if x[0] == "antwort"] == [("antwort", {"nr": 3, "ok": True})]
-    a = buehnenfenster(monkeypatch, [{"art": "foto", "an": True, "nr": 2, "nrn": ["f9"]}, {"art": "fertig", "nr": 3}],
+    a = buehnenfenster(monkeypatch, [FOTO], lambda b: "")
+    assert [x[0] for x in a] == ["seite"]
+    a = buehnenfenster(monkeypatch, [{**FOTO, "nrn": ["f9"]}, {"art": "fertig", "nr": 3}],
                        lambda b: "ANTWORT:" + json.dumps({"art": b["art"], "nr": b["nr"], "ok": b["art"] == "fertig"} | ({"grund": "nichts da"} if b["art"] == "foto" else {})))
-    assert ("affinität", 0) not in a and [x[1] for x in a if x[0] == "antwort"] == [{"nr": 2, "grund": "nichts da", "ok": False}, {"nr": 3, "ok": True}]
+    assert [x[1] for x in a if x[0] == "antwort"] == [{"nr": 5, "grund": "nichts da", "ok": False}, {"nr": 3, "ok": True}] and not any(x[0] == "grab" for x in a)
 
 
 # -- Werkzeug ausschnitt --------------------------------------------------------------------------------------------------------

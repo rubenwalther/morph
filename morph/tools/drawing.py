@@ -8,7 +8,7 @@ from ..desktop.screens import on_the_board
 from ..graphics import motion
 from ..graphics.saved_models import describe_parts
 from ..overlay.board import BOARD_FORMS, BoardError, prepare_shape
-from ..overlay.board_placement import TITLE_BAR, stands_alone
+from ..overlay.board_placement import TITLE_BAR, TOGETHER, stands_alone
 from ..overlay.pointing import SHOWS_S
 from .board_shapes import SHAPES_PER_PAGE, STAYS_S, name_of, weight
 from .errors import WrongInput
@@ -218,19 +218,21 @@ class Drawing:
         except BoardError as error:
             raise WrongInput(str(error)) from None
         self.remove_old_marks()
+        # somewhere else it has to be drawn again
+        wipe_first = wipe_first and not (not where and self._clear_for(raw))
         seconds = STAYS_S if stay else min(max(float(seconds), 5), STAYS_S)
         replaced = {
             i: old_shape
             for i, old_shape in self._replaced(raw).items()
             if not wipe_first or old_shape.get("bleibt") and not old_shape.get("lektion")
         }
-        # the same board named again: it is there already
+        # named again as it is there already: it stays untouched
         if doubled := [
             i
             for i, old_shape in replaced.items()
-            if raw[i]["form"] == "tafel"
-            and raw[i]["text"].lower() == old_shape.get("text", "").lower()
-            and "x" not in raw[i]
+            if self._is_unchanged(old_shape, raw[i])
+            and (not where or raw[i]["form"] == "tafel")
+            and (not stay or old_shape.get("bleibt"))
         ]:
             self._hold(seconds)
             replaced = {i: old_shape for i, old_shape in replaced.items() if i not in doubled}
@@ -348,7 +350,7 @@ class Drawing:
                 and not replaced
                 and len(free) == len(raw)
                 and (stay or not boards[-1].get("bleibt") or boards[-1].get("lektion"))
-                and (arranged := self._fit_in(boards[-1], raw, 0.75) or None)
+                and (arranged := self._fit_in(boards[-1], raw, TOGETHER) or None)
             ):
                 break
             # a board of its own, also without a title: then it has its fixed size and its place

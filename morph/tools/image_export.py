@@ -217,12 +217,7 @@ class ImageExport:
             area = (min(x, x2), min(y, y2), max(x, x2), max(y, y2))
         image, (width, height), blacked_out = self._with_stage(numbers, area, wohin == "ansehen")
         dark = (
-            " Ein Teil davon ist schwarz, weil dort ein gesperrtes Fenster liegt"
-            + (
-                ", vielleicht hinter anderen. Steht die Tafel woanders, geht es."
-                if numbers
-                else "."
-            )
+            " Ein Teil davon ist schwarz, weil dort ein gesperrtes Fenster liegt."
             if blacked_out
             else ""
         )

@@ -67,6 +67,8 @@ OFFER_S = 60
 NO_QUESTION = ("", -1e9)  # Morph._open_question
 # the answer may begin this much earlier: the ear counts the lead-in before it as well
 LEAD_IN_S = 1.5
+# no echo of its voice lasts this long: what can still be heard then comes from the user
+ECHO_S = 0.6
 # and for this long a clear yes or no to its offer if it listens freely (is_clear_answer)
 CLEAR_S = 20
 QUESTION_S = 12  # after asking back: for this long a sentence without its name counts as the answer
@@ -114,6 +116,8 @@ ALSO_AT_ONCE = frozenset(
         ("zahlwoerter", "an"),
         ("karten", "immer"),
         ("karten", "wichtig"),
+        ("karten", "erklaert"),
+        ("karten", "knapp"),
         ("chat", "aus"),
         ("chat", "stand"),
         # quick_actions.applies only lets them through while it is merely talking
@@ -196,6 +200,9 @@ class Everyday:
         self._side_question = False
         # _own_lock: only where the main program has none of its own (tests)
         self._lock, self._own_lock = threading.Lock(), threading.Lock()
+        # showing the card of a question and taking it away never overlap: otherwise the one that
+        # takes it away thinks a real card is up, and this one stays for ever
+        self._buttons_lock = threading.RLock()
 
     @property
     def _building(self) -> Any:
@@ -760,6 +767,17 @@ class Everyday:
         name = getattr(offer[1], "setting_name", "")
         return switches(text, name) if name else ""
 
+    def is_asking(self) -> bool:
+        """Is a question of its own open right now ("Soll ich das gleich tun?")? Also while it is
+        still being read out.
+        """
+        now = time.monotonic()
+        return (
+            self._question_coming
+            or now < self.question_until
+            or (self.offer is not None and now - self.offer[0] < OFFER_S)
+        )
+
     def is_for_offer(self, text: str) -> bool:
         """A "ja" or "nein" to what it has just offered, and the answer to its question belong to
         it, even if a Claude chat is listening.
@@ -923,53 +941,60 @@ class Everyday:
         """
         morph, card = self.morph, self.morph.approval_card
         lock = getattr(card, "_one_at_a_time", None) or self._own_lock
-        if not lock.acquire(blocking=False):  # a real card is up already and goes first
-            return
-        try:
-            self._buttons = this = (
-                sentence,
-                time.monotonic() + OFFER_S if until is None else until,
-                not alone,
-                getattr(morph, "work", None),
-            )
-            speaking = getattr(morph.voice, "speaking", None)
-            morph.stage.send(
-                {
-                    "art": "karte",
-                    "rest": "",
-                    "aktion": question or str(sentence),
-                    "ziel": "",
-                    "inhalt": "",
-                    "hinweis": T("bedien.sagen")
-                    if (
-                        self._yes_is_enough(sentence)
-                        or getattr(sentence, "ask_level", "immer") != "immer"
-                    )
-                    and not alone
-                    else T("angebot.klick_genuegt"),
-                    "tasten": [],
-                    # spricht: it is about to say it. For that long Aurora stays below the
-                    # card (web/aurora_arbeit.js)
-                    "fest": False,
-                    **({"spricht": True} if speaking is not None and speaking.is_set() else {}),
-                    "tut": texts.keeping_language(lambda answer: self._clicked(this, answer)),
-                }
-            )
-        finally:
-            lock.release()
+        with self._buttons_lock:
+            if not lock.acquire(blocking=False):  # a real card is up already and goes first
+                return
+            try:
+                self._buttons = this = (
+                    sentence,
+                    time.monotonic() + OFFER_S if until is None else until,
+                    not alone,
+                    getattr(morph, "work", None),
+                )
+                speaking = getattr(morph.voice, "speaking", None)
+                morph.stage.send(
+                    {
+                        "art": "karte",
+                        "rest": "",
+                        "aktion": question or str(sentence),
+                        "ziel": "",
+                        "inhalt": "",
+                        "hinweis": T("bedien.sagen")
+                        if (
+                            self._yes_is_enough(sentence)
+                            or getattr(sentence, "ask_level", "immer") != "immer"
+                        )
+                        and not alone
+                        else T("angebot.klick_genuegt"),
+                        "tasten": [],
+                        # spricht: it is about to say it. For that long Aurora stays below the
+                        # card (web/aurora_arbeit.js)
+                        "fest": False,
+                        **({"spricht": True} if speaking is not None and speaking.is_set() else {}),
+                        "tut": texts.keeping_language(lambda answer: self._clicked(this, answer)),
+                    }
+                )
+            finally:
+                lock.release()
 
-    def remove_buttons(self) -> None:
+    def remove_buttons(self, judged: tuple | None = None) -> None:
+        """judged: only if the card still belongs to this question, otherwise whichever is up."""
         if self._buttons is None:
             return
-        self._buttons, morph = None, self.morph
+        morph = self.morph
         lock = getattr(morph.approval_card, "_one_at_a_time", None) or self._own_lock
-        # otherwise a real card is in its place already, and that one stays
-        if lock.acquire(blocking=False):
+        with self._buttons_lock:
+            if judged is not None and self._buttons is not judged:
+                return
+            self._buttons = None
+            # otherwise a real card is in its place already, and that one stays
+            if not lock.acquire(blocking=False):
+                return
             try:
                 morph.stage.send({"art": "karte_weg"})
             finally:
                 lock.release()
-            morph.figure.send_again()
+        morph.figure.send_again()
 
     def check_buttons(self) -> None:
         """After every sentence and from the key loop: if the question is off the table, its card
@@ -983,7 +1008,7 @@ class Everyday:
             or buttons[2]
             and (self.offer is None or self.offer[1] is not buttons[0])
         ):
-            self.remove_buttons()
+            self.remove_buttons(buttons)
 
     def _clicked(self, this: tuple, answer: str) -> None:
         """They clicked Yes or No on the card for a question."""
@@ -992,7 +1017,7 @@ class Everyday:
             # clicked twice, or they said something at the same moment
             if self._buttons is not this:
                 return
-            self.remove_buttons()
+            self.remove_buttons(this)
             morph._sentence_end_now = morph._sentence_number = None
             if is_offer := self.offer is not None and self.offer[1] is this[0]:
                 self._question_coming, self.question_until = False, 0.0
@@ -1647,6 +1672,8 @@ class Everyday:
         if (building := self._building) is not None:
             building.stopped()
         self.nothing_open()
+        # also a card that belongs to no offer: check_buttons would leave it until its time is up
+        self.remove_buttons()
 
     def nothing_open(self) -> None:
         """No offer and no question waits for a "Ja" any more, and without its name no sentence
@@ -1669,6 +1696,17 @@ class Everyday:
             self.morph, "_stops", 0
         )
 
+    def _next_noted(self) -> int | None:
+        """Which of the noted sentences is next; None: none right now.
+
+        What was said before the introduction began waits until it is over. Otherwise it would take
+        a task for the sentence with which the user is to try out the microphone, and the task
+        would be gone without a word.
+        """
+        introduction = getattr(self.morph, "_introduction", None)
+        since = introduction.began_at if introduction and introduction.is_running else -1e18
+        return next((i for i, noted in enumerate(self.noted) if noted[0] >= since), None)
+
     def _catch_up(self) -> None:
         """Waits until the running task is over, then one after the other."""
         morph = self.morph
@@ -1684,10 +1722,13 @@ class Everyday:
             with getattr(morph, "_sentence_lock", None) or self._own_lock:
                 if morph.is_busy():  # the user was faster: afterwards
                     continue
+                with self._lock:
+                    nothing_now = bool(self.noted) and self._next_noted() is None
                 # first it hangs up the call that the stop meant (phone_calls.after_stop)
                 if not (
                     getattr(getattr(morph, "approval_card", None), "open", False)
                     or getattr(morph, "_hangs_up_soon", False)
+                    or nothing_now
                 ):
                     self._next()
                     continue
@@ -1700,17 +1741,25 @@ class Everyday:
             # a helper or a chat may be noting something at this very moment: that must not get lost
             # here
             with self._lock:
-                if not self.noted:  # emergency stop at exactly this moment: nothing there any more
+                # emergency stop at exactly this moment: nothing there any more
+                if (index := self._next_noted()) is None:
                     return
-                when, text, with_key, after_stop, confirmed = self.noted.pop(0)
+                when, text, with_key, after_stop, confirmed = self.noted.pop(index)
                 stale = time.monotonic() - when > STALE_S and not (
                     self.last_outcome == "gestoppt" and not after_stop
                 )
+                too_old: list[str] = []
                 if stale and when > 0:  # really long ago, then everything after it as well
-                    self.noted = []
+                    too_old, self.noted = [noted[1] for noted in self.noted], []
+            not_coming = ""
+            if too_old:  # it only asks about the first one: say what does not come any more
+                morph.log.write("ignoriert", grund="vorgemerkt, zu lange her", saetze=len(too_old))
+                not_coming = T("vorgemerkt.weg", satz="; ".join(too_old)[:160]).rstrip(" .") + ". "
             # after a misheard "Stopp" (core/sentences.py, _not_a_stop_after_all), and by now it is
             # done
             if text == T("fort.weiter") and morph.tools.resume.rest is None:
+                if not_coming:
+                    morph.bubble(not_coming.strip())
                 return
             if self.last_outcome == "gestoppt" and not after_stop:  # then nothing goes on by itself
                 morph.log.write("ignoriert", grund="vorgemerkt, dann angehalten", laenge=len(text))
@@ -1720,7 +1769,9 @@ class Everyday:
                 # the microphone hears it too
                 self._offer(
                     text,
-                    T(
+                    # in one with the question: a bubble of its own would be replaced at once
+                    not_coming
+                    + T(
                         "vorgemerkt.alt",
                         satz=without_wake_words(text[:120], morph.config["ohr"]["weckwoerter"]),
                     ),
@@ -1798,6 +1849,13 @@ class Everyday:
                 self.question_until,
             )
             morph.figure.awake(QUESTION_S)
+
+    def asked_at(self) -> float | None:
+        """When it began the question whose answer it is waiting for, also while it is still being
+        read out; None if there is none.
+        """
+        waits = self._question_coming or time.monotonic() < self.question_until
+        return self._asked_since() if waits else None
 
     def _asked_since(self) -> float:
         """When it began to ask: at the last sentence, or the one before it if that was a question

@@ -58,7 +58,7 @@ def halter(tmp_path):
     zeilen = []
     horcher = N(clock=uhr, _stop_always=object(), ton="still", since=lambda when: (horcher.ton, ""))
     d = N(log=N(write=lambda art, **m: zeilen.append((art, m))), config=configuration.Config({"buehne": {}}, configuration.Rules()), approval_card=N(open=False, listener=horcher), figure=N(last="idle", state=lambda: d.figure.last), user_is_talking=lambda: False,
-          is_busy=lambda: False, blasen=[], said=[], stage=N(send=gesendet.append, pid={11}, screen={"links": 0, "oben": 0, "breite": 1920, "hoehe": 1080}), _in_a_game=False, ear=N(listening=N(is_set=lambda: True)),
+          is_busy=lambda: False, blasen=[], said=[], stage=N(send=gesendet.append, card_is_open=False, pid={11}, screen={"links": 0, "oben": 0, "breite": 1920, "hoehe": 1080}), _in_a_game=False, ear=N(listening=N(is_set=lambda: True)),
           hands=N(monitors=lambda: [{"bereich": (0, 0, 1920, 1080), "arbeit": (0, 0, 1920, 1040)}, {"bereich": (1920, 0, 3840, 1080), "arbeit": (1920, 0, 3840, 1040)}], working_window=lambda: d.vorn, world=N(inputs=lambda: N(keys=tasten[0]))), vorn=(5, 100, 80, 1100, 800))
     d.bubble, d.voice = lambda t, red=False: d.blasen.append(t), N(say=d.said.append)
     a = ad.Addons(d, tmp_path / "addons.json", wurzel, BEFEHL, uhr, lambda: 1_700_000_000.0 + uhr.t)

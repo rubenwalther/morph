@@ -310,8 +310,8 @@ def test_die_schritte_eines_frueheren_auftrags_werden_aufgehoben():
     z.begin("Räum auf")
     z.progress([], ["a", "b"], ["Senden"])
     z.begin("Vergleich drei Flüge")
-    z.progress(["x", "y", "z"], [])
-    assert z.by_name[OWN_NOTE]["titel"] == "Vergleich drei Flüge" and stand(z, OWN_NOTE) == ["x", "y", "z"] and z.old[-1]["eintraege"][-1]["text"] == "⏳ Senden"
+    z.progress(["x", "y", "z"], [], title="Flüge vergleichen")
+    assert z.by_name[OWN_NOTE]["titel"] == "Flüge vergleichen" and stand(z, OWN_NOTE) == ["x", "y", "z"] and z.old[-1]["eintraege"][-1]["text"] == "⏳ Senden"
     z.task_is_over()
     z.begin("Bleib dran")
     z.progress(["y", "z"], ["x"])

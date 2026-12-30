@@ -458,9 +458,11 @@ TEXTS: dict[str, tuple[str, str]] = {
         "Mit «Prüf dich» teste ich mich auf diesem PC. Fragen Sie ruhig nach.",
         "«Check yourself» tests me on this PC. Feel free to ask.",
     ),
-    "version.neu.0.9.2.1": (
-        "Zu tun ist damit nichts Neues: Ich bin nur aufgeräumt und heisse jetzt überall gleich.",
-        "Nothing new to use: I have only been tidied up and have the same name everywhere now.",
+    "version.neu.0.9.3": (
+        "Diesmal sind es Reparaturen: Ich höre schneller hin, meine Tafeln bleiben ruhiger stehen, "
+        "und der beste Lauf eines Reflexes geht nicht mehr verloren.",
+        "This time it is repairs: I listen faster, my boards stay where they are, and the best run "
+        "of a reflex no longer gets lost.",
     ),
     "version.neu.0.9.2": (
         "Neu ist: Was zu schnell oder immer gleich ist, übe ich vor Ihren Augen, bis es ohne "
@@ -2817,6 +2819,17 @@ TEXTS: dict[str, tuple[str, str]] = {
         "Der Arbeitsspeicher Ihres PCs ist fast voll, noch {frei} GB frei.",
         "Your PC is almost out of RAM, {frei} GB left.",
     ),
+    # main memory is free, but the commit limit of Windows is nearly reached
+    "speicher.zusage": (
+        "Windows kann nur noch {frei} GB Speicher zusagen, obwohl {ram} GB Arbeitsspeicher frei "
+        "sind. Dann können Programme abstürzen.",
+        "Windows can only promise {frei} GB more, although {ram} GB of RAM are free. Programs may "
+        "crash then.",
+    ),
+    "speicher.warum_zusage": (
+        "Zusammen mit der Auslagerungsdatei kann Windows aber nur noch {frei} GB zusagen.",
+        "But together with the page file, Windows can only promise {frei} GB more.",
+    ),
     "speicher.wer": ("Am meisten brauchen {liste}.", "The biggest users are {liste}."),
     "speicher.wer_einer": ("Am meisten braucht {liste}.", "The biggest user is {liste}."),
     "speicher.posten": ("{name} ({gb} GB)", "{name} ({gb} GB)"),
@@ -3058,6 +3071,7 @@ TEXTS: dict[str, tuple[str, str]] = {
     "tafel.unten": ("unten", "at the bottom"),
     "tafel.unten_rechts": ("unten rechts", "at the bottom right"),
     "zettel.an": ("Hier ist Ihr Merkzettel.", "Here are your notes."),
+    "zettel.meine_schritte": ("Meine Schritte", "My steps"),
     "zettel.keiner": ("Sie haben keinen Merkzettel.", "You have no notes."),
     "zettel.haken": ("Abgehakt: {was}", "Checked off: {was}"),
     "zettel.offen": ("Wieder offen: {was}", "Open again: {was}"),
@@ -3451,6 +3465,10 @@ TEXTS: dict[str, tuple[str, str]] = {
         "Entwurf bereit: {aktion}. Zweimal {taste} tippen schickt ab, Escape verwirft.",
         "Draft ready: {aktion}. Tap {taste} twice to send, Escape discards.",
     ),
+    "karte.bereit_kurz": (
+        "Zweimal {taste} tippen stimmt zu, Escape verwirft.",
+        "Tap {taste} twice to approve, Escape discards.",
+    ),
     "karte.hinweis_leicht": (
         "{taste} halten und «Ja» sagen, oder zweimal kurz tippen: zustimmen. Escape: verwerfen.",
         "Hold {taste} and say «yes», or tap it twice: approve. Escape: discard.",
@@ -3640,6 +3658,363 @@ TEXTS: dict[str, tuple[str, str]] = {
         "Darin steckt vielleicht ein Schlüssel oder ein Passwort.",
         "This may contain a key or a password.",
     ),
+    # What a command does, in plain words above it (safety/commands_in_words.py). Never less than
+    # what happens
+    "wort.unklar": (
+        "Was dieser Befehl genau tut, weiss ich nicht sicher.",
+        "I don't know for certain what this command does.",
+    ),
+    "wort.fremd": (
+        "Führt {was} aus. Was das genau tut, weiss ich nicht sicher.",
+        "Runs {was}. I don't know for certain what that does.",
+    ),
+    "wort.liest": ("Schaut nur nach und ändert nichts.", "Only looks and changes nothing."),
+    "wort.git_liest": (
+        "Zeigt etwas über den Stand des Projekts.",
+        "Shows something about the state of the project.",
+    ),
+    "wort.git_add": (
+        "Merkt Änderungen für den nächsten Commit vor.",
+        "Marks changes for the next commit.",
+    ),
+    "wort.git_commit": (
+        "Hält die vorgemerkten Änderungen als Commit fest: {was}.",
+        "Records the marked changes as a commit: {was}.",
+    ),
+    "wort.git_commit_alle": (
+        "Hält alle geänderten Dateien als Commit fest: {was}.",
+        "Records all changed files as a commit: {was}.",
+    ),
+    "wort.git_push": (
+        "Schickt Ihre Commits hinaus ins Netz.",
+        "Sends your commits out to the internet.",
+    ),
+    "wort.git_push_force": (
+        "Überschreibt den Stand im Netz mit Ihrem.",
+        "Overwrites what is on the internet with your state.",
+    ),
+    "wort.git_pull": (
+        "Holt die neusten Änderungen aus dem Netz und baut sie hier ein.",
+        "Gets the latest changes from the internet and merges them here.",
+    ),
+    "wort.git_fetch": (
+        "Holt die neusten Änderungen aus dem Netz, Ihre Dateien bleiben gleich.",
+        "Gets the latest changes from the internet, your files stay the same.",
+    ),
+    "wort.git_clone": (
+        "Lädt das Projekt {was} aus dem Netz.",
+        "Downloads the project {was} from the internet.",
+    ),
+    "wort.git_neuer_zweig": (
+        "Legt den Zweig {was} an und wechselt dorthin.",
+        "Creates the branch {was} and switches to it.",
+    ),
+    "wort.git_wechselt": ("Wechselt zum Zweig {was}.", "Switches to the branch {was}."),
+    "wort.git_checkout": (
+        "Wechselt zum Stand {was}. Heisst eine Datei so, verwirft es deren Änderungen.",
+        "Switches to {was}. If a file has that name, its changes are discarded.",
+    ),
+    "wort.git_merge": (
+        "Baut den Zweig {was} in den jetzigen ein.",
+        "Merges the branch {was} into the current one.",
+    ),
+    "wort.git_rebase": (
+        "Setzt Ihre Commits neu auf {was} auf.",
+        "Puts your commits on top of {was} again.",
+    ),
+    "wort.git_zweig_loeschen": ("Löscht den Zweig {was}.", "Deletes the branch {was}."),
+    "wort.git_zweig_anlegen": ("Legt den Zweig {was} an.", "Creates the branch {was}."),
+    "wort.git_stash": (
+        "Legt Ihre Änderungen beiseite, die Dateien sind dann wieder wie im letzten Commit.",
+        "Puts your changes aside, the files are then as in the last commit.",
+    ),
+    "wort.git_stash_pop": (
+        "Holt die beiseitegelegten Änderungen zurück.",
+        "Brings back the changes that were put aside.",
+    ),
+    "wort.git_stash_weg": (
+        "Wirft die zuletzt beiseitegelegten Änderungen weg.",
+        "Throws away the changes put aside last.",
+    ),
+    "wort.git_stash_alle_weg": (
+        "Wirft alle beiseitegelegten Änderungen weg.",
+        "Throws away all changes that were put aside.",
+    ),
+    "wort.git_reset_hart": (
+        "Verwirft alle Änderungen, die in keinem Commit stehen.",
+        "Discards all changes that are in no commit.",
+    ),
+    "wort.git_reset_hart_auf": (
+        "Setzt das Projekt auf {was} zurück und verwirft alle Änderungen, die in keinem "
+        "Commit stehen.",
+        "Sets the project back to {was} and discards all changes that are in no commit.",
+    ),
+    "wort.git_nicht_vorgemerkt": (
+        "Nimmt {was} aus dem nächsten Commit heraus, die Datei bleibt.",
+        "Takes {was} out of the next commit, the file stays.",
+    ),
+    "wort.git_restore": ("Verwirft die Änderungen an {was}.", "Discards the changes to {was}."),
+    "wort.git_clean": (
+        "Löscht endgültig alle Dateien im Projekt, die git nicht kennt.",
+        "Permanently deletes all files in the project that git doesn't know.",
+    ),
+    "wort.git_clean_alles": (
+        "Löscht endgültig alle Dateien im Projekt, die git nicht kennt, auch die absichtlich "
+        "ausgenommenen.",
+        "Permanently deletes all files in the project that git doesn't know, even the ones left "
+        "out on purpose.",
+    ),
+    "wort.git_init": (
+        "Macht aus diesem Ordner ein git-Projekt.",
+        "Turns this folder into a git project.",
+    ),
+    "wort.pakete_abgleichen": (
+        "Gleicht die Pakete mit dem ab, was dieses Projekt verlangt.",
+        "Brings the packages in line with what this project asks for.",
+    ),
+    "wort.installiert": ("Lädt und installiert {was}.", "Downloads and installs {was}."),
+    "wort.installiert_pc": (
+        "Lädt und installiert {was} für den ganzen PC.",
+        "Downloads and installs {was} for the whole PC.",
+    ),
+    "wort.installiert_liste": (
+        "Lädt und installiert alles, was in {was} steht.",
+        "Downloads and installs everything listed in {was}.",
+    ),
+    "wort.paket_weg": ("Entfernt das Paket {was}.", "Removes the package {was}."),
+    "wort.projekt_pakete": (
+        "Lädt und installiert die Pakete dieses Projekts.",
+        "Downloads and installs the packages of this project.",
+    ),
+    "wort.projekt_pakete_neu": (
+        "Löscht die Pakete dieses Projekts und installiert sie neu.",
+        "Deletes the packages of this project and installs them again.",
+    ),
+    "wort.projekt_startet": (
+        "Startet {was}, so wie es im Projekt festgelegt ist.",
+        "Starts {was} the way the project defines it.",
+    ),
+    "wort.projekt_start": (
+        "Startet das Projekt, so wie es dort festgelegt ist.",
+        "Starts the project the way it is defined there.",
+    ),
+    "wort.npm_publish": (
+        "Veröffentlicht dieses Projekt als Paket, für alle sichtbar.",
+        "Publishes this project as a package that everybody can see.",
+    ),
+    "wort.npx": (
+        "Lädt {was} aus dem Netz, falls es fehlt, und startet es.",
+        "Downloads {was} from the internet if it is missing, and starts it.",
+    ),
+    "wort.programm_installiert": (
+        "Lädt und installiert das Programm {was}.",
+        "Downloads and installs the program {was}.",
+    ),
+    "wort.programm_weg": ("Deinstalliert das Programm {was}.", "Uninstalls the program {was}."),
+    "wort.programm_neu": (
+        "Bringt das Programm {was} auf den neusten Stand.",
+        "Updates the program {was}.",
+    ),
+    "wort.programme_neu": ("Bringt alle Programme auf den neusten Stand.", "Updates all programs."),
+    "wort.loescht": (
+        "Löscht {was}, endgültig, ohne Papierkorb.",
+        "Deletes {was} permanently, not to the Recycle Bin.",
+    ),
+    "wort.loescht_alles": (
+        "Löscht {was} mit allem darin, endgültig, ohne Papierkorb.",
+        "Deletes {was} with everything in it, permanently, not to the Recycle Bin.",
+    ),
+    "wort.ordner_neu": ("Legt den Ordner {was} an.", "Creates the folder {was}."),
+    "wort.datei_neu": ("Legt die Datei {was} an.", "Creates the file {was}."),
+    "wort.kopiert": ("Kopiert {was} nach {wohin}.", "Copies {was} to {wohin}."),
+    "wort.verschiebt": ("Verschiebt {was} nach {wohin}.", "Moves {was} to {wohin}."),
+    "wort.umbenannt": ("Benennt {was} in {wohin} um.", "Renames {was} to {wohin}."),
+    "wort.ordner_wechsel": ("Wechselt in den Ordner {was}.", "Goes to the folder {was}."),
+    "wort.oeffnet": ("Öffnet {was}.", "Opens {was}."),
+    "wort.vscode": ("Öffnet {was} in VS Code.", "Opens {was} in VS Code."),
+    "wort.beendet": (
+        "Beendet {was} sofort, Ungespeichertes ist dann weg.",
+        "Ends {was} at once, anything unsaved is lost.",
+    ),
+    "wort.pc_neustart": ("Startet den PC neu.", "Restarts the PC."),
+    "wort.pc_aus": ("Schaltet den PC aus.", "Shuts the PC down."),
+    "wort.pc_doch_nicht": ("Bricht das geplante Ausschalten ab.", "Cancels the planned shutdown."),
+    "wort.skript": (
+        "Startet das Programm {was}. Was es tut, steht in der Datei.",
+        "Starts the program {was}. What it does is written in the file.",
+    ),
+    "wort.tests": ("Startet die Tests.", "Runs the tests."),
+    "wort.tests_aus": ("Startet die Tests aus {was}.", "Runs the tests in {was}."),
+    "wort.code_pruefen": (
+        "Prüft den Code und ändert ihn nicht.",
+        "Checks the code and doesn't change it.",
+    ),
+    "wort.code_besser": (
+        "Prüft den Code und bessert ihn gleich aus.",
+        "Checks the code and mends it right away.",
+    ),
+    "wort.code_form": (
+        "Bringt den Code in eine einheitliche Form.",
+        "Puts the code into one consistent format.",
+    ),
+    "wort.claude": ("Startet Claude Code.", "Starts Claude Code."),
+    "wort.ssh": ("Meldet sich bei {was} an.", "Logs in to {was}."),
+    "wort.ssh_befehl": (
+        "Meldet sich bei {was} an und führt dort aus, was dahinter steht.",
+        "Logs in to {was} and runs there what stands behind it.",
+    ),
+    "wort.uebers_netz": (
+        "Kopiert {was} übers Netz nach {wohin}.",
+        "Copies {was} over the network to {wohin}.",
+    ),
+    "wort.holt_seite": ("Ruft {was} aus dem Netz ab.", "Fetches {was} from the internet."),
+    "wort.holt_datei": (
+        "Lädt {was} aus dem Netz in die Datei {wohin}.",
+        "Downloads {was} from the internet into the file {wohin}.",
+    ),
+    # The same as a question that is said aloud: "Soll ich {tun}?" is no longer than the question
+    # that says nothing. No name stands at the end, see karte.sage
+    "tun.seite": ("die Seite {was} öffnen", "open the page {was}"),
+    "tun.tasten": ("{was} drücken", "press {was}"),
+    "tun.terminal_tasten": ("im Terminal {was} drücken", "press {was} in the terminal"),
+    "tun.neuer_tab": ("im Terminal einen neuen Tab öffnen", "open a new tab in the terminal"),
+    "tun.tab_zu": ("diesen Tab im Terminal schliessen", "close this tab in the terminal"),
+    "tun.abbruch": (
+        "beenden, was im Terminal gerade läuft",
+        "end what is running in the terminal",
+    ),
+    "karte.sage.tun": ("Soll ich {tun}?", "Shall I {tun} now?"),
+    "karte.sage.reihe": (
+        "Soll ich {n} Befehle ausführen, darunter {tun}?",
+        "Shall I run {n} commands, among them {tun}, now?",
+    ),
+    "tun.git_add": ("die Änderungen für den Commit vormerken", "mark the changes for the commit"),
+    "tun.git_commit": ("die Änderungen als Commit festhalten", "record the changes as a commit"),
+    "tun.git_commit_alle": (
+        "alle Änderungen als Commit festhalten",
+        "record all changes as a commit",
+    ),
+    "tun.git_push": ("Ihre Commits ins Netz schicken", "send your commits out to the internet"),
+    "tun.git_push_force": (
+        "den Stand im Netz mit Ihrem überschreiben",
+        "overwrite the state on the internet with yours",
+    ),
+    "tun.git_pull": ("die neusten Änderungen holen", "get the latest changes"),
+    "tun.git_fetch": (
+        "nach neuen Änderungen im Netz schauen",
+        "look for new changes on the internet",
+    ),
+    "tun.git_clone": ("das Projekt {was} aus dem Netz laden", "download the project {was}"),
+    "tun.git_neuer_zweig": (
+        "den Zweig {was} anlegen und dorthin wechseln",
+        "create the branch {was} and switch to it",
+    ),
+    "tun.git_wechselt": ("zum Zweig {was} wechseln", "switch to the branch {was}"),
+    "tun.git_checkout": ("zum Stand {was} wechseln", "switch to {was}"),
+    "tun.git_merge": ("den Zweig {was} einbauen", "merge the branch {was}"),
+    "tun.git_rebase": (
+        "Ihre Commits neu auf {was} aufsetzen",
+        "put your commits on top of {was} again",
+    ),
+    "tun.git_zweig_loeschen": ("den Zweig {was} löschen", "delete the branch {was}"),
+    "tun.git_zweig_anlegen": ("den Zweig {was} anlegen", "create the branch {was}"),
+    "tun.git_stash": ("Ihre Änderungen beiseitelegen", "put your changes aside"),
+    "tun.git_stash_pop": (
+        "die beiseitegelegten Änderungen zurückholen",
+        "bring back the changes that were put aside",
+    ),
+    "tun.git_stash_weg": (
+        "die zuletzt beiseitegelegten Änderungen wegwerfen",
+        "throw away the changes put aside last",
+    ),
+    "tun.git_stash_alle_weg": (
+        "alle beiseitegelegten Änderungen wegwerfen",
+        "throw away all changes that were put aside",
+    ),
+    "tun.git_reset_hart": (
+        "alle Änderungen ohne Commit endgültig entfernen",
+        "remove all changes without a commit for good",
+    ),
+    "tun.git_reset_hart_auf": (
+        "das Projekt ganz auf {was} zurücksetzen",
+        "set the whole project back to {was}",
+    ),
+    "tun.git_nicht_vorgemerkt": (
+        "{was} aus dem nächsten Commit nehmen",
+        "take {was} out of the next commit",
+    ),
+    "tun.git_restore": ("die Änderungen an {was} zurücknehmen", "take back the changes to {was}"),
+    "tun.git_clean": (
+        "alle für git unbekannten Dateien löschen",
+        "delete all files unknown to git",
+    ),
+    "tun.git_clean_alles": (
+        "alle für git unbekannten Dateien löschen, auch die ausgenommenen",
+        "delete all files unknown to git, even the ones left out on purpose",
+    ),
+    "tun.git_init": ("hier ein git-Projekt anlegen", "make a git project here"),
+    "tun.pakete_abgleichen": (
+        "die Pakete des Projekts abgleichen",
+        "bring the packages of the project in line",
+    ),
+    "tun.installiert": ("{was} installieren", "install {was}"),
+    "tun.installiert_pc": (
+        "{was} für den ganzen PC installieren",
+        "install {was} for the whole PC",
+    ),
+    "tun.installiert_liste": ("alles aus {was} installieren", "install everything from {was}"),
+    "tun.paket_weg": ("das Paket {was} entfernen", "remove the package {was}"),
+    "tun.projekt_pakete": (
+        "die Pakete des Projekts installieren",
+        "install the packages of the project",
+    ),
+    "tun.projekt_pakete_neu": (
+        "die Pakete des Projekts löschen und neu installieren",
+        "delete the packages of the project and install them again",
+    ),
+    "tun.projekt_startet": ("{was} aus dem Projekt starten", "start {was} from the project"),
+    "tun.projekt_start": ("das Projekt starten", "start the project"),
+    "tun.npm_publish": (
+        "das Projekt für alle sichtbar veröffentlichen",
+        "publish the project for everybody",
+    ),
+    "tun.npx": ("{was} aus dem Netz holen und starten", "get {was} from the internet and start it"),
+    "tun.programm_installiert": ("das Programm {was} installieren", "install the program {was}"),
+    "tun.programm_weg": ("das Programm {was} deinstallieren", "uninstall the program {was}"),
+    "tun.programm_neu": ("das Programm {was} erneuern", "update the program {was}"),
+    "tun.programme_neu": ("alle Programme erneuern", "update all programs"),
+    "tun.loescht": ("{was} endgültig löschen", "permanently delete {was}"),
+    "tun.loescht_alles": (
+        "{was} mit allem darin endgültig löschen",
+        "permanently delete {was} with everything in it",
+    ),
+    "tun.ordner_neu": ("den Ordner {was} anlegen", "create the folder {was}"),
+    "tun.datei_neu": ("die Datei {was} anlegen", "create the file {was}"),
+    "tun.kopiert": ("{was} nach {wohin} kopieren", "copy {was} to {wohin}"),
+    "tun.verschiebt": ("{was} nach {wohin} verschieben", "move {was} to {wohin}"),
+    "tun.umbenannt": ("{was} in {wohin} umbenennen", "rename {was} to {wohin}"),
+    "tun.ordner_wechsel": ("in den Ordner {was} wechseln", "go to the folder {was}"),
+    "tun.oeffnet": ("{was} öffnen", "open {was}"),
+    "tun.vscode": ("{was} in VS Code öffnen", "open {was} in VS Code"),
+    "tun.beendet": ("{was} sofort beenden", "end {was} at once"),
+    "tun.pc_neustart": ("den PC neu starten", "restart the PC"),
+    "tun.pc_aus": ("den PC ausschalten", "shut the PC down"),
+    "tun.pc_doch_nicht": ("das geplante Ausschalten aufheben", "call off the planned shutdown"),
+    "tun.skript": ("das Programm {was} starten", "start the program {was}"),
+    "tun.tests": ("die Tests starten", "run the tests"),
+    "tun.tests_aus": ("die Tests aus {was} starten", "run the tests in {was}"),
+    "tun.code_pruefen": ("den Code prüfen", "check the code"),
+    "tun.code_besser": ("den Code prüfen und ausbessern", "check and mend the code"),
+    "tun.code_form": ("den Code einheitlich formatieren", "format the code"),
+    "tun.claude": ("Claude Code starten", "start Claude Code"),
+    "tun.ssh": ("mich bei {was} anmelden", "log in to {was}"),
+    "tun.ssh_befehl": ("bei {was} einen Befehl ausführen", "run a command on {was}"),
+    "tun.uebers_netz": (
+        "{was} übers Netz nach {wohin} kopieren",
+        "copy {was} over the network to {wohin}",
+    ),
+    "tun.holt_seite": ("{was} aus dem Netz abrufen", "fetch {was} from the internet"),
+    "tun.holt_datei": ("{was} herunterladen", "download {was}"),
     # A click that Windows says nothing about: the card names the spot and the program and says why
     # it asks. Never "abschicken": Morph does not know that here
     "karte.unklar": (
@@ -3693,6 +4068,14 @@ TEXTS: dict[str, tuple[str, str]] = {
     "karten.immer": (
         "Gut, ich zeige wieder jedes Mal eine Karte.",
         "Okay, I'll show a card every time again.",
+    ),
+    "karten.erklaert": (
+        "Gut, auf den Karten steht wieder in klaren Worten, was passiert.",
+        "Okay, cards say in plain words again what will happen.",
+    ),
+    "karten.knapp": (
+        "Gut, die Karten fragen nur noch kurz.",
+        "Okay, cards only ask briefly from now on.",
     ),
     "hilfe.karten": (
         "Eine Karte zeigt, was ich gleich tue. Mit «Karten nur bei Wichtigem» kommt sie nur noch "
@@ -4156,7 +4539,7 @@ TEXTS: dict[str, tuple[str, str]] = {
     "menue.debug": ("Debug-Modus", "Debug mode"),
     "menue.holen": ("Neue Fassung holen", "Get new version"),
     "menue.autostart": ("Mit Windows starten", "Start with Windows"),
-    "menue.beenden": ("Beenden", "Quit"),
+    "menue.beenden": ("Alles beenden", "Quit everything"),
     "app.eintippen_frage": (
         "Auftrag oder 'ja' / 'nein' zur Karte:",
         "Task, or 'yes' / 'no' to a card:",
@@ -4183,6 +4566,15 @@ TEXTS: dict[str, tuple[str, str]] = {
     "ohr.gpu_nicht_bereit": (
         "Grafikkarte nicht bereit ({grund}), nehme den Prozessor",
         "GPU not ready ({grund}), using the CPU",
+    ),
+    "ohr.ohne_karte": (
+        "Bereit. Ich höre aber schlechter als sonst, die Grafikkarte macht nicht mit.",
+        "Ready. But I hear less well than usual, the GPU is not available.",
+    ),
+    "ohr.karte_voll": (
+        "Der Speicher der Grafikkarte ist voll. Bis zum nächsten Start höre ich langsamer und "
+        "schlechter.",
+        "The GPU is out of memory. Until the next start I hear more slowly and less well.",
     ),
     "ohr.gpu_geht_nicht": (
         "Grafikkarte geht nicht ({grund}), nehme den Prozessor",
@@ -4795,6 +5187,10 @@ TEXTS: dict[str, tuple[str, str]] = {
         "Die Spracherkennung läuft jetzt mit '{neu}' und bleibt so.",
         "Speech recognition now uses '{neu}' and will keep it.",
     ),
+    "kon.modell_kleiner_bis_start": (
+        "Die Spracherkennung läuft jetzt mit '{neu}', bis zum nächsten Start.",
+        "Speech recognition now uses '{neu}', until the next start.",
+    ),
     "kon.p.gross_frage": (
         "Das grosse Modell ab jetzt nehmen? (j/n) ",
         "Use the large model from now on? (y/n) ",
@@ -5085,8 +5481,8 @@ TEXTS: dict[str, tuple[str, str]] = {
         "last time the app went down with it",
     ),
     "kon.app.andere_fassung": (
-        "Die App in der Taskleiste passt nicht zur Fassung im Ordner. Bitte einmal Beenden und "
-        "neu öffnen.",
+        "Die App in der Taskleiste passt nicht zur Fassung im Ordner. Bitte einmal «Alles "
+        "beenden» und neu öffnen.",
         "The app in the taskbar does not match the version in the folder. Please quit it once and "
         "open it again.",
     ),
@@ -5111,7 +5507,8 @@ TEXTS: dict[str, tuple[str, str]] = {
         "Now start Morph with the icon on the desktop or in the Start menu.",
     ),
     "app.alt": (
-        "Die App in der Taskleiste ist noch die alte Fassung. Bitte einmal Beenden und neu öffnen.",
+        "Die App in der Taskleiste ist noch die alte Fassung. Bitte einmal «Alles beenden» und neu "
+        "öffnen.",
         "The app in the taskbar is still the old version. Please quit it once and open it again.",
     ),
     "kon.app.grund": (" (Grund steht in der Zeile darüber)", " (see the line above)"),
@@ -5391,10 +5788,10 @@ TEXTS: dict[str, tuple[str, str]] = {
         "the command for it is shown at the end.",
     ),
     "kon.u.app_zu": (
-        "Zuerst die App ganz beenden (Symbol in der Taskleiste, Beenden), sonst bleiben Dateien "
-        "im Datenordner offen.",
-        "First quit the tray app completely (taskbar icon, Quit), otherwise files in the data "
-        "folder stay open.",
+        "Zuerst die App ganz beenden (Symbol in der Taskleiste, «Alles beenden»), sonst "
+        "bleiben Dateien im Datenordner offen.",
+        "First quit the tray app completely (taskbar icon, «Quit everything»), otherwise files "
+        "in the data folder stay open.",
     ),
     "kon.u.frage": ("Jetzt entfernen? (ja/nein) ", "Remove now? (yes/no) "),
     "kon.u.nichts": (

@@ -274,24 +274,18 @@ def test_schwarm_im_modus_immer_ohne_taste_wartet_auf_das_ja():
 def test_kurz_getippte_pause_taste_haelt_an():
     """Die Pause-Taste ist oft schon wieder oben, bevor die Schleife hinsieht: getippt() fragt auch danach."""
     d = twc.dirigent()
-    zeilen, tipps, blicke = [], iter([True, False, True]), []  # der erste Blick räumt weg, was vor dem Start gedrückt war
+    zeilen, tipps, gesehen = [], iter([True, False, True]), []  # der erste Blick räumt weg, was vor dem Start gedrückt war
 
-    class Sprechtaste:
-        is_stuck, since = False, None
-
-        def __call__(self):
-            blicke.append(1)
-            if zeilen or len(blicke) > 20:  # so endet die Schleife im Test, auch wenn der Notstopp nie kommt
-                raise KeyboardInterrupt
-            return False
+    def sieh():
+        gesehen.append(1)
+        if zeilen or len(gesehen) > 20:  # so endet die Schleife im Test, auch wenn der Notstopp nie kommt
+            raise KeyboardInterrupt
     d.windows = N(is_pressed=lambda t: False, was_pressed=lambda t: next(tipps, False), full_screen_game=lambda: False)
-    d.emergency_stop, d.talk_key = lambda: zeilen.append("stopp"), Sprechtaste()
-    d.mouse_path = N(take_finished=lambda: [], pressed=False, switch_on=lambda: None, switch_off=lambda: None)
-    d.hand = N(look=lambda: gesehen.append(1))
-    gesehen = []
+    d.emergency_stop, d.hand = lambda: zeilen.append("stopp"), N(look=sieh)
+    d._stop_key_pressed()
     with pytest.raises(KeyboardInterrupt):
-        d._watch_keys()
-    assert zeilen == ["stopp"] and gesehen  # und bei jedem Blick auch auf die Maus
+        d._watch_stop_keys()
+    assert zeilen == ["stopp"] and len(gesehen) == 2  # und bei jedem Blick auch auf die Maus
 
 
 # -- Weckwort: was nur mit Sprechtaste, getippt oder im Menü geht ----------------------------------------------------------

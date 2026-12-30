@@ -434,7 +434,8 @@ setWords = text => {
   const words = [...bubble.children],
     interval = Math.min(48, 950 / Math.max(words.length, 1));
   words.forEach((word, i) => {
-    word.style.animationDelay = Math.round(80 + i * interval) + 'ms';
+    // The first word is already on its way when the bubble is seen: never an empty dark box.
+    word.style.animationDelay = (i ? Math.round(80 + i * interval) : -100) + 'ms';
   });
 };
 function fitBubble() {
@@ -477,6 +478,17 @@ function growBubble() {
     background = document.createElement('div'),
     growsRight = bubble.classList.contains('links'),
     before = bubbleBefore;
+  // The box of the last sentence is still there: what has room in it takes the place of the old
+  // words at once, otherwise it would be empty for a few pictures.
+  if (before)
+    for (const word of words) {
+      if (
+        word.offsetLeft + word.offsetWidth > before.width ||
+        word.offsetTop + word.offsetHeight > before.height
+      )
+        break;
+      word.style.animationDelay = '-200ms';
+    }
   background.className = 'grund';
   bubble.append(background);
   bubble.classList.add('waechst');
@@ -617,13 +629,24 @@ function asKeyTable(box) {
 // more characters do not fit into three columns anyway, and measuring even longer ones would halt
 // the stage
 const MAX_CARD_TEXT = 20000;
-function fitCard(content, label) {
+// The first characters of a card can be plain words about the command below them (message.worte):
+// they stand in ordinary type.
+function setCardText(text, inWords) {
+  const box = $('ki');
+  box.textContent = text.slice(inWords);
+  if (!inWords) return;
+  const words = document.createElement('span');
+  words.className = 'worte';
+  words.textContent = text.slice(0, inWords);
+  box.prepend(words);
+}
+function fitCard(content, label, inWords = 0) {
   const text = String(content),
     isTooLong = text.length > MAX_CARD_TEXT,
     steps = ['breit', 'zwei', 'drei'],
     fits = () => card.offsetHeight <= innerHeight - 32;
   card.classList.remove(...steps, 'gekappt');
-  $('ki').textContent = text.slice(0, MAX_CARD_TEXT);
+  setCardText(text.slice(0, MAX_CARD_TEXT), inWords);
   if (isTooLong) card.classList.add('drei');
   else
     for (const step of steps) {
@@ -638,11 +661,11 @@ function fitCard(content, label) {
   $('kr').textContent = '…';
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    $('ki').textContent = text.slice(0, middle) + '…';
+    setCardText(text.slice(0, middle) + '…', inWords);
     if (fits()) low = middle;
     else high = middle - 1;
   }
-  $('ki').textContent = text.slice(0, low) + '…';
+  setCardText(text.slice(0, low) + '…', inWords);
   const missing = String(text.length - low).replace(/\B(?=(\d{3})+$)/g, '’');
   $('kr').textContent = label ? String(label).replace('{n}', missing) : `… +${missing}`;
 }
@@ -714,7 +737,7 @@ function remeasure(instantly) {
     placeBeside(bubble, instantly === true);
   }
   if (lastCard && card.classList.contains('da')) {
-    fitCard(lastCard.inhalt ?? '', lastCard.rest);
+    fitCard(lastCard.inhalt ?? '', lastCard.rest, lastCard.worte);
     placeBeside(card, instantly === true);
   }
   fitPrompt();
@@ -737,7 +760,7 @@ document.fonts?.addEventListener('loadingdone', remeasure);
     lastCard = message;
     previous.karte({ ...message, inhalt: shortened });
     asKeyTable($('kh'));
-    fitCard(message.inhalt ?? '', message.rest);
+    fitCard(message.inhalt ?? '', message.rest, message.worte);
     placeBeside(card, !wasOpen);
     // Aurora stays at home. If the card has room neither above nor beside her, she moves aside
     if (flight) flight.goHome(true);
@@ -780,7 +803,7 @@ document.fonts?.addEventListener('loadingdone', remeasure);
     }
     // The new screen can be smaller: the keys have to stay visible.
     if (lastCard && card.classList.contains('da')) {
-      fitCard(lastCard.inhalt ?? '', lastCard.rest);
+      fitCard(lastCard.inhalt ?? '', lastCard.rest, lastCard.worte);
       placeBeside(card, true);
       if (flight) flight.goHome(true);
     }

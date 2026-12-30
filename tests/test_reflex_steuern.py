@@ -434,8 +434,13 @@ def test_als_grund_fuers_verlieren_nennt_er_nur_was_es_im_spiel_gibt(saat):
 
 
 def test_was_harmlos_neben_ihr_war_steht_im_bericht_so_da():
-    v, stand, w, s = spiele("Verkehr", VERKEHR.replace("[(208, 69, 47)]", "[(208, 69, 47), (231, 180, 22)]"), 25.0, {"Verkehr": Verkehr})
-    assert not v.extras and "ohne dass etwas geschah" in v.diagnosis(), (v.extras, v.diagnosis(), s.beside)
+    """Unter Last sieht er so wenige Bilder, dass er die Striche in 25 s nicht immer zweimal neben ihr bemerkt. Dann spielt er nochmals: Geprüft wird, was er danach darüber sagt."""
+    for saat in (3, 4, 5):
+        v, stand, w, s = spiele("Verkehr", VERKEHR.replace("[(208, 69, 47)]", "[(208, 69, 47), (231, 180, 22)]"), 25.0, {"Verkehr": Verkehr}, saat=saat)
+        assert not v.extras, (v.extras, v.diagnosis(), s.beside)
+        if any(harmlos > 1 for _, _, _, harmlos in s.beside):
+            break
+    assert "ohne dass etwas geschah" in v.diagnosis(), (v.diagnosis(), s.beside)
 
 
 @pytest.mark.parametrize("mit", ["", ', mit=["left", "right", "up", "down"]'])

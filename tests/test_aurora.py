@@ -12,7 +12,7 @@ from morph.addon_host import addons  # noqa: E402
 from morph.app import app_window  # noqa: E402
 from morph.overlay import controls, stage  # noqa: E402
 from morph.common import settings_catalog as e, configuration  # noqa: E402
-from morph.reflex import reflex_card  # noqa: E402
+from morph.overlay import second_stage  # noqa: E402
 from morph.desktop import windows  # noqa: E402
 from test_alltag import bau, fertig  # noqa: E402,F401
 from test_lernen_umstellen import bitte, datei, morph, stelle  # noqa: E402,F401
@@ -81,7 +81,7 @@ def test_beim_start_weiss_es_die_buehne_und_die_zweite_auch(bau, monkeypatch):  
     x = stage.Stage(False, None)
     x.send({"art": "skin", "wer": "aurora", "bewegung": "bogen", "look": "auto"})
     x.send({"art": "schirm", "links": 0})
-    assert [k["art"] for k in x._already_known()] == ["schirm", "skin"] and "skin" in reflex_card.TAKES_OVER  # auch nach einem Neustart der Bühne, und neben der Lernkarte auf dem anderen Bildschirm
+    assert [k["art"] for k in x.already_known()] == ["schirm", "skin"] and "skin" in second_stage.TAKES_OVER  # auch nach einem Neustart der Bühne, und neben der Lernkarte auf dem anderen Bildschirm
 
 
 # -- Der Plopp, wenn sie heimkommt -----------------------------------------------------------------------------------------------------

@@ -45,6 +45,7 @@ RECOGNISER_GB = 1.3  # large-v3-turbo as int8_float16, with some air
 INTERVAL_S, CLOSE_INTERVAL_S = 15.0, 3.0
 SAY_AGAIN_S = 900
 LOG_S = 600  # how often the state goes into the log
+STAGE_JUMP_GB = 0.25  # and at once if the stage has changed by this much
 GOOD, LOW, FULL = "gut", "knapp", "voll"
 
 
@@ -57,6 +58,13 @@ class Measured:
     commit_free: float | None = None
     vram_free: float | None = None
     vram_total: float | None = None
+
+    @property
+    def only_promises(self) -> bool:
+        """Is there enough free main memory, and only what Windows can still promise is short (main
+        memory and page file together)?
+        """
+        return self.ram != GOOD and Measured(self.ram_free, self.ram_total).ram == GOOD
 
     @property
     def ram(self) -> str:
@@ -216,23 +224,60 @@ def card_has_room_for_recogniser(measured: Measured) -> bool:
     return measured.vram_free is None or measured.vram_free >= RECOGNISER_GB
 
 
-def own_use() -> float | None:
-    """What Morph with stage, Claude Code and windows of the helpers takes up, in GB (own memory,
-    without what is shared).
+def own_use(in_ram: bool = True) -> float | None:
+    """What Morph with app, stage, Claude Code and windows of the helpers takes up, in GB (own
+    memory, without what is shared).
+
+    As in the Task Manager: only what really is in main memory, and without the programs it has
+    opened for the user. in_ram=False: everything Windows has promised it, also what is paged out
+    or was never touched; with speech recognition on the graphics card that is much more.
     """
     try:
-        children: dict[int, list[int]] = {}
-        for pid, parent in _processes():
-            children.setdefault(parent, []).append(pid)
-        everything, open_ = set(), [os.getpid()]
-        while open_:
-            current = open_.pop()
-            if current not in everything:
-                everything.add(current)
-                open_ += children.get(current, [])
-        return sum(_private_bytes(current) for current in everything) / GB
+        own = own_processes(_process_list(), os.getpid(), _path_of)
+        return sum(_private_bytes(pid, in_ram) for pid in own) / GB
     except Exception:
         return None
+
+
+def stage_use(stage: Callable[[], set[int]]) -> float | None:
+    """What the stage with its web page takes up in main memory, in GB; stage: its processes."""
+    try:
+        roots = stage()
+        own = _with_children(_process_list(), roots, _path_of) if roots else set()
+        return sum(_private_bytes(pid, in_ram=True) for pid in own) / GB if own else None
+    except Exception:
+        return None
+
+
+def own_processes(
+    running: list[tuple[int, int, str]], own_pid: int, path_of: Callable[[int], str]
+) -> set[int]:
+    """Morph's own processes among all of them (pid, parent, name): what it started itself, but not
+    a Spotify that it has opened.
+    """
+    app_pid = os.environ.get("DIRIGENT_APP_PID", "")
+    roots = {own_pid, *([int(app_pid)] if app_pid.isdigit() else [])}
+    return _with_children(running, roots, path_of)
+
+
+def _with_children(
+    running: list[tuple[int, int, str]], roots: set[int], path_of: Callable[[int], str]
+) -> set[int]:
+    parents = {pid: parent for pid, parent, _ in running}
+    exe = {pid: _stem(name) for pid, _, name in running}
+    mine = set(roots)
+    for _ in range(12):  # no family tree is this deep
+        new = {
+            pid
+            for pid, parent in parents.items()
+            if parent in mine
+            and pid not in mine
+            and (_OWN.match(exe[pid]) or "playwright" in path_of(pid).lower())
+        }
+        if not new:
+            break
+        mine |= new
+    return mine
 
 
 # -- who needs most? ------------------------------------------------------------------------------
@@ -357,19 +402,7 @@ def consumers(
         {pid: parent for pid, parent, _ in running},
         {pid: _stem(name) for pid, _, name in running},
     )
-    app_pid = os.environ.get("DIRIGENT_APP_PID", "")
-    mine = {own_pid, *([int(app_pid)] if app_pid.isdigit() else [])}
-    for _ in range(12):  # no family tree is this deep
-        new = {
-            pid
-            for pid, parent in parents.items()
-            if parent in mine
-            and pid not in mine
-            and (_OWN.match(exe[pid]) or "playwright" in path_of(pid).lower())
-        }
-        if not new:
-            break
-        mine |= new
+    mine = own_processes(running, own_pid, path_of)
     sums: dict[tuple[str, str], int] = {}
     for pid, name in exe.items():
         host, seen = pid, set()
@@ -484,8 +517,46 @@ def _path_of(pid: int) -> str:
         return ""
 
 
-def _processes() -> list[tuple[int, int]]:
-    return [(pid, parent) for pid, parent, _ in _process_list()]
+# Not inside the functions: in Python 3.12 ctypes keeps every structure that is pointed to for ever
+class _ProcessEntry(C.Structure):
+    """PROCESSENTRY32W"""
+
+    _fields_ = [
+        ("dwSize", C.c_uint32),
+        ("cntUsage", C.c_uint32),
+        ("th32ProcessID", C.c_uint32),
+        ("th32DefaultHeapID", C.c_size_t),
+        ("th32ModuleID", C.c_uint32),
+        ("cntThreads", C.c_uint32),
+        ("th32ParentProcessID", C.c_uint32),
+        ("pcPriClassBase", C.c_int32),
+        ("dwFlags", C.c_uint32),
+        ("szExeFile", C.c_wchar * 260),
+    ]
+
+
+class _ProcessCounters(C.Structure):
+    """PROCESS_MEMORY_COUNTERS_EX2; Windows has known the last two fields since autumn 2023."""
+
+    _fields_ = (
+        [("cb", C.c_uint32), ("PageFaultCount", C.c_uint32)]
+        + [
+            (n, C.c_size_t)
+            for n in (
+                "PeakWorkingSetSize",
+                "WorkingSetSize",
+                "QuotaPeakPagedPoolUsage",
+                "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage",
+                "QuotaNonPagedPoolUsage",
+                "PagefileUsage",
+                "PeakPagefileUsage",
+                "PrivateUsage",
+                "PrivateWorkingSetSize",
+            )
+        ]
+        + [("SharedCommitUsage", C.c_uint64)]
+    )
 
 
 def _process_list() -> list[tuple[int, int, str]]:
@@ -501,31 +572,17 @@ def _process_list() -> list[tuple[int, int, str]]:
                     continue
         return found
 
-    class PROCESSENTRY32W(C.Structure):
-        _fields_ = [
-            ("dwSize", C.c_uint32),
-            ("cntUsage", C.c_uint32),
-            ("th32ProcessID", C.c_uint32),
-            ("th32DefaultHeapID", C.c_size_t),
-            ("th32ModuleID", C.c_uint32),
-            ("cntThreads", C.c_uint32),
-            ("th32ParentProcessID", C.c_uint32),
-            ("pcPriClassBase", C.c_int32),
-            ("dwFlags", C.c_uint32),
-            ("szExeFile", C.c_wchar * 260),
-        ]
-
     kernel32 = C.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateToolhelp32Snapshot.argtypes, kernel32.CreateToolhelp32Snapshot.restype = (
         [C.c_uint32, C.c_uint32],
         C.c_void_p,
     )
-    arguments: list[Any] = [C.c_void_p, C.POINTER(PROCESSENTRY32W)]
+    arguments: list[Any] = [C.c_void_p, C.POINTER(_ProcessEntry)]
     kernel32.Process32FirstW.argtypes, kernel32.Process32FirstW.restype = arguments, C.c_int
     kernel32.Process32NextW.argtypes, kernel32.Process32NextW.restype = arguments, C.c_int
     kernel32.CloseHandle.argtypes = [C.c_void_p]
     handle = kernel32.CreateToolhelp32Snapshot(0x2, 0)
-    found, entry = [], PROCESSENTRY32W()
+    found, entry = [], _ProcessEntry()
     entry.dwSize = C.sizeof(entry)
     try:
         ok = kernel32.Process32FirstW(handle, C.byref(entry))
@@ -535,6 +592,11 @@ def _process_list() -> list[tuple[int, int, str]]:
     finally:
         kernel32.CloseHandle(handle)
     return found
+
+
+def promised_bytes(pid: int) -> int:
+    """What Windows has promised a process, also what is paged out or was never touched."""
+    return _private_bytes(pid)
 
 
 def _private_bytes(pid: int, in_ram: bool = False) -> int:
@@ -552,28 +614,6 @@ def _private_bytes(pid: int, in_ram: bool = False) -> int:
         except (OSError, ValueError):
             return 0
 
-    # PROCESS_MEMORY_COUNTERS_EX2; Windows has known the last two fields since autumn 2023
-    class Counters(C.Structure):
-        _fields_ = (
-            [("cb", C.c_uint32), ("PageFaultCount", C.c_uint32)]
-            + [
-                (n, C.c_size_t)
-                for n in (
-                    "PeakWorkingSetSize",
-                    "WorkingSetSize",
-                    "QuotaPeakPagedPoolUsage",
-                    "QuotaPagedPoolUsage",
-                    "QuotaPeakNonPagedPoolUsage",
-                    "QuotaNonPagedPoolUsage",
-                    "PagefileUsage",
-                    "PeakPagefileUsage",
-                    "PrivateUsage",
-                    "PrivateWorkingSetSize",
-                )
-            ]
-            + [("SharedCommitUsage", C.c_uint64)]
-        )
-
     kernel32 = C.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = (
         [C.c_uint32, C.c_int, C.c_uint32],
@@ -581,7 +621,7 @@ def _private_bytes(pid: int, in_ram: bool = False) -> int:
     )
     kernel32.CloseHandle.argtypes = [C.c_void_p]
     kernel32.K32GetProcessMemoryInfo.argtypes, kernel32.K32GetProcessMemoryInfo.restype = (
-        [C.c_void_p, C.POINTER(Counters), C.c_uint32],
+        [C.c_void_p, C.POINTER(_ProcessCounters), C.c_uint32],
         C.c_int,
     )
     handle = kernel32.OpenProcess(0x1000, 0, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
@@ -589,8 +629,8 @@ def _private_bytes(pid: int, in_ram: bool = False) -> int:
         return 0
     try:
         # an older Windows may only take the short form
-        for size in (C.sizeof(Counters), Counters.PrivateWorkingSetSize.offset):
-            line = Counters()
+        for size in (C.sizeof(_ProcessCounters), _ProcessCounters.PrivateWorkingSetSize.offset):
+            line = _ProcessCounters()
             line.cb = size
             if kernel32.K32GetProcessMemoryInfo(handle, C.byref(line), size):
                 return int(in_ram and line.PrivateWorkingSetSize or line.PrivateUsage)
@@ -614,6 +654,7 @@ class MemoryWatch:
         is_tight: Callable[[], object] = lambda: False,
         measure: Callable[[], Measured] = measure,
         clock: Callable[[], float] = time.monotonic,
+        stage: Callable[[], set[int]] = set,
     ) -> None:
         self.relieve, self.say, self.log, self.is_tight, self.measure, self.clock = (
             relieve,
@@ -623,6 +664,10 @@ class MemoryWatch:
             measure,
             clock,
         )
+        self.stage, self._stage_logged = (
+            stage,
+            0.0,
+        )  # its processes, and what it had last in the log
         self.level, self.last = GOOD, Measured()
         self._said: dict[str, float] = {}
         self._logged_at = -1e9
@@ -655,8 +700,11 @@ class MemoryWatch:
             FULL if measured.ram == FULL else LOW if LOW in (measured.ram, measured.vram) else GOOD
         )
         before, self.level, now = self.level, level, self.clock()
-        if level != before or now - self._logged_at >= LOG_S:
-            self._logged_at = now
+        stage_gb = stage_use(self.stage)
+        # its web page sometimes grows by gigabytes: the log is to show at which moment
+        jumped = abs((stage_gb or 0.0) - self._stage_logged) >= STAGE_JUMP_GB
+        if level != before or jumped or now - self._logged_at >= LOG_S:
+            self._logged_at, self._stage_logged = now, stage_gb or 0.0
             rounded = {
                 key: round(value, 2)
                 for key, value in (
@@ -664,6 +712,8 @@ class MemoryWatch:
                     ("zusage_frei", measured.commit_free),
                     ("vram_frei", measured.vram_free),
                     ("morph", own_use()),
+                    ("morph_zugesagt", own_use(in_ram=False)),
+                    ("buehne", stage_gb),
                 )
                 if value is not None
             }

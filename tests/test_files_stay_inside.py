@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from dateien_attrappe import Nachgebaut
 
+from morph.common import settings_catalog
 from morph.content.files import Files, Journal
 from morph.tools.errors import WrongInput
 
@@ -275,3 +276,24 @@ def test_also_on_the_users_own_word_keys_and_programs_stay_closed(tmp_path, seed
             if path.is_file()
         }
         assert now == before, call
+
+
+def test_for_its_own_folder_claude_learns_the_way_the_user_may_take(tmp_path):
+    """Claude looks into neither, but this one may lie open for the user ("Open your log folder").
+
+    On 2026-12-30 it only heard that there are keys in it, and refused.
+    """
+    home, _ = build(tmp_path)
+    files = Files(None, WithJunctions(home), Journal(None))
+    files.is_from_user = lambda: True
+    answers, reasons = {}, {}
+    for folder in ("AppData/Local/Dirigent", ".ssh"):
+        with pytest.raises(WrongInput) as refused:
+            files.run(ort=str(home / folder))
+        answers[folder], reasons[folder] = str(refused.value), refused.value.log
+    own = answers["AppData/Local/Dirigent"]
+    assert "Öffne deinen Protokollordner" in own and "nie" in own
+    assert "Öffne deinen Protokollordner" in settings_catalog.ACTIONS
+    assert "Protokollordner" not in answers[".ssh"]
+    # the log says which of the two it was, never the name of a folder
+    assert list(reasons.values()) == ["dateien: eigener Ordner", "dateien: gesperrt"]

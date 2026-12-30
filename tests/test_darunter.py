@@ -176,7 +176,7 @@ def bau(monkeypatch, tisch):
             return N(bgra=s.tobytes(), size=(s.shape[1], s.shape[0]))
     monkeypatch.setitem(sys.modules, "mss", Mss())
     a = eyes.Eyes(lambda: list(tisch.fenster), configuration.read().rules, lambda: (5, 5))
-    a.curtain, a.show_stage = v.for_photo, v.with_stage
+    a.curtain = v.for_photo
     tisch.desktop, tisch.is_see_through = lambda: [], lambda f: f.is_see_through
     v.underneath = du.Underneath(b, tisch)
     assert v.switch(True)
@@ -268,9 +268,6 @@ def test_umschalten_wartet_auch_hier_auf_das_foto(monkeypatch):
         assert decke is not None and v.is_on and f.is_alive() and "videomodus" not in b.routine
         with v.for_photo("innen") as gleiche:
             assert gleiche is decke
-        with pytest.raises(OSError):
-            with v.with_stage():
-                pass
     f.join(2)
     assert not v.is_on and b.routine[-1] == "videomodus"
 

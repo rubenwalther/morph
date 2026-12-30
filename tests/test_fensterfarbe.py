@@ -484,12 +484,12 @@ def gehalten(monkeypatch, zeilen):
 
 
 def test_die_wartende_buehne_antwortet_und_zeigt_den_zustand(monkeypatch):
-    a = gehalten(monkeypatch, [{"art": "decke", "nr": 5}, {"art": "zustand", "zustand": "hoert"}, {"art": "marke_lage", "id": "m1", "x": 1, "y": 2}, {"art": "zeichne", "formen": []}, {"art": "foto", "an": False, "nr": 6}])
-    assert [x[1] for x in a if x[0] == "seite"] == ["schirm", "decke", "zustand", "marke_lage", "foto"]  # die Zeichnung wartet, und umgezogen ist sie noch nicht
+    a = gehalten(monkeypatch, [{"art": "decke", "nr": 5}, {"art": "zustand", "zustand": "hoert"}, {"art": "marke_lage", "id": "m1", "x": 1, "y": 2}, {"art": "zeichne", "formen": []}, {"art": "verbergen", "nr": 6}])
+    assert [x[1] for x in a if x[0] == "seite"] == ["schirm", "decke", "zustand", "marke_lage"]  # die Zeichnung wartet, und umgezogen ist sie noch nicht
     assert [(x[1]["nr"], x[1]["ok"]) for x in a if x[0] == "antwort"] == [(5, True), (6, True)]
 
 
-@pytest.mark.parametrize("befehl", [{"art": "foto", "an": True, "nr": 5}, {"art": "messen", "ms": 0, "nr": 5}, {"art": "fertig", "nr": 5}, {"art": "karte", "aktion": "x"}])
+@pytest.mark.parametrize("befehl", [{"art": "foto", "nrn": ["f1"], "nr": 5}, {"art": "messen", "ms": 0, "nr": 5}, {"art": "fertig", "nr": 5}, {"art": "karte", "aktion": "x"}])
 def test_worauf_jemand_mit_einer_frist_wartet_beendet_das_warten(monkeypatch, befehl):
     assert [x[1] for x in gehalten(monkeypatch, [befehl]) if x[0] == "seite"] == ["schirm", "umzug"]
 

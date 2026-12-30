@@ -91,6 +91,13 @@ MISSED_LINES, MISSED_WINDOW_S = 3, 600.0
 # spoke too quietly
 TOO_QUIET_BLOCKS = 10
 STOP_AT_MOST_S = 2.5  # a called "Stopp" with the silence after it is never longer
+# Whisper writes at most this many tokens for a sound: people say about seven in a second, and a few
+# more are the time stamps. Without a limit it invents up to 400 for a cough, and does so up to six
+# times, warmer each time, because none of it convinces it. That took 2 to 9 s for half a second of
+# noise, and a "Stopp" had to wait behind it (log of 2026-12-28)
+TOKENS_PER_S, TOKENS_EXTRA = 15, 16
+# more than that needs no limit; together with the longest prompt (227) it fits into Whisper's 448
+TOKENS_LIMITED_TO = 200
 # if a recognition takes longer, the log says which one and why; from this much sound on it is
 # because of the length
 SLOW_S, LONG_SOUND_S = 1.0, 20.0
@@ -133,6 +140,9 @@ def add_cuda_paths() -> None:
                 os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
 
 
+NO_CARD = "keine CUDA-Grafikkarte gefunden"
+
+
 def gpu_problem() -> str:
     """Empty if the graphics card seems usable, otherwise the reason.
 
@@ -142,7 +152,7 @@ def gpu_problem() -> str:
         import ctranslate2
 
         if ctranslate2.get_cuda_device_count() < 1:
-            return "keine CUDA-Grafikkarte gefunden"
+            return NO_CARD
     except Exception as error:
         return f"ctranslate2: {error}"
     if sys.platform == "win32":
@@ -275,12 +285,13 @@ def load_recogniser(
     cpu_model: str = "small",
     language: str = "de",
     on_state: Callable[[str, bool], object] | None = None,
+    on_without_card: Callable[[str], object] = lambda reason: None,
 ) -> tuple[Any, str]:
     """The graphics card first, otherwise the processor with a smaller model. Returns (model,
     description).
 
     language: the same as later when recognising (recognition_language), so that the trial goes the
-    same way.
+    same way. on_without_card: there is a graphics card, but it cannot be used, and why.
     """
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")  # harmless on Windows, only noisy
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
@@ -306,6 +317,8 @@ def load_recogniser(
         reason = f"nur {memory.vram_free:.1f} GB frei"
     if reason:
         report(f"Grafikkarte nicht bereit ({reason}), nehme den Prozessor")
+        if reason != NO_CARD:
+            on_without_card(reason)
         _before_download(cpu_model, report, on_state)
         loaded = WhisperModel(cpu_model, device="cpu", compute_type="int8")
         list(loaded.transcribe(trial, language=language, vad_filter=True)[0])
@@ -322,6 +335,7 @@ def load_recogniser(
             f"Grafikkarte geht nicht ({type(error).__name__}: {str(error)[:120]}), nehme den "
             f"Prozessor"
         )
+        on_without_card(type(error).__name__)
         _before_download(cpu_model, report, on_state)
         loaded = WhisperModel(cpu_model, device="cpu", compute_type="int8")
         list(loaded.transcribe(trial, language=language, vad_filter=True)[0])
@@ -400,6 +414,12 @@ def recognition_language(settings: dict) -> str:
 _RUN = threading.local()
 
 
+def most_tokens(sound: Any) -> int | None:
+    """How much can have been said in this sound? None: as much as Whisper likes to write."""
+    tokens = TOKENS_EXTRA + round(TOKENS_PER_S * len(sound) / RATE)
+    return tokens if tokens <= TOKENS_LIMITED_TO else None
+
+
 def _run_whisper(model: Any, sound: Any, **more: Any) -> list:
     """One run of Whisper, to the last part, and what it cost."""
     _RUN.runs, clock = getattr(_RUN, "runs", 0) + 1, getattr(_RUN, "clock", time.monotonic)
@@ -407,7 +427,13 @@ def _run_whisper(model: Any, sound: Any, **more: Any) -> list:
     try:
         # only here is it computed
         parts = list(
-            model.transcribe(sound, beam_size=1, condition_on_previous_text=False, **more)[0]
+            model.transcribe(
+                sound,
+                beam_size=1,
+                condition_on_previous_text=False,
+                max_new_tokens=most_tokens(sound),
+                **more,
+            )[0]
         )
         _RUN.warm = max(
             getattr(_RUN, "warm", 0.0),
@@ -1500,19 +1526,21 @@ class Ear:
             self.settings, self.PROMPT_PER_LANGUAGE.get(language, self.PROMPT_PER_LANGUAGE["de"])
         )
 
-    def _transcribe(self, sound: Any, only_one: bool = False) -> str:
-        """only_one: surely in the set language (the name, in which Morph's own voice is still mixed
-        in). If the graphics card is full, Morph would be deaf otherwise, also for "Stopp": then
-        on the processor from now on, the same sentence once more.
+    def _transcribe(self, sound: Any, for_name: bool = False) -> str:
+        """for_name: just a look for the name, surely in the set language (Morph's own voice is
+        still mixed in) and in a single try: the next look or the end of the sentence listens
+        properly. If the graphics card is full, Morph would be deaf otherwise, also for "Stopp":
+        then on the processor from now on, the same sentence once more.
         """
         language = recognition_language(self.settings)
+        tries = {"temperature": 0.0} if for_name else {}
         transcribe_now = (
             transcribe
-            if only_one or self.on_cpu or self.spoken_language is None
+            if for_name or self.on_cpu or self.spoken_language is None
             else self.spoken_language.transcribe
         )
         try:
-            return transcribe_now(self.recogniser, sound, language, self.prompt(language))
+            return transcribe_now(self.recogniser, sound, language, self.prompt(language), **tries)
         except Exception as error:
             if self.on_cpu or not memory_is_full(error):
                 raise
@@ -1524,7 +1552,7 @@ class Ear:
                 raise
             # transcribing along is too slow on the processor
             self.recogniser, self.on_cpu, self.transcribes_along = cpu_model, True, False
-        return transcribe(self.recogniser, sound, language, self.prompt(language))
+        return transcribe(self.recogniser, sound, language, self.prompt(language), **tries)
 
     def _recognise_part(self, job: dict) -> None:
         text = self._really_said(self._transcribe(job["ton"]))
@@ -1561,7 +1589,7 @@ class Ear:
         return "" if is_prompt_echo(text, self.prompt()) else text
 
     def _recognise_name(self, job: dict) -> None:
-        recording, text = self._recording, self._transcribe(job["ton"], only_one=True)
+        recording, text = self._recording, self._transcribe(job["ton"], for_name=True)
         text = "" if is_prompt_echo(text, self.prompt(), 2) else text
         called = bool(text) and self.on_name(text, job["nr"], job["hall"])
         if recording is None or recording["nr"] != job["nr"]:

@@ -89,6 +89,7 @@ SAME_ID = (
     "buehne.video_stumm",
     "buehne.video_untertitel",
     "freigabe.karten",
+    "freigabe.erklaeren",
     "freigabe.countdown_s",
     "freigabe.countdown_nur_mit_taste",
     "freigabe.ja_ohne_taste",

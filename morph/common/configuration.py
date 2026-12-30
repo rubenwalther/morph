@@ -714,6 +714,16 @@ def yes_without_key(config: Any) -> bool:
     return isinstance(section, dict) and section.get("ja_ohne_taste") is True
 
 
+def explains_cards(config: Any) -> bool:
+    """[freigabe] erklaeren: a card says in plain words what will happen (commands_in_words.py).
+
+    Default true. Only an explicit false turns it off; the card is then as short as it can be.
+    """
+    values = config.values if isinstance(config, Config) else (config or {})
+    section = values.get("freigabe")
+    return not (isinstance(section, dict) and section.get("erklaeren") is False)
+
+
 def card_mode(config: Any) -> str:
     """[freigabe] karten: "immer" (default) or "wichtig".
 

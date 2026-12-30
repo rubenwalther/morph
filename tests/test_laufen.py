@@ -489,7 +489,7 @@ def test_claude_kennt_lauf_und_der_prompt_bleibt_kurz():
 
 def test_die_buehne_ruht_wieder_und_springt_nicht():
     assert "const RUN_MS = 60000" in JS and motion.RUN_S == 60  # beide zählen gleich lang
-    assert "document.body.classList.contains('foto')" in JS and "if (coarseness > 0.6) coarseness *= 0.75;" in JS and "else if (coarseness < 1) { coarseness = 1; isRestless = true; }" in JS
+    assert "if (coarseness > 0.6) coarseness *= 0.75;" in JS and "else if (coarseness < 1) { coarseness = 1; isRestless = true; }" in JS
     assert "isUncut = part => part.isWhole || (!!part.motion && !!part.motion.fliesst)" in JS  # aufgeschnitten sieht man weiter, wie es fliesst
     assert "fwidth" in JS and "model.pointedAt(label.part)" in JS
     assert "trains.every(train => train.targetSpeed) ? trains[0]" in JS  # wächst ein laufendes Modell, läuft auch mit, was dazukommt

@@ -35,7 +35,7 @@ class Mikrofon:
         o = self.o = hearing.Ear(N(), k, lambda: self.an, speaking=d.voice.speaking, sounding=d.voice.sounding, on_part=d.partial_sentence, on_pause=lambda *a: None, on_nothing=lambda nr: None)
         o._clock, o.transcribes_along, o.on_name = (lambda: self.t), True, d.called
         o.may_interrupt = lambda: d.voice.speaking.is_set() or d.is_busy()
-        o._transcribe = lambda ton, only_one=False: self.bis(len(ton))
+        o._transcribe = lambda ton, for_name=False: self.bis(len(ton))
         o.listening.set()
         d.ear, self.stand, self.auf = o, (0.004, [], 0.0, False, 0.0, False), None
 

@@ -551,6 +551,7 @@ class DelegatedTools:
         annahmen: list = (),
         fertig: bool = False,
         fragen: list = (),
+        titel: str = "",
     ) -> Answer:
         # here the user goes the way at their own pace: steps to tick off, an announcement and a
         # round of checks would be in their way
@@ -560,14 +561,14 @@ class DelegatedTools:
             return "OK. Beim Führen braucht es `stand` nicht, weiter mit `fuehre`.", False
         if self.features.notes is not None:
             # if Morph is working through a note, it gets its ticks now
-            self.features.notes.progress(offen, erledigt, wartet)
+            self.features.notes.progress(offen, erledigt, wartet, title=titel)
         # a learned routine or a chat: the step can be seen, nobody has to keep at it here
         if self.features.long_task is None or not self.features.long_task.takes_progress:
             self.activity.plan(offen, erledigt, wartet)
             return "OK, einfach weitermachen.", False
         check_first = fertig and self.features.long_task.should_check(offen, erledigt, wartet)
         text = self.features.long_task.report(
-            offen, erledigt, wartet, annahmen, fertig and not check_first, fragen
+            offen, erledigt, wartet, annahmen, fertig and not check_first, fragen, titel
         )
         if not check_first:
             return text, False

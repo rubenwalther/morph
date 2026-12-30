@@ -30,6 +30,7 @@ class CardRights:
         # (countdown_nur_mit_taste)
         policy.always_wait = self.only_card
         policy.only_important = self.only_important
+        policy.explains = lambda: configuration.explains_cards(self.config)
         policy.spoken_yes_counts = lambda: (
             self.only_important() and not self.maybe_overheard() and not self.chat.needs_cards()
         )
@@ -51,6 +52,18 @@ class CardRights:
         self.log.write("einstellung", art="karten", wert=how)
         self.set_up_voice_approval()
         return T("karten.wichtig" if self.only_important() else "karten.immer")
+
+    def explain_cards(self, on: bool) -> str:
+        """Fixed command "Cards with explanation" / "Cards without explanation"; remembered in
+        [freigabe] erklaeren, holds from the next card on.
+        """
+        self.config.values.setdefault("freigabe", {})["erklaeren"] = on
+        if not configuration.save_value(
+            configuration.ROOT / "einstellungen.toml", "freigabe", "erklaeren", on
+        ):
+            say(T("kon.tabelle_fehlt", tabelle="freigabe"))
+        self.log.write("einstellung", art="karten_erklaeren", wert=on)
+        return T("karten.erklaert" if on else "karten.knapp")
 
     def stop_asking(self) -> None:
         """The user clicked "Don't ask any more" on an unimportant card (controls.py: only a real

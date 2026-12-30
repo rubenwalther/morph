@@ -590,6 +590,11 @@ class Voice:
             sentence for until, sentence in tuple(self._sounded) if until is None or until >= when
         ]
 
+    def quiet_since(self) -> float | None:
+        """When its last sentence was over; None while something of it can still be heard."""
+        until = [end for end, _ in tuple(self._sounded)]
+        return None if None in until else max(until, default=float("-inf"))
+
     def say(
         self,
         text: str,

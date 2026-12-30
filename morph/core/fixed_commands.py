@@ -14,6 +14,7 @@ from ..common.event_log import for_the_log
 from ..common.texts import T, translate
 from ..language import quick_actions
 from ..overlay import sticky_notes as zettelmodul
+from ..tools.errors import Stopped, WrongInput
 from .console import result_name, say, shown_name
 from .speaking import _SPEECH
 
@@ -171,10 +172,13 @@ class FixedCommands:
             if self.tools.fixed_screen(getattr(self.hands, "monitors", lambda: [])()) is not None:
                 # a work screen is chosen: like the tool oeffne, wait until the window is there and
                 # put it there
-                self.tools.open_program(command.parts[0], asked_for=True)
-                self._only_show(T("apps.oeffnet", name=shown_name(command.parts[0])))
-                return True
-            ok, text = self.apps.launch(command.parts[0])
+                try:
+                    self.tools.open_program(command.parts[0], asked_for=True)
+                    ok, text = True, T("apps.oeffnet", name=shown_name(command.parts[0]))
+                except WrongInput as error:  # there is no such program: Claude looks for it
+                    ok, text = False, str(error)
+            else:
+                ok, text = self.apps.launch(command.parts[0])
             if not ok:
                 self.bubble(translate(text))
                 say(T("kon.fest_claude", text=translate(text)))
@@ -336,7 +340,12 @@ class FixedCommands:
             self.reply(self.payment_words(command.parts[0] == "an"))
             return True
         if command.kind == "karten":
-            self.reply(self.set_cards(command.parts[0]))
+            how = command.parts[0]
+            self.reply(
+                self.explain_cards(how == "erklaert")
+                if how in ("erklaert", "knapp")
+                else self.set_cards(how)
+            )
             return True
         if command.kind == "schwarm_zu":
             self.reply(
@@ -406,7 +415,6 @@ class FixedCommands:
 
         False if nothing is there any more.
         """
-        from ..tools.errors import Stopped, WrongInput
 
         tools, insert, in_the_middle = (
             self.tools,

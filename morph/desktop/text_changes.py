@@ -11,7 +11,7 @@ Three ways:
   and only that is replaced. Before each replacement it must be right what is selected and what
   stands in front of it. If not, nothing has happened, and the way with the whole text counts. This
   also works in text fields of chats, mail and browser; nothing is ever sent there, and the card
-  before sending shows the changed text afterwards. NEVER RUN ON WINDOWS YET.
+  before sending shows the changed text afterwards.
 - "ganz", for plain text (Editor, Notepad++, VS Code): the text comes through the clipboard as it
   really is in the program, is changed here and put back in one piece. A single Ctrl+Z takes
   everything back. What the user had in the clipboard is put back afterwards.

@@ -166,7 +166,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def trace_crashes(folder: Path) -> None:
-    """If a library tears down the whole program, absturz.txt says where each thread was
+    """If a library tears down the whole program, absturz.txt says where it happened
     (crash_log.py). The restart by the app stays as it is.
     """
     from .common import crash_log

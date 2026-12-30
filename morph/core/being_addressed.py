@@ -6,7 +6,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ..audio import unanswered_calls
-from ..audio.voice import URGENT
+from ..audio.voice import URGENT, could_be_own_voice
 from ..common.texts import T
 from .console import say
 
@@ -137,6 +137,31 @@ class BeingAddressed:
         return self.began(number) < getattr(self, "_awake_until", 0) and (
             since is None or since >= getattr(self, "_awake_from", 0)
         )
+
+    def _answers_at_once(self, text: str) -> bool:
+        """Is this the answer to the question Morph is asking right now or has just asked, although
+        its own voice is on the recording as well?
+
+        People answer over the last word. Its echo only ever consists of its own words, and it ends
+        with its voice. With Morph's name in front the sentence counts anyway.
+        """
+        from ..language.understanding import without_wake_word
+        from ..tasks.everyday import ECHO_S, LEAD_IN_S
+
+        wake_words = self.config["ohr"]["weckwoerter"]
+        began = getattr(self.ear, "began_at", {}).get(getattr(self, "_sentence_number", None))
+        if (
+            began is None
+            or (asked := self.everyday.asked_at()) is None
+            or began < asked - LEAD_IN_S
+            or self.acts_freely()
+            or without_wake_word(text, wake_words) is not None
+        ):
+            return False
+        end, quiet = getattr(self, "_sentence_end_now", None), self.voice.quiet_since()
+        if end is not None and quiet is not None and end - quiet > ECHO_S:
+            return True
+        return not could_be_own_voice(text, self.voice.words_since(began), wake_words)
 
     def began(self, number: int | None = None) -> float:
         """When the sentence that is being handed on (or the recording) began; now if it is typed or
