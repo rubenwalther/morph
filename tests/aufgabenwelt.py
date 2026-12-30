@@ -49,6 +49,7 @@ class Aufgabe(sw.Welt):
         bild = np.full((700, 1000, 3), GRUND, np.uint8)
         self.male(bild[self.Y:self.Y + self.H, self.X:self.X + self.B], zu_sehen, (math.floor(t / self.takt) - 1) * self.takt)
         self.sleep(dauert / 2)
+        self.saw_an_image()
         return bild[o:o + h, l:l + b]
 
     def quick_click(self, x, y): self.click(x, y, "flink")

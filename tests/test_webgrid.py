@@ -324,7 +324,7 @@ def test_haelt_etwas_den_rechner_auf_gilt_ein_altes_bild_nicht_als_klick_ohne_wi
         bild = foto(*wo)
         if w.richtig % 7 == 3 and w.richtig not in schon:
             schon.append(w.richtig)
-            w._davor += 0.5  # die Uhr läuft weiter, das Bild bleibt
+            w._now += 0.5  # die Uhr läuft weiter, das Bild bleibt
         return bild
     w.photo = stockt
     _, wz, _ = baue(w)

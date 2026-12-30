@@ -6,12 +6,14 @@
     uv run --with pytest python tests/run_all.py --at-once 1     one after the other
 
 In a single process the tests disturb each other: threads that one of them leaves behind slow down
-the reflex tests, which run in real time. A file that is red beside others and green alone is listed
-as shaky. The run is red if a file is red alone too, or cannot be repeated.
+those that run in real time. A file that is red beside others and green alone is listed as shaky.
+The run is red if a file is red alone too, or cannot be repeated.
 
-The reflex tests play whole games against the clock. On a slow machine without a graphics card, such
-as the one of GitHub, now and then one of about two hundred games is lost, each time another one.
-There, and only there, the tests that failed get two more tries, and the run names them.
+The reflex tests play whole games. The games have a clock of their own (tests/spielwelt.py), so a
+slow machine plays the same game as a fast one. So that Python also goes through its sets in the
+same order everywhere, every file gets the same hash seed; set PYTHONHASHSEED to try another one.
+A few of them test threads and need the real clock. That is why the tests that failed in these files
+get two more tries, and the run names them.
 """
 
 from __future__ import annotations
@@ -54,6 +56,7 @@ def run_file(file: Path, only: list[str] | None = None) -> Outcome:
         done = subprocess.run(
             command,
             cwd=HERE.parent,
+            env={"PYTHONHASHSEED": "0", **os.environ},
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

@@ -28,6 +28,7 @@ def kasten(b, x, y, br, h, farbe):
 class Spiel(aw.Aufgabe):
     """Rechnet in Bildern: Jedes Bild ein Schritt, und was man sieht, ist wie im Browser ein Bild später da. Nach dem Verlieren steht alles still, bis jemand die Taste für ein neues Spiel drückt."""
     NEU, verzug_s = "space", 0.0
+    CALCULATES_S = 0.008  # measured: 6 to 10 ms per image
 
     def __init__(self, **wie):
         self.getippt, self.partien, self.beste, self.aus, self.gehalten = [], [], 0, False, {}
@@ -174,6 +175,7 @@ class Ausweichen(Spiel):
 class Scheiben(Spiel):
     """Vier Scheiben ziehen umher und prallen ab. Ein Klick darauf zählt, einer daneben auch."""
     N, V, R_ = 4, (240, 480), 14
+    CALCULATES_S = 0.005  # it only looks and clicks
 
     def neu(self): self.da = [self._one_at_a_time() for _ in range(self.N)]
 

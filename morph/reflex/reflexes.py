@@ -70,7 +70,7 @@ from ..safety.gatekeeper import (
 from . import reflex_chance, reflex_outline
 from .reflex_effect import Effect
 from .reflex_patterns import DECIDE, FIELD_TEXTS, STEER, what_is_missing
-from .reflex_tracks import Tracker
+from .reflex_tracks import MOVES_FROM, Tracker
 
 # this long it practises at most in one go without the user saying something again
 MAX_PRACTICE_S = 900.0
@@ -2660,6 +2660,23 @@ class Run:
             self.outcome.unseen += 1
         self._has_looked = False
 
+    def _speeds_of_targets(self) -> list[float]:
+        """How fast what it is looking for moves; empty if it lies still.
+
+        Two images right after each other say so directly (_blobs), if it moved on in most of them.
+        But if the target was hit in between, they say nothing. Then the tracks over all images do.
+        """
+        if len(self._speeds) >= 2 and sorted(self._speeds)[(len(self._speeds) - 1) // 2] > 20:
+            return self._speeds
+        tracked = [
+            speed
+            for tracker in self._trackers.values()
+            if tracker.saw_moving
+            for speed in tracker.speeds
+            if speed > MOVES_FROM
+        ]
+        return tracked if len(tracked) >= 3 else []
+
     def _settle(self) -> None:
         """After the run, still in the same thread: the numbers for the diagnosis and the log."""
         median = lambda entries: sorted(entries)[len(entries) // 2]  # noqa: E731
@@ -2686,12 +2703,11 @@ class Run:
                 measures["ganz_ms"] = round(1000 * median(whole), 1)
         if len(self._ages) >= 3:
             measures["alter_ms"] = round(1000 * median(self._ages))
-        # in most samples it moved on
-        if len(self._speeds) >= 2 and sorted(self._speeds)[(len(self._speeds) - 1) // 2] > 20:
-            speed = median(self._speeds)
+        if speeds := self._speeds_of_targets():
+            speed = median(speeds)
             speed = median(
                 [
-                    *self._speeds,
+                    *speeds,
                     *(
                         way / dt
                         for way, dt in self._pairs

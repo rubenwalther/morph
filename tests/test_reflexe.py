@@ -160,10 +160,8 @@ def test_haelt_auch_mitten_im_rechnen_an_ohne_je_zu_warten():
 
 def test_mit_faeden_laesst_die_wache_los_auch_wenn_windows_haengt():
     """Fragt er Windows gerade, wo der Cursor steht, und Windows antwortet nicht, lässt trotzdem jemand die Taste los."""
-    w = sw.Blockspiel()
+    w = sw.in_real_time(sw.Blockspiel)()
     w.threads, w.start = True, time.perf_counter()
-    w.sleep = time.sleep
-    w.clock = time.perf_counter
     r, wz, _ = baue(w)
     oben = []
     alt = w.release

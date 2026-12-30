@@ -1,5 +1,7 @@
 """Ein nachgebauter Schreibtisch für Reflexe: ein Fenster mit einem Blockspiel oder einer Klickfolge, gemalt in echte Pixel. Die Hände wirken wirklich, und Windows antwortet mit Verzug.
-Die Uhr ist echt, nur Warten wird übersprungen: Was ein Reflex rechnet, kostet ihn also Zeit im Spiel, und ein Test dauert trotzdem nur Sekunden."""
+
+The clock of this world is its own. Waiting costs no real time, and what a reflex calculates costs it time in the game: the same on every PC (Welt.clock).
+Until 2026-12-30 that was the real time it took, so the same game was won here and lost on a busy or slow machine, such as the one of GitHub."""
 import random
 import time
 from types import SimpleNamespace as N
@@ -19,17 +21,29 @@ class Welt:
     threads = False
     prozess_, titel_ = "chrome.exe", "Seite - Google Chrome"
 
+    # so much it calculates with every image: looking and clicking took 5 ms on a laptop from 2016 (measured 2026-12-30; steering takes longer, see
+    # steuerwelt.py). Of that so much passes each time it looks at the clock, and looking takes a moment too: whoever only waits for a time gets there
+    CALCULATES_S, STEP_S, LOOK_S = 0.005, 0.001, 0.00002
+
     def __init__(self, links=100, oben=50, breite=1000, hoehe=700):
-        self.rules, self.f, self._davor = REGELN, [links, oben, breite, hoehe], 0.0
+        self.rules, self.f = REGELN, [links, oben, breite, hoehe]
+        self._now, self._still_calculates = 1000.0, 0.0
         self.vorn_, self.maus_weg, self.esc_, self.talking = 7, False, False, False
         self.held_keys, self.done, self.fokus_, self.schwarz = set(), [], Target(self.prozess_, self.titel_, "", "document"), []
         self.fragen = 0
         self.beim = lambda jetzt: None  # was von aussen geschieht, während er läuft
 
     # -- Uhr --
-    def clock(self): return time.perf_counter() + self._davor
+    def clock(self):
+        step = min(self._still_calculates, self.STEP_S)
+        self._still_calculates -= step
+        self._now += step + self.LOOK_S
+        return self._now
+    def saw_an_image(self):
+        """What the last image gave it to calculate is done by now, and the next one begins."""
+        self._now, self._still_calculates = self._now + self._still_calculates, self.CALCULATES_S
     def sleep(self, s):
-        self._davor += max(s, 0.0)
+        self._now, self._still_calculates = self._now + self._still_calculates + max(s, 0.0), 0.0
         self.weiter()
         self.beim(self.clock())
     def weiter(self): pass
@@ -53,6 +67,7 @@ class Welt:
     # -- sehen --
     def bild(self): raise NotImplementedError
     def photo(self, left, top, width, height):
+        self.saw_an_image()
         self.weiter()
         ganz = np.zeros((self.f[1] + self.f[3] + 200, self.f[0] + self.f[2] + 200, 3), np.uint8)
         ganz[self.f[1]:self.f[1] + self.f[3], self.f[0]:self.f[0] + self.f[2]] = self.bild()[:self.f[3], :self.f[2]]
@@ -87,6 +102,11 @@ class Welt:
     def mouse_is_free(self): pass
     def esc(self): return self.esc_
     def is_talking(self): return self.talking
+
+
+def in_real_time(world):
+    """The same world with the real clock, for tests in which something really runs side by side."""
+    return type(world.__name__, (world,), {"clock": staticmethod(time.perf_counter), "sleep": staticmethod(time.sleep)})
 
 
 STEINE = [((0, 240, 240), [[(0, 0), (1, 0), (2, 0), (3, 0)], [(1, 0), (1, 1), (1, 2), (1, 3)]]), ((240, 220, 0), [[(0, 0), (1, 0), (0, 1), (1, 1)]]),

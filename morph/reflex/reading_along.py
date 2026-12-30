@@ -283,7 +283,7 @@ class ReadingRun(Run):
         except Stopped as error:
             raise HaltError("maus", str(error)) from None
         self._made = (places, board, self.ground.clock(), times)
-        self.ground.zieht = True
+        self.ground.is_moving = True
         self.ground.remember_mouse()
         try:
             if to is not None and is_drag:
@@ -295,7 +295,7 @@ class ReadingRun(Run):
             self.halt()
         finally:
             self.ground.mouse_is_free()
-            self.ground.zieht = False
+            self.ground.is_moving = False
         self.reader.made += 1
         if self._board() != board:  # it is made; what is next now the program says
             self._open_move = None

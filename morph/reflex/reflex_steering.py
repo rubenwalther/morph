@@ -480,6 +480,8 @@ class Steering:
         # next to it in the middle of the game, how often at the end of a game, how often it touched
         # it and the game went on]
         self.beside: list[list] = []
+        # for each ending that no obstacle explains yet: the entries that were next to it then
+        self._unexplained: list[list[list]] = []
         # (when, entry): just touched. Whether that was harmless only shows afterwards
         self._touched: list[tuple] = []
         # this often it checked in the middle of the game; this many games ended without a known
@@ -1432,9 +1434,10 @@ class Steering:
         if self.ground.is_talking():
             wanted = frozenset()
         before = frozenset(run.held_keys) - self.tapped_down.keys()
-        for key in before - wanted:
+        # always in the same order: with one of a set the same game would go differently each time
+        for key in sorted(before - wanted):
             run._release(key)
-        for name in wanted - before:
+        for name in sorted(wanted - before):
             combination, _ = run._allowed_key(name, is_held=True)
             run._note_grip(f"taste {combination}")
             run._press(combination)
@@ -2964,35 +2967,57 @@ class Steering:
     def _suspects(self, image: Any, place: Any, known: Any) -> list[tuple]:
         """What was next to it at the end and rarely otherwise.
 
-        If it was so often that it is no coincidence any more, it avoids it from now on. What it has
-        touched already without the game being over was not it.
+        The rarest comes first. If it was so often that it is no coincidence any more, it avoids it
+        from now on. What it has touched already without the game being over was not it.
         """
         self.endings, self._touched = self.endings + 1, []
-        result = []
-        for entry in {
-            id(entry): entry
-            for colour, _ in self._strangers(image, place, known)
-            for entry in (self._remember_beside(colour),)
-        }.values():
+        there = list(
+            {
+                id(entry): entry
+                for colour, _ in self._strangers(image, place, known)
+                for entry in (self._remember_beside(colour),)
+            }.values()
+        )
+        self._unexplained.append(there)
+        for entry in there:
             entry[2] += 1
-            chance = self._usually_beside(entry)
-            if entry[3] > 1:
-                continue
-            if chance < 0.25:
-                result.append(entry[0])
+        possible = sorted((entry for entry in there if entry[3] <= 1), key=self._usually_beside)
+        for entry in possible:
             if (
-                entry[2] >= 2
-                and sum(
-                    math.comb(self.endings, k) * chance**k * (1 - chance) ** (self.endings - k)
-                    for k in range(entry[2], self.endings + 1)
-                )
-                < 0.02
+                self._is_no_coincidence(entry)
                 and not any(_is_same_colour(entry[0], colour) for colour in self.extras)
                 and len(self.extras) < 4
             ):
                 self.extras.append(entry[0])
                 self.eyes.wanted.append(("weg", entry[0]))
-        return result
+                self._explain_with(entry)
+        return [entry[0] for entry in possible if self._usually_beside(entry) < 0.25]
+
+    def _is_no_coincidence(self, entry: list) -> bool:
+        """Was it next to it at the end much more often than it usually is?"""
+        chance = self._usually_beside(entry)
+        return (
+            entry[2] >= 2
+            and sum(
+                math.comb(self.endings, k) * chance**k * (1 - chance) ** (self.endings - k)
+                for k in range(entry[2], self.endings + 1)
+            )
+            < 0.02
+        )
+
+    def _explain_with(self, obstacle: list) -> None:
+        """This was the obstacle in these endings: they say nothing about what else was there.
+
+        A line between two lanes lies next to every crash with a car that comes while it changes.
+        """
+        for there in self._unexplained:
+            if any(entry is obstacle for entry in there):
+                for entry in there:
+                    if entry is not obstacle:
+                        entry[2] -= 1
+        self._unexplained = [
+            there for there in self._unexplained if not any(entry is obstacle for entry in there)
+        ]
 
     def new_game(self) -> bool:
         """Starts a new one the way it last worked, the way Claude named it, with the only button

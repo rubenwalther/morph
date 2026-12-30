@@ -272,6 +272,7 @@ def test_anderes_fenster_ruht_verschoben_liest_weiter_und_anders_gross_bricht(ba
 @pytest.mark.parametrize("programm, sagt", [("while True:\n    taste(\"left\")\n    warte(0.1)", "taste"), ("while True:\n    x = 1", "endet"), ("import os", "Zeile 1")])
 def test_ohne_haende_ohne_ende_und_nie_fremder_code(bau, programm, sagt):
     welt = VierGewinnt()
+    welt.clock = time.perf_counter  # a loop without an end calculates for real
     d = bau(welt)
     a = mitlesen(welt)
     a.content[0].input["programm"] = programm
