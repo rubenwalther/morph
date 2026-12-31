@@ -113,7 +113,7 @@ def test_das_bleibt_genannt_und_laeuft(b):
 def test_die_karte_sagt_warum():
     w = tb.werk("npm publish")
     tb.lauf(w, "npm publish\n")
-    assert tb.karten(w) == (1, 0) and w.approval_card.fragen[0][2].startswith("Das schickt etwas hinaus ins Netz.")
+    assert tb.karten(w) == (1, 0) and "\n\nDas schickt etwas hinaus ins Netz.\n\n" in w.approval_card.fragen[0][2]
 
 
 # -- Terminal: genannt heisst, dass er es ausführen lassen will ----------------------------------------------------------------------

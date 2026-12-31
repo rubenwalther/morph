@@ -51,6 +51,8 @@ SHORT_FORMS = frozenset({"liste", "kasten", "formel", "matrix", "code", "feld"})
 FULL_HD_HEIGHT = 893
 # from here on the writing is large enough, and this small it may get if the board has to make way
 GOOD, TIGHT = 0.95, 0.6
+# and this small if everything on a board moves together for something new
+TOGETHER = 0.75
 FONT_STEPS = (
     1.6,
     1.45,

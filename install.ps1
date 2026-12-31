@@ -50,7 +50,7 @@
     # A running Morph keeps files open that "uv sync" wants to replace: ask to quit it first
     $laeuft = @(Get-Process -Name python, pythonw -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Ziel\.venv\*" })
     if ($laeuft.Count -gt 0) {
-        Halt "Morph is running. Right-click its icon next to the clock (it may hide behind the small arrow there) and choose Quit."
+        Halt "Morph is running. Right-click its icon next to the clock (it may hide behind the small arrow there) and choose 'Quit everything'."
         Halt "Then run the install line again. Nothing was changed."
         return
     }

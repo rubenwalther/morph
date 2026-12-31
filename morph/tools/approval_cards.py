@@ -6,19 +6,23 @@ import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from ..common.deeds import one_line
 from ..language.recipient import is_meant, spoken_name
 from ..safety import card_exemptions
 from ..safety import terminal_commands as terminal
 from ..safety.collection_card import TEXTS_MAX, Collection, Item
+from ..safety.commands_in_words import aloud
 from ..safety.free_hand import FreeHand, is_harmless_draft, is_tidying_draft, kinds_in
 from ..safety.gatekeeper import (
     ASK,
     CHAT_APPS,
     CLICKS,
+    CTRL,
     ENTER,
     PASTE_KEYS,
+    SHIFT,
     START_SEARCH,
     TERMINALS,
     Target,
@@ -35,6 +39,16 @@ from .results import Answer
 if TYPE_CHECKING:
     from ..language.recipient import Recipient
     from ..safety.gatekeeper import Verdict
+
+
+CTRL_C = frozenset({CTRL, ord("C")})
+# What these do in Windows Terminal; another one may use them for something else
+TERMINAL_TABS = {
+    frozenset({CTRL, SHIFT, ord("T")}): "neuer_tab",
+    frozenset({CTRL, SHIFT, ord("W")}): "tab_zu",
+}
+# as many keys in a row can still be said
+KEYS_ALOUD = 3
 
 
 class ApprovalCards:
@@ -407,6 +421,43 @@ class ApprovalCards:
             )
         # action and reason in Morph's language, the content stays
         return card_texts(what, text if what == "Taste" else content, verdict.reason)
+
+    def _question_aloud(self, action: str, data: dict, target: Target, card_action: str) -> str:
+        """The question that names what it is about. "": the usual one already does, or the card
+        has to say more.
+        """
+        from ..common.texts import T
+
+        if not self.card_policy.explains():
+            return ""
+        if action in ("oeffne", "webseite"):
+            if site := (urlsplit(data.get("url") or "").hostname or "").removeprefix("www."):
+                does = T("tun.seite", was=aloud(site))
+            else:
+                does = T("tun.oeffnet", was=aloud(data.get("name", "")))
+        elif action == "key" and card_action in (T("aktion.taste"), T("aktion.terminal")):
+            does = self._keys_in_words(data.get("text") or "", target)
+        else:
+            does = ""
+        return T("karte.sage.tun", tun=does) if does else ""
+
+    @staticmethod
+    def _keys_in_words(keys: str, target: Target) -> str:
+        from ..common.texts import T, shortcut_name
+
+        steps, process = key_steps(keys) or [], target.process.lower()
+        in_terminal = process in TERMINALS
+        # in a terminal these run something: what it is stands on the card
+        if in_terminal and any(ENTER in step or step in PASTE_KEYS for step in steps):
+            return ""
+        if not 0 < len(steps) <= KEYS_ALOUD:
+            return ""
+        if in_terminal and steps == [CTRL_C]:
+            return T("tun.abbruch")
+        if process == "windowsterminal.exe" and len(steps) == 1 and steps[0] in TERMINAL_TABS:
+            return T(f"tun.{TERMINAL_TABS[steps[0]]}")
+        name = shortcut_name(keys).replace("+", " ")
+        return T("tun.terminal_tasten" if in_terminal else "tun.tasten", was=name)
 
     def _place_in_words(self, point: Sequence[int] | None, target: Target) -> str:
         """Which spot is meant, in words: "at the top right in Discord"."""

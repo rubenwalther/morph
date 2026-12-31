@@ -23,7 +23,7 @@ NOT_FOR_THE_PAGE = {"zeigen"}
 # These fields are put in where the kind of the message is not named
 FILLED_IN_ELSEWHERE = {
     "bedienung": {"klein"},
-    "foto": {"nrn"},
+    "foto": {"nrn", "kasten"},
     "zettel_wo": {"nr"},
     "einstellungen": {"extra", "gesperrt", "schirme"},
 }

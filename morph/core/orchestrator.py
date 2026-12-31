@@ -161,6 +161,7 @@ class Morph(
         self._connect_figure(config, data)
         self._build_watchers(config, debug)
         self._build_figure(config)
+        self._listen_to_stage()
 
     def _build_stage(self, config: Config, data: Path) -> None:
         """The overlay, the figure on it and the voice."""
@@ -169,7 +170,6 @@ class Morph(
         from ..overlay.stage import Stage
 
         self.stage = Stage(True, self.log, memory_file=data / "buehne3d.json")
-        self.stage.on_restart, self.stage.on_off = self._stage_restarted, self._stage_off
         self.stage.send({"art": "tafel", "ton": configuration.appearance(config)})
         self.show_skin()
         self.stage.send(
@@ -237,6 +237,7 @@ class Morph(
         # what is clicked or typed on the stage
         self.stage.on_click = lambda click: self.controls.take(click)
         self.approval_card.is_typing = lambda: self.controls.is_typing()
+        self.approval_card.other_question = lambda: self.everyday.is_asking()
         self.approval_card.other_keys = lambda: (
             self.hands.world.inputs().keys
             if config["tasten"]["sprechen"] in windows.ALSO_FOR_TYPING
@@ -279,10 +280,12 @@ class Morph(
         # [augen] bildschirm, fresh every time
         self.eyes.choice = lambda: configuration.work_screen(self.config)
         # video mode: the figure is visible in recordings, never on Claude's images
+        from ..desktop.stage_picture import StagePhotographer
         from ..desktop.video_mode import Curtain
 
         self.curtain = Curtain(self.stage, self.log, gone=self._video_mode_off)
-        self.eyes.curtain, self.eyes.show_stage = self.curtain.for_photo, self.curtain.with_stage
+        self.eyes.curtain = self.curtain.for_photo
+        self.eyes.photographer = StagePhotographer(self.stage, self.log)
         # the stage is still starting: wait longer for its answer
         if (config.values.get("buehne") or {}).get("videomodus") is True:
             threading.Thread(target=self.curtain.at_start, daemon=True).start()
@@ -305,7 +308,15 @@ class Morph(
             config["gehirn"]["bild_nach_aktion"],
         )
         from ..graphics.saved_models import SavedModels
+        from ..overlay.card_window import CardWindow
         from ..overlay.sticky_notes import StickyNotes
+
+        self.tools.card_window = CardWindow(
+            self.stage,
+            self.log,
+            on_click=lambda click: self.controls.take(click),
+            in_video=lambda: self.curtain.is_on,
+        )
 
         self.notes = self.tools.features.notes = StickyNotes(
             data / "merkzettel.json", self.stage.send
@@ -577,6 +588,7 @@ class Morph(
             is_tight=lambda: (
                 self.way == "lokal" or bool(self._swarm_leader and self._swarm_leader.is_running)
             ),
+            stage=lambda: self.stage.pid,
         )
         self.memory.start()
         self.watcher = None
@@ -632,9 +644,10 @@ class Morph(
             self.switch_way(config["gehirn"]["weg"])
 
     def _own_pids(self) -> set[int]:
-        """The processes of Morph itself: the stage, the card of a reflex, the add-ons."""
+        """The processes of Morph itself: the stage, the second one for a card, the add-ons."""
         addons = self.addons.pids if self.addons is not None else set()
-        return self.stage.pid | self.reflex_card.pids | {os.getpid()} | addons
+        cards = self.tools.card_window.pids if self.tools.card_window is not None else set()
+        return self.stage.pid | self.reflex_card.pids | cards | {os.getpid()} | addons
 
     def _visible_windows(self) -> list[Window]:
         """For blacking out.
@@ -794,6 +807,7 @@ class Morph(
                     lambda sentence: say(translate(sentence)),
                     cpu_model,
                     on_state=self.first_try.loading_started,
+                    on_without_card=self._hears_without_card,
                     language=configuration.language(self.config),
                 )
             except Exception as error:
@@ -902,8 +916,12 @@ class Morph(
             and self.first_try.is_window_open is not False
             or self.introduction.is_running
         ):
-            self.bubble(T("blase.bereit"))
-            self.voice.say(T("bereit"))
+            if self.is_without_card:
+                self.bubble(T("ohr.ohne_karte"), readable=True)
+                self.voice.say(T("ohr.ohne_karte"))
+            else:
+                self.bubble(T("blase.bereit"))
+                self.voice.say(T("bereit"))
         self._try_step("stimmen", lambda: voices.after_start(self))
         if self.is_persistent():
             say(T("persistent.start"))

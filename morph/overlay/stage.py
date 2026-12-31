@@ -7,8 +7,8 @@ figure) are caught by controls.py, and what a click does, the main program decid
 ...} on the standard output. The window is excluded from screenshots: Claude sees neither the figure
 nor drawings. In video mode (video_mode.py) it is visible for recordings and excludes
 itself for a moment before each photo of its own; commands with "nr" are answered with {"art":
-"antwort", "nr": ..., "ok": ...} on the standard output. The other way round, for a photo WITH the
-stage ("foto", tool ausschnitt) it is visible exactly as long as that takes.
+"antwort", "nr": ..., "ok": ...} on the standard output. A picture of its drawings ("foto", tool
+ausschnitt) it renders itself and hands over with the answer, the screen is not needed for that.
 
 There is only this one window: with two screens it moves to where something is to be seen (Move).
 """
@@ -52,6 +52,7 @@ MAX_POINTS = 4000
 # at the latest then the stage is seen at its new place, even if the page does not say that it has
 # painted there (main, cloak)
 CLOAK_MS = 250
+PICTURE_SETTLES_MS = 34  # two pictures of the screen
 # this often it looks at the mouse: while the user is dragging something, with the skin around the
 # pointer or a button nearby, and otherwise
 BEAT_DRAGGING_MS, BEAT_MS, BEAT_CALM_MS = 16, 40, 120
@@ -261,7 +262,7 @@ def read_where(text: object, left: int = 0, top: int = 0) -> tuple[float, float,
 
 def read_page_answer(text: str, left: int, top: int) -> dict | None:
     """What the page answers to "fertig" or "foto": {"nr", "von", "ok", "kasten" in real pixels,
-    "rand"}; None if the line is broken.
+    "farbe"}; None if the line is broken.
     """
     try:
         data = json.loads(text)
@@ -300,7 +301,7 @@ def read_page_answer(text: str, left: int, top: int) -> dict | None:
                 left + round(factor[2]),
                 top + round(factor[3]),
             ],
-            "rand": round(data["rand"]) if _is_number(data.get("rand")) else 0,
+            "farbe": str(data.get("farbe") or "")[:20],
         }
     return found
 
@@ -308,40 +309,22 @@ def read_page_answer(text: str, left: int, top: int) -> dict | None:
 class Visibility:
     """Can the window of the stage be seen in recordings?
 
-    Normally never. In video mode always, except during a photo for Claude. For a photo WITH the
-    stage exactly as long as it takes, and only once the page is ready for it. "Verbergen" ends
-    everything else.
+    Normally never. In video mode always, except during a photo for Claude.
     """
 
     def __init__(self) -> None:
-        self.video = self.hidden = self.shown = False
-        self.number: int | None = None  # the photo WITH the stage that is wanted right now
+        self.video = self.hidden = False
 
     @property
     def value(self) -> int:
         """For SetWindowDisplayAffinity: WDA_NONE (0) or WDA_EXCLUDEFROMCAPTURE (0x11)."""
-        return 0 if (self.video or self.shown) and not self.hidden else 0x11
+        return 0 if self.video and not self.hidden else 0x11
 
     def video_mode(self, is_on: bool) -> None:
-        self.photo(None)
         self.video, self.hidden = is_on, False
 
     def hide(self, is_on: bool) -> None:
-        self.photo(None)
         self.hidden = is_on
-
-    def photo(self, number: int | None) -> None:
-        self.number, self.shown = number, False
-
-    def ready(self, number: int) -> bool:
-        """The page is ready.
-
-        False if the main program is no longer waiting for it: then everything stays as it is.
-        """
-        if number != self.number or number is None:
-            return False
-        self.shown, self.hidden = True, False
-        return True
 
 
 def set_firmly(
@@ -726,7 +709,7 @@ PULSE = """(() => {
   return JSON.stringify({
     ausfall: lost,
     leer: body.style.opacity === '0',
-    foto: body.classList.contains('foto') || body.classList.contains('nur'),
+    foto: !!document.querySelector('.beiseite'),
     figur: !!figure && +getComputedStyle(figure).opacity > .02,
   });
 })()"""
@@ -823,7 +806,7 @@ class Stage:
         # whoever exchanges the process. Writing happens outside: if the stage hangs, whoever wants
         # to start it again would otherwise hang too
         self._exchange = threading.RLock()
-        self._first: list[dict] = []  # a new one gets this before everything else (_already_known)
+        self._first: list[dict] = []  # a new one gets this before everything else (already_known)
         self._is_on, self._ready, self._unwell = is_on, False, False
         self._watcher: threading.Thread | None = None
         # the main program sets here what happens with the user's strokes
@@ -842,6 +825,8 @@ class Stage:
         self.on_figure = None
         # and here, what a click on a button or a typed sentence does (controls.Controls.take)
         self.on_click = lambda key: None
+        # cards stand in this other window and not here (card_window.py)
+        self.card_window: Stage | None = None
         # every card has a number: a click only counts for the one on which it happened
         self._card_count, self._open_card, self._card_lock = 0, 0, threading.Lock()
         self._pid = 0
@@ -862,7 +847,7 @@ class Stage:
     def is_missing(self) -> bool:
         """It is supposed to be there and is not right now: dead, loading, or not moving.
 
-        Then the user does not see a card either (approval_card.py).
+        Then the user does not see a card either (card_is_missing).
         """
         return (
             self._is_on
@@ -1021,10 +1006,14 @@ class Stage:
                 self._model_at = -1e9
                 self.restart(f"3D ab jetzt {model_mode or 'voll'}, laut Selbsttest")
 
-    def _already_known(self) -> list[dict]:
-        return sorted(
-            list(self._state.values()), key=lambda command: list(REMEMBERED).index(command["art"])
-        )
+    def already_known(self) -> list[dict]:
+        """What a second stage has to be told as well, to look like this one."""
+        known = [
+            command
+            for command in list(self._state.values())
+            if command["art"] != "karte" or self.card_window is None
+        ]
+        return sorted(known, key=lambda command: list(REMEMBERED).index(command["art"]))
 
     def _catch_up(self) -> None:
         """The new one first learns how it was.
@@ -1037,7 +1026,7 @@ class Stage:
                 self._outbox.get_nowait()
         except queue.Empty:
             pass
-        self._first = self._already_known()
+        self._first = self.already_known()
         try:
             self._outbox.put_nowait((self.process, {}))  # only wakes the writer
             if self._closing:
@@ -1135,6 +1124,31 @@ class Stage:
         """
         return bool(self._open_card)
 
+    @property
+    def card_screen(self) -> dict | None:
+        """The screen on which cards stand."""
+        return (self.card_window or self).screen
+
+    def card_is_missing(self) -> bool:
+        """The user does not see a card right now (approval_card.py)."""
+        return (self.card_window or self).is_missing()
+
+    def cards_go_to(self, window: Stage | None) -> None:
+        """From now on cards stand in this window; None: here again.
+
+        One that is open right now moves there with its number: a click on it counts as before.
+        """
+        before, self.card_window = self.card_window or self, window
+        after, card = window or self, self._state.get("karte")
+        if before is not after and card is not None:
+            before._hand_over({"art": "karte_weg"})
+            after._hand_over(card)
+
+    @property
+    def stays_away(self) -> bool:
+        """It went away too often and is not started again."""
+        return self._lost
+
     def is_alive(self) -> bool:
         process = self.process
         return process is not None and process.poll() is None
@@ -1212,6 +1226,11 @@ class Stage:
             self._last = str(kind)
         if (with_number := self.on_figure) is not None and kind in SHOWN_BY_FIGURE:
             with_number(command)
+        window = self.card_window if kind in ("karte", "karte_weg") else None
+        (window or self)._hand_over(command)
+
+    def _hand_over(self, command: dict) -> None:
+        """To the process of this stage, without waiting for it."""
         if process := self.process:
             with contextlib.suppress(queue.Full):
                 self._outbox.put_nowait((process, command))
@@ -1345,7 +1364,7 @@ def main() -> int:
 
     # Ctrl+C ends the main program, the stage follows silently
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-    from PySide6.QtCore import QObject, Qt, QTimer, Signal
+    from PySide6.QtCore import QBuffer, QObject, QRect, Qt, QTimer, Signal
     from PySide6.QtGui import QColor, QCursor
     from PySide6.QtWebEngineCore import QWebEnginePage
     from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -1886,8 +1905,7 @@ def main() -> int:
 
     def curtain(command: dict) -> None:
         """Video mode (video_mode.py): "videomodus" on/off, "verbergen" before a photo
-        (with an answer only once the stage is really excluded), "zeigen" after it. "foto"
-        on/off: the counterpart, a photo WITH the stage.
+        (with an answer only once the stage is really excluded), "zeigen" after it.
         """
         kind = command.get("art")
         if kind == "videomodus":
@@ -1917,31 +1935,33 @@ def main() -> int:
             visibility.hide(False)
             if sys.platform == "win32":
                 set_affinity()
-        # for a photo WITH the stage: first the page gets ready (from_page), only then the window
-        # becomes visible
-        elif kind == "foto":
-            is_on, on_windows = bool(command.get("an")), sys.platform == "win32"
-            if is_on and not (on_windows and state["bereit"]):
-                answer(
-                    command.get("nr"),
-                    ok=False,
-                    grund="lädt noch" if on_windows else "nur unter Windows",
-                )
-                return
-            visibility.photo(command.get("nr") if is_on else None)
-            if is_on:
-                to_page(command)
-                return
-            # excluded again before the next ordinary photo comes
-            ok = not on_windows or set_affinity() and (visibility.video or wait_for_frames())
-            if state["bereit"]:
-                to_page(command)
-            answer(command.get("nr"), ok=bool(ok))
+
+    def hand_over_picture(data: dict) -> None:
+        """The picture of the drawings for the main program (desktop/stage_picture.py), rendered
+        once more for it alone: nothing about the window changes.
+        """
+        left, top, right, bottom = data["kasten"]
+        scale = image.devicePixelRatioF()
+        part = QRect(
+            round((left - state["links"]) / scale),
+            round((top - state["oben"]) / scale),
+            round((right - left) / scale),
+            round((bottom - top) / scale),
+        )
+        buffer = QBuffer()
+        buffer.open(QBuffer.OpenModeFlag.WriteOnly)
+        ok = image.grab(part).save(buffer, "PNG")
+        to_page({"art": "foto", "fertig": True})
+        answer(
+            data["nr"],
+            ok=ok,
+            kasten=data["kasten"],
+            farbe=data["farbe"],
+            bild=base64.b64encode(buffer.data().data()).decode("ascii"),
+        )
 
     def from_page(text: str) -> None:
-        """The page has finished drawing, or it is ready for the photo WITH the stage: only now the
-        window becomes visible for it.
-        """
+        """The page has finished drawing, or it has made room for the picture of the drawings."""
         data = read_page_answer(text, state["links"], state["oben"])
         if data is None:
             return
@@ -1964,11 +1984,9 @@ def main() -> int:
             return
         ok = data["ok"]
         if ok and data["von"] == "foto":
-            # too late: the main program has given up, and then the stage may no longer become
-            # visible
-            if not visibility.ready(data["nr"]):
-                return
-            ok = set_affinity() and wait_for_frames()
+            # what stepped aside is only gone once Qt has fetched the picture from the page
+            QTimer.singleShot(PICTURE_SETTLES_MS, lambda: hand_over_picture(data))
+            return
         if ok and data["von"] == "decke":
             # the input field is a window of its own
             if (field := state["eingabe"]) is not None and field.open and sys.platform == "win32":
@@ -1980,7 +1998,7 @@ def main() -> int:
             return
         answer(
             data["nr"],
-            **{key: entry for key, entry in data.items() if key in ("kasten", "rand", "grund")},
+            **{key: entry for key, entry in data.items() if key == "grund"},
             ok=bool(ok),
         )
 
@@ -2047,6 +2065,15 @@ def main() -> int:
             to_page({"art": "sichtbar", "nr": 0})
             QTimer.singleShot(CLOAK_MS, uncloak)
 
+    def ask_for_picture(command: dict) -> None:
+        if not state["bereit"]:
+            answer(command.get("nr"), ok=False, grund="lädt noch")
+            return
+        if part := command.get("kasten"):  # for the page from the corner of the stage
+            corner = (state["links"], state["oben"]) * 2
+            part = [value - start for value, start in zip(part, corner, strict=True)]
+        to_page({**command, "kasten": part})
+
     # a card never waits: its time to think is running already
     move = Move(
         put,
@@ -2064,13 +2091,12 @@ def main() -> int:
             return
         if not isinstance(command, dict):
             return
-        # at once, even before the page is loaded; only "foto" goes to the page
-        if command.get("art") in ("videomodus", "verbergen", "zeigen", "foto"):
+        if command.get("art") in ("videomodus", "verbergen", "zeigen"):
+            curtain(command)  # at once, even before the page is loaded
+            return
+        if command.get("art") == "foto":
             # if it is moving right now, nothing could be seen yet
-            if command["art"] == "foto" and (command.get("an") or not move.waiting):
-                move.then(lambda: curtain(command), is_urgent=True)
-            else:
-                curtain(command)
+            move.then(lambda: ask_for_picture(command), is_urgent=True)
             return
         if command.get("art") in ("karte", "karte_weg"):
             state["karte"] = command["art"] == "karte"
@@ -2315,7 +2341,7 @@ def versions() -> dict:
 
 
 def crash_trace(name: str = "absturz_buehne.txt") -> None:
-    """If a library takes the process down, this file says where every thread was (crash_log.py).
+    """If a library takes the process down, this file says where it happened (crash_log.py).
 
     Also for the app.
     """

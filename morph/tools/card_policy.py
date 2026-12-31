@@ -45,6 +45,8 @@ class CardPolicy:
     # Settings, [freigabe] karten: cards only for what matters (card_exemptions.py)? None: nobody
     # said, so the card does not offer to change it either.
     only_important: Callable[[], bool] | None = None
+    # Settings, [freigabe] erklaeren: does a card say in plain words what will happen?
+    explains: Callable[[], bool] = always
     # May a spoken "yes" without the talk key be enough for a card? Whether it really counts is
     # checked for each sentence (core/card_rights.py).
     spoken_yes_counts: Callable[[], bool] = never

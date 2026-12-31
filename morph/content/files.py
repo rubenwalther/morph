@@ -1534,6 +1534,15 @@ class Files:
                 "Dieser Ordner liegt im Netz oder auf einem Stick, dort sieht das Programm nicht "
                 "hinein. Sagen Sie ihm das, und suchen Sie keinen anderen Weg.",
             )
+        if any(self._inside(real, own) for own in disk.morph()):
+            # it may lie open for the user, only not in front of Claude
+            raise Refused(
+                "eigener Ordner",
+                "Das ist mein eigener Ordner, mit meinen Schlüsseln: Dort sieht das Programm nie "
+                "hinein, und suchen Sie keinen anderen Weg dorthin. Will der Nutzer ihn nur offen "
+                "vor sich haben, öffnet ihn `einstellung` mit was: satz und wert: «Öffne deinen "
+                "Protokollordner». Tun Sie das, statt abzulehnen.",
+            )
         if self.is_blocked(given) or self.is_blocked(real):
             raise Refused(
                 "gesperrt",

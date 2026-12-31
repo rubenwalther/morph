@@ -81,7 +81,7 @@ class Welt:
         post = []
         da = N(connect=post.append, emit=lambda *a: None)
         self.send = lambda b: post[0](json.dumps(b))
-        module = {"PySide6": MagicMock(), "PySide6.QtCore": N(QObject=object, Qt=MagicMock(), QTimer=QTimer, Signal=lambda *a: da if a else Signal()), "PySide6.QtGui": MagicMock(),
+        module = {"PySide6": MagicMock(), "PySide6.QtCore": N(QObject=object, Qt=MagicMock(), QBuffer=None, QRect=None, QTimer=QTimer, Signal=lambda *a: da if a else Signal()), "PySide6.QtGui": MagicMock(),
                   "PySide6.QtWebEngineCore": N(QWebEnginePage=Seite), "PySide6.QtWebEngineWidgets": N(QWebEngineView=lambda: self.scroll_view), "PySide6.QtWidgets": N(QApplication=App, QWidget=MagicMock)}
         for name, modul in module.items():
             monkeypatch.setitem(sys.modules, name, modul)

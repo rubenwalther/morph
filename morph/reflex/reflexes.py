@@ -124,7 +124,7 @@ HAND_S, ESC_S = 0.008, 0.7
 REMEMBERS, MAX_FIELDS, MAX_NOTES, MAX_CELLS = 60, 12, 30, 64
 # this old at least is the image from before, so that a clock in it has moved on, and at most
 QUIET_S = 0.8, 60.0
-FORMAT = 3  # of the file: if something is added that older versions do not know, the number goes up
+FORMAT = 4  # of the file: if something is added that older versions do not know, the number goes up
 # what belongs to a program; this many earlier ones it keeps
 VERSION_KEYS, MAX_EARLIER = (
     (
@@ -4691,6 +4691,41 @@ def _clean(text: Any, length: int) -> str:
     )
 
 
+def _is_reaction_time(unit: str) -> bool:
+    """In milliseconds less is always better; in seconds it can also be how long one survived."""
+    return bool(re.search(r"(?i)\b(?:ms|millisekunden?|milliseconds?)\b", unit))
+
+
+def _result_read(outcome: Outcome, unit: str) -> float:
+    """The number the game showed at the end; of points only the increase, of a time less is
+    better.
+    """
+    points = outcome.points or 0.0
+    if _is_reaction_time(unit):
+        return -points
+    return points if outcome.at_start <= 0.1 * points else round(points - outcome.at_start, 3)
+
+
+def _less_is_better(reflex: dict) -> None:
+    """It turns out only now that its results are times: the ones given as positive numbers until
+    then count downwards too, otherwise the slowest would stay the best for ever. One that was
+    stored with another unit is left alone.
+    """
+    if not (reflex.get("ergebnis") or 0) > 0 or not _may_be_a_time(reflex):
+        return
+    for entry in (reflex, *(reflex.get("frueher") or [])):
+        for key in ("ergebnis", "jetzt", "zuerst"):
+            if (entry.get(key) or 0) > 0:
+                entry[key] = -entry[key]
+        for attempt in entry.get("versuche") or []:
+            if (attempt.get("punkte") or 0) > 0:
+                attempt["punkte"] = -attempt["punkte"]
+
+
+def _may_be_a_time(reflex: dict) -> bool:
+    return not reflex.get("anzeige") or _is_reaction_time(reflex["anzeige"])
+
+
 def identifier(name: Any) -> str:
     return _clean(name, 60).lower().strip(" .,:;!?\"'«»")
 
@@ -4903,6 +4938,15 @@ class Reflexes:
                         ),
                         None,
                     ),
+                    "start": allowed(
+                        lambda: (
+                            [int(entry["start"][0]), int(entry["start"][1]), str(entry["start"][2])]
+                            if entry.get("start")
+                            else None
+                        ),
+                        None,
+                    ),
+                    "anzeige": _clean(entry.get("anzeige"), 30),
                     "gut": _clean(entry.get("gut"), 90),
                     "erkundet": [_clean(x, 300) for x in entry["erkundet"] if type(x) is str][:20]
                     if type(entry.get("erkundet")) is list
@@ -5615,6 +5659,7 @@ class Reflexes:
             stop,
             min(max(float(at_most_s or reflex.get("dauer") or MAX_RUN_S), 1.0), MAX_RUN_S),
             learns=False,
+            start=self._button_there(reflex, window),
         )
         is_good = (
             outcome.ending in FINISHED
@@ -5647,6 +5692,33 @@ class Reflexes:
         ):
             self._learned(reflex, self._so_far(reflex))
         return reflex, outcome
+
+    @staticmethod
+    def _button_beside(window: Window, place: Any, name: str | None) -> list | None:
+        """The button for a new round, as it belongs to the reflex: where it is in the window, and
+        what it is called."""
+        return [place[0] - window.left, place[1] - window.top, name] if place and name else None
+
+    def _button_name(self, place: Any) -> str | None:
+        """What the button is called that is there right now; None: there is none."""
+        from . import reflex_button
+
+        target = self.ground().target_at(*place) if place else None
+        if target is None or target.role not in BUTTON_ROLES:
+            return None
+        return reflex_button.label(target)
+
+    def _button_there(self, reflex: dict, window: Window) -> tuple[int, int] | None:
+        """Does the last round of the game still show? Then the button for a new one is where it was
+        when practising, and is still called the same. Otherwise it is not pressed.
+        """
+        if not reflex.get("start"):
+            return None
+        left, top, name = reflex["start"]
+        ground, place = self.ground(), (window.left + left, window.top + top)
+        if not ground.belongs_to(ground.window_at(*place), window.hwnd):
+            return None
+        return place if self._button_name(place) == name else None
 
     def _let_run(
         self,
@@ -5711,6 +5783,10 @@ class Reflexes:
             outcome = run.execute()
             self._update_controls(reflex, outcome)
             self._update_places(reflex, fields, run)
+            if learns:
+                reflex["start"] = self._button_beside(
+                    window, start, run.again_name or self._button_name(start)
+                ) or reflex.get("start")
         finally:
             self.running = ""
         self._report(
@@ -5797,18 +5873,16 @@ class Reflexes:
 
     def better_than_before(self, practice: dict) -> bool:
         """A practised one never replaces one that was better: what it could do already ran along
-        under the same conditions as the first attempt (basis).
+        under the same conditions as the first attempt (basis), or Claude let it run first.
         """
-        learned = self.all_reflexes.get(practice["name"])
-        return (
-            practice.get("neues_ziel")
-            or not practice["entwurf"]["kann"]
-            or learned is None
-            or (
-                practice["bester"][0] is not practice["versuche"][0]
-                if practice.get("basis")
-                else practice["bester"][1] == learned["programm"]
-            )
+        learned = practice.get("davor_gelernt") or self.all_reflexes.get(practice["name"])
+        if practice.get("neues_ziel") or not practice["entwurf"]["kann"] or learned is None:
+            return True
+        if practice.get("basis"):
+            return practice["bester"][0] is not practice["versuche"][0]
+        first = self._source_of(practice, practice["versuche"][0])
+        return practice["bester"][1] == learned["programm"] or self._same_program(
+            first, learned["programm"]
         )
 
     @staticmethod
@@ -5842,7 +5916,8 @@ class Reflexes:
         """
         from ..common.texts import T
 
-        reflex, self.practising = practice["entwurf"], None
+        reflex = practice["entwurf"]
+        self._put_aside()
         program = self._program(source, practice["felder"])
         self._remember_images(practice, self.ground(), practice["fenster"])
         outcome = self._let_run(
@@ -6080,15 +6155,38 @@ class Reflexes:
             else "Gemerkt, es bleibt."
         )
 
-    def result(self, name: str, value: float) -> str:
+    def _now_a_time(self, practice: dict | None, key: str, unit: str) -> None:
+        """The unit may come only with the second round (Claude is asked for it after the first)."""
+        stored = [self.all_reflexes.get(key)]
+        if practice is not None:
+            if not practice.get("anzeige"):
+                practice["anzeige"] = _clean(unit, 30)
+            stored += [practice.get("davor_gelernt"), practice.get("vor_dem_ueben")]
+            for outcome in practice["versuche"]:
+                if (outcome.result or 0) > 0:
+                    outcome.result = -outcome.result
+        for reflex in stored:
+            if reflex is not None:
+                _less_is_better(reflex)
+
+    def result(self, name: str, value: float, unit: str = "") -> str:
         """Claude read in the image what the last run brought (points, hits, whatever the game
         counts; more is better). Which program stays goes by that, not by the number of grips.
         """
         from ..common.texts import T
 
-        practice, key = self.practising, identifier(name)
-        if practice is not None and practice["name"] == key and practice["versuche"]:
-            outcome, extra = practice["versuche"][-1], ""
+        practice, key, extra = self.practising, identifier(name), ""
+        is_practising = (
+            practice is not None and practice["name"] == key and bool(practice["versuche"])
+        )
+        known = practice if practice is not None and is_practising else self.find(name)
+        unit = unit or (known or {}).get("anzeige", "")
+        if value > 0 and _is_reaction_time(unit):
+            value, extra = -value, " In Millisekunden zählt weniger als besser."
+        if _is_reaction_time(unit):
+            self._now_a_time(practice if is_practising else None, key, unit)
+        if practice is not None and is_practising:
+            outcome = practice["versuche"][-1]
             if (
                 outcome.was_read
                 and abs(value - outcome.points) > max(1.0, 0.05 * abs(value))
@@ -6096,8 +6194,9 @@ class Reflexes:
             ):
                 practice["stand_aus"], extra = (
                     True,
-                    f" Ihr Wert gilt. Selbst las er {outcome.points:g}: Seinem Ablesen traut er "
-                    f"in diesem Auftrag nicht mehr, geben Sie ergebnis nach jeder Runde mit.",
+                    f"{extra} Ihr Wert gilt. Selbst las er {outcome.points:g}: Seinem Ablesen "
+                    f"traut er in diesem Auftrag nicht mehr, geben Sie ergebnis nach jeder Runde "
+                    f"mit.",
                 )
                 for x in practice["versuche"]:
                     if x.was_read and x is not outcome:
@@ -6115,7 +6214,7 @@ class Reflexes:
                 ) == value:
                     practice["ziffern"], extra = (
                         [*practice.get("ziffern", []), *new],
-                        " Daran lernte er, wie die Ziffern dieser Anzeige aussehen.",
+                        f"{extra} Daran lernte er, wie die Ziffern dieser Anzeige aussehen.",
                     )
             before = practice["versuche"][-2] if len(practice["versuche"]) > 1 else None
             outcome.result = outcome.score_there = value
@@ -6137,12 +6236,15 @@ class Reflexes:
             with_result = [
                 outcome for outcome in practice["versuche"] if outcome.result is not None
             ]
+            if value > 0 and not unit and len(with_result) == 1:
+                extra += " Ist weniger besser (eine Zeit), geben Sie einheit mit, etwa ms."
             best = self._best(with_result)
             practice["bester"], practice["ohne"], practice["stufe"] = (
                 practice["alle"][practice["versuche"].index(best)],
                 len(practice["versuche"]) - 1 - practice["versuche"].index(best),
                 best,
             )
+            self._store_best(practice)
             highest = None
             for x, outcome in zip(practice["runden"], practice["versuche"], strict=False):
                 if outcome.result is not None:
@@ -6357,6 +6459,7 @@ class Reflexes:
                 "ehrlich, wie weit es ging"
             )
         if self.practising is None or self.practising["name"] != identifier(name):
+            self._put_aside()
             if before is None and len(self.all_reflexes) >= REMEMBERS:
                 raise ReflexError(f"Es sind schon {REMEMBERS} Reflexe: zuerst einen vergessen")
             # ohne: this many attempts in a row made nothing better
@@ -6417,10 +6520,15 @@ class Reflexes:
             "geht_nicht": list(otherwise.get("geht_nicht") or []),
             "ziele": None if raw_fields else otherwise.get("ziele"),
             "gelenk": otherwise.get("gelenk"),
+            "start": otherwise.get("start"),
+            "anzeige": _clean(unit, 30) or otherwise.get("anzeige", ""),
             "gut": otherwise.get("gut", ""),
             "erkundet": otherwise.get("erkundet"),
         }
         practice["fenster"] = window
+        # what the game shows, in Claude's words: the unit in the draft can also be Morph's own
+        # measure (hits per second)
+        practice["anzeige"] = _clean(unit, 30) or practice.get("anzeige", "")
         return practice
 
     def good_means(self, practice: dict, good: str, plan: str = "") -> None:
@@ -6613,6 +6721,11 @@ class Reflexes:
         practice["start_name"] = run.again_name or practice.get("start_name")
         if outcome.button:
             practice["knopf"] = practice["start_ort"] = outcome.button
+        practice["knopf_name"] = (
+            practice["start_name"]
+            or self._button_name(practice.get("start_ort"))
+            or practice.get("knopf_name")
+        )
         self._update_controls(draft, outcome)
         self._update_places(draft, practice["felder"], run)
         if outcome.ending not in ("stopp", "esc"):
@@ -6623,10 +6736,7 @@ class Reflexes:
         # the measure of the game itself; if there was something at the beginning already, what
         # counts is the increase
         if outcome.was_read:
-            points = outcome.points or 0.0
-            outcome.result = (
-                points if outcome.at_start <= 0.1 * points else round(points - outcome.at_start, 3)
-            )
+            outcome.result = _result_read(outcome, practice.get("anzeige", ""))
         elif reads_score and not program.uses & MEASURES:
             by_effect, draft["einheit"] = True, T("reflex.treffer_s")
         if not outcome.was_read and self._only_counted(outcome, program):
@@ -6689,6 +6799,7 @@ class Reflexes:
         )
         if keep:
             practice["bester"] = practice["alle"][-1]
+            self._store_best(practice)
         value, best = (self._value(x) for x in (outcome, practice["bester"][0]))
         if reflex_chance.measure(outcome):
             best = max(
@@ -7500,14 +7611,71 @@ class Reflexes:
         self._say(sentence)
         return sentence
 
+    def _store_best(self, practice: dict) -> None:
+        """While practising: the best program so far is in the file at once. Morph can end at any
+        moment, and until then it existed only in memory.
+
+        One that was learned before is replaced only by one that beat it, and comes back if the
+        numbers turn out to be different after all.
+        """
+        key, (best, source, _) = practice["name"], practice["bester"]
+        learned = practice.get("davor_gelernt") or self.all_reflexes.get(key)
+        if not practice["entwurf"]["kann"] or learned is None:
+            # an attempt that brought nothing is no loss
+            if best.result is not None or self._value(best) > 0:
+                self._store(practice, mastered=False)
+            return
+        if practice.get("neues_ziel"):  # what counted until now says nothing any more
+            return
+        beats_it = (
+            not self._same_program(source, learned["programm"])
+            and self._is_good_enough(practice)
+            and self.better_than_before(practice)
+        )
+        if beats_it:
+            practice["davor_gelernt"] = learned
+            self._store(practice, mastered=True)
+        elif practice.pop("davor_gelernt", None) is not None:
+            with self._lock:
+                self.all_reflexes[key] = learned
+                self._save()
+
+    def _put_aside(self) -> None:
+        """Practising ends in the middle, for a run without practising or for another reflex: what
+        went best until then stays. The nice moment comes with its next complete run.
+        """
+        practice, self.practising = self.practising, None
+        if practice is None or practice["bester"] is None:
+            return
+        if self._is_good_enough(practice) and self.better_than_before(practice):
+            self._store(practice, mastered=True)
+        elif not practice["entwurf"]["kann"]:
+            self._store(practice, mastered=False)
+
     def remember(self, practice: dict, mastered: bool) -> dict:
         """The best attempt goes into the collection, mastered or still practising.
 
         Mastered and measurably better, or at the goal: the star.
         """
+        reflex = self._store(practice, mastered)
+        if mastered:
+            self.practising = None
+            if self.improved(practice) or self.achieved(practice, practice["bester"][0]):
+                self._learned(reflex, self.progress(practice["versuche"], reflex["ziel"]))
+            # it can do it, but it learned nothing meanwhile: to celebrate that would be a claim
+            else:
+                self._celebrated(reflex)
+                self._report(was="weg")
+        return reflex
+
+    def _store(self, practice: dict, mastered: bool) -> dict:
         outcome, source, fields = practice["bester"]
         reflex: dict = practice["entwurf"] | {
             "programm": source,
+            "start": self._button_beside(
+                practice["fenster"], practice.get("start_ort"), practice.get("knopf_name")
+            )
+            or practice["entwurf"].get("start"),
             "felder": [x.data() for x in fields.values()],
             "kann": mastered or practice["entwurf"]["kann"],
             "versuche": [self._summary(outcome) for outcome in practice["versuche"]],
@@ -7542,8 +7710,10 @@ class Reflexes:
             # what it could do already stays as it was
             if before is not None and before["kann"] and not mastered:
                 return before
+            # how it was at first: before this practising, not at its first interim state
+            origin = practice.setdefault("vor_dem_ueben", before)
             reflex["zuerst"], reflex["jetzt"] = (
-                before["zuerst"] if before and before["zuerst"] is not None else numbers[0],
+                origin["zuerst"] if origin and origin["zuerst"] is not None else numbers[0],
                 now
                 if now is not None
                 else self._value(outcome)
@@ -7553,19 +7723,17 @@ class Reflexes:
                 else outcome.seconds,
             )
             # an interim state is no forgotten reflex
-            if before is not None and before["programm"] != reflex["programm"]:
+            interim = practice.setdefault("zwischen", set())
+            if (
+                before is not None
+                and before["programm"] != reflex["programm"]
+                and before["programm"] not in interim
+            ):
                 self.old = [*self.old, before][-10:]
+            interim.add(reflex["programm"])
             reflex["dauer"] = (before or {}).get("dauer") or 0
             self.all_reflexes[reflex["name"]] = reflex
             self._save()
-        if mastered:
-            self.practising = None
-            if self.improved(practice) or self.achieved(practice, practice["bester"][0]):
-                self._learned(reflex, self.progress(practice["versuche"], reflex["ziel"]))
-            # it can do it, but it learned nothing meanwhile: to celebrate that would be a claim
-            else:
-                self._celebrated(reflex)
-                self._report(was="weg")
         return reflex
 
     def _learned(self, reflex: dict, progress: list[float]) -> None:
@@ -8128,7 +8296,9 @@ class ReflexTool:
                 else ""
             )
         )
-        reported = reflexes.result(name, float(ergebnis)) + " " if ergebnis is not None else ""
+        reported = (
+            reflexes.result(name, float(ergebnis), einheit) + " " if ergebnis is not None else ""
+        )
         if urteil:
             reported += reflexes.verdict(name, urteil) + " "
         if tu == "ergebnis":

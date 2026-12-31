@@ -1,6 +1,7 @@
 """"Prüf dich" auf einem nachgebauten Windows-PC: Die echte Hand, die echten Augen, der echte Videomodus und die echten Werkzeuge arbeiten gegen einen
 gespielten Bildschirm, ein gespieltes Testfenster und eine gespielte Zwischenablage. Dann geht darin eines nach dem anderen kaputt: Der Fehler muss mit dem
 richtigen Grund im Bericht stehen, alles andere weiterlaufen, und danach muss es aussehen wie vorher."""
+import base64
 import contextlib
 import io
 import os
@@ -63,6 +64,14 @@ class Bild:
 
     def crop(self, r): return Bild(self.field[int(r[1]):int(r[3]), int(r[0]):int(r[2])])
     def convert(self, modus): return Bild(self.field.mean(axis=2).astype(np.uint8)) if modus == "L" else self
+
+    @classmethod
+    def new(cls, modus, size, farbe): return cls(np.full((size[1], size[0], 3), tuple(bytes.fromhex(farbe[1:])), np.uint8))
+
+    def paste(self, stueck, ort, maske):
+        x, y = ort
+        self.field[y:y + stueck.height, x:x + stueck.width] = np.where(maske.field[:, :, 3:] > 0, stueck.field[:, :, :3], self.field[y:y + stueck.height, x:x + stueck.width])
+
     def save(self, puffer, *a, **kw): np.save(puffer, self.field)
     def __array__(self, dtype=None, copy=None): return self.field.astype(dtype) if dtype else self.field
 
@@ -111,13 +120,7 @@ class PC(Tastatur):
             if "kein_ziel" not in self.kaputt:
                 kasten(*f.kasten("ziel"), self_test_window.TARGET[::-1])
         for bue in self.buehnen if buehnen is None else buehnen:
-            if bue.foto and bue.zu_sehen():  # für ein Foto mit Bühne: die Linie, darunter deckender Grund, darauf die Tafel mit heller Schrift
-                x, y, x2, y2 = bue.foto
-                kasten(x, y, x2, y2, (204, 227, 63))
-                kasten(x + 3, y + 3, x2 - 3, y2 - 3, self_test_window.BACKGROUND[::-1] if "schimmert" in self.kaputt else (34, 30, 29))
-                if "kopie_leer" not in self.kaputt:
-                    kasten(x + 40, y + 40, x2 - 40, y + 60, (230, 235, 235))
-            elif bue.zu_sehen():
+            if bue.zu_sehen():
                 for form in [*bue.geist, *(f for f in bue.formen if bue.hier(f))]:
                     if form["form"] == "kreis":  # nur der Strich
                         for x, x2, y, y2 in ((form["x"], form["x2"], form["y"], form["y"] + 4), (form["x"], form["x2"], form["y2"] - 4, form["y2"]),
@@ -397,7 +400,7 @@ class Buehne:
 
     def __init__(self, pc):
         self.pc, self.video, self.hidden, self.formen, self.post = pc, False, False, [], []
-        self.foto, self.screen, self.geist = None, None, []
+        self.screen, self.geist, self.bleibt = None, [], False
         self.pid, self.on_pid, self.lebendig = {4000 + len(pc.buehnen)}, lambda p: None, "buehne" not in pc.kaputt
         self.process = N(poll=lambda: None if self.lebendig else 1)
         self.model_mode, self.reason, self.jetzt_einfacher = "", "", []
@@ -412,7 +415,7 @@ class Buehne:
 
     def zu_sehen(self):
         k = self.pc.kaputt
-        return "buehne_sichtbar" in k or self.foto is not None or (self.video and "video_leer" not in k or "video_bleibt" in k and self.hidden is None) and not (self.hidden and "im_foto" not in k)
+        return "buehne_sichtbar" in k or self.bleibt or (self.video and "video_leer" not in k or "video_bleibt" in k and self.hidden is None) and not (self.hidden and "im_foto" not in k)
 
     def ask(self, b, time_limit):
         if not self.lebendig:
@@ -435,12 +438,16 @@ class Buehne:
             m = {"karte": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU Direct3D11)", "bilder": 150, "ms": 2500, "modell": any(f["form"] == "modell" for f in self.formen), "dreht": True, "ruhig": False}
             return {"ok": True, "messung": m | self.pc.messung} if hasattr(self.pc, "messung") else {"ok": True, "messung": m}
         if b["art"] == "foto":
-            if not b["an"]:
-                self.foto = self.foto if "kopie_bleibt" in self.pc.kaputt else None
-                return {"ok": True}
-            f = [f for f in self.formen if "x2" in f]
-            self.foto = [round(v) for v in (min(q["x"] for q in f) - 12, min(q["y"] for q in f) - 12, max(q["x2"] for q in f) + 12, max(q["y2"] for q in f) + 12)]
-            return {"ok": True, "kasten": self.foto, "rand": 5}
+            f, k = [f for f in self.formen if "x2" in f], self.pc.kaputt
+            l, o, r, u = (round(v) for v in (min(q["x"] for q in f) - 12, min(q["y"] for q in f) - 12, max(q["x2"] for q in f) + 12, max(q["y2"] for q in f) + 12))
+            bild, puffer = np.zeros((u - o, r - l, 4), np.uint8), io.BytesIO()  # durchsichtig, darauf die Tafel mit heller Schrift
+            if "schimmert" in k:
+                bild[:] = (*self_test_window.BACKGROUND, 255)
+            if "kopie_leer" not in k:
+                bild[40:60, 40:-40] = (235, 235, 230, 255)
+            np.save(puffer, bild)
+            self.bleibt = "kopie_bleibt" in k
+            return {"ok": True, "kasten": [l, o, r, u], "farbe": "#1d1e22", "bild": base64.b64encode(puffer.getvalue()).decode()}
         if b["art"] == "videomodus":
             self.video, self.hidden = b["an"], False
             return {"ok": True, "rand": b["an"] and "kein_rand" not in self.pc.kaputt}
@@ -1251,7 +1258,7 @@ def test_die_stelle_ist_die_im_eigenen_code(pc, monkeypatch):
     pc.kaputt.add("kaputte_maus")
     monkeypatch.setattr(windows.Hand, "_move", lambda self, x, y: windows.parse_keys("quatsch"))
     e = laufe(pc, "klick")["klick"]
-    assert "Taste 'quatsch' unbekannt" in e.text and re.search(r"self_test\.py:\d+ .+ > windows\.py:\d+ parse_keys$", e.place)
+    assert "Taste 'quatsch' unbekannt" in e.text and re.search(r"self_test\.py:\d+ _click > windows\.py:\d+ move > windows\.py:\d+ parse_keys$", e.place), e.place
 
 
 def test_bei_knappem_speicher_keine_zweite_buehne(pc, monkeypatch):
@@ -1613,7 +1620,7 @@ def qt(monkeypatch):
     class Alles(metaclass=Aufzaehlung): pass
     ereignis = N(Type=N(MouseButtonPress=2, MouseButtonRelease=3, MouseButtonDblClick=4, KeyPress=6))
     module = {"QtCore": {"QEvent": ereignis, "QObject": QObject, "Qt": N(WindowType=Alles, Key=N(Key_Escape=27), **{n: Alles for n in ("FramelessWindowHint", "WindowStaysOnTopHint", "Tool", "WindowTransparentForInput",
-                         "WindowDoesNotAcceptFocus", "NoDropShadowWindowHint", "WA_TranslucentBackground", "WA_ShowWithoutActivating", "WA_TransparentForMouseEvents")}), "QTimer": Uhr, "Signal": Signal},
+                         "WindowDoesNotAcceptFocus", "NoDropShadowWindowHint", "WA_TranslucentBackground", "WA_ShowWithoutActivating", "WA_TransparentForMouseEvents")}), "QTimer": Uhr, "Signal": Signal, "QBuffer": QtDing, "QRect": QtDing},
               "QtGui": {"QColor": QtDing, "QPainter": QtDing, "QCursor": N(pos=lambda: N(x=lambda: 1, y=lambda: 2))}, "QtWebEngineCore": {"QWebEnginePage": Seite}, "QtWebEngineWidgets": {"QWebEngineView": Ansicht},
               "QtWidgets": {"QApplication": Anwendung, "QLabel": QtDing, "QLineEdit": type("L", (QtDing,), {"EchoMode": Alles}), "QPlainTextEdit": QPlainTextEdit, "QPushButton": QtDing, "QWidget": QtDing}}
     for name, inhalt in module.items():

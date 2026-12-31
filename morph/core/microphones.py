@@ -34,14 +34,29 @@ class Microphones:
         try:
             from faster_whisper import WhisperModel
 
-            return WhisperModel(model, device="cpu", compute_type="int8")
+            smaller = WhisperModel(model, device="cpu", compute_type="int8")
         except Exception as error:  # noqa: BLE001
             self.log.write("fehler_modell_cpu", grund=repr(error)[:200])
             return None
+        self._hears_without_card("voll")
+        self.bubble(T("ohr.karte_voll"), red=True)
+        self.voice.say(T("ohr.karte_voll"))
+        return smaller
+
+    # this PC has a graphics card, but the speech recognition has to do without it until the next
+    # start
+    is_without_card = False
+
+    def _hears_without_card(self, reason: str) -> None:
+        """Slower, and with a model that understands less: the user would only notice that Morph
+        hears badly.
+        """
+        self.is_without_card = True
+        self.log.write("ohr_ohne_karte", grund=reason)
 
     def _recognition_too_slow(self, seconds: float) -> None:
         """On the processor, two sentences in a row took too long: change to the next smaller speech
-        model and remember it.
+        model.
 
         At the first start Morph asks for that (first_try.py), and "leave it like this" also counts
         later.
@@ -54,6 +69,8 @@ class Microphones:
     ) -> None:
         """Load it in a thread of its own; until then Morph goes on listening with the old one.
 
+        It is only remembered on a PC that always listens on the processor. Where the graphics card
+        is only missing this time, one bad day would otherwise make it hear badly for good.
         then(ok): whether it now listens with it.
         """
         from ..audio.hearing import smaller_model
@@ -73,11 +90,14 @@ class Microphones:
                 self.ear.recogniser = WhisperModel(new_name, device="cpu", compute_type="int8")
                 ok = True
                 self.config["ohr"]["modell_cpu"] = new_name
-                configuration.save_value(
-                    configuration.ROOT / "einstellungen.toml", "ohr", "modell_cpu", new_name
-                )
-                self.log.write("einstellung", art="modell_cpu", wert=new_name)
-                say(T("kon.modell_kleiner_fertig", neu=new_name))
+                if not self.is_without_card:
+                    configuration.save_value(
+                        configuration.ROOT / "einstellungen.toml", "ohr", "modell_cpu", new_name
+                    )
+                until = "neustart" if self.is_without_card else "immer"
+                self.log.write("einstellung", art="modell_cpu", wert=new_name, dauer=until)
+                key = "bis_start" if self.is_without_card else "fertig"
+                say(T(f"kon.modell_kleiner_{key}", neu=new_name))
             # no network for the download: the old model stays, slow, but it works
             except Exception as error:  # noqa: BLE001
                 self.log.write("fehler_modell_cpu", grund=repr(error)[:200])

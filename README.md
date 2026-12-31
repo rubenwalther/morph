@@ -82,7 +82,7 @@ Run the same line again to update. More: [installing by hand, updating, uninstal
 1. **Three steps to click.** It checks the microphone, lets you hold the key and say one sentence, and plays its voice. You can skip each of them. The first time it downloads a speech model and shows how far it is. [More](docs/installation.md#first-start).
 2. **Hold the right Shift key**, say "Open the calculator and work out 12 times 13", and let go.
 3. **Approve or discard.** When a card waits for you, click its button, or hold right Shift and say "yes" or "no".
-4. **Settings and quitting:** click the Morph icon next to the clock. Windows 11 may hide it behind the small arrow there. A right click on it has Quit. The cross at the figure only puts the figure away, and Morph keeps listening for its name.
+4. **Settings and quitting:** click the Morph icon next to the clock. Windows 11 may hide it behind the small arrow there. A right click on it has "Quit everything". The cross at the figure only puts the figure away, and Morph keeps listening for its name.
 
 "What can you do?" lists more. "Check yourself" tests more than 25 things on your PC and writes a report.
 

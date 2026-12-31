@@ -620,7 +620,10 @@ class Toolbox(
             self.attempted += block.name not in ONLY_LOOKED
             try:
                 self._running_tool = block.name
-                content, was_action = self.run_tool(block.name, block.input, from_toolset)
+                try:
+                    content, was_action = self.run_tool(block.name, block.input, from_toolset)
+                finally:  # the short waits before the next tool are not Claude's `wait`
+                    self._running_tool = ""
                 self.resume.saw(block.name, block.input, content)
                 self.did_something = self.did_something or block.name not in NOTHING_DONE
                 self.all_succeeded = self.all_succeeded and (

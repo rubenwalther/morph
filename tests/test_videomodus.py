@@ -369,7 +369,7 @@ def test_umkreis_geht_weiter_an_den_rueckruf():
 
 def test_bühnenseite_kennt_den_videomodus():
     quelle = (configuration.ROOT / "morph" / "overlay" / "stage.py").read_text(encoding="utf-8")
-    assert "value = visibility.value" in quelle and 'command.get("art") in ("videomodus", "verbergen", "zeigen", "foto")' in quelle and "DwmFlush" in quelle
+    assert "value = visibility.value" in quelle and 'command.get("art") in ("videomodus", "verbergen", "zeigen")' in quelle and "DwmFlush" in quelle
     s = stage.Visibility()
     assert s.value == 0x11
     s.video_mode(True)

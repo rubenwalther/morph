@@ -75,6 +75,9 @@ html,body{
   cursor:default;user-select:none;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
 }
+/* Before the first "schirm" a stage has no place yet and shows nothing: the second one (card_window.py)
+   gets its place only with its first card, and until then a second figure stood somewhere */
+.ohneort body{opacity:0}
 
 /* == Tafel ================================================================================================================ */
 #tafel{position:fixed;inset:0;z-index:1;width:100%;height:100%;overflow:visible;color:var(--mint)}
@@ -201,7 +204,7 @@ html,body{
 @keyframes wort{from{opacity:0;filter:blur(3px);translate:0 3px}}
 /* Im Unterricht steht der Satz als Bildunterschrift unter der Tafel. Er ist gleich ganz da, und was zu hören ist, wird hell */
 #blase.unterschrift{translate:0 0;max-width:min(640px,80vw);padding:14px 24px;font-size:17px;line-height:25px;letter-spacing:-.012em;text-align:center;text-wrap:balance}
-#blase.unterschrift span{animation-delay:0ms!important;transition:color 260ms var(--weich)}
+#blase.unterschrift span{animation-delay:-200ms!important;transition:color 260ms var(--weich)}
 #blase.unterschrift.frage{box-shadow:0 0 0 1.75px var(--gelb),var(--schatten)}  /* jetzt sind Sie dran */
 #blase.spricht span{color:var(--matt)}
 #blase.spricht span.gesagt{color:inherit}
@@ -225,6 +228,7 @@ html,body{
   font:400 15px/23px var(--sans);letter-spacing:-.004em;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
 }
 #karte pre.fest{font:400 13.5px/21px var(--mono);letter-spacing:0}  /* Terminal und Code */
+#karte pre .worte{font:400 15px/23px var(--sans);letter-spacing:-.004em}  /* what the command below does */
 /* Der Hinweis als kleine Tabelle: links, was geschieht, rechts, wie es geht. Die wichtigste Taste ist gelb */
 #karte .h{margin-top:16px;display:grid;grid-template-columns:auto 1fr;column-gap:18px;row-gap:8px;font:400 13.5px/22px var(--sans);color:var(--matt)}
 #karte .h>span{display:contents}
@@ -470,8 +474,6 @@ html,body{
 @font-face{font-family:"Morph Hand";src:url({{HAND}}) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215}
 @font-face{font-family:"Morph Sans";font-weight:400 600;src:url({{INTER}}) format("woff2")}
 
-/* == Ein Foto mit Bühne (buehne.js foto) ================================================================================== */
-/* Nur was gezeichnet ist, auf deckendem Grund. An der hellen Linie erkennt eyes.py (FOTO_LINIE), dass er wirklich auf dem Foto ist: Ihre Farbe nie ändern */
-.fotogrund,.fotolinie{position:fixed;z-index:1;box-sizing:border-box;border:solid rgb(63,227,204);pointer-events:none}
-.fotogrund{background:var(--grund)} :root[data-tafel="klassisch"] .fotogrund{background:#1d1e22} .fotolinie{z-index:99}
-body.foto>:not(#tafel,.brett,.schild,.fotogrund,.fotolinie,#zettel),body.nur>#zettel{opacity:0!important;transition:none!important}
+/* == Ein Bild der Zeichnungen (buehne.js, poseForPicture) ================================================================ */
+/* beiseite: liegt gerade über dem, was aufs Bild soll. starr: ist gleich danach wieder da, ohne einzublenden */
+.beiseite{opacity:0!important;transition:none!important} .starr{transition:none!important}

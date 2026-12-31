@@ -235,6 +235,7 @@ def test_er_gibt_nie_dem_internet_die_schuld_wenn_ein_paket_nicht_laedt(monkeypa
         raise SystemExit(exit_codes.EXIT_REASON)
     d = N(config=configuration.Config({"ohr": {"modell": "small", "sprache": sprache}}), figure=N(loading=False), typed_only=False, _try_step=lambda *a: None, report_screen=None, bubble=lambda *a, **kw: None, watch_keys=lambda: None,
           chat=N(start_service=None), introduction=N(at_startup=None), first_try=N(at_startup=None, loading_started=None, wants_retry=lambda: False), read_console=lambda: None, prepare_sentences=lambda: None, log=N(write=lambda *a, **kw: None), _give_up=aufgeben)
+    d._hears_without_card = lambda reason: None
     d._load_speech_recognition = lambda: orchestrator.Morph._load_speech_recognition(d)
     try:
         with pytest.raises(SystemExit) as ende:

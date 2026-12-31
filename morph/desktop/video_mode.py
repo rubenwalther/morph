@@ -22,9 +22,8 @@ the raw image. The way from above stays the fallback (blink=True) if that does n
 would stay grey.
 
 It is switched at once, also in the middle of a task: if a photo is being taken right now, the
-switching waits until it is finished (and the other way round), never both at the same time. The
-counterpart to hiding is with_stage: for exactly one photo the stage is visible, so that Claude can
-look at its drawings and copy them (tool ausschnitt).
+switching waits until it is finished (and the other way round), never both at the same time. A
+picture of the drawings (tool ausschnitt) does not need any of this: stage_picture.py.
 """
 
 from __future__ import annotations
@@ -36,8 +35,6 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 TIME_LIMIT_S = 0.3  # at most this long a photo waits for "unsichtbar"
-# this long for "sichtbar": for that the page first paints a ground under the drawing
-PHOTO_LIMIT_S = 1.5
 # this is what the stage answers to "decke" as long as it is changing the screen
 IS_MOVING = "zieht um"
 START_S = 15.0  # this long the stage may take to load at the start
@@ -84,7 +81,6 @@ class Curtain:
         # thread, hide only once
         self._lock = threading.RLock()
         self._depth = 0
-        self._showing = False  # a photo WITH the stage is being taken right now
         # without blinking: underneath.Underneath, from the main program; None: as up to 9.1
         self.underneath: Any = None
         self._cover = None  # as long as such a photo is being taken
@@ -175,10 +171,6 @@ class Curtain:
         image only counts once the cover has cleared it up. blink: hide in any case.
         """
         with self._lock:
-            if self._showing:
-                raise StageVisibleError(
-                    "Gerade entsteht ein Bild mit Bühne, darum kein gewöhnliches."
-                )
             if self._cover is not None and not blink:  # nested: it is still standing there
                 yield self._cover
                 return
@@ -207,7 +199,6 @@ class Curtain:
                 self.is_on = False
                 self._exclude_again()
                 try:
-                    # otherwise only a photo with the stage was not confirmed to its end
                     if was_on and self.gone is not None:
                         self.gone(reason)
                 except Exception as error:  # the reporting may never cover up the error
@@ -264,39 +255,4 @@ class Curtain:
                         else {}
                     ),
                     **({"warum": sorted(set(state.why))[:4]} if state and state.why else {}),
-                )
-
-    @contextlib.contextmanager
-    def with_stage(self, what: dict | None = None, purpose: str = "ausschnitt") -> Iterator[Any]:
-        """The counterpart to for_photo: for exactly one photo the stage is visible, afterwards it
-        is as before again, also after an error. what: for the page, for example {"nrn": [...]}
-        (buehne.js foto). Gives its answer, with the position of the drawings (kasten) in real
-        pixels.
-        """
-        with self._lock:
-            # in the middle of an ordinary photo it would be seen on it
-            if self._depth or self._showing or self._cover is not None:
-                raise OSError("Gerade entsteht ein anderes Bild.")
-            if not self._is_alive():
-                raise OSError("Die Bühne läuft nicht, darum gibt es kein Bild der Zeichnungen.")
-            # from here on every ordinary photo needs a confirmation until the end is confirmed
-            started, self.uncertain, self._showing = self.clock(), True, True
-            try:
-                answer = self.stage.ask({"art": "foto", "an": True, **(what or {})}, PHOTO_LIMIT_S)
-                if not self._ok(answer):
-                    self._write("buehne_foto_fehler", grund=self._reason(answer), wofuer=purpose)
-                    raise OSError(
-                        f"Die Bühne liess sich nicht fotografieren: {self._reason(answer)}."
-                    )
-                yield answer
-            finally:
-                self._showing = False
-                ok = self._ok(self.stage.ask({"art": "foto", "an": False}, self.time_limit_s))
-                if ok and not self.is_on:
-                    self.uncertain = False
-                self._write(
-                    "buehne_foto",
-                    ms=round((self.clock() - started) * 1000),
-                    bestaetigt=ok,
-                    wofuer=purpose,
                 )

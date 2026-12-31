@@ -37,6 +37,8 @@ def deutsch():
 def hoert(d, zimmer=STILL, headset=False, hallt=False):
     """Mikrofon und Ton des PCs: was im Zimmer klingt, und ob seine eigene Stimme nur im Headset ist."""
     d.ear = N(listening=threading.Event(), began_at={}, echoes=lambda: hallt, spoken_over=(), sentences=queue.Queue())
+    if hallt:  # und was sie sagte, weiss er nicht
+        d.voice.words_since = None
     d.ear.listening.set()
     d.approval_card.listener = N(in_the_room=lambda when: zimmer, since=lambda when: zimmer, only_in_headset=lambda when: headset, meanwhile=contextlib.nullcontext)
     return d

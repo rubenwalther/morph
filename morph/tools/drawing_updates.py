@@ -9,7 +9,7 @@ from ..graphics import motion
 from ..graphics.saved_models import describe_parts
 from ..overlay.board import BOARD_FORMS, BoardError, in_place_of, prepare_shape
 from ..overlay.board_placement import MARGIN, TASKBAR, TITLE_BAR, inner_area
-from .board_shapes import STAYS_S, outline
+from .board_shapes import STAYS_S, name_of, outline
 from .errors import WrongInput
 
 # twice under the same title means the same thing; two matrices "A =" do not
@@ -99,35 +99,74 @@ class DrawingUpdates:
             and overlap(first, second) > 0.15 * min(overlap(first, first), overlap(second, second))
         )
 
+    @staticmethod
+    def _is_the_same(standing_shape: dict, shape: dict) -> bool:
+        """Does it say exactly what is there already?"""
+        ignored = {"steht"}
+        # it stands the way it found room on the board (board_arrangement.py)
+        if standing_shape.get("ruhig"):
+            from ..overlay.board_arrangement import calm, original_shape
+
+            standing_shape, shape, ignored = (
+                original_shape(standing_shape),
+                calm(shape),
+                {
+                    "steht",
+                    "mass",
+                    "titel",
+                    "titelzeilen",
+                    *(("zeilen",) if standing_shape.get("schlicht") else ()),
+                },
+            )
+        return all(
+            standing_shape.get(key) == value for key, value in shape.items() if key not in ignored
+        )
+
+    def _is_unchanged(self, standing_shape: dict, shape: dict) -> bool:
+        """The user need not watch this being drawn again. A board counts by its title."""
+        return (
+            standing_shape["form"] == shape["form"]
+            and "x" not in shape
+            and (
+                standing_shape.get("text", "").lower() == shape["text"].lower()
+                if shape["form"] == "tafel"
+                else shape["form"] in BOARD_FORMS and self._is_the_same(standing_shape, shape)
+            )
+        )
+
+    def _is_this_board(self, title: str) -> bool:
+        """Is a board with this title there already?"""
+        return bool(title) and any(
+            board.get("text", "").lower() == title.lower() for board in self._boards()
+        )
+
+    def _clear_for(self, shapes: list) -> bool:
+        """Claude wipes first and sends the same board again: only what is no longer on it goes.
+
+        False: it is another one.
+        """
+        if not any(
+            shape["form"] == "tafel" and self._is_this_board(shape["text"]) for shape in shapes
+        ):
+            return False
+        stay = {shape["nr"] for shape in self._replaced(shapes).values()}
+        self._take_away(
+            [
+                shape
+                for _, _, shape in self.drawings
+                if shape.get("nr") not in stay and (not shape.get("bleibt") or shape.get("lektion"))
+            ]
+        )
+        return True
+
     def _replaced(self, shapes: list) -> dict[int, dict]:
         """Which shape replaces one that is there: the same name, or the same thing under the same
         title again. Otherwise it would be there twice.
+
+        The number of a drawing ("f1") is its name only if it has no other (name_of). Claude likes
+        to call a formula "f1" as well: that must not take the board away, which has the number f1.
         """
         standing, replaced = [shape for _, _, shape in self._standing() if shape.get("nr")], {}
-
-        def same(standing_shape: dict, shape: dict) -> bool:
-            ignored = {"steht"}
-            # it stands the way it found room on the board (board_arrangement.py)
-            if standing_shape.get("ruhig"):
-                from ..overlay.board_arrangement import calm, original_shape
-
-                standing_shape, shape, ignored = (
-                    original_shape(standing_shape),
-                    calm(shape),
-                    {
-                        "steht",
-                        "mass",
-                        "titel",
-                        "titelzeilen",
-                        *(("zeilen",) if standing_shape.get("schlicht") else ()),
-                    },
-                )
-            return all(
-                standing_shape.get(key) == value
-                for key, value in shape.items()
-                if key not in ignored
-            )
-
         for i, shape in enumerate(shapes):
             left_over, name = (
                 [
@@ -141,8 +180,8 @@ class DrawingUpdates:
                 (
                     standing_shape
                     for standing_shape in left_over
-                    if name
-                    and name in (str(standing_shape.get("name", "")).lower(), standing_shape["nr"])
+                    if name == name_of(standing_shape).lower()
+                    and (shape["form"] == "tafel") == (standing_shape["form"] == "tafel")
                 ),
                 None,
             )
@@ -162,7 +201,7 @@ class DrawingUpdates:
                             and shape["text"]
                             and standing_shape.get("text", "").lower() == shape["text"].lower()
                             or shape["form"] != "tafel"
-                            and same(standing_shape, shape)
+                            and self._is_the_same(standing_shape, shape)
                         )
                     ),
                     None,

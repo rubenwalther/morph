@@ -269,7 +269,7 @@ def lade(monkeypatch, browser=None) -> Schleife:
     alle = lambda: [flaeche(*f) for f in s.schirme]  # noqa: E731
     schirme = N(screens=alle, primaryScreen=lambda: alle()[0], screenAt=lambda p: next((f for f in alle() if f.da(p)), None))
     lage = type("QVBoxLayout", (QObject,), {"setContentsMargins": lambda self, *a: None, "addWidget": lambda self, w: None})
-    for name, inhalt in {"PySide6": {}, "PySide6.QtCore": {"QCoreApplication": N(instance=lambda: None), "QEvent": QEvent, "QObject": QObject, "Qt": qt, "QTimer": QTimer, "Signal": Signal, "QUrl": QUrl},
+    for name, inhalt in {"PySide6": {}, "PySide6.QtCore": {"QCoreApplication": N(instance=lambda: None), "QEvent": QEvent, "QObject": QObject, "Qt": qt, "QTimer": QTimer, "Signal": Signal, "QUrl": QUrl, "QBuffer": None, "QRect": None},
                          "PySide6.QtGui": {"QAction": QAction, "QCursor": N(pos=lambda: s.mouse), "QColor": str, "QGuiApplication": schirme, "QPalette": QPalette}, "PySide6.QtNetwork": {"QLocalServer": QLocalServer, "QLocalSocket": QLocalSocket},
                          "PySide6.QtWidgets": {"QApplication": QApplication, "QInputDialog": QInputDialog, "QLineEdit": N(EchoMode=N(Password=2)), "QMenu": QMenu, "QMessageBox": QMessageBox, "QSystemTrayIcon": QSystemTrayIcon,
                                                "QVBoxLayout": lage, "QWidget": QWidget},

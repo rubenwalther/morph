@@ -16,7 +16,7 @@ from morph.common.event_log import EventLog
 from morph.language.understanding import only_with_key, understand
 from morph.overlay.board_changes import frame_of
 from morph.tools.toolbox import Toolbox
-from test_ausschnitt import BEREIT, SCHIRM_DA, buehnenfenster
+from test_ausschnitt import BEREIT, FOTO, SCHIRM_DA, buehnenfenster
 from page_source import read_page
 
 HAUPT, LINKS = (0, 0, 3440, 1440), (-1680, 0, 1680, 1050)  # wie beim Nutzer
@@ -330,8 +330,8 @@ def test_umkreisen_gilt_auf_dem_bildschirm_auf_dem_er_umkreist(w):
     assert circled_area.rectangle([strich], w.eyes.screen()) is None
     w.circled_at(*strich[0])
     assert liegt(w) == 0
-    w.circled_at(*strich[-1], done=True)
-    assert circled_area.rectangle([strich], w.eyes.screen()) == (788, 288, 1212, 612)
+    w.circled_at(*strich[-1])
+    assert circled_area.rectangle([strich], w.screen_at(*strich[-1])) == (788, 288, 1212, 612)
     n = len(w.stage.post)
     w.circled_at(900, 400)
     w.circled_at(None, None)
@@ -497,18 +497,18 @@ def test_andere_skalierung_die_groesse_stimmt_am_schluss():
 
 def test_das_echte_fenster_bewegt_sich_erst_wenn_die_seite_leer_ist(monkeypatch):
     def seite(b): return "ANTWORT:" + json.dumps({"art": b["art"], "nr": b["nr"], "ok": True}) if b["art"] in ("umzug", "passt") else BEREIT(b)
-    a = buehnenfenster(monkeypatch, [SCHIRM_DA, {**SCHIRM_DA, "links": 0}, {"art": "zeichne", "formen": []}, {"art": "foto", "an": True, "nr": 5}], seite)
+    a = buehnenfenster(monkeypatch, [SCHIRM_DA, {**SCHIRM_DA, "links": 0}, {"art": "zeichne", "formen": []}, FOTO], seite)
     assert a.index("bild") == 3  # und zwar erst, wenn Windows das Leere auch zeigt
     a.pop(3)
     fenster = [i for i, x in enumerate(a) if x == ("affinität", 0x11)]  # jedes Legen nimmt die Bühne auch wieder von Aufnahmen aus
     namen = [x[1] if x[0] == "seite" else x[0] for x in a]
     assert namen[:7] == ["affinität", "schirm", "umzug", "affinität", "passt", "schirm", "zeichne"] and fenster[:2] == [0, 3]
-    assert namen.index("foto") == 7  # ein Foto MIT Bühne wartet auch, bis sie dort ist
+    assert namen.index("foto") == 7  # ein Bild von ihr wartet auch, bis sie dort ist
 
 
 def test_ein_foto_waehrend_des_umzugs_wartet_und_das_ausblenden_nie(monkeypatch):
-    a = buehnenfenster(monkeypatch, [SCHIRM_DA, {**SCHIRM_DA, "links": 0}, {"art": "foto", "an": True, "nr": 5}, {"art": "verbergen", "nr": 6}], BEREIT)  # die Seite antwortet nicht
-    assert ("seite", "foto", True) not in a and [x[1]["nr"] for x in a if x[0] == "antwort"] == [6]
+    a = buehnenfenster(monkeypatch, [SCHIRM_DA, {**SCHIRM_DA, "links": 0}, FOTO, {"art": "verbergen", "nr": 6}], BEREIT)  # die Seite antwortet nicht
+    assert "foto" not in [x[1] for x in a if x[0] == "seite"] and [x[1]["nr"] for x in a if x[0] == "antwort"] == [6]
 
 
 def test_seite_kennt_den_umzug():
@@ -517,42 +517,6 @@ def test_seite_kennt_den_umzug():
     assert "|| movingFrom ||" in js and "!movingFrom" in tafel  # was gerade entsteht, wird sofort fertig, statt dass der Rest verloren geht
     assert "classList.toggle('fremd', isElsewhere(mark))" in marken  # auch das Schild einer Marke
     assert "currentScreen = message; showOnlyHere(); arrive();" in js  # erst wissen, was hierher gehört, dann den Platz für den Satz suchen
-
-
-# -- Die Linie um ein Foto der Tafel, wenn Windows die Farben verschiebt (eyes.background_is_there) -----------------------------------------------------
-PROFILE = {"echt": lambda f: f, "satter": lambda f: (max(f[0] - 63, 0), min(f[1] + 8, 255), min(f[2] + 15, 255)), "hdr": lambda f: tuple(round(((v / 255) ** 0.72 * 0.82 + 0.16) * 255) for v in f),
-           "dunkler": lambda f: tuple(round((v / 255) ** 1.35 * 0.8 * 255) for v in f)}
-
-
-def foto(profil, grund, darunter, gemalt=True, b=120, h=90):
-    """Ein Foto der Tafel: 3 Pixel Linie, die äusserste nur halb deckend, darin der Grund. Nicht gemalt: nur der Bildschirm darunter."""
-    from morph.desktop.eyes import PHOTO_LINE
-    aus = bytearray()
-    for y in range(h):
-        for x in range(b):
-            tief = min(x, y, b - 1 - x, h - 1 - y)
-            f = darunter if not gemalt else tuple((v + d) // 2 for v, d in zip(PHOTO_LINE, darunter)) if tief == 0 else PHOTO_LINE if tief < 3 else grund
-            r, g, bl = PROFILE[profil](f)
-            aus += bytes((bl, g, r, 0))
-    return bytes(aus), b, h, 5
-
-
-@pytest.mark.parametrize("grund", [(20, 20, 20), (255, 255, 255), (29, 30, 34)], ids=["dunkel", "hell", "klassisch"])
-@pytest.mark.parametrize("profil", PROFILE)
-def test_linie_ums_foto_auch_mit_farbprofil_oder_hdr(profil, grund):
-    from morph.desktop.eyes import background_is_there
-    for darunter in ((200, 212, 224), (0, 128, 128), (63, 227, 204)):  # grau, türkis und genau die Farbe der Linie
-        assert background_is_there(*foto(profil, grund, darunter)) and not background_is_there(*foto(profil, grund, darunter, gemalt=False))
-
-
-def test_ein_fremder_rahmen_ist_keine_linie():
-    from morph.desktop.eyes import background_is_there
-    bild, b, h, rand = foto("echt", (20, 20, 20), (0, 0, 0))
-    rot, halb = bytearray(bild), bytearray(bild)
-    for i in range(0, len(rot), 4):
-        rot[i], rot[i + 2] = rot[i + 2], rot[i]  # Rot und Blau vertauscht
-    halb[: b * 4 * 40] = bytes(b * 4 * 40)  # der Grund ist erst zur Hälfte gemalt
-    assert background_is_there(bild, b, h, rand) and not background_is_there(bytes(rot), b, h, rand) and not background_is_there(bytes(halb), b, h, rand)
 
 
 def test_die_antwort_auf_seine_frage_bleibt_bei_der_tafel_auch_wenn_die_maus_woanders_ist(w):

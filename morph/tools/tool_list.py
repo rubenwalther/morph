@@ -719,7 +719,8 @@ OWN_TOOLS: list[dict[str, Any]] = [
         "nachgesehen ist. wartet: was nur der Nutzer tun oder erlauben kann. annahmen: was Sie "
         "angenommen haben, statt zu fragen. fragen: was Sie wissen möchten, je mit Ihrer "
         "vorauswahl; er hört es, "
-        "und Sie machen weiter, als gälte sie. Immer die vollständigen Listen. Klappt ein Weg "
+        "und Sie machen weiter, als gälte sie. titel: worum es geht, zwei bis vier Wörter, nur "
+        "beim ersten Mal. Immer die vollständigen Listen. Klappt ein Weg "
         "nicht, nehmen Sie einen anderen, statt aufzuhören. "
         "fertig: true, sobald nichts mehr offen ist; was in wartet steht, hält Sie nicht auf.",
         "input_schema": _schema(
@@ -729,6 +730,7 @@ OWN_TOOLS: list[dict[str, Any]] = [
                     _schema({"frage": _TEXT, "vorauswahl": _TEXT}, ["frage", "vorauswahl"]), 3
                 ),
                 "fertig": {"type": "boolean"},
+                "titel": _TEXT,
             },
             ["offen", "erledigt"],
         ),

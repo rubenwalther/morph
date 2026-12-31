@@ -400,7 +400,8 @@ def test_was_ist_das_wartet_bis_sein_satz_erkannt_ist(bau):  # noqa: F811
     """Er umkreist etwas und sagt dazu "Mach das rot". Auf dem Prozessor dauert das Erkennen oft länger als zweieinhalb Sekunden: Da hatte Morph schon "Was ist das?" gefragt."""
     from morph.overlay.circled_area import Collector
     d = bau()
-    d.circles, d.eyes = Collector(), N(screen=lambda: (0, 0, 2560, 1440))
+    about = []
+    d.circles, d.eyes, d.report_screen = Collector(), N(screen=lambda: (0, 0, 2560, 1440)), about.append
     d.circles.add([(100, 100), (300, 100), (300, 300), (100, 300)])
     d.ear.recognising_key, d.ear.sentences = threading.Event(), N(unfinished_tasks=0)
     d.ear.recognising_key.set()
@@ -414,6 +415,7 @@ def test_was_ist_das_wartet_bis_sein_satz_erkannt_ist(bau):  # noqa: F811
     bis(lambda: d.claude.auftraege, 3)  # nichts gesagt: Dann fragt er
     fertig(d)
     assert len(d.claude.auftraege) == 1
+    assert about == [(88, 88, 312, 312)]  # the task is about the screen with the circle, whatever is set
 
 
 # -- Die Bühne zieht um ---------------------------------------------------------------------------------------------------------------------------------------------------------------

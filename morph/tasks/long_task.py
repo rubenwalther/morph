@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from ..common.texts import T
-from ..overlay.sticky_notes import OWN_NOTE
+from ..overlay.sticky_notes import OWN_NOTE, list_title, own_title
 
 MINUTES, ROUNDS, USD = 60, 20, 5.0  # defaults, [dauer] in einstellungen.toml
 STUCK_ROUNDS = 3  # this many rounds without progress, then it is over
@@ -147,6 +147,7 @@ def gives_up(text: str) -> bool:
 SAVED_AS = {
     "goal": "ziel",
     "title": "titel",
+    "list_title": "zettel_titel",
     "open": "offen",
     "done": "erledigt",
     "waiting": "wartet",
@@ -160,8 +161,9 @@ SAVED_AS = {
 class Progress:
     goal: str = ""
     # short, in the user's words, if the task consists of instructions of the program (a routine,
-    # what comes after waiting): this is what the note is called
+    # what comes after waiting)
     title: str = ""
+    list_title: str = ""  # what Claude calls the matter: this is what the note is called
     open: list = field(default_factory=list)
     done: list = field(default_factory=list)
     waiting: list = field(default_factory=list)
@@ -494,6 +496,7 @@ class LongTask:
         annahmen: Any = (),
         fertig: bool = False,
         fragen: Any = (),
+        titel: Any = "",
     ) -> str:
         """Tool `stand`. Returns what Claude gets back."""
 
@@ -514,6 +517,7 @@ class LongTask:
                 shortened(wartet),
             )
             progress.assumptions = shortened(annahmen) or progress.assumptions
+            progress.list_title = list_title(titel) or progress.list_title
             progress.is_finished = bool(fertig) and not progress.open
             self._show()
             self._save()
@@ -1081,7 +1085,7 @@ class LongTask:
         try:
             self.notes.write(
                 NOTE,
-                titel=(progress.title or progress.goal)[:38],
+                titel=progress.list_title or own_title(),
                 eintraege=note_entries,
                 art="haken",
                 fertig=progress.done,

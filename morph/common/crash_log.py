@@ -1,5 +1,6 @@
 """If a library takes the whole program down (code 3221225477), absturz.txt, absturz_buehne.txt or
-absturz_app.txt says where each thread was. Only file names and line numbers, no texts.
+absturz_app.txt says where the thread was in which it happened. Only file names and line numbers, no
+texts.
 
 faulthandler writes this, and on Windows it reports every exception a library raises, including
 those COM catches itself right away: 0x80010108 (the other side is gone), 0x8001010d (not possible
@@ -30,6 +31,7 @@ QUIET_S = 2.0
 INTERVAL_S = 60.0
 _SECTION_START = re.compile(r"(?m)^(?=--- |Windows fatal exception|Fatal Python error)")
 _CODE = re.compile(r"Windows fatal exception: code 0x([0-9a-f]{8})", re.I)
+_NO_GOODBYE = " (von COM, wohl abgefangen; das Programm endete danach ohne Abschied)"
 _file = None
 
 
@@ -43,8 +45,8 @@ def _is_harmless(block: str) -> bool:
 
 
 def _readable(block: str) -> str:
-    """The thread in which it happened comes first; otherwise it is somewhere among thirty waiting
-    ones.
+    """In a file of an older version, which wrote down every thread, the one in which it happened
+    comes first; otherwise it is somewhere among thirty waiting ones.
     """
     heading, *threads = block.rstrip("\n").split("\n\n")
     return (
@@ -76,10 +78,8 @@ def clean(text: str, is_running: bool = False) -> str:
         # the last thing this program wrote, without saying goodbye: if nobody caught it after all,
         # it would not be mentioned anywhere
         if not is_current and _is_harmless(run[-1]):
-            kept.append(
-                f"{run[-1].splitlines()[0]} (von COM, wohl abgefangen; das Programm endete danach "
-                f"ohne Abschied)\n"
-            )
+            # every start comes by here, but the remark belongs there once
+            kept.append(f"{run[-1].splitlines()[0].removesuffix(_NO_GOODBYE)}{_NO_GOODBYE}\n")
         if kept or is_current:
             kept_runs.append(
                 "".join([block for block in run[:1] if block.startswith("--- ")] + kept)
@@ -133,7 +133,10 @@ def enable(path: Path) -> None:
             clean_file(file, is_running=False)
         file.write(f"--- Start {time.strftime('%d.%m.%Y %H:%M:%S')}\n")
         file.flush()
-        faulthandler.enable(file, all_threads=True)
+        # Never all threads: the others go on running while this is written, and on Windows it is
+        # written for every exception that COM catches. One of them then reads a frame that is gone
+        # by then, and the log itself has brought the program down (2026-12-30)
+        faulthandler.enable(file, all_threads=False)
         _file = file
     except (OSError, ValueError, RuntimeError):
         return

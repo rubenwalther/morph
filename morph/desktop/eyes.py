@@ -16,13 +16,10 @@ from .video_mode import NoReplacementError
 if TYPE_CHECKING:
     from ..common.configuration import Rules
     from ..overlay.board_spot import LastLook
+    from .stage_picture import StagePhotographer, StagePicture
     from .underneath import StageCover
     from .windows import Window
 
-# colour of the line around the background when Morph's drawings are photographed (web/buehne.css
-# .fotolinie)
-PHOTO_LINE = (63, 227, 204)
-BACKGROUND_S = 0.6  # this long it waits at most until this background can be seen in the photo
 # this long a window of TextInputHost as large as the screen counts as the open history of the
 # clipboard
 PERMANENT_HOST_S = 30.0
@@ -47,61 +44,6 @@ def black_areas(
             (x0, y0), (x1, y1) = view.to_image(left, top), view.to_image(right, bottom)
             out.append((max(x0 - 2, 0), max(y0 - 2, 0), x1 + 2, y1 + 2))
     return out
-
-
-def background_is_there(bgra: Any, width: int, height: int, border: int = 0) -> bool:
-    """Is the line around the whole photo?
-
-    Only then is the covering background below the drawing painted already, and nothing of the
-    screen shines through. Seven spots per side are checked; one may be missing (somebody else's
-    window above it). At a scaling of 125 or 150 percent the line is soft at its edges, therefore
-    each of the four outermost pixels counts.
-
-    The exact colour cannot be relied on: with a colour profile or HDR it arrives shifted in the
-    photo. Therefore what makes a line counts: the same colour all around, mint like PHOTO_LINE
-    (green before blue, red clearly behind), and right inside of it (border pixels deep) another
-    one. So a turquoise background on which nothing has been painted yet is no line either.
-    """
-    if width < 12 or height < 12:
-        return False
-
-    def colour(x: int, y: int) -> tuple[int, int, int]:
-        i = (y * width + x) * 4
-        return bgra[i + 2], bgra[i + 1], bgra[i]
-
-    def same_colour(first: Any, second: Any, distance: int) -> bool:
-        return all(abs(one - other) <= distance for one, other in zip(first, second, strict=False))
-
-    shares = [n / 8 for n in range(1, 8)]
-    sides = (
-        lambda share, i: (int(width * share), i),
-        lambda share, i: (int(width * share), height - 1 - i),
-        lambda share, i: (i, int(height * share)),
-        lambda share, i: (width - 1 - i, int(height * share)),
-    )
-    # the mintiest pixel per spot
-    outer = [
-        [
-            max((colour(*where(share, i)) for i in range(4)), key=lambda pixel: pixel[1] - pixel[0])
-            for share in shares
-        ]
-        for where in sides
-    ]
-    line = tuple(
-        sorted(pixel[channel] for side in outer for pixel in side)[14] for channel in range(3)
-    )
-    if (
-        line[1] - line[0] < 60
-        or line[2] - line[0] < 40
-        or line[2] > line[1] + 15
-        or any(sum(same_colour(pixel, line, 30) for pixel in side) < 6 for side in outer)
-    ):
-        return False
-    depth = min(max(border, 5), min(width, height) // 2 - 1)
-    return all(
-        sum(not same_colour(colour(*where(share, depth)), line, 40) for share in shares) >= 5
-        for where in sides
-    )
 
 
 def sample(bgra: Any) -> Any:
@@ -218,8 +160,8 @@ class Eyes:
         self.curtain: Callable[..., contextlib.AbstractContextManager] = lambda purpose="bild": (
             contextlib.nullcontext()
         )
-        # the counterpart, for a photo WITH the stage (video_mode.Curtain.with_stage)
-        self.show_stage = None
+        # the drawings themselves, without the screen (stage_picture.py); None: there is no stage
+        self.photographer: StagePhotographer | None = None
         # [augen] bildschirm: "maus", "haupt", "links", "rechts" or a number; the main program sets
         # here what holds right now. It is resolved anew for every task, by the position of the
         # monitors.
@@ -799,79 +741,36 @@ class Eyes:
         area: Sequence[float] | None = None,
         for_claude: bool = False,
     ) -> tuple[bytes, tuple[int, int], bool]:
-        """A photo WITH the stage (tool ausschnitt).
+        """A picture with the drawings (tool ausschnitt).
 
-        numbers: exactly these drawings on a covering background, nothing of the screen is on it.
+        numbers: exactly these drawings on the colour of the board, nothing of the screen is on it.
         area: this part of the screen (image pixels), without either the whole one, each with the
         drawings on top. Blocked windows are always black. Returns (image, (width, height), whether
         a part is black): for_claude a JPEG, otherwise the format of the clipboard. OSError if it
         does not work.
         """
-        from PIL import Image, ImageDraw
+        from PIL import Image
 
-        if self.show_stage is None:
+        if self.photographer is None:
             raise OSError("Ein Bild mit Zeichnungen gibt es hier nicht.")
-        before = self.fetch_windows()
-        with (
-            self._mss.mss() as grabber,
-            self.show_stage({"nrn": numbers} if numbers else {}) as shown,
-        ):
-            if numbers:
-                left, top, right, bottom = shown["kasten"]
-            elif area is not None:
-                (left, top), (right, bottom) = view.to_screen(*area[:2]), view.to_screen(*area[2:])
-            else:
-                left, top, right, bottom = (
-                    view.left,
-                    view.top,
-                    view.left + view.width,
-                    view.top + view.height,
-                )
-            rect, end = (
-                {
-                    "left": left,
-                    "top": top,
-                    "width": max(right - left, 1),
-                    "height": max(bottom - top, 1),
-                },
-                self.clock() + BACKGROUND_S,
+        drawn: StagePicture | None
+        if numbers:
+            drawn = self.photographer.drawings(numbers)
+            left, top, right, bottom = drawn.box
+            photo = Image.new("RGB", (right - left, bottom - top), drawn.ground)
+            any_black = False
+        else:
+            left, top, right, bottom = (
+                (*view.to_screen(*area[:2]), *view.to_screen(*area[2:]))
+                if area is not None
+                else (view.left, view.top, view.left + view.width, view.top + view.height)
             )
-            while True:
-                raw = grabber.grab(rect)
-                if not numbers or background_is_there(
-                    raw.bgra, *raw.size, int(shown.get("rand") or 0)
-                ):
-                    break
-                if self.clock() > end:  # rather none than one through which the screen shines
-                    raise OSError(
-                        "Der deckende Grund unter der Zeichnung kam nicht aufs Bild, darum ist "
-                        "keines entstanden."
-                    )
-                time.sleep(0.02)
-        photo = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
-        pen, any_black = ImageDraw.Draw(photo), False
-        for x0, y0, x1, y1 in self._black(view, before, self.fetch_windows()):
-            (box_left, box_top), (box_right, box_bottom) = (
-                view.to_screen(x0, y0),
-                view.to_screen(x1, y1),
-            )
-            box_left, box_top, box_right, box_bottom = (
-                box_left - left - 3,
-                box_top - top - 3,
-                box_right - left + 3,
-                box_bottom - top + 3,
-            )
-            if (
-                box_left < raw.size[0]
-                and box_top < raw.size[1]
-                and box_right >= 0
-                and box_bottom >= 0
-            ):
-                pen.rectangle((box_left, box_top, box_right, box_bottom), fill="black")
-                any_black = True
-        # the line does not belong in the image
-        if numbers and (border := int(shown.get("rand") or 0)):
-            photo = photo.crop((border, border, photo.width - border, photo.height - border))
+            drawn = self.photographer.part(left, top, right, bottom)
+            photo, any_black = self._part_of_screen(view, (left, top, right, bottom))
+        if drawn is not None:
+            x0, y0, x1, y1 = drawn.box
+            layer = Image.open(io.BytesIO(drawn.png)).convert("RGBA").resize((x1 - x0, y1 - y0))
+            photo.paste(layer, (x0 - left, y0 - top), layer)
         if not for_claude:
             from .images import dib_from_photo
 
@@ -884,6 +783,24 @@ class Eyes:
                 (view.image_width, view.image_height), Image.LANCZOS, reducing_gap=3.0
             )
         return self._jpeg(photo), photo.size, any_black
+
+    def _part_of_screen(self, view: ScreenView, box: tuple[int, int, int, int]) -> tuple[Any, bool]:
+        """This part of an ordinary photo in its full size, and whether something on it is black."""
+        from PIL import ImageDraw
+
+        photo, black, _ = self._photo(view, "ausschnitt")
+        part = photo.crop(
+            (box[0] - view.left, box[1] - view.top, box[2] - view.left, box[3] - view.top)
+        )
+        pen, any_black = ImageDraw.Draw(part), False
+        for x0, y0, x1, y1 in black:
+            (x0, y0), (x1, y1) = view.to_screen(x0, y0), view.to_screen(x1, y1)
+            # a little larger: the numbers were rounded
+            spot = (x0 - box[0] - 3, y0 - box[1] - 3, x1 - box[0] + 3, y1 - box[1] + 3)
+            if spot[0] < part.width and spot[1] < part.height and spot[2] >= 0 and spot[3] >= 0:
+                pen.rectangle(spot, fill="black")
+                any_black = True
+        return part, any_black
 
     def spot(self, x: int, y: int, border: int = 20) -> Any:
         """What can be seen around this point right now, raw, only for same_spot: it never leaves

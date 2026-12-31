@@ -401,7 +401,7 @@ const currentScreen = { links: 0, oben: 0, breite: 2400, hoehe: 1350 }, screenKe
 const dome = new El('kuppe'), isInTransit = () => false, checkEdgePointer = () => {}, retractDome = () => {}, comeOut = () => {}, isAway = () => isSentAway, edgeMargin = () => 56; let hideout = null, peekAt = null, isDomeOut = false, isPointerTaken = () => false, onEdgeChange = () => {}, onEdgeFree = () => {};  // er steht frei da (in der Kante: test_kuppe_seite.py)
 let flight = null, isDragged = () => false, refitSize = () => {}; const floorY = () => innerHeight;  // Morph steht da (Aurora: test_aurora_seite.py)
 const handlers = { maus: d => { pointer = { x: d.x, y: d.y }; }, zustand: d => { figureState = d.zustand; }, karte: () => card.k.add('da'), karte_weg: () => card.k.delete('da'), schlaf: d => { isAsleep = d.an; } };
-for (const n of ['stand', 'persistent', 'umkreisen', 'foto', 'umzug', 'schirm', 'chips', 'aufnahme', 'arbeit', 'unterricht']) handlers[n] = () => {};
+for (const n of ['stand', 'persistent', 'umkreisen', 'umzug', 'schirm', 'chips', 'aufnahme', 'arbeit', 'unterricht']) handlers[n] = () => {};
 %s
 const knopf = was => alle.find(e => e.dataset.tue && JSON.parse(e.dataset.tue).was === was && body.contains(e)), offen = () => figure.k.has('bedient');
 knopf('figur').ort = [766, 370, 834, 438]; alle.find(e => e.k.has('schreibfeld')).ort = [600, 300, 960, 328];
@@ -465,8 +465,8 @@ def test_ein_ja_zaehlt_erst_wenn_der_knopf_still_dasteht():
 
 
 @ohne_node
-@pytest.mark.parametrize("sperre, auf", [("isAsleep = true", "isAsleep = false"), ("movingFrom = [1, 1]", "movingFrom = null"), ("drawArea.k.add('an')", "drawArea.k.delete('an')"), ("body.k.add('foto')", "body.k.delete('foto')")])
-def test_im_spiel_beim_umzug_beim_umkreisen_und_auf_einem_foto_gibt_es_keine_knoepfe(sperre, auf):
+@pytest.mark.parametrize("sperre, auf", [("isAsleep = true", "isAsleep = false"), ("movingFrom = [1, 1]", "movingFrom = null"), ("drawArea.k.add('an')", "drawArea.k.delete('an')")])
+def test_im_spiel_beim_umzug_und_beim_umkreisen_gibt_es_keine_knoepfe(sperre, auf):
     a = seite(f"""
     handlers.karte({{ karte: 1, knoepfe: {{ ja: 'Ja' }} }}); knopf('ja').ort = [500, 500, 600, 536]; geh(800, 404); laufe(400); aus.vorher = was(); {sperre}; laufe(300); aus.gesperrt = was(); {auf}; geh(801, 404); laufe(400); aus.wieder = was();""")
     assert "ja" in a["vorher"] and a["gesperrt"] == [] and "ja" in a["wieder"]

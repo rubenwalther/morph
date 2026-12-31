@@ -317,14 +317,17 @@ class Sentences:
             return
         if self._plan_hears(text, with_key is True, own):
             return
+        # from here on this is no echo and needs no name: the rights were decided before
+        answers = not with_key and self._answers_at_once(text)
+        own = own and not answers
         always = (self.always_listens() or free) and not with_key
         # its sentence is still waiting until the user has finished: then it is surely not its own
         # voice
         sounding = self.voice.speaking.is_set() and not waiting
         # noted, and now it is its turn: that Morph is still talking says nothing about the sentence
         # any more
-        played_later = free and self.everyday.is_replaying
-        if always and (own or sounding) and not called and not played_later:
+        played_later = self.everyday.is_replaying
+        if always and (own or sounding) and not (called or played_later or answers):
             # Mode "always": what Morph hears while it is speaking itself (or shortly after) is
             # probably its own voice. Then only "Stop" (above) counts, otherwise it would give
             # itself tasks. The talk key interrupts as always.
@@ -333,8 +336,7 @@ class Sentences:
             return
         if self.voice.speaking.is_set():
             if (
-                not with_key
-                and not played_later
+                not (with_key or played_later or answers)
                 and without_wake_word(text, self.config["ohr"]["weckwoerter"]) is None
                 and (sounding or not always and time.monotonic() > getattr(self, "_awake_until", 0))
             ):
@@ -366,7 +368,7 @@ class Sentences:
             )
             return
         # surely meant for Morph
-        direct = not free and (with_key or self._counts_without_name(text))
+        direct = not free and (with_key or answers or self._counts_without_name(text))
         self._with_wake_name = False
         # if its new name was said for the first time, the old one no longer works
         naming.name_heard(self, text)
@@ -421,14 +423,13 @@ class Sentences:
         if with_key is True and self.circles.has_any():
             from ..overlay import circled_area
 
-            rectangle = circled_area.rectangle(self.circles.take(), self.eyes.screen())
-            if rectangle:
+            if (area := self.take_circled_area()) is not None:
                 text = circled_area.question(text)
                 say(T("kon.markierung", text=text))
                 if self.is_busy():
                     self._still_busy()
                 else:
-                    self.run_task(text, None, rectangle)
+                    self.run_task(text, None, area)
                 return
         # while Morph is working, "Once more" means the running task: that becomes clear when it is
         # its turn. "Run it again" in front of a model that is there: it should run
@@ -789,6 +790,19 @@ class Sentences:
             return False
         self.card_mail.put((sentence, False, recognition_s))
         return True
+
+    def take_circled_area(self) -> tuple[int, int, int, int] | None:
+        """What the user has circled, in real pixels; used up with this.
+
+        On the screen where the last stroke ended: the eyes may be on another one, they belong to
+        the task that is running or ran last.
+        """
+        from ..overlay import circled_area
+
+        strokes = self.circles.take()
+        end = next((stroke[-1] for stroke in reversed(strokes) if stroke), None)
+        screen = self.tools.screen_at(*end) if end is not None else None
+        return circled_area.rectangle(strokes, screen or self.eyes.screen())
 
     _circle_timer = None
 

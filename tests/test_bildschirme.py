@@ -12,6 +12,7 @@ from morph.app import app_link
 from morph.desktop import screens
 from morph.desktop.window_layouts import neighbour, screen_names, screen_by_word
 from morph.safety.gatekeeper import Target
+from morph.tools.errors import Stopped
 from morph.language.understanding import understand
 from test_alltag import bau as buero  # noqa: F401
 from test_alltag import blasen, fertig, sagen
@@ -221,6 +222,17 @@ def test_was_dort_schon_offen_ist_holt_ihn_dorthin_und_er_sagt_es_einmal(zwei):
     zwei.run_round([at.ruf("left_click", True, coordinate=[50, 50])])
     assert zwei.voice.said == ["Das ist auf dem oberen Bildschirm offen, ich mache dort weiter."] and liegt(zwei) == 960
     assert not any(t[0] == "auf_schirm" for t in zwei.hands.taten())  # das Fenster des Nutzers bleibt, wo es ist
+
+
+def test_after_a_stop_it_neither_moves_there_nor_says_so(zwei, monkeypatch):
+    """The stop came while it waited for the mouse before a click on the other screen; the sentence was still said (random run, start 3)."""
+    beginne(zwei)
+    zwei.run_round([at.ruf("bildschirm", nummer=1)])
+    zwei.stage.post.clear()
+    monkeypatch.setattr(zwei, "_wait_for_mouse", lambda *a, **kw: zwei.stop.set())
+    with pytest.raises(Stopped):
+        zwei.run_round([at.ruf("left_click", True, coordinate=[50, 50])])
+    assert zwei.voice.said == [] and not [p for p in zwei.stage.post if p["art"] == "schirm"]
 
 
 def test_auf_englisch_heisst_er_top(zwei):

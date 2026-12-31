@@ -1078,7 +1078,7 @@ def main(argv: list[str] | None = None) -> int:
             self.autostart_action.setCheckable(True)
             menu.aboutToShow.connect(self._refresh_menu)
             menu.addSeparator()
-            add_entry(menu, "Beenden", self.quit)
+            add_entry(menu, "Alles beenden", self.quit)
             self._show_fallback_entries(self._window_crashed_app)
             self._apply_language(config.language(read_settings()))
             return menu

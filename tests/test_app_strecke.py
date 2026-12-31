@@ -55,7 +55,7 @@ def strecke(tmp_path, monkeypatch):
                 tut(s)
             finally:
                 s.zu = False
-                s.tray.menue.click("Beenden" if "Beenden" in s.tray.menue.visible() else "Quit")
+                s.tray.menue.click("Alles beenden" if "Alles beenden" in s.tray.menue.visible() else "Quit everything")
         s.spiel = spiel
         assert app.main([]) == 0
         naming.apply({})

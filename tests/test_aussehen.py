@@ -59,7 +59,7 @@ def test_jede_schrift_ist_lesbar(t):
 def test_die_klassische_tafel_ist_lesbar_und_laesst_alles_andere_dunkel():
     assert all(kontrast(KLASSISCH[n], KLASSISCH["grund"]) >= 4.5 for n in ("tinte", "matt", "mint", "bern", "blau", "rot-text"))
     regeln = re.findall(r':root\[data-tafel="klassisch"\] ([^{]+)\{', CSS)
-    assert regeln and all(x.startswith((":is(#tafel,.brett)", ".brett", "#tafel", ".fotogrund")) for x in regeln)  # .fotogrund: die Tafel auf einem Foto
+    assert regeln and all(x.startswith((":is(#tafel,.brett)", ".brett", "#tafel")) for x in regeln)
     assert TAFEL.count("isClassic()") >= 4 and "'strich'" in TAFEL  # Kästen von Hand, Code im Kasten, Strich unter dem Titel
 
 
@@ -87,7 +87,7 @@ def test_dunkel_ist_neutral_und_beide_kennen_dieselben_farben():
         assert r == g == b  # wie die Claude-App, nie blaugrau
     farbig = {n for n, w in DUNKEL.items() if "#" in w or "rgba" in w} - {"nutzer", "nutzer-rand", "auf-gelb"}
     assert farbig <= set(werte(':root[data-tafel="hell"]{'))  # sonst bliebe im Hellen etwas dunkel
-    assert '<html lang="de-CH" data-tafel="dunkel">' in HTML
+    assert '<html lang="de-CH" data-tafel="dunkel" ' in HTML
 
 
 def test_nichts_zeichnet_weich_was_dahinter_liegt_und_nichts_scheint_durch():

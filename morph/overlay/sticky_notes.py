@@ -32,6 +32,7 @@ from ..common.texts import T
 OWN_NOTE = "langer auftrag"  # the note of the long task: does not count towards the user's five
 MAX_NOTES, MAX_ENTRIES, MAX_TEXT, MAX_OLD = 5, 30, 90, 20
 KINDS = ("haken", "punkte", "zahlen")
+MAX_TITLE = 32  # so many characters fit into the head of a note
 # a long task needs this many steps before its list goes onto a note; the current one is shown in
 # the line below the figure
 STEPS_FROM = 3
@@ -324,6 +325,20 @@ def _cleaned(text: object, at_most: int = MAX_TEXT) -> str:
 
 def _without_brackets(text: str) -> str:
     return text.replace("<", "‹").replace(">", "›")
+
+
+def list_title(text: object) -> str:
+    """What Claude calls the matter, short enough for the head of the note; "": it said nothing."""
+    words = " ".join(text.split()) if isinstance(text, str) else ""
+    if len(words) <= MAX_TITLE:
+        return words
+    return words[:MAX_TITLE].rsplit(" ", 1)[0] + "…"
+
+
+def own_title() -> str:
+    from ..common.texts import T
+
+    return T("zettel.meine_schritte")
 
 
 def _note_name(text: object) -> str:
@@ -936,12 +951,17 @@ class StickyNotes:
             _WRITE_DOWN.search(text) or self.by_name and _ON_THE_NOTE.search(text)
         )
 
-    def progress(self, open_steps: Iterable, done: Iterable, waiting: Iterable = ()) -> None:
+    def progress(
+        self, open_steps: Iterable, done: Iterable, waiting: Iterable = (), title: object = ""
+    ) -> None:
         """From the tool `stand`, what Claude has just reported.
 
         long_task.py keeps the books, the current step is shown in the line below the figure; here
         are only the ticks on the note that is being worked off, or the whole list. What is waiting
         and what is open goes first; of what is done the newest is shown.
+
+        title: what it is about in a few words, from Claude's first report. Never what the user
+        said, word for word: that is no title.
         """
         open_steps, done, waiting = (
             [text for text in map(_cleaned, steps) if text] for steps in (open_steps, done, waiting)
@@ -955,7 +975,7 @@ class StickyNotes:
                 existing = None if self._is_first else self.by_name.get(OWN_NOTE)
                 self.write(
                     OWN_NOTE,
-                    titel=existing["titel"] if existing else self._sentence[:38] or None,
+                    titel=list_title(title) or (existing or {}).get("titel") or own_title(),
                     art="haken",
                     fertig=done,
                     eintraege=[

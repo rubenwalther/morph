@@ -225,6 +225,7 @@ class Introduction:
             )
         )
         self.step = ""  # empty: not running
+        self.began_at = -1e9  # time.monotonic(): what was said before that is no answer in it
         self.steps: tuple[str, ...] = STEPS  # the steps that occur this time
         # only one question ("Womit soll ich denken?"), not the whole introduction
         self.is_single_question = False
@@ -400,6 +401,7 @@ class Introduction:
                 "auftrag" if first_step == "denken" and first_step not in self.steps else first_step
             )
             self.step = first_step if first_step in self.steps else self.steps[0]
+            self.began_at = time.monotonic()
             self.d.log.write("kennenlernen", was="start", schritt=self.step)
             self._enter()
             if self._uses_thread:

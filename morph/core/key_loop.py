@@ -1,12 +1,16 @@
-"""The loop that watches the talk key, the stop key and Escape."""
+"""The loops that watch the stop key and Escape, and the talk key with all the rest."""
 
 from __future__ import annotations
 
+import threading
 import time
+from collections.abc import Callable
 
 from ..audio import unanswered_calls
 from ..audio.voice import URGENT
 from ..common.texts import T
+
+KEY_ERROR_AGAIN_S = 10.0
 
 
 class KeyLoop:
@@ -14,53 +18,90 @@ class KeyLoop:
 
     # -- loops ------------------------------------------------------------------------------------
     def watch_keys(self) -> None:
-        """Watch the keys for ever: an error must never switch off the emergency stop."""
+        """Watch the keys for ever.
+
+        The user's ways to halt Morph have a loop of their own: nothing else that is looked after
+        here can switch them off or hold them up, neither by an error nor by hanging.
+        """
+        try:  # what was pressed before the start does not count
+            self._stop_key_pressed()
+        except Exception as error:  # noqa: BLE001
+            self._note_key_error(error)
+        threading.Thread(
+            target=self._for_ever, args=(self._watch_stop_keys,), daemon=True, name="stop-keys"
+        ).start()
+        self._for_ever(self._watch_keys)
+
+    def _for_ever(self, loop: Callable[[], None]) -> None:
         while True:
             try:
-                self._watch_keys()
+                loop()
             except Exception as error:  # noqa: BLE001
-                self.log.write("fehler_tasten", grund=repr(error)[:300])
+                self._note_key_error(error)
                 time.sleep(0.2)
 
-    def _watch_keys(self) -> None:
-        """Stop key, Escape twice, the talk key interrupts the voice, full-screen games."""
-        esc_last, esc_before, stop_before, game, next_look, talk_key_before = (
-            0.0,
-            False,
-            False,
-            False,
-            0.0,
-            False,
-        )
-        # also if the key is up again between two looks
-        was_pressed = getattr(self.windows, "was_pressed", self.windows.is_pressed)
-        # what was pressed before the start does not count
-        was_pressed(self.config["tasten"]["stopp"])
+    _key_error_at = -1e9  # when such an error last went into the log
+
+    def _note_key_error(self, error: Exception) -> None:
+        """One that stays would come up to fifty times a second."""
+        if time.monotonic() - self._key_error_at >= KEY_ERROR_AGAIN_S:
+            self._key_error_at = time.monotonic()
+            self.log.write("fehler_tasten", grund=repr(error)[:300])
+
+    def _stop_key_pressed(self) -> bool:
+        """Also if the key is up again between two looks. Asked by one loop only: the press is
+        reported once.
+        """
+        read = getattr(self.windows, "was_pressed", self.windows.is_pressed)
+        return bool(read(self.config["tasten"]["stopp"]))
+
+    def _watch_stop_keys(self) -> None:
+        """The stop key, Escape twice and the user's hand at the mouse, and nothing else."""
+        esc_last, esc_before, stop_before = -1e9, False, False
         while True:
             time.sleep(0.02)
-            stop = was_pressed(self.config["tasten"]["stopp"])
-            esc = self.windows.is_pressed("esc")
+            # act on it before anything else is asked: the press is reported only once
+            stop = self._stop_key_pressed()
             if stop and not stop_before:
                 self.stop_key("pause")
+            esc = self.windows.is_pressed("esc")
             if esc and not esc_before:
-                if time.monotonic() - esc_last < 0.6 and (
-                    self.is_busy()
-                    or self.voice.speaking.is_set()
-                    or self.ear is not None
-                    and self.ear.recognising_key.is_set()
-                    or self._is_practising_to_stop()
-                    or self.watcher is not None
-                    and self.watcher.is_on
-                    or self.addons is not None
-                    and self.addons.is_visible
-                    or self.plan is not None
-                    and self.plan.starting is not None
-                ):
+                if time.monotonic() - esc_last < 0.6 and self._something_to_halt():
                     self.stop_key("esc")
                 esc_last = time.monotonic()
             stop_before, esc_before = stop, esc
-            # is the user moving the mouse? Then the next action waits (SharedMouse._wait_for_mouse)
-            self.hand.look()
+            try:  # is the user moving the mouse? Then the next action waits (SharedMouse)
+                self.hand.look()
+            except Exception as error:  # noqa: BLE001
+                self._note_key_error(error)
+
+    def _something_to_halt(self) -> bool:
+        """Escape is also pressed in other programs: twice only counts while Morph does something.
+        If that cannot be told right now, it counts.
+        """
+        try:
+            return bool(
+                self.is_busy()
+                or self.voice.speaking.is_set()
+                or self.ear is not None
+                and self.ear.recognising_key.is_set()
+                or self._is_practising_to_stop()
+                or self.watcher is not None
+                and self.watcher.is_on
+                or self.addons is not None
+                and self.addons.is_visible
+                or self.plan is not None
+                and self.plan.starting is not None
+            )
+        except Exception as error:  # noqa: BLE001
+            self._note_key_error(error)
+            return True
+
+    def _watch_keys(self) -> None:
+        """The talk key interrupts the voice, full-screen games, and all that is looked after."""
+        game, next_look, talk_key_before = False, 0.0, False
+        while True:
+            time.sleep(0.02)
             talk_key = self.talk_key()
             if self.talk_key.is_stuck and not getattr(self, "_said_key_stuck", False):
                 self._said_key_stuck = True
@@ -82,6 +123,8 @@ class KeyLoop:
             self.tools.away_again()
             self.tools.board_in_the_way()
             self.reflex_card.check()
+            if self.tools.card_window is not None:
+                self.tools.card_window.check(self.is_busy())
             self.tools.marks_after_answer()
             self.tools.avoid_film()
             self.tools.free_figure()
@@ -109,7 +152,7 @@ class KeyLoop:
                 self.stage.send({"art": "umkreisen", "an": False})
             for finished in self.mouse_path.take_finished():
                 self.circles.add([list(point) for point in finished])
-                self.tools.circled_at(*finished[-1], done=True)
+                self.tools.circled_at(*finished[-1])
                 self.stage.send({"art": "nutzer_strich", "punkte": finished[-600:], "fertig": True})
             if self.mouse_path.pressed and time.monotonic() - getattr(self, "_line_time", 0) > 0.05:
                 self._line_time = time.monotonic()

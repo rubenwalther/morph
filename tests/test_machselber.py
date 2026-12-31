@@ -425,7 +425,7 @@ def test_angriff_15_der_naechste_auftrag_erbt_nichts(bau):  # noqa: F811
     assert d.rechte == [True, False, False] and not d.tools.said_do_it
 
 
-@pytest.mark.parametrize("wie", [{"teaches": "x"}, {"routine": True}, {"permission": N(ende=lambda: None, rules=(), gilt=False, summary=lambda: "", karten=0)}])
+@pytest.mark.parametrize("wie", [{"teaches": "x"}, {"routine": True}, {"permission": N(end=lambda: None, rules=(), gilt=False, summary=lambda: "", karten=0)}])
 def test_angriff_16_texte_aus_ablaeufen_und_chats_sind_nicht_seine(bau, wie):  # noqa: F811
     d = rechte(bau())
     d._with_key_now = True

@@ -131,12 +131,7 @@
     point.x < box.right + margin &&
     point.y > box.top - margin &&
     point.y < box.bottom + margin;
-  const isBlocked = () =>
-    isAsleep ||
-    !!movingFrom ||
-    has(drawArea, 'an') ||
-    has(document.body, 'foto') ||
-    has(document.body, 'nur');
+  const isBlocked = () => isAsleep || !!movingFrom || has(drawArea, 'an');
   const noteCards = () => [
     ...document.querySelectorAll('#zettel:not(.aus) .zettelkarte:not(.weg)'),
   ];
@@ -1899,7 +1894,7 @@
   after('maus', onPointer);
   for (const name of ['stand', 'persistent', 'arbeit', 'unterricht', 'zuschauen'])
     after(name, updateDrops);
-  for (const name of ['schlaf', 'umkreisen', 'foto', 'umzug'])
+  for (const name of ['schlaf', 'umkreisen', 'umzug'])
     after(name, () => {
       placeDrops();
       checkEdgePointer();

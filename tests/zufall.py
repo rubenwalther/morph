@@ -344,7 +344,8 @@ def windows_anschliessen(pc: Rechner) -> None:
         return b"\xff\xd8bild", a, (eyes.sample(roh.bgra), lage_da) if eyes.window_state(vorher) == lage_da else None
 
     def mit_buehne(self, a, numbers=None, area=None, for_claude=False):
-        with self._mss.mss() as s, self.show_stage({"nrn": numbers} if numbers else {}):
+        self.photographer._ask({"nrn": numbers} if numbers else {"kasten": [0, 0, 10, 10]})
+        with self._mss.mss() as s, self.curtain("ausschnitt"):
             s.grab({"width": 10, "height": 10})
         return b"DIB", (300, 200), False
     eyes.Eyes._image, eyes.Eyes.with_stage = _bild, mit_buehne
@@ -476,8 +477,16 @@ class Buehne:
         self.on_circled, self.on_pid, self.pid, self.post = lambda p: None, lambda p: None, {4711}, collections.deque(maxlen=3000)
         self.steht, self.tafel = {}, {}
         self.karte = None  # (Faden, Aktion), solange eine offen ist
+        self.reason, self.stays_away = "", False  # sie ging seit dem Start nie weg
         self.antwortet, self.on_card, self.gesamt = 1.0, lambda b: None, 0
         self._s = ECHT.Lock()
+    @property
+    def card_is_open(self): return self.karte is not None
+    card_screen = screen = None  # it does not say where it lies
+    card_window = None  # a card may stand on a second stage (card_window.py); what counts here is that it is up
+    def cards_go_to(self, window): self.card_window = window
+    def already_known(self): return []
+    def card_is_missing(self): return self.is_missing()
     def is_alive(self): return True
     def is_missing(self): return False
     def start_again(self, reason): return True
@@ -752,7 +761,8 @@ class Prozess:
         try:
             e = self.dienst.call(name, eingabe, self.run_id, ruf)
             text = " ".join(str(b.get("text")) for b in e["content"])
-            if not e["isError"] and dran:
+            # "Noch nicht gezeigt": the user has just called something in, so nothing was shown on purpose
+            if not e["isError"] and dran and not text.startswith("Noch nicht gezeigt"):
                 self.regie.pruefe_tafel(name, eingabe, self)
             self.regie.angekommen(text)
             if "Der Nutzer sagt gerade: «" in text:
@@ -847,6 +857,7 @@ class Regie:
         self.funde, self.verlauf, self.mein, self.auftraege = [], collections.deque(maxlen=60), threading.local(), []
         self.zugerufen: set[str] = set()  # was Claude schon als Zuruf bekam, kommt nicht nochmals als Auftrag
         self.unterwegs: dict[int, str] = {}  # Aufträge mit Taste, die Claude noch nicht hat
+        self.gescheitert = collections.deque(maxlen=20)  # Fäden der Aufträge, von denen er sagte, dass sie nicht gingen
         self.auftrag, self._saetze, self._n, self.schritte, self.da, self.prozesse = None, {}, 0, 0, collections.deque(maxlen=50), []
         self.geduld = self.rng.choice((1, 1, 3))  # lässt der Nutzer Morph auch einmal fertig werden?
         self.gezaehlt: collections.Counter = collections.Counter()  # was im Protokoll wie oft vorkam: Kommt der Test überhaupt überall hin?
@@ -952,8 +963,10 @@ class Regie:
         def mit_blick(event, **data):
             if event == "auftrag" and data.get("art") == "gestoppt":  # er nahm die Maus: Was vorgemerkt war, gilt dann nicht mehr
                 self.unterwegs.clear()
-            elif event == "auftrag" and data.get("art") != "fertig" and self.auftrag is not None:  # er hat gesagt, warum es nicht ging
-                self.unterwegs = {n: s for n, s in self.unterwegs.items() if s not in self.auftrag.satz and self.auftrag.satz not in s}
+            elif event == "auftrag" and data.get("art") != "fertig":  # er hat gesagt, warum es nicht ging
+                self.gescheitert.append(threading.current_thread())  # bricht Claude Code sofort ab, kennt mit_nummer den Auftrag noch nicht
+                if self.auftrag is not None:
+                    self.nicht_mehr_unterwegs(self.auftrag.satz)
             self.gezaehlt[f"{event}:{data.get('ergebnis') or data.get('wie') or data.get('wort') or data.get('name') or data.get('art') or ''}"] += 1
             self._augenblick(event)
             if event in SCHLIMM and not any(w in str(data) for w in ("Verbindung weg", "Claude Code startet nicht", "StageVisibleError", "Gerade entsteht", "WrongInput('nicht gefunden')", "Stopped('Notstopp')")):
@@ -989,6 +1002,8 @@ class Regie:
             if d.work is not vorher:
                 regie.auftrag = Auftrag(len(regie.auftraege) + 1, d.work, text)
                 regie.auftraege.append(regie.auftrag)
+                if d.work in regie.gescheitert:
+                    regie.nicht_mehr_unterwegs(text)
                 del regie.auftraege[:-50]
 
         def stoppt(tut):
@@ -1028,7 +1043,8 @@ class Regie:
     def _karte(self, b):
         self._karten += 1
         ich, da = threading.get_ident(), self.d.stage.karte
-        if da is not None and da[0] != ich:
+        # the card of a mere question ("Soll ich das gleich tun?") makes way for a real one
+        if da is not None and da[0] != ich and self.d.everyday._buttons is None:
             self.melde("Zwei Karten zugleich", f"{da[1]} und {b.get('aktion')}")
         a, p = self._wer()
         if a is not None and a.gestoppt is not None and ECHT.monotonic() - a.gestoppt > GNADE_S:
@@ -1119,6 +1135,9 @@ class Regie:
         for n in re.findall(r"Nummer (\d+)", text):
             self.unterwegs.pop(int(n), None)
 
+    def nicht_mehr_unterwegs(self, satz):
+        self.unterwegs = {n: s for n, s in self.unterwegs.items() if s not in satz and satz not in s}
+
     def _satz_da(self, satz):
         """Um Morph.take_sentence: Ein Auftrag mit Taste darf nie still verschwinden, ausser er war die Antwort auf etwas oder es kam ein Stopp."""
         from morph.language.understanding import understand
@@ -1128,6 +1147,8 @@ class Regie:
             m = re.search(r"Nummer (\d+)", text)
             lernt = getattr(getattr(d, "_introduction", None), "step", "") == "hallo"  # "sagen Sie etwas": Dort ist jeder Satz die Übung
             frei = not (lernt or d.approval_card.open or d.tools.guide.is_on or d.recording is not None or d.chat.gate is not None and d.chat.gate.conversation() or getattr(d, "_ended", False))
+            # "Welcher Ordner?": Der nächste kurze Satz ist die Antwort darauf und kein Auftrag (no_modes.FollowUp)
+            frei = frei and getattr((d.everyday.offer or (0, None))[1], "on_answer", None) is None
             if m and not mit_taste and frei:  # mit Weckwort ebenso, ausser es braucht die Taste
                 frei = text.startswith("Morph, ") and not d.everyday.is_locked(understand(text, wake_words=d.config["ohr"]["weckwoerter"]))
             if m and frei and d.way != "lokal":
@@ -1258,7 +1279,7 @@ class Regie:
         """"" oder was noch nicht ruht."""
         d, w, o = self.d, self.d.tools, self.ear
         abo = d.ways.get("abo")
-        for was, noch in (("Auftrag läuft", d.is_busy()), ("Karte offen", d.approval_card.open), ("Karte auf der Bühne", d.stage.karte is not None), ("Countdown", d.approval_card.counting), ("Vorgemerktes", bool(d.everyday.noted)), ("Faden zum Nachholen", d.everyday._thread is not None),
+        for was, noch in (("Auftrag läuft", d.is_busy()), ("Karte offen", d.approval_card.open), (f"Karte auf der Bühne: {d.stage.karte and d.stage.karte[1]}, Knöpfe {d.everyday._buttons}", d.stage.karte is not None), ("Countdown", d.approval_card.counting), ("Vorgemerktes", bool(d.everyday.noted) and not d.introduction.is_running), ("Faden zum Nachholen", d.everyday._thread is not None and not d.introduction.is_running),
                           ("Satz unterwegs", o.talking() or not o._to_recognise.empty()), ("Stimme", d.voice.speaking.is_set() or d.voice.sounding.is_set()), ("Erklärung", w.explaining), ("Führung", w.guide.is_on), ("Gespräch", w.conversation.is_running),
                           ("Zeile unter der Figur", bool((d.stage.steht.get("stand") or {}).get("text"))), ("Bühne: denkt", bool((d.stage.steht.get("denkt") or {}).get("an"))), ("Rahmen", bool((d.stage.steht.get("arbeit") or {}).get("an"))),
                           ("Umkreisen", bool((d.stage.steht.get("umkreisen") or {}).get("an"))), ("Schild des Persistent-Modus", bool((p := d.stage.steht.get("persistent") or {}).get("an") and p.get("text"))), ("Dienst arbeitet", abo is not None and (abo.service.active or abo.service.run_id)),
@@ -1291,8 +1312,10 @@ class Regie:
             grund = self._warte_ruhig(600)
             if grund:
                 self.melde("Kommt nicht zur Ruhe", f"nach 600 s: {grund}\n{self.faeden()}")
-            elif self.unterwegs and d.recording is None:  # beim Vormachen gilt jeder Satz als Erklärung dazu
-                self.melde("Ein Satz ist verschwunden", f"{self.unterwegs}")
+            elif d.recording is None:  # beim Vormachen gilt jeder Satz als Erklärung dazu
+                waits = [noted[1] for noted in d.everyday.noted]  # the introduction waits for the user, and these for it
+                if lost := {n: s for n, s in self.unterwegs.items() if not any(s in x or x in s for x in waits)}:
+                    self.melde("Ein Satz ist verschwunden", f"{lost}")
         self.notiere("-- Stopp und Ruhe")
         pc.getippt.add("pause")
         time.sleep(0.2)
@@ -1360,7 +1383,7 @@ class Regie:
         soll(texts._TASK_LANGUAGE is None, "Die Sprache des letzten Auftrags gilt weiter", texts._TASK_LANGUAGE)
         soll(getattr(d, "_level_before", None) is None, "Er denkt weiter gründlicher", d.config["gehirn"]["gruendlichkeit"])
         v, video = d.curtain, (d.config.values.get("buehne") or {}).get("videomodus") is True
-        soll(v._depth == 0 and not v._showing, "Vorhang bleibt mitten im Foto")
+        soll(v._depth == 0, "Vorhang bleibt mitten im Foto")
         soll(v.is_on == video, "Videomodus: Einstellung und Bühne uneins", f"{video} / {v.is_on}")
         soll(not d.voice.muted or video, "Stumm ohne Videomodus")  # umgekehrt darf es sein: "Stimme an" im Videomodus
         datei = configuration.read(self.folder)

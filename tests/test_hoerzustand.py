@@ -32,7 +32,7 @@ class Szene:
         o = self.o = d.ear = hearing.Ear(None, k, lambda: False, on_level=self.pegel.append, speaking=d.voice.speaking, sounding=d.voice.sounding, on_part=d.partial_sentence, on_pause=d.pause_in_sentence, on_end=d.sentence_ended, on_nothing=d.no_sentence)
         o._clock, o.transcribes_along, o.worth_early = (lambda: self.t), mitschreiben, lambda: not d.is_busy()
         o.may_interrupt, o.on_name, o.is_meant = (lambda: d.voice.speaking.is_set() or d.is_busy()), d.called, d.is_talking_to_it
-        o._transcribe = lambda ton, only_one=False: self.hoert(ton)
+        o._transcribe = lambda ton, for_name=False: self.hoert(ton)
         self.stand, self.zeigt, self.jobs, self.dran = (0.004, [], 0.0, False, 0.0, False), [], [], None
 
     def hoert(self, ton):

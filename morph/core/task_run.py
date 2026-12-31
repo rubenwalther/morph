@@ -14,6 +14,7 @@ from ..common import texts as textmodul
 from ..common.event_log import place_of
 from ..common.texts import T, current_language, translate
 from ..safety.free_hand import gives_more_rights
+from ..tools.errors import Stopped
 from .console import result_name, say
 from .fixed_commands import QUESTIONS
 
@@ -149,6 +150,12 @@ class TaskRun:
                             # fixed commands have no bis_aktion_s: do not measure
                             self._show_stopwatch("bereit")
                             return
+                    # halted, or the user took the mouse: no broken command and nothing for Claude
+                    except Stopped:
+                        if not self.stop.is_set():
+                            self.bubble(T("stopp.maus"))
+                        self._show_stopwatch("bereit")
+                        return
                     # the fixed command is broken: then Claude should try
                     except Exception as error:  # noqa: BLE001
                         self.log.write("fehler_fest", grund=repr(error)[:300])
@@ -183,7 +190,10 @@ class TaskRun:
                         answer=self.everyday.answers_claude(short or text)
                         or self._go_on_building(),
                     )
-                self.report_screen()
+                if marking is None:
+                    self.report_screen()
+                else:
+                    self.report_screen(marking)
                 self._quota_empty = False  # a new try: if it is still empty, the end says so
                 self._after_task = []
                 self._task_since, self._said_it_takes = time.monotonic(), False
@@ -469,6 +479,9 @@ class TaskRun:
         # the stop came in the very moment in which the answer or an error came: the user wants
         # silence
         if kind != "gestoppt" and getattr(self, "_stops", 0) != self._stops_before:
+            kind, stopped = "gestoppt", None
+        # they have interrupted it for a new sentence: what failed meanwhile is only in the log
+        if quiet and kind != "fertig":
             kind, stopped = "gestoppt", None
         self.for_app.task_result(kind, translate(stopped) if stopped else text)
         # they are talking themselves right now: no "Stopped" in between, and their sentence's turn

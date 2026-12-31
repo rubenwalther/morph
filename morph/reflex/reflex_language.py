@@ -23,6 +23,7 @@ sequences, long texts when sorting). Only a checked copy goes to a sense or a ha
 from __future__ import annotations
 
 import ast
+import functools
 import io
 import math
 import os
@@ -117,17 +118,9 @@ def _kind(value: Any) -> str:
 
 
 # -- limits and values ----------------------------------------------------------------------------
-def _memory_reader() -> Callable[[], int | None]:
-    """Returns f() -> bytes that belong only to this process."""
-    if sys.platform != "win32":
-        page_size = os.sysconf("SC_PAGE_SIZE")
-
-        def read() -> Any:
-            with open("/proc/self/statm", "rb") as file:
-                parts = file.read().split()
-            return (int(parts[1]) - int(parts[2])) * page_size
-
-        return read
+@functools.cache
+def _memory_counters() -> Any:
+    """The structure is only built once: ctypes keeps every one that is pointed to for ever."""
     import ctypes
 
     class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
@@ -146,6 +139,23 @@ def _memory_reader() -> Callable[[], int | None]:
             )
         ]
 
+    return Counters
+
+
+def _memory_reader() -> Callable[[], int | None]:
+    """Returns f() -> bytes that belong only to this process."""
+    if sys.platform != "win32":
+        page_size = os.sysconf("SC_PAGE_SIZE")
+
+        def read() -> Any:
+            with open("/proc/self/statm", "rb") as file:
+                parts = file.read().split()
+            return (int(parts[1]) - int(parts[2])) * page_size
+
+        return read
+    import ctypes
+
+    Counters = _memory_counters()  # noqa: N806
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.GetCurrentProcess.argtypes, kernel32.GetCurrentProcess.restype = [], ctypes.c_void_p
     kernel32.K32GetProcessMemoryInfo.argtypes, kernel32.K32GetProcessMemoryInfo.restype = (

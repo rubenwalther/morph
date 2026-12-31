@@ -23,6 +23,7 @@ def test_seine_datei_schrumpft_beim_naechsten_start_auf_das_wesentliche():
     assert len(seine) > 300_000
     neu = crash_log.clean(seine)
     assert len(neu) < 500 and neu.count("ohne Abschied") == 2 and "most recent call first" not in neu
+    assert crash_log.clean(crash_log.clean(neu)) == neu  # the remark stands there once, not once more with every start
 
 
 @pytest.mark.parametrize("was", ["access violation", "stack overflow", "int divide by zero", "code 0xc0000409", "code 0x80000003", "code 0xe0000008", "code 0xc0000374"])
@@ -76,7 +77,7 @@ def test_im_echten_prozess_steht_der_absturz_da_und_ein_gewoehnliches_ende_hinte
     laufe = lambda wie: subprocess.run([sys.executable, "-c", SKRIPT, str(tmp_path), wie], cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=60).returncode  # noqa: E731
     assert laufe("reisst") != 0
     text = pfad.read_text(encoding="utf-8")
-    assert "Segmentation fault" in text and re.search(r"Current thread .*\n(?:  .*\n)*?  File \"<string>\", line 5", text) and len(text) < 5000
+    assert "Segmentation fault" in text and re.search(r"\nStack .*\n(?:  .*\n)*?  File \"<string>\", line 5", text) and len(text) < 5000
     for _ in range(3):
         assert laufe("gut") == 0
     text = pfad.read_text(encoding="utf-8")

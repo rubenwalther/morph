@@ -52,7 +52,6 @@ class MemoryMessages:
         from ..language.no_modes import FollowUp
         from ..safety.gatekeeper import TERMINALS, why_blocked
 
-        free = f"{min(x for x in (measured.ram_free, measured.commit_free) if x is not None):.1f}"
         everyday, now = self.everyday, time.monotonic()
         calm = not (
             self.is_busy()
@@ -66,7 +65,7 @@ class MemoryMessages:
         before, moment, _ = self._memory_shown
         if not calm and before == level and now - moment < 900:
             return False
-        programs = self._memory_list()
+        programs = self._memory_list(measured.only_promises)
         try:
             program = (
                 memory_watch.to_close(
@@ -89,7 +88,7 @@ class MemoryMessages:
         sentence = " ".join(
             x
             for x in (
-                T("speicher.voll" if level == "voll" else "speicher.knapp", frei=free),
+                self._what_is_short(level, measured),
                 self._memory_programs(programs),
                 T("speicher.soll", name=program.name) if program is not None else "",
             )
@@ -116,8 +115,22 @@ class MemoryMessages:
         say(sentence)
         return calm
 
-    def _memory_list(self) -> list:
+    @staticmethod
+    def _what_is_short(level: str, measured: Measured) -> str:
+        """Free main memory is one thing, what Windows can still promise another. Until 0.9.2 the
+        smaller of the two numbers was called free main memory.
+        """
+        ram, promises = measured.ram_free, measured.commit_free
+        if measured.only_promises and ram is not None and promises is not None:
+            return T("speicher.zusage", frei=f"{promises:.1f}", ram=f"{ram:.1f}")
+        free = f"{ram if ram is not None else promises or 0:.1f}"
+        return T("speicher.voll" if level == "voll" else "speicher.knapp", frei=free)
+
+    def _memory_list(self, promised: bool = False) -> list:
+        """Who needs most; promised: counted by what Windows has promised them."""
         try:
+            if promised:
+                return memory_watch.consumers(private_bytes=memory_watch.promised_bytes)
             return memory_watch.consumers()
         # the message comes all the same, only without the names
         except Exception as error:  # noqa: BLE001
@@ -147,7 +160,8 @@ class MemoryMessages:
         """Answer "Why?" after the message or "What needs so much memory?" with the numbers of right
         now, without Claude.
         """
-        measured, programs = memory_watch.measure(), self._memory_list()
+        measured = memory_watch.measure()
+        programs = self._memory_list(measured.only_promises)
         if measured.ram_free is None:
             return T("speicher.unbekannt")
         itself = any(
@@ -161,6 +175,9 @@ class MemoryMessages:
                     ganz=f"{measured.ram_total:.0f}",
                     frei=f"{measured.ram_free:.1f}",
                 ),
+                T("speicher.warum_zusage", frei=f"{measured.commit_free or 0:.1f}")
+                if measured.only_promises
+                else "",
                 self._memory_programs(programs) or T("speicher.warum_nichts"),
                 T("speicher.warum_ich") if itself else "",
             )

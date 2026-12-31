@@ -46,7 +46,7 @@ What it leaves alone:
 
 ## Update
 
-Quit Morph first: right-click its icon next to the clock, Quit. Windows 11 may hide the icon behind the small arrow there. Then run the install line again. Extras you added yourself (Piper, Gemini) stay.
+Quit Morph first: right-click its icon next to the clock, "Quit everything". Windows 11 may hide the icon behind the small arrow there. Then run the install line again. Extras you added yourself (Piper, Gemini) stay.
 
 The shortcuts are called "Morph" since version 0.9.0. The installer replaces the older ones named "Dirigent", also in autostart. If you update with git, run `uv run python -m morph.app verknuepfung` once for that. The command `dirigent` still works.
 
@@ -138,7 +138,7 @@ Anything else: "Copy your log" copies what it wrote, and problems can be reporte
 
 ## Uninstall
 
-Morph is not in the list of apps in the Windows settings. Quit it first (right-click its icon next to the clock, Quit). Then in PowerShell:
+Morph is not in the list of apps in the Windows settings. Quit it first (right-click its icon next to the clock, "Quit everything"). Then in PowerShell:
 
 ```powershell
 cd "$HOME\morph"; uv run morph uninstall
@@ -149,7 +149,7 @@ It asks first, then removes the "Morph" shortcuts (desktop, Start menu, autostar
 <details>
 <summary>By hand, step by step</summary>
 
-1. Quit the tray app completely (tray icon, Quit).
+1. Quit the tray app completely (tray icon, "Quit everything").
 2. Optional, while the program folder is still there: remove the stored keys.
    ```powershell
    cd "$HOME\morph"

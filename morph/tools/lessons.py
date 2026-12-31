@@ -465,7 +465,9 @@ class Lessons:
                         present = {
                             name_of(shape): shape
                             for _, _, shape in self.drawings
-                            if (shape.get("lektion") or "weiter" in page) and shape.get("nr")
+                            if (shape.get("lektion") or "weiter" in page)
+                            and shape.get("nr")
+                            and shape["form"] != "tafel"  # its number is no name (_replaced)
                         }
                         for shape, for_stage in zip(planned, drawn, strict=False):
                             shape["nr"] = for_stage["nr"] = f"f{next(self._numbers)}"

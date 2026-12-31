@@ -37,6 +37,8 @@ class Mund:
     def __init__(self): self.said, self.speaking, self.sounding, self.muted, self.is_on = [], threading.Event(), threading.Event(), False, True
     def say(self, t): self.said.append(t)
     def silence(self): self.speaking.clear()
+    def words_since(self, when): return [str(s[1]) if isinstance(s, tuple) else str(s) for s in self.said]
+    def quiet_since(self): return None if self.speaking.is_set() else time.monotonic()  # only just
 
 
 class Claude:

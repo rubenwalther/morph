@@ -28,12 +28,11 @@ from typing import Any
 import numpy as np
 
 from ..common.configuration import data_folder
+from ..overlay.second_stage import connect, lie_on, new_stage
 
 # in the data folder: where the user last dragged them, on the screen with the game and on the other
 # one
 PLACE_FILE = "lernkarte_platz.json"
-# what the second stage has to know from the first to look the same
-TAKES_OVER = frozenset({"tafel", "bedienung", "skin", "aussehen", "platz"})
 # for this long it may load; this long after the last reflex it goes; for this long the label stays
 # after a run
 LOADING_S, REST_S, STAYS_S = 12.0, 120.0, 2.5
@@ -100,7 +99,8 @@ class ReflexCard:
         build: Callable[[], Any] | None = None,
         sleep: Callable[[float], object] = time.sleep,
     ) -> None:
-        self.morph, self._build, self._sleep = morph, build or self._new_stage, sleep
+        self.morph, self._sleep = morph, sleep
+        self._build = build or (lambda: new_stage(morph.log))
         self.second: Any = None  # the second stage, as long as it is needed
         self.is_over_there = False  # are card and label over there right now?
         self._is_hidden = False  # there, but not to be seen for that long (_card_goes_first)
@@ -216,31 +216,16 @@ class ReflexCard:
         )
         return tuple(screens[i]) if i is not None else None
 
-    def _new_stage(self) -> Any:
-        from ..overlay.stage import Stage
-
-        return Stage(True, self.morph.log, watch=False, model_mode="aus")
-
     def _move_over(self, screen: tuple, run_number: int) -> None:
         second = self.second
         if second is None or not second.is_alive():
             second = self._build()
-            second.on_click, second.on_reflex_card = (
-                self._clicked,
-                (lambda data: self.reported("drueben", data)),
-            )
-            second.on_pid = getattr(self.morph.stage, "on_pid", second.on_pid)
+            second.on_reflex_card = lambda data: self.reported("drueben", data)
             self.second = second
-            for message in self.morph.stage._already_known():
-                if message["art"] in TAKES_OVER:
-                    second.send(message)
+            connect(second, self.morph.stage, self._clicked)
             self._tell_place("drueben")
         self._there = tuple(screen[:2])
-        second.send(
-            dict(
-                zip(("art", "links", "oben", "breite", "hoehe"), ("schirm", *screen), strict=False)
-            )
-        )
+        lie_on(second, screen)
         second.send({"art": "zustand", "zustand": "acting"})
         # whoever was sent away stays away: then only the card is there
         second.send({"art": "leihe", "an": bool(self.morph.tools.was_sent_away())})
@@ -272,19 +257,18 @@ class ReflexCard:
             self.second.send(message)
 
     def _card_goes_first(self) -> bool:
-        """Is a card of the first stage waiting for an answer on the same screen?
+        """Is a card waiting for an answer on the same screen?
 
         Then the second one cannot be seen for that long: it knows nothing of this card, and which
         of the two windows lies on top is only decided by which moved last. If it is not certain
         where they are, the answer is yes.
         """
-        if not getattr(self.morph.stage, "card_is_open", False):
+        stage = self.morph.stage
+        if not stage.card_is_open:
             return False
         here, there = (
-            screen and (screen.get("links"), screen.get("oben"))
-            for screen in (
-                getattr(stage, "screen", None) for stage in (self.morph.stage, self.second)
-            )
+            screen and (screen["links"], screen["oben"])
+            for screen in (stage.card_screen, self.second.screen)
         )
         return not here or not there or here == there
 

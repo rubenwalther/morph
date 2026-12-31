@@ -352,7 +352,7 @@ def test_kurzes_die_eigene_stimme_und_der_prozessor_fragen_nicht():
     o, ton = hoeren(w := Whisper(en=0.97, de=0.01), sekunden=1.5)
     assert o._transcribe(ton) == Whisper.SAETZE["de"]
     o, ton = hoeren(w := Whisper(en=0.97, de=0.01))
-    assert o._transcribe(ton, only_one=True) == Whisper.SAETZE["de"]
+    assert o._transcribe(ton, for_name=True) == Whisper.SAETZE["de"]
     o.on_cpu = True
     assert o._transcribe(ton) == Whisper.SAETZE["de"] and w.model.gefragt == 0 and {m for _, m in w.rufe} == {False}
 

@@ -163,7 +163,8 @@ def test_dauert_der_ausfall_lange_steht_ein_standbild_da_und_danach_wieder_das_m
     assert dreht_weich(s) and s.js(VOLL) == pytest.approx(vorher, rel=.25)
     if os.environ.get("BELEGE"):
         s.bild(Path(os.environ["BELEGE"]) / "v92i-grafik_modell_nach_langem_ausfall.png")
-    assert [z["flaeche"] for z in grafik(s) if z["was"] == "kontext_da"] == ["figur", "modell"]
+    # Each of the two asks the card by its own clock, so either may be back first
+    assert sorted(z["flaeche"] for z in grafik(s) if z["was"] == "kontext_da") == ["figur", "modell"]
 
 
 @pytest.mark.parametrize("sofort", [True, False], ids=["steht_gleich", "baut_sich_auf"])

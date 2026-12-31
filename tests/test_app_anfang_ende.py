@@ -69,7 +69,7 @@ def spiele(tmp_path, monkeypatch):
                     tut(s)
                 finally:
                     s.zu = False
-                    s.tray.menue.click("Beenden")
+                    s.tray.menue.click("Alles beenden")
             s.spiel = spiel
             try:
                 assert app.main([]) == 0
@@ -112,7 +112,7 @@ def test_beenden_heisst_nicht_dass_er_das_fenster_nicht_mehr_will(spiele, merkt,
         s.tray.activated.emit(3)
         assert s.w.isVisible()
         if wie == "Beenden im Menü":
-            s.tray.menue.click("Beenden")
+            s.tray.menue.click("Alles beenden")
         elif wie == "Alles beenden":
             s.tray.menue.click("Anhalten (Notstopp)")
             s.laufe(lambda: s.zu, 10)
@@ -214,7 +214,7 @@ def test_auch_pruef_dich_und_der_erste_start_oeffnen_es_dann_nicht(spiele, merkt
 
 def test_wer_die_app_beendet_waehrend_es_laedt_ist_nicht_abgestuerzt(spiele, merkt, monkeypatch):
     monkeypatch.setattr(app, "SURVIVED_MS", 60_000)
-    spiele(lambda s: (s.tray.activated.emit(3), s.tray.menue.click("Beenden")))
+    spiele(lambda s: (s.tray.activated.emit(3), s.tray.menue.click("Alles beenden")))
     assert "fenster_laedt" not in merkt()
 
 

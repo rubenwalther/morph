@@ -327,6 +327,9 @@
       'Sein Name zählt dann wie die Taste, und an den Karten genügt ein gesprochenes «Ja». Beides nur, solange am PC nichts redet oder Sie ein Headset tragen.',
       'Sein Name zählt dann wie die Taste, und an den Karten genügt ein gesprochenes «Ja». Beides nur, solange am PC nichts redet oder du ein Headset trägst.',
     ],
+    'e.freigabe.erklaeren': 'Karten erklären',
+    'e.freigabe.erklaeren.s':
+      'Eine Karte sagt in klaren Worten, was gleich passiert, auch bei Befehlen im Terminal. Das kostet keine Zeit.',
     'e.freigabe.countdown_s': 'Bedenkzeit auf der Karte',
     'e.freigabe.countdown_s.s': [
       'So lange können Sie ihn noch aufhalten. Mit Haiku sind es zwei Sekunden mehr.',
@@ -1084,6 +1087,9 @@
     'e.freigabe.karten.wichtig': 'Only for important things',
     'e.freigabe.karten.wichtig.s':
       'Its name then counts like the key, and on its cards a spoken “yes” is enough. Both only while nothing on the PC is talking, or while you wear a headset.',
+    'e.freigabe.erklaeren': 'Explain cards',
+    'e.freigabe.erklaeren.s':
+      'A card says in plain words what will happen, also for commands in the terminal. This takes no extra time.',
     'e.freigabe.countdown_s': 'Time to think on the card',
     'e.freigabe.countdown_s.s':
       'That is how long you can still stop it. With Haiku it is two seconds more.',

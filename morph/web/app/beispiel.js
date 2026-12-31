@@ -42,6 +42,7 @@
       'buehne.video_stumm': true,
       'buehne.video_untertitel': true,
       'freigabe.karten': query.get('karten') || 'immer',
+      'freigabe.erklaeren': true,
       'freigabe.countdown_s': 3,
       'freigabe.countdown_nur_mit_taste': true,
       'freigabe.ja_ohne_taste': false,

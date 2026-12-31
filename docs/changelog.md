@@ -4,14 +4,27 @@
 
 "What is new?" ("Was ist neu?") and "Which version are you?" ("Welche Version bist du?") give you the short form by voice.
 
-What was called version 9 and 9.1 on this page is 0.9.0 and 0.9.1 now, the numbers the program itself has always had. Versions 1 to 8 are older than all of them, and 1.0.0 comes after them.
+What was called version 9 and 9.1 on this page is 0.9.0 and 0.9.1 now, as the program has always called itself. Versions 1 to 8 are older, 1.0.0 comes after them.
+
+## Version 0.9.3
+
+Repairs, most of them tested automatically only.
+
+- **It no longer quits by itself.** Its own crash log could do that on Windows.
+- **It listens faster:** a cough no longer blocks it for seconds.
+- **Cards say what will happen,** in plain words, also for commands in the terminal.
+- **Boards stay where they are,** only what is different is drawn again.
+- **Circling works on every screen.**
+- **Text typed into the Windows 11 editor** arrives as it was meant.
+- **Reflexes keep their best run,** and nothing holds up the stop key.
 
 ## Version 0.9.2.1
 
 Nothing new to use, the same program in a tidier house.
 
-- **The package is called `morph` now** and is sorted into folders. Your settings, notes, reflexes and keys stay where they are, shortcuts and connected chats keep working.
-- **Updating tidies up.** What older versions left in the folder `dirigent` goes into `vorher`; nothing is deleted. Add-ons you put there yourself come along.
+- **It no longer needs more memory the longer it runs.**
+- **The package is called `morph` now,** sorted into folders. Settings, notes, reflexes, keys, shortcuts and connected chats stay.
+- **Updating tidies up:** the old files go into `vorher`, your own add-ons come along.
 
 ## Version 0.9.2
 

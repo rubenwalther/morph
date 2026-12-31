@@ -27,7 +27,7 @@ class Haende:
         self.weg = False
         self.tat.append(("bereit",))
     def wait_until_key_is_up(self): self.tat.append(("bereit",))
-    def blick(self): pass
+    def look(self): pass
     def cursor(self): return self.mouse
     def move(self, x, y): self.tat.append(("bewege", x, y))
     def click(self, x, y, art, tasten): self.tat.append((art, x, y, tasten))
@@ -75,23 +75,29 @@ class Augen:
 
 
 class Buehne:
+    card_is_open, card_screen = False, None  # what the real stage says as long as no card is up
     def __init__(self): self.post = []
     def send(self, d): self.post.append(d)
+    def is_missing(self): return False
+    def card_is_missing(self): return self.is_missing()
 
 
 class Mund:
     def __init__(self): self.said = []
     def say(self, t): self.said.append(t)
+    def words_since(self, when): return [str(s[1]) if isinstance(s, tuple) else str(s) for s in self.said]
+    def quiet_since(self): return time.monotonic()  # only just
 
 
 class Freigabe:
     def __init__(self, antwort=False): self.antwort, self.fragen, self.countdowns, self.ansagen, self.beim_countdown = antwort, [], [], [], None
-    def ask(self, *a, easy=False, voice_counts=False, unimportant=False, collection=None):
+    def ask(self, *a, easy=False, voice_counts=False, unimportant=False, collection=None, question="", in_words=0):
         self.fragen.append(a)
+        self.question, self.in_words = question, in_words
         self.collection = collection
         self.easy, self.voice_counts, self.unimportant = easy, voice_counts, unimportant
         return self.antwort
-    def countdown(self, aktion, ziel, inhalt, taken_over=lambda: False, seconds=None, easy=False, announcement="", voice_counts=False, unimportant=False):
+    def countdown(self, aktion, ziel, inhalt, taken_over=lambda: False, seconds=None, easy=False, announcement="", voice_counts=False, unimportant=False, in_words=0):
         self.countdowns.append((aktion, ziel, inhalt))
         self.ansagen.append(announcement)
         self.seconds, self.easy, self.voice_counts, self.unimportant = seconds, easy, voice_counts, unimportant
