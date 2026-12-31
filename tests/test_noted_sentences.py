@@ -51,8 +51,9 @@ def test_what_is_too_old_is_named_and_not_just_gone(bau, monkeypatch):  # noqa: 
     """After ten minutes it asks about the first one only. What came after it was dropped without a
     word."""
     morph = bau()
-    monkeypatch.setattr(everyday, "STALE_S", 0.0)
-    monkeypatch.setattr(everyday, "JUST_SAID_S", 0.0)
+    # below zero: the clock of Windows moves every 16 ms only, so they may be of the same moment
+    monkeypatch.setattr(everyday, "STALE_S", -1.0)
+    monkeypatch.setattr(everyday, "JUST_SAID_S", -1.0)
     says_while_it_works(morph, "Öffne Spotify", "Schreib Lea, ich komme später")
     assert wait_until(lambda: not morph.everyday.noted)
     fertig(morph)
